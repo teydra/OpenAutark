@@ -11,7 +11,9 @@ import { createHandlerTable } from '../../src/runtime/rpc/handlers/index.ts';
 import { CHUNK_BYTES, LINK_CHUNK_BYTES, uploadRef, type UploadRpc } from '../../src/ui/lib/files.ts';
 import { loadSession, session, sessionDisconnected } from '../../src/ui/lib/session.ts';
 import type { SessionInfo } from '../../src/shared/api/methods.ts';
-import type { Message } from '../../src/shared/model/chat.ts';
+import { conversations } from '../../src/ui/lib/chat-map.ts';
+import { rpc } from '../../src/ui/lib/rpc.ts';
+import type { ConversationSummary, Message } from '../../src/shared/model/chat.ts';
 
 const size = 300 * 1024 * 1024 + 17;
 // Generate the same bytes independent of the client's chunk size. No 300 MB fixture in memory or on disk.
@@ -27,17 +29,23 @@ for (const [scope, chunk] of [[OWNER, CHUNK_BYTES], [PHONE, LINK_CHUNK_BYTES]] a
   test('a file over 300 MiB in a chat: ' + scope.kind, async (t) => {
     const f = rpcFixture({ table: createHandlerTable() });
     t.after(f.cleanup);
-    t.after(() => { session.value = null; sessionDisconnected(); });
+    t.after(() => { session.value = null; sessionDisconnected(); conversations.value = []; rpc.status.value = 'closed'; });
     f.org.add(agent('ag_ava', 'Ava'));
     const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
     const client = new TestClient(f.server, scope);
     const info = await loadSession(() => client.call<SessionInfo>('session.info'));
     assert.equal(info?.anySizeUpload, true);
+    assert.equal(info?.chatRefs, true);
+    const chatRef = f.chats.get(chat.id)?.chatRef;
+    assert.ok(chatRef);
+    const target = { conversationId: chat.id, chatRef };
+    conversations.value = [{ id: chat.id, chatRef } as ConversationSummary];
+    rpc.status.value = 'open';
     const blob = { size, type: 'application/octet-stream', slice: (a: number, b: number) => new Blob([piece(a, b)]) } as unknown as Blob;
-    const file = await uploadRef(blob, 'film.bin', client as unknown as UploadRpc, chunk);
+    const file = await uploadRef(blob, 'film.bin', client as unknown as UploadRpc, chunk, target);
     assert.equal(file.size, size);
     const sent = await client.call<Message>('messages.send', {
-      conversationId: chat.id, body: 'Film', attachments: [{ fileId: file.id, name: file.name }],
+      ...target, body: 'Film', attachments: [{ fileId: file.id, name: file.name }],
     });
     const lines = await client.call<Message[]>('messages.list', { conversationId: chat.id });
     const entry = lines.find((line) => line.id === sent.id)?.attachments?.[0];

@@ -34,7 +34,7 @@ async function until(check: () => boolean, what: string, ms = 8000): Promise<voi
 }
 
 /** One company's app; `broken` windows fail to open. `home`: the person, so two of one home share the lock. */
-function company(home: string, options: { first?: boolean; hold?: BubbleWiringDeps['hold'] } = {}) {
+function company(home: string, options: { first?: boolean; unseen?: boolean; hold?: BubbleWiringDeps['hold'] } = {}) {
   const cursor = { x: 0, y: 0 };
   const states: BubbleHandleState[] = [];
   const windows: Array<{ bounds: Rect; gone: boolean }> = [];
@@ -65,7 +65,7 @@ function company(home: string, options: { first?: boolean; hold?: BubbleWiringDe
     file: kept, oldFile: `${kept}.old`, log: () => {}, window: { show: () => {}, load: () => {}, onPageGone: () => {}, pageToScreen: (at) => at },
     renderer: { send: (channel, state) => { if (channel === IPC.bubbleState) states.push(state as BubbleHandleState); }, sendWhenLoaded: () => {} },
     tray: { setBubble: () => {} }, closing: () => false,
-    lock: { platform: process.platform, home, product: 'Autark wiring test', packaged: true }, first: options.first ?? false, wayland: false, testMode: false,
+    lock: { platform: process.platform, home, product: 'Autark wiring test', packaged: true }, first: options.first ?? false, wayland: false, unseen: options.unseen ?? false, testMode: false,
     ...(options.hold ? { hold: options.hold } : {}),
   });
   return { wiring, cursor, states, windows, own, open: () => windows.filter((one) => !one.gone) };
@@ -164,6 +164,17 @@ test('a company keeps the bubble while nobody is known to have it, and not when 
   lock.options!.onLose!();
   lock.held = true;
   assert.equal(it.wiring.keeps(), false, 'handed over');
+});
+
+test('on a virtual screen of ours no bubble opens: the company may rest, and one on a desktop gets the bubble', () => {
+  let asked = 0;
+  const hold: BubbleWiringDeps['hold'] = (options) => { asked += 1; options.onOwn(); return { held: true, owned: true, waited: false, take: () => true, dispose: () => {} }; };
+  const it = company(tempDir(), { first: true, unseen: true, hold });
+  it.wiring.start();
+  it.wiring.handle('press');
+  it.wiring.show(true);
+  assert.deepEqual([asked, it.windows.length, it.wiring.keeps(), it.wiring.state()], [0, 0, false, { available: false, out: false }]);
+  it.wiring.close();
 });
 
 test('no answer from the other company: the state says so after the wait, a next click tries again, and it goes once the bubble is here', (t) => {

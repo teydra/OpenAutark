@@ -14,13 +14,15 @@ import type { MediaInfo } from '../../shared/model/media.ts';
 import { MediaPlayer } from '../blocks/ui/Media.tsx';
 import { CantShow } from '../blocks/ui/media-link.tsx';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
+import { recordKey } from '../chat/composer/record-take.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { fullDate } from '../lib/format.ts';
 import { playerGuard, streamUrl } from '../lib/media-stream.ts';
 import { platform } from '../lib/platform.ts';
 import { go } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
@@ -30,27 +32,39 @@ import { onPhoneLink } from '../pwa/phone-link.ts';
 import { mediaFacts } from './media-facts.ts';
 import { saveLimit } from './media-save.ts';
 import { SaveButton, saveLabel } from './SaveButton.tsx';
-import { focusComposer } from './send-page.ts';
+import { focusComposer, messageField } from './send-page.ts';
 import { joinPointer, pointerText, type PointerClip } from './video-pointer.ts';
 import { timecode } from '../../shared/text/media-ref.ts';
 import { lightCopyLine, pickAfter, playbackId, shownVideo, videoRenders } from './video-versions.ts';
 
 /** Adds "[name @ 0:12.4] " to the chat's draft and brings the keyboard there. Never sends. */
-function commentAt(chatId: string, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
-  updateDraft(chatId, { text: joinPointer(draftFor(chatId).peek().text, pointerText(clip, ms, all)) });
-  if (shownConversationId.peek() !== chatId) go.chat(chatId);
-  focusComposer();
+function commentAt(field: ReturnType<typeof messageField>, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
+  try {
+    const { conversationId: id } = field();
+    updateDraft(id, { text: joinPointer(draftFor(id).peek().text, pointerText(clip, ms, all)) });
+    if (shownConversationId.peek() !== id) go.chat(id);
+    focusComposer(field);
+  } catch (error) { toastError(error, 'Could not add the comment'); }
 }
 
-function CommentButton(props: { chatId: string; clip: PointerClip; all: readonly PointerClip[]; playhead: Signal<number> }) {
+function CommentButton(props: { field: ReturnType<typeof messageField>; clip: PointerClip; all: readonly PointerClip[]; playhead: Signal<number> }) {
   return (
     <span class="pane-comment-cell">
-      <Button icon="chat-text" class="tabular" aria-label={`Comment at ${timecode(props.playhead.value)}`} onClick={() => commentAt(props.chatId, props.clip, props.playhead.peek(), props.all)}><span class="pane-comment-word">Comment at </span>{timecode(props.playhead.value)}</Button>
+      <Button icon="chat-text" class="tabular" aria-label={`Comment at ${timecode(props.playhead.value)}`} onClick={() => commentAt(props.field, props.clip, props.playhead.peek(), props.all)}><span class="pane-comment-word">Comment at </span>{timecode(props.playhead.value)}</Button>
     </span>
   );
 }
 
-export function VideoView(props: { conversationId: string; fileId?: string }) {
+interface VideoProps { conversationId: string; fileId?: string }
+
+export function VideoView(props: VideoProps) {
+  void session.value;
+  const key = recordKey(props.conversationId);
+  // A reused number must not keep the previous chat’s clips or comment button.
+  return <ChatVideo key={JSON.stringify([props.conversationId, pickedScope(), key])} {...props} field={key ? messageField(props.conversationId) : undefined} />;
+}
+
+function ChatVideo(props: VideoProps & { field?: ReturnType<typeof messageField> }) {
   const { conversationId } = props;
   const [rows, setRows] = useState<MediaInfo[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -135,7 +149,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
           </div>
         )}
         <span class="pane-foot-text" title={clip?.name}>{clip ? [clip.name, mediaFacts(clip)].filter(Boolean).join(' · ') : ''}</span>
-        {clip && url && <CommentButton chatId={conversationId} clip={{ fileId: clip.fileId, name: clip.name }} all={renders.flatMap((render) => render.versions)} playhead={playhead} />}
+        {clip && url && props.field && <CommentButton field={props.field} clip={{ fileId: clip.fileId, name: clip.name }} all={renders.flatMap((render) => render.versions)} playhead={playhead} />}
         {clip && platform !== 'desktop' && <SaveButton key={clip.fileId} fileId={clip.fileId} name={clip.name} size={clip.size} class="pane-foot-button" />}
       </div>
     </div>

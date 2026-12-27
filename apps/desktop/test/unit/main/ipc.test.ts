@@ -54,7 +54,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
     armMedia: kinds => { calls.push(`arm:${kinds.join('+')}`); },
     capture: { window: async () => 'data:image/png;base64,AA==', screen: async () => { throw new WorkforceError('unavailable', 'The screen could not be captured.'); } },
     files: {
-      pick: async kind => { calls.push(`pick:${kind}`); return []; },
+      pick: async (kind, chat) => { calls.push(`pick:${kind}${chat ? ':' + JSON.stringify(chat) : ''}`); return []; },
       pickFolder: async purpose => { calls.push(`folder:${String(purpose)}`); return null; },
       open: async (id, reveal) => { calls.push(`open:${reveal}`); },
     },
@@ -151,6 +151,14 @@ test('trusted invokes answer IpcResult envelopes; errors keep their code', async
   assert.deepEqual(calls, ['check', 'arm:audio', 'folder:restore']);
 });
 
+test('attachment dialog keeps the chat but only the dialog chooses a file', async () => {
+  const { ipc, calls, e } = setup();
+  const chat = { conversationId: 'one', chatRef: 'ref:one' };
+  await ipc.invoke(e.app, IPC.filesPick, 'images', { ...chat, path: 'not-from-dialog', device: 'other' });
+  await ipc.invoke(e.app, IPC.filesPick, 'files');
+  assert.deepEqual(calls, ['pick:images:' + JSON.stringify(chat), 'pick:files']);
+});
+
 test('argument validation: bad input never reaches the action', async () => {
   const { ipc, calls, e } = setup();
   const bad = async (channel: string, ...values: unknown[]) => {
@@ -161,6 +169,7 @@ test('argument validation: bad input never reaches the action', async () => {
   await bad(IPC.mediaArm, ['microphone']);
   await bad(IPC.mediaArm, []);
   await bad(IPC.filesPick, 'executables');
+  for (const chat of [null, {}, { conversationId: 'one' }, { chatRef: 'ref' }, { conversationId: 'one', chatRef: ' ' }]) await bad(IPC.filesPick, 'files', chat);
   await bad(IPC.filesOpen, '../../etc/passwd');
   await bad(IPC.clipboardWrite, 'a\0b');
   for (const name of ['../context-1.txt', 'context-..\\1.txt', 'context-1.ps1', 'context-1.json.ps1', '../context-1.json', 'com1.txt', '']) await bad(IPC.clipboardFile, name, 'text');

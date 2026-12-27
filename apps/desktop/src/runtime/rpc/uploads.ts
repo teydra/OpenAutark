@@ -11,7 +11,7 @@
 // Owns: upload sessions, ordering, the cap of one chunk, per-upload serialization, temp cleanup.
 // Never: keeps whole uploads in memory, or lets another client append to someone's upload.
 
-import { appendFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { isId, newId } from '../../shared/ids.ts';
@@ -30,7 +30,13 @@ const MAX_SESSIONS = 32;
 const SWEEP_EVERY_MS = 10 * 60_000;
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
 
-interface ChunkInput {
+/** Bound and standalone chunks must never be mixed, even for the same caller and upload id. */
+interface UploadTarget {
+  conversationId?: string;
+  chatRef?: string;
+}
+
+interface ChunkInput extends UploadTarget {
   uploadId: string;
   index: number;
   dataBase64: string;
@@ -56,7 +62,7 @@ interface ChunkUploadDeps {
   timers?: Timers;
 }
 
-interface Session {
+interface Session extends UploadTarget {
   id: string;
   owner: string;
   name: string;
@@ -93,7 +99,7 @@ export class ChunkUploads {
   private readonly deps: ChunkUploadDeps;
   private readonly sessions = new Map<string, Session>();
   /** Finished uploads, as long as a session lives: a page that lost the last answer asks again with the last chunk only. */
-  private readonly done = new Map<string, { owner: string; last: number; received: number; file: FileRef; at: number }>();
+  private readonly done = new Map<string, UploadTarget & { owner: string; last: number; received: number; file: FileRef; at: number }>();
   private sweptAt = Number.NEGATIVE_INFINITY;
   private timer: unknown;
 
@@ -115,6 +121,7 @@ export class ChunkUploads {
     this.expire(now);
     let session = this.sessions.get(input.uploadId);
     if (session && session.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
+    if (session) this.sameTarget(session, input);
     if (!session) {
       const stored = this.storedBy(input);
       if (stored) return Promise.resolve(stored);
@@ -125,6 +132,7 @@ export class ChunkUploads {
       const dir = path.join(this.root, newId('up'));
       session = {
         id: input.uploadId, owner: input.owner, name: input.name, mime: input.mime, size: input.size, dir, file: path.join(dir, safeFileName(input.name)),
+        conversationId: input.conversationId, chatRef: input.chatRef,
         next: 0, bytes: 0, touchedAt: now, pending: 0, queue: Promise.resolve(),
       };
       this.sessions.set(session.id, session);
@@ -173,7 +181,8 @@ export class ChunkUploads {
     await this.makeRoom(session, bytes.length);
     try {
       if (session.next === 0) await mkdir(session.dir, { recursive: true });
-      if (bytes.length) await appendFile(session.file, bytes, { mode: 0o600 });
+      // A restart forgets open sessions, not necessarily their temp files. Never adopt a previous session's bytes.
+      if (bytes.length) await writeFile(session.file, bytes, { flag: session.bytes ? 'a' : 'w', mode: 0o600 });
     } catch (error) {
       await this.discard(session); // a full disk leaves half a chunk in the file: the same chunk again must not go behind it
       throw diskFull(error) ? noRoom(session) : error;
@@ -189,7 +198,8 @@ export class ChunkUploads {
       const file = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX)
         ? await this.deps.files.put(new Uint8Array(await readFile(session.file)), session.name, session.mime)
         : await this.deps.files.putPath(session.file, session.mime, { take: true });
-      this.done.set(session.id, { owner: session.owner, last: input.index, received: session.bytes, file, at: this.deps.clock.now() });
+      const { owner, conversationId, chatRef } = session;
+      this.done.set(session.id, { owner, conversationId, chatRef, last: input.index, received: session.bytes, file, at: this.deps.clock.now() });
       return { received: session.bytes, file };
     } catch (error) {
       throw diskFull(error) ? noRoom(session) : error;
@@ -216,8 +226,16 @@ export class ChunkUploads {
     const done = this.done.get(input.uploadId);
     if (!done) return undefined;
     if (done.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
+    this.sameTarget(done, input);
     if (!input.final || input.index !== done.last || !this.deps.files.get(done.file.id)) return undefined;
     return { received: done.received, file: done.file };
+  }
+
+  /** Open or finished, an upload answers only for the chat it began for. */
+  private sameTarget(upload: UploadTarget, input: ChunkInput): void {
+    if (upload.conversationId !== input.conversationId || upload.chatRef !== input.chatRef) {
+      throw new WorkforceError('unavailable', 'The upload target changed. Start the upload again.');
+    }
   }
 
   private async discard(session: Session): Promise<void> {

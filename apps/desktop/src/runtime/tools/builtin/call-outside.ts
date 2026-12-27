@@ -1,4 +1,4 @@
-// call.outside (CEO 19.12.2026): I sit in a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name – in
+// call.outside (CEO 19.12.2026): I sit in a meeting of another service – Meet, Teams, Zoom or a web page – as a guest under my own name – in
 // a hidden browser window of Autark's, not in the service's app. My voice speaks and listens there, and I can show a
 // screen, one app's window or an area, with this PC's sound or microphone. The link is mine to name, else the one in the
 // settings of the call's chat. The seat ends with the call it was joined from, or when I leave. Joining and sharing reach
@@ -7,10 +7,10 @@
 // Owns: the arguments. Never: the seat's life (calls/outside/seats.ts), the window (main/meeting-window.ts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
-import { MEETING_NAMES, meetingLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
+import { meetingName, seatLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
-import { closedBy } from '../../calls/outside/rights.ts';
+import { closedBy, uninvited } from '../../calls/outside/rights.ts';
 import { bridgesOf, outsideSeatsOf } from '../../calls/outside/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
@@ -62,12 +62,12 @@ function shared(args: Args): string {
 const outside = defineTool<Args>({
   name: 'call.outside',
   oldFields: { callId: 'call' },
-  description: 'Joins a Google Meet, Microsoft Teams or Zoom meeting as a guest under my own name. It runs in a browser window nobody sees, and my voice speaks and hears there. Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
+  description: 'Joins a meeting outside Autark as a guest under my own name, in a browser window nobody sees; my voice speaks and hears there. All on trial: Google Meet, Microsoft Teams, Zoom and other https meeting pages that take a guest with just a name; no join on Meet or Zoom is proven yet. I press no button that signs in, accepts terms or answers a test for humans, so some meetings stay closed to me (Zoom, and it seems Google Meet, often turn automated browsers away). Once in, I can share a screen, a window or an area, stop sharing, or leave; state tells where I stand.',
   inputSchema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['join', 'share', 'stop_sharing', 'leave', 'state'] },
-      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link with its passcode, a Meet code or a Zoom number; default the outside link in the settings of the call's chat." },
+      link: { type: 'string', maxLength: 2000, description: "join: the meeting's https link (with its passcode, if it has one), a Meet code or a Zoom number; default the outside link in the settings of the call's chat." },
       call: { type: 'string', maxLength: 64, description: 'join: the Autark call this belongs to; I leave the meeting when it ends. Default the call in this chat, else the one I am part of.' },
       screen: { type: 'integer', minimum: 0, maximum: 15, description: 'share: a whole screen, counted from 0 as computer.screenshot counts them; default 0.' },
       window: { type: 'string', minLength: 1, maxLength: 200, description: "share: one app's window, by words of its title." },
@@ -101,8 +101,8 @@ const outside = defineTool<Args>({
     }
     if (args.action !== 'join') return internal(does);
     const link = linkOf(args, ctx);
-    const meeting = link ? meetingLink(outsideLinkOf(link) ?? link) : null;
-    return { ...internal(does, link), external: true, ask: { verb: 'join', ...(meeting ? { text: MEETING_NAMES[meeting.service] } : {}), ...(link ? { detail: `${does}: ${link}` } : {}) } };
+    const meeting = link ? seatLink(outsideLinkOf(link) ?? link) : null;
+    return { ...internal(does, link), external: true, ask: { verb: 'join', ...(meeting ? { text: meetingName(meeting) } : {}), ...(link ? { detail: `${does}: ${link}` } : {}) } };
   },
   async run(args, ctx) {
     const { seats, me, call, part, whole } = placeOf(args, ctx); // whole: the call sits there, I speak and show through its seat
@@ -122,12 +122,13 @@ const outside = defineTool<Args>({
     const there = seats.state(me);
     const text = linkOf(args, ctx);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
-    const meeting = meetingLink(outsideLinkOf(text) ?? text);
-    if (!meeting) return failure('This is no meeting link I can open: I take https links to a Google Meet, Microsoft Teams or Zoom meeting (Zoom with its meeting number, not a personal /my/ link).');
+    const meeting = seatLink(outsideLinkOf(text) ?? text);
+    if (!meeting) return failure('This is no meeting link I can open: I take public https meeting links; for Google Meet, Microsoft Teams and Zoom the link of the meeting itself (Zoom with its meeting number, not a personal /my/ link).');
     const ours = whole?.bridges.state(whole.callId, meeting.url, true);
     if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
-    const name = MEETING_NAMES[meeting.service];
+    const name = meetingName(meeting);
     const closed = closedBy(ctx.services.chats.list({ includeHidden: true }), meeting.url, me); // b2 G6: the person chose who joins it
+    if (closed && uninvited(closed, me)) return failure('That meeting link is closed to me: a person who may can add me to its meeting.');
     if (closed) return failure(`The settings of the meeting "${closed.title || closed.id}" let only other agents join its ${name} link; the person can add me there.`);
     const state = await seats.join({
       agentId: me, name: `${ctx.agent.name} (AI)`, meeting, ...(call ? { within: call.callId } : {}),

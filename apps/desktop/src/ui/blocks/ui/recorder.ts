@@ -216,10 +216,9 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     const current = live.current;
     current.gone = true; // a permission prompt still open resolves after this: prepare() stops that stream
     clearTimer();
-    if (current.recorder && current.recorder.state !== 'inactive') {
-      if (key && current.stored) leftMidTake(key, current.stored);
-      current.recorder.stop();
-    }
+    // Stop makes the recorder inactive before its last data and stop events arrive.
+    if (current.recorder && key && current.stored) leftMidTake(key, current.stored);
+    if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop();
     stopStream(current.stream);
     if (current.take) freeTake(current.take);
   }, []);

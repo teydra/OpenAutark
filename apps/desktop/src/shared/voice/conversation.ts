@@ -30,8 +30,7 @@
 // person's line leaves it, so each person's devices read the replies to everybody. While another device reads, a take
 // here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere. Audit 20.12.2026:
 // so is a take of three words or more that repeats this device's own reading after the echo tail (ownEcho).
-// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not
-// read here – they are heard already – and count as said for echoOf.
+// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not read here – they are heard already – and count as said for echoOf.
 // Owns: the chats, the reading queue and the microphone's view (publish's first argument; every chat is its
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
@@ -41,11 +40,10 @@ import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, clearTimer, echoOf, entered, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
-
 const MAX_TEXT = 32_000;
 
 export class VoiceSessions {
@@ -75,7 +73,7 @@ export class VoiceSessions {
     const listening = this.chats[0];
     if (!listening || !this.micId) return null;
     const status = listening.starting ? 'starting' : this.reading ? 'speaking' : this.transcribing ? 'transcribing' : 'listening';
-    return { id: this.micId, conversationId: listening.conversationId, status, ...(this.hint ? { hint: this.hint } : {}) };
+    return { id: this.micId, ...voiceAddress(listening), status, ...(this.hint ? { hint: this.hint } : {}) };
   }
 
   /** Every talking chat, the listening one first. */
@@ -86,30 +84,32 @@ export class VoiceSessions {
           : index === 0 && this.transcribing ? 'transcribing'
             : chat.awaiting || chat.sending ? 'responding' : 'listening';
       const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
+      return { id: chat.id, ...voiceAddress(chat), status, listening: index === 0, ...(queued ? { queued } : {}), ...(chat.unheard ? { unheard: true } : {}) };
     });
   }
 
   /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
+  async start(conversationId: string, callId?: string, chatRef?: string): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
+    if (running && running.chatRef !== chatRef) throw new VoiceTargetChanged();
     if (running) { this.focus(running); return this.current(); }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
     // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
-    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
+    const chat: Chat = { id: this.deps.newId(), conversationId, chatRef, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
     this.chats.unshift(chat);
     this.micId ??= this.deps.newId();
     this.hint = undefined;
     this.publish();
     try {
-      const summary = await this.deps.rpc.call('chats.get', { id: conversationId }); // not_found for an unknown chat
+      const summary = await this.deps.rpc.call('chats.get', { id: conversationId }, undefined, chat);
+      if (chatRef !== undefined && (summary.id !== conversationId || summary.chatRef !== chatRef)) throw new VoiceTargetChanged();
       chat.title = summary.title ?? '';
       const release = await this.deps.rpc.subscribe(`chat:${conversationId}`);
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
       chat.release = release;
-      const taking = callId ? { conversationId, callId } : { conversationId };
-      const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
-      if (!this.chats.includes(chat)) { this.endCall(call?.callId, conversationId); throw new Error('Voice conversation was cancelled.'); }
+      const taking = { ...voiceAddress(chat), ...(callId ? { callId } : {}) };
+      const call = await this.deps.rpc.call('calls.start', taking, undefined, chat).catch((error: unknown) => { if (callId || error instanceof VoiceTargetChanged) throw error; return undefined; }); // a person's page talks without a call row
+      if (!this.chats.includes(chat)) { this.endCall(call?.callId, chat); throw new Error('Voice conversation was cancelled.'); }
       entered(chat, call);
       chat.starting = false;
       this.publish();
@@ -188,18 +188,19 @@ export class VoiceSessions {
     this.publish();
     try {
       const language = languageHint(this.deps.language?.());
-      const heard = await this.deps.rpc.call('voice.transcribe', { fileId, live: true, ...(language ? { language } : {}) }, TRANSCRIBE_TIMEOUT_MS);
+      const heard = await this.deps.rpc.call('voice.transcribe', { fileId, live: true, ...(language ? { language } : {}) }, TRANSCRIBE_TIMEOUT_MS, chat);
       if (micId !== this.micId) return;
       const text = typeof heard?.text === 'string' ? heard.text.trim() : '';
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
       if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
-      const lately = chat.lately?.values() ?? [];
+      const lately = chat.lately?.values() ?? []; understood(chat);
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
-    } catch {
+    } catch (error) {
       if (micId !== this.micId) return;
       this.transcribing = false;
+      if (error instanceof VoiceTargetChanged && this.chats.includes(chat)) return this.end(chat, error.message);
       if (this.chats.includes(chat)) void this.sendAudio(chat, fileId); // not heard here: the line goes as its recording, the call goes on
     } finally {
       if (micId === this.micId && this.transcribing) { this.transcribing = false; this.publish(); }
@@ -211,17 +212,18 @@ export class VoiceSessions {
     chat.awaiting = false;
     clearTimer(chat);
     this.publish();
-    chat.out = (chat.out ?? 0) + 1;
+    chat.out = (chat.out ?? 0) + 1; chat.recording = fileId; // before it is sent: what the runtime hears in it can be told before the send's own answer
     try {
       const speech = lineMeta(chat);
       const attachments = [{ fileId, name: 'Utterance.wav', mime: 'audio/wav', size: 0 }, ...(this.deps.shown ? await this.shown(chat) : [])]; // the runtime takes mime and size from the stored file
       if (!this.chats.includes(chat)) return; // it ended meanwhile: a late line would bring this device back into the call
-      const message = await this.deps.rpc.call('messages.send', { conversationId: chat.conversationId, body: '', attachments, clientId: this.deps.newId(), speech });
+      const message = await this.deps.rpc.call('messages.send', { ...voiceAddress(chat), body: '', attachments, clientId: this.deps.newId(), speech }, undefined, chat);
       if (!this.chats.includes(chat)) return;
       if (message.meta?.call?.id) chat.callId = message.meta.call.id;
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
-      this.awaitReply(chat);
-    } catch {
+      this.awaitReply(chat); this.deps.after(UNHEARD_AFTER_MS, () => { if (this.chats.includes(chat) && noWordsYet(chat, fileId)) this.publish(); });
+    } catch (error) {
+      if (error instanceof VoiceTargetChanged && this.chats.includes(chat)) return this.end(chat, error.message);
       if (chat === this.chats[0]) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
       chat.out = (chat.out ?? 1) - 1;
@@ -251,17 +253,15 @@ export class VoiceSessions {
   }
 
   /** B-081: a pin (not speech) as a line of `conversationId`'s call, sent like an utterance; false when that chat does not talk here. */
-  add(conversationId: string, text: string): boolean {
-    const chat = text.trim() ? this.chats.find((entry) => entry.conversationId === conversationId && !entry.starting) : undefined;
+  add(conversationId: string, text: string, chatRef?: string): boolean {
+    const chat = text.trim() ? this.chats.find((entry) => entry.conversationId === conversationId && entry.chatRef === chatRef && !entry.starting) : undefined;
     if (chat) this.submit(chat, text.trim());
     return Boolean(chat);
   }
 
-  // ------------------------------------------------------------------ internals
-
   /** Owner 19.11.2026: the picture this device shows on the chat's call goes with the line; one that fails stays behind, the line goes. */
   private async shown(chat: Chat): Promise<Attachment[]> {
-    try { return (await this.deps.shown?.(chat.conversationId)) ?? []; } catch { return []; }
+    try { return (await this.deps.shown?.(chat.conversationId, chat.chatRef)) ?? []; } catch { return []; }
   }
 
   private submit(chat: Chat, text: string): void {
@@ -287,7 +287,7 @@ export class VoiceSessions {
       const speech = lineMeta(chat);
       const attachments = this.deps.shown ? await this.shown(chat) : []; // no extra wait where nothing can be shown
       if (!this.chats.includes(chat)) return; // it ended meanwhile: a late line would bring this device back into the call
-      const message = await this.deps.rpc.call('messages.send', { conversationId: chat.conversationId, body, clientId: this.deps.newId(), speech, ...(attachments.length ? { attachments } : {}) });
+      const message = await this.deps.rpc.call('messages.send', { ...voiceAddress(chat), body, clientId: this.deps.newId(), speech, ...(attachments.length ? { attachments } : {}) }, undefined, chat);
       if (!this.chats.includes(chat)) return;
       const call = message.meta?.call?.id;
       if (call) chat.callId = call; // the runtime's call for this line – a new one when the device's connection had closed meanwhile or calls.start failed – so the end reaches it
@@ -305,6 +305,7 @@ export class VoiceSessions {
 
   private observe(message: Message): void {
     const chat = this.chats.find((entry) => entry.conversationId === message.conversationId);
+    if (chat && recordingHeard(chat, message)) this.publish(); // before personSaid: that one knows the line already
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
       if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
@@ -357,7 +358,7 @@ export class VoiceSessions {
 
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */
   private read(chat: Chat, message: Message, text: string): void {
-    if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
+    understood(chat); if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';
@@ -414,8 +415,8 @@ export class VoiceSessions {
   }
 
   /** Leaves the call. `unawaited`: only the late answer of a cancelled start there named it – a chat the person started there since leaves it when it ends. */
-  private endCall(callId: string | undefined, unawaited?: string): void {
-    const next = unawaited === undefined ? undefined : this.chats.find((chat) => chat.conversationId === unawaited);
+  private endCall(callId: string | undefined, unawaited?: Chat): void {
+    const next = unawaited === undefined ? undefined : this.chats.find((chat) => chat.conversationId === unawaited.conversationId && chat.chatRef === unawaited.chatRef);
     if (next) next.callId ??= callId; else if (callId) void this.deps.rpc.call('calls.end', { callId }).catch(() => undefined);
   }
 
@@ -440,8 +441,7 @@ export class VoiceSessions {
   }
 
   private current(): VoiceSessionView {
-    const view = this.view();
-    if (!view) throw new Error('Voice conversation was cancelled.');
+    const view = this.view(); if (!view) throw new Error('Voice conversation was cancelled.');
     return view;
   }
 

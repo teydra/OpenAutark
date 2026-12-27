@@ -24,7 +24,7 @@ export class RpcError extends Error {
 }
 
 export const RPC_TIMEOUT = -32000; // RpcClient's code for "codex did not answer" (a timeout, not a refusal)
-const RPC_NO_METHOD = -32601; // JSON-RPC "method not found"
+export const RPC_NO_METHOD = -32601; // JSON-RPC "method not found"
 const UNKNOWN_METHOD = /method not found|unknown (variant|method|request)|unsupported/i;
 
 /** Wave 2: `thread/delete` refused because the thread itself is gone – not because this Codex lacks the method. */

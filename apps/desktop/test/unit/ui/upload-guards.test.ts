@@ -8,9 +8,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
+import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
-const CHAT = 'ch_guard';
+const CHAT = 'ch_guard', chatRef = 'ref:guard';
+const chat = { id: CHAT, chatRef, title: 'Chat' } as ConversationSummary;
 const PAGE = { id: 'web-a', space: 'global', url: 'https://site.example/a', title: '', loading: false, back: false, forward: false };
 /** Where on the way of a file the other person comes: once it is picked or taken, or while its first or last piece goes up. */
 type Stage = 'taken' | 0 | 1;
@@ -37,6 +39,7 @@ Object.assign(globalThis, {
     addEventListener: () => undefined, removeEventListener: () => undefined,
   },
   document: {
+    documentElement: { dataset: { theme: 'light' } },
     querySelector: () => null,
     createElement: (tag: string) => (tag === 'input' ? picker() : tag === 'canvas' ? canvas()
       : { videoWidth: 1920, videoHeight: 1080, srcObject: null, play: async () => reached('taken') }),
@@ -55,13 +58,22 @@ registerHooks({ load: (url, context, next) => {
 
 const { CHUNK_BYTES, uploadFile } = await import('../../../src/ui/lib/files.ts');
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
+// Drive just the picked-file listeners: a pull emits rpc.open, but no disconnect or new link.
+const opened = new Set<() => void>();
+const onOpen = rpc.onOpen;
+rpc.onOpen = (fn) => { opened.add(fn); return () => { opened.delete(fn); }; };
+const { stageFile, uploadLocalFile, dropLocalFile } = await import('../../../src/ui/lib/local-files.ts');
+rpc.onOpen = onOpen;
 const { loadSession, negotiated, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const { route } = await import('../../../src/ui/lib/router.ts');
 const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
-const { chatUploadGuard } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const { pickedScope } = await import('../../../src/ui/lib/local-file-store.ts');
+const { chatUploadGuard, recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
 const { changeImage } = await import('../../../src/ui/chat/chat-actions.ts');
 const { callCut, callShare, shownWith } = await import('../../../src/ui/chat/call/call-view.ts');
+const { putLive } = await import('../../../src/ui/calls/call-live-store.ts');
 const { putIntoDraft, sendPageToChat } = await import('../../../src/ui/workspace/send-page.ts');
 const { browserPages } = await import('../../../src/ui/workspace/pages.ts');
 
@@ -69,13 +81,14 @@ const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   calls.push({ method, params });
   if (method !== 'files.uploadChunk') return { ok: true };
+  assert.deepEqual([params.conversationId, params.chatRef], [CHAT, chatRef]);
   await reached(params.index as Stage);
   return params.final ? { received: 1, file: { id: 'file_1', name: params.name, mime: params.mime, size: 5, createdAt: 1 } } : { received: 1 };
 };
 const pieces = () => calls.filter((call) => call.method === 'files.uploadChunk').length;
 const imageChanges = () => calls.filter((call) => call.method === 'chats.update').map((call) => call.params);
 
-const member = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as SessionInfo;
+const member = (id: string) => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } }) as unknown as SessionInfo;
 /** The link closes and opens again for this person. */
 const connect = async (id: string) => { sessionDisconnected(); await loadSession(async () => member(id)); };
 const start = async () => {
@@ -86,22 +99,26 @@ const start = async () => {
   updateDraft(CHAT, { text: 'mine', attachments: [] });
 };
 rpc.status.value = 'open';
+conversations.value = [chat];
 route.value = { view: 'chat', id: CHAT } as typeof route.value;
 browserPages.value = [PAGE];
 const share = () => {
   const track = { stop: () => undefined };
-  callShare.value = { kind: 'screen', conversationId: CHAT, stream: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream };
+  const callId = 'call_guard';
+  putLive({ callId, conversationId: CHAT, state: 'running', seq: 1 } as CallLiveState);
+  callShare.value = { kind: 'screen', conversationId: CHAT, callId, chatRef, scope: pickedScope(), author: recordKey(CHAT),
+    stream: { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream };
 };
 
 const changed = /^(Error: )?The active user changed\. /; // assert.rejects reads the error with its name, a toast has the words alone
-const image = () => changeImage({ id: CHAT, title: 'Chat' } as ConversationSummary);
+const image = () => changeImage(chat);
 /** Each place, how it tells the person, and how far into it another person can come. */
 const PLACES: Array<{ name: string; run: () => Promise<unknown>; told: (job: Promise<unknown>) => Promise<void>; stages: Stage[] }> = [
   { name: 'the chat\'s image', run: image, stages: ['taken', 0, 1], told: async (job) => {
     await job;
     assert.deepEqual(toasts.value.map((toast) => [toast.title, changed.test(toast.body ?? '')]), [['Could not change the image', true]]);
   } },
-  { name: 'the picture with a spoken line', run: () => { share(); return shownWith(CHAT); }, stages: ['taken', 0, 1], told: (job) => assert.rejects(job, changed) },
+  { name: 'the picture with a spoken line', run: () => { share(); return shownWith(CHAT, chatRef); }, stages: ['taken', 0, 1], told: (job) => assert.rejects(job, changed) },
   { name: 'a page for the message', run: () => sendPageToChat(PAGE.id), stages: ['taken', 0, 1], told: (job) => assert.rejects(job, changed) },
   { name: 'a region for the message', run: () => putIntoDraft(CHAT, picture(), 'Region.jpg', PAGE.url), stages: [0, 1], told: (job) => assert.rejects(job, changed) },
 ];
@@ -124,10 +141,10 @@ for (const { name, run, told, stages } of PLACES) {
 test('for the same person each of them goes through', async () => {
   await start();
   await image();
-  assert.deepEqual(imageChanges(), [{ id: CHAT, settings: { image: 'file_1' } }]);
+  assert.deepEqual(imageChanges(), [{ id: CHAT, chatRef, settings: { image: 'file_1' } }]);
   assert.deepEqual(toasts.value, []);
   share();
-  assert.deepEqual((await shownWith(CHAT)).map((file) => [file.fileId, file.name]), [['file_1', 'Screen.jpg']]);
+  assert.deepEqual((await shownWith(CHAT, chatRef)).map((file) => [file.fileId, file.name]), [['file_1', 'Screen.jpg']]);
   await sendPageToChat(PAGE.id);
   await putIntoDraft(CHAT, picture(), 'Region.jpg');
   assert.equal(draftFor(CHAT).peek().text, `mine\n${PAGE.url} `);
@@ -143,12 +160,12 @@ test('a picture that did not go keeps its cut-out and counts as not shown', asyn
     share();
     callCut.value = marked;
     reached = async (now) => { if (now === 1) await connect('per_b'); };
-    await assert.rejects(shownWith(CHAT), changed);
+    await assert.rejects(shownWith(CHAT, chatRef), changed);
     assert.deepEqual(callCut.peek(), marked);
     reached = () => undefined;
     await connect('per_a');
-    assert.equal((await shownWith(CHAT)).length, 1, 'the next line takes it');
-    if (!marked) assert.equal((await shownWith(CHAT)).length, 0, 'and once it went it is not sent again unchanged');
+    assert.equal((await shownWith(CHAT, chatRef)).length, 1, 'the next line takes it');
+    if (!marked) assert.equal((await shownWith(CHAT, chatRef)).length, 0, 'and once it went it is not sent again unchanged');
   }
 });
 
@@ -164,7 +181,7 @@ test('a page without a connection: its address alone goes into the message', asy
 
 // ---- asked again who this link is for, while a file goes up (a pull-down: rpc.open on the same link, store.loadAll)
 
-const upload = () => uploadFile(picture(), 'big.jpg', { conversationId: CHAT, beforeCall: chatUploadGuard(CHAT) });
+const upload = () => uploadFile(picture(), 'big.jpg', { conversationId: CHAT, chatRef, beforeCall: chatUploadGuard(CHAT) });
 /** Asks with the first piece; the answer waits behind the pieces, as it does on a phone's link. */
 function askMidway(then: () => Promise<void> | void = () => undefined) {
   let give!: { resolve: (info: SessionInfo) => void; reject: (error: Error) => void };
@@ -178,6 +195,16 @@ function askMidway(then: () => Promise<void> | void = () => undefined) {
   return { answer: (info: SessionInfo) => { give.resolve(info); return asked; } };
 }
 
+test('a number reused after the first piece stops the second, even for the same person', async (t) => {
+  await start();
+  t.after(() => { conversations.value = [chat]; });
+  reached = (now) => {
+    if (now === 0) conversations.value = [{ ...chat, chatRef: 'ref:other' }, { ...chat, id: 'moved' }];
+  };
+  await assert.rejects(upload(), /Waiting for this chat to reconnect/);
+  assert.equal(pieces(), 1);
+});
+
 test('a pull-down while a file goes up does not end the upload', async () => {
   await start();
   const again = askMidway();
@@ -186,6 +213,49 @@ test('a pull-down while a file goes up does not end the upload', async () => {
   const fresh = member('per_a');
   await again.answer(fresh);
   assert.ok(session.peek() === fresh && negotiated.peek() === fresh, 'the late answer counts for the page and the link');
+});
+
+test('a fresh answer for the same link before the second piece lets it go through', async () => {
+  await start();
+  reached = async (now) => { if (now === 0) await loadSession(async () => member('per_a')); };
+  assert.equal((await upload()).fileId, 'file_1');
+  assert.equal(pieces(), 2);
+});
+
+test('rpc.open on a pull keeps the picked file’s ticket; reconnecting for the same person does not', async (t) => {
+  await start();
+  const target = { conversationId: CHAT, chatRef };
+  const file = stageFile(new File([picture()], 'big.jpg', { type: 'image/jpeg' }), target);
+  t.after(() => dropLocalFile(file.fileId, chatRef));
+  reached = async (now) => {
+    if (now !== 0) return;
+    for (const fn of opened) fn();
+    await loadSession(async () => member('per_a'));
+  };
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  assert.equal(pieces(), 2, 'the draft and Send shared the same upload');
+
+  reached = () => undefined;
+  await connect('per_a');
+  for (const fn of opened) fn();
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  const chunks = calls.filter((call) => call.method === 'files.uploadChunk').map(({ params }) => params);
+  assert.deepEqual(chunks.map((p) => p.index), [0, 1, 1], 'a new connection asks the PC for the file again, resuming at the last piece');
+  assert.equal(chunks[2]!.uploadId, chunks[1]!.uploadId);
+  assert.equal(chunks[2]!.final, true);
+});
+
+test('a fresh connection stops the next piece even if the answer object is identical', async () => {
+  await start();
+  const same = session.peek()!;
+  reached = async (now) => {
+    if (now !== 0) return;
+    sessionDisconnected();
+    await loadSession(async () => same);
+  };
+  await assert.rejects(upload(), /^Error: Connect to attach the file\.$/);
+  assert.equal(pieces(), 1);
 });
 
 test('a link that closes then, or opens for another person, still ends it', async () => {

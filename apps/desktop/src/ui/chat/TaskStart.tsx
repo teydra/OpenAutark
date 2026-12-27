@@ -1,7 +1,7 @@
 // The first row of a task's room (04.12.2026, owner: "a start message – the owner's first text, or the AI's text that
 // started it"): the task as its creator's message, drawn from the task's row (task-start.ts startOf – never stored a
-// second time). The message's own markup: the person's words as their bubble on the right, an agent's or a colleague's on
-// the left with avatar and name, the body through MessageBody (the title, the notes as Markdown, "Done when: …"), the
+// second time). The message's own markup: the person's words as their bubble on the right, an agent's, a colleague's or
+// a plugin's (PluginByline.tsx) on the left with avatar and name, the body through MessageBody (the title, the notes as Markdown, "Done when: …"), the
 // task's files through AttachmentList and the time it was made. Under it, for the person's own open to-do, its tool
 // (tasks/TodoWidget.tsx – timer, recording, mini-app, Done). Its right-click is the task's menu. MessageList draws it
 // first once the room's history is complete; none for an ask whose line is the start. 22.12.2026: a person's part without a
@@ -14,6 +14,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import { MessageBody } from '../blocks/MessageBody.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { fullDate, time } from '../lib/format.ts';
+import { pluginBy } from '../lib/plugin-author.ts';
 import { go } from '../lib/router.ts';
 import { agentName, todoClock } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -22,6 +23,7 @@ import { menuOfTask } from '../tasks/task-menu.ts';
 import { TodoTools } from '../tasks/TodoLine.tsx';
 import { TodoWidget } from '../tasks/TodoWidget.tsx';
 import { AttachmentList } from './Attachments.tsx';
+import { PluginByline } from './PluginByline.tsx';
 import { startIdOf, startOf } from './task-start.ts';
 
 /** The start as a message for the chat's own body: a person's words, so no ask or app block runs from a task's notes. */
@@ -40,6 +42,7 @@ export function TaskStart(props: { taskId: string; roomId: string; lines: readon
   if (!task || !start) return null;
   const id = startIdOf(task.id);
   const words = start.body !== '' || start.files.length > 0;
+  const plugin = pluginBy(start.authorId);
   const person = isPersonId(start.authorId);
   const open = start.authorId === SYSTEM_ID || start.authorId === HUMAN_ID ? undefined
     : person ? () => go.person(start.authorId) : () => go.agent(start.authorId);
@@ -48,9 +51,11 @@ export function TaskStart(props: { taskId: string; roomId: string; lines: readon
       {words && <article class={`message ${start.own ? 'human' : person ? 'person' : 'agent'} task-start`} data-message-id={id} {...menu}>
         {!start.own && (
           <div class="message-author">
-            {open && <AgentAvatar agentId={start.authorId} size={26} onClick={open} />}
-            {open ? <button type="button" class="author-name" onClick={open}>{agentName(start.authorId)}</button>
-              : <span class="author-name">{agentName(start.authorId)}</span>}
+            {plugin ? <PluginByline authorId={start.authorId} plugin={plugin} /> : <>
+              {open && <AgentAvatar agentId={start.authorId} size={26} onClick={open} />}
+              {open ? <button type="button" class="author-name" onClick={open}>{agentName(start.authorId)}</button>
+                : <span class="author-name">{agentName(start.authorId)}</span>}
+            </>}
           </div>
         )}
         <div class="message-content">

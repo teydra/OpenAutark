@@ -6,6 +6,7 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ref, showChats } from './outbox-chats.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
 
@@ -35,13 +36,15 @@ const tell = (message: object) => port.onmessage!({ data: JSON.stringify(message
 function pc({ id, method, params }: Frame): void {
   const answer = (result: unknown) => tell({ t: 'link', f: { id, result } });
   if (method === 'system.info') { answer({ version: OLDEST_PC, deviceName: 'PC' }); return; }
-  if (method === 'session.info') { setImmediate(answer, { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] }); return; } // after the link is open, as over a real one
+  if (method === 'session.info') { setImmediate(answer, { kind: 'owner', chatRefs: true, capabilities: [], secure: true, allowedMethods: [] }); return; } // after the link is open, as over a real one
   if (method !== 'messages.send') { answer({ ok: true }); return; }
   const lost = lose;
   lose = undefined;
   asked.push(String(params!.clientId));
   if (lost === 'request') return;
-  const message = desk.chats.send({ conversationId: String(params!.conversationId), body: String(params!.body), authorId: 'human', clientId: String(params!.clientId) });
+  const conversationId = String(params!.conversationId);
+  assert.equal(params!.chatRef, ref(conversationId));
+  const message = desk.chats.send({ conversationId, meta: { chatRef: ref(conversationId) }, body: String(params!.body), authorId: 'human', clientId: String(params!.clientId) });
   if (lost !== 'answer') answer(message);
 }
 
@@ -63,6 +66,7 @@ const shown = (chat: string) => messagesFor(chat).peek().map((message) => `${mes
 for (const [lost, what] of [['answer', 'the PC had taken the message'], ['request', 'the PC had not got the message']] as const) {
   test(`the channel changes under a Send, ${what}: it is in the chat once, and nothing looks failed`, async () => {
     const chat = desk.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+    await showChats(chat);
     const there = () => desk.chats.messages(chat).map((message) => message.body);
     messagesFor(chat).value = [];
     tell({ t: 'link.state', up: true, pc: 'PC' });

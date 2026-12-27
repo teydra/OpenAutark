@@ -20,6 +20,8 @@ import type { Signal } from '@preact/signals';
 import type { Message } from '../../shared/model/chat.ts';
 import { previewable } from '../../shared/model/call.ts';
 import { rpc } from './rpc.ts';
+import { conversationMap, currentRef } from './chat-map.ts';
+import { session, sessionConfirmed } from './session.ts';
 import { byPlace, isSending, newestStoredSeq, placedLocally, withSending } from './chat-order.ts';
 import { forgetChatTicks, forgetLineTick } from './kept-ticks.ts';
 import { readsLocal, storeRead, whenStoreRead } from './local-store.ts';
@@ -71,11 +73,54 @@ const listEpoch = new Map<string, number>();
 /** Per chat whose newest page is on its way: the lines and removals (null) that arrived meanwhile – newer than the page. */
 const inFlight = new Map<string, Map<string, Message | null>>();
 const pageLoads = new Map<string, Promise<void>>();
+const legacy = new Set<string>();
 const listHooks = new Set<(conversationId: string) => void>();
+
+// While a browser reads its copy, a summary or even an edit can arrive first. Only a
+// newest page (including an empty one) or forgetting the chat supersedes the whole copy.
+interface CopyChanges { ref: string; lines: Map<string, Message | null>; before?: number }
+let readingCopy: { pending: Map<string, CopyChanges | null>; refFor: (id: string) => string | undefined } | undefined;
+
+export function beginListRestore(refFor: (id: string) => string | undefined): () => void {
+  const read = { pending: new Map<string, CopyChanges | null>(), refFor };
+  readingCopy = read;
+  return () => { if (readingCopy === read) readingCopy = undefined; };
+}
+
+function changesFor(id: string): CopyChanges | undefined {
+  if (!readingCopy) return;
+  const { pending, refFor } = readingCopy;
+  const known = pending.get(id);
+  if (known === null) return;
+  const ref = refFor(id);
+  if (!ref || (known && known.ref !== ref)) { pending.set(id, null); return; }
+  if (known) return known;
+  const changes = { ref, lines: new Map<string, Message | null>() };
+  pending.set(id, changes);
+  return changes;
+}
 
 /** A (re)connect (store.loadAll): the lines held here may carry another PC's seqs now. */
 export function newEpoch(): void {
   epoch += 1;
+  legacy.clear();
+  inFlight.clear();
+  pageLoads.clear();
+  refreshQueue.length = 0;
+  refreshing = 0;
+}
+
+/** Older PCs cannot check a reference. A cached summary alone never permits a number-only request. */
+export function legacyHere(id: string): void {
+  legacy.add(id);
+}
+
+export function canReadLines(id: string): boolean {
+  const chat = conversationMap.peek().get(id);
+  if (chat?.chatRef) return true; // rpc.ts checks the link before sending a bound request
+  const link = session.peek();
+  if (!chat) return !link && epoch === 0;
+  return legacy.has(id) && (!link || (sessionConfirmed() && !link.chatRefs));
 }
 
 /** Called after any change of a chat's lines (pwa/device-copy.ts keeps a browser's copy with it, pwa/local-page.ts a chat's summary). */
@@ -124,6 +169,7 @@ export function putMessage(message: Message, create = false, refresh = true): vo
   if (sending) message = { ...message, seq: newestStoredSeq(list?.peek() ?? []) };
   else if (local) message = placedLocally(message);
   if (!sending) inFlight.get(id)?.set(message.id, message); // a line on its way is no page's business (withSending keeps it)
+  if (!sending && !local) changesFor(id)?.lines.set(message.id, message);
   if (!list && !create) return;
   list ??= messagesFor(id);
   if (!sending && !local) {
@@ -155,20 +201,54 @@ export function putMessage(message: Message, create = false, refresh = true): vo
 export function dropMessage(conversationId: string, id: string): void {
   forgetLineTick(conversationId, id);
   inFlight.get(conversationId)?.set(id, null);
+  changesFor(conversationId)?.lines.set(id, null);
   const list = messages.get(conversationId);
   if (!list?.value.some((message) => message.id === id)) return;
   list.value = list.value.filter((message) => message.id !== id);
   listChanged(conversationId);
 }
 
-/** A chat that is gone (removed, or no longer this device's): its lines go too. */
+/** The chat's lines here from before this time, by id; one on its way is none of them. */
+export function linesBefore(conversationId: string, before: number): string[] {
+  return (messages.get(conversationId)?.peek() ?? []).filter((message) => message.createdAt < before && !isSending(message)).map((message) => message.id);
+}
+
+/** The chat's lines from before this time went as old ones (runtime/chat/old-lines.ts): in one step. */
+export function dropBefore(conversationId: string, before: number, removed?: ReadonlySet<string>): void {
+  const changes = changesFor(conversationId);
+  if (changes && !removed) changes.before = Math.max(changes.before ?? before, before);
+  const list = messages.get(conversationId);
+  const old = new Set(linesBefore(conversationId, before).filter((id) => !removed || removed.has(id)));
+  if (changes && removed) for (const id of old) changes.lines.set(id, null);
+  if (!list || !old.size) return;
+  for (const id of old) { forgetLineTick(conversationId, id); inFlight.get(conversationId)?.set(id, null); }
+  list.value = list.value.filter((message) => !old.has(message.id));
+  listChanged(conversationId);
+}
+
+/** A chat that is gone (removed, or no longer this device's): its lines go too, and the ticks kept for them. */
 export function forgetChat(conversationId: string): void {
   forgetChatTicks(conversationId);
-  if (!messages.delete(conversationId)) return;
-  listsVersion.value = listsVersion.peek() + 1;
+  forgetLines(conversationId);
+}
+
+/** The lines held under this number may be another chat's: they go and are read again. The kept ticks stay – they belong to a
+ *  line's own id, so they fit no other chat, and a confirmed line must not fall back to one tick while the PC is asked. */
+export function forgetLines(conversationId: string): void {
+  readingCopy?.pending.set(conversationId, null);
+  legacy.delete(conversationId);
+  inFlight.delete(conversationId);
+  pageLoads.delete(conversationId);
+  const queued = refreshQueue.indexOf(conversationId);
+  if (queued >= 0) refreshQueue.splice(queued, 1);
   listEpoch.delete(conversationId);
   pageFloor.delete(conversationId);
   historyComplete.delete(conversationId);
+  const list = messages.get(conversationId);
+  if (!list) return;
+  messages.delete(conversationId);
+  list.value = []; // readers already holding the old signal must not keep showing it
+  listsVersion.value = listsVersion.peek() + 1;
   listChanged(conversationId);
 }
 
@@ -177,16 +257,33 @@ export function forgetChat(conversationId: string): void {
  * PC's page replaces it, never over lines the PC gave. Lines on their way that are already there (the outbox's, put back at
  * start) stay after them.
  */
-export function restoreList(conversationId: string, list: readonly Message[]): void {
+export function restoreList(conversationId: string, list: readonly Message[], chatRef?: string): boolean {
   const here = messages.get(conversationId)?.value ?? [];
-  if (!list.length || here.some((line) => !isSending(line)) || listEpoch.has(conversationId)) return; // the PC was first
+  const changes = chatRef ? readingCopy?.pending.get(conversationId) : undefined;
+  if (!list.length || changes === null || (changes && changes.ref !== chatRef)) return false;
+  if (changes) {
+    const merged = new Map<string, Message>();
+    for (const line of list) {
+      const current = changes.lines.get(line.id);
+      if (current === null) continue;
+      const kept = current ?? line;
+      if (changes.before === undefined || kept.createdAt >= changes.before) merged.set(line.id, kept);
+    }
+    for (const line of here) if (!isSending(line)) merged.set(line.id, line);
+    list = [...merged.values()];
+  } else if (here.some((line) => !isSending(line)) || listEpoch.has(conversationId)) return false;
   const placed = readsLocal() ? list.map(placedLocally) : list;
   const sorted = placed.filter((line) => !isSending(line)).sort((a, b) => a.seq - b.seq);
-  if (!sorted.length) return;
+  if (!sorted.length) {
+    if (changes) listChanged(conversationId); // a removal arrived before its line
+    return false;
+  }
   messagesFor(conversationId).value = withSending(sorted, here);
   pageFloor.set(conversationId, sorted[0].seq);
   historyComplete.delete(conversationId);
   listEpoch.delete(conversationId); // from no connection: its first new line or its opening brings the PC's page
+  if (changes) listChanged(conversationId); // an edit below the temporary floor may not have reached the watcher
+  return true;
 }
 
 /**
@@ -216,8 +313,13 @@ export function refreshSoon(conversationId: string): void {
 function pumpRefresh(): void {
   while (refreshing < REFRESH_PARALLEL && refreshQueue.length) {
     const id = refreshQueue.shift() as string;
+    const connection = epoch;
     refreshing += 1;
-    void loadMessages(id).catch(() => undefined).finally(() => { refreshing -= 1; pumpRefresh(); });
+    void loadMessages(id).catch(() => undefined).finally(() => {
+      if (connection !== epoch) return;
+      refreshing -= 1;
+      pumpRefresh();
+    });
   }
 }
 
@@ -229,9 +331,14 @@ export function behind(list: readonly Message[], last: Message): boolean {
 /** The chat's newest page – one request per chat at a time (a second caller shares it); in a phone app the lines are here already, or come from its store at once. */
 export function loadMessages(conversationId: string): Promise<void> {
   if (readsLocal()) return storeRead.peek() ? Promise.resolve() : Promise.all([...openHooks].map((fn) => fn(conversationId))).then(() => undefined);
+  if (!canReadLines(conversationId)) return Promise.resolve();
   let load = pageLoads.get(conversationId);
   if (!load) {
-    load = loadPage(conversationId).finally(() => { pageLoads.delete(conversationId); inFlight.delete(conversationId); });
+    load = loadPage(conversationId).finally(() => {
+      if (pageLoads.get(conversationId) !== load) return; // the number may already be loading another chat
+      pageLoads.delete(conversationId);
+      inFlight.delete(conversationId);
+    });
     pageLoads.set(conversationId, load);
   }
   return load;
@@ -240,7 +347,10 @@ export function loadMessages(conversationId: string): Promise<void> {
 async function loadPage(conversationId: string): Promise<void> {
   const arrived = new Map<string, Message | null>();
   inFlight.set(conversationId, arrived);
-  const page = await rpc.call('messages.list', { conversationId, limit: PAGE });
+  const chatRef = currentRef(conversationId);
+  const page = await rpc.call('messages.list', { conversationId, ...(chatRef ? { chatRef } : {}), limit: PAGE });
+  if (inFlight.get(conversationId) !== arrived || currentRef(conversationId) !== chatRef) return;
+  readingCopy?.pending.set(conversationId, null);
   const sorted = page.slice().sort((a, b) => a.seq - b.seq);
   if (sorted.length) pageFloor.set(conversationId, sorted[0].seq);
   else pageFloor.delete(conversationId);
@@ -267,17 +377,23 @@ export function listIsLive(conversationId: string): boolean {
 /** Loads one older page (in a phone app: the lines before its oldest one, by id); returns how many messages were added. */
 export async function loadOlder(conversationId: string): Promise<number> {
   if (!storeRead.peek()) { // the phone still reads its own older lines: those first, a PC only for what comes before them
-    const before = messages.get(conversationId)?.peek().length ?? 0;
+    const original = messages.get(conversationId), ref = currentRef(conversationId);
+    const before = original?.peek().length ?? 0;
     await whenStoreRead();
+    if ((original && original !== messages.get(conversationId)) || ref !== currentRef(conversationId)) return 0;
     const added = (messages.get(conversationId)?.peek().length ?? 0) - before;
     if (added > 0) return Math.min(added, PAGE); // the list's window grows by one page, not by the whole history
   }
-  if (historyComplete.has(conversationId)) return 0;
+  if (!canReadLines(conversationId) || historyComplete.has(conversationId)) return 0;
   const list = messagesFor(conversationId);
   const oldest = list.value.find((message) => !isSending(message));
   if (!oldest) return 0;
   const local = readsLocal();
-  const answer = await rpc.call('messages.list', local ? { conversationId, before: oldest.id, limit: PAGE } : { conversationId, beforeSeq: oldest.seq, limit: PAGE });
+  const connection = epoch, chatRef = currentRef(conversationId);
+  const answer = await rpc.call('messages.list', {
+    conversationId, ...(chatRef ? { chatRef } : {}), ...(local ? { before: oldest.id } : { beforeSeq: oldest.seq }), limit: PAGE,
+  });
+  if (connection !== epoch || messages.get(conversationId) !== list || currentRef(conversationId) !== chatRef) return 0;
   const page = local ? answer.map(placedLocally) : answer;
   if (page.length < PAGE) historyComplete.add(conversationId);
   if (page.length) pageFloor.set(conversationId, Math.min(pageFloor.get(conversationId) ?? oldest.seq, ...page.map((message) => message.seq)));
@@ -292,14 +408,21 @@ export async function loadOlder(conversationId: string): Promise<number> {
  * that line's id in a phone app (its seqs are its own), else by the seq (`atLeast`: the summary's lastSeq, silent lines too).
  */
 export function markRead(conversationId: string, atLeast = 0): Promise<unknown> {
+  if (!canReadLines(conversationId)) return Promise.resolve();
   const newest = newestStored(conversationId);
+  const chatRef = currentRef(conversationId);
+  const target = { id: conversationId, ...(chatRef ? { chatRef } : {}) };
   if (readsLocal()) {
     if (!newest) return Promise.resolve();
     // 08.12.2026 (FCMXDOK0): the phone's list shows its read mark at once – the PC's 'reads' unit only confirms it; a call
     // that fails takes it back (pwa/local-page.ts readHere), so the phone never shows read what the PC does not know.
     const back = [...readHooks].map((fn) => fn(conversationId, newest.id));
-    return rpc.call('chats.markRead', { id: conversationId, messageId: newest.id }).catch((error: unknown) => { for (const undo of back) undo(); throw error; });
+    const list = messages.get(conversationId);
+    return rpc.call('chats.markRead', { ...target, messageId: newest.id }).catch((error: unknown) => {
+      if (messages.get(conversationId) === list && currentRef(conversationId) === chatRef) for (const undo of back) undo();
+      throw error;
+    });
   }
   const seq = Math.max(newest?.seq ?? 0, atLeast);
-  return seq > 0 ? rpc.call('chats.markRead', { id: conversationId, seq }) : Promise.resolve();
+  return seq > 0 ? rpc.call('chats.markRead', { ...target, seq }) : Promise.resolve();
 }

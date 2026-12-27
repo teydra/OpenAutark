@@ -7,6 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {}; // makes lib/outbox.ts build its page adapter, replaced by a map below
 const { rpc, RpcError } = await import('../../../src/ui/lib/rpc.ts');
@@ -29,18 +30,21 @@ Object.assign(pageStorage!, {
   async remove(key: string) { disk.delete(key); },
   async values(prefix: string) { return [...disk].filter(([key]) => key.startsWith(prefix)).map(([, value]) => structuredClone(value)); },
 });
-negotiated.value = session.value = { kind: 'owner', secure: true, allowedMethods: [] } as never;
+negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { dictatedDrafts, markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
+const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+conversations.value = ['I', 'I2', 'I3', 'I4', 'J', 'J2'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 rpc.status.value = 'open';
 startChatOutbox();
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const draft = (id: string) => draftFor(id).peek();
-const echo = (params: Record<string, unknown>) => ({ ...params, id: params.clientId, attachments: [], seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', state: 'final', silent: false, meta: {}, createdAt: Date.now() });
+const echo = (params: Record<string, unknown>) => ({ ...params, id: params.clientId, attachments: [], seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', state: 'final', silent: false, meta: { chatRef: params.chatRef }, createdAt: Date.now() });
 const refuse = async () => { throw new RpcError({ code: 'bad_request', message: 'Try another file.' }); };
 const of = (id: string) => calls.filter((params) => params.conversationId === id);
 /** The draft goes out as `body` at `level`; a refusal is answered after `during` ran (what the person does while the line is out). */
@@ -86,7 +90,7 @@ test('J: a refused dictated line keeps its unsure place and spoken flag beside n
   await sendRefused('J', 'normal', 'Paris', () => updateDraft('J', { text: 'new' }));
   assert.equal(draft('J').text, 'new\n\nParis');
   assert.deepEqual(draft('J').marks?.uncertain?.map(({ start, end }) => [start, end]), [[5, 10]], 'the mark stays on Paris, not on "new"');
-  assert.equal(dictatedDrafts.peek().has('J'), true, 'the spoken flag is back');
+  assert.equal(dictatedDrafts.peek().has(recordKey('J')), true, 'the spoken flag is back');
   answer = async (params) => echo(params);
   await sendDraft({ conversationId: 'J', body: draft('J').text, level: 'normal', mentions: () => [] });
   const retry = of('J')[1] as { marks?: { uncertain?: { start: number; end: number }[] }; speech?: unknown };

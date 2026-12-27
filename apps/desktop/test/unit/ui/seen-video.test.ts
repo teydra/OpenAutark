@@ -14,12 +14,14 @@ import { callShare } from '../../../src/ui/chat/call/call-view.ts';
 import { PeopleSeen, seenPeers } from '../../../src/ui/chat/call/people-call.ts';
 import { watchSeen } from '../../../src/ui/chat/call/seen-video.ts';
 import { lastLook } from '../../../src/ui/chat/call/share-link.ts';
+import { recordKey } from '../../../src/ui/chat/composer/record-take.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { session } from '../../../src/ui/lib/session.ts';
+import { negotiated, session } from '../../../src/ui/lib/session.ts';
 import { conversations } from '../../../src/ui/lib/store.ts';
 
 const CHAT = 'ch_seen0000001';
 const CALL = 'call_seen_1';
+const chatRef = 'ref:seen';
 
 interface Video { videoWidth: number; videoHeight: number; readyState: number; srcObject: unknown }
 type Stream = MediaStream & { size: [number, number]; dead?: true };
@@ -66,11 +68,15 @@ function page(t: { after(fn: () => void): void }) {
   let onOpen: () => void = () => undefined;
   const { call, on } = rpc;
   const before = rpc.onOpen;
-  session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as typeof session.value;
+  const status = rpc.status.peek();
+  rpc.status.value = 'open';
+  session.value = { kind: 'owner', chatRefs: true, allowedMethods: [], capabilities: [] } as unknown as typeof session.value;
+  negotiated.value = session.value;
+  t.after(() => { negotiated.value = null; rpc.status.value = status; });
   rpc.call = (async (method: string, params: Record<string, unknown>) => { sent.push([method, params]); return method === 'calls.videos' ? { device: 'pc' } : { taken: true }; }) as typeof rpc.call;
   rpc.on = ((event: string, handler: (data: unknown) => void) => { if (event === 'calls.look') onLook = handler; return () => undefined; }) as typeof rpc.on;
   rpc.onOpen = ((handler: () => void) => { onOpen = handler; return () => undefined; }) as typeof rpc.onOpen;
-  conversations.value = [{ id: CHAT, settings: { room: true }, members: [] }] as unknown as typeof conversations.value;
+  conversations.value = [{ id: CHAT, chatRef, settings: { room: true }, members: [] }] as unknown as typeof conversations.value;
   const calls = signal<readonly LiveCall[]>([{ callId: CALL, conversationId: CHAT, state: 'running' }] as unknown as LiveCall[]);
   const seen = new PeopleSeen();
   const shows = (from: string, name: string, kind: 'camera' | 'screen' | null, source?: Stream) =>
@@ -111,7 +117,7 @@ test('a look draws the chosen videos and the own share into one picture, each wi
   p.shows('mia', 'Mia', 'camera', mia);
   p.shows('sam', 'Sam', 'screen', sam);
   p.shows('guest:7', 'Kim', 'camera', stream(640, 360));
-  callShare.value = { kind: 'screen', conversationId: CHAT, stream: stream(1920, 1080) };
+  callShare.value = { kind: 'screen', conversationId: CHAT, callId: CALL, chatRef, author: recordKey(CHAT), scope: 'owner', stream: stream(1920, 1080) };
   pcSays(['mia', 'sam'].map((name) => ({ device: name, name, kind: 'camera', person: name, via: ['pc'], seenBy: ['Ava'] })));
   await flush();
   const frames = await p.ask([{ from: 'mia', name: 'Mia · camera' }, { name: 'Stan · office · screen' }, { from: 'sam', name: 'Sam · screen' }]);
@@ -120,6 +126,22 @@ test('a look draws the chosen videos and the own share into one picture, each wi
   assert.deepEqual(made.filter((video) => video.srcObject === mia || video.srcObject === sam).length, 2);
   assert.ok(!made.some((video) => (video.srcObject as Stream | null)?.size.join() === '640,360' && video.srcObject !== mia), 'the guest was not chosen: their stream is not even read');
   assert.equal(lastLook.value?.by, 'Ava', 'this device\'s own screen was in it');
+});
+
+test('a composed look cannot send an earlier picture after the chat number changes hands', async (t) => {
+  const p = page(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  pcSays();
+  p.shows('mia', 'Mia', 'camera', stream(640, 360));
+  callShare.value = { kind: 'screen', conversationId: CHAT, callId: CALL, chatRef, author: recordKey(CHAT), scope: 'owner', stream: stream(1920, 1080) };
+  await flush();
+  await p.ask([{ from: 'mia', name: 'Mia' }, { name: 'Screen' }], { frames: 2 });
+  assert.deepEqual(words, ['Mia', 'Screen']);
+  conversations.value = [{ ...conversations.peek()[0], chatRef: 'ref:another' }];
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.equal(p.sent.some(([method]) => method === 'calls.lookFrame'), false);
+  assert.equal(lastLook.peek(), null);
 });
 
 test('only the named device answers; a video that does not come is left out, and none at all is an empty answer', async (t) => {

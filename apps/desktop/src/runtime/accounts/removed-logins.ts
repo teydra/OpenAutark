@@ -26,13 +26,13 @@ import type { Db } from '../db/database.ts';
 import { severalCeos } from '../company/rules.ts';
 import type { Logger } from '../contracts.ts';
 import { planFrom } from '../devices/sync/employee.ts';
-import { removeLoginFiles } from '../devices/sync/login-cleanup.ts';
+import { endLogin } from '../devices/sync/login-cleanup.ts';
 import { callCompany } from '../root/companies.ts';
 import { keepRemoved, removedIn } from '../root/home-owners.ts';
 import { bound, owners, recorded, used as wasCompany } from '../root/person.ts';
 import { KvRepo } from '../store/kv.ts';
 import { loginStores } from '../system/paths.ts';
-import { loginDir, loginFiles, ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
+import { ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
 import { homeKey, otherCompanies, otherUse } from './company-homes.ts';
 import { byAddress } from './address-home.ts';
 import { homeLoginKey, loginKey, whoseKey } from './dismissed.ts';
@@ -313,8 +313,7 @@ export class RemovedLogins {
     using leases = new DisposableStack();
     const used = otherUse(app, home, leases, (folder) => !wasCompany(folder), after); // a folder that never was a company has no say
     if (used) return true;
-    const files = loginFiles(provider).map((name) => path.join(loginDir({ provider, home })!, name));
-    if (used === undefined || await removeLoginFiles(files) < files.length) {
+    if (used === undefined || !(await endLogin({ provider, home }))) {
       this.deps.log?.warn('removed plan not signed out here yet', { provider, reason: used === undefined ? 'a company here cannot be read' : 'a login file cannot be deleted' });
       return false;
     }

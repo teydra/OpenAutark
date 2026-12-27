@@ -519,6 +519,54 @@ test('a new call right after the hang-up: the last words still come in, whole or
   }
 });
 
+test('a new call while the last turn already runs: a next sentence still on its way comes in, whole or in part, then the voice is gone', async () => {
+  for (const [whole, ends] of [[true, 'a new call'], [false, 'a new call'], [false, 'an agent of ours']] as const) {
+    const w = world('Ava: no\nBen: no');
+    const first = await w.call();
+    first.message({ type: 'session.input_transcript.delta', delta: 'Send Anna a message' });
+    await w.hangUp();
+    await w.pass(200);
+    first.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Send Anna a message' } });
+    await w.flush();
+    assert.equal(w.asks(first).length, 1, 'its last turn began with the first sentence');
+    await w.pass(300);
+    const second = ends === 'a new call' ? await w.call('call_2') : undefined;
+    if (!second) w.voice.parting.leaves('call_1');
+    await w.pass(600); // 1.1 s after the hang-up: Live has the text of what was said right before it
+    if (whole) says(first, 'And book the table');
+    else first.message({ type: 'session.input_transcript.delta', delta: 'And book the table' });
+    await w.pass(LAST_WORDS_MS - 1_100 - 1);
+    assert.equal(first.closedWith, undefined, 'the last words have their time');
+    await w.pass(1);
+    assertClosed(w, first);
+    assert.equal(w.asks(first).length, 1);
+    assert.deepEqual(['Send Anna a message', 'And book the table'].map((text) => w.lines().filter((line) => line.includes(text)).length), [1, 1], `${ends}, ${whole ? 'whole' : 'in part'}: each sentence is a line, once`);
+    assert.deepEqual(w.turnEvents().at(-1), { type: LAST_TURN, ms: 0 });
+    if (second) assert.equal(second.closedWith, undefined, 'the new call\'s voice is untouched');
+    w.voice.stop();
+  }
+});
+
+test('a new call while the last turn already runs: the voice still hands over in that time, once, and nothing after it', async () => {
+  const w = world('Ava: no\nBen: no');
+  const first = await w.call();
+  first.message({ type: 'session.input_transcript.delta', delta: 'Send Anna a message' });
+  await w.hangUp();
+  first.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Send Anna a message' } });
+  await w.pass(500);
+  assert.equal(w.asks(first).length, 1);
+  await w.call('call_2');
+  handsOver(first, 'Send Anna a message');
+  await w.pass(LAST_WORDS_MS - 500);
+  assertClosed(w, first);
+  handsOver(first, 'Book the table', 'item_2');
+  await w.pass(60_000);
+  assert.equal(w.avaTurns().length, 1, 'one turn for the one hand-over');
+  assert.match(noteOf(w.avaTurns()[0]), /Send Anna a message/);
+  assert.doesNotMatch(noteOf(w.avaTurns()[0]), /Book the table/);
+  w.voice.stop();
+});
+
 test('the provider ends the session in the middle of a sentence: what was heard of it is kept', async () => {
   const w = world();
   const socket = await w.call();

@@ -19,6 +19,8 @@ import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
+import { openedTarget, scopeOrigin } from '../chat/call/call-target.ts';
+import { leaveCall } from '../chat/call/lost-pc.ts';
 import { startCall, startOpened } from '../chat/call/call-start.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
@@ -221,14 +223,19 @@ export async function startScoped(params: { conversationId: string; scope?: Call
     return params.conversationId;
   }
   if (!params.scope) { await startCall(params.conversationId); return params.conversationId; }
-  const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
+  const { author, chatRef } = scopeOrigin(params.conversationId);
+  const opened = await rpc.call('calls.start', chatRef ? { ...params, chatRef } : params).catch((error: unknown) => {
     // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
     if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPc('calls to picked agents or everyone'));
     throw error;
   });
-  if (opened.live) putLive(opened.live);
   const home = opened.live?.conversationId ?? params.conversationId;
-  await startOpened(home, opened.callId);
+  const target = await openedTarget(home, opened.chatRef, author).catch((error: unknown) => {
+    void leaveCall(rpc.call, opened.callId, true).catch(() => undefined);
+    throw error;
+  });
+  if (opened.live) putLive(opened.live);
+  await startOpened(home, opened.callId, target);
   return home;
 }
 

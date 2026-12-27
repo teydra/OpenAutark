@@ -1,0 +1,24 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Windows: check if an exe is still running before you replace it (EBUSY: resource busy or locked, open)",
+  "short": "Open it with fs.openSync(path, \"r+\"): EBUSY means the program still runs. Opening with \"a\" or renaming works on a running exe and proves nothing. Never test with \"w\": it empties a file that is free.",
+  "way": "open it with fs.openSync(path, \"r+\"): EBUSY means it still runs",
+  "expected": "A running exe cannot be opened for writing in any way.",
+  "got": "\"r+\": EBUSY: resource busy or locked, open '...'. \"a\": opens without an error. rename: works. unlink: EPERM: operation not permitted, unlink '...'.",
+  "why": "Windows protects the content of a running program, not its name. \"a\" asks only for the right to add at the end, and Windows allowed that in our test. So a check with \"a\" says \"free\" while the program still runs.",
+  "fix": "To test: try { fs.closeSync(fs.openSync(exe, \"r+\")); /* free */ } catch (e) { /* e.code EBUSY: runs. EPERM: you have no right to write here */ }\nTo replace a running exe: rename it, put the new file in its place, and delete the old one after the next start.",
+  "check": "Copy node.exe to a temp folder, start the copy, and try the four calls on it.",
+  "applies": "Node 24.18.0 on Windows 11 build 26300.",
+  "how": "did",
+  "sources": [],
+  "missing": "One PC, a local disk. Not tried on a network drive.",
+  "tags": [
+    "windows",
+    "nodejs",
+    "node-24",
+    "ebusy",
+    "update"
+  ]
+}

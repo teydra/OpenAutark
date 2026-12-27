@@ -49,17 +49,17 @@ export interface DictationDeps {
   problem(): string | undefined;
   openMicrophone(onSamples: DictationSamples, signal: AbortSignal, onLost: () => void): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   /** `author` here and below: whose take it is (HearOptions.author); nothing goes out under anybody else. */
-  upload(blob: Blob, name: string, author?: string): Promise<FileRef>;
-  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true }, author?: string): Promise<ResultOf<'voice.transcribe'>>;
+  upload(blob: Blob, name: string, author?: string, chatRef?: string): Promise<FileRef>;
+  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true }, author?: string, chatRef?: string): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
   /** The transcription call was lost with the connection, not answered (absent: never). */
   lost?(error: unknown): boolean;
   /** The author cannot be reached for now (link down, somebody else here): a piece is held at once instead of waiting (absent: never). */
   offline?(author?: string): boolean;
   /** Holds a piece whose upload failed until the link is back (absent: such a piece is lost). */
-  hold?(blob: Blob, name: string, owner?: string, author?: string): Promise<HeldTake>;
+  hold?(blob: Blob, name: string, owner?: string, author?: string, chatRef?: string): Promise<HeldTake>;
   /** Deletes a held piece (its take was discarded). */
-  drop?(key: string, author?: string): void;
+  drop?(key: string, author?: string, chatRef?: string): void;
   /** F27: one line for the person in the status line (absent: none). */
   notice?(note: { title: string; body: string }): void;
   /** How a take is cut into pieces (absent: take-pieces.ts PieceCutter). */
@@ -74,10 +74,12 @@ export type Cutter = Pick<PieceCutter, 'push' | 'flush'>;
 /** F23: one piece of the latest take once heard, in order – its words, or why it was not heard; `ms`: its length. */
 export interface HeardPiece { ms: number; text?: string; error?: string }
 
-/** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to, who records it. */
+/** How a take is heard: the language hint, the local preview key and original chat reference, the draft its held pieces belong to, who records it. */
 export interface HearOptions {
   language?: string;
+  /** Local preview and cancellation only. Never sent as transcription context. */
   chatId?: string;
+  chatRef?: string;
   owner?: string;
   /** localAuthor() as the take began (absent: this page's connection, whoever it is – the recorder's live words). */
   author?: string;
@@ -88,10 +90,10 @@ export interface HearOptions {
 export type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 
 /** A piece's file as it goes up: always a 16 kHz WAV. A whole take's `sound`: that too, or Ogg Opus (audio/ogg) once it is long (ogg-opus.ts). */
-export interface TakeFile { blob: Blob; name: string }
+export interface TakeFile { blob: Blob; name: string; author?: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). `holding`: its one place in this page (holdPiece). */
-export interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; author?: string; stored?: Promise<Stored>; holding?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+export interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; author?: string; chatRef?: string; stored?: Promise<Stored>; holding?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 export interface Take {
   mic: Pick<Microphone, 'close'> | null;

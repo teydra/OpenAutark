@@ -98,6 +98,12 @@ registerHooks({ load: (url, context, next) => (url === slotUrl.href ? { format: 
 
 const { TAKE_MAX_BYTES, dropTake, loadTake, newTake, saveTake, whyUnkept } = await import('../../../src/ui/pwa/takes.ts');
 const { dismissToast, toasts } = await import('../../../src/ui/lib/toasts.ts');
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+conversations.value = [
+  'ch_h6', 'ch_slot_switch', 'ch_camera_true', 'ch_camera_false', 'ch_camera_pc', 'ch_camera_left',
+  'ch_camera_again', 'ch_camera_full', 'ch_camera_retake_pc', 'ch_photo_nothing changed',
+  'ch_photo_another person came', 'ch_photo_the chat was left',
+].map((id) => ({ id, chatRef: `ref/${id}`, members: [] })) as never;
 const { useRecordSlot } = await import('../../../src/ui/chat/composer/RecordBar.tsx');
 const { endUnsaved, leftMidTake, recordTake, unsentTake, useRecorder } = await import('../../../src/ui/blocks/ui/recorder.ts');
 
@@ -610,7 +616,7 @@ test('Retake where the camera app records names the take it replaces; a cancelle
   const old = { ...take('old video', 1), mime: 'video/webm' };
   const { session } = await import('../../../src/ui/lib/session.ts');
   const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
-  session.value = { kind: 'device', secure: true, allowedMethods: [] };
+  session.value = { kind: 'device', chatRefs: true, secure: true, allowedMethods: [] };
   const key = recordKey('ch_h6');
   await saveTake(key, old);
   await withCamera(async () => {
@@ -643,7 +649,7 @@ test('a mounted record slot follows the person as well as the chat', async () =>
   const { loadSession } = await import('../../../src/ui/lib/session.ts');
   const { recordKey } = await import('../../../src/ui/chat/composer/record-take.ts');
   const chat = 'ch_slot_switch';
-  const owner = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+  const owner = () => loadSession(async () => ({ kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] }));
   await owner();
   const key = recordKey(chat), mine = take('mine', 3);
   await saveTake(key, mine);
@@ -654,7 +660,7 @@ test('a mounted record slot follows the person as well as the chat', async () =>
     const draw = () => act(() => render(h(Slot, {}), root));
     draw(); await until(() => !!slot.bar);
     assert.ok(slot.bar);
-    await loadSession(async () => ({ kind: 'person', secure: true, allowedMethods: [], person: { id: 'per_else' } }) as never);
+    await loadSession(async () => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id: 'per_else' } }) as never);
     draw();
     for (let i = 0; i < 10; i++) await settle(); // longer than the look for a take needs
     assert.equal(slot.bar, null);
@@ -670,7 +676,7 @@ test('a mounted record slot follows the person as well as the chat', async () =>
 
 const signIn = async (who: object) => {
   const { loadSession } = await import('../../../src/ui/lib/session.ts');
-  await loadSession(async () => ({ secure: true, allowedMethods: [], ...who }) as unknown as SessionInfo);
+  await loadSession(async () => ({ chatRefs: true, secure: true, allowedMethods: [], ...who }) as unknown as SessionInfo);
 };
 const member = (id: string) => signIn({ kind: 'person', person: { id } });
 

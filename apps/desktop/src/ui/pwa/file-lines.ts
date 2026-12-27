@@ -18,8 +18,9 @@ import { fileFacts, FileTooLarge, readStored, settled } from '../lib/files.ts';
 import { storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { viewKind } from '../workspace/media-facts.ts';
-import { dropFiles, fileNamed, filesReady, filesWithoutLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine, saveAhead, savedAhead } from './kept-files.ts';
+import { dropFiles, factsRead, fileNamed, filesReady, filesWithoutLines, heldLines, holdsFile, keptFor, linesGone, namedAs, onFileKept, pictureRoom, rememberFromLine, saveAhead, savedAhead } from './kept-files.ts';
 import type { Ahead } from './kept-file-rows.ts';
+import { belongs, localLine, parentOf } from './local-history.ts';
 import { lineOf } from './unit-views.ts';
 import type { PhoneUnits, UnitChange } from './units.ts';
 
@@ -70,7 +71,7 @@ function mediaKind(src: string, declared: unknown): string {
 const names = (line: Message | null | undefined, file: string): boolean => !!line && filesOf(line).some(({ id }) => id === file);
 
 export interface FileLinesOptions {
-  units: Pick<PhoneUnits, 'onChange'>;
+  units: Pick<PhoneUnits, 'onChange' | 'onPulled' | 'atEnd' | 'pick'>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -192,30 +193,116 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     })().catch(() => wanted.clear()).finally(() => { running = false; fetchSoon(); });
   };
 
+  // A chat can disappear pages before a line moves from it. Keep only the affected addresses between pages.
+  // The first completed pull also checks changes saved before an interruption, which the PC will not send twice.
+  const chats = new Map<string, string | undefined | null>(); // parent or removal
+  const touched = new Map<string, string | null>(); // line → destination or removal
+  const pending = new Set<string>();
+  let first = true;
+  let revision = 0;
+
   const changed = (changes: readonly UnitChange[]) => {
     const lines = new Map<string, Message | null>();
-    const chats = new Set<string>();
+    const gone = new Set<string>();
+    let changedChat = false;
     for (const { k, id, s } of changes) {
-      if (k === 'messages') lines.set(id, s ? lineOf(s) : null);
-      else if (k === 'conversations' && !s) chats.add(id);
+      if (k === 'messages') {
+        const line = s ? lineOf(s) : null;
+        touched.set(id, line?.conversationId ?? null);
+        lines.set(id, line);
+      } else if (k === 'conversations') {
+        changedChat = true;
+        chats.set(id, s ? parentOf(s) : null);
+        if (!s) gone.add(id);
+      }
     }
-    if (!lines.size && !chats.size) return;
+    if (!lines.size && !changedChat) return;
+    revision++;
     const whole = storeRead.peek();
-    if (whole) nameNow(); // from the lists as they were: a file kept a moment ago is named before its line goes
-    const lost = (id: string, chat: string, file: string) => chats.has(chat) || (lines.has(id) && !names(lines.get(id), file));
-    if (chats.size || [...lines.values()].includes(null)) {
+    if (whole) nameNow(); // while the lists still include a line that is going
+    if (gone.size || [...lines.values()].includes(null)) {
       each((line, chat) => {
-        for (const { id } of filesOf(line)) if (lost(line.id, chat, id) && keptFor(id).every((held) => unnamed.has(held))) { leaving.add(id); wanted.delete(id); }
+        if (!gone.has(chat) && !lines.has(line.id)) return;
+        for (const { id } of filesOf(line)) {
+          if (names(lines.get(line.id), id)) continue;
+          pending.add(id); // a load can finish between pages, before the move is known
+          wanted.delete(id);
+        }
       });
     }
-    void linesGone(lost).catch(() => undefined);
-    for (const line of lines.values()) {
-      if (!line) continue;
-      for (const { id, ref } of filesOf(line)) for (const held of keptFor(id)) { fileNamed(held, [[line.id, line.conversationId]]); if (ref) rememberFromLine(ref); }
-      if (whole) want(line); // else connected() finds it, or finds it gone again
-    }
+    if (whole) for (const line of lines.values()) if (line && !gone.has(line.conversationId)) want(line);
     fetchSoon();
   };
+
+  const reconcile = async (version: number) => {
+    const stale = () => stopped || version !== revision || !units.atEnd;
+    if (!first && !chats.size && !touched.size) return;
+    await whenStoreRead();
+    if (stale() || !(await factsRead()) || stale()) return;
+    const affected = (line: string, chat: string) => first || chats.has(chat) || touched.has(line);
+    const found = new Map<string, { chat: string; files: LineFile[] }>();
+    const see = (line: Message, chat: string) => {
+      if (touched.has(line.id) && touched.get(line.id) !== chat) return;
+      const parent = chats.get(chat);
+      if (parent === null || (chats.has(chat) && !belongs(line, chat, parent))) return;
+      const files = filesOf(line);
+      if (files.length) found.set(line.id, { chat, files });
+    };
+    if (first) each(see);
+    else for (const chat of new Set([...chats.keys(), ...touched.values()])) {
+      if (chat === null || chats.get(chat) === null) continue;
+      for (const line of messages.get(chat)?.peek() ?? []) if (affected(line.id, chat)) see(line, chat);
+    }
+
+    // A failed part of the store read can leave a list incomplete. Only look up missing candidates, in small
+    // batches. A leftover message row without its own matching chat is not evidence that the file may stay.
+    const missing = new Set<string>();
+    for (const [line, chat] of heldLines()) if (affected(line, chat) && !found.has(line)) missing.add(line);
+    const ids = [...missing];
+    for (let i = 0; i < ids.length; i += 64) {
+      const rows = await units.pick('messages', ids.slice(i, i + 64));
+      if (stale()) return;
+      if (!rows.length) continue;
+      const lines = rows.filter(({ id, s }) => s.id === id).map(({ s }) => localLine(s));
+      const parents = await units.pick('conversations', [...new Set(lines.map((line) => line.conversationId))]);
+      if (stale()) return;
+      const byId = new Map(parents.map(({ id, s }) => [id, s]));
+      for (const line of lines) {
+        const chat = byId.get(line.conversationId);
+        if (chat && belongs(line, line.conversationId, parentOf(chat))) see(line, line.conversationId);
+      }
+    }
+
+    // Nothing waits between naming the surviving lines and pruning the obsolete ones. A later page
+    // invalidates a read still in flight; its completion checks both sets of changes together.
+    for (const [line, { chat, files }] of found) for (const { id, ref } of files) {
+      pending.delete(id);
+      leaving.delete(id);
+      for (const held of keptFor(id)) {
+        if (fileNamed(held, [[line, chat]]) && ref) rememberFromLine(ref);
+      }
+    }
+    if (pending.size) {
+      const unbound = new Set(filesWithoutLines());
+      for (const id of pending) {
+        const held = keptFor(id);
+        if (!held.length) leaving.add(id);
+        for (const file of held) if (unbound.has(file)) { leaving.add(id); unnamed.add(file); }
+      }
+      pending.clear();
+      nameNow();
+    }
+    await linesGone((line, chat, file) => {
+      if (!affected(line, chat)) return false;
+      const current = found.get(line);
+      return current?.chat !== chat || !current.files.some(({ id }) => id === file);
+    });
+    if (stale()) return;
+    first = false;
+    chats.clear();
+    touched.clear();
+  };
+  const pulled = () => { void reconcile(++revision).catch(() => undefined); }; // a failed read is retried at the next completion
 
   /** A new connection: pictures that came while there was none, or whose load broke, as long as there is room for them. */
   const connected = async () => {
@@ -235,6 +322,6 @@ export function watchFileLines({ units, now = Date.now, wait = (ms) => new Promi
     fetchSoon();
   };
 
-  const stops = [units.onChange(changed), onFileKept((id) => nameSoon([id])), rpc.onOpen(() => { void connected().catch(() => undefined); })];
+  const stops = [units.onChange(changed), units.onPulled(pulled), onFileKept((id) => nameSoon([id])), rpc.onOpen(() => { void connected().catch(() => undefined); })];
   return () => { stopped = true; for (const stop of stops) stop(); };
 }

@@ -99,6 +99,8 @@ export interface SessionInfo {
   voicedWindow?: true;
   /** This PC takes files of any size its disk has room for, and the `size` with a chunk of files.uploadChunk. Absent from older PCs: 300 MB at most, and they refuse the unknown key. */
   anySizeUpload?: true;
+  /** This runtime checks chatRef on sends, draft saves and upload chunks. */
+  chatRefs?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

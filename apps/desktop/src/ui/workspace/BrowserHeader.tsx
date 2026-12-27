@@ -19,6 +19,7 @@ import { displayAddress, isAppTab, tabWord } from './browser-model.ts';
 import { FindField } from './FindField.tsx';
 import { Omnibox } from './Omnibox.tsx';
 import { addressFocus, browserPages, command, findOpen, goTo, switchToTab, tabsOf } from './pages.ts';
+import { armPin } from './pin.ts';
 import { PaneMenu } from './PaneMenu.tsx';
 import { PathField } from './PathField.tsx';
 import { useSpace } from './space.ts';
@@ -92,7 +93,10 @@ export function BrowserHeader(props: { id: string | undefined }) {
       <IconButton icon="caret-right" label="Forward" size="small" disabled={!live || !page?.forward} onClick={() => go('forward')} />
       <IconButton icon="arrow-clockwise" label="Reload" size="small" disabled={!live} busy={live && page?.loading === true} onClick={() => go('reload')} />
       {PICKS && <IconButton icon="cursor-click" label="Pin an element (Esc ends)" size="small" disabled={!live} pressed={live && page?.picking === true}
-        onClick={() => { if (id) void command({ action: 'pick', id, on: page?.picking !== true }); }} />}
+        onClick={() => {
+          const on = page?.picking !== true;
+          if (id && armPin(id, on)) void command({ action: 'pick', id, on });
+        }} />}
       {app?.kind === 'file' || app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
         : app
         ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{tabWord(app)}</span></div></div>

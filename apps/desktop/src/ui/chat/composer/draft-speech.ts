@@ -6,8 +6,13 @@
 // Owns: the per-chat "dictated" mark. Never: dictation itself (composer/voice.ts) or the draft text (draft.ts).
 
 import { signal } from '@preact/signals';
+import { localAuthor } from '../../lib/draft-author.ts';
+import { recordKeyFor } from '../../pwa/take-rows.ts';
+import { draftTarget } from './draft-fields.ts';
 import type { Attachment, SpeechMeta } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
+
+const speechKey = (id: string) => recordKeyFor(localAuthor(), draftTarget(id)?.chatRef ?? '');
 
 /** The chats whose draft holds dictated text (until it is sent or emptied). */
 export const dictatedDrafts = signal<ReadonlySet<string>>(new Set());
@@ -24,24 +29,27 @@ const recordings = new Map<string, string>();
 
 /** A take's text went into this chat's draft; `recording`: the draft's file that holds it (words added later have none, so the mark goes). */
 export function markDictated(conversationId: string, recording?: string): void {
+  conversationId = speechKey(conversationId);
+  if (!conversationId) return;
   setDictated(conversationId, true);
   if (recording) recordings.set(conversationId, recording); else recordings.delete(conversationId);
 }
 
 /** The draft's text changed (draft.ts updateDraft): no file of it holds these words any more; dictated text it stays. */
 export function forgetRecording(conversationId: string): void {
-  recordings.delete(conversationId);
+  recordings.delete(speechKey(conversationId));
 }
 
 export function clearDraftSpeech(conversationId: string): void {
-  setDictated(conversationId, false);
-  recordings.delete(conversationId);
+  setDictated(speechKey(conversationId), false);
+  recordings.delete(speechKey(conversationId));
 }
 
 /** Sending the draft: its `speech` (undefined when nothing was dictated) leaves the draft now; `files`: what goes along, the recording perhaps among it. */
 export function takeDraftSpeech(conversationId: string, files: readonly Attachment[] = []): SpeechMeta | undefined {
-  const dictated = dictatedDrafts.value.has(conversationId);
-  const recording = files.find((file) => file.fileId === recordings.get(conversationId))?.fileId;
+  const key = speechKey(conversationId);
+  const dictated = dictatedDrafts.value.has(key);
+  const recording = files.find((file) => file.fileId === recordings.get(key))?.fileId;
   clearDraftSpeech(conversationId);
   return dictated ? { ...spokenMeta(false), ...(recording ? { recording } : {}) } : undefined;
 }

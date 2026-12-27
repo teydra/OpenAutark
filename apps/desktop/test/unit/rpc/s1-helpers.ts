@@ -15,6 +15,7 @@ import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import type { HandlerModule } from '../../../src/runtime/rpc/table.ts';
 import { memoryConnection } from './memory-connection.ts';
+import type { Db } from '../../../src/runtime/db/database.ts';
 import type { MemoryClient } from './memory-connection.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { Dispatcher, Paths, RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -83,8 +84,8 @@ export function fakeExtras(): RpcExtras & { policyStore: Map<string, ModelPolicy
 }
 
 /** Real chat/task/schedule services + settings, runs, blobs; fake dispatcher, host and extras. */
-export function rpcFixture(options: { table?: HandlerTable } = {}) {
-  const h = harness();
+export function rpcFixture(options: { table?: HandlerTable; db?: Db } = {}) {
+  const h = harness(options.db ? { db: options.db } : {});
   const temp = tempDir('wf-rpc-');
   const paths: Paths = {
     data: path.join(temp.dir, 'data'), workspace: path.join(temp.dir, 'workspace'), resources: path.join(temp.dir, 'resources'),

@@ -135,6 +135,41 @@ test('an upload begun as somebody else starts again; a fresh one that is refused
   assert.equal(unfinishedUploads(), 0, 'nothing is kept of a refused upload');
 });
 
+test('a chat whose number changed gets the file from the start under its new one, a finished file too; the same number goes on', async (t) => {
+  const { at, got, ids, stored, via } = pc(t);
+  const send = (conversationId: string) => sendChunks(blob(), 'a.txt', { via, chunk: CHUNK, resume: 'seven', chat: { conversationId, chatRef: 'ref' } });
+  at.cut = { index: 2, when: 'before' };
+  await assert.rejects(send('1.1.1'), lost);
+  assert.equal(stored.get((await send('1.2.1')).id), TEXT);
+  assert.deepEqual(got, ['012', '345', '012', '345', '678', '9']);
+  assert.equal(new Set(ids).size, 2);
+  got.length = 0;
+  assert.equal(stored.get((await send('1.2.1')).id), TEXT);
+  assert.deepEqual(got, ['9'], 'the last chunk alone names the stored file');
+  got.length = 0;
+  assert.equal(stored.get((await send('1.3.1')).id), TEXT);
+  assert.deepEqual(got, ['012', '345', '678', '9']);
+  forgetUpload('seven');
+});
+
+test('an answer that comes while somebody else is here does not count; back again, the same upload goes on', async (t) => {
+  const { at, got, ids, stored, via } = pc(t);
+  let away = false;
+  const send = () => sendChunks(blob(), 'a.txt', { via, chunk: CHUNK, resume: 'eight', afterCall: () => { if (away) throw new Error('Waiting for this person to reconnect.'); } });
+  at.cut = { index: 2, when: 'before' };
+  await assert.rejects(send(), lost);
+  away = true;
+  at.owner = 'device:other';
+  await assert.rejects(send(), /Waiting/, 'not the refusal meant for the other person');
+  at.owner = 'owner';
+  await assert.rejects(send(), /Waiting/, 'the chunk arrived, its answer was thrown away');
+  away = false;
+  assert.equal(stored.get((await send()).id), TEXT);
+  assert.deepEqual(got, ['012', '345', '678', '678', '678', '9']);
+  assert.equal(new Set(ids).size, 1);
+  forgetUpload('eight');
+});
+
 test('a PC that always names another chunk ends in its error instead of a loop', async () => {
   let asked = 0;
   const odd = { call: async (_method: string, { index }: { index: number }) => { asked++; throw new RpcError({ code: 'conflict', message: 'Wrong order.', details: { expected: index ? 0 : 1 } }); } } as unknown as UploadRpc;

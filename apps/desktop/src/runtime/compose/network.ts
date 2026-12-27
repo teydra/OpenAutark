@@ -11,6 +11,7 @@ import type { Core } from './services.ts';
 import type { RpcExtras } from '../rpc/extras.ts';
 import type { PwaService } from '../pwa/service.ts';
 import { qrDataUrl } from '../pwa/qr.ts';
+import { takesCompanyCard } from '../devices/company-card.ts';
 import { createDevices } from '../devices/connect.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { createPeople } from './people.ts';
@@ -42,10 +43,12 @@ import { wakeTimersInfo } from '../day/wake-timers.ts'; // 16.12.2026: "Wake thi
 import { diskAccessInfo } from '../../host/mac-disk-access.ts'; // 2.1.90: Settings › General says when macOS will keep asking for folders
 import { RestartPause } from './restart-pause.ts';
 import { callHub } from '../calls/live/hub-of.ts';
+import { preUpdateCopyWaiting } from '../db/upgrade.ts';
 import { keepRelayShut } from '../calls/relay/relay-wiring.ts';
 import { restartReadiness } from './restart-readiness.ts';
 import { restReadiness } from './rest-readiness.ts';
 import { settingsTools } from '../settings/pages-tool.ts';
+import { startPluginCode } from '../plugins/compose.ts';
 import { createPcCleanup } from './pc-cleanup.ts';
 import type { PcCleanup } from '../system/pc-cleanup.ts';
 
@@ -80,6 +83,8 @@ export interface Network {
   restartPause?: RestartPause;
   /** The regular cleaning of this PC (compose/pc-cleanup.ts), in the installed app. */
   cleanup?: PcCleanup;
+  /** The plugins' own code and what follows it (plugins/compose.ts). */
+  pluginCode?: { stop(): Promise<void> };
   extras: RpcExtras;
   announceCaps(): Promise<void>;
 }
@@ -145,6 +150,7 @@ export function createNetwork(options: NetworkOptions): Network {
         version: s.host.app.version, platform: process.platform, arch: process.arch, dataDir: s.paths.data,
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), ...diskAccessInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
+        ...(takesCompanyCard(s.db) ? { seat: true as const } : {}),
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
         ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),
@@ -166,7 +172,8 @@ export function createNetwork(options: NetworkOptions): Network {
         if (cancel) { restartPause.end('cancel'); return; }
         if (to) noteUpdate(s, to);
         await restartPause.pause(); // interrupted turns resume after the restart (ownership loop)
-        try { s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (error) { s.log.warn('wal checkpoint failed', { error: String(error) }); }
+        // 25.12.2026 (3.1.8): held for the pre-update copy it could only wait 5 s for nothing; closing the database empties the WAL.
+        if (!preUpdateCopyWaiting(s.db)) try { s.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (error) { s.log.warn('wal checkpoint failed', { error: String(error) }); }
       },
     },
     computer: { preview: (input) => computer.preview(input) },
@@ -201,6 +208,7 @@ export function createNetwork(options: NetworkOptions): Network {
 
   const rpc = new RpcServer({ services, extras: () => extras, log: s.log });
   for (const tool of settingsTools(rpc)) s.tools.register(tool); // Settings for agents, over the same methods as the pages
+  const pluginCode = startPluginCode(s, { supervisor: core.supervisor, rpc }); // the plugins' own code: it speaks over this rpc
   const http = new HttpServer({
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
     staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,
@@ -211,7 +219,7 @@ export function createNetwork(options: NetworkOptions): Network {
   http.listen = async () => { const result = await listen(); port = result.port; core.mesh.updateSelf({ addresses: devices.peer.state().addresses }); return result; };
 
   return Object.assign(network, {
-    rpc, http, pwa: devices.pwa, computer, browser, portability, extras,
+    rpc, http, pwa: devices.pwa, computer, browser, portability, extras, pluginCode,
     peer: devices.peer,
     devices: { stop: devices.stop },
     restartPause, cleanup,

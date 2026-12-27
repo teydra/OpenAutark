@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { binding, draftSlot, lineSlot, ref, showChats } from './outbox-chats.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { OutboxLine } from '../../../src/ui/chat/pending-sends.ts';
 
@@ -22,7 +23,7 @@ const saves: Params[] = [];
 const openers: Array<() => void> = [];
 const stored = async (params: Params) => ({
   id: params.clientId, conversationId: params.conversationId, seq: sent.length, authorId: 'human', authorKind: 'human', kind: 'text',
-  body: params.body, attachments: params.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1000,
+  body: params.body, attachments: params.attachments ?? [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: { chatRef: String(params.chatRef) }, createdAt: 1000,
 }) as unknown as Message;
 const refuse = async () => { throw new RpcError({ code: 'bad_request', message: 'Try another file.' }); };
 let answer: (params: Params) => Promise<unknown> = stored;
@@ -56,11 +57,12 @@ const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const { loadSession, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
-const { messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { messagesFor, route } = await import('../../../src/ui/lib/store.ts');
+const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 
 type Who = NonNullable<typeof session.value>;
-const person = (id: string) => ({ kind: 'person', secure: true, allowedMethods: [], person: { id } }) as unknown as Who;
-const owner: Who = { kind: 'owner', secure: true, allowedMethods: [] };
+const person = (id: string) => ({ kind: 'person', chatRefs: true, secure: true, allowedMethods: [], person: { id } }) as unknown as Who;
+const owner: Who = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5)); assert.ok(done(), 'in time'); };
@@ -74,7 +76,7 @@ const text = (chat: string) => draftFor(chat).peek().text;
 const send = (chat: string) => sendDraft({ conversationId: chat, body: text(chat), level: 'normal', mentions: () => [] });
 const sentIn = (chat: string) => sent.filter((params) => params.conversationId === chat);
 const shown = (chat: string) => messagesFor(chat).peek().map((message) => [message.body, message.state, message.meta.pending]);
-const rows = (chat: string) => [...disk].filter(([key, value]) => key.startsWith('chat:') && (value as OutboxLine).conversationId === chat).map(([, value]) => value as OutboxLine);
+const rows = (chat: string) => [...disk].filter(([key, value]) => key.startsWith('chat-v2:') && (value as OutboxLine).conversationId === chat).map(([, value]) => value as OutboxLine);
 const wav = (sound: string) => new Blob([sound], { type: 'audio/wav' });
 
 // What the page before left: two lines that do not say who wrote them (an older shape and today's without its author), and a refused one.
@@ -85,7 +87,15 @@ const unnamed = new Map<string, unknown>([
   ['chat:msg_0000000000older02', kept('msg_0000000000older02', 'ch_old', 2, 'old')],
 ]);
 for (const [key, value] of unnamed) disk.set(key, structuredClone(value));
-disk.set('chat:msg_0000000000back03', { ...kept('msg_0000000000back03', 'ch_reload', 3, 'from before the reload'), recordKey: 'composer:person:per_a:ch_reload', refused: REFUSED });
+disk.set(lineSlot('ch_reload', 'msg_0000000000back03', 'person:per_a'), { ...kept('msg_0000000000back03', 'ch_reload', 3, 'from before the reload'), ...binding('ch_reload', 'person:per_a'), refused: REFUSED });
+const reviewChat = 'ch_driver_reload', reviewId = 'msg_0000000000held01';
+const review = { ...kept(reviewId, reviewChat, 4, 'held at restart'), ...binding(reviewChat), refused: 'Not sent: an agent was using this screen.', review: true };
+disk.set(lineSlot(reviewChat, reviewId), structuredClone(review));
+await showChats(
+  'ch_old', 'ch_reload', 'ch_file', 'ch_take', 'ch_nobody', 'ch_upload',
+  'ch_late', 'ch_unsaved_owner', 'ch_unsaved_owner_next', 'ch_unsaved_person', 'ch_unsaved_person_next',
+  'ch_driver', reviewChat,
+);
 session.value = person('per_a'); // this device's copy of the last answer: no PC has confirmed it yet
 startChatOutbox();
 
@@ -93,7 +103,7 @@ test('after a reload, without a PC: a refused line goes back into its author\'s 
   await until(() => rows('ch_reload').length === 0);
   assert.equal(text('ch_reload'), 'from before the reload');
   assert.equal(draftFor('ch_reload').peek().notSent, REFUSED);
-  assert.equal((disk.get('person-draft:per_a:ch_reload') as { text: string }).text, 'from before the reload', 'the field is on the disk: the line could go');
+  assert.equal((disk.get(draftSlot('ch_reload', 'person:per_a:')) as { text: string }).text, 'from before the reload', 'the field is on the disk: the line could go');
   await open();
   await arrive(person('per_a'));
   assert.deepEqual(sentIn('ch_reload'), []);
@@ -111,7 +121,7 @@ for (const [chat, file] of [
     updateDraft(chat, { text: 'for the team', attachments: [file] });
     assert.equal(await send(chat), false);
     assert.deepEqual(shown(chat), [['for the team', 'sending', 'waiting']]);
-    assert.deepEqual(rows(chat).map((line) => [line.recordKey, line.recordings]), [[`composer:person:per_a:${chat}`, undefined]]);
+    assert.deepEqual(rows(chat).map((line) => [line.recordKey, line.recordings]), [[binding(chat, 'person:per_a').recordKey, undefined]]);
 
     await open();
     assert.deepEqual(sentIn(chat), [], 'an open link that has not said whose it is gets nothing');
@@ -147,7 +157,10 @@ test('a switch while a line\'s recordings go up: the next one and the line itsel
   const started = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   t.after(() => { uploading = undefined; finish.resolve(); });
   await arrive(person('per_a'));
-  const chips = [await takeStore.hold(wav('one'), 'One.wav', 'ch_upload'), await takeStore.hold(wav('two'), 'Two.wav', 'ch_upload')].map(heldAttachment);
+  const chips = [
+    await takeStore.hold(wav('one'), 'One.wav', 'ch_upload', undefined, ref('ch_upload')),
+    await takeStore.hold(wav('two'), 'Two.wav', 'ch_upload', undefined, ref('ch_upload')),
+  ].map(heldAttachment);
   updateDraft('ch_upload', { text: 'both', attachments: chips });
   uploads.length = 0;
   uploading = async () => { started.resolve(); await finish.promise; };
@@ -174,7 +187,7 @@ test('refused after its author left, past two failed writes: it stays refused, n
   t.after(() => { answer = stored; broken = () => false; finish.resolve(); });
   await arrive(person('per_a'));
   let failing = 2; // the line's own write, then its refusal's; the one after works again
-  broken = (key) => key.startsWith('chat:') && failing-- > 0;
+  broken = (key) => key.startsWith('chat-v2:') && failing-- > 0;
   answer = async () => { started.resolve(); await finish.promise; return refuse(); };
   updateDraft('ch_late', { text: 'mine only' });
   const going = send('ch_late');
@@ -198,12 +211,12 @@ test('refused after its author left, past two failed writes: it stays refused, n
   assert.equal(sentIn('ch_late').length, 1);
 });
 
-for (const [who, drafts] of [[owner, 'owner-draft:'], [person('per_a'), 'person-draft:per_a:']] as const) {
-  test(`a refused line whose field cannot be saved (${drafts}) stays kept, holds up no other line and is not put in twice`, async (t) => {
+for (const [who, scope] of [[owner, 'owner'], [person('per_a'), 'person:per_a:']] as const) {
+  test(`a refused line whose field cannot be saved (${scope}) stays kept, holds up no other line and is not put in twice`, async (t) => {
     t.after(() => { answer = stored; broken = () => false; });
     const chat = `ch_unsaved_${who.kind}`;
     await arrive(who);
-    broken = (key) => key.startsWith(drafts);
+    broken = (key) => key === draftSlot(chat, scope) || key === draftSlot(`${chat}_next`, scope);
     answer = refuse;
     updateDraft(chat, { text: 'first' });
     assert.equal(await send(chat), false);
@@ -219,7 +232,7 @@ for (const [who, drafts] of [[owner, 'owner-draft:'], [person('per_a'), 'person-
     await until(() => rows(chat).length === 0);
     assert.equal(text(chat), 'first');
     if (who.kind === 'owner') await until(() => saves.filter((save) => save.conversationId === chat).at(-1)?.text === 'first'); // the PC hears of it too
-    else assert.equal((disk.get(drafts + chat) as { text: string }).text, 'first');
+    else assert.equal((disk.get(draftSlot(chat, scope)) as { text: string }).text, 'first');
     assert.equal(sentIn(chat).length, 1);
   });
 }
@@ -232,4 +245,51 @@ test('a line whose author nothing on the device tells stays on the disk as it wa
   }
   for (const [key, value] of unnamed) assert.deepEqual(disk.get(key), value);
   rpc.status.value = 'closed';
+});
+
+test('a driver refusal stays on this device when the agent leaves: no automatic retry or draft sync', async (t) => {
+  const chat = 'ch_driver';
+  t.after(() => { answer = stored; goOffline(); });
+  await arrive(owner);
+  answer = async () => { throw new RpcError({ code: 'forbidden', message: 'Not posted.', details: { agentId: 'ag_driver' } }); };
+  updateDraft(chat, { text: 'review me first' });
+  assert.equal(await send(chat), false);
+  const held = rows(chat)[0]!;
+  assert.equal(held.id, sentIn(chat)[0]!.clientId);
+  assert.equal(held.review, true);
+  assert.match(held.refused ?? '', /agent/);
+  assert.equal(held.text, 'review me first');
+  answer = stored;
+  goOffline();
+  await open();
+  await arrive(owner);
+  assert.equal(sentIn(chat).length, 1);
+  assert.deepEqual(rows(chat), [held]);
+  assert.deepEqual([text(chat), shown(chat)], ['', []]);
+  assert.equal(saves.some((save) => save.conversationId === chat && save.text), false);
+});
+
+test('a driver refusal loaded from disk needs an explicit restore in the original chat by its author', async (t) => {
+  const restore = () => toasts.peek().find((toast) => toast.action?.label === 'Restore draft')?.action;
+  t.after(() => { route.value = { view: 'chats' }; goOffline(); });
+  await arrive(owner);
+  route.value = { view: 'chat', id: reviewChat };
+  const stale = restore();
+  assert.ok(stale);
+  await arrive(person('per_b'));
+  assert.equal(restore(), undefined);
+  stale.run();
+  await settle();
+  assert.equal(text(reviewChat), '');
+  await arrive(owner);
+  assert.deepEqual(rows(reviewChat), [review]);
+  assert.equal(text(reviewChat), '');
+  assert.equal(saves.some((save) => save.conversationId === reviewChat && save.text), false);
+  const action = restore();
+  assert.ok(action);
+  action.run();
+  await until(() => !rows(reviewChat).length);
+  assert.equal(text(reviewChat), review.text);
+  assert.equal(restore(), undefined);
+  assert.deepEqual(sentIn(reviewChat), []);
 });

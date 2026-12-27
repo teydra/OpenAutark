@@ -3,6 +3,7 @@
 // `chat:<id>` (shared/model/origin.ts); only a to-do from an ask block (`anchor`) keeps its message's chat.
 // Space: the input's, else the start chat's, else its quest's, else the creating agent's. Origin: the input's, else the
 // start chat (a task room: that task's origin), else its quest's, else the creating run's, else 'todo-list' or 'system'.
+// "Plugin X" goes on over no room and no quest: what a person puts into a plugin's quest came from them, not from it.
 // `assignedBy`: the person whose line started it. A to-do under a task goes into that task's quest (tasks/quests.ts).
 // A 'team' row is stored at once without an owner and placed by the watcher (tasks/give.ts placeTask), so a crash in the
 // pick loses nothing. Its owner hears at once (lifecycle.created). The id is this device's next stamp (numbers syncedId).
@@ -15,6 +16,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type CreateTaskInput, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
@@ -37,17 +39,34 @@ function runsOf(t: TaskServiceImpl, createdBy: string) {
   try { return t.s.dispatcher?.activity().filter((run) => run.agentId === createdBy) ?? []; } catch { return []; }
 }
 
+/** The origin of a room's task or of a quest, as a task from there takes it over (a plugin's never, see the header). */
+function handedOn(origin: Origin | undefined): Origin | undefined {
+  const known = cleanOrigin(origin);
+  return known?.source.startsWith('plugin:') ? undefined : known;
+}
+
 /** Where a task started from chat `id` came from: that chat – or, for a task's room, that task's own origin. */
 function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
   if (!id) return undefined;
   const room = t.repo.get(id);
-  if (room) return cleanOrigin(room.origin);
+  if (room) return handedOn(room.origin);
+  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+}
+
+/**
+ * Made in an invite-only meeting or a room that comes from one, a to-do keeps a chat of that meeting whatever woke its
+ * maker or wherever the room's own to-do came from: knowledge/acl.ts knows it by it. Elsewhere: undefined.
+ */
+function meetingOrigin(t: TaskServiceImpl, id: string | undefined): Origin | undefined {
+  if (!id || !shutMeeting(t.s.db, id)) return undefined;
+  const from = fromChat(t, id);
+  if (from?.source.startsWith('chat:') && shutMeeting(t.s.db, from.source.slice(5))) return from;
   return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
 }
 
 /** Its origin (see the header). */
 function originFor(t: TaskServiceImpl, input: CreateTaskInput & { createdBy: string }, parent: Task | undefined): Origin {
-  const known = cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? cleanOrigin(parent?.origin);
+  const known = meetingOrigin(t, input.conversationId) ?? cleanOrigin(input.origin) ?? fromChat(t, input.conversationId) ?? handedOn(parent?.origin);
   if (known) return known;
   for (const run of runsOf(t, input.createdBy)) {
     const from = cleanOrigin(run.origin) ?? (run.taskId ? cleanOrigin(t.repo.get(run.taskId)?.origin) : undefined);

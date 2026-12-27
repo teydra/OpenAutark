@@ -1,0 +1,19 @@
+# Looks from outside whether the timer of the brake still runs. It needs no secrets.
+# The half-hourly look starts with the repository variable GOTCHA_LIVE = yes, set when the place opens; by hand it always runs.
+name: GOTCHA brake watch
+on:
+  schedule: [{ cron: '7,37 * * * *' }] # GitHub starts these late when it is busy, sometimes not at all
+  workflow_dispatch:
+permissions: {}
+jobs:
+  watch:
+    if: github.repository == 'teydra/OpenAutark' && (vars.GOTCHA_LIVE == 'yes' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The last good run is less than 30 minutes old
+        run: |
+          checked=$(curl -fsS --retry 3 --max-time 20 "https://gotcha.openautark.com/a/brake-alive.json?t=$(date +%s)" | jq -er .checked)
+          age=$(( $(date +%s) - $(date -d "$checked" +%s) ))
+          echo "last good run: $checked, $((age / 60)) minutes ago"
+          [ "$age" -ge 0 ] && [ "$age" -lt 1800 ]

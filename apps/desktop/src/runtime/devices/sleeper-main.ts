@@ -25,6 +25,7 @@
 // Never: loads the runtime, the database or a window, or starts the app for anything but a wake, open work or work that came due.
 
 import { spawnDesktopApp } from '../../host/child-process.ts';
+import { appStart } from '../../host/linux-screen.ts';
 import { sessionStart, windowsSignedInAt } from '../../host/session-start.ts';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -82,7 +83,7 @@ try { write(SLEEPER_FILE, `${JSON.stringify({ pid: process.pid, at: startedAt } 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE; // the app starts as the app
 const spawn = (args: string[]) => {
-  const child = spawnDesktopApp(process.execPath, args, { detached: true, stdio: 'ignore', env });
+  const child = spawnDesktopApp(...appStart(process.execPath, args), { detached: true, stdio: 'ignore', env });
   child.on('error', (error) => log(`app launch failed: ${error.name}`));
   child.unref();
 };

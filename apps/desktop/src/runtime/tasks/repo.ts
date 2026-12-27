@@ -3,9 +3,11 @@
 // `at`) and of the morning pass, the FTS index. A task's chat (only a block to-do's: the chat of its message) changes only at
 // insert or through chat deletion. A save without files (an older PC's row) keeps the stored ones; its space and origin
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
+// Of a plugin's task that is deleted its client id stays, so the plugin does not make it again (rpc/plugin-writes.ts).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
 import { toJson, type Db } from '../db/database.ts';
+import { KvRepo } from '../store/kv.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import type { Origin } from '../../shared/model/origin.ts';
@@ -27,6 +29,10 @@ const OWNERS_TODO = `assignee_kind = 'human' AND assignee_id IS NULL`;
 
 /** The result of a once-only task closed because the agent had it already (tasks/once.ts); it tells such a task from one the person closed. */
 export const SECOND_ONE = 'I had this task already: it came a second time when I moved to another PC.';
+
+/** What stays of a deleted task that a plugin made with a client id: that id is the key (kv). None of its words. */
+export interface DeletedTask { id: string; at: number }
+const DELETED = 'plugin.task.deleted';
 
 export class TaskRepo {
   private readonly db: Db;
@@ -91,9 +97,21 @@ export class TaskRepo {
     return changes > 0;
   }
 
-  delete(id: string): void {
+  delete(id: string, now: number): void {
+    const plugins = this.db.all<{ id: string; client_id: string }>( // with everything that goes with it (ON DELETE CASCADE)
+      `WITH RECURSIVE gone(id) AS (SELECT ? UNION SELECT t.id FROM tasks t JOIN gone ON t.parent_id = gone.id)
+       SELECT id, client_id FROM tasks WHERE id IN (SELECT id FROM gone) AND client_id LIKE 'cli:plugin:%'`, [id]);
+    for (const row of plugins) new KvRepo(this.db).set(DELETED, row.client_id, { id: row.id, at: now } satisfies DeletedTask, now);
     this.db.run('DELETE FROM tasks_fts WHERE rowid IN (SELECT rowid FROM tasks WHERE id = ? OR parent_id = ?)', [id, id]);
     this.db.run('DELETE FROM tasks WHERE id = ?', [id]);
+  }
+
+  /** The deleted task a plugin made with this client id. */
+  deleted(clientId: string): DeletedTask | undefined { return new KvRepo(this.db).get<DeletedTask>(DELETED, clientId); }
+
+  /** The same by the id it had, among the client ids that start with `prefix` (a plugin's own). */
+  deletedAs(id: string, prefix: string): DeletedTask | undefined {
+    return new KvRepo(this.db).list<DeletedTask>(DELETED, prefix).find(({ value }) => value.id === id)?.value;
   }
 
   children(parentId: string): Task[] {

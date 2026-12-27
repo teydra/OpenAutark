@@ -25,7 +25,9 @@ import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { isRecording, learnFiles, learnKinds, mediaKinds, videoFacts } from '../lib/media-kinds.ts';
-import { heldKey, takeStore } from '../lib/take-store.ts';
+import { chatTarget, resolveChat } from '../lib/chat-target.ts';
+import { localAuthor } from '../lib/draft-author.ts';
+import { heldKey, isHeldFor, takeStore } from '../lib/take-store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { openable, openSaved } from '../pwa/phone-download.ts';
@@ -213,25 +215,35 @@ function togglePlay(fileId: string, url: string): void {
 }
 
 /** A draft's recording: play/stop, name and size, "Transcribe again" (a dictation take: lib/take-name.ts), remove. */
-function AudioChip(props: { attachment: Attachment; onRemove: () => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
+function AudioChip(props: { attachment: Attachment; conversationId?: string; onRemove: () => void; onRetry?: (attachment: Attachment) => void | Promise<void> }) {
   const { attachment } = props;
   const held = heldKey(attachment.fileId);
   const stored = useShown(held ? null : attachment, 'voice').url;
   const [local, setLocal] = useState<string | null>(null);
-  useEffect(() => { if (held) void takeStore.url(held).then((url) => setLocal(url ?? null)); }, [held]);
+  const author = localAuthor(), id = props.conversationId;
+  const chatRef = id && chatTarget(id)?.chatRef;
+  const here = () => author === localAuthor() && (!id || id.startsWith('local:') ||
+    (!!chatRef && resolveChat(chatRef)?.conversationId === id && (!held || isHeldFor(held, author, chatRef))));
+  useEffect(() => {
+    let alive = true;
+    setLocal(null);
+    if (held && here()) void takeStore.url(held, chatRef).then((url) => { if (alive && here()) setLocal(url ?? null); });
+    return () => { alive = false; };
+  }, [held, author, chatRef, id]);
   // A chip that goes (heard again, sent, swapped for its upload) stops its recording.
   useEffect(() => () => { if (playing.peek() === attachment.fileId) togglePlay(attachment.fileId, ''); }, [attachment.fileId]);
-  const url = held ? local : stored;
+  const url = held ? here() && local : stored;
   const on = playing.value === attachment.fileId;
   const remove = () => {
     if (on) togglePlay(attachment.fileId, '');
-    if (held) void takeStore.drop(held);
+    if (!here()) return;
+    if (held) void takeStore.drop(held, author, chatRef);
     props.onRemove();
   };
   return (
     <span class="file-chip">
       <IconButton icon={on ? 'stop' : 'play'} label={on ? 'Stop playing' : `Play ${attachment.name}`} size="small" iconSize={14} disabled={!url}
-        onClick={() => { if (url) togglePlay(attachment.fileId, url); }} />
+        onClick={() => { if (url && here()) togglePlay(attachment.fileId, url); }} />
       <span class="file-chip-open" title={attachment.name}>
         <span class="file-chip-name">{attachment.name}</span>
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}
@@ -263,7 +275,7 @@ export function ComposerAttachments(props: { attachments: Attachment[]; conversa
   return (
     <div class="composer-attachments">
       {props.attachments.map((attachment) => (isRecording(attachment, kinds)
-        ? <AudioChip key={attachment.fileId} attachment={attachment} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
+        ? <AudioChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} onRetry={props.onRetry} />
         : attachment.mime.startsWith('image/') ? <ComposerThumb key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />
         : <FileChip key={attachment.fileId} attachment={attachment} conversationId={props.conversationId} onRemove={() => props.onRemove(attachment.fileId)} />))}
     </div>

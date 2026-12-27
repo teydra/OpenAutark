@@ -31,7 +31,7 @@ import { negotiated } from '../../lib/session.ts';
 import { dismissToastsWhere, pushToast, toastError } from '../../lib/toasts.ts';
 import { pickFiles } from '../../lib/field/pick-files.ts';
 import { pickedScope } from '../../lib/local-file-store.ts';
-import { draftsSeeded } from './draft.ts';
+import { draftScope, draftsSeeded, draftTarget } from './draft.ts';
 import { attachTake, attachingTake, holdsTake, phoneCamera, photoName, recordKey, recoverChips } from './record-take.ts';
 import type { RecordKind } from './record-take.ts';
 import { newTake, saveTake, takeGone, type TakeRef } from '../../pwa/takes.ts';
@@ -78,21 +78,23 @@ function RecordBar(props: BarProps) {
   const preview = useRef<HTMLVideoElement>(null);
   const live = !props.file && canRecordLive(mode) && !(mode === 'video' && phoneCamera());
   const recording = rec.state === 'recording';
-  const words = useLiveWords(live ? rec.stream : null, recording && rec.started, conversationId);
+  const here = () => alive.current && !!key && recordKey(conversationId) === key;
+  const chatRef = draftTarget(conversationId)?.chatRef;
+  const words = useLiveWords(live && chatRef && here() ? rec.stream : null, recording && rec.started, { author: draftScope(), chatRef: chatRef ?? '' });
 
   useEffect(() => () => { alive.current = false; }, []);
   // Opened: a captured file is the take; else a take of this chat that waits comes back first, or the device opens.
   useEffect(() => {
     if (props.file) { fresh.current = true; void rec.takeFile(props.file, props.replaces); return; }
     void rec.waits().then((stored) => {
-      if (!alive.current || stored) return; // the recorder offers it (rec.resumable): resumed below
+      if (!here() || stored) return; // the recorder offers it (rec.resumable): resumed below
       if (props.recovered) { onClose(); return; } // another window attached, sent or discarded it since the chat found it
       fresh.current = true;
       void rec.prepare();
     });
   }, []);
   useEffect(() => { if (rec.resumable && !fresh.current) rec.resume(); }, [rec.resumable]);
-  useEffect(() => { if (mode === 'audio' && rec.state === 'ready') rec.start(); }, [rec.state]);
+  useEffect(() => { if (here() && mode === 'audio' && rec.state === 'ready') rec.start(); }, [rec.state]);
   useEffect(() => {
     const el = preview.current;
     if (!el) return;
@@ -104,7 +106,7 @@ function RecordBar(props: BarProps) {
   const goneElsewhere = async (say = false): Promise<boolean> => {
     const take = rec.take;
     if (!take || !(await takeGone(key, take)) || holding.current !== take) return false;
-    if (!alive.current) return true;
+    if (!here()) return true;
     if (say) pushToast({ title: 'This recording is no longer here', body: 'Another window attached, sent or discarded it.', tone: 'info' }, 4000);
     onClose();
     return true;
@@ -128,12 +130,13 @@ function RecordBar(props: BarProps) {
     setFailed(null);
     setProgress(0);
     try {
-      await attachTake(conversationId, take, { onProgress: (ratio) => { if (alive.current) setProgress(ratio); } });
-      if (!alive.current) return;
+      await attachTake(conversationId, take, { onProgress: (ratio) => { if (here()) setProgress(ratio); } });
+      if (!here()) return;
       rec.reset();
       onClose();
     } catch (error) {
-      if (alive.current && await goneElsewhere(true)) return;
+      if (here() && await goneElsewhere(true)) return;
+      if (recordKey(conversationId) !== key) return;
       if (!alive.current) { toastError(error, 'Recording not attached'); return; } // it waits for the chat's next visit
       setProgress(null);
       setFailed(error instanceof Error && error.message ? error.message : 'The upload failed.');
@@ -142,6 +145,7 @@ function RecordBar(props: BarProps) {
   useEffect(() => { if (rec.take && fresh.current) { fresh.current = false; void attach(); } }, [rec.take]);
 
   const retake = () => {
+    if (!here()) return;
     if (!live) {
       const current = rec.take;
       if (current) props.onCapture({ id: current.id, at: current.at });
@@ -253,7 +257,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
 
   // The chat opens: its take that is not in the draft yet (left mid-take, a reload, a failed upload) brings the bar back.
   useEffect(() => {
-    put(null);
+    if (up.current?.key !== key) put(null);
     behind.current = false;
     if (!key) return;
     let current = true;
@@ -277,7 +281,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
     look.current = again;
     again();
     return () => { current = false; looking.current = null; look.current = () => undefined; };
-  }, [key]);
+  }, [key, conversationId]);
   // On the owner's devices a chip can still come with the PC's drafts, so a take that seems to have lost its chip is offered
   // only once they are here. They came over this connection after the last look: look once more, in the open chat too.
   const drafts = draftsSeeded.value ? negotiated.value : null;
@@ -295,6 +299,7 @@ export function useRecordSlot(conversationId: string, addPhotos: (files: File[])
 
   /** The camera app (photo, a phone's video) or, where nothing records live, the system's recorder or picker. */
   const capture = (what: 'image' | RecordKind, replaces?: TakeRef) => {
+    if (!here()) return;
     const owner = pickedScope(); // the camera can stay open while this page changes to another chat, person or PC
     void pickFiles({ accept: `${what}/*`, ...(what === 'audio' ? {} : { capture: 'environment' as const }) }).then(([file]) => {
       if (!file) return;

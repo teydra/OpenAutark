@@ -11,14 +11,16 @@
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
+import { belongs, localLine, parentOf } from './local-history.ts';
+import { stampOf, type ShownLine } from './local-lists.ts';
 import { isSending } from '../lib/chat-order.ts';
 import { messages, newestLine } from '../lib/chat-lines.ts';
 import { conversationMap, conversations } from '../lib/store.ts';
 import { todos } from '../lib/task-map.ts';
-import type { UnitBackend } from './units.ts';
+import type { PhoneUnits, UnitBackend } from './units.ts';
 
 /** Raised when the shape of these rows, of a chat's summary or of a task changes: rows of another version are not read. */
-const VERSION = 1;
+const VERSION = 2;
 const LIST = 'first:list';
 const CHAT = 'first:chat/';
 /** A chat's newest lines at start: about two screens of a phone. */
@@ -38,7 +40,7 @@ const PART = 100;
 export interface FirstList { chats: ConversationSummary[]; todos: TaskView[] }
 
 interface ListRow extends FirstList { v: number }
-interface ChatRow { v: number; ids: string[] }
+interface ChatRow { v: number; chatRef?: string; ids: string[] }
 
 const named = (entry: unknown): boolean => typeof (entry as { id?: unknown } | null)?.id === 'string';
 
@@ -46,20 +48,40 @@ const named = (entry: unknown): boolean => typeof (entry as { id?: unknown } | n
 export async function readFirstList(backend: UnitBackend): Promise<FirstList | undefined> {
   const row = await backend.get(LIST) as ListRow | undefined;
   if (row?.v !== VERSION || !Array.isArray(row.chats) || !Array.isArray(row.todos)) return undefined;
-  return { chats: row.chats.filter((chat) => named(chat) && Array.isArray(chat.members)), todos: row.todos.filter(named) };
+  return { chats: row.chats.filter((chat) => named(chat) && Array.isArray(chat.members)).map((chat) => {
+    if (!chat.last || belongs(chat.last, chat.id, chat.chatRef)) return chat;
+    const { last: _last, ...rest } = chat;
+    return rest;
+  }), todos: row.todos.filter(named) };
 }
 
 /** The ids of a chat's newest lines, oldest first; undefined: not written yet. */
-export async function readFirstLines(backend: UnitBackend, chatId: string): Promise<string[] | undefined> {
+async function readFirstLines(backend: UnitBackend, chatId: string): Promise<ChatRow | undefined> {
   const row = await backend.get(CHAT + chatId) as ChatRow | undefined;
-  return row?.v === VERSION && Array.isArray(row.ids) ? row.ids.filter((id) => typeof id === 'string') : undefined;
+  return row?.v === VERSION && Array.isArray(row.ids) ? { ...row, ids: row.ids.filter((id) => typeof id === 'string') } : undefined;
+}
+
+/** Do not mix the list from last night, an older index and rows of another parent. The conversation
+ *  unit is needed even for a chat in the list. A stale index waits for the full read. */
+export async function firstWindow(units: PhoneUnits, id: string): Promise<{ chat?: Record<string, unknown>; shown?: ShownLine[] }> {
+  const [index, [chat]] = await Promise.all([readFirstLines(units.backend, id), units.pick('conversations', [id])]);
+  if (!chat || chat.s.id !== id) return {};
+  const ref = parentOf(chat.s);
+  if (!index || index.chatRef !== ref) return { chat: chat.s };
+  const rows = index.ids.length ? await units.pick('messages', index.ids) : [];
+  const shown: ShownLine[] = [];
+  for (const row of rows) {
+    const line = localLine(row.s);
+    if (line.id === row.id && belongs(line, id, ref)) shown.push({ line, stamp: stampOf(row) });
+  }
+  return { chat: chat.s, shown };
 }
 
 /** A chat for the list row, with the line its preview shows. */
 function listed(chat: ConversationSummary): ConversationSummary {
   const line = newestLine(chat.id);
   const { last: _last, ...rest } = chat;
-  return line && !isSending(line) ? { ...rest, last: { ...line, body: line.body.slice(0, TEXT) } } : rest;
+  return line && !isSending(line) && belongs(line, chat.id, chat.chatRef) ? { ...rest, last: { ...line, body: line.body.slice(0, TEXT) } } : rest;
 }
 
 function listRow(): ListRow {
@@ -70,11 +92,12 @@ function listRow(): ListRow {
 
 /** A chat's row, or undefined when the chat is gone. */
 function chatRow(id: string): ChatRow | undefined {
-  if (!conversationMap.peek().has(id)) return undefined;
+  const chat = conversationMap.peek().get(id);
+  if (!chat) return undefined;
   const ids: string[] = [];
   const lines = messages.get(id)?.peek() ?? [];
-  for (let at = lines.length - 1; at >= 0 && ids.length < LINES; at--) if (!isSending(lines[at])) ids.push(lines[at].id);
-  return { v: VERSION, ids: ids.reverse() };
+  for (let at = lines.length - 1; at >= 0 && ids.length < LINES; at--) if (!isSending(lines[at]) && belongs(lines[at], id, chat.chatRef)) ids.push(lines[at].id);
+  return { v: VERSION, chatRef: chat.chatRef, ids: ids.reverse() };
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

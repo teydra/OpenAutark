@@ -27,6 +27,7 @@ const STUBS: Record<string, string> = {
       onOpen: (fn) => { lab.listening = true; opened.add(fn); return () => opened.delete(fn); } };
     lab.opens = () => { rpc.status.value = 'open'; for (const fn of [...opened]) fn(); };
     lab.closes = () => { rpc.status.value = 'connecting'; };`,
+  'lib/chat-map.ts': `import { signal } from '@preact/signals'; export const conversations = signal([{ id: 'c1', chatRef: 'ref:c1' }]);`,
   'lib/people.ts': 'export const isPersonSession = () => false;',
   'lib/platform.ts': `export const platform = 'pwa';`,
   'lib/ui.tsx': `import { h } from 'preact';
@@ -117,8 +118,13 @@ function start(t: { after(fn: () => void): void }, { online = true, offlineKnown
     hold: undefined as Promise<void> | undefined,
     /** Set: an ask without a connection is given up once this comes, as the page's own queue does after a few seconds. */
     givesUp: undefined as Promise<void> | undefined,
-    call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string; offset?: number }) => {
-      if (method === 'files.upload') return { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
+    call: async (method: string, params: { id: string; name: string; mime: string; dataBase64: string; offset?: number; conversationId?: string; chatRef?: string; final?: boolean }) => {
+      if (method === 'files.upload' || method === 'files.uploadChunk') {
+        const file = { id: `sent-${params.name}`, name: params.name, mime: params.mime, size: Buffer.from(params.dataBase64, 'base64').length, createdAt: 1 };
+        if (method === 'files.upload') return file;
+        assert.deepEqual([params.conversationId, params.chatRef, params.final], [pickTarget.conversationId, pickTarget.chatRef, true]);
+        return { received: file.size, file };
+      }
       const online = () => (lab.online ? undefined : new Promise<void>((go) => { queue.push(go); }));
       if (method === 'files.get') { lab.facts.push(params.id); if (lab.givesUp) { await lab.givesUp; throw Object.assign(new Error('no connection'), { code: 'unavailable' }); } await online(); return { id: params.id, name: params.id, mime: 'image/png', size: lab.sizes.get(params.id) ?? SIZE, createdAt: 1 }; }
       assert.equal(method, 'files.piece');
@@ -365,12 +371,14 @@ test('a recording sent from this phone is ready without a load', async (t) => {
   assert.deepEqual([app.lab.asked, view.sound().plays], [[], 0]);
 });
 
+const pickTarget = { conversationId: 'c1', chatRef: 'ref:c1' };
+const device = async () => ({ kind: 'device', device: 'dev_1', chatRefs: true, secure: true, allowedMethods: [] });
 test('a picture picked here shows without a connection and is no file of the PC’s; once sent, the phone keeps it under the PC’s id', async (t) => {
   const idb = memoryIdb();
   const app = start(t);
-  await app.page.loadSession(async () => ({ kind: 'device', device: 'dev_1', secure: true, allowedMethods: [] }));
+  await app.page.loadSession(device);
   app.cut();
-  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), { conversationId: 'c1' });
+  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), pickTarget);
   const view = app.picture(picked);
   await until('the picked picture', () => !!view.image());
   await wait(50);
@@ -380,7 +388,8 @@ test('a picture picked here shows without a connection and is no file of the PC�
   assert.equal(view.text(), 'a file', 'which a tap opens: nothing is missing');
 
   app.connect();
-  const sent = await app.page.uploadLocalFile(picked, 'c1');
+  await app.page.loadSession(device);
+  const sent = await app.page.uploadLocalFile(picked, pickTarget);
   assert.equal(sent.fileId, 'sent-beach.png');
   await kept(idb, sent.fileId);
   assert.deepEqual([...idb.rows.keys()].filter((key) => String(key).startsWith('file:')), [`file:${sent.fileId}`], 'the pick itself is not kept a second time');
@@ -392,10 +401,9 @@ test('a picture picked here shows without a connection and is no file of the PC�
 
 test('a picked picture whose bytes this phone lost is not said to be on the PC: no connection brings it', async (t) => {
   const idb = memoryIdb();
-  const device = async () => ({ kind: 'device', device: 'dev_1', secure: true, allowedMethods: [] });
   const app = start(t);
   await app.page.loadSession(device);
-  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), { conversationId: 'c1' });
+  const picked = app.page.stageFile(new File([Buffer.alloc(SIZE, 'p')], 'beach.png', { type: 'image/png' }), pickTarget);
   await until('the pick is on the phone', () => idb.rows.has(picked.fileId));
   idb.rows.delete(picked.fileId);
 
@@ -428,11 +436,11 @@ test('a picture over 8 MB is not loaded because it is drawn: a tap brings it in 
   let answer = () => undefined as void;
   app.lab.hold = new Promise((done) => { answer = done; });
   view.tap();
-  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  await until('how far it is', () => view.text() === '0 %');
   answer();
   await until('the picture', () => !!view.image());
   assert.equal(app.urls.get(view.src()!)!.size, LARGE, 'whole');
-  assert.ok(app.said.some((text) => /^Loading… [1-9]\d? %$/.test(text)), 'the share grew');
+  assert.ok(app.said.some((text) => /^[1-9]\d? %$/.test(text)), 'the share grew');
 
   await kept(idb, 'picture-1');
   const after = start(t, { online: false, offlineKnown: true });
@@ -481,7 +489,7 @@ test('a recording of any size comes on a tap; a large one says how far it is', a
   let answer = () => undefined as void;
   app.lab.hold = new Promise((done) => { answer = done; });
   view.tap();
-  await until('how far it is', () => view.text() === 'Loading… 0 %');
+  await until('how far it is', () => view.text() === '0 %');
   answer();
   await until('the player', () => !!view.src());
   for (const draw of [app.recording, app.voice]) {
@@ -500,9 +508,9 @@ test('a large picture on its way can be stopped: nothing more is asked for, ever
   assert.equal(view.stop(), undefined, 'nothing to stop yet');
   const answer = hold(app);
   view.tap();
-  await until('it is on its way', () => view.text() === 'Loading… 0 %' && app.lab.asked.length === 1);
+  await until('it is on its way', () => view.text() === '0 %' && app.lab.asked.length === 1);
   const [later, block] = [app.picture(line), app.block('picture-1')];
-  await until('views opened meanwhile show the same load', () => later.text() === 'Loading… 0 %' && block.text() === 'Loading picture…Stop');
+  await until('views opened meanwhile show the same load', () => later.text() === '0 %' && block.text() === 'Loading picture…Stop');
 
   block.stop()!.fire('Click');
   await until('all offer it again', () => view.text() === 'Tap to load' && later.text() === 'Tap to load' && block.text() === 'Load picture · 9.0 MB');
@@ -529,7 +537,7 @@ test('a stopped load asked for again while its piece is still under way goes on 
   view.stop()!.fire('Click');
   await until('it is offered again', () => view.text() === 'Tap to load');
   view.tap();
-  await until('it is on its way again', () => view.text() === 'Loading… 0 %');
+  await until('it is on its way again', () => view.text() === '0 %');
   await wait(30);
   answer();
   await until('the picture', () => !!view.image());

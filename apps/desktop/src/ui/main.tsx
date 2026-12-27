@@ -34,6 +34,8 @@ import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneTerms } from './pwa/phone-terms.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
+import { followPluginAuthors } from './boot/plugin-authors.ts';
+import { startEarlierUnsent } from './chat/earlier-unsent.ts';
 import { startChatOutbox } from './chat/pending-sends.ts';
 import { startLineSync } from './tasks/line-sync.ts';
 import { App } from './App.tsx';
@@ -117,6 +119,7 @@ async function boot(): Promise<void> {
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
+  followPluginAuthors(); // a plugin's lines and tasks show its title and icon of now
   followWork(() => realtimeChat.value !== null || voiceSessions.value.length > 0); // who works: only while somebody sees this page or talks on it
   watchGonePictures(); // a removed or replaced profile picture leaves this device
   startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
@@ -127,6 +130,7 @@ async function boot(): Promise<void> {
   reportAppOpened(); // an offer may follow, in a quiet moment (runtime/offers/offers.ts)
   startDesktopBridge(); // updates, notification clicks, pre-restart flush, restart readiness
   startChatOutbox(); // lines a reload left on this device show again and go to the PC (chat/pending-sends.ts)
+  startEarlierUnsent(); // what an older version kept unsent goes back to its chat
   rpc.start();
 }
 

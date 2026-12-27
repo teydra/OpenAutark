@@ -24,27 +24,27 @@ export type TakeEnd = 'cancelled' | 'left';
 export interface DictationOutcome { text?: string; marks?: TextMarks; sound?: TakeFile; recording?: Attachment; kept?: Attachment[]; error?: string; failed?: boolean; lost?: number; /** Nothing here can hear: `kept` is the whole take, and a toast said so. */ unheard?: true; /** `failed` because its author left: the recording waits for them, and nobody was told. */ left?: true }
 
 /** The whole take as a chip held on this device for its author (the chat's outbox uploads it with the line); none when it cannot be held – then the words go alone. */
-export async function recordingChip(sound: TakeFile, owner: string, author: string): Promise<Attachment | undefined> {
-  return takeStore.hold(sound.blob, sound.name, owner, author).then(heldAttachment, () => undefined);
+export async function recordingChip(sound: TakeFile, owner: string, author: string, chatRef?: string): Promise<Attachment | undefined> {
+  return takeStore.hold(sound.blob, sound.name, owner, author, chatRef).then(heldAttachment, () => undefined);
 }
 
 /** A chip that goes nowhere: the piece this device held for its author is deleted. */
-export function dropChip(chip: Attachment | undefined, author: string): void {
+export function dropChip(chip: Attachment | undefined, author: string, chatRef?: string): void {
   const key = chip && heldKey(chip.fileId);
-  if (key) void takeStore.drop(key, author);
+  if (key) void takeStore.drop(key, author, chatRef);
 }
 
 /**
  * The end of a take whose `answer` (dictation's finish or keep, or its error) came too late; `recording`: its chip, when it had one.
  * Author left: all of it is held for them – `recording` is that already. Cancelled: whatever is held of it is deleted.
  */
-export async function endedEarly(how: TakeEnd, answer: unknown, author: string, recording?: Attachment): Promise<DictationOutcome> {
+export async function endedEarly(how: TakeEnd, answer: unknown, author: string, recording?: Attachment, chatRef?: string): Promise<DictationOutcome> {
   if (how === 'left') {
     if (!recording && typeof answer === 'object' && answer) await dictation.leave(answer);
     return { failed: true, left: true };
   }
-  for (const piece of (answer as { kept?: KeptPiece[] } | undefined)?.kept ?? []) if (piece.held) void takeStore.drop(piece.held.key, author);
-  dropChip(recording, author);
+  for (const piece of (answer as { kept?: KeptPiece[] } | undefined)?.kept ?? []) if (piece.held) void takeStore.drop(piece.held.key, author, piece.held.chatRef);
+  dropChip(recording, author, chatRef);
   return { failed: true };
 }
 

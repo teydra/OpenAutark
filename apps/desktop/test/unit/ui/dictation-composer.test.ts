@@ -84,7 +84,7 @@ test('B-082 review: a held piece uploaded while its take still runs lands once, 
 
 test('feedback 08604667: a take being transcribed can be cancelled (since FCMWNSOZ by the + turned ×); its late text is dropped', () => {
   const voice = read('src/ui/chat/composer/voice.ts');
-  assert.match(voice, /if \(transcribing\.value\.has\(key\)\) return \{ label: 'Cancel transcription', run: \(\) => cancelTranscribing\(key\) \};/);
+  assert.match(voice, /if \(transcribing\.value\.has\(key\)\) return \{ label: 'Cancel transcription', run: \(\) => \{ if \(ticket && awaited\.get\(key\) === ticket\) cancelTranscribing\(key\); \} \};/, 'only the take the × was drawn for');
   assert.match(voice, /export function cancelTranscribing\(conversationId: string\): void \{/);
-  assert.match(voice, /const how = ended\(\);\n    if \(how\) return await endedEarly\(how, heard, author, recording\);/, 'the text that comes after a cancel goes nowhere; Send leaves the draft (take-outcome.ts endedEarly: failed)');
+  assert.match(voice, /const how = ended\(\);\n    if \(how\) return await endedEarly\(how, heard, author, recording, chatRef\);/, 'the text that comes after a cancel goes nowhere; Send leaves the draft (take-outcome.ts endedEarly: failed)');
 });

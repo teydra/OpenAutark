@@ -25,6 +25,8 @@ export const session = signal<SessionInfo | null>(null);
 // What this link answered: it holds until the link closes or answers anew, also while a pull-down asks again.
 export const negotiated = signal<SessionInfo | null>(null);
 let connection = 0;
+/** A pull-down replaces session.info, not the link. Compare alongside sessionConfirmed() and the original author. */
+export function sessionConnection(): number { return connection; }
 /** The link ended or a new one opened. A cached identity still owns its local fields; it says nothing about a new socket's permissions. */
 export function sessionDisconnected(): void {
   connection++;

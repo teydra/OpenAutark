@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
 import { endPicture } from '../calls/AgentPicture.tsx';
 import { demo, liveInChat } from '../calls/call-live-store.ts';
@@ -35,6 +36,7 @@ import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
+import { personLabel } from '../lib/chat-naming.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
 import { navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -42,7 +44,7 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
+import { invitedLine, meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
 import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
@@ -94,8 +96,8 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   // only once the roster is here: the people already in are no news
   useJoinLeaveTones(joined && members.length ? scene.tiles.filter((tile) => tile.kind === 'person').map((tile) => tile.id) : undefined);
 
-  // the chat's room setting alone makes a meeting: any other chat at this address opens as the chat it is
-  const notRoom = !!chat && chat.settings.room !== true;
+  // the chat's settings alone make a meeting: any other chat at this address opens as the chat it is
+  const notRoom = !!chat && !isMeeting(chat.settings);
   useEffect(() => { if (notRoom) navigate({ view: 'chat', id: conversationId }, { replace: true }); }, [notRoom, conversationId]);
   if (notRoom) return null;
 
@@ -104,6 +106,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined')).finally(() => setJoining(false));
   };
   const toList = () => navigate({ view: 'calls' });
+  const restricted = !!chat && isRestricted(chat.settings);
+  const invited = restricted ? invitedLine(chat.members.filter((member) => !member.leftAt).sort((a, b) => Number(b.memberId === HUMAN_ID) - Number(a.memberId === HUMAN_ID))
+    .map((member) => (member.memberId === HUMAN_ID ? 'You' : personLabel(member.memberId)))) : undefined;
   // the guests' chat is a second one beside the team's, there while guests are; on a phone it lies over the stage
   const guestChat = joined && (guests.inside.length > 0 || guests.lines.length > 0);
   const unseen = guests.lines.length > guests.seen;
@@ -122,7 +127,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const onStop = (agentId: string) => { const picture = agentPictures.value.find((one) => one.callId === callId && one.agentId === agentId); if (picture) endPicture(picture); };
 
   const cells: HeaderCell[] = [
-    ...(chat?.settings.room && canInvite() ? [{ id: 'guests', icon: 'user-plus' as const, label: 'Invite guests', onClick: () => setInviting(true) }] : []),
+    ...(chat && isMeeting(chat.settings) && canInvite() ? [{ id: 'guests', icon: 'user-plus' as const, label: 'Invite guests', onClick: () => setInviting(true) }] : []),
     ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: () => setAdding(!adding) }] : []),
     ...(chat ? [{ id: 'meeting-settings', icon: 'gear-six' as const, label: `Settings for ${name}`, onClick: () => navigate({ view: 'meeting', chat: conversationId, settings: true }) }] : []),
     ...(phone ? phoneFeedbackCells() : []),
@@ -141,6 +146,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   }));
   const joinRow = joined ? null : (
     <>
+      {invited && <p class="meeting-invited">{invited}</p>}
       {notIn && <p class="meeting-not-in" role="status">{notIn}</p>}
       <div class="meeting-join-row">
         <JoinButton busy={joining} onJoin={join} />
@@ -158,7 +164,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       <Header
         zone={phone ? 'phone' : 'main'} twoLine class="meeting-header" lead={lead} cells={cells}
         title={state ? titleLine(name, state.startedAt, now) : name}
-        sub={roomLine(scene.count)}
+        sub={restricted ? `Only invited · ${roomLine(scene.count)}` : roomLine(scene.count)}
       />
       <div class="meeting-body">
         <section class="meeting-stage" aria-label={`Meeting in ${name}`}>
@@ -174,7 +180,8 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
 
           <RecordingSign conversationId={conversationId} />
-          {outside && <p class="meeting-notice outside" role="status">{outside}</p>}
+          {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
+          {outside?.open && chat && <OutsideLink chat={chat} />}
           {scene.count === 0 && !scene.stage ? (
             <div class="meeting-empty">
               {chat && <ChatFace chat={chat} size={72} />}

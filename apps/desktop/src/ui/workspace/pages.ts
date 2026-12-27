@@ -20,6 +20,7 @@
 import { effect, signal, type Signal } from '@preact/signals';
 import { newId } from '../../shared/ids.ts';
 import { GLOBAL_SPACE, isSpace, omniboxUrl, remoteTabId, type SideSpaces, type WorkspaceBrowserCommand, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
+import { bindArea, retainAreas } from './pin-area.ts';
 import { bridge, openExternal } from '../lib/platform.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { holdsCopies } from '../pwa/pairing.ts';
@@ -246,6 +247,7 @@ async function load(space: string, id: string, url: string): Promise<void> {
   if (!native) throw new Error('The browser is only available in the desktop app.');
   const before = tabsNow(space);
   const page: TabEntry = { id, kind: 'website' };
+  if (!before.some((tab) => tab.id === id && tab.kind === 'website')) bindArea(id, space);
   opening.add(id);
   setTabs(space, before.some((item) => item.id === id) ? before.map((item) => item.id === id ? page : item) : [...before, page]);
   try { browserPages.value = await native.command({ action: 'open', id, url, space }); } catch (error) {
@@ -398,6 +400,7 @@ export function watchPersonalBrowser(): void {
     browserPages.value = pages;
     const listed = new Set(pages.map((page) => page.id));
     const known = new Set(Object.values(spaces.peek()).flatMap((space) => space.tabs.map((page) => page.id)));
+    retainAreas(listed, opening);
     const added = pages.filter((page) => !known.has(page.id));
     const next = { ...spaces.peek() };
     for (const [key, space] of Object.entries(next)) {
@@ -407,6 +410,7 @@ export function watchPersonalBrowser(): void {
     // a page a site or an agent's browser.show opened takes its space's selection (a Ctrl / middle click's and an agent's other pages stay in the background)
     const taken = initial ? [] : added.filter((page) => !page.restored && !page.background);
     for (const page of added) {
+      if (!initial && !page.restored) bindArea(page.id, page.space);
       const space = next[page.space] ?? { tabs: [], shown: '' };
       next[page.space] = { tabs: [...space.tabs, { id: page.id, kind: 'website' }], shown: taken.includes(page) ? page.id : space.shown };
     }

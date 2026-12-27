@@ -36,6 +36,7 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { longWindow } from '../../shared/model/plan-quota.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
+import { accountOrder } from '../../shared/model/account-order.ts';
 
 const MINUTE = 60_000;
 export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
@@ -96,12 +97,14 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     if (first) active.add(first.id);
   }
   const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider));
+  // the router's order travels beside the list, which keeps its own: a plan's number (ui/shell/quota-stack.ts) must not move with it
+  const routed = accountOrder(plans, now).map((account) => account.id);
   const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
     const weekly = longWindow(account.limits, now);
     const name = names.get(account.id);
     return {
-      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), ...(account.tone ? { tone: account.tone } : {}), active: active.has(account.id),
+      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id), rank: routed.indexOf(account.id),
       weeklyRemainingPercent: weekly ? Math.max(0, 100 - weekly.usedPercent) : undefined, weeklyResetsAt: weekly?.resetsAt,
       // in reserve: read, but at the reserve cadence
       limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) ? staleMs : Math.max(staleMs, reserveStaleMs)) },

@@ -3,6 +3,7 @@
 // Owns: these signals and waits, and `stay`. Never: a microphone, a draft, a toast; it does not notice a change of the person (voice.ts does).
 
 import { signal, untracked } from '@preact/signals';
+import { resolveChat } from '../../lib/chat-target.ts';
 import { localAuthor } from '../../lib/draft-author.ts';
 import type { TakeEnd } from './take-outcome.ts';
 
@@ -33,12 +34,19 @@ export function setTranscribing(conversationId: string, on: boolean): void {
 }
 
 /** `key` waits for a take from now on, its spinner running. `ended`: how that ended early, if it did – the × (cancelTranscribing) or its author left; `end` stops the spinner, unless ended. */
-export function waitFor(key: string): { ended: () => TakeEnd | undefined; end: () => void } {
+export function waitFor(key: string, chatRef?: string): { ended: () => TakeEnd | undefined; end: () => void } {
   const ticket: Ticket = {};
+  const { author } = stay;
   awaited.set(key, ticket);
   setTranscribing(key, true);
   return {
-    ended: () => (ticket.left ? 'left' : ticket.done || awaited.get(key) === ticket ? undefined : 'cancelled'),
+    ended: () => {
+      if (ticket.left) return 'left';
+      if (ticket.done) return undefined;
+      if (awaited.get(key) !== ticket) return 'cancelled';
+      if (author !== localAuthor() || (chatRef && resolveChat(chatRef)?.conversationId !== key)) return 'left';
+      return undefined;
+    },
     end: () => { if (awaited.get(key) === ticket) { ticket.done = true; awaited.delete(key); setTranscribing(key, false); } },
   };
 }

@@ -1,6 +1,6 @@
 // Editing and deleting a message. Everyone edits only their own text messages – the person's words never stand under
 // another author. A change of own text in a chat with agents (an agent's: of a posted message, never a streaming
-// placeholder) gets a quiet 'note' line at the end of the log (details `edited`/`deleted`, `seq`, `by`, `at` –
+// placeholder; a plugin's own line too) gets a quiet 'note' line at the end of the log (details `edited`/`deleted`, `seq`, `by`, `at` –
 // shared/model/message-changes.ts), which context/render.ts turns into "· CEO edited #12; it now reads: …" or
 // "· CEO deleted their message from 11:05 (#12)"; the person's views hide these notices. A deleted text message of the
 // person or a colleague leaves a quiet tombstone line (same seq and time, details.tombstone); the message goes with
@@ -11,6 +11,7 @@
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { personalText } from '../../shared/model/message-changes.ts';
 import { deriveTitle } from '../../shared/text/chat-names.ts';
 import { removeMessage, type ChatCore } from './lifecycle.ts';
@@ -29,7 +30,7 @@ export function editMessage(core: ChatCore, message: Message, body: string, by: 
   retitle(core, message, was);
   core.s.bus.emit('message.updated', message);
   core.emitConversation(message.conversationId);
-  if (personalText(message) || message.authorKind === 'agent') notice(core, message, { edited: message.id }, by); // B-050 K3: every author alike
+  if (personalText(message) || message.authorKind === 'agent' || isPluginAuthor(message.authorId)) notice(core, message, { edited: message.id }, by); // B-050 K3: every author alike
   return message;
 }
 
@@ -39,7 +40,7 @@ export function deleteMessage(core: ChatCore, message: Message, by: string): voi
   if (personalText(message) && (by === HUMAN_ID || by === message.authorId)) { // K3: a colleague's own line like the owner's
     tombstone(core, message);
     notice(core, message, { deleted: message.id, at: message.createdAt }, by);
-  } else if (by === message.authorId && message.authorKind === 'agent' && message.kind === 'text' && message.state !== 'streaming') {
+  } else if (by === message.authorId && (message.authorKind === 'agent' || isPluginAuthor(message.authorId)) && message.kind === 'text' && message.state !== 'streaming') {
     // K10: other agents may hold its text. Never for a run's own placeholder that is still streaming (an internal
     // or empty answer, a held one, an interrupted turn – agents/turn-finish.ts, turn-guard.ts): it was never posted
     // as a line, so a notice would only tell colleagues about a message they never got (B-050 live test, 28.10.).

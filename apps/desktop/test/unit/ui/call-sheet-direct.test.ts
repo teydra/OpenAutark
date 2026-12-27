@@ -19,7 +19,7 @@ const STUBS: Record<string, string> = {
     const agents_ = [{ id: 'ag_ada', name: 'Ada', role: 'Builder' }, { id: 'ag_bo', name: 'Bo', role: 'Tester' }];
     export const accounts = signal([]); export const activity = signal([]); export const agents = signal(agents_);
     export const isMobile = signal(false); export const settings = signal({}); export const knownAgentMap = signal(new Map(agents_.map((a) => [a.id, a])));`,
-  'lib/people.ts': `import { signal } from '@preact/signals'; export const peopleMap = signal(new Map()); export const peopleRead = signal(false); export const colleagues = () => [];`,
+  'lib/people.ts': `import { signal } from '@preact/signals'; export const peopleMap = signal(new Map()); export const peopleRead = signal(false); export const colleagues = () => []; export const personName = () => undefined;`,
   'lib/self-identity.ts': 'export const selfIdentity = () => undefined;',
   'lib/task-map.ts': `import { signal } from '@preact/signals'; export const taskViews = signal(new Map());`,
   'lib/back-layers.ts': 'export const addBackLayer = () => () => {};',

@@ -20,7 +20,7 @@ import { companiesDir, remainingCompanies, startingCompany } from '../../../src/
 import { moveFirstData, removeCompany, returnedCompanies, sweepRemoved, type RemoveDeps, type SweepDeps } from '../../../src/main/company-remove.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-company-remove-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -83,6 +83,30 @@ test('22.12.2026: the only company on a PC goes like any other; a new empty one 
   const hidden = removeDeps(p.companies, 'company-2', false);
   await removeCompany({ id: 'company-2' }, hidden.deps);
   assert.deepEqual(hidden.calls, ['spawn --company=company-3 --background', 'tick', 'quit'], 'left from another device: the app stays in the tray');
+});
+
+test('the new one in the only company\'s place is of the same user where they were added on this PC; else, and with the switch off, it names nobody', async () => {
+  const added = '1c9f8a52-7f0e-4d2b-9a61-3f5b8c7d2e10';
+  const older = '2c9f8a52-7f0e-4d2b-9a61-3f5b8c7d2e10';
+  for (const [usersOn, saved, named] of [
+    [true, JSON.stringify({ id: added, storeId: older, company: 'Solo' }), { id: added, storeId: older }],
+    [true, JSON.stringify({ id: older, storeId: older }), undefined],
+    [true, JSON.stringify({ id: '..', storeId: older }), undefined],
+    [true, '{', undefined], [true, undefined, undefined],
+    [false, JSON.stringify({ id: added, storeId: older }), undefined],
+  ] as const) {
+    const p = pc();
+    for (const id of ['company-2', 'company-3']) renameSync(path.join(p.dir, id), path.join(tmp, `away-${++n}`));
+    mkdirSync(path.join(p.dir, '.profiles', 'local', added), { recursive: true });
+    if (saved !== undefined) writeFileSync(path.join(p.first, LOCAL_PROFILE_FILE), saved);
+    const file = path.join(p.dir, 'company-2', LOCAL_PROFILE_FILE);
+    const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined);
+    const { deps } = removeDeps(p.companies, null);
+    const started: unknown[] = [];
+    deps.spawn = (args) => { started.push(args, read()); };
+    await removeCompany({ id: null }, { ...deps, usersOn });
+    assert.deepEqual(started, [['--company=company-2'], named], saved);
+  }
 });
 
 test('22.12.2026: a removed company put back from the recycle bin counts again and is not swept a second time', async () => {

@@ -1,5 +1,5 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
-// (the chat's area when open – ChatArea.tsx, its tabs –, message list,
+// (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
 // the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
@@ -16,9 +16,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messages, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { readsLocal, storeRead } from '../lib/local-store.ts';
+import { session, sessionConfirmed } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -27,6 +28,7 @@ import { Header, type HeaderCell } from '../lib/header.tsx';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
+import { OldLinesBar } from './KeepMessages.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
 import { LiveBar } from './LiveBar.tsx';
@@ -59,6 +61,12 @@ export function NotHere(props: { task?: boolean; gone?: boolean }) {
 
 /** `embedded`: the column only (list and composer) – beside a meeting (meeting/MeetingView.tsx), which has its own head. */
 export function ChatView(props: { conversationId: string; embedded?: boolean }) {
+  const identity = conversationMap.value.get(props.conversationId)?.chatRef;
+  return <ChatBody key={JSON.stringify([props.conversationId, identity])} {...props} />;
+}
+
+/** A different chat can have the same number. Never reuse its field, selected reply, or read cursor. */
+function ChatBody(props: { conversationId: string; embedded?: boolean }) {
   const { conversationId, embedded } = props;
   const chat = conversationMap.value.get(conversationId);
   const list = messagesFor(conversationId);
@@ -71,11 +79,14 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   const area = !embedded && chatAreaOpen.value;
 
   useEffect(() => {
+    if (!chat && !readsLocal()) return; // a hidden chat needs its parent before its first page
+    let alive = true;
     loading.value = true;
     loadMessages(conversationId)
-      .catch((error) => toastError(error, 'Messages could not be loaded'))
-      .finally(() => { loading.value = false; });
-  }, [conversationId]);
+      .catch((error) => { if (alive && messages.get(conversationId) === list) toastError(error, 'Messages could not be loaded'); })
+      .finally(() => { if (alive) loading.value = false; });
+    return () => { alive = false; };
+  }, [conversationId, !!chat, list]);
 
   // Not in the store (hidden from chats.list, or dropped by a reconnect reload): fetch it.
   // A failed fetch (connection lost) is tried again once the connection is back. A phone reads its own store to the end first.
@@ -102,11 +113,13 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   // once this connection's PC gave the lines (a phone shows its own copy first, whose seqs may be another PC's:
   // lib/store.ts listIsLive).
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
-  const live = !loading.value && listIsLive(conversationId);
+  // A phone can show its local lines before the new PC confirms it understands a bound read.
+  const connected = !chat?.chatRef || (online && !!session.value?.chatRefs && sessionConfirmed());
+  const live = connected && !loading.value && listIsLive(conversationId);
   useEffect(() => {
     if (!chat || !lastSeq || !live) return;
-    return atDevice().whenHere(() => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
-  }, [conversationId, lastSeq, chat?.unread, live]);
+    return atDevice().whenHere(() => { if (chat.unread > 0 && messages.get(conversationId) === list) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
+  }, [conversationId, lastSeq, chat?.unread, live, list]);
 
   if (!chat) {
     const why = <NotHere gone={gone.value} />;
@@ -120,6 +133,7 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
+          {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <LiveBar chat={chat} />
           <PcOff chat={chat} />

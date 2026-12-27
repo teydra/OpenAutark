@@ -70,6 +70,11 @@ export function PcBehavior() {
           <Toggle label={`Wake ${thePc} for scheduled work`} checked={prefs.wakeForWork !== false} onChange={(wakeForWork) => void setPrefs({ wakeForWork })} />
         </Row>
       )}
+      {mine && pcOs === 'windows' && (
+        <Row label={`“Hey Autark” on ${thePc}`} hint="The bubble listens and shows it. Needs a speech model on the PC; nothing leaves it before the words.">
+          <Toggle label={`“Hey Autark” on ${thePc}`} checked={value.voice.hey === true} onChange={(hey) => void act(() => updateSettings({ voice: { hey } }), 'Could not save')} />
+        </Row>
+      )}
       <Row label={`While an agent uses ${thePc}`} hint="Shows who is using it, with a Watch button">
         <Toggle label={`Show a line while an agent uses ${thePc}`} checked={notes.computerUse} onChange={(computerUse) => void setNotes({ computerUse })} />
       </Row>

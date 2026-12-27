@@ -5,6 +5,7 @@
 // Owns: these assertions only. Never: a real runtime (rpc.call and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
+import { refs, showChats, target } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
 import type { Attachment } from '../../../src/shared/model/chat.ts';
 import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
@@ -12,27 +13,28 @@ import { LOST_TEXT, UNLINKED_PHONE } from '../../../src/ui/lib/rpc-error.ts';
 
 const reconnects: Array<() => void> = [];
 (rpc as unknown as { onOpen: unknown }).onOpen = (fn: () => void) => { reconnects.push(fn); return () => undefined; };
-const saves: Array<{ conversationId: string; text: string; attachments: Attachment[] }> = [];
+const saves: Array<{ conversationId: string; chatRef: string; text: string; attachments: Attachment[] }> = [];
 let answer: () => Promise<unknown> = async () => ({ ok: true });
 (rpc as unknown as { call: unknown }).call = (method: string, params: (typeof saves)[number]) => {
   if (method === 'ui.saveDraft') saves.push(params);
   return answer();
 };
 const { loadSession } = await import('../../../src/ui/lib/session.ts');
-const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] }));
+const connect = () => loadSession(async () => ({ kind: 'owner', secure: true, chatRefs: true, allowedMethods: [] }));
 rpc.status.value = 'open';
 await connect();
+await showChats('cv_boot_secret', 'c1', 'c_way0', 'c_way1', 'c2', 'c3', 'c4', 'c_no_storage');
 const { draftFor, flushDraft, saveDraftLocally, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 
 test('a draft read by desktop boot before ui.state takes its saved secret references once the snapshot arrives; one changed here keeps its own', () => {
   const early = draftFor('cv_boot_secret');
   assert.deepEqual(early.peek().secrets, []);
-  seedDrafts({ drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // store.loadAll with ui.state
+  seedDrafts({ draftRefs: refs('cv_boot_secret'), drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // store.loadAll with ui.state
   assert.equal(draftFor('cv_boot_secret'), early, 'the same field');
   assert.deepEqual(early.peek().secrets, ['sec_test']);
   updateDraft('cv_boot_secret', { secrets: [] });
   flushDraft('cv_boot_secret');
-  seedDrafts({ drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // a reconnect whose ui.state is older than the change
+  seedDrafts({ draftRefs: refs('cv_boot_secret'), drafts: {}, secretDrafts: { cv_boot_secret: ['sec_test'] } }); // a reconnect whose ui.state is older than the change
   assert.deepEqual(draftFor('cv_boot_secret').peek().secrets, [], 'changed on this page: never overwritten by a save');
   saves.length = 0;
 });
@@ -62,7 +64,7 @@ test('a save lost with the connection is written again after the reconnect, with
   draftFor('c1').value = { ...draftFor('c1').value, text: 'Call Anna back' };
   answer = async () => ({ ok: true });
   await reconnect();
-  assert.deepEqual(saves.slice(1), [{ conversationId: 'c1', text: 'Call Anna back', attachments: [TAKE] }]);
+  assert.deepEqual(saves.slice(1), [{ ...target('c1'), text: 'Call Anna back', attachments: [TAKE] }]);
   await reconnect();
   assert.equal(saves.length, 2, 'a save that went through is not repeated');
 });

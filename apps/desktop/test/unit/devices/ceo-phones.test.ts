@@ -77,7 +77,7 @@ test('an employee\'s phone hears nothing of a CEO\'s own chat, also not as one t
   assert.deepEqual([after.chat(his), after.bodies, after.place.epoch], [undefined, [], before.place.epoch]);
 });
 
-test('one CEO: his phone takes every chat, under the list\'s plain id', async (t) => {
+test('one CEO: his phone takes every chat, under the list\'s own id for phones', async (t) => {
   const { net, make } = company(t, false);
   const host = make('dev_host', 1);
   const phone = phoneAt(net, host, 'dev_sphone', 1);
@@ -86,7 +86,7 @@ test('one CEO: his phone takes every chat, under the list\'s plain id', async (t
   const got = await takes(host, phone);
   assert.ok(got.chat(id)?.s);
   assert.deepEqual(got.bodies, ['walrus']);
-  assert.equal(got.place.epoch, host.sync.core.feed.epoch());
+  assert.equal(got.place.epoch, `${host.sync.core.feed.epoch()}.refs`, 'no name of a company PC in it: one CEO');
 });
 
 /** The phone's own store, asking the PC `from.pc`; `shows`: its lines when it shows the chat `id`, else undefined. */

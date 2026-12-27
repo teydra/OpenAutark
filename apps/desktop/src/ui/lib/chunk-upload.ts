@@ -2,13 +2,15 @@
 // again at its first byte with every reconnect, so on a line that breaks now and then it never arrived). A caller that tries
 // again names its upload (`resume`): the next try goes on with the chunk the PC waits for, for as long as the PC keeps the
 // chunks (30 minutes after the last one, runtime/rpc/uploads.ts). When only the answer to the last chunk was lost, that chunk
-// alone goes again. A PC that no longer knows the upload, or another PC, gets it from the start.
+// alone goes again. A PC that no longer knows the upload, or another PC, gets it from the start; so does a chat whose number
+// changed meanwhile: the PC binds the bytes to the chat they began for and answers every other one 'unavailable'.
 // Owns: the chunk loop and the unfinished uploads, in memory only: a reload starts from the beginning. Never: decides when a
 // send is tried again (lib/outbox.ts), or who may get the bytes (the caller's beforeCall).
 
 import type { ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
+import type { ChatTarget } from './chat-target.ts';
 import { RpcError } from './rpc-error.ts';
 import { takesUploadSize } from './session.ts';
 
@@ -30,8 +32,8 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** An upload the PC has a part of (or all, when only the message behind it did not get through): `next` is the chunk to send. */
-interface Half { uploadId: string; next: number; chunk: number; size: number; at: number; firstData: number }
+/** An upload the PC has a part of (or all, when only the message behind it did not get through): `next` is the chunk to send, `to` the chat it is bound to. */
+interface Half { uploadId: string; next: number; chunk: number; size: number; to: string; at: number; firstData: number }
 /** Above this size, ask about room with an empty first chunk before reading or sending any bytes. */
 const ASK_FIRST_BYTES = 25 * 1024 * 1024;
 const halves = new Map<string, Half>();
@@ -40,11 +42,11 @@ const HALF_KEPT_MS = 30 * 60_000;
 /** How often in a row the PC may name another chunk, or ask for the start, before this counts as an error. */
 const TURNS = 3;
 
-function halfOf(resume: string | undefined, size: number): Half | undefined {
+function halfOf(resume: string | undefined, size: number, to: string): Half | undefined {
   const now = Date.now();
   for (const [key, { at }] of halves) if (now - at > HALF_KEPT_MS) halves.delete(key);
   const half = resume === undefined ? undefined : halves.get(resume);
-  return half?.size === size ? half : undefined;
+  return half?.size === size && half.to === to ? half : undefined;
 }
 
 /** The file left this device or its line: nothing goes on with it any more. */
@@ -57,9 +59,12 @@ export interface ChunkedSend {
   via: UploadRpc;
   /** Bytes per chunk (≤ 4 MB); an upload that goes on keeps the size it began with. */
   chunk: number;
-  conversationId?: string;
+  /** The chat these bytes are for, on every chunk. */
+  chat?: ChatTarget;
   /** Runs right before every call, after the asynchronous read. */
   beforeCall?: () => void;
+  /** Runs after every call, also a failed one: what it throws stands in place of the answer, and the next try goes on. */
+  afterCall?: () => void;
   /** 0..1. */
   onProgress?: (ratio: number) => void;
   /** The upload's name for the next try: the same file for the same chat. */
@@ -67,8 +72,9 @@ export interface ChunkedSend {
 }
 
 /** Sends `blob` chunk by chunk (one in memory at a time) and answers the file the PC stored. */
-export async function sendChunks(blob: Blob, name: string, { via, chunk, conversationId, beforeCall, onProgress, resume }: ChunkedSend): Promise<FileRef> {
+export async function sendChunks(blob: Blob, name: string, { via, chunk, chat, beforeCall, afterCall, onProgress, resume }: ChunkedSend): Promise<FileRef> {
   const mime = blob.type || undefined;
+  const to = JSON.stringify([chat?.conversationId, chat?.chatRef]);
   // Kept only behind a first chunk: before it nothing is saved, the first chunk goes again either way. And a PC from before 25.12.2026
   // that restarted after its answer to it was lost would put it into the file twice under the same upload id.
   const keep = (half: Half): Half => {
@@ -76,10 +82,10 @@ export async function sendChunks(blob: Blob, name: string, { via, chunk, convers
     return half;
   };
   const start = (): Half => keep({
-    uploadId: newId('up'), next: 0, chunk, size: blob.size, at: Date.now(),
+    uploadId: newId('up'), next: 0, chunk, size: blob.size, to, at: Date.now(),
     firstData: blob.size > ASK_FIRST_BYTES && takesUploadSize() ? 1 : 0,
   });
-  const held = halfOf(resume, blob.size);
+  const held = halfOf(resume, blob.size, to);
   let half = held ?? start();
   let goesOn = !!held;
   for (let turns = 0; ;) {
@@ -93,9 +99,10 @@ export async function sendChunks(blob: Blob, name: string, { via, chunk, convers
     const size = index === 0 && !final && takesUploadSize() ? { size: blob.size } : {};
     let result: ResultOf<'files.uploadChunk'>;
     try {
-      result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...size, ...(conversationId ? { conversationId } : {}) });
+      try { result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...size, ...chat }); }
+      finally { afterCall?.(); }
     } catch (error) {
-      if (!(error instanceof RpcError) || error.code === 'unavailable') throw error; // no answer: the next try goes on here
+      if (!(error instanceof RpcError) || error.code === 'unavailable') throw error; // no answer that counts: the next try goes on here
       const expected = (error.data.details as { expected?: unknown } | undefined)?.expected;
       if (++turns <= TURNS) {
         // The chunk is there already (its answer was lost), or one before it is not.

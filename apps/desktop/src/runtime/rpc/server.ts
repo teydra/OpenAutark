@@ -37,6 +37,7 @@ import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shar
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
+import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
@@ -48,6 +49,8 @@ import type { Settings } from '../../shared/model/system.ts';
 import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
+import { splitForReader } from './handlers/splits.ts';
+import type { SplitGroupView } from '../../shared/model/splits.ts';
 import { parseFrame } from './connection.ts';
 import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
@@ -55,7 +58,7 @@ import { createHandlerTable } from './handlers/index.ts';
 import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
 import { RunAgents } from './run-agents.ts';
 import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
-import { forPage, PAGES_HEAR } from '../security/page-calls.ts';
+import { pageHears, seenBy } from '../security/page-calls.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
 import { OwnSettings, personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
@@ -135,8 +138,8 @@ export class RpcServer {
     return [...this.clients].filter((client) => !isPages(client)).length;
   }
 
-  /** Someone uses this company over a connection: anyone but main's own link and the window's with its pages (main itself says whether a window shows; compose/rest-readiness.ts). */
-  get used(): boolean { return [...this.clients].some((client) => !isPages(client) && !(client.scope.kind === 'owner' && (client.scope.main || client.scope.desktop))); }
+  /** Someone uses this company over a connection: anyone but main's own link and the window's with its pages (main itself says whether a window shows; compose/rest-readiness.ts) and a plugin (the process of one that holds something of its own counts there as work). */
+  get used(): boolean { return [...this.clients].some((client) => !isPages(client) && !(client.scope.kind === 'owner' && (client.scope.main || client.scope.desktop || client.scope.plugin !== undefined))); }
 
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
@@ -240,7 +243,7 @@ export class RpcServer {
     try {
       const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
       if (via) ctx.via = via;
-      const seen = (result: unknown): unknown => (isPages(client) ? forPage(result) : result) ?? null;
+      const seen = (result: unknown): unknown => seenBy(client.scope, request.method, result) ?? null;
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;
@@ -321,6 +324,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event.startsWith('message.')) data = chatEvent(this.deps.services(), event, data);
     if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {
@@ -345,7 +349,7 @@ export class RpcServer {
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
     if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
     const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
-    if (isPages(client)) { if (PAGES_HEAR.has(event)) this.send(client, { event, data: forPage(event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
+    if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
     if (event === 'calls.signal') {
@@ -353,17 +357,19 @@ export class RpcServer {
       if (visible) this.send(client, { event, data: visible });
       return;
     }
-    if (!mayReceive(client.scope, topic, event)) return;
+    if (!mayReceive(client.scope, topic, event, data)) return;
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
       this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
+    const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : event === 'agent.activity' ? work() : joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, projected)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 

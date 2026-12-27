@@ -90,9 +90,16 @@ test('pictures and plans stay on a phone that starts without its PC', { timeout:
     await menu.waitFor();
     await page.waitForTimeout(500);
     await shot(`${state}-2-menu`);
-    const seen = { chats, menu: (await faces(page)), rings: await menu.locator('.usage-ring-arc').count(), settings: [], team: [] };
+    const seen = { chats, menu: (await faces(page)), rings: 0, settings: [], team: [] };
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
+    // the plans: behind the rings in the top row
+    await page.getByRole('button', { name: /^Plans:/ }).click();
+    const rows = page.locator('.plan-list .plan-row');
+    await rows.first().waitFor();
+    seen.rings = await rows.filter({ hasText: /\d+%/ }).count();
+    await page.keyboard.press('Escape');
+    await rows.first().waitFor({ state: 'detached' });
     for (const [at, hash] of [[3, '#/settings/models'], [4, '#/tasks'], [5, '#/settings'], [6, '#/team']]) {
       await go(hash);
       await shot(`${state}-${at}-${hash.split('/').at(-1)}`);

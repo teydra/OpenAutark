@@ -1,11 +1,14 @@
 // The last word of a removed device (person/line.ts, `heard`): the one that removed it reads it on every way there is, however
 // slow it is, or it would tell the removal for good. Whatever the person does on the removed device meanwhile waits for nothing.
+// And the last word to a device that left by itself (`have` with `left`): it reads that in the same way, or it would tell it again
+// at every start.
 // What is said on that line, and how long it stands: links.test.ts.
 
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { SecureChannel } from '../../../src/runtime/devices/channel.ts';
+import { entryId } from '../../../src/runtime/person/line.ts';
 import { Near } from '../../../src/runtime/person/near.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
@@ -58,17 +61,23 @@ async function two(t: TestContext, way: Way) {
   };
 }
 
-/** What happens to `heard` as a device says it; everything else goes as ever. */
-function saying(t: TestContext, does: (channel: SecureChannel, send: () => Promise<void>) => Promise<void>): void {
+interface Said { t?: string; left?: boolean }
+const lastOfRemoved = (message: Said): boolean => message.t === 'heard';
+const lastToLeft = (message: Said): boolean => message.t === 'have' && message.left === true;
+
+/** What happens to that message as a device says it; everything else goes as ever. */
+function saying(t: TestContext, which: (message: Said) => boolean, does: (channel: SecureChannel, send: () => Promise<void>) => Promise<void>): void {
   const { send } = SecureChannel.prototype;
   t.mock.method(SecureChannel.prototype, 'send', function says(this: SecureChannel, ...args: Parameters<typeof send>) {
     const go = () => send.apply(this, args);
-    return (args[0] as { t?: string }).t === 'heard' ? does(this, go) : go();
+    return which(args[0] as Said) ? does(this, go) : go();
   });
 }
 
-/** Nothing is opened from the moment `heard` is said until a little after its line was closed, or for half a second. */
-function slowToOpen(t: TestContext): void {
+/** Nothing is opened from the moment that message is said until a little after its line was closed, or for half a second. How often
+ *  it was said. */
+function slowToOpen(t: TestContext, which: (message: Said) => boolean): () => number {
+  let said = 0;
   let held: Promise<void> | undefined;
   const encryption = Object.getPrototypeOf(webcrypto.subtle) as { decrypt(...args: unknown[]): Promise<unknown> };
   const { decrypt } = encryption;
@@ -76,10 +85,12 @@ function slowToOpen(t: TestContext): void {
     await held;
     return Reflect.apply(decrypt, this, args) as Promise<unknown>;
   });
-  saying(t, (channel, send) => {
+  saying(t, which, (channel, send) => {
+    said++;
     held = Promise.race([rest(500), new Promise<void>((resolve) => { channel.onClose(() => resolve()); }).then(() => rest(150))]);
     return send();
   });
+  return () => said;
 }
 
 for (const way of ['the own network', 'the meeting server'] as const) {
@@ -92,9 +103,24 @@ for (const way of ['the own network', 'the meeting server'] as const) {
 
   test(`the last word of a removed device arrives over ${way}, however long the other one takes to open it`, async (t) => {
     const { removes, told } = await two(t, way);
-    slowToOpen(t);
+    slowToOpen(t, lastOfRemoved);
     await removes();
     await until('the one that removed it knows', told, 3_000);
+  });
+
+  test(`a device whose Autark ended right after it left reads over ${way} at its next start that this is known, however long it takes to open it`, async (t) => {
+    const { office, laptop } = await two(t, way);
+    laptop.stop();
+    await laptop.pc.speak();
+    const id = entryId(laptop.pc.speaker.leave());
+    laptop.pc.speaker.release();
+    const said = slowToOpen(t, lastToLeft);
+    await laptop.restart();
+    await until('it notes that the office knows', () => new Notes(laptop.pc.store.notes).read().knows[id]?.includes(office.pc.me));
+    assert.ok(said() > 0);
+    assert.ok(await free(laptop), 'the last answer frees the key without another wake');
+    await laptop.restart();
+    assert.ok(await free(laptop), 'the next start stays quiet');
   });
 }
 
@@ -102,7 +128,7 @@ for (const way of ['the own network', 'the meeting server'] as const) {
 async function unanswered(t: TestContext) {
   const all = await two(t, 'the meeting server');
   let line: SecureChannel | undefined;
-  saying(t, (channel) => { line = channel; return Promise.resolve(); });
+  saying(t, lastOfRemoved, (channel) => { line = channel; return Promise.resolve(); });
   await all.removes();
   await rest(200);
   const open = () => line !== undefined && !line.closed;

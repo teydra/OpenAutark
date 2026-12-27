@@ -115,6 +115,7 @@ public final class WakeEarTest {
         goesAway();
         fallsSilent();
         softly();
+        lookedAt();
         System.out.println("WakeEarTest: " + assertions + " assertions passed");
     }
 
@@ -372,6 +373,167 @@ public final class WakeEarTest {
                 check(loudest[1] > 10 * amplitude, "after the phone's own line: " + loudest[1]);
             }
             source.stop();
+        }
+    }
+
+    /** A microphone whose sound the test hands over, block by block. */
+    private static final class Hand implements MicSource {
+        Sink to;
+        int stops;
+        volatile boolean quick;
+        private int said;
+        @Override public boolean start(Sink sink, Runnable lost) { to = sink; return true; }
+        @Override public void stop() { stops++; }
+        @Override public void quick() { quick = true; }
+
+        /** A rising tone, loud enough to be a voice, each block another. */
+        void says(int blocks) {
+            for (int b = 0; b < blocks; b++) {
+                short[] block = new short[LiveMic.BLOCK];
+                for (int i = 0; i < block.length; i++, said++) {
+                    double t = (double) said / SpokenAudio.RATE;
+                    block[i] = (short) (6_000 * Math.sin(2 * Math.PI * (150 + 10 * t) * t));
+                }
+                to.heard(block, block.length);
+            }
+        }
+    }
+
+    /** What a Spotter says to the blocks it hears: 1 a certain hit, 2 one to look at. */
+    private static WakeEar.Spotter hits(java.util.Map<Integer, Integer> at) {
+        return new WakeEar.Spotter() {
+            private int block, last;
+            @Override public boolean heard(short[] sound, int count) { return (last = at.getOrDefault(++block, 0)) > 0; }
+            @Override public boolean unsure() { return last == 2; }
+        };
+    }
+
+    /** Hears what the test puts in, one text for each hearing, and nobody else judges. */
+    private static final class Hearing implements WakeProof.Help {
+        final java.util.concurrent.BlockingQueue<String> says = new java.util.concurrent.LinkedBlockingQueue<>();
+        final AtomicInteger asked = new AtomicInteger();
+        volatile String meant = "no";
+        @Override public String hear(byte[] wav) throws InterruptedException { asked.incrementAndGet(); return says.take(); }
+        @Override public Boolean named(String text) { return false; }
+        @Override public String meant(String text) { return meant; }
+        @Override public boolean reachable() { return true; }
+    }
+
+    private static void until(java.util.function.BooleanSupplier so, String what) {
+        for (int i = 0; i < 1_000 && !so.getAsBoolean(); i++) sleep(10);
+        check(so.getAsBoolean(), what);
+    }
+
+    /** A hit the ear is not certain of (WakeProof): nobody hears of it before it was looked at, and the sound runs on meanwhile. */
+    private static void lookedAt() throws Exception {
+        int back = 40 * LiveMic.BLOCK;
+        Hand mic = new Hand();
+        Hearing ears = new Hearing();
+        AtomicInteger woke = new AtomicInteger(), turned = new AtomicInteger();
+        WakeEar ear = new WakeEar(mic, hits(java.util.Map.of(50, 2, 51, 2, 52, 2)), back, true, new WakeProof(() -> ears));
+        ear.start(woke::incrementAndGet, () -> { }, turned::incrementAndGet);
+        mic.says(60);
+        until(() -> ears.asked.get() == 1, "the name is heard");
+        check(ear.proving() && woke.get() == 0 && !mic.quick && ear.take() == null, "nobody else knows of it yet, and the microphone keeps its slow pace");
+        mic.says(5);
+        ears.says.add("Hey Autark.");
+        until(() -> woke.get() == 1, "it was a call");
+        check(!ear.proving() && mic.quick, "now the phone answers");
+        MicSource source = ear.take();
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        mic.says(1); // with it comes all that was there before
+        check(source.words() == back && source.late() == 15 * LiveMic.BLOCK && take.samples() == back + 16 * LiveMic.BLOCK, "the take begins where it would have begun, with all that was said since: " + source.words() + ", " + source.late() + ", " + take.samples());
+        check(source.proved() != null && source.proved().alone && ear.tally().contains("1 looked at first, 0 of them no call"), "and knows what was found: " + ear.tally());
+        source.stop();
+
+        // no call: nothing happened, it listens on, and a later hit is a new one
+        Hand again = new Hand();
+        Hearing talk = new Hearing();
+        AtomicInteger other = new AtomicInteger(), told = new AtomicInteger();
+        WakeEar on = new WakeEar(again, hits(java.util.Map.of(50, 2, 80, 2, 140, 1)), back, true, new WakeProof(() -> talk));
+        on.start(other::incrementAndGet, () -> { }, told::incrementAndGet);
+        again.says(120);
+        for (int i = 0; i < 5; i++) talk.says.add("Autark"); // three times the name, the first seconds, the whole
+        until(() -> talk.asked.get() == 6, "the second one is looked at once the first is over: " + talk.asked);
+        check(on.proving() && other.get() == 0, "still nobody woke");
+        again.says(15); // the whole goes to 3.5 s behind the hit
+        for (int i = 0; i < 5; i++) talk.says.add("Autark");
+        until(() -> !on.proving(), "over");
+        until(() -> told.get() == 2, "whoever waited for its end hears of it (the first was the first sound): " + told);
+        check(other.get() == 0 && on.tally().contains("2 looked at first, 2 of them no call"), "two that were none: " + on.tally());
+        again.says(4);
+        check(other.get() == 0 && !again.quick, "it listens on as before");
+        again.says(1);
+        check(other.get() == 1 && on.take().words() == back, "a certain one wakes at once, and brings no more than it always did");
+
+        // three of them during one long look: each gets its own, and the last one's take has all that was said since
+        Hand crowd = new Hand();
+        Hearing many = new Hearing();
+        AtomicInteger third = new AtomicInteger();
+        WakeEar each = new WakeEar(crowd, hits(java.util.Map.of(50, 2, 80, 2, 110, 2)), back, true, new WakeProof(() -> many));
+        each.start(third::incrementAndGet, () -> { });
+        crowd.says(120);
+        for (int i = 0; i < 5; i++) many.says.add("Autark");
+        until(() -> many.asked.get() == 6, "the second one: " + many.asked);
+        crowd.says(15);
+        for (int i = 0; i < 5; i++) many.says.add("Autark");
+        until(() -> many.asked.get() == 11, "and the third: " + many.asked);
+        check(each.proving() && third.get() == 0, "nobody woke before");
+        many.says.add("Hey Autark.");
+        until(() -> third.get() == 1, "it was the call");
+        MicSource last = each.take();
+        check(last.words() == back && last.late() == 25 * LiveMic.BLOCK && each.tally().contains("3 looked at first, 2 of them no call"), "with its own beginning: " + last.words() + ", " + last.late() + ", " + each.tally());
+
+        // a certain hit while an uncertain one is looked at; and a stop meanwhile
+        for (boolean stop : new boolean[] { false, true }) {
+            Hand hand = new Hand();
+            Hearing slow = new Hearing();
+            AtomicInteger once = new AtomicInteger();
+            WakeEar both = new WakeEar(hand, hits(java.util.Map.of(50, 2, 70, 1)), back, true, new WakeProof(() -> slow));
+            both.start(once::incrementAndGet, () -> { });
+            hand.says(65);
+            until(() -> slow.asked.get() == 1, "looked at");
+            if (stop) both.stop(); else hand.says(5);
+            check(!both.proving() && once.get() == (stop ? 0 : 1), stop ? "a stop ends the look" : "certain: it waits for nobody");
+            slow.says.add("Hey Autark.");
+            sleep(50);
+            check(once.get() == (stop ? 0 : 1), "what the look still finds counts no more");
+            MicSource sure = both.take();
+            check(stop ? sure == null : sure.words() == back && sure.late() < SpokenAudio.RATE && sure.proved() == null, "the certain one is the take's");
+        }
+
+        // nobody could say it: it wakes, and the take gets what was heard, for its doubt
+        Hand near = new Hand();
+        Hearing unsure = new Hearing();
+        unsure.meant = "unsure";
+        AtomicInteger maybe = new AtomicInteger();
+        WakeEar doubt = new WakeEar(near, hits(java.util.Map.of(50, 2)), back, true, new WakeProof(() -> unsure));
+        doubt.start(maybe::incrementAndGet, () -> { });
+        near.says(120);
+        for (int i = 0; i < 5; i++) unsure.says.add("Hey Ottawa.");
+        until(() -> maybe.get() == 1, "it wakes");
+        WakeProof.Answer open = doubt.take().proved();
+        check(open != null && !open.known && open.written.size() == WakeCheck.CUTS.length && "Hey Ottawa.".equals(open.first), "the take knows that nobody could say it");
+
+        // nobody takes it for so long that the first of it is gone: the words lie so much earlier
+        Hand slow = new Hand();
+        WakeEar waits = new WakeEar(slow, hits(java.util.Map.of(50, 1)), back, true, null);
+        waits.start(() -> { }, () -> { });
+        slow.says(50);
+        int keep = 20 * SpokenAudio.RATE, blocks = (keep - back) / LiveMic.BLOCK + 11, gone = back + blocks * LiveMic.BLOCK - keep;
+        slow.says(blocks);
+        check(gone > 0 && waits.take().words() == back - gone, "the place of the words moves with what is kept");
+
+        // nobody to ask, or a look that breaks: as before there was one
+        for (java.util.function.Supplier<WakeProof.Help> nobody : List.<java.util.function.Supplier<WakeProof.Help>>of(() -> null, () -> { throw new IllegalStateException("broken"); })) {
+            Hand hand = new Hand();
+            AtomicInteger once = new AtomicInteger();
+            WakeEar alone = new WakeEar(hand, hits(java.util.Map.of(50, 2)), back, true, new WakeProof(nobody));
+            alone.start(once::incrementAndGet, () -> { });
+            hand.says(50);
+            until(() -> once.get() == 1, "it wakes");
+            check(alone.take().proved() == null, "and the take checks itself");
         }
     }
 
