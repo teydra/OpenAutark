@@ -34,8 +34,8 @@
    "minApp": "0.3.76-beta.8"
   },
   "prompts/onboarding.md": {
-   "v": 21,
-   "sha256": "2002e32d2ce7faa24ff42fc9f843518fdc867158ff70f1c384b58da57a16ae3d",
+   "v": 22,
+   "sha256": "06bfd9f9964885d0d3e6f998843a6fa76c93d88ffb92b60491967ee624fb8fd5",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "app.status",
