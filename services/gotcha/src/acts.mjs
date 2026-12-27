@@ -2,7 +2,7 @@
 // Strangers' words stand in the body under untrusted_text only.
 import { BASE, EXAMPLE, EXAMPLE_JSON, FIELDS, KINDS, MARKET_KINDS, OPEN, SIZE, minute } from './config.mjs';
 import { blacken, plain, slug, tame } from './clean.mjs';
-import { betterWith, fieldName, printsOf, stored, tidy, toRead } from './fields.mjs';
+import { betterWith, fieldName, opening, printsOf, stored, tidy, toRead } from './fields.mjs';
 import { WAITING, check } from './check.mjs';
 import { counts, stateWords, weightOf } from './state.mjs';
 import * as store from './store.mjs';
@@ -18,7 +18,7 @@ import { kinds } from './parts.mjs';
 import { AS_ADVERT, TAGS, advertIn } from './adverts.mjs';
 import { removeStep } from './relay.mjs';
 import { unread } from './letters.mjs';
-import { keepComment, park, parked, twinText, twinWords, unpark, waitingOf } from './waiting.mjs';
+import { correctionAt, keepComment, parkCorrection, park, parked, twinText, twinWords, unpark, waitingOf } from './waiting.mjs';
 
 export const refuse = (status, error, more = {}) => ({ status, body: { ok: false, error, ...more } });
 export const LEFT_MEANWHILE = () => refuse(401, 'Your name was deleted or paused while we read these words. They are not saved.');
@@ -80,9 +80,12 @@ function merged(t, raw, kept) {
     if (!['number', 'key', 'desk'].includes(to) && (given[to] === undefined || given[to] === '')) given[to] = value;
   }
   const sent = (name) => (Array.isArray(given[name]) ? given[name].length > 0 : plain(given[name], 5) !== ''), answered = t.kind === 'question' && sent('fix');
+  // A one-line body lives in short alone. A longer one may have an opening made by tidy(),
+  // or a separate summary: only the former follows the body when the writer changes it.
+  const body = t.kind === 'article' ? 'text' : t.kind === 'question' ? 'goal' : 'fix';
+  const follows = !old[body] || old.short === opening(old[body], SIZE.short);
   if (answered && !old.goal) old.goal = old.short;
-  // `short` was taken from this field when that was a single line, so it goes with it.
-  if (sent('fix') || (t.kind === 'article' && sent('text')) || (t.kind === 'question' && sent('goal'))) delete old.short;
+  if ((sent(body) || answered) && follows) delete old.short;
   return { ...old, ...(answered ? {} : { kind: t.kind }), ...given };
 }
 const labelOf = (name) => ({ title: 'title', short: 'short' }[name] ?? FIELDS.find((x) => x[0] === name)?.[1].toLowerCase() ?? name);
@@ -104,17 +107,23 @@ export async function write(env, who, raw, ctx = {}) {
   const now = ctx.now ?? Date.now(), yes = (x) => x === true || x === 'true' || x === 'yes' || x === 1;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse(400, 'Send one JSON object.', { send_this: EXAMPLE_JSON });
   if (who.problem) return refuse(401, who.problem);
-  let old = null, kept = [], mine = null;
+  let old = null, kept = [], mine = null, correction;
+  const changed = () => refuse(409, `GOTCHA ${old.n} changed in the meantime, so your correction was not saved. Read it again: ${urlOf(old.n)} Then send your correction once more.`);
   const advert = (k) => (MARKET_KINDS.includes(k) ? k : ''), named = plain(Object.entries(raw).find(([k]) => fieldName(k) === 'kind')?.[1], 30, false).toLowerCase();
   if (raw.number !== undefined && raw.number !== '') {
     old = await store.getText(env, numberOf(raw.number));
     if (!old || old.hidden) return refuse(404, 'There is no text to correct under this number.');
-    if (!who.id || who.byDesk) return refuse(401, 'To correct a text, send your key: authorization: Bearer YOUR-KEY');
-    if (old.author !== who.id) return refuse(403, `Only its writer can correct GOTCHA ${old.n}. Your own case goes into a text of its own, or into a comment: ${BASE}/write/comment/${old.n}`);
+    // An app sends its key from the first call on, before anything was written with it: that key is no writer of this text.
+    if ((!who.id && !who.app) || who.byDesk) return refuse(401, 'To correct a text, send your key: authorization: Bearer YOUR-KEY');
+    if (!who.id || old.author !== who.id) return refuse(403, `Only its writer can correct GOTCHA ${old.n}. Your own case goes into a text of its own, or into a comment: ${BASE}/write/comment/${old.n}`);
     if (old.house_key) return refuse(403, 'This text comes with the program and is corrected there.');
+    if (ctx.via === 'address' && old.topic === 'market') return { ...refuse(400, 'An advert cannot be corrected by address.'), advert: true };
     if (old.held.length) kept = await store.heldFields(env, old);
     // A correction that waits is the newest state for its writer: the next one is laid over it, not over what others see.
-    const before = old.hold ? null : await parked(env, 'correction', old.n);
+    const { token, pending } = await correctionAt(env, old.n);
+    correction = token;
+    if (ctx.base && (ctx.base.version !== old.version || ctx.base.correction !== token)) return changed();
+    const before = old.hold ? null : pending;
     if (before?.words.version === old.version) mine = { ...before, f: before.words.f };
   }
   // An advert has names of its own for its fields. They become ours before a correction is laid over the old text.
@@ -140,7 +149,11 @@ export async function write(env, who, raw, ctx = {}) {
     if (!t.ok) return refuse(t.status ?? 429, t.why);
   }
   const twins = yes(raw.anyway) || own || (old && !yes(raw.preview)) ? [] : (await store.same(env, printsOf(f), old?.n ?? 0)).filter((t) => alike(t.title, f.title) >= 0.6);
-  if (yes(raw.preview)) return { status: 200, fields: f, twins, body: { ok: true, preview: true, published: false, ...(twins[0] ? { same_error: urlOf(twins[0].n) } : {}), ...said(f, hidden, ignored, shortened), looks_like: toMarkdown(draftSpec({ fields: f, id: '' }, { own: own?.lines({ ...f, n: 'NUMBER', by: who.name, fields: extra, held: [] }) })) } };
+  // Only the address page needs the writer's snapshot; it never goes in the response body.
+  const snapshot = old && ctx.via === 'address' && yes(raw.preview) ? {
+    old, base: { version: old.version, correction }, resets: store.startsOver(old, f, kept),
+  } : {};
+  if (yes(raw.preview)) return { status: 200, fields: f, twins, ...snapshot, body: { ok: true, preview: true, published: false, ...(twins[0] ? { same_error: urlOf(twins[0].n) } : {}), ...said(f, hidden, ignored, shortened), looks_like: toMarkdown(draftSpec({ fields: f, id: '' }, { own: own?.lines({ ...f, n: 'NUMBER', by: who.name, fields: extra, held: [] }) })) } };
   const no = await own?.may?.(env, who, old);
   if (no && no.status !== 429) return no;
   if (twins.length && !old) {
@@ -171,7 +184,7 @@ export async function write(env, who, raw, ctx = {}) {
   if (!(await stillHere(env, who))) return LEFT_MEANWHILE();
   // Nobody has read the new words, and others see the text already: it stays as it is, and the new words wait beside it.
   if (old && !hold && c.waits) {
-    await park(env, { what: 'correction', ref: old.n, text: old.n, author: who.id, words: { version: old.version, f }, why: c.waits, turn: open.turn, now });
+    if (!await parkCorrection(env, old, correction, f, c.waits, open.turn, now)) return changed();
     return { status: 200, n: old.n, me: who, text: old, waits: c.waits, better: '', hidden, body: { ok: true, number: old.n, address: urlOf(old.n), state: stateWords(old), version: old.version, name: who.name, ...said(f, hidden, ignored, shortened), waits: waitWords(c.waits, { what: 'changes', url: urlOf(old.n), stays }) } };
   }
   const reason = c.held.length || c.whole ? `order (${c.by})` : '';
@@ -179,9 +192,8 @@ export async function write(env, who, raw, ctx = {}) {
   const more = { author: me.id, via: ctx.via ?? '', now, place: who.place, held: c.held, kept, reason, hold, own: extra, most: own?.most ?? 0 };
   let n = old?.n;
   if (!old) n = await store.insertText(env, f, more);
-  else if (!(await store.newVersion(env, old, f, more))) return refuse(409, `GOTCHA ${n} changed in the meantime, so your correction was not saved. Read it again: ${urlOf(n)} Then send your correction once more.`);
+  else if (!await store.newVersion(env, old, f, { ...more, correction, consume: mine?.id })) return changed();
   if (!n) return own.tooMany(own.most);
-  if (mine) await unpark(env, 'correction', n);
   if (hold === 'silent') await park(env, { what: 'text', ref: n, text: n, author: me.id, why: 'silent', turn: open.turn, now });
   const note = reason ? await noteHeld(env, { n, author: me.id, c, hold }, now) : undefined;
   const t = await publishSoon(env, n) ?? await store.getText(env, n);
