@@ -16,6 +16,7 @@ import { keepSharedOutput } from '../../files/tool-outputs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
+import { afterFiles } from './after-files.ts';
 import { notAgreed, UNAGREED } from './agreement.ts';
 import { leftAgainIn, pullAgainIn } from './again-in.ts';
 import { applyLines, hashState, type Answered } from './apply.ts';
@@ -62,6 +63,7 @@ export class DeviceSync {
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
   private readonly pulls = new Map<string, { again: boolean; over: boolean; done: Promise<boolean>; error?: unknown; chats: ChatsRun }>(); // the last run per device; `over`: ended, or left behind; `error`: what broke it
+  private readonly afterScan = new Set<string>();
   private readonly tries = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly looking = new Map<string, Promise<void>>();
@@ -420,19 +422,38 @@ export class DeviceSync {
       if (moves !== this.feed.moves) { chats.news = true; continue; } // ids moved meanwhile, and this answer names the old ones: once more from the same place, the chats first again
       const from = this.peer(id) ?? peer;
       const own = this.self()?.user;
-      const failed = await this.apply(page.rows, from, position.first, answered);
+      const held: Position['retry'] = [];
+      const rows = this.looks.busy ? page.rows.filter((row) => {
+        if (!this.kinds.get(row?.k)?.late || typeof row.id !== 'string') return true;
+        held.push([row.k, row.id]);
+        return false;
+      }) : page.rows;
+      const failed = await this.apply(rows, from, position.first, answered);
       if (!current()) return []; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);
       chats.wrote();
-      const { next, done } = savePage(this.s.db, position, page, failed, {
-        kv, at: this.s.clock.now(), most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst,
+      const at = this.s.clock.now();
+      const done = this.s.db.tx(() => {
+        const result = savePage(this.s.db, position, page, failed, {
+          kv, at, most: this.pageSize, lacking, own, from, chatsFirst: order.chatsFirst,
+        });
+        position = result.next;
+        const ask = afterFiles(kv, id, at, position, held, this.looks.busy, this.pageSize);
+        kv.set('sync.pos', id, position, at);
+        return result.done && !ask;
       });
-      position = next;
       if (done && (followed || !asksWithPlan(page.rows, failed))) break;
       if (done) followed = true; // one more answer at the same position, never a loop
     }
     for (const listener of this.listeners) {
       try { listener(id); } catch (error) { this.s.log.warn('sync listener failed', { peer: id, error: errorText(error) }); }
+    }
+    if (position.scan && this.looks.busy && !this.afterScan.has(id)) {
+      this.afterScan.add(id);
+      void this.looked.then(() => {
+        this.afterScan.delete(id);
+        if (!this.stopped && this.s.devices.online(id)) void this.pull(id);
+      });
     }
     return position.retry;
   }

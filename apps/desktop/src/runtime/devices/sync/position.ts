@@ -30,12 +30,13 @@ export const POSITION_NS = 'sync.pos';
  * `agentSetup`: asked this CEO for the agents received without settings while a member.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
+ * `scan`: batches of file keys that arrived during a local scan (after-files.ts).
  * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
  * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
  * kept here, as a link may break after every answer, until a run has started with them (othersNext).
  * `batches`: the numbers of the batches in which more to ask for again waits (afterPage).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
+export interface Position { scan?: [head: number, tail: number]; after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
 
 /**
  * A run starts with the other lines, and their turn is used up: when that answer never comes, the run after it starts with

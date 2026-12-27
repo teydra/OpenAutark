@@ -1,6 +1,6 @@
 // The look through what is no table (devices/sync/pull.ts look, looks.ts) when it takes long or never ends: a phone or
 // browser hears of a new line and gets it all the same; another PC waits for the short part of the look, not for the files,
-// which follow by themselves (only the first take from a PC waits for them); however many PC links come up, one look runs and
+// which follow by themselves (only incoming files wait for them); however many PC links come up, one look runs and
 // one waits behind it, the same for the files; and the log says at which kind a look stands.
 // Owns: these assertions. Never: a real channel, file scan (sync-late-files.test.ts) or keychain.
 
@@ -239,21 +239,21 @@ test('what the look through the files finds goes to the other PC once it ended, 
   assert.ok(answered(net, a, b, 'file', 'one'));
 });
 
-test('the first take from a PC waits until the files here were looked through', async (t) => {
+test('a first pull gets chats and ordinary lines before the local file scan ends', async (t) => {
   const net = new Net();
   const end = gate();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b', { more: [slow('file', { late: true, refresh: () => end.passed })] });
   t.after(() => { end.open(); a.detach(); b.detach(); });
-  const asks = () => net.calls.some((call) => call.from === 'dev_b' && call.method === PULL_METHOD);
+  const message = chatOn(a)('First');
   link(a, b);
-  await b.sync.core.ready;
-  await soon(new Promise(() => {}));
-  assert.equal(asks(), false);
+  assert.ok(await b.sync.core.pull(a.id));
+  assert.ok(b.sync.core.feed.get('messages', message.id));
+  assert.ok(net.calls.some((call) => call.from === b.id && call.method === PULL_METHOD && !(call.params as { chatsFirst?: boolean }).chatsFirst));
+  assert.equal(b.sync.core.feed.get('file', 'one'), undefined);
   end.open();
-  await until(asks, 3000);
-  assert.ok(asks());
-  assert.equal(b.sync.core.feed.get('file', 'one')?.l, 0, 'and its files had their lines by then');
+  await b.sync.core.looked;
+  assert.equal(b.sync.core.feed.get('file', 'one')?.l, 0);
 });
 
 test('looks through the files: one runs and one waits, however many PC links come up, and that one finds what was saved meanwhile', async () => {
