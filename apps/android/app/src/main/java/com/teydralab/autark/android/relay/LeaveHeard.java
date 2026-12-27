@@ -11,6 +11,8 @@
 // Never: deletes anything, or lets an unpinned device's bare {t:'left'} count.
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.person.Keys;
+import com.teydralab.autark.android.person.Signatures;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -65,9 +67,7 @@ public final class LeaveHeard implements Runnable {
         boolean known = false;
         for (PhoneConnection.Pc pc : pinned) known |= by.equals(pc.publicKey);
         if (!known) return false;
-        try {
-            return Crypto.verify(Crypto.fromB64url((String) by), Crypto.utf8("wf-left-v1|" + user + "|" + joined + "|" + at + "|" + by), Crypto.fromB64url((String) sig));
-        } catch (RuntimeException error) { return false; }
+        return Keys.signedBy(Signatures::fits, (String) by, "wf-left-v1|" + user + "|" + joined + "|" + at + "|" + by, (String) sig);
     }
 
     /** The leaves of other companies in a pinned PC's {t:'companies'}, each with what tells that PC the phone has it. */
