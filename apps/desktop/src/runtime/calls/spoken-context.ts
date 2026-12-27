@@ -8,7 +8,7 @@ import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
 import { uncalled } from './spoken-whom.ts';
-import { calling, ended, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind } from './spoken-words.ts';
+import { asksToRing, calling, ended, givenUp, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
  * written words, not just "note": "Make a note. Call Thomas." can be a real order. */
@@ -73,14 +73,31 @@ function quoted(text: string, words: readonly string[], no: number, all: readonl
 }
 
 /** Even without a full stop the person may have started again after giving up an order. */
-function fresh(text: string): boolean {
-  const parts = pieces(text);
+function fresh(parts: readonly string[]): boolean {
   if (parts.slice(0, -1).some((piece) => givenUp(piece))) return true;
   const tail = plain(parts.at(-1) ?? '');
   for (let n = 2; parts.length > 1 && n < tail.length && n <= 6; n++) {
     if (givenUp(tail.slice(0, n).join(' ')) && !givenUp(tail.join(' '))) return true;
   }
   return false;
+}
+
+/** Tasks can hand a cancelled call to a helper. Check the actual outgoing words, also
+ * when recognition ran the cancellation into the call or the next request. */
+function withdrawnCall(text: string, needMore = false): boolean {
+  const parts = pieces(text);
+  const from = parts.findIndex((piece) => {
+    const words = plain(piece);
+    return asksToRing(words) || verb(words)?.kind === 'join';
+  });
+  if (from < 0) return false;
+  const order = parts.slice(from);
+  if (!needMore && fresh(order)) return true;
+  if (order.slice(1).some((piece, i) => (!needMore || i < order.length - 2)
+    && (givenUp(piece) || /^(no|nein|nee)$/.test(plain(piece).join(' '))))) return true;
+  const line = plain(order.join('')).join(' ');
+  const drop = / (?:never ?mind|forget (?:it|that)|scratch that|lass es|vergiss (?:es|das)|olvidal[oa])\b/.exec(line);
+  return !!drop && (!needMore || drop.index + drop[0].length < line.length);
 }
 
 /** A report may itself contain a full command. Even a plain note goes to a task router on
@@ -111,7 +128,7 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   if (command.meant && command.meant !== 'yes') return command;
   if (command.kind === 'stop') {
     // The model stopped at "Never mind" and discarded "Buy milk." Keep both as a draft.
-    return command.text === undefined && !stops(text) && fresh(text) ? { kind: 'stop', text } : command;
+    return command.text === undefined && !stops(text) && (fresh(pieces(text)) || withdrawnCall(text, true)) ? { kind: 'stop', text } : command;
   }
   if (command.kind === 'request' || (command.kind === 'more' && !command.done)) return command;
   const rest: SpokenJudged = input.final || input.closingOnly ? { kind: 'request', text } : { kind: 'more' };
@@ -125,7 +142,11 @@ export function inContext(input: Turn, all: readonly CallTarget[], command: Spok
   // The explicit end word still sends the whole dictation to the selected destination. It
   // does not pick a person named inside the quote, nor can a quiet timeout stand in for it.
   const explicit = command.kind === 'send' && !command.to && ended(text, all.map((one) => one.name)) === command.text;
-  if (onPaper(words) || (sending && !explicit && reported(text))) {
+  // A confirmed "send it" cuts its order off the end. Automatic notes retain the whole
+  // tail, even when the wake name at the start was cut. A reply can carry a prior draft.
+  const automatic = sending && !explicit && !command.closing && !('tasks' in command && command.tasks)
+    && !(command.kind === 'send' && command.to && command.text === input.asked?.text) && text.trimEnd().endsWith(command.text);
+  if (onPaper(words) || (sending && !explicit && reported(text)) || (automatic && withdrawnCall(command.text))) {
     // "Tell Hanna the note says buy milk." The recipient of this message came before the quotation.
     const to = (command.kind === 'note' || command.kind === 'send') && command.to;
     if (!to || !write.test(words[0]) || !heardNames(words.slice(1), all).some((hit) => hit.from === 0 && hit.target.id === to.id)) return rest;
