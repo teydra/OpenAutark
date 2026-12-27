@@ -148,13 +148,15 @@ test('returning on the other PC restores host admission only while that PC is in
 
 test('an open room keeps a declined offer dismissed when the same person moves to a second PC', async t => {
   const { a, b, call, sync, take, receive } = pair(t, undefined, false, true);
-  function colleague({ s, clock }: typeof a) {
+  function colleague({ s, clock }: typeof a, id = 'per_lee000001') {
     s.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at)
-      VALUES ('per_lee000001', 'Lee', 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`);
-    return 'user:' + giveUser(s.db, 'per_lee000001', 'human', clock.now());
+      VALUES (?, ?, 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`, [id, id === 'per_lee000001' ? 'Lee' : 'Ali']);
+    return 'user:' + giveUser(s.db, id, 'human', clock.now());
   }
   const who = colleague(a);
   assert.equal(who, colleague(b));
+  const other = colleague(a, 'per_ali000002');
+  assert.equal(other, colleague(b, 'per_ali000002'));
   const speech = { conversationId: chat, callId: call, personId: a.device.personId, text: 'Which engineer can advise on a new water sensor?' };
   roomSpeech(a.s, speech, async () => [who]);
   await flushRoomSpeech(a.s, call);
@@ -172,6 +174,7 @@ test('an open room keeps a declined offer dismissed when the same person moves t
   b.clock.set(b.clock.now() + 61_000);
   await flushRoomSpeech(b.s, call);
   assert.equal(choices.length, 1);
+  assert.ok(choices[0].includes(other));
   assert.ok(!choices[0].includes(who));
   assert.equal(topicFor(b.s, chat, call, who)?.offer, undefined);
 });
