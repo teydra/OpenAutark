@@ -62,6 +62,9 @@ export class LargePicture {
     return this.on = false;
   }
 
+  /** The camera went off, or a second person came: no failed try, but what the line showed before counts no more. */
+  stop(): void { this.on = false; }
+
   /** Looks at the line of `pc` for as long as `may` holds and says what size goes out; asked again meanwhile, it goes on as it is. */
   async watch(pc: LinePeer, may: () => boolean, wait: () => Promise<void>, enlarge: (on: boolean) => void): Promise<void> {
     if (this.watching) return;
@@ -72,6 +75,7 @@ export class LargePicture {
       enlarge(this.look(line));
       await wait();
     }
-    this.watching = this.on = false; // no failed try: the camera went off, or a second person came
+    this.watching = false;
+    this.stop();
   }
 }

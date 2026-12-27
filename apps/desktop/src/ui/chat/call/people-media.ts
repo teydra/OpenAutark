@@ -158,10 +158,10 @@ export class PeerSlots {
     try {
       await this.applyCap();
     } finally {
-      // A third device stops the line watcher. If the sender refused to shrink, no later
-      // look or track change need come: try again on the same queue, with fresh parameters.
+      // If the sender refused the new size, no later look or track change need come: a third device stops
+      // the line watcher, and one that says large says so once. Try again on the same queue, with fresh parameters.
       const video = this.out.video;
-      if (!this.closed && this.sendingLarge && !this.large && video?.kind === 'camera' && !video.cap) {
+      if (!this.closed && this.sendingLarge !== this.large && video?.kind === 'camera' && !video.cap) {
         this.retry = setTimeout(() => { void this.tune(); }, 1_000);
       }
     }

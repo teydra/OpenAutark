@@ -298,6 +298,28 @@ test('a camera that goes back to small loses what the browser had cut from the l
   await t.close();
 });
 
+for (const why of ['the camera was off', 'a second one was there'] as const) {
+  test('a large camera has to show again that its line carries it once ' + why + ' for less than a look', async () => {
+    const t = pair({ sam: true });
+    await t.connect();
+    await settle();
+    t.a.peers.at(-1)!.line = 3_000_000;
+    t.alex.setAlone(true);
+    t.alex.setVideo({ kind: 'camera', track: camera() });
+    await settle();
+    await look(t.a, 3_000_000);
+    assert.deepEqual(cameraOf(t.a), LARGE, 'the line held');
+    if (why === 'the camera was off') { t.alex.setVideo(null); t.alex.setVideo({ kind: 'camera', track: camera() }); }
+    else { t.alex.setAlone(false); t.alex.setAlone(true); }
+    await settle();
+    await look(t.a, 300_000);
+    assert.deepEqual(cameraOf(t.a), SMALL, 'the line got thin meanwhile');
+    await look(t.a, 3_000_000);
+    assert.deepEqual(cameraOf(t.a), LARGE, 'that was no failed try: no pause before the next');
+    await t.close();
+  });
+}
+
 test('a browser that does not estimate its line sends the small camera', async () => {
   const t = pair({ sam: true });
   await t.connect();

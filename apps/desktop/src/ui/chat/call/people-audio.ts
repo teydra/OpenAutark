@@ -174,7 +174,7 @@ export class PeopleAudio {
   private size(id: string, link: Link): void {
     const may = () => this.alone && !!link.farLarge && this.sending.video?.kind === 'camera' && this.links.get(id) === link;
     if (may()) void link.line.watch(link.pc, may, () => this.wait(LOOK_MS), (on) => link.slots.enlarge(on));
-    else link.slots.enlarge(false);
+    else { link.line.stop(); link.slots.enlarge(false); } // the watching may outlive a moment without: it only sees `may` at its looks
   }
 
   /** Which agents see a peer's video here now, by name: each peer hears it of its own. */
