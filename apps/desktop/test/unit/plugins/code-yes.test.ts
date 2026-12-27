@@ -98,6 +98,9 @@ test('only the person gives the yes and asks for a dashboard, never an agent, a 
   // The phone app on another display than the phone's own: an agent may be the one who taps.
   const aside = await new TestClient(w.fixture.server, { kind: 'device', deviceId: 'dev_full00000001', secure: true, aside: true } as never).request('plugins.allow', { id: 'dice', mark });
   assert.match(aside.error?.message ?? 'it went through', /Only the person allows/);
+  // On the phone's own screen right after an agent's step: one more tap.
+  const after = await new TestClient(w.fixture.server, { kind: 'device', deviceId: 'dev_full00000001', secure: true, agentTap: true } as never).request('plugins.allow', { id: 'dice', mark });
+  assert.match(after.error?.message ?? 'it went through', /Try again 10 seconds after the agent stops/);
   for (const method of ['plugins.allow', 'plugins.call']) assert.equal(PAGES_MAY.has(method), false, `a page by itself: ${method}`);
   assert.equal(await status(w), 'waiting');
   await new TestClient(w.fixture.server, { kind: 'owner', person: true, desktop: true } as never).call('plugins.allow', { id: 'dice', mark });

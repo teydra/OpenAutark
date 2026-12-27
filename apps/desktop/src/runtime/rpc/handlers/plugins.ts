@@ -22,7 +22,7 @@ import { STATE_NS, tellKept } from '../../plugins/kept.ts';
 import { lookAt, looksDir } from '../../plugins/look.ts';
 import type { Plugins } from '../../plugins/service.ts';
 import { readTheme } from '../../root/theme.ts';
-import { atThisPc, isPersonClick } from '../../security/rpc-guard.ts';
+import { atThisPc, isPersonClick, notTheirClick } from '../../security/rpc-guard.ts';
 import { pluginData } from '../../security/rpc-needs.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { bad, capJson, input, optBool, optNum, optObj, text } from '../params.ts';
@@ -108,7 +108,7 @@ export function register(table: HandlerTable): void {
     type: 'object', description: "The person's yes to a plugin's code in Secure mode, for the files with this mark.",
     properties: { id: ID, mark: { type: 'string', maxLength: 200 } }, required: ['id', 'mark'], additionalProperties: false,
   } }, async (params, ctx) => {
-    if (!isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', "Only the person allows a plugin's code, in Autark's window or on their phone.");
+    if (!isPersonClick(ctx.scope)) throw notTheirClick(ctx.scope, "Only the person allows a plugin's code, in Autark's window or on their phone.");
     await plugins(ctx.services).allow(idOf(params), text(input(params), 'mark', { max: 200 }));
     return { ok: true };
   });

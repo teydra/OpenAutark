@@ -41,7 +41,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { paidPart, settingsNeed } from '../../security/rpc-needs.ts';
-import { ASIDE_CLICK, asideScope, clickDue } from '../../security/person-click.ts';
+import { clickDue, tapRefusal } from '../../security/person-click.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
 import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { offerMoment } from '../../offers/offers.ts';
@@ -126,7 +126,8 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   }
   // 16.11.2026: the Security tab's two settings are logged with the caller (settings/security-log.ts)
   const { services } = ctx;
-  if (asideScope(ctx.scope) && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', ASIDE_CLICK); // the guard looks at owner sessions only
+  const refused = tapRefusal(ctx.scope); // the guard looks at owner sessions only
+  if (refused && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', refused);
   if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
     throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
   }

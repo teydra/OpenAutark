@@ -1537,11 +1537,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         out.putBoolean(SHELLS, waits == shells);
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (port != null) port.touched(event);
         if (myId != null) myId.touch(event);
         return super.dispatchTouchEvent(event);
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (port != null) port.touched(event);
         int code = event.getKeyCode(), action = event.getAction();
         if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
         if (port == null) return super.dispatchKeyEvent(event); // the crash report's screen

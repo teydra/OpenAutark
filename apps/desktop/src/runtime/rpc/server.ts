@@ -34,6 +34,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
+import { callScope } from './call-scope.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { OwnEvents } from './own-events.ts';
@@ -70,11 +71,6 @@ export interface RpcServerDeps {
 /** Requests one connection may have running at once; more get `rate_limited`. */
 const MAX_INFLIGHT = 64;
 const NEVER = new AbortController().signal;
-
-/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
-function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
-  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
-}
 
 interface Client extends WorkClient {
   connection: RpcConnection;
