@@ -179,6 +179,9 @@
 .meeting-link-words { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
 .meeting-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .meeting-settings .set-group { margin-bottom: 8px; }
+.meeting-time-form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; }
+.meeting-time-form > .input { flex: 1 1 130px; width: auto; min-width: 0; }
+.meeting-time-problem { padding: 0 12px 8px; }
 
 /* the calls below the meetings: one line per row where it fits */
 .calls-section.compact .calls-entry { min-height: 48px; }

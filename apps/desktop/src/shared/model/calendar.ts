@@ -34,6 +34,8 @@ export interface CalendarEvent {
   readOnly?: boolean; // from an ICS/Google read-only source
   /** What its connected calendar says beyond the time (mirrored rows only; stored as one JSON text). */
   meeting?: MeetingInfo;
+  /** A row read from an Autark meeting's time (never stored, read-only): its chat's id. Changed in the meeting. */
+  meetingId?: string;
   createdBy: string;
   rev: number;
   createdAt: number;

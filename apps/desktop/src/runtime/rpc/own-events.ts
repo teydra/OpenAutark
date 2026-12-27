@@ -32,7 +32,7 @@ const CHAT = 'chat:';
 const WHOSE: ReadonlySet<EventName> = new Set<EventName>(['numbers.changed', 'person.upserted', 'device.upserted']);
 const ITS_OWN: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'conversation.removed', 'task.upserted', 'task.removed']);
 /** Outside a chat's own topic: the events that tell of one chat. */
-const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify']);
+const TELLS: ReadonlySet<EventName> = new Set<EventName>(['conversation.upserted', 'run.upserted', 'run.item', 'split.upserted', 'person.notice', 'notify', 'calendar.upserted']);
 /** Runs whose chat is kept: their items stream, and each names only its run, which never changes its chat. */
 const RUNS_MAX = 512;
 
@@ -143,6 +143,7 @@ export class OwnEvents {
   private chatsOf(event: EventName, data: unknown): string[] {
     if (event === 'conversation.upserted') return [(data as { id: string }).id];
     if (event === 'run.upserted') return chatsOfRun(this.services(), data as Run);
+    if (event === 'calendar.upserted') return [(data as { meetingId?: string }).meetingId ?? '']; // a meeting's row names its chat
     if (event !== 'run.item') return [(data as { conversationId?: string }).conversationId ?? ''];
     const { runId } = data as { runId: string };
     if (!this.runs.has(runId)) {
