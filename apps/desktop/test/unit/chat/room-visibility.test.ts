@@ -5,11 +5,14 @@ import assert from 'node:assert/strict';
 import type { Conversation } from '../../../src/shared/model/chat.ts';
 import { AUDIENCE_CHANGED, type RoomVisibilityPreview } from '../../../src/shared/model/room-visibility.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { register as registerCalls } from '../../../src/runtime/rpc/handlers/calls.ts';
+import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { registerRoomVisibility } from '../../../src/runtime/rpc/handlers/chats-room-visibility.ts';
 import { peopleRig } from '../people/rig.ts';
-import { TestClient } from '../rpc/s1-helpers.ts';
+import { OWNER, TestClient } from '../rpc/s1-helpers.ts';
 
 const method = 'chats.roomVisibility';
 const setup = () => peopleRig({ modules: [registerRoomVisibility] });
@@ -102,6 +105,57 @@ test('a failed notice rolls the audience change back before any member sees it',
   assert.equal(s.chats.get(c.id)?.lastSeq, 0);
   assert.equal(s.chats.messages(c.id).length, 0);
   await assert.rejects(jo.client.call('chats.get', { id: c.id }));
+});
+
+test('a private start delayed past sharing is refused; a fresh call and its spoken lines use the new audience', async t => {
+  const r = peopleRig({ modules: [registerCalls] });
+  const s = r.services as RuntimeServices;
+  const { log, realtime } = createCalls(s);
+  t.after(() => { stopCalls(s); r.cleanup(); });
+  const open = t.mock.method(realtime, 'open', async () => ({ sessionId: 'test', model: 'test', agentId: 'ag_manager' }));
+  const c = await create(r.owner);
+  const held = { conversationId: c.id, chatRef: c.chatRef };
+  const changed = { code: 'conflict', message: AUDIENCE_CHANGED };
+  await c.publish((await c.check()).revision);
+  for (const method of ['calls.start', 'calls.realtimeOpen']) {
+    await assert.rejects(r.owner.call(method, held), changed);
+    await assert.rejects(r.owner.call(method, { conversationId: c.id }), changed);
+    await assert.rejects(r.owner.call(method, { ...held, roomPublished: 'other' }), changed);
+  }
+  assert.equal(open.mock.callCount(), 0);
+  assert.equal(s.chats.messages(c.id).length, 1); // only the notice
+  const roomPublished = s.chats.get(c.id)!.settings.roomPublished;
+  assert.ok(roomPublished);
+  const fresh = { ...held, roomPublished };
+  const { callId } = await r.owner.call<{ callId: string }>('calls.start', fresh);
+  assert.ok(log.live(c.id, callId, 'pc'));
+  await assert.rejects(r.owner.call('calls.start', { ...held, callId }), changed);
+  await r.owner.call('calls.realtimeOpen', { ...fresh, callId });
+  assert.equal(open.mock.callCount(), 1);
+  const line = { ...held, body: 'spoken', speech: { source: 'endpoint', live: true, call: callId } };
+  await assert.rejects(r.owner.call('messages.send', line), changed);
+  await assert.rejects(r.owner.call('messages.send', { ...line, roomPublished: 'other' }), changed);
+  await r.owner.call('messages.send', { ...line, roomPublished });
+  assert.equal(s.chats.messages(c.id).filter(m => m.body === line.body).length, 1);
+  await r.owner.call('calls.end', { callId });
+});
+
+test('a pending answer rechecks the audience after waiting for voice, before attaching', async t => {
+  const r = setup();
+  const s = r.services as RuntimeServices;
+  createCalls(s);
+  t.after(() => { stopCalls(s); r.cleanup(); });
+  const { id, chatRef, check } = await create(r.owner);
+  const { revision } = await check();
+  // Invoke the two handlers in one turn: an old ring id has no row to block publication.
+  // The answer has passed its initial checks but is suspended at voiceReached.
+  const table = new HandlerTable();
+  registerCalls(table);
+  const ctx: HandlerContext = { services: s, scope: OWNER, extras: r.extras, topics: new Set(), signal: new AbortController().signal };
+  const pending = table.get('calls.start')!.handler({ conversationId: id, chatRef, callId: 'old_ring' }, ctx);
+  table.get(method)!.handler({ id, chatRef, action: 'company', revision }, ctx);
+  assert.ok(s.chats.get(id)?.settings.roomPublished);
+  await assert.rejects(Promise.resolve(pending), { code: 'conflict', message: AUDIENCE_CHANGED });
 });
 
 test('a call during review blocks publication both while running and after hang-up', async t => {

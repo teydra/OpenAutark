@@ -4,6 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
+import { AUDIENCE_CHANGED } from '../../../src/shared/model/room-visibility.ts';
+import { VoiceTargetChanged } from '../../../src/shared/voice/conversation-parts.ts';
+import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { callTarget, forCall, openedTarget } from '../../../src/ui/chat/call/call-target.ts';
 import { staying } from '../../../src/ui/chat/call/stay.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -60,6 +63,28 @@ test('realtime waits for the handshake; an author change or reused number stops 
   conversations.value = [other] as never;
   await assert.rejects(open(), /reconnect/);
   assert.equal(sent.length, 1);
+});
+
+test('sharing changes the audience without changing the address; neither start path adopts it', async () => {
+  await link();
+  conversations.value = [original] as never;
+  const conversationId = original.id, roomPublished = 'public-at-tap';
+  const sent: unknown[] = [];
+  const bind = () => forCall(callTarget(conversationId), (async (_method: string, params: unknown) => {
+    sent.push(params);
+  }) as unknown as typeof rpc.call);
+  const old = bind();
+  conversations.value = [{ ...original, settings: { room: true, roomPublished } }] as never;
+  await assert.rejects(old('calls.start', { conversationId }), VoiceTargetChanged);
+  await assert.rejects(old('calls.realtimeOpen', { conversationId }), VoiceTargetChanged);
+  const fresh = bind();
+  await fresh('calls.start', { conversationId });
+  await fresh('calls.realtimeOpen', { conversationId });
+  const expected = { conversationId, chatRef: original.chatRef, roomPublished };
+  assert.deepEqual(sent, [expected, expected]);
+  const refused = forCall(callTarget(conversationId), async () => { throw new RpcError({ code: 'conflict', message: AUDIENCE_CHANGED }); });
+  await assert.rejects(refused('calls.start', { conversationId }), VoiceTargetChanged);
+  await assert.rejects(refused('calls.realtimeOpen', { conversationId }), VoiceTargetChanged);
 });
 
 test('a scoped start requires the returned home reference, even if its summary arrives later', async () => {

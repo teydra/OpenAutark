@@ -223,14 +223,14 @@ export async function startScoped(params: { conversationId: string; scope?: Call
     return params.conversationId;
   }
   if (!params.scope) { await startCall(params.conversationId); return params.conversationId; }
-  const { author, chatRef } = scopeOrigin(params.conversationId);
-  const opened = await rpc.call('calls.start', chatRef ? { ...params, chatRef } : params).catch((error: unknown) => {
+  const { author, chatRef, roomPublished } = scopeOrigin(params.conversationId);
+  const opened = await rpc.call('calls.start', chatRef ? { ...params, chatRef, ...(roomPublished ? { roomPublished } : {}) } : params).catch((error: unknown) => {
     // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
     if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPc('calls to picked agents or everyone'));
     throw error;
   });
   const home = opened.live?.conversationId ?? params.conversationId;
-  const target = await openedTarget(home, opened.chatRef, author).catch((error: unknown) => {
+  const target = await openedTarget(home, opened.chatRef, author, roomPublished).catch((error: unknown) => {
     void leaveCall(rpc.call, opened.callId, true).catch(() => undefined);
     throw error;
   });

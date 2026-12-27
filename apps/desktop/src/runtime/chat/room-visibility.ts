@@ -78,9 +78,9 @@ export function roomVisibility(s: RuntimeServices, chat: Conversation, actor: st
   return { state: 'company' };
 }
 
-/** A line sent offline cannot silently switch from invited recipients to the company on a retry. */
-export function checkRoomSend(chat: Conversation, input: ParamsOf<'messages.send'>): void {
-  if (input.roomPublished !== chat.settings.roomPublished) {
+/** A delayed message or call must still address the audience selected on the sending device. */
+export function checkRoomSend(chat: Conversation | undefined, input: { roomPublished?: string }): void {
+  if (input.roomPublished !== chat?.settings.roomPublished) {
     throw new WorkforceError('conflict', AUDIENCE_CHANGED);
   }
 }

@@ -22,6 +22,7 @@ import { callHolder, callMember, callRecord, callState, type CallDevice, type Ca
 import { audioEpoch } from '../../shared/model/call-audio.ts';
 import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, type AttachKind, type Taken } from './call-attach.ts';
 import { admittedNote, requireRoom } from './topics/admission.ts';
+import { prepareTransfer, sendTransfer } from './topics/transfer.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, lose, uncounted, writeNoted, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
@@ -126,11 +127,9 @@ export class CallLog {
     return { kind, callId, holder: taken.holder, taken };
   }
 
-  /**
-   * This device takes the call `callId` of the chat – it answers a ring or takes its person's call from their other
+  /** This device takes the call `callId` of the chat – it answers a ring or takes its person's call from their other
    * device (also one on another PC: the synced row tells that PC). Only attach() calls it, after attachKind said answer or take.
-   * The devices joined beside the call stay in it; on a take the earlier holder too, as its person's quiet leg (call-attach.ts).
-   */
+   * The devices joined beside the call stay in it; on a take the earlier holder too, as its person's quiet leg (call-attach.ts). */
   private take(conversationId: string, callId: string, device: CallDevice, signal?: AbortSignal): Taken {
     const s = this.s, held = this.calls.get(callId), guest = this.guests.get(callId);
     const { row, record, state } = this.row(conversationId, callId);
@@ -149,6 +148,7 @@ export class CallLog {
     this.guests.delete(callId);
     this.gone.drop(callId, device.key);
     const next = takenRow(s, record, device, this.who(device.key), quiet, answered ? s.clock.now() : undefined);
+    prepareTransfer(s, row, record, next);
     writeCallRow(s, row.id, () => next);
     this.open({ id: callId, rowId: row.id, conversationId, seq: row.seq, holder: mine, joined: stay, notes: held?.notes }, signal);
     return { callId, holder: callHolder(next), answered, record: next };
@@ -429,6 +429,7 @@ export class CallLog {
     if (!record || !call || call.rowId !== message.id || this.holder(call.id) === callHolder(record) || unanswered(record)) return undefined; // a call held here is answered: such a row is a copy from before
     const { device } = call.holder, named = callMember(record, this.who(device.key));
     const lost = !named && device.stay !== undefined && !Object.values(record.stays ?? {}).includes(device.stay) && !isOver(record, device.stay) && !this.over.has(call.id, device.stay) && !this.lost.has(call.id, device.key) && callState(record, this.s.clock.now()) === 'running';
+    sendTransfer(this.s, message, record, device.personId);
     this.letGo(call, (named && !this.lost.has(call.id, device.key)) || lost); this.tell(call, false); // a place kept for the others (holderOut) is no leg: late() tells the new holder
     return lost ? { callId: call.id, device: this.entry(device), handoff: handoffOf(record, device, true) } : undefined;
   }

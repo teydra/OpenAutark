@@ -146,6 +146,8 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
       toastError(new Error('The chosen chat changed. Please ask again.'));
       return;
     }
+    // Native call links do not carry the audience the user saw. Require a fresh tap here after sharing.
+    if (chat.settings.roomPublished) return;
     start(asked.chatRef);
   }, [asked, chat.id]);
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };

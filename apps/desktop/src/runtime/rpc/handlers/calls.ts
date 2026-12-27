@@ -31,6 +31,7 @@ import { callHolder, callSignal, TRACKS_MAX, type CallDevice } from '../../../sh
 import { soundLeg } from '../../../shared/model/call-audio.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { checkChatTarget } from '../chat-target.ts';
+import { checkRoomSend } from '../../chat/room-visibility.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { callMeansJoin } from '../../calls/call-attach.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
@@ -142,6 +143,7 @@ export function register(table: HandlerTable): void {
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       chatRef: { type: 'string', maxLength: 128 },
+      roomPublished: { type: 'string', maxLength: 64 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
       takeover: { type: ['boolean', 'null'] },
@@ -158,6 +160,7 @@ export function register(table: HandlerTable): void {
     const requested = id(o, 'conversationId');
     mayCall(ctx, requested);
     checkChatTarget(ctx.services, requested, params.chatRef);
+    checkRoomSend(ctx.services.chats.get(requested), params);
     let take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
@@ -208,6 +211,7 @@ export function register(table: HandlerTable): void {
       if (ctx.signal?.aborted) throw new WorkforceError('unavailable', 'The connection closed before the call moved.');
     }
     checkChatTarget(ctx.services, conversationId, chatRef);
+    checkRoomSend(ctx.services.chats.get(requested), params); // after voiceReached; the requested chat, not a redirected system call
     const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
@@ -353,7 +357,7 @@ export function register(table: HandlerTable): void {
   table.add('calls.realtimeOpen', { agent: 'open', params: {
     type: 'object',
     description: 'Opens a realtime voice session for this device in a chat (only with a connected realtime model); a callId answers its ring or brings the person\'s own call here with its voice; another person\'s voice already running in the call is not replaced. takeover is an older flag and changes nothing.',
-    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, chatRef: { type: 'string', maxLength: 128 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, chatRef: { type: 'string', maxLength: 128 }, roomPublished: { type: 'string', maxLength: 64 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const device = callDevice(ctx);
@@ -362,6 +366,7 @@ export function register(table: HandlerTable): void {
     const conversationId = id(o, 'conversationId');
     mayCall(ctx, conversationId);
     checkChatTarget(ctx.services, conversationId, params.chatRef);
+    checkRoomSend(ctx.services.chats.get(conversationId), params); // open creates or finds a call row before its first await
     return realtimeOf(ctx.services).open(conversationId, device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {

@@ -62,7 +62,7 @@ function placedRows(s: S, all = false): Placed[] {
     const title = (chat.task ? s.tasks.get(chat.id)?.title : undefined) ?? displayTitle(chat, active(chat), HUMAN_ID, nameOf);
     placed.push({
       row: {
-        kind: 'chat', id: chat.id, chatRef: chat.chatRef, title: title || chat.title || 'Chat', words: lastWords(chat, nameOf), unread: chat.unread,
+        kind: 'chat', id: chat.id, chatRef: chat.chatRef, ...(chat.settings.roomPublished ? { roomPublished: chat.settings.roomPublished } : {}), title: title || chat.title || 'Chat', words: lastWords(chat, nameOf), unread: chat.unread,
         ...(chat.importantUnread ? { important: true as const } : {}),
         ...(shared.has(chat.id) ? { people: true as const } : {}),
       },

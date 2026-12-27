@@ -17,6 +17,7 @@ import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
 import { registerAgentLeave } from './live/agent-leave.ts';
 import { registerRoomPeer } from './topics/peer.ts';
+import { registerTransferPeer } from './topics/transfer.ts';
 import { watchRooms } from './topics/room.ts';
 import { registerCallPeer } from './call-peer.ts';
 import { registerPresencePeer } from './topics/presence-peer.ts';
@@ -55,6 +56,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerAgentLeave(services);
   registerRoomPeer(services);
+  registerTransferPeer(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   registerPresencePeer(services, log);
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });

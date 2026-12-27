@@ -206,11 +206,7 @@ export function registerMessages(table: HandlerTable): void {
     const chat = chatOrThrow(ctx.services, conversationId);
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
     actorOf(ctx).mayAct(conversationId);
-    // A joined call in a newly shared room can only have started after publication. An old outbox
-    // entry or a spoken line without that live device leg must still prove its original audience.
-    const liveCall = params.speech?.live && params.speech.call;
-    if (!(chat.settings.roomPublished && liveCall && isPersonScope(ctx.scope)
-      && callLogOf(ctx.services)?.live(chat.id, liveCall, callDevice(ctx).key))) checkRoomSend(chat, params);
+    checkRoomSend(chat, params);
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);
