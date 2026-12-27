@@ -70,14 +70,14 @@
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
-   "v": 3,
-   "sha256": "acff7ee41ea19dece5ae19e79b5e0a1d1c653e9ddc946e65b2486a91b7a57aba",
-   "minApp": "0.3.76-beta.11"
+   "v": 4,
+   "sha256": "335affdabcd8d2b410f82e50dbc34dd209767c16c44099838e8efe600234f846",
+   "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 3,
-   "sha256": "501c1914153088934ddfa0f2185fb24d58b7b72da68bb0e76d5262dffe83c1cd",
-   "minApp": "0.3.76-beta.11"
+   "v": 4,
+   "sha256": "5f54a7e17b590987e4d292350e8e3d0a036c0b77ed2fed67bb64e2c2b29c2dbf",
+   "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
    "v": 5,
@@ -85,9 +85,9 @@
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
-   "v": 8,
-   "sha256": "d59b9230764cb6fb7ea5c66b0b6316be63f37daa8df4a0a8fc536340e1e4de9d",
-   "minApp": "0.3.76-beta.11",
+   "v": 9,
+   "sha256": "5799168e7779d924aba60bceb3293504627bb91718ed3f14d03846c731f73667",
+   "minApp": "0.3.70",
    "uses": [
     "ui.help"
    ]
@@ -98,14 +98,14 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 10,
-   "sha256": "b71732d5f386c4015b76c4a7819009e1c103e7845d1d5ce0804cd60b0a3e4e8a",
+   "v": 11,
+   "sha256": "7b2778187efd069192f167f0f47f6ab9702ac1f14bf4b461610157d8be12fc70",
    "minApp": "0.3.76"
   },
   "prompts/work.md": {
-   "v": 2,
-   "sha256": "c73b47aaf455fc3c98d188d3e538c6e3cdb25e5f2d2bd66cf7548a740220f208",
-   "minApp": "0.3.76-beta.11"
+   "v": 3,
+   "sha256": "012af212b98e218bba6eb4ab47e92f120738528bab0bd2b5f444d2db57e4610b",
+   "minApp": "0.3.69"
   },
   "security/secure/accounts.md": {
    "v": 1,
@@ -738,8 +738,8 @@
    ]
   },
   "skills/memory/hygiene.md": {
-   "v": 1,
-   "sha256": "c4636de598f8eefc84aa2f2777a6b75daaec3a5cd93715a2ebca04ee27754231",
+   "v": 2,
+   "sha256": "75f140126e3ca4b94608cbc5c22e1441ffb2a20f4beec636e8478d5b1ff12e29",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",

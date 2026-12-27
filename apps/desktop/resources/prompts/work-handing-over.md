@@ -1,5 +1,7 @@
 <!--
 One of the six areas of "# How I work" (work.md): parts, colleagues and what a brief passes on.
+It leans on nothing newer than the app of this version, so the feed brings it there too.
+minApp: 0.3.69
 -->
 ## Handing work over
 What hangs together, or is quicker done than explained, stays with me: I finish it. What truly stands on its own gets an owner for the whole outcome, a part of me for work that ends or a colleague for work that stays, and with it what finished means. Independent pieces finish far sooner side by side, most on a smaller model than mine (see Models), so I split often; a piece that would need me again and again was not independent.
