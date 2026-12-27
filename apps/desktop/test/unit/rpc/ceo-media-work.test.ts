@@ -135,7 +135,9 @@ test('an incidental copy of existing unlinked bytes keeps their audience; new co
 for (const user of [1, 2] as const) {
   for (const invited of ['the first CEO', 'only the later CEO'] as const) {
     test(`CEO ${user}: an incidental copy made in an invite-only meeting with ${invited} stays with the meeting`, async (t) => {
-      const { ctx, chats, registry, events, media } = await setup(t, user);
+      const { ctx, chats, db, registry, events, media } = await setup(t, user);
+      // The fixture registers both CEOs in numbers. Explicit invitations also require a person in the organisation.
+      db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, ?, 'active', 0, 0)", [SECOND.ref, SECOND.name]);
       const seats = invited === 'the first CEO' ? {} : { humans: false, people: [SECOND.ref], createdBy: OTTO };
       const meeting = chats.create({ agentIds: [OTTO], createdBy: 'human', ...seats, settings: { meeting: 'restricted' } });
       ctx.conversationId = meeting.id;
