@@ -1,10 +1,10 @@
 // Owns: the person's own face, and the two forms behind the profile menu's "+" (ProfileMenu.tsx), each with the local
-// profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
+// profile to use: a new company, or the code of an existing one (name and picture are edited in the profile menu).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
 // CEO 20.12.2026: "New company" from a company whose user has a name – or on a PC with only one named user – asks only the
 // company's name and takes that user (knownUser).
-// Also JoinProfileForm: this company goes to another profile of the same person here (Settings › Profile).
+// Also JoinProfileForm: this company goes to another profile of the same person here (the account view, AccountView.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, knownUser, namedProfiles, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -40,7 +40,7 @@ const thumbed = new Set<string>(); // pictures a thumbnail was asked for in this
 
 /**
  * Stanislaus 21.12.2026: the PC's lists (profile menu, company picker, the other companies' rows) show the profile's
- * thumbnail; it follows the picture of Settings › Profile – one for all the person's companies here – once it changed.
+ * thumbnail; it follows the person's own picture – one for all the person's companies here – once it changed.
  */
 function useThumbOf(account: LocalProfile | undefined, fileId: string | undefined): void {
   useEffect(() => {
@@ -59,7 +59,7 @@ function useThumbOf(account: LocalProfile | undefined, fileId: string | undefine
   }, [account?.id, account?.name, account?.photoOf, fileId]);
 }
 
-/** The person's own picture: their profile's thumbnail while it is the picture of Settings › Profile (at once, also right
+/** The person's own picture: their profile's thumbnail while it is the person's own (at once, also right
  * after a switch), else that picture, else initials. */
 export function OwnFace({ size }: { size: number }) {
   const account = companyList.items.value.find((entry) => entry.current)?.profile;
@@ -86,10 +86,13 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
 }
 
 
-/** The profiles here this company could join: every named one but its own; none while its own is unknown. */
+/** The profiles here this company could join: every named one but its own; none while its own is unknown. A user added on this
+ * PC is another person: not offered, and their own company is offered nobody. */
 export function otherProfiles(entries: CompanyEntry[]): LocalProfile[] {
-  const own = entries.find((entry) => entry.current)?.profile;
-  return own ? Array.from(namedProfiles(entries).values()).filter((profile) => profile.id !== own.id) : [];
+  const here = entries.find((entry) => entry.current);
+  if (!here?.profile || here.userAdded) return [];
+  const others = new Set([here.profile.id, ...entries.flatMap(({ profile, userAdded }) => (profile && userAdded ? [profile.id] : []))]);
+  return Array.from(namedProfiles(entries).values()).filter((profile) => !others.has(profile.id));
 }
 
 
@@ -154,18 +157,20 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
   const known = join ? undefined : knownUser(entries);
   const existing = known ?? profiles.get(selected);
+  // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
+  const here = !own?.name && (!!known || !profiles.size);
   const code = readCode(typed);
-  const ready = (join ? code.digits : company.trim()) && (existing || name.trim());
+  const ready = (join ? code.code : company.trim()) && (existing || name.trim());
   const save = async () => {
     if (!ready || busy) return;
     setFailure('');
     setBusy(true);
     try {
-      const identity = existing ? { profileId: existing.id } : { name, photo };
+      const identity = { ...(existing ? { profileId: existing.id } : { name, photo }), ...(here ? { own: true } : {}) };
       if (join) {
-        await rpc.call('remote.find', { code: code.digits! });
+        await rpc.call('remote.find', { code: code.code! });
         if (gone.current) return; // cancelled while looking
-        await rpc.call('profiles.createCompany', { start: 'join', code: code.digits!, ...identity });
+        await rpc.call('profiles.createCompany', { start: 'join', code: code.code!, ...identity });
       } else await rpc.call('profiles.createCompany', { company, ...identity });
       companyList.reload();
       if (!gone.current) close();
@@ -177,7 +182,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
     {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
       <Photo name={name} photo={photo} change={change} />
-      <p class="dialog-text">Saved on this PC. You can change your picture later in Settings › Profile, the company logo at the top of Settings.</p>
+      <p class="dialog-text">Saved on this PC. You can change your picture later in the profile menu, and the company logo in the ⋯ beside the company.</p>
     </>}
     <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
     {join && <p ref={looking} class="dialog-text" role="status" hidden={!busy}>{busy && <><Spinner inline label="" /> Looking for the company</>}</p>}

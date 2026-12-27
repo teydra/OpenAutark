@@ -9,6 +9,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import { HttpEngineError } from '../../../src/runtime/engines/http/common.ts';
 import { CONTINUE_CUT } from '../../../src/runtime/engines/http/base.ts';
 import { MAX_LISTED_MODELS } from '../../../src/runtime/engines/shared.ts';
+import type { ToolContent } from '../../../src/runtime/tools/types.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, sseEvent, sseHead, type Recorded } from './http-fixture.ts';
 
@@ -274,4 +275,38 @@ test('compatible: the temperature an agent asked for (model.set) goes as the sta
   assert.equal(second.body.temperature, undefined);
   assert.equal(gemini3.body.temperature, undefined, 'B-083: Google keeps Gemini 3 at its default 1.0');
   assert.equal(gemini25.body.temperature, 0.2);
+});
+
+test('compatible: a tool\'s pictures and sound follow its answers in one user message; Vercel AI Gateway takes the sound as a file', async (t) => {
+  const { server, engine, acc } = await setup((req, res, index) => sendSse(res, index === 0
+    ? [chunk({ tool_calls: [{ index: 0, id: 'call_a', type: 'function', function: { name: 'tasks__create', arguments: '{}' } }] }, 'tool_calls'), '[DONE]']
+    : [chunk({ content: 'Heard.' }, 'stop'), '[DONE]']));
+  t.after(() => server.close());
+  const sound = { type: 'audio' as const, mime: 'audio/wav', dataBase64: 'UklGRg==' };
+  const run = async (content: ToolContent[], route: CompatibleEngine = engine, acct = acc) => {
+    const { input } = turnInput({ account: acct, model: 'm', callTool: async () => ({ content }) });
+    assert.equal((await route.run(input)).stop, 'done');
+  };
+  await run([{ type: 'text', text: 'Frame 1' }, { type: 'image', mime: 'image/jpeg', dataBase64: '/9j/' }, sound]);
+  const messages = server.hits('/v1/chat/completions')[1].body.messages as Array<{ role: string; content: unknown }>;
+  assert.equal(messages.at(-2)!.role, 'tool');
+  assert.deepEqual(messages.at(-1), { role: 'user', content: [
+    { type: 'text', text: 'Images and sound returned by the tool calls above:' },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/' } },
+    { type: 'input_audio', input_audio: { data: 'UklGRg==', format: 'wav' } },
+  ] });
+
+  const bodies: any[] = [];
+  const vercel = new CompatibleEngine({ apiKey: async () => KEY, fetch: async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    const events = bodies.length === 1
+      ? [chunk({ tool_calls: [{ index: 0, id: 'call_a', type: 'function', function: { name: 'tasks__create', arguments: '{}' } }] }, 'tool_calls')]
+      : [chunk({ content: 'Heard.' }, 'stop')];
+    return new Response([...events.map((event) => `data: ${JSON.stringify(event)}\n\n`), 'data: [DONE]\n\n'].join(''), { headers: { 'content-type': 'text/event-stream' } });
+  } } as unknown as ConstructorParameters<typeof CompatibleEngine>[0]);
+  await run([sound], vercel, account({ provider: 'compatible', auth: 'api_key', baseUrl: 'https://ai-gateway.vercel.sh/v1' }));
+  assert.deepEqual(bodies[1].messages.at(-1), { role: 'user', content: [
+    { type: 'text', text: 'Sound returned by the tool calls above:' },
+    { type: 'file', file: { filename: 'sound.wav', file_data: 'data:audio/wav;base64,UklGRg==' } },
+  ] });
 });

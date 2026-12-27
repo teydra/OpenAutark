@@ -3,7 +3,8 @@
 // person's line as a to-do at that time), moves (rev-checked; an event moved by a person is pinned: setBy 'person'; a
 // to-do row moved moves the to-do's `at`/`minutes`), removal (an event goes; a to-do only loses its time), busy spans,
 // the zone and the sources not synced for > 24 h. Every change of a row – a to-do's time too (a task.upserted
-// listener) – is sent as 'calendar.upserted' / 'calendar.removed' (the Google mirror follows them too).
+// listener) and a meeting's (conversation.upserted, calendar/meetings.ts) – is sent as 'calendar.upserted' /
+// 'calendar.removed' (the Google mirror follows them too, meetings excepted).
 // Owns: calendar rows and their events. Never: task text copies (a to-do row has no title), writes a read-only source's
 // row, or polls.
 
@@ -15,6 +16,7 @@ import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { CalendarService, LocalEntry, MovePatch } from '../contracts/calendar.ts';
 import { addFromSlot } from './add.ts';
+import { calendarOwners, meetingRow, meetingRowId, timedMeeting, timedMeetings, type TimedMeeting } from './meetings.ts';
 import { CalendarRepo, todoOwner, todoRow } from './repo.ts';
 import { busySpans, conflicts, setByOf, type Span } from './rules.ts';
 
@@ -32,11 +34,17 @@ export function profileZone(s: Pick<RuntimeServices, 'settings'>): string {
   try { return s.settings.get().profile.timezone || fallback; } catch { return fallback; }
 }
 
+/** What a meeting's rows say, per calendar: a chat changes with every line, its rows only with these. */
+const sentRows = (meeting: TimedMeeting): Map<string, string> =>
+  new Map(calendarOwners(meeting).map((ownerId) => [ownerId, JSON.stringify([meeting.title, meeting.start, meeting.end])]));
+
 export class CalendarServiceImpl implements CalendarService {
   readonly s: CalendarDeps;
   readonly repo: CalendarRepo;
   /** The to-dos that have a row now, with whose calendar it is in (their row's going is sent as removed). */
   private readonly shown = new Map<string, string>();
+  /** The meetings that have rows now: by chat id, each calendar's row as last sent. */
+  private readonly meetings = new Map<string, Map<string, string>>();
   /** Events made from a slot click lately, by `<by>:<clientId>` (calendar/add.ts: a resend answers the same row). */
   readonly recentEvents = new Map<string, string>();
   private offs: Array<() => void> = [];
@@ -57,8 +65,13 @@ export class CalendarServiceImpl implements CalendarService {
         if (owner) this.shown.set(row.id, owner);
       }
     } catch (error) { this.s.log?.warn('calendar: the to-dos with a time were not read', { error: String(error) }); }
+    try {
+      for (const meeting of timedMeetings(this.s.db, this.s.clock.now() - FOLLOW_DONE_MS)) this.meetings.set(meeting.id, sentRows(meeting));
+    } catch (error) { this.s.log?.warn('calendar: the meetings with a time were not read', { error: String(error) }); }
     this.offs = [
       this.s.bus.on('task.upserted', (task) => this.todoChanged(task)),
+      this.s.bus.on('conversation.upserted', (chat) => { if (chat.settings.when || this.meetings.has(chat.id)) this.meetingChanged(chat.id); }),
+      this.s.bus.on('conversation.removed', ({ id }) => { if (this.meetings.has(id)) this.meetingChanged(id); }),
       this.s.bus.on('task.removed', ({ id }) => { const owner = this.shown.get(id); if (owner) { this.shown.delete(id); this.removed(id, owner, id); } }),
     ];
   }
@@ -160,6 +173,7 @@ export class CalendarServiceImpl implements CalendarService {
     if (!row || (row.ownerId !== mine && row.ownerId !== COMPANY_CALENDAR)) {
       throw new WorkforceError('not_found', 'Calendar entry not found.', { details: { id } });
     }
+    if (row.meetingId) throw new WorkforceError('bad_request', 'This is a meeting. Its time is changed in the meeting.', { details: { id, meetingId: row.meetingId } });
     if (row.readOnly) throw new WorkforceError('bad_request', 'This entry comes from a connected calendar that is read-only. Change it there.');
     return row;
   }
@@ -172,6 +186,16 @@ export class CalendarServiceImpl implements CalendarService {
     if (!owner) return;
     this.shown.delete(task.id);
     this.removed(task.id, owner, task.id);
+  }
+
+  /** A meeting's chat changed: each calendar gets its row where it differs, and loses the one that is no longer theirs. */
+  private meetingChanged(meetingId: string): void {
+    const before = this.meetings.get(meetingId) ?? new Map<string, string>();
+    const meeting = timedMeeting(this.s.db, meetingId);
+    const now = meeting ? sentRows(meeting) : new Map<string, string>();
+    if (now.size) this.meetings.set(meetingId, now); else this.meetings.delete(meetingId);
+    for (const ownerId of before.keys()) if (!now.has(ownerId)) this.removed(meetingRowId(meetingId, ownerId), ownerId);
+    for (const [ownerId, row] of now) if (before.get(ownerId) !== row) this.changed(meetingRow(meeting!, ownerId));
   }
 
   private changed(event: CalendarEvent): CalendarEvent {

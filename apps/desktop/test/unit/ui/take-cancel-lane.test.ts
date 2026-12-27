@@ -26,9 +26,9 @@ const mic = { close() { return undefined; } };
 /** A page whose first transcription answers through `old`, every later one with 'replace'. */
 function page(id: string, old: Promise<{ text: string }>) {
   const key = `local:${id}`;
+  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never; // first: a draft belongs to whoever is here
   updateDraft(key, { text: 'keep', attachments: [] });
   toasts.value = [];
-  session.value = { kind: 'owner', secure: true, allowedMethods: ['files.upload', 'voice.transcribe'] } as never;
   let feed = () => undefined as unknown;
   let calls = 0;
   (dictation as unknown as { deps: DictationDeps }).deps = {

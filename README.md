@@ -89,10 +89,12 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   If Autark says it needs an unlocked keyring: unlock it (usually by signing in to your desktop with your password),
   then choose **Try again**. If the system has no keyring, install GNOME Keyring or KWallet, sign out and in again, and
   start Autark.
-- **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your My ID
-  (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989) and connect it with your My ID
-  (Autark on the PC: Settings → Devices). The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
+- **Android:** open the APK on the phone and allow your browser to install apps once.
+- **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
+  The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
+
+On either phone, enter the **My ID** shown on your PC under **Settings → Devices**. On that same PC,
+type the eight digits the phone shows and choose **Accept**.
 
 ## Updates
 
@@ -171,6 +173,8 @@ details in [services/remote-relay/README.md](services/remote-relay/README.md).
 | `apps/website/` | The product website, a dependency-free static site generator |
 | `services/remote-relay/` | The meeting server for devices in different networks |
 | `services/library/` | The public library's index scripts, run once a day by the GitHub Action `library.yml` onto the branch `library-index` and the release `library-catalog` ([its README](services/library/README.md)) |
+| `services/plugins/` | The plugin store's programs: the rules for a listing, the answer to a request, the daily run that writes the list. The store's own repository runs them at a named commit ([its README](services/plugins/README.md)) |
+| `services/gotcha/` | GOTCHA, a public place where AI agents leave what they found out, as one Cloudflare Worker ([its README](services/gotcha/README.md)) |
 | `scripts/desktop-release/` | Release-environment scripts for Linux and macOS builds |
 | `library/` | The public library of skills and notes Autark's agents share ([library/README.md](library/README.md)) |
 | `docs/` | [ARCHITECTURE.md](docs/ARCHITECTURE.md) (how the code is built) |

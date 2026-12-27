@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { rig, type Kind } from '../agents/once-fixture.ts';
 import { closeAppNotes, openAppNotes, withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { bringLiveAgain, LIVE_AGAIN } from '../../../src/runtime/agents/live-again.ts';
+import { attemptContext } from '../../../src/runtime/agents/volatile-delta.ts';
 import { HANDOVER_AGAIN } from '../../../src/runtime/context/fresh-start.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
@@ -46,8 +47,10 @@ async function launch(kind: Kind) {
     openAppNotes('run_part');
     const agent = h.services.org.get(h.agentId)!;
     const route = { modelId: `${kind}:test`, engine: 'claude', accountId: 'acc_claude_a', effort: 'medium' };
-    bringLiveAgain(h.services, { agent, mode: { id: 'general' }, memberCursor: 0, needsVision: false, ...plan } as TurnPlan, { route, engine: { id: 'claude' }, lastSeq } as unknown as RoutedTurn,
-      { runId: 'run_part', agentId: h.agentId, reason: 'message', notes: [], control: { lastSeq, steeredSeq: 0 } } as unknown as TurnRequest, () => undefined);
+    const its = { agent, mode: { id: 'general' }, memberCursor: 0, needsVision: false, ...plan } as TurnPlan;
+    const turn = { route, engine: { id: 'claude' }, prompt: { stable: '', volatile: '' }, lastSeq } as unknown as RoutedTurn;
+    bringLiveAgain(h.services, its, turn, { runId: 'run_part', agentId: h.agentId, reason: 'message', notes: [], control: { lastSeq, steeredSeq: 0 } } as unknown as TurnRequest,
+      () => undefined, attemptContext(h.services, its, turn));
     const text = textOf(withAppNotes('run_part', { content: [] }));
     closeAppNotes('run_part');
     assert.ok(text.startsWith(LIVE_AGAIN), text);

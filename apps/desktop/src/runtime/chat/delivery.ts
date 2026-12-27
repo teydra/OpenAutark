@@ -18,8 +18,9 @@ import { DeliveryRouter, type DeliveryDeps } from './delivery-route.ts';
 import { ImportantBrake, type ImportantBrakeOptions, type LoopGuardOptions } from './loop-guard.ts';
 import { quietPickupLine } from './quiet-pickup.ts';
 import { chatTitleFor } from './titles.ts';
+import { answerIds } from '../devices/sync/answers.ts';
 import { ownChats } from './own-pair.ts';
-import { externalMemberLabel, isPluginAuthor, pluginKey } from '../../shared/model/external-contacts.ts';
+import { externalMemberLabel, isPluginAuthor, pluginLimitKey } from '../../shared/model/external-contacts.ts';
 import { isTaskRoom } from '../tasks/thread.ts';
 import { levelAllows } from '../notify/levels.ts';
 import { callLine } from '../../shared/model/call.ts';
@@ -101,7 +102,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     const person = message.authorKind === 'human' && isPersonId(message.authorId); // F-52: not the owner
     const plugin = isPluginAuthor(message.authorId);
     if ((message.authorKind !== 'agent' && !person && !plugin) || message.kind !== 'text') return true;
-    const author = plugin ? `plugin:${pluginKey(message.authorId)}` : message.authorId; // by its id: a new title is no new plugin
+    const author = plugin ? `plugin:${pluginLimitKey(message.authorId)}` : message.authorId; // a new title is no new plugin
     const verdict = this.brake.important(person || plugin ? PERSON_BRAKE_SCOPE : message.conversationId, author, message.createdAt);
     if (verdict === 'braking') this.braked(message);
     if (verdict !== 'ok') this.demote(message); // stored as normal: the red badge agrees with the push it does not get
@@ -168,7 +169,14 @@ export class DeliveryServiceImpl implements DeliveryService {
           taskId: message.taskId,
         } as const;
         if (id === HUMAN_ID && !theirs) this.s.notifications?.notify(notice);
-        else this.s.bus?.emit('person.notice', { personId: theirs ?? id, ...notice });
+        else if (this.s.bus) {
+          const event = { personId: theirs ?? id, ...notice };
+          if (theirs && message.authorKind === 'agent' && message.kind === 'text' && message.state === 'final'
+            && members.some(m => m.kind === 'agent' && m.memberId === message.authorId && m.leftAt === undefined)) {
+            answerIds.set(event, message.id);
+          }
+          this.s.bus.emit('person.notice', event);
+        }
       }
     } catch (error) {
       this.s.log?.warn('message notification failed', { messageId: message.id, error: String(error) });

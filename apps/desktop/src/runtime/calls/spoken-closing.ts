@@ -12,7 +12,8 @@ import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides } from '../engines/lean-codex.ts';
 import type { SpokenPlace } from './spoken-reading.ts';
 import { heardNames, VERY_SURE } from './spoken-whom.ts';
-import { asksToRing, COMMAND_WORDS, FILLER, plain } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, FILLER, MEETING, pieces, plain, RINGS, soundsLike } from './spoken-words.ts';
+import type { CallTarget } from './auto-target.ts';
 
 /** send: as it stands. task: to the person's tasks. tell: to a chat. call: that chat is rung, and the text stays. */
 export type ClosingOrder = 'send' | 'task' | 'tell' | 'call';
@@ -83,11 +84,51 @@ const POINTS = new Set(['it', 'that', 'this', 'my', 'es', 'ihn', 'mir', 'meine',
 /** The word that makes the tasks the place to send to. Without one, "me" or a list makes the words content: "send me the task list". */
 const TOWARDS = new Set(['to', 'in', 'into', 'onto', 'on', 'zu', 'zur', 'zum', 'an', 'auf']);
 
-/** An order to send to the tasks and nothing to send: "send to task" on its own is no task of those words. */
-export function bareOrder(words: string): boolean {
+/** A list is something one sends as well as a place: "send the list to my tasks" names one to be sent, "send it to my list" does not. */
+const list = (word: string): boolean => word.startsWith('list');
+
+/** A word around an order that says nothing of its own; a call or a meeting to join does. */
+const idle = (word: string): boolean => FILLER.has(word) && !RINGS.has(word) && !MEETING.has(word);
+
+/** One such order, as one sentence says it. */
+function oneOrder(words: string): boolean {
   const said = plain(words);
   const towards = said.findIndex((word) => TOWARDS.has(word));
-  return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards : !said.some((word) => word === 'me' || word === 'mir' || word.startsWith('list'))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || FILLER.has(word) || POINTS.has(word));
+  return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards && !said.slice(0, towards).some(list) : !said.some((word) => word === 'me' || word === 'mir' || list(word))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || idle(word) || POINTS.has(word));
+}
+
+/** An order to send to the tasks and nothing to send, also when it is said over again: "send to task" on its own is no task of those words. */
+export function bareOrder(words: string): boolean {
+  const sentences = pieces(words).filter((part) => plain(part).length);
+  return oneOrder(words) || (sentences.length > 1 && sentences.every(oneOrder));
+}
+
+/** The text before the orders to the tasks that stand at its end: who says "send to task" three times wants none of them in the task. A repeat names the way there, or says
+ *  what the order (`order`) said, and begins a sentence: in "Reminder: submit the tasks. Send to task." the words after the colon are the task. */
+export function beforeOrders(words: string, order = ''): string {
+  const parts = pieces(words), again = plain(order).join(' ');
+  const repeats = (part: string) => oneOrder(part) && (plain(part).some((word) => TOWARDS.has(word)) || plain(part).join(' ') === again);
+  let end = parts.length;
+  while (end && repeats(parts[end - 1]!)) end--;
+  while (end && end < parts.length && /[:：]["'”“»)\s]*$/u.test(parts.slice(0, end).join(''))) end++;
+  return end === parts.length ? words : parts.slice(0, end).join('');
+}
+
+/** What a reply to a question back says ahead of its order, and nothing more by it. */
+const REPLY = /^(?:no|nein|nope|nee|yes|ja|ok|okay|please|bitte|just|einfach)$/;
+export const onlyReply = (words: string): boolean => plain(words).every((word) => REPLY.test(word) || idle(word)); // "No, call me." and "Join the meeting." say something
+
+/** An order to the tasks and nothing else. As the reply to a question back a no or yes before it says nothing more ("No, no, send to task."),
+ *  and a name asked about, also as it was heard, makes it the answer instead ("Send it to Taskin."). `asked`: those, while a question is open. */
+export function orderAlone(words: string, asked?: readonly CallTarget[]): { bare: boolean; only: boolean } {
+  const bare = bareOrder(asked ? words.replace(/^(?:[^\p{L}]*(?:no|nein|nope|nee|yes|ja|ok|okay|please|bitte|just|einfach)(?![\p{L}]))+[\s,.!]*/iu, '') : words);
+  const said = plain(words).filter((word) => !FILLER.has(word) && !TOWARDS.has(word) && !POINTS.has(word) && !/^(?:tasks?|todos?|to|do|list|liste|aufgaben?)$/.test(word));
+  return { bare, only: bare && !(asked && (heardNames(said, asked).length || asked.some((one) => plain(one.name).some((name) => said.some((word) => soundsLike(word, name)))))) };
+}
+/** Words of sending and of the tasks stand at the end: maybe an order to them, and that is no answer to an open question. */
+export function tasksAtEnd(words: string): boolean {
+  const end = plain(words).slice(-COMMAND_WORDS);
+  return end.some(sends) && end.some(tasks);
 }
 
 const PURPOSE = 'spoken closing';

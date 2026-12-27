@@ -1,5 +1,5 @@
 // PC ↔ PC over WebRTC (18.11.2026, owner: "the server only to meet, everything else directly between the devices"):
-// when no stored or meeting-seen address answers, the dialing PC opens a tunnel through the meeting server only to agree
+// when no address that PC told answers, the dialing PC opens a tunnel through the meeting server only to agree
 // on a direct path. Its first sealed text frame is an offer {t:'rtc-pc', v:1, op:'offer', sdp}; the other PC answers
 // {op:'answer', sdp} or {op:'no', why}. Both SDPs carry all their candidates (no trickle; werift gathers before it hands
 // out the description). Once the data channel (werift, UDP, through both NATs) opens, the tunnel closes and the mesh

@@ -992,6 +992,18 @@ public final class SpokenTurnTest {
             f = new Fake(false, locked).doubted();
             check(f.quiet(SpokenTurn.NOTHING_MS).answer(null).quiet(1_000).answer(null).told().endsWith("over"), "no PC and nobody spoke: nothing to keep");
 
+            // the words were looked at before the turn began (WakeProof, 26.12.2026), and a short request was over by then: it is not lost
+            for (Object answer : new Object[] { null, said("request", "text", "Milk", "meant", "unsure") }) {
+                f = new Fake(false, locked).doubted();
+                f.turn.ahead();
+                f.quiet(1_400).answer(answer).quiet(SpokenTurn.DOUBT_END_MS + SpokenTurn.PAUSE_MS);
+                String line = f.told(), end = f.answer(answer).told();
+                check(line.endsWith("look last") && end.equals("over kept:"), "said before the turn began, and " + (answer == null ? "no PC" : "unsure") + ": it waits unsent: " + line + ", " + end);
+            }
+            f = new Fake(false, locked).doubted();
+            f.turn.ahead();
+            check(f.quiet(1_400).answer(said("request", "text", "and now the weather", "meant", "no")).quiet(SpokenTurn.PAUSE_MS).told().equals("look | over"), "a no keeps nothing of it");
+
             // second review of 23.12.2026: the microphone or the link goes in the middle. Somebody spoke, and nobody said no: it waits
             f = new Fake(false, locked).doubted();
             check(f.quiet(1_000).turn.waits(f.spokeAt) == !locked, "nobody spoke: the locked phone keeps nothing");

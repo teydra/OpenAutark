@@ -172,9 +172,9 @@ final class CompanyOffersTests: XCTestCase {
     func testComingBackCarriesTheGoodbyeAndTheOldKeysWord() throws {
         let relay = FakeRelay(), pc = FakeRelay.Pc(seed: Bytes(repeating: 0x07, count: 32), company: other), codes = Locked(0), done = Future<Paired>()
         relay.addPc(pc)
-        let row = deleted(MemoryStore(), at: Clock.nowMs() - 1_000).0.rows()[0]
+        let row = deleted(MemoryStore(), at: Clock.nowMs() - 1_000).0.rows()[0], key = other.pub
         spawn("pair-test") {
-            do { done.complete(try PhonePairing.pair(relay: row.relay, code: row.code, name: "iPhone", pairing: Pairing(), connector: relay, back: row.back, person: row.person, codes: { _, _, _ in codes.with { $0 += 1 } })) } catch { done.fail(error) }
+            do { done.complete(try PhonePairing.pair(relay: row.relay, code: row.code, company: key, name: "iPhone", pairing: Pairing(), connector: relay, back: row.back, person: row.person, codes: { _, _, _, _ in codes.with { $0 += 1 } })) } catch { done.fail(error) }
         }
         eventually(5, "code shown") { codes.value > 0 }
         eventually(5, "waits") { !pc.remote.abouts.isEmpty }
@@ -192,9 +192,9 @@ final class CompanyOffersTests: XCTestCase {
 
     func testACompanyOfTheSamePcIsOneMoreAndTheOneInFrontStays() {
         let companies = Companies(store: MemoryStore()), home = FakeCompany(), pcs = Paired.pcsOf([pcRow] as [Any])
-        func paired(_ company: FakeCompany?, _ seed: UInt8) -> Paired {
+        func paired(_ company: FakeCompany?, _ seed: UInt8, by: String? = nil) -> Paired {
             let seed = Bytes(repeating: seed, count: 32)
-            return Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_x", pcs: pcs, company: company?.membership(phoneSeed: seed))
+            return Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_x", pcs: pcs, company: company?.membership(phoneSeed: seed), by: by)
         }
         let first = companies.add(paired(home, 1), show: false)
         XCTAssertEqual(companies.currentId, first, "the only one is in front")
@@ -206,6 +206,6 @@ final class CompanyOffersTests: XCTestCase {
         XCTAssertEqual(companies.currentId, second)
 
         let old = Companies(store: MemoryStore()), before = old.add(paired(nil, 4)) // paired before companies had a key
-        XCTAssertEqual(old.add(paired(home, 5)), before, "known by its PC")
+        XCTAssertEqual(old.add(paired(home, 5, by: pcs[0].fingerprint)), before, "known by the PC that answered")
     }
 }

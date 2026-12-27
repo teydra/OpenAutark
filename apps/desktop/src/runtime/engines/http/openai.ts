@@ -59,7 +59,9 @@ export class OpenAiEngine extends HttpEngine {
 
   protected async startConversation(input: EngineTurnInput, names: ToolNames, base: string) {
     const content: Array<Record<string, unknown>> = [];
-    const context = contextText(input.system.volatile);
+    const { live, volatile } = input.system; // Autark's own part goes as a developer item, what quotes others with the input
+    const own = contextText(live?.own);
+    const context = contextText(live ? live.quoted : volatile);
     if (context) content.push({ type: 'input_text', text: context });
     for (const part of splitInput(input.input)) {
       if (part.type === 'text') content.push({ type: 'input_text', text: part.text });
@@ -70,6 +72,7 @@ export class OpenAiEngine extends HttpEngine {
     const items: unknown[] = [];
     if (input.system.stable) items.push({ role: 'developer', content: [{ type: 'input_text', text: input.system.stable }] });
     for (const { role, text } of input.earlier ?? []) items.push({ role, content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }] });
+    if (own) items.push({ role: 'developer', content: [{ type: 'input_text', text: own }] });
     items.push({ role: 'user', content: content.length ? content : [{ type: 'input_text', text: '(continue)' }] });
     const tools = input.tools.map((tool) => ({ type: 'function', name: names.wire(tool.name), description: tool.description, parameters: tool.inputSchema, strict: false }));
     const body: Record<string, unknown> = {

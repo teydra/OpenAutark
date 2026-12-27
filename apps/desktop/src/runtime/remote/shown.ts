@@ -5,7 +5,8 @@
 // one, until that link goes, or until a request's time is up (the holder's remaining time, so the two clocks may differ).
 // Accept or Decline on such a row is 'remote.decide' on the holder, which runs its own decide with the deciding device's
 // key – the authority rule (requests.ts) applies there; the first answer wins, a later one hears that the request is no
-// longer open, and the holder's next list removes the row everywhere. An agent's Accept (devices.decide) says `byAgent`,
+// longer open, and the holder's next list removes the row everywhere. The code typed here goes along; the holder compares it
+// (typed-code.ts). A holder of an older version takes none (its row has no `types`): only Decline goes to it. An agent's Accept (devices.decide) says `byAgent`,
 // and the holder takes it only in Trust AI mode (2.1.82); a decide without it is a person's, as from every older device.
 // readDecide is the one check of decide params (also the RPC's, rpc/handlers/remote.ts, whose schema has no `byAgent`).
 // Owns: the shown rows, the two peer methods and readDecide. Never: decides a request itself, passes on rows it got (only
@@ -13,8 +14,8 @@
 
 import type { Device } from '../../shared/model/devices.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { RemoteIncoming } from '../../shared/model/remote.ts';
-import { plainLabel } from '../../shared/text/device-label.ts';
+import { olderHolderText, type RemoteIncoming } from '../../shared/model/remote.ts';
+import { plainLabel, shownLabel } from '../../shared/text/device-label.ts';
 import type { Bus } from '../bus.ts';
 import { EVERY_LINK, type LinkKind } from '../devices/mesh-methods.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
@@ -26,7 +27,8 @@ export const DECIDE_METHOD = 'remote.decide';
 /** How long a decide on the holder may take (its own decide is instant; the rest is the link). */
 export const DECIDE_MS = 15_000;
 const SEND_MS = 10_000;
-const MAX_ROWS = MAX_OPEN;
+/** The rows of one device: its open places for this network and for the meeting server (a join code's request shows nowhere). */
+const MAX_ROWS = 2 * MAX_OPEN;
 /** RemoteIncoming.as: a user number and a name. */
 const AS_CHARS = 200;
 const REQUEST_ID = /^rr_[0-9a-f]{16}$/;
@@ -40,14 +42,15 @@ export interface Decision extends Naming { id: string; accept: boolean }
  */
 export function readDecide(params: unknown): Decision {
   const o = input(params);
-  onlyKeys(o, ['id', 'accept', 'replace', 'as', 'byAgent', 'name', 'user', 'personId', 'newPerson']);
+  onlyKeys(o, ['id', 'accept', 'code', 'replace', 'as', 'byAgent', 'name', 'user', 'personId', 'newPerson']);
   const id = text(o, 'id', { max: 40 });
   if (!REQUEST_ID.test(id)) bad('id', 'a request id');
   const accept = optBool(o, 'accept') ?? bad('accept', 'true or false');
   const replace = optBool(o, 'replace') === true; // a phone's "Replace the old …" (main 9b75c069); never on by default
   const as = optText(o, 'as', { max: AS_CHARS, allowEmpty: true });
   const byAgent = optBool(o, 'byAgent') === true;
-  return { id, accept, ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}), ...(byAgent ? { byAgent } : {}) };
+  const code = optText(o, 'code', { max: 20, allowEmpty: true });
+  return { id, accept, ...(code !== undefined ? { code } : {}), ...(replace ? { replace } : {}), ...(as !== undefined ? { as } : {}), ...(byAgent ? { byAgent } : {}) };
 }
 
 export interface ShownMesh {
@@ -72,30 +75,32 @@ export interface ShownDeps {
   log: { warn(message: string, data?: Record<string, unknown>): void };
 }
 
+
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
-/** What travels: the public view of a request (never a key or session secret). */
+/** What travels: the public view of a request (never a key, a session secret or its code). `code` stays empty: an older device drops such a row, so it offers no Accept without the code. */
 function wire(request: RemoteIncoming): Record<string, unknown> {
   const { via: _via, ...view } = request;
-  return view as unknown as Record<string, unknown>;
+  return { ...view, code: '' };
 }
 
 /** A received row, checked, its expiry moved onto this device's clock (`left`: the holder's time left, capped). */
 function parseRow(value: unknown, at: number, now: number, via: RemoteIncoming['via']): RemoteIncoming | undefined {
   const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const { id, kind, deviceKind, deviceId, fingerprint, code, address, expiresAt } = row;
+  const { id, kind, deviceKind, deviceId, fingerprint, address, expiresAt } = row;
   if (typeof id !== 'string' || !REQUEST_ID.test(id) || (kind !== 'company' && kind !== 'personal')) return undefined;
   if (deviceKind !== 'pc' && deviceKind !== 'phone' && deviceKind !== 'web') return undefined;
   if (typeof deviceId !== 'string' || !/^[A-Za-z0-9_.:-]{1,80}$/.test(deviceId)) return undefined;
-  if (typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint) || typeof code !== 'string' || !/^\d{4}$/.test(code)) return undefined;
+  if (typeof fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(fingerprint)) return undefined;
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return undefined;
   const left = Math.min(Math.max(expiresAt - at, 0), REQUEST_TTL_MS + DELIVERY_GRACE_MS);
   if (left <= 0) return undefined;
   const user = row.user as { n?: unknown; name?: unknown } | undefined;
   const owner = user && Number.isSafeInteger(user.n) ? { user: { n: user.n as number, name: plainLabel(user.name, 80) || `Person ${user.n}` } } : {};
-  const proposedName = kind === 'company' ? plainLabel(row.proposedName, 80) : '';
+  const proposedName = kind === 'company' ? shownLabel(row.proposedName, 80) : '';
   return {
-    id, kind, deviceKind, deviceId, name: plainLabel(row.name) || 'Device', fingerprint, code,
+    id, kind, deviceKind, deviceId, name: shownLabel(row.name) || 'Device', fingerprint,
+    ...(row.types === true ? { types: true } : {}), ...(row.digits === 8 ? { digits: 8 } : {}), ...(row.left === 1 || row.left === 2 ? { left: row.left } : {}),
     ...(typeof address === 'string' && /^[0-9a-fA-F.:]{2,45}$/.test(address) ? { address } : {}),
     expiresAt: now + left, ...(via ? { via } : {}), ...(proposedName ? { proposedName } : {}),
     ...(typeof row.as === 'string' && row.as.length <= AS_CHARS ? { as: row.as } : {}), ...owner,
@@ -141,6 +146,8 @@ export class ShownRequests {
   async decide(decision: Decision): Promise<void> {
     const holder = this.holderOf(decision.id);
     if (!holder) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
+    const row = this.byHolder.get(holder)?.find((entry) => entry.id === decision.id);
+    if (decision.accept && !row?.types) throw new WorkforceError('conflict', olderHolderText(row?.via?.name ?? 'the PC it waits on'));
     try {
       await this.deps.mesh.call(holder, DECIDE_METHOD, decision, undefined, DECIDE_MS);
     } catch (error) {

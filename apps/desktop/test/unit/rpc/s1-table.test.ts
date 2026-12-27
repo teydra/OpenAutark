@@ -19,7 +19,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { s1Table } from './s1-helpers.ts';
 
 const METHODS_FILE = path.resolve(import.meta.dirname, '../../../src/shared/api/methods.ts');
-const S1_GROUPS = ['system', 'events', 'settings', 'ui', 'spaces', 'agents', 'runs', 'chats', 'messages', 'blocks', 'tasks', 'todos', 'schedules', 'knowledge', 'skills', 'modes', 'files'];
+const S1_GROUPS = ['system', 'events', 'settings', 'ui', 'spaces', 'agents', 'runs', 'chats', 'meetings', 'messages', 'blocks', 'tasks', 'todos', 'schedules', 'knowledge', 'skills', 'modes', 'files'];
 
 const SHARED_DIR = path.resolve(import.meta.dirname, '../../../src/shared');
 /** A module augmentation of Methods in another shared file (methods.ts is at its size limit – O5). */

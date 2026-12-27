@@ -1,10 +1,14 @@
 // What another CEO of the company reads here, asked before this PC does something for their PC in a chat (the Stop of a run
-// and the live runs, live.ts and notices.ts). The rule is the one of their phone (people/access.ts): a member reads their
-// chat, a CEO the company's chats. On a PC of another CEO the company's first CEO has the record id `human`, which there
-// also names that PC's own person: for them the company's chats count, and one that names both by their own ids.
+// and the live runs, live.ts and notices.ts; what an agent has had, had-ask.ts). The rule is the one of their phone
+// (people/access.ts): a member reads their chat, a CEO the company's chats. Their own chat with one agent counts too: its row
+// says only `human`, so whose it is comes from chat/own-pair.ts. On a PC of another CEO the company's first CEO has the
+// record id `human`, which there also names that PC's own person: for them the company's chats count, their own ones, and
+// one that names both by their own ids. A restricted meeting is read by the CEOs invited to it and nobody else.
 // Owns: these two reads. Never: writes, or what the sync carries (access.ts).
 
 import type { Conversation } from '../../../shared/model/chat.ts';
+import { inMeeting, isRestricted } from '../../../shared/model/meeting.ts';
+import { ownChats, type OwnDeps } from '../../chat/own-pair.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { json } from '../../db/database.ts';
 import { OWNER_REF, selfNumbers, userByNumber } from '../../numbers/store.ts';
@@ -13,13 +17,20 @@ import { chatAccess, companyChat, membership } from '../../people/access.ts';
 type Db = RuntimeServices['db'];
 
 /** Whether the CEO `person` (home.ts pcPerson) reads the chat `chatId` of this PC. */
-export function ceoReads(db: Db, person: string, chatId: string | undefined): boolean {
+export function ceoReads(s: OwnDeps, person: string, chatId: string | undefined): boolean {
   if (!chatId) return false;
-  if (person === OWNER_REF) return companyChat(db, chatId) || namesBoth(db, chatId);
-  const row = db.get<{ settings: string | null }>('SELECT settings FROM conversations WHERE id = ?', [chatId]);
-  return row !== undefined && chatAccess(db, person, { id: chatId, settings: json<Conversation['settings']>(row.settings ?? '{}', {}) }) !== undefined;
+  return byRow(s.db, person, chatId) || ownChats(s)?.inChat(chatId) === person;
 }
 
+/** Whether the chat's rows alone say it: they are a member by their own id, it is a chat of the company, or a restricted meeting they are invited to. */
+function byRow(db: Db, person: string, chatId: string): boolean {
+  const row = db.get<{ settings: string | null }>('SELECT settings FROM conversations WHERE id = ?', [chatId]);
+  const settings = json<Conversation['settings']>(row?.settings ?? '{}', {});
+  if (isRestricted(settings)) return inMeeting(person, settings,
+    db.all<{ memberId: string }>('SELECT member_id AS memberId FROM members WHERE conversation_id = ? AND left_at IS NULL', [chatId]));
+  if (person === OWNER_REF) return companyChat(db, chatId) || namesBoth(db, chatId);
+  return row !== undefined && chatAccess(db, person, { id: chatId, settings }) !== undefined;
+}
 /** Whether the chat has the first CEO and, by their own id, this PC's person: `human` is the first CEO there, no second name of this one. */
 function namesBoth(db: Db, chatId: string): boolean {
   const self = selfNumbers(db)?.user;

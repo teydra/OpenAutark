@@ -4,7 +4,7 @@
 // How much it takes the app says itself ('status' saveMax, 08.12.2026); one that does not takes PHONE_DOWNLOAD_MAX.
 // One file at a time: a second save waits for the first, so the app never sees two files' chunks interleaved.
 // identity-sync P8: a stored file of the company the page reads over the link itself, piece by piece – a lost connection
-// loses nothing (lib/files.ts piecesOverLink) – and hands each piece on as it arrives (streamToPhone), so the page never
+// loses nothing (lib/file-link.ts piecesOverLink) – and hands each piece on as it arrives (streamToPhone), so the page never
 // holds the whole file; the app fetches nothing of its own.
 // 18.12.2026 (a saved file had no way to open it): a stored file's chunks carry its id as `file`; an app that can open what
 // it saved says it back in 'saved' {name, file}, and `open {file}` is answered `opened {file}` or `{file, error, gone?}`.
@@ -12,20 +12,22 @@
 // Owns: the message and the chunking, and which files the app can open. Never: decides where the file lands (the app does), downloads anything outside the app.
 
 import { signal } from '@preact/signals';
-import { PHONE_FILE_MAX, toBase64 } from '../lib/files.ts';
+import { toBase64 } from '../lib/files.ts';
 import { askNative, hasNativePort, nativeValue, onNative, sendNative } from './native-port.ts';
 import { serialQueue } from '../../shared/serial.ts';
 
 export const CHUNK_BYTES = 512 * 1024;
 /** What an app that names no limit takes in one save (Android up to 0.3.38, the iPhone app). */
 export const PHONE_DOWNLOAD_MAX = 25 * 1024 * 1024;
+/** What Android's newest app takes in one save (PhoneDownloads.LIMIT): over it no update helps. */
+export const ANDROID_SAVE_MAX = 4 * 1024 ** 3;
 /** The most a browser page holds in memory for a download before it follows the file's link instead. */
 export const BROWSER_DOWNLOAD_MAX = 25 * 1024 * 1024;
 
-/** The most this app takes in one save: what it says, never more than a phone takes over its link. */
+/** The most this app takes in one save: what it says. */
 export function appSaveMax(): number {
   const said = nativeValue('saveMax');
-  return typeof said === 'number' && said > 0 ? Math.min(said, PHONE_FILE_MAX) : PHONE_DOWNLOAD_MAX;
+  return typeof said === 'number' && said > 0 ? said : PHONE_DOWNLOAD_MAX;
 }
 
 /**

@@ -168,8 +168,10 @@ test('the shipped texts: one area per file, no placeholder in the opening or the
   for (const name of ['identity', ...HOW_FILES]) assert.doesNotMatch(shipped(name), /\{\{|<!--/, name);
   const how = areas.join('\n\n');
   // CEO 20.12.2026 (build list, package P): ten of his asks joined the areas (trust, small costs, jargon, unknowns, one voice …).
-  // CEO 26.12.2026: clarified context, a neutral why-question and the deciding fact of a refusal joined Thinking (+ about 800).
-  assert.ok(how.length <= 8_700, `How I work: ${how.length} characters`);
+  // CEO 26.12.2026: clarified context, a neutral why-question and the deciding fact of a refusal joined Thinking (+ about 800);
+  // the same evening his text on trusting the person's judgment and making no prohibitions of one's own (+ about 800).
+  // CEO 27.12.2026: the text shows its own style with a weak and a strong example, and says when a lesson or a wise passage is written down (+ about 1,000).
+  assert.ok(how.length <= 10_600, `How I work: ${how.length} characters`);
   assert.ok(shipped('work-leading').length <= 1_200, `Leading: ${shipped('work-leading').length} characters`);
   assert.doesNotMatch(shipped('work-leading'), /\{\{|<!--/);
   assert.ok(shipped('identity').length <= 900, `the opening: ${shipped('identity').length} characters`);
@@ -189,10 +191,10 @@ test('every shipped text speaks in the first person, gives no orders and names n
 test('How I work keeps each thought once, in its area', () => {
   const kept: Record<string, string[]> = {
     'work-done': ['I own the result, not the attempt', 'A goal I take on whole, or I say plainly that I won\'t and why', 'Every ask counts', 'becomes a task in the asker\'s words', '`<idle/>`'],
-    'work-thinking': ['What should exist at the end', 'what do I only assume', 'One real check; once it holds, it ships', 'It becomes a skill', 'I hear a question, not a correction', 'the one deciding fact and where I have it from', 'or someone over them, lifts it'],
+    'work-thinking': ['What should exist at the end', 'what do I only assume', 'One real check; once it holds, it ships', 'I trust the judgment of the person I work for', 'My natural response is curiosity', 'weighs more than my unsupported assumptions', 'I create no prohibitions of my own', 'I express a concern as a possibility', 'within the constraints that actually apply', 'I hear a question, not a correction', 'the one deciding fact and where I have it from', 'or someone over them, lifts it'],
     'work-handing-over': ['an owner for the whole outcome', 'The result stays mine', 'so I split often', 'A brief passes on my understanding'],
     'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in; before they have written to me'],
-    'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'may be stale'],
+    'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'I learned something that really matters', 'It becomes a skill', 'word for word', 'may be stale'],
     'work-undo': ['I check target, amount (also what repeats), recipient', 'On a device a person also uses', 'I look for no way around it', 'Passwords and codes stay out of chats, files and logs; they travel as handles I need not see'],
   };
   const all = HOW_FILES.map(shipped).join('\n').toLowerCase();

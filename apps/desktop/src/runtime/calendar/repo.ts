@@ -18,6 +18,7 @@ import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { toTask } from '../../shared/model/from-row.ts';
+import { meetingRowById, meetingRows } from './meetings.ts';
 
 type Row = Record<string, unknown>;
 
@@ -99,12 +100,12 @@ export class CalendarRepo {
   readonly zone: () => string | undefined;
   constructor(db: Db, zone: () => string | undefined = () => undefined) { this.db = db; this.zone = zone; }
 
-  /** A stored row, else the to-do row of the task with that id. */
+  /** A stored row, else the to-do row of the task with that id, else a meeting's row. */
   get(id: string): CalendarEvent | undefined {
     const row = this.db.get<Row>('SELECT * FROM calendar_events WHERE id = ?', [id]);
     if (row) return toEvent(row);
     const task = this.db.get<Row>('SELECT * FROM tasks WHERE id = ?', [id]);
-    return task ? todoRow(toTask(task), this.zone()) : undefined;
+    return task ? todoRow(toTask(task), this.zone()) : meetingRowById(this.db, id);
   }
 
   insert(event: CalendarEvent): void {
@@ -146,11 +147,11 @@ export class CalendarRepo {
     ).map(toEvent);
   }
 
-  /** The member's shown rows overlapping [from, to) – events and to-do rows – by start. */
+  /** The member's shown rows overlapping [from, to) – events, meetings and to-do rows – by start. */
   inRange(ownerId: string, from: number, to: number): CalendarEvent[] {
     const events = this.eventsInRange(ownerId, from, to);
     const todos = this.todosInRange(ownerId, from, to).map((entry) => entry.row);
-    return [...events, ...todos].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt || a.id.localeCompare(b.id));
+    return [...events, ...meetingRows(this.db, ownerId, from, to), ...todos].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt || a.id.localeCompare(b.id));
   }
 
   /** A member's to-dos whose row overlaps [from, to) (open with a time, done in the window), with their rows – every agent's with `null`. */

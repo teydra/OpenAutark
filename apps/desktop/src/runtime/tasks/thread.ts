@@ -3,7 +3,7 @@
 // the same id and sync merges the rows. Members: the people the task concerns (owner, maker or giver), its agent owner
 // as lead, and the agents that made or gave it; a person's to-do naming no agent has their assistant as lead. Each
 // later call adds who is missing and makes the current owner lead – nobody is removed. Late joiners read the whole
-// history, except a person's line quoted from a chat they do not read (keepQuotesFor). It is no list row, named by its
+// history, except a person's line quoted from a chat they do not read (chat/kept-quotes.ts). It is no list row, named by its
 // task; a person's line there wakes the owner with the task. Event lines are quiet status lines.
 // "Is this a task's room?" is "is there a task with this id?" (isTaskRoom). A task's work happens in its room
 // (roomFor); a part has no room of its own – its lines go into its top task's room (roomOf), each carrying the part's
@@ -12,18 +12,21 @@
 // and removing a thread. Never: changes the task or takes anyone out of its thread.
 
 import { taskDoneNewsSql } from '../chat/task-done-news.ts';
+import { keepQuotesFor, readQuote, type KeptQuote } from '../chat/kept-quotes.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { hasActiveHuman } from '../../shared/text/chat-sections.ts';
 import type { Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, readsTask } from '../people/access.ts';
+import { ceosReading, chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
+import { shutMeeting } from '../knowledge/acl.ts';
 import { LINE_ELSEWHERE } from '../../shared/model/kept-line.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
@@ -68,9 +71,18 @@ function agentsOf(s: ThreadDeps, task: Task, joining?: string): { agents: string
 }
 
 /**
+ * Another CEO opens a room that only agents are in: he reads it as he reads every company chat, without being a member.
+ * Joining him for a look would turn the agents' room into a chat of his, for him and for the owner; his first line there
+ * joins him (people/rpc-chats.ts). Without that right (an employee) opening is still the way in.
+ */
+function looksIn(s: ThreadDeps, room: Conversation, by: string): boolean {
+  return isPersonId(by) && !hasActiveHuman({ members: s.chats.members(room.id) }) && chatAccess(s.db, by, room) !== undefined;
+}
+
+/**
  * The room of task `taskId` (a part's: its top task's – roomOf), found or made now (see the header), with the people and
- * agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it; an unknown task
- * – or one the colleague does not read – is 'not_found'.
+ * agents of that task and of the part. `by` opens it: an agent, or a colleague who reads the task, joins it (another CEO
+ * only looks into a room of agents – looksIn); an unknown task – or one the colleague does not read – is 'not_found'.
  */
 export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID): Conversation {
   const task = s.tasks.get(taskId);
@@ -81,11 +93,14 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
   const top = roomId === task.id ? task : s.tasks.get(roomId);
   if (!top) throw new WorkforceError('not_found', `Task ${roomId} not found.`, { details: { taskId: roomId } });
   const part = top === task ? undefined : task;
-  const people = [...new Set([...peopleOf(s, top), ...(part ? peopleOf(s, part) : []), ...(isPersonId(by) ? [by] : [])])];
+  const found = s.chats.get(roomId);
+  const concerned = [...peopleOf(s, top), ...(part ? peopleOf(s, part) : [])];
+  const looks = found !== undefined && !concerned.includes(by) && looksIn(s, found, by);
+  const people = [...new Set([...concerned, ...(isPersonId(by) && !looks ? [by] : [])])];
   const { agents, lead } = agentsOf(s, top, agentBy);
   if (part) agents.push(...[part.assigneeKind === 'agent' ? part.assigneeId : undefined, part.assignedBy, part.createdBy].filter((id): id is string => isAgent(s, id) && !agents.includes(id)));
-  const found = s.chats.get(roomId);
   if (found) {
+    if (looks) keepQuotesFor(s, roomId, [by]);
     settle(s, found, [...people, ...agents], lead, by);
     return s.chats.get(roomId) ?? found;
   }
@@ -145,60 +160,33 @@ export function roomFor(s: ThreadDeps, task: Pick<Task, 'id' | 'parentId'>, agen
 
 /**
  * Adds the members `wanted` that are missing and makes `lead` the lead – quietly (the event line says it). A person who
- * joins never reads a line quoted here from a chat they do not read: that line keeps only its link (keepQuotesFor).
+ * joins never reads a line quoted here from a chat they do not read: that line keeps only its link (chat/kept-quotes.ts).
  */
 function settle(s: ThreadDeps, chat: Conversation, wanted: string[], lead: string | undefined, by: string): void {
   const members = s.chats.members(chat.id);
   const missing = wanted.filter((id) => !members.some((member) => member.memberId === id && !member.leftAt));
   const leads = lead !== undefined && !members.some((member) => member.memberId === lead && member.role === 'lead');
-  keepQuotesFor(s, chat.id, missing);
   if (missing.length || leads) s.chats.setMembers(chat.id, { add: missing, ...(lead ? { lead } : {}) }, by, { quiet: true });
-}
-
-/** A person's line kept in a thread (tools/builtin/tasks-util.ts keepPersonLine): where, which line, whose, when. */
-export interface KeptQuote { conversationId: string; messageId: string; seq: number; authorId: string; at: number }
-
-/** Every one of `people` reads the line `quote` names in the chat it was written in (the owner reads every chat). */
-export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: readonly string[], quote: Pick<KeptQuote, 'conversationId' | 'at'>): boolean {
-  const chat = s.chats.get(quote.conversationId);
-  return people.every((id) => {
-    if (id === HUMAN_ID) return true;
-    const access = chat ? chatAccess(s.db, id, chat) : undefined;
-    return access !== undefined && typeof quote.at === 'number' && quote.at >= access.from;
-  });
 }
 
 /**
  * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet system line linked to the original, its writer
  * named in the quote – never the writer's own line there: that would count as read by an agent that owns the task):
- * whole when every person of that room reads the chat it was written in, else only its link – its words stay where they
- * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine).
+ * whole when everybody who reads that room (its people, and a CEO it is open to: ceosReading) reads the chat it was
+ * written in, else only its link – its words stay where they were written. Used for the person's line an agent's turn
+ * started from (tools/builtin/tasks-util.ts keepPersonLine).
  * Answers whether the words stand there. Never throws (threadEvent logs a failure).
  */
 export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): boolean {
   const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
   let whole = false;
   try {
-    const people = s.chats.members(threadOf(s, taskId).id).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
-    whole = readQuote(s, people, quote);
+    const room = threadOf(s, taskId).id;
+    const people = s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
+    // What was said in a restricted meeting stays there: the task is the company's, the words are the meeting's.
+    whole = !shutMeeting(s.db, line.conversationId) && readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
-}
-
-/**
- * Before the people among `joining` read the thread: each line quoted there whole from a chat one of them does not read
- * gives way to its link-only line (same quote, LINE_ELSEWHERE) – its words stay where they were written (R1.1).
- */
-function keepQuotesFor(s: ThreadDeps, threadId: string, joining: readonly string[]): void {
-  const people = joining.filter((id) => isPersonId(id));
-  if (!people.length) return;
-  for (const line of s.chats.messages(threadId, { limit: 500 })) {
-    const status = line.kind === 'status' ? line.meta.status : undefined;
-    const quote = status?.details?.quote as KeptQuote | undefined;
-    if (!status || !quote || status.text === LINE_ELSEWHERE || readQuote(s, people, quote)) continue;
-    s.chats.removeMessage(line.id, SYSTEM_ID);
-    s.chats.status(threadId, { ...status, text: LINE_ELSEWHERE }, { authorId: line.authorId, taskId: line.taskId ?? threadId });
-  }
 }
 
 /**

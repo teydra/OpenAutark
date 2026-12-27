@@ -7,7 +7,7 @@
 import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
-import { meetingSettingsOpen, navigate, route } from './router.ts';
+import { navigate } from './router.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
 /** The chat's side panel: its details, or the context its agent's model got (chat/ChatContext.tsx). */
@@ -46,11 +46,10 @@ export function setChatPanel(conversationId: string, panel: ChatPanel | null): v
   panels.set(conversationId, panel);
 }
 
-/** Members share one profile push. The source entry already remembers its own details panel. */
-export function openMemberProfile(chat: ConversationSummary, member: Member): void {
+/** A member's page is pushed, so Back returns to where it was opened; the details panel stays with its chat. */
+export function openMemberProfile(member: Member): void {
   const profile = member.kind === 'agent' ? { agentId: member.memberId } : { personId: member.memberId };
-  const fromGroupInfo = meetingSettingsOpen(route.peek()) || (!chat.task && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details');
-  navigate({ view: 'team', ...profile }, { fromGroupInfo });
+  navigate({ view: 'team', ...profile });
 }
 
 export function toggleChatPanel(conversationId: string, panel: ChatPanel): void {
@@ -84,6 +83,8 @@ export const usageOpen = signal(false);
 export interface VoiceChat {
   id: string;
   conversationId: string;
+  /** The session's original identity, even after its number changes hands. */
+  chatRef?: string;
   /** What it does: starting, listening, transcribing, responding, speaking. */
   phase?: string;
   /** It hears the next utterance (the chat focused last, or the one named). */
@@ -106,6 +107,7 @@ export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly Voi
   const list: readonly VoiceSessionEntry[] = sessions?.length ? sessions : [{ ...mic, listening: true }];
   return list.map((entry) => {
     const chat: VoiceChat = { id: entry.id, conversationId: entry.conversationId, phase: entry.status, listening: entry.listening };
+    if (entry.chatRef !== undefined) chat.chatRef = entry.chatRef;
     if (entry.queued) chat.queued = entry.queued;
     if (entry.unheard) chat.unheard = true;
     return chat;

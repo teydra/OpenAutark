@@ -20,7 +20,7 @@ import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
-import { laterKeep } from '../../chat/keep.ts';
+import { writeChat } from './chat-ref.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
@@ -113,7 +113,12 @@ export function upsert(db: Db, table: string, row: Wire, key: readonly string[] 
 
 /** The row as it leaves this PC (undefined: missing, or it stays here). */
 export function readRow(s: RuntimeServices, table: Table, id: string, self: string): Wire | undefined {
-  const raw = s.db.get<Row>(`SELECT * FROM ${table.name} WHERE ${table.key ?? 'id'} = ?`, [id]);
+  // A phone can receive the parent and its lines on different pages. Sample both in one read:
+  // this is the parent here, not evidence that a particular send was accepted (message.meta.chatRef).
+  const sql = table.name === 'messages'
+    ? 'SELECT m.*, c.chat_ref FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ?'
+    : `SELECT * FROM ${table.name} WHERE ${table.key ?? 'id'} = ?`;
+  const raw = s.db.get<Row>(sql, [id]);
   if (!raw) return undefined;
   const row: Wire = { ...raw };
   for (const column of table.skip ?? []) delete row[column];
@@ -200,9 +205,7 @@ const conversations: Table = {
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
-    const here = existed && !stays ? s.db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
-    const later = here && laterKeep(json<ConversationSettings>(here.settings, {}), json<ConversationSettings>(String(row.settings), {}));
-    if (!stays) upsert(s.db, 'conversations', later ? { ...conversation, settings: JSON.stringify(later) } : conversation);
+    const later = !stays && writeChat(s.db, conversation, existed, (chat) => upsert(s.db, 'conversations', chat));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {
@@ -349,14 +352,17 @@ const accounts: Table = {
 // Schlank 26.11.2026 (one id): a line a phone gave to two PCs has the same id on both (chat/message-repo.ts messageIdFor),
 // so the second copy meets the first here as an update – one row. client_id stays behind: only older rows carry one.
 const messages: Table = {
-  name: 'messages', skip: ['seq', 'client_id'], chat: 'conversation_id',
+  name: 'messages', skip: ['seq', 'client_id'], soft: ['chat_ref'], chat: 'conversation_id',
   write: (row, ctx, existed) => {
     const { s } = ctx;
     const convs = new ConversationRepo(s.db);
     const msgs = new MessageRepo(s.db);
     const message = toMessage({ ...row, seq: 0 });
+    const chat = convs.get(message.conversationId);
+    if (!chat || (row.chat_ref !== undefined && chat.chatRef !== row.chat_ref)) throw new Error('its chat is not here');
     if (existed) {
       const here = msgs.get(message.id)!;
+      if (here.conversationId !== message.conversationId) throw new Error('its chat changed');
       message.seq = here.seq;
       const ended = here.state !== message.state && message.state !== 'streaming';
       if (ended && ((here.state === 'streaming' && here.silent) || msgs.postedAfter(here.conversationId, here.id, here.seq))) {
@@ -367,8 +373,6 @@ const messages: Table = {
       msgs.update(message);
       return;
     }
-    const chat = convs.get(message.conversationId);
-    if (!chat) throw new Error('its chat is not here');
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
     msgs.insert(message);
     readWaits(s, chat.id, message.id);

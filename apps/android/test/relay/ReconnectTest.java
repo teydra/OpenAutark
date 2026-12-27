@@ -31,6 +31,7 @@ public final class ReconnectTest {
         refusalInWords();
         beatEchoed();
         socketBeforeFrames();
+        helloWithoutConnect();
         directClearsLimit();
         System.out.println(assertions + " reconnect assertions passed.");
     }
@@ -113,6 +114,20 @@ public final class ReconnectTest {
                 @Override public void closed(String reason) {}
             });
             check(read.await(10, TimeUnit.SECONDS) && order.equals(Arrays.asList("opened", "text")), "the listener has its socket before the first frame: " + order);
+            client.close();
+        }
+    }
+
+    /** The registration takes its socket as the listener, not from connect()'s return: a challenge read before that return still gets its hello (25.12.2026). */
+    private static void helloWithoutConnect() throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.RELAY_ANSWERS)) {
+            RelayLink link = new RelayLink(Crypto.newSeed(), Collections.emptyMap(), new RelayLink.Events() {
+                @Override public void presence(boolean online) {}
+                @Override public void down(String reason) {}
+            });
+            WebSocketClient client = WebSocketClient.connect(server.url(), link);
+            String hello = server.texts.poll(10, TimeUnit.SECONDS);
+            check(hello != null && hello.contains("\"hello\""), "the challenge is answered before connect() is back (" + hello + ")");
             client.close();
         }
     }

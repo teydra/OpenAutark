@@ -62,6 +62,8 @@ export interface PluginRunnerDeps {
   /** Trust AI: code runs without a yes. False also when the mode cannot be read. */
   trusts(): boolean;
   paused(): readonly string[];
+  /** The store took it out, and nobody has switched it on again. */
+  taken?(id: string): boolean;
   title(id: string): string;
   /** PluginInfo.code or the problem of one may be another now. */
   changed(): void;
@@ -414,6 +416,7 @@ export class PluginRunner implements PluginCode {
 
   private hold(row: Row): Hold | undefined {
     if (row.removing || this.closed) return 'removed';
+    if (this.deps.taken?.(row.id)) return 'taken';
     if (this.deps.paused().includes(row.id)) return 'paused';
     if (this.program === undefined) return 'unable';
     if (this.deps.trusts()) return row.loop && row.loop.run === row.files?.run ? 'loop' : undefined;

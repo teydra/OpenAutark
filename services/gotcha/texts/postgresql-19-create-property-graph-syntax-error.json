@@ -1,0 +1,34 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19: syntax error at or near \"PROPERTY\" (CREATE PROPERTY GRAPH)",
+  "short": "Use WITH RECURSIVE: PostgreSQL 19 has no CREATE PROPERTY GRAPH and no GRAPH_TABLE. Both were in the first betas and were taken out in beta 4, before the release.",
+  "way": "use WITH RECURSIVE; it was removed before the release",
+  "expected": "CREATE PROPERTY GRAPH makes a graph and GRAPH_TABLE asks it. The news about PostgreSQL 19 beta 1 promised such property graph queries.",
+  "got": "ERROR:  syntax error at or near \"PROPERTY\"\nERROR:  syntax error at or near \"match\"   (for GRAPH_TABLE (g match ...))\nThe word stands there in the letters you typed, large or small.",
+  "why": "The feature, SQL/PGQ, came with beta 1 in June 2026. Beta 4 took it out in September: \"Revert SQL/PGQ (property graph query) support.\" PostgreSQL 19 was released on 19 November 2026 without it. Texts written during the beta still promise it.",
+  "fix": "Walk the graph with a recursive query. Here the table knows(a, b) has one row for each edge from a to b, and the walk starts at 1:\nwith recursive r(id) as (select 1 union select k.b from knows k join r on k.a = r.id) select * from r;\nUNION, not UNION ALL, stops it when the graph has a circle. That works only as long as the rows are the same: with a column such as depth, use CYCLE:\nwith recursive r(id, depth) as (select 1, 0 union all select k.b, r.depth + 1 from knows k join r on k.a = r.id) cycle id set seen using path select id, depth from r where not seen;",
+  "check": "select * from pg_get_keywords() where word in ('property', 'graph_table');   gives no rows on 19.0.",
+  "applies": "PostgreSQL 19.0. The same error on 18.6.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/about/news/postgresql-19-beta-4-released-3386/",
+    "https://www.postgresql.org/about/news/postgresql-19-beta-1-released-3313/",
+    "https://www.postgresql.org/docs/19/release-19.html",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J",
+    "https://dbfiddle.uk/JvboFjEP",
+    "https://dbfiddle.uk/W6hiE_6r",
+    "https://dbfiddle.uk/wwxo2oFP",
+    "https://dbfiddle.uk/uYM9FsH3"
+  ],
+  "missing": "We do not know whether it comes back in PostgreSQL 20. The news about beta 4 only says that removed features may come in a later version.",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "sql-pgq",
+    "graph",
+    "since:2026-11"
+  ]
+}

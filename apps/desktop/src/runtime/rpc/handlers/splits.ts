@@ -1,7 +1,8 @@
 // splits.* (B-057, shared/api/methods-splits.ts): an agent's splits for the owner's window and phones (`who` 'device', like
-// runs.items and runs.cancel – the owner and their phones read and stop every group). splits.stop stops as the person (merging a part's branch is the agent's
+// runs.items and runs.cancel). splits.stop stops as the person (merging a part's branch is the agent's
 // work: agents.split_merge). Without a split service (fakes) the list is empty, a split is not found and nothing is
-// stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at all.
+// stopped. The parts of another CEO's own chat (rpc/actor.ts) are not in the list of an agent, and to a later CEO not there at
+// all; only that CEO stops them (own-events.ts mayStop). Every other group the owner and their phones read and stop.
 // Owns: these handlers and their parameter checks. Never: the split lifecycle (services.splits).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -9,9 +10,25 @@ import '../../../shared/api/methods-splits.ts'; // the method shapes (module aug
 import '../../contracts/splits.ts'; // RuntimeServices.splits
 import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
 import { actorOf } from '../actor.ts';
-import type { HandlerTable } from '../table.ts';
+import { mayStop } from '../own-events.ts';
+import { showsPerson } from '../page-client.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
+import type { SplitGroupView } from '../../../shared/model/splits.ts';
+import { viewForReader } from '../../splits/views.ts';
 
 const LIST_MAX = 200;
+
+/** Calls and pushed events both need a known reader; a chat readable only by its explicit ID is not named here. */
+export function splitForReader(ctx: Pick<HandlerContext, 'scope' | 'services'>, group: SplitGroupView, actor?: ReturnType<typeof actorOf>): SplitGroupView {
+  const { scope } = ctx;
+  if (!scope || scope.kind === 'peer' || (scope.kind === 'owner' && !scope.agentId && !showsPerson(scope))) return group;
+  return viewForReader(ctx.services.db, group, (chat) => {
+    try {
+      const access = (actor ??= actorOf(ctx)).access(chat);
+      return !!access && !access.readOnly;
+    } catch { return false; } // an expired or unresolved reader gets only the generic words
+  });
+}
 
 export function register(table: HandlerTable): void {
   table.add('splits.list', { agent: 'open', params: {
@@ -36,7 +53,9 @@ export function register(table: HandlerTable): void {
     };
     const who = actorOf(ctx);
     const named = Boolean(query.groupId || query.parentRunId || query.conversationId); // as a chat by its id: the first CEO may look
-    return (ctx.services.splits?.list(query) ?? []).filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined));
+    return (ctx.services.splits?.list(query) ?? [])
+      .filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined))
+      .map((group) => splitForReader(ctx, group, who));
   });
 
   table.add('splits.get', { agent: 'open', params: {
@@ -50,7 +69,9 @@ export function register(table: HandlerTable): void {
     const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
     const who = actorOf(ctx);
     const chat = found.group.conversationId;
-    return chat && who.others(chat) && !who.access(chat) ? notFound('Split', { id: splitId }) : found;
+    if (chat && who.others(chat) && !who.access(chat)) return notFound('Split', { id: splitId });
+    const group = splitForReader(ctx, found.group, who);
+    return group === found.group ? found : { group, split: group.splits.find((part) => part.id === splitId)! };
   });
 
   table.add('splits.stop', { agent: 'open', params: {
@@ -65,9 +86,9 @@ export function register(table: HandlerTable): void {
     if (!splitId && !groupId) bad('id', 'a split id or a groupId');
     const splits = ctx.services.splits;
     if (!splits) return { stopped: 0 };
-    const group = splitId
-      ? (splits.get(splitId) ?? notFound('Split', { id: splitId })).group
-      : splits.list({ groupId, limit: 1 })[0] ?? notFound('Split group', { groupId });
+    const missing = (): never => (splitId ? notFound('Split', { id: splitId }) : notFound('Split group', { groupId }));
+    const group = (splitId ? splits.get(splitId)?.group : splits.list({ groupId, limit: 1 })[0]) ?? missing();
+    mayStop(actorOf(ctx), group.conversationId ? [group.conversationId] : [], missing);
     if (splitId && groupId && group.id !== groupId) bad('groupId', 'the group of that split');
     return { stopped: splits.stop(splitId ? { splitId } : { groupId: group.id }, HUMAN_ID) };
   });

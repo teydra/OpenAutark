@@ -15,6 +15,8 @@ import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { stayingParts, staysHere } from './stay-words.ts';
 import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { dueText, profileZone } from './time.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 
 const MAX_CHATS = 40;
 const PREVIEW_CHARS = 100;
@@ -69,10 +71,13 @@ function whatChat(services: Services, chat: ConversationSummary, agentId: string
 
 /** Where a meeting also takes place: its own link on Google Meet, Teams, Zoom … (settings.outsideLink). */
 const outside = (chat: ConversationSummary, agentId: string): string => {
-  if (!chat.settings.room || !chat.settings.outsideLink) return '';
+  if (!isMeeting(chat.settings) || !chat.settings.outsideLink) return '';
+  if (meetingLink(chat.settings.outsideLink)?.service === 'zoom') return ' · Zoom link for people only: calls and agents cannot join';
   if (chat.settings.outsideAgents && !chat.settings.outsideAgents.includes(agentId)) return ' · has an outside link that only other agents may join'; // b2 G6
   return ` · this meeting's outside link (call.outside joins it): ${chat.settings.outsideLink}`;
 };
+
+const invitedOnly = (chat: ConversationSummary): string => (isRestricted(chat.settings) ? ' · invite-only meeting: what is said here stays with its members' : '');
 
 /** The offer beside a big chat from before; without a number, so the section stays the same from day to day. */
 const offer = (services: Services, chat: ConversationSummary): string =>
@@ -80,7 +85,7 @@ const offer = (services: Services, chat: ConversationSummary): string =>
 
 /** The stable line of one chat for `agentId`. */
 export function overviewLine(services: Services, chat: ConversationSummary, agentId: string): string {
-  return `${chat.id} · ${whatChat(services, chat, agentId)}${outside(chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}${offer(services, chat)}`;
+  return `${chat.id} · ${whatChat(services, chat, agentId)}${invitedOnly(chat)}${outside(chat, agentId)}${chat.archivedAt !== undefined ? ' · archived' : ''}${offer(services, chat)}`;
 }
 
 /** The section, '' when the agent is in no chat. `current`: the chat whose new lines this input carries (no mark). */

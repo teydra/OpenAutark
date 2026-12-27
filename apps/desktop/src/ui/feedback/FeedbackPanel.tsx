@@ -1,6 +1,7 @@
 // The feedback form (owner 18.12.2026, #275: no page of its own, sent from where the person is): a text field (typed or
 // dictated), an optional screenshot, Send. Under it, what has not arrived yet and why. It shows in the window's one fixed
-// area (lib/panel.tsx) over whatever is open; the shell mounts it once (shell/Shell.tsx Overlays).
+// area (lib/panel.tsx) over whatever is open; the shell mounts it once (shell/Shell.tsx Overlays). In the Android app it
+// also teaches the volume keys until the person says "Got it" (shortcut.ts).
 // Owns: the form's layout. Never: storage, the sending or when it opens (feedback.ts).
 
 import { useState } from 'preact/hooks';
@@ -12,6 +13,7 @@ import { useFieldDictation } from '../tasks/use-dictation.ts';
 import { joinSaid } from '../tasks/when-text.ts';
 import { TEXT_MAX } from '../../shared/feedback.ts';
 import { canSendFeedback, closeFeedback, discardFeedback, draftImage, draftText, feedbackOpen, sending, shrink, submitFeedback, unsent } from './feedback.ts';
+import { learnKeys, teachKeys } from './shortcut.ts';
 
 export function FeedbackPanel() {
   if (!canSendFeedback()) return null;
@@ -44,6 +46,13 @@ function FeedbackForm() {
 
   return (
     <div class="feedback-form">
+      {teachKeys() && (
+        <div class="feedback-keys">
+          <p><strong>Quicker: press volume up and volume down together.</strong> It works on every screen of the app; hold both to dictate.</p>
+          <p class="muted">Once you have it, the megaphone leaves the top row and feedback stays at the bottom of Settings.</p>
+          <button type="button" class="button small" onClick={learnKeys}>Got it</button>
+        </div>
+      )}
       <textarea class="feedback-field" rows={6} maxLength={TEXT_MAX} value={draftText.value} aria-label="Feedback"
         placeholder={mic.active ? 'Listening…' : 'What is wrong, or what would be better?'}
         onInput={(event) => { draftText.value = event.currentTarget.value; setNote(null); }}

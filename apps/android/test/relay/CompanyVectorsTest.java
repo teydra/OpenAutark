@@ -5,7 +5,8 @@
 // the phone's stable JSON writes it after a JSON round trip (the row it forwards in the hello stays verifiable), the sealed
 // grant (Proofs: it opens to exactly grant.plain with the session key and transcript, seals back to the same bytes, and
 // opens with no other key), the role texts, a deleted phone's goodbye, its way back and a tap's `add` (23.12.2026: gone, back,
-// add), the hello with `rows: [row]` against link-v1.json's plain hello, and RelayLink.find / findKey against a loopback
+// add), a PC's leave, that neither a certificate nor a leave counts with a signature on which libraries do not all agree
+// (odd), the hello with `rows: [row]` against link-v1.json's plain hello, and RelayLink.find / findKey against a loopback
 // stand-in of the meeting server (FakeWs). Never: a network test.
 package com.teydralab.autark.android.relay;
 
@@ -105,6 +106,19 @@ public final class CompanyVectorsTest {
             check(Crypto.verify(Crypto.fromB64url(phone), Crypto.utf8(Json.str(signed, "text")), Crypto.fromB64url(Json.str(value == null ? signed : cast(value), "sig"))), "signed by this phone's old key");
         }
 
+        // a PC's leave; and signatures on which the libraries do not all agree: no check takes one of those
+        Map<String, Object> leave = cast(cast(v.get("leave")).get("value"));
+        check(LeaveHeard.carried(leave, pinned(pc), Crypto.fromB64url(phone)), "a PC's leave that names this phone counts");
+        Map<String, Object> odd = cast(v.get("odd"));
+        for (Object one : (List<?>) odd.get("certs")) {
+            Map<String, Object> made = cast(one);
+            check(Proofs.cert(made.get("value"), phone) == null, "no certificate: " + made.get("why"));
+        }
+        for (Object one : (List<?>) odd.get("leaves")) {
+            Map<String, Object> made = cast(one), value = cast(made.get("value"));
+            check(!LeaveHeard.carried(value, pinned(Json.str(value, "by")), Crypto.fromB64url(phone)), "no leave: " + made.get("why"));
+        }
+
         // the role texts the transcript covers
         Map<String, Object> roles = cast(v.get("roles"));
         equal(Json.str(roles, "company"), Proofs.role("company", 0));
@@ -132,13 +146,13 @@ public final class CompanyVectorsTest {
             });
             link.connect(server.url());
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 2), entry(helperSeed, helper, null, 0), badBox, entry(phoneSeed, phone, phoneCert, 2), entry(pcSeed, pc, stranger, 2)));
-            List<RelayLink.Found> found = link.find(personal2);
+            List<RelayLink.Found> found = link.find(PairTarget.of(personal2));
             check(found.size() == 2 && Crypto.b64url(found.get(0).publicKey).equals(phone) && Crypto.b64url(found.get(1).publicKey).equals(pc), "a My ID: user 2's own device, then the device answering for user 2 – no device from before, no bad box, no stranger");
             check(found.get(0).cert.user == 2 && found.get(0).fingerprint.equals(Crypto.fingerprint(Crypto.fromB64url(phone))) && found.get(0).box != null, "with its certificate, fingerprint and box");
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 0), entry(pcSeed, pc, phoneCert, 0)));
-            found = link.find(companyId);
+            found = link.find(PairTarget.of(companyId));
             check(found.size() == 1 && found.get(0).cert.device == 1, "the Company ID: a certificate shown for another key is skipped");
-            check(link.find(personal2).isEmpty(), "a Company ID entry without `as` does not prove a My ID");
+            check(link.find(PairTarget.of(personal2)).isEmpty(), "a Company ID entry without `as` does not prove a My ID");
             server.foundEntries = Json.write(java.util.Arrays.asList(entry(pcSeed, pc, pcCert, 0), entry(helperSeed, helper, null, 0)));
             RelayLink.Found waiting = link.findKey(Crypto.fromB64url(helper));
             check(waiting != null && waiting.cert == null && waiting.fingerprint.equals(Crypto.fingerprint(Crypto.fromB64url(helper))), "a wake helper by exactly its key");
@@ -182,6 +196,10 @@ public final class CompanyVectorsTest {
         equal(plain.substring(0, plain.length() - 1) + ",\"rows\":[" + Json.write(row) + "]}", texts.get(0));
         equal(Json.str(h, "auth"), texts.get(1)); // the row is not in the transcript: the same auth
         check(texts.get(0).length() < 4096, "the hello stays one small text frame");
+    }
+
+    private static List<PhoneConnection.Pc> pinned(String publicKey) {
+        return java.util.Collections.singletonList(new PhoneConnection.Pc(Crypto.fingerprint(Crypto.fromB64url(publicKey)), publicKey, "PC", ""));
     }
 
     private static Map<String, Object> read(String name) throws Exception {

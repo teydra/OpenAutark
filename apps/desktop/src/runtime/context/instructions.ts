@@ -1,4 +1,4 @@
-// The company's optional prompts/instructions.md. A master owns the wording and order; only its own
+// An agent's or company's optional prompts/instructions.md. A master owns the wording and order; only its own
 // tokens expand. The four bodies still come from prompt-stable, including all per-reader decisions.
 // Owns: parsing, bounded local includes and last good layout. Never: loads code, tools or live facts.
 
@@ -20,7 +20,23 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
 type Piece = string | { slot: string };
 type Layout = { source: string; pieces: Piece[] };
 type Reading = { layout?: Layout; draft?: string; problem?: string };
-const good = new WeakMap<PromptTemplates, { file: string; layout: Layout }>();
+const good = new WeakMap<PromptTemplates, Map<string, Layout>>();
+
+function remember(set: PromptTemplates, file: string, layout: Layout): void {
+  let files = good.get(set);
+  if (!files) good.set(set, files = new Map());
+  files.set(file, layout);
+}
+
+// Check every folder below the data root before following a component of the agent path.
+function directories(file: string, agentId?: string): void {
+  const dir = path.dirname(file);
+  if (agentId !== undefined) {
+    directory(path.dirname(path.dirname(dir)));
+    directory(path.dirname(dir));
+  }
+  directory(dir);
+}
 
 function invalid(reason: string): never { throw new WorkforceError('bad_request', reason); }
 
@@ -75,6 +91,7 @@ function parse(file: string, source: string): Layout {
     if (SLOTS.has(key)) { pieces.push({ slot: key }); continue; }
     const name = FILE.exec(key)?.[1];
     if (!name || /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(name)) invalid('Use {{identity}}, {{me}}, {{how}}, {{company-page}} or {{file:my-notes.md}}.');
+    directory(path.dirname(file));
     directory(includes);
     const body = read(path.join(includes, name), remaining);
     if (body === undefined) invalid('Missing file in prompts/includes/. Add the file or remove its placeholder.');
@@ -86,23 +103,23 @@ function parse(file: string, source: string): Layout {
 }
 
 /** A failed disk edit doesn't bake in any particular agent or feed version. Deletion, unlike an error, resets. */
-export function instructions(set: PromptTemplates): Reading {
-  const file = set.companyFile?.('instructions');
-  if (!file) return {};
+export function instructions(set: PromptTemplates, agentId?: string): Reading {
+  const company = set.companyFile?.('instructions');
+  const file = agentId === undefined ? company : set.agentFile?.('instructions', agentId);
+  if (!company || !file) return {};
   let draft: string | undefined;
   try {
-    directory(path.dirname(file));
+    directories(file, agentId);
     draft = read(file, MAX);
-    if (draft === undefined) { good.delete(set); return {}; }
-    const layout = parse(file, draft);
-    good.set(set, { file, layout });
+    if (draft === undefined) { good.get(set)?.delete(file); return {}; }
+    const layout = parse(company, draft);
+    remember(set, file, layout);
     return { layout };
   } catch (error) {
-    const last = good.get(set);
-    const layout = last?.file === file ? last.layout : undefined;
+    const layout = good.get(set)?.get(file);
     const message = error instanceof WorkforceError ? error.message : 'Could not read the instructions as UTF-8.';
     return { ...(layout && { layout }), ...(draft !== undefined && { draft }),
-      problem: message + (layout ? ' Using the last valid template.' : ' Using the default template.') };
+      problem: message + (layout ? ' Using the last valid template.' : agentId !== undefined ? ' Using the inherited template.' : ' Using the default template.') };
   }
 }
 
@@ -118,27 +135,34 @@ export function composeInstructions(layout: Layout, sections: readonly { name: s
   return parts.join('').replace(/^#[ \t]+[^\n]*\n[ \t]*\0[ \t]*(?:\n[ \t]*)*(?=^# |(?![\s\S]))/gm, '').replaceAll('\0', '').trim();
 }
 
-/** Only the existing company-text writer may call this. Validate everything before replacing anything. */
-export function saveInstructions(set: PromptTemplates, text: string | null): void {
-  const file = set.companyFile('instructions');
-  if (!file) throw new WorkforceError('unavailable', 'This runtime has no data folder.');
+/** An empty agent layout is a choice, not a missing file. */
+export function effectiveInstructions(set: PromptTemplates, agentId: string): Reading {
+  const own = instructions(set, agentId);
+  return own.layout ? own : instructions(set);
+}
+
+/** Called after the corresponding company or agent text permission check. Validate everything before replacing anything. */
+export function saveInstructions(set: PromptTemplates, text: string | null, agentId?: string): void {
+  const company = set.companyFile('instructions');
+  const file = agentId === undefined ? company : set.agentFile('instructions', agentId);
+  if (!company || !file) throw new WorkforceError('unavailable', 'This runtime has no data folder.');
   const dir = path.dirname(file);
-  directory(dir);
+  directories(file, agentId);
   const old = statFile(file);
   if (old && (!old.isFile() || old.nlink !== 1)) invalid('Use a regular instructions.md file, not a link.');
   if (text === null) {
     rmSync(file, { force: true });
-    good.delete(set);
+    good.get(set)?.delete(file);
     return;
   }
   if (CONTROL.test(text)) invalid('Instructions must be plain UTF-8 text.');
-  const layout = parse(file, canonical(text));
+  const layout = parse(company, canonical(text));
   mkdirSync(dir, { recursive: true });
   const temp = file + '.' + randomUUID() + '.tmp';
   try {
     writeFileSync(temp, layout.source + '\n', { flag: 'wx', mode: 0o600 });
-    directory(dir);
+    directories(file, agentId);
     renameRetrying(temp, file);
   } finally { rmSync(temp, { force: true }); }
-  good.set(set, { file, layout });
+  remember(set, file, layout);
 }

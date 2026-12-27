@@ -69,12 +69,31 @@ export function phoneClient(runtime) {
 
 /**
  * identity-sync P5: "Enter a code" – this runtime asks to join the company behind `code` (a Company ID or a person's My
- * ID); where an agent's request waits for the person's yes (status 'confirm'), this side says yes as the person does.
- * Returns this device's request.
+ * ID, or the link of its QR code, remote.qr `url`) and then shows the code its person types on the other device (acceptOn);
+ * where an agent's request waits for the person's yes (status 'confirm'), this side says yes as the person does. Returns
+ * this device's request.
  */
 export async function connectYes(client, code) {
   const out = await client.call('remote.connect', { code });
   return out.status === 'confirm' ? client.call('remote.confirm') : out;
+}
+
+/**
+ * The person's Accept on the device that holds the request `id` (its row in remote.state `incoming`): they type the code
+ * the joining device shows on its own screen.
+ */
+export async function acceptOn(holder, joining, id) {
+  return holder.call('remote.decide', { id, accept: true, code: await shownCode(joining) });
+}
+
+/** The code this device shows for its own request, once the exchange made it. */
+export async function shownCode(client) {
+  for (let tries = 0; tries < 100; tries++) {
+    const code = (await client.call('remote.state')).outgoing?.code;
+    if (code) return code;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('the joining device shows no code');
 }
 
 export const MESSAGE_EVENTS = ['message.created', 'message.updated'];

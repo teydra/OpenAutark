@@ -17,6 +17,7 @@
 
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { addBackLayer } from './back-layers.ts';
 import { useContextMenu } from './context-menu.tsx';
 import { bubbleLead } from '../pwa/bubble-handle.tsx';
 import { IconButton, Menu, Spinner } from './ui.tsx';
@@ -146,6 +147,12 @@ export function HeaderSearch(props: HeaderSearchState) {
     magnifier?.focus({ preventScroll: true });
   };
   const clear = () => { props.onQuery(''); input.current?.focus({ preventScroll: true }); };
+  const newest = useRef(props);
+  newest.current = props;
+  useLayoutEffect(() => addBackLayer({
+    open: () => !!input.current?.getClientRects().length && !input.current.closest('[inert]'),
+    close: () => closeSearch(newest.current), under: true,
+  }), []); // the phone's Back closes the search before it leaves the screen
   return (
     <span class="frame-header-search-box">
       <input

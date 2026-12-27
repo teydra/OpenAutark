@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import { meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
+import { guestName, meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
 import { cropOf } from '../../../src/main/capture-source.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-steps.ts';
 import { meetingPage, type Seat } from '../../../src/preload/meeting-page.ts';
@@ -41,6 +41,15 @@ test('only https links to a meeting of the three services open, and the window s
   assert.ok(!onMeetingSite('zoom', 'https://zoom.us.evil.example/') && !onMeetingSite('meet', 'http://meet.google.com/') && !onMeetingSite('meet', 'https://zoom.us/'));
 });
 
+test('Teams: both launcher pages lead into the browser, never into the app', () => {
+  const enter = new RegExp(MEETING_WORDS.teams.enter, 'i');
+  for (const label of ['Continue on this browser', 'Join meeting from this browser', 'Join now']) assert.match(label, enter, label);
+  assert.doesNotMatch('Open Teams app to join a meeting', enter);
+  assert.equal(guestName('teams', 'Ava (AI)'), 'Ava - AI'); // Teams refuses brackets in a guest's name
+  assert.equal(guestName('teams', "Jörg O'Neil/2 (AI)"), "Jörg O'Neil 2 - AI");
+  assert.equal(guestName('zoom', 'Ava (AI)'), 'Ava (AI)');
+});
+
 test('an area is a part of the screen it lies on, cut at its edge; off every screen it is refused', () => {
   const screens = [{ x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 1000, height: 500 }];
   assert.deepEqual(cropOf({ x: 960, y: 540, width: 960, height: 540 }, screens), { screen: 0, crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 } });
@@ -67,6 +76,8 @@ test('a meeting that says it is full after its bar appeared is no meeting; what 
   assert.deepEqual(look(true), { phase: 'refused', words: 'maximum number of attendees' });
   Object.assign(page, { dialog: '', leave: false });
   assert.equal(look(true).phase, 'ended');
+  page.body = 'Automated bots aren’t allowed.'; // what Zoom shows an automated browser at the door
+  assert.deepEqual(look(false), { phase: 'refused', words: "Automated bots aren't allowed" });
 });
 
 test('the sound of a share goes out only once the service took the picture', async (t) => {
@@ -328,8 +339,16 @@ test('a paid voice renewed in its last five minutes does not tell the seat a sec
   assert.deepEqual(heard, ['soon', 'paid', 'soon'], 'a new call hears it again');
 });
 
+test('a Zoom link gives the agent a reason, without opening a window or starting a call', async (t) => {
+  const f = setup(t, [{ phase: 'in' }]);
+  const answer = await f.seats.join(f.ask({ meeting: meetingLink('https://zoom.us/j/81234567890')! }));
+  assert.equal(answer.phase, 'refused');
+  assert.match(answer.text, /Zoom blocks automated guests/);
+  assert.deepEqual([f.done(), f.chats, f.seats.state('ag_ava')], [[], [], undefined]);
+});
+
 test('joining while the old seat still leaves gives a new one, also in another meeting', async (t) => {
-  for (const link of [MEET, 'https://zoom.us/j/81234567890']) {
+  for (const link of [MEET, 'https://teams.live.com/meet/123456789']) {
     const f = setup(t, [{ phase: 'in' }]);
     const first = await f.seats.join(f.ask());
     const left = f.seats.leave('ag_ava');
@@ -381,8 +400,9 @@ test('the tool names what is missing or not allowed', async (t) => {
   createCalls(h.services as unknown as RuntimeServices);
   t.after(() => stopCalls(h.services));
   assert.match(String(await run({ action: 'join' })), /No meeting link/);
+  assert.match(String(await run({ action: 'join', link: '81234567890' })), /Zoom blocks automated guests/);
   assert.match(String(await run({ action: 'join', link: MEET, call: 'call_other' })), /No running call call_other that I am part of/);
-  assert.match(String(await run({ action: 'join', link: 'https://example.com/x' })), /no meeting link I can open/);
+  for (const link of ['http://example.com/x', 'https://localhost/x', 'https://192.168.0.1/room']) assert.match(String(await run({ action: 'join', link })), /no meeting link I can open/, link);
   assert.match(String(await run({ action: 'share', screen: 0, window: 'Word' })), /one of screen, window or area/);
   assert.deepEqual(await run({ action: 'leave' }), { ok: true, left: false });
   await assert.rejects(run({ action: 'stop_sharing' }), /in no outside meeting/);

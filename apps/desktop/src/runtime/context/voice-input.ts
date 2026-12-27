@@ -57,7 +57,8 @@ export function voiceRecordings(messages: readonly Message[], max = MAX_VOICE_IN
     const dictation = message.meta?.dictation as { fileId?: unknown; failed?: unknown } | undefined;
     const voice = dictation && typeof dictation.fileId === 'string' ? dictation.fileId : undefined;
     for (const file of message.attachments) {
-      if (!isAudio(file.mime)) continue;
+      // a meeting's speaker tracks would take the places of its mix; the mix has all of them
+      if (!isAudio(file.mime) || message.meta?.recording?.tracks?.includes(file.fileId)) continue;
       // a voice message whose fast hearing failed goes as a recording: the sound is all there is of its words
       const spoken = file.fileId === voice && !dictation?.failed;
       found.push({ fileId: file.fileId, name: file.name, mime: file.mime, seq: message.seq, ...(spoken ? { spoken } : {}) });

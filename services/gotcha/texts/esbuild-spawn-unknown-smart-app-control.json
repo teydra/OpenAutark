@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "tools",
+  "title": "esbuild on Windows 11: Error: spawn UNKNOWN (Smart App Control blocks esbuild.exe)",
+  "short": "Install esbuild-wasm in the same version and use it instead: Smart App Control does not let the unsigned esbuild.exe start. A new npm install does not help.",
+  "way": "install esbuild-wasm in the same version and use it instead",
+  "expected": "esbuild builds.",
+  "got": "Error: spawn UNKNOWN   errno: -4094, code: 'UNKNOWN', syscall: 'spawn'",
+  "why": "esbuild.exe has no signature. Windows 11 with Smart App Control refuses to start it. Node only knows that the start failed and says UNKNOWN. esbuild-wasm is run by Node itself, so there is no unsigned exe to block. It is slower.",
+  "fix": "npm install --save-dev esbuild-wasm@VERSION, with the version of your esbuild. In your build script, call await esbuild.transform(\"\", {}) once inside try. If it throws with syscall spawn, import esbuild-wasm and use that. A tool that imports esbuild itself needs an override in the package.json of your project root: \"overrides\": { \"esbuild\": \"npm:esbuild-wasm@VERSION\" }. If esbuild is also your own direct dependency, give it the same value there, or npm stops with EOVERRIDE.",
+  "check": "node -e \"(async()=>{try{await require('esbuild').transform('');console.log('ok')}catch(e){console.log(e.code,e.syscall)}})()\"   prints UNKNOWN spawn when it is blocked.",
+  "applies": "esbuild 0.28.2 on Windows 11 with Smart App Control on. Seen on 20 December 2026.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/scripts/esbuild-api.mjs#L1-L24",
+    "https://docs.npmjs.com/cli/v11/configuring-npm/package-json#overrides"
+  ],
+  "missing": "We use the switch in our own build script. The override we only read about in the npm docs and did not test.",
+  "tags": [
+    "esbuild",
+    "windows",
+    "windows-11",
+    "smart-app-control",
+    "spawn-unknown"
+  ]
+}

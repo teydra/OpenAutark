@@ -11,10 +11,12 @@ import { effect, signal, untracked } from '@preact/signals';
 import type { EventMap } from '../../../shared/api/events.ts';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
+import { pickedScope } from '../../lib/local-file-store.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { sessionConfirmed, sessionConnection } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { callLinkLost } from './call-link.ts';
-import { callShare, lookFrames, stopShare } from './call-view.ts';
+import { callShare, lookFrames, shareState, showing, stopShare } from './call-view.ts';
 import { realtimeChat, talking } from './realtime-call.ts';
 
 /** The newest look at what this device shows now; null: nobody has looked since the share began. */
@@ -28,25 +30,29 @@ export const SHARE_GONE_MS = 3_000;
 
 type Share = NonNullable<typeof callShare.value>;
 /** What the PC was told. held: its live state has named this device's share since – only then can it be gone there. */
-interface Told { callId: string; stream: MediaStream; device?: string; held?: true }
+interface Told { share: Share; device?: string; held?: true }
 let told: Told | undefined;
 
 /** Tells the PC once per share and call: a change of voice keeps this device's leg there, and the share is on it. */
-function tell(share: Share | null, callId: string | undefined): void {
-  if (told && told.stream === share?.stream && told.callId === callId) return;
+function tell(share: Share | null): void {
+  if (told?.share === share) return;
   if (told) {
-    void rpc.call('calls.share', { callId: told.callId, kind: null }).catch(() => undefined);
-    if (told.stream !== share?.stream) lastLook.value = null;
+    // Withdraw only from the original call, never queue a Stop onto somebody else's link.
+    if (!callLinkLost.peek() && sessionConfirmed() && pickedScope() === told.share.scope) {
+      void rpc.call('calls.share', { callId: told.share.callId, kind: null }).catch(() => undefined);
+    }
+    lastLook.value = null;
     shareSeenBy.value = [];
     told = undefined;
   }
-  if (!share || !callId) return;
-  const mine: Told = { callId, stream: share.stream };
+  if (!share || !showing(share, share.callId)) return;
+  const mine: Told = { share };
   told = mine;
-  void rpc.call('calls.share', { callId, kind: share.kind }).then(
+  void rpc.call('calls.share', { callId: share.callId, kind: share.kind }).then(
     ({ device }) => { mine.device = device; heedPc(); }, // its state may have come before this answer
     (error: unknown) => {
       if (told !== mine) return;
+      if (shareState(share) === 'paused') { told = undefined; return; } // retry after the handshake
       toastError(error, 'Agents cannot look at this share');
       // the live voice sends no lines a picture could go with: without the PC knowing, the share would reach nobody
       if (realtimeChat.peek() === share.conversationId) stopShare(share.conversationId);
@@ -61,9 +67,9 @@ function tell(share: Share | null, callId: string | undefined): void {
 function heedPc(): void {
   const share = callShare.peek();
   const mine = told;
-  if (!share || !mine?.device || mine.stream !== share.stream) return;
+  if (!share || !mine?.device || mine.share !== share || !showing(share, share.callId)) return;
   const state = liveInChat(share.conversationId);
-  if (state?.callId !== mine.callId) return;
+  if (state?.callId !== share.callId) return;
   const held = state.shares?.find((one) => one.device === mine.device);
   if ((held?.seenBy ?? []).join() !== shareSeenBy.peek().join()) shareSeenBy.value = held?.seenBy ?? [];
   if (held) mine.held = true;
@@ -77,12 +83,13 @@ async function answer(ask: EventMap['calls.look']): Promise<void> {
   const mine = told;
   const share = callShare.peek();
   if (ask.tiles) return; // others' videos too: seen-video.ts draws them
-  if (!mine || !share || share.stream !== mine.stream || mine.callId !== ask.callId || mine.device !== ask.device) return;
+  if (!mine?.device || !share || mine.share !== share || mine.device !== ask.device || !showing(share, ask.callId)) return;
+  const link = sessionConnection();
   const frames = await lookFrames(share.conversationId, ask.frames);
-  if (!frames.length) return;
+  if (!frames.length || told !== mine || link !== sessionConnection() || !showing(share, ask.callId)) return;
   const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames }).catch(() => undefined);
   // only a look that got its pictures counts (not one that came too late), and only while that share still shows
-  if (sent?.taken && told === mine) lastLook.value = { by: ask.by, at: Date.now() };
+  if (sent?.taken && told === mine && showing(share, ask.callId)) lastLook.value = { by: ask.by, at: Date.now() };
 }
 
 /**
@@ -93,8 +100,12 @@ export function watchShare(): () => void {
   const offLook = rpc.on('calls.look', (ask) => { void answer(ask); });
   const offTell = effect(() => {
     const share = callShare.value;
-    const callId = share ? liveInChat(share.conversationId)?.callId : undefined;
-    untracked(() => tell(share, callId));
+    const state = share && shareState(share); // follows session, chat references and every new live state
+    untracked(() => {
+      if (!share) tell(null);
+      else if (state === 'gone') stopShare(share.conversationId);
+      else if (state === 'ready') { tell(share); heedPc(); }
+    });
   });
   // a phone app follows only the open chat: while it shows, this chat's call state has to arrive from any screen
   const offFollow = effect(() => {
@@ -102,11 +113,6 @@ export function watchShare(): () => void {
     if (!here) return undefined;
     untracked(() => rpc.subscribe([`chat:${here}`]));
     return () => rpc.unsubscribe([`chat:${here}`]);
-  });
-  const offHeed = effect(() => {
-    const share = callShare.value;
-    if (share) liveInChat(share.conversationId); // each newer state of that call
-    untracked(heedPc);
   });
   const offEnd = effect(() => {
     const share = callShare.value;
@@ -117,5 +123,5 @@ export function watchShare(): () => void {
     const timer = setTimeout(() => stopShare(here), lost ? DROP_GRACE_MS : SHARE_GONE_MS);
     return () => clearTimeout(timer);
   });
-  return () => { offLook(); offTell(); offFollow(); offHeed(); offEnd(); };
+  return () => { offLook(); offTell(); offFollow(); offEnd(); };
 }

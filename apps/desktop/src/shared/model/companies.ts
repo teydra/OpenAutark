@@ -94,6 +94,9 @@ export interface LocalProfile {
 export interface CompanyEntry {
   /** Only the local desktop receives personal profiles. */
   profile?: LocalProfile;
+  /** Beside `profile`, where this PC tells its users apart: that profile is a user added here, so another person than everybody
+   *  else in the list. No company joins one of these or leaves it for another profile (root/profiles.ts joinProfile). */
+  userAdded?: true;
   id: string | null;
   label: string;
   /** 16.11.2026: its folder (folderOf) – tells two companies of the same name apart. */
@@ -257,7 +260,8 @@ export function parseRuntimeFile(text: string): { port: number; token: string; p
 }
 
 /** B-075: one agent tool call another company on this PC sends here (its registry checked it there; `from` is its name;
- *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here). */
+ *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here; `folder` and `proof`, on a PC with
+ *  several users: which company sends it, signed – runtime/root/company-caller.ts). */
 export interface CompanyToolCall {
   name: string;
   args?: Record<string, unknown>;
@@ -267,11 +271,14 @@ export interface CompanyToolCall {
   callId?: string;
   mode?: string;
   from?: string;
+  folder?: string;
+  proof?: string;
 }
 
-/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card). */
+/** Pick a profile before opening either a named company or the join screen (`code`: the other side's or its QR's link, handed to its Connect card).
+ * `own`: for the user of the company this is asked in, never a new one – a profileId or name then only says how they are known. */
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
-  & { profileId?: string; name?: string; photo?: string };
+  & { profileId?: string; name?: string; photo?: string; own?: boolean };
 
 /** Main's local picker. No store, company folder, picture source or current-company state. */
 export type LocalUserCard = Pick<LocalProfile, 'id' | 'name' | 'photo'>;
@@ -328,7 +335,7 @@ declare module '../api/methods.ts' {
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */
-    'companies.export': { params: { id?: string | null; dir: string }; result: { path: string; bytes: number; secrets: number } };
+    'companies.export': { params: { id?: string | null; dir?: string }; result: { path: string; bytes: number; secrets: number } };
     /** 16.11.2026: makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in. */
     'companies.import': { params: { path: string }; result: { ok: true; id: string } };
     /**

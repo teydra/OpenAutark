@@ -3,6 +3,8 @@
 // frames for the handshake, binary for the encrypted channel, a PC's 8 MB frames like a tunnel. The PC pings it every
 // 30 s, as the meeting server pings its link; checkAlive() ends it after 65 s without a frame, probe() asks whether it still
 // lives (resume, a network change; Probe: late after 2 s, ended after 5 s).
+// 24.12.2026 (My ID): the same socket between two devices of one person on their own network, dialled (dial) or taken in (accepted). These
+// are small until proved: a message longer than Pipe.UNPROVED is read only once the listener says that the other end has proved its key.
 // Never: decides trust (the pinned handshake in PeerChannel does), reconnects, or dials anything but http(s) addresses.
 package com.teydralab.autark.android.relay;
 
@@ -27,6 +29,10 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     private volatile Probe probe;
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
+    /** Its frames are read once somebody listens: whoever dialled this phone speaks first, and the meeting server does too. */
+    private volatile boolean waits;
+    /** Between a person's own devices: small until proved. */
+    private volatile boolean bounded;
     private volatile String why = Ended.HERE;
 
     private DirectPipe() {}
@@ -35,11 +41,39 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     public static DirectPipe open(String url) throws IOException { return open(url, CONNECT_MS); }
 
     /** The same with `answerMs` for the upgrade answer (the TCP connect keeps CONNECT_MS). */
-    static DirectPipe open(String url, int answerMs) throws IOException {
+    static DirectPipe open(String url, int answerMs) throws IOException { return dial(url, MAX_MESSAGE, CONNECT_MS, answerMs, false, false); }
+
+    /** To another device of the same person (My ID): small until proved, and nothing is read before somebody listens. */
+    public static DirectPipe dial(String url, int connectMs, int answerMs) throws IOException { return dial(url, MAX_MESSAGE, connectMs, answerMs, true, true); }
+
+    /** The line of a device that asks to join My ID: nothing is read before somebody listens, and no message is longer than `most`. */
+    public static DirectPipe dial(String url, int most, int connectMs, int answerMs) throws IOException { return dial(url, most, connectMs, answerMs, true, false); }
+
+    /** The person's connection to the meeting server (My ID): the server speaks first, so nothing is read before somebody listens. */
+    public static DirectPipe server(String url) throws IOException { return dial(url, WebSocketClient.MAX_MESSAGE, 10_000, 15_000, true, false); }
+
+    private static DirectPipe dial(String url, int most, int connectMs, int answerMs, boolean waits, boolean bounded) throws IOException {
         DirectPipe pipe = new DirectPipe();
-        pipe.ws = WebSocketClient.connect(url, pipe, MAX_MESSAGE, CONNECT_MS, answerMs);
+        pipe.waits = waits;
+        pipe.bounded = bounded;
+        pipe.ws = WebSocketClient.connect(url, pipe, most, connectMs, answerMs, waits);
         pipe.probe = new Probe(pipe.ws);
         if (pipe.closed) throw new IOException("The PC closed the direct connection.");
+        return pipe;
+    }
+
+    /** A connection that came to this phone; its request was read from `input` already (`key`: its Sec-WebSocket-Key). */
+    public static DirectPipe accepted(java.net.Socket socket, java.io.InputStream input, String key) throws IOException { return accepted(socket, input, key, MAX_MESSAGE, true); }
+
+    /** The same for a device that asks to join My ID: no message on it is longer than `most`. */
+    static DirectPipe accepted(java.net.Socket socket, java.io.InputStream input, String key, int most) throws IOException { return accepted(socket, input, key, most, false); }
+
+    private static DirectPipe accepted(java.net.Socket socket, java.io.InputStream input, String key, int most, boolean bounded) throws IOException {
+        DirectPipe pipe = new DirectPipe();
+        pipe.waits = true;
+        pipe.bounded = bounded;
+        pipe.ws = WebSocketClient.accepted(socket, input, key, pipe, most);
+        pipe.probe = new Probe(pipe.ws);
         return pipe;
     }
 
@@ -144,7 +178,12 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         return out;
     }
 
-    @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
+    @Override public void listen(Pipe.Listener listener) {
+        this.listener = listener;
+        if (!waits) return;
+        waits = false;
+        ws.read();
+    }
 
     @Override public boolean isClosed() { return closed; }
 
@@ -162,9 +201,11 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         try { if (socket != null) socket.sendBinary(data); } catch (IOException error) { socket.kill(); }
     }
 
-    @Override public void close() {
+    @Override public void close() { close(1000); }
+
+    @Override public void close(int code) {
         WebSocketClient socket = ws;
-        if (socket != null) socket.close();
+        if (socket != null) socket.close(code);
         else closed("closed");
     }
 
@@ -184,6 +225,12 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
     }
 
     // ------------------------------------------------------------------ frames from the PC (reader thread)
+
+    @Override public boolean takes(long bytes) {
+        if (!bounded || bytes <= UNPROVED) return true;
+        Pipe.Listener target = listener;
+        return target != null && target.takes(bytes);
+    }
 
     @Override public void text(String text) {
         Pipe.Listener target = listener;

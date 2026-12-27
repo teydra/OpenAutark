@@ -1,0 +1,14 @@
+// The settings of the brake's own program. guard/deploy.mjs reads this file and fills in the four names in vars and the bucket.
+{
+  "name": "gotcha-guard",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  // No address at all: nobody can talk to it.
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "SCRIPT": "gotcha", "HOST": "", "ZONE": "", "ACCOUNT": "" },
+  "r2_buckets": [{ "binding": "PAGES", "bucket_name": "gotcha-pages" }],
+  "triggers": { "crons": ["* * * * *"] },
+  // It sees numbers only, no visitor. So it may keep a log.
+  "observability": { "enabled": true }
+}

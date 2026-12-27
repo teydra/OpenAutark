@@ -54,8 +54,16 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     const primary = page.locator(mobile ? '.tab-bar' : '.rail');
     await primary.waitFor();
     assert.equal(await primary.getByRole('button', { name: 'Team', exact: true }).count(), 0, 'Team is not duplicated in primary navigation');
-    await button('Profile menu').click();
-    await page.getByRole('menuitem', { name: /^Settings/ }).click();
+    if (mobile) {
+      // At the same width a PC keeps Settings in the profile menu to make room for its window buttons.
+      const gear = page.locator('.mobile-top').getByRole('button', { name: 'Settings', exact: true });
+      assert.equal(await gear.count(), 0, 'no gear in a 412px desktop window');
+      await page.evaluate(() => { document.documentElement.dataset.platform = 'pwa'; });
+      await gear.click();
+    } else {
+      await button('Profile menu').click();
+      await page.getByRole('menuitem', { name: /^Settings/ }).click();
+    }
     await page.locator('.settings-nav').getByRole('button', { name: 'Team', exact: true }).click();
     await page.waitForURL(/#\/settings\/team$/);
     await row('Test Orchard').waitFor();
@@ -99,7 +107,8 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await page.keyboard.press('Escape');
     await item('Archive').waitFor({ state: 'hidden' });
     await back(mobile);
-    await page.waitForURL(/#\/settings\/team$/);
+    // the screen before: the directory, under the address it was last opened with (the old link stays in history)
+    await page.waitForURL(/#\/settings\/(team|agents)$/);
     await add.waitFor();
 
     await go('#/team/person/human');

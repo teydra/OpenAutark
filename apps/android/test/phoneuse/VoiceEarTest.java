@@ -145,6 +145,17 @@ public final class VoiceEarTest {
             check(most > SpokenTurn.PAUSE_MS - 200 && ear.softFor() == 0, name + ": its soft end may still be the person: " + most + " ms");
         }
 
+        // a short request was over before the take began (WakeProof looked at the words first): the take still knows of it
+        short[] asked = over(sound("vctk-3.wav"), 2, null, 0);
+        int over = sound("vctk-3.wav").length;
+        for (int[] part : new int[][] { { 0, asked.length, 1 }, { over / 2, over, 1 }, { over + 8_000, asked.length, 0 }, { 0, 0, 0 } }) {
+            VoiceEar late = new VoiceEar(net);
+            late.before(part[0], part[1]);
+            check(!late.ahead(), "nothing heard yet");
+            late.heard(asked, asked.length); // all in one go
+            check(late.ahead() == (part[2] == 1), "somebody spoke between " + part[0] + " and " + part[1] + " of " + over + ": " + late.ahead());
+        }
+
         byte[] other = net.clone();
         other[0] = 'X';
         try { new VoiceEar(other); check(false, "another file is refused"); } catch (IllegalArgumentException refused) { check(true, ""); }

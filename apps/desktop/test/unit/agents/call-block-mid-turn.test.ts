@@ -27,6 +27,34 @@ test('08.12.2026: the call ended meanwhile – a block to its chat is that chat\
   assert.deepEqual(lines.map((m) => m.body), ['Der Bericht ist fertig.']);
 });
 
+test('a block that starts with the finished word stands in a call\'s chat without that word', async () => {
+  for (const [said, stands] of [[':finished: Der Bericht ist fertig.', 'Der Bericht ist fertig.'], [':finished:', '✅']]) {
+    const h = setup();
+    h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Wie weit ist der Bericht?' });
+    const request = h.request();
+    const plan = { ...(await planTurn(h.services, request))!, callId: 'call_1' };
+    const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId, skip: h.chat.id });
+    const final = `<chat to="${h.chat.id}">${said}</chat>`;
+    out.segment(final, true);
+    await out.done();
+    finishTurn(h.services, plan, h.routed(), request, h.attempt({ text: final, stop: 'done' }), out);
+    const lines = h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => m.authorId === h.tom.id);
+    assert.deepEqual(lines.map((m) => m.body), [stands]);
+  }
+});
+
+test('the text outside blocks that becomes a call\'s line stands there without the finished word', async () => {
+  for (const [said, stands] of [[':finished: Die Rechnung ist raus.', 'Die Rechnung ist raus.'], [':finished:', '✅']]) {
+    const h = setup();
+    h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Ist die Rechnung raus?' });
+    const request = h.request();
+    const plan = { ...(await planTurn(h.services, request))!, callId: 'call_1' };
+    finishTurn(h.services, plan, h.routed(), request, h.attempt({ text: said, stop: 'done' }), undefined);
+    const lines = h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => m.authorId === h.tom.id);
+    assert.deepEqual(lines.map((m) => m.body), [stands]);
+  }
+});
+
 test('a mid-turn block to the call\'s chat is held by the outbox and joined at the turn\'s end, each block once', async () => {
   const h = setup();
   Object.assign(h.services.runs, { updateItem: () => {} });

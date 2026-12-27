@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "Electron on Linux: safeStorage.isAsyncEncryptionAvailable() is true without a keyring, secrets get a fixed key (v10)",
+  "short": "Encrypt a test text and look at its first three bytes: v10 means a fixed key and no keyring. isEncryptionAvailable() shows it too, but Electron 46 removes it. The async check says true without any keyring.",
+  "way": "encrypt a test text: if it begins with v10 there is no keyring",
+  "expected": "isAsyncEncryptionAvailable() is false when no Secret Service (GNOME Keyring, KWallet) is running.",
+  "got": "It is true. encryptStringAsync() works. The result begins with v10, which means Chromium's fixed key. The backend still said gnome_libsecret.",
+  "why": "In Electron 45 the async check says true as soon as the encryption is ready, also with the fallback key. That key stands in the source code of Chromium and is the same on every computer. Anybody who can read the file can read the secret. The Electron docs tell you to replace the old check with the new one. If you do only that, this case is no longer noticed.",
+  "fix": "On Linux, before you store a secret: const v = (await safeStorage.encryptStringAsync(\"x\")).subarray(0, 3).toString(); If v is \"v10\", do not store, or tell the person to unlock or install a keyring. Up to Electron 45 you can ask isEncryptionAvailable() instead: it is false without a keyring, unless you called setUsePlainTextEncryption(true).",
+  "check": "On a Linux machine without a Secret Service: await safeStorage.isAsyncEncryptionAvailable() gives true, and the line above gives v10.",
+  "applies": "Electron 45.4.1 on Linux. Measured on 29 November 2026.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/main/host-services.ts#L32-L36",
+    "https://www.electronjs.org/docs/latest/api/safe-storage",
+    "https://github.com/electron/electron/blob/v45.4.1/shell/browser/api/electron_api_safe_storage.cc",
+    "https://chromium.googlesource.com/chromium/src/+/156.0.8078.100/components/os_crypt/async/browser/posix_key_provider.cc"
+  ],
+  "missing": "Not run with Electron 46. That a key from the keyring gives v11 we only read in the source of Chromium.",
+  "tags": [
+    "electron",
+    "electron-45",
+    "linux",
+    "safestorage",
+    "secrets"
+  ]
+}

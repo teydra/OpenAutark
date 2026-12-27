@@ -779,7 +779,8 @@ public final class TodoTest {
                 map("seq", 14.0, "priority", "important", "authorKind", "agent", "kind", "status", "state", "final", "body", "Status"),
                 map("seq", 15.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "streaming", "body", "schreibt"),
                 map("seq", 16.0, "priority", "normal", "authorKind", "agent", "kind", "text", "state", "final", "body", "normal"),
-                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"));
+                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"),
+                map("seq", 18.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", false, "meta", map("finished", true), "body", "✅ Erledigt"));
         check("Neuer: [Bericht](https://x.y) ist da".equals(BubbleQuick.newest(messages)) && BubbleQuick.newest(Arrays.asList(messages.get(5))) == null && BubbleQuick.newest(null) == null);
         // one line: no Markdown, no code blocks, no line breaks, cut at LINE_MAX
         check("Neuer: Bericht ist da".equals(BubbleQuick.line(BubbleQuick.newest(messages))));

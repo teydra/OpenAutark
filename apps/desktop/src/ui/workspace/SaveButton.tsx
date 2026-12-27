@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FileRef } from '../../shared/model/system.ts';
-import { rpc } from '../lib/rpc.ts';
+import { fileFacts } from '../lib/files.ts';
 import { toastError } from '../lib/toasts.ts';
 import { isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { onSaved, openable, openSaved } from '../pwa/phone-download.ts';
@@ -45,7 +45,7 @@ export function SaveButton(props: { fileId?: string; file?: FileRef | null; name
     listening.current();
     setSaved(false);
     setSaving(0);
-    void Promise.resolve(props.file ?? rpc.call('files.get', { id }))
+    void Promise.resolve(props.file ?? fileFacts(id))
       .then((file) => {
         const named = props.name ? { ...file, name: props.name } : file;
         listening.current = onSaved(named.name, () => setSaved(true));

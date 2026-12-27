@@ -26,7 +26,11 @@ test('every command the Settings pages call has a page', () => {
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (!/\.tsx?$/.test(file)) continue;
     const source = readFileSync(new URL(file.replaceAll('\\', '/'), UI), 'utf8');
-    for (const [, name] of source.matchAll(/['"`]([a-z]+\.[A-Za-z]+)['"`]/g)) if (methods.has(name) && !pageOfMethod(name) && !NOT_A_COMMAND.includes(name)) missing.add(`${name} (${file})`);
+    for (const [, name] of source.matchAll(/['"`]([a-z]+\.[A-Za-z]+)['"`]/g)) {
+      // The company header rechecks the PC and company before saving. This read is not a Settings command.
+      if (file === 'CompanyFields.tsx' && name === 'system.info') continue;
+      if (methods.has(name) && !pageOfMethod(name) && !NOT_A_COMMAND.includes(name)) missing.add(`${name} (${file})`);
+    }
   }
   assert.deepEqual([...missing], []);
 });

@@ -1,7 +1,7 @@
 // How a Claude Code turn starts (B-049 F2): our system prompt in place of Claude Code's, its built-in tools cut to the
 // execution core, our hub for everything else. Every turn runs this way; a CLI too old for these flags fails the turn.
-// - `--system-prompt-file`: our stable prompt only. The live context never goes there – it is the first block of the
-//   turn's input (shared.ts contextText), so every session of an agent starts with the same cached system text.
+// - `--system-prompt-file`: our stable prompt only. The live context never goes there – it comes with the turn's input
+//   (content.ts, live-hook.ts), so every session of an agent starts with the same cached system text.
 // - `--tools`: an agent turn keeps Read, Edit, Write, Glob, Grep and WebSearch; helpers have none. Commands go through
 //   Autark's masked shell.exec, never the native Bash or PowerShell tool. WebFetch remains outside this list.
 // - `--disable-slash-commands`, `--settings {"disableAllHooks":true}`: no skills, commands or hooks; nothing is widened.
@@ -29,6 +29,7 @@
 import type { Effort } from '../../../shared/model/providers.ts';
 import type { Executable } from '../../accounts/executables.ts';
 import { HUB_SERVER } from '../shared.ts';
+import type { EngineTurnResult } from '../types.ts';
 import { USER_SETTINGS_ONLY } from './status.ts';
 import { cliModel } from './models.ts';
 import { RUN_TOKENS } from '../../agents/compact.ts';
@@ -83,13 +84,19 @@ export const AGENT_ARGS: readonly string[] = ['--autocompact', String(CLAUDE_AUT
  */
 export const bodiesEnv = (dir: string): Record<string, string> => ({ OTEL_LOG_RAW_API_BODIES: `file:${dir}` });
 
-/** 2.1.303 is the first version known to take `--thinking-display` (read from its CLI). */
-export function takesThinkingDisplay(version: string | undefined): boolean {
+/** Whether `version` is 2.1.`patch` or newer; a version nobody named is not. */
+function since(version: string | undefined, patch: number): boolean {
   const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number);
   if (!parts) return false;
-  const [major, minor, patch] = parts;
-  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 303)));
+  const [major, minor, own] = parts;
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && own >= patch)));
 }
+
+/** 2.1.303 is the first version known to take `--thinking-display` (read from its CLI). */
+export const takesThinkingDisplay = (version: string | undefined): boolean => since(version, 303);
+
+/** 2.1.358 is the first version seen to send what a host's UserPromptSubmit hook answers as a system message (lab 25.12.2026). */
+export const takesLiveHook = (version: string | undefined): boolean => since(version, 358);
 
 /** How long an agent turn waits at most for the CLI's `--help` (it takes under two seconds on a quiet PC). */
 export const FIRST_HELP_MS = 15_000;
@@ -105,6 +112,7 @@ export class CliFlags {
   private version = ''; // none named yet
   private readonly takes = new Map<string, boolean>(); // by version
   private readonly looks = new Map<string, Promise<void>>(); // running or answered
+  private readonly deaf = new Set<string>(); // versions that never asked for the live text
   private patient = true;
   private readonly program: string;
 
@@ -120,6 +128,12 @@ export class CliFlags {
   args(): readonly string[] {
     return [...(takesThinkingDisplay(this.version) ? ['--thinking-display', 'summarized'] : []), ...(this.takes.get(this.version) ? AGENT_ARGS : [])];
   }
+
+  /** Whether a turn's own live text goes as a system message (live-hook.ts). A version not named yet is no yes: the first turn after a start sends it in the input. */
+  live(): boolean { return takesLiveHook(this.version) && !this.deaf.has(this.version); }
+
+  /** A turn on `version` ran without asking for its live text: from now on that version gets it in the input. */
+  missedLive(version: string | undefined): void { this.deaf.add(version ?? this.version); }
 
   /** Before an agent turn: resolves once args() knows whether the CLI takes AGENT_ARGS, waiting took too long or `stop` aborted (false). */
   async first(help: () => Promise<string>, stop: AbortSignal): Promise<boolean> {
@@ -184,4 +198,9 @@ export const NO_HUB: readonly string[] = ['--strict-mcp-config', '--mcp-config',
 export function hubConfig(mcp: { url: string; token: string }): string {
   const server = { type: 'http', url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` }, timeout: HUB_CALL_MS, alwaysLoad: true };
   return JSON.stringify({ mcpServers: { [HUB_SERVER]: server } });
+}
+
+/** An exact effort this program can't set: the turn ends before anything is sent. */
+export function noExactEffort(): EngineTurnResult {
+  return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Claude Code cannot set this exact effort.', details: { local: true, sent: false } } };
 }

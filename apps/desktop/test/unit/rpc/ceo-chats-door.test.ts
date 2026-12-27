@@ -117,7 +117,9 @@ for (const user of [1, 2] as const) {
 test('the first CEO reads the other CEO\'s chat by its id, and leaves no trace of having read it', async (t) => {
   const at = pc(t, 1);
   const { id, answer } = at.theirs;
-  assert.equal((await at.window.call<{ id: string }>('chats.get', { id })).id, id);
+  const other = await at.window.call<{ id: string; readOnly?: boolean }>('chats.get', { id });
+  assert.deepEqual([other.id, other.readOnly], [id, true]);
+  assert.equal((await at.window.call<{ readOnly?: boolean }>('chats.get', { id: at.mine.id })).readOnly, undefined);
   assert.deepEqual((await at.window.call<Message[]>('messages.list', { conversationId: id })).map((line) => line.body), ['question zebra', 'answer zebra']);
   const cursor = (chat: string) => at.chats.members(chat).find((member) => member.memberId === 'human')?.readSeq;
   const before = cursor(id);

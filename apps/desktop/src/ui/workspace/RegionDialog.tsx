@@ -9,23 +9,29 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { bridge } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
+import { session } from '../lib/session.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { hostOf } from './browser-model.ts';
 import { regionPixels } from '../../shared/text/media-ref.ts';
 import { isRegion, regionBox, regionPoint, type RegionBox, type RegionPoint } from './region.ts';
-import { putIntoDraft } from './send-page.ts';
+import { messageField, putIntoDraft } from './send-page.ts';
 
-interface RegionAsk { src: string; name: string; address?: string }
+interface RegionAsk { field: ReturnType<typeof messageField>; src: string; name: string; address?: string }
 
 const regionAsk = signal<RegionAsk | null>(null);
 
 /** Only with a chat open: that is where the region goes. */
-function chatOpen(): boolean {
-  if (shownConversationId.peek()) return true;
+function chatOpen() {
+  const id = shownConversationId.peek();
+  if (id) return messageField(id);
   pushToast({ title: 'Open a chat to add a region to', tone: 'info' });
-  return false;
+}
+
+function stillOpen(field: RegionAsk['field']): boolean {
+  void session.value;
+  try { return field().conversationId === shownConversationId.value; } catch { return false; }
 }
 
 /** The menu that asked lay over the page, which hides the native view: it is shown again before its picture is taken. */
@@ -33,20 +39,23 @@ const menuGone = () => new Promise<void>((resolve) => { setTimeout(resolve, 150)
 
 /** A region of the page of website tab `id`. */
 export async function markPage(id: string): Promise<void> {
-  if (!chatOpen()) return;
   try {
+    const field = chatOpen();
+    if (!field) return;
     await menuGone();
+    if (!stillOpen(field)) return;
     const shot = await bridge!.workspaceBrowser!.capture(id);
-    regionAsk.value = { src: shot.dataUrl, name: `${hostOf(shot.url) || 'page'}-region.png`, address: shot.url };
+    if (stillOpen(field)) regionAsk.value = { field, src: shot.dataUrl, name: `${hostOf(shot.url) || 'page'}-region.png`, address: shot.url };
   } catch (error) { toastError(error, 'Could not take a picture of the page'); }
 }
 
 /** A region of this PC's screen. */
 export async function markScreen(): Promise<void> {
-  if (!chatOpen()) return;
   try {
+    const field = chatOpen();
+    if (!field) return;
     const shot = await rpc.call('computer.preview', {});
-    regionAsk.value = { src: shot.dataUrl, name: 'screen-region.png' };
+    if (stillOpen(field)) regionAsk.value = { field, src: shot.dataUrl, name: 'screen-region.png' };
   } catch (error) { toastError(error, 'Could not take a picture of the screen'); }
 }
 
@@ -60,20 +69,25 @@ async function cut(image: HTMLImageElement, box: RegionBox): Promise<Blob> {
 }
 
 export function RegionDialog() {
-  const ask = regionAsk.value;
+  const pending = regionAsk.value;
+  const ask = pending && stillOpen(pending.field) ? pending : null;
+  useEffect(() => {
+    if (pending && !ask && regionAsk.peek() === pending) regionAsk.value = null;
+  }, [pending, ask]);
   const image = useRef<HTMLImageElement>(null);
   const start = useRef<RegionPoint | null>(null);
   const [box, setBox] = useState<RegionBox | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { setBox(null); setError(''); }, [ask]);
-  const close = () => { regionAsk.value = null; };
+  const close = () => { if (regionAsk.peek() === ask) regionAsk.value = null; };
   const at = (event: PointerEvent) => regionPoint(event.clientX, event.clientY, image.current!.getBoundingClientRect());
   const add = () => {
-    const chatId = shownConversationId.peek();
-    if (!ask || !box || !image.current || !chatId || saving) return;
+    if (!ask || !box || !image.current || saving || regionAsk.peek() !== ask || !stillOpen(ask.field)) return;
     setSaving(true);
-    cut(image.current, box).then((blob) => putIntoDraft(chatId, blob, ask.name, ask.address)).then(close, (failed: unknown) => setError(errorText(failed))).finally(() => setSaving(false));
+    cut(image.current, box).then((blob) => {
+      if (regionAsk.peek() === ask && stillOpen(ask.field)) return putIntoDraft(ask.field, blob, ask.name, ask.address);
+    }).then(close, (failed: unknown) => { if (regionAsk.peek() === ask) setError(errorText(failed)); }).finally(() => setSaving(false));
   };
   return (
     <Dialog open={ask !== null} onClose={close} title="Mark a region" class="paint-dialog region-dialog" width={1040}>

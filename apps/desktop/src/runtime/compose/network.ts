@@ -11,6 +11,7 @@ import type { Core } from './services.ts';
 import type { RpcExtras } from '../rpc/extras.ts';
 import type { PwaService } from '../pwa/service.ts';
 import { qrDataUrl } from '../pwa/qr.ts';
+import { takesCompanyCard } from '../devices/company-card.ts';
 import { createDevices } from '../devices/connect.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { createPeople } from './people.ts';
@@ -149,6 +150,7 @@ export function createNetwork(options: NetworkOptions): Network {
         version: s.host.app.version, platform: process.platform, arch: process.arch, dataDir: s.paths.data,
         deviceId: core.identity.deviceId, deviceName: core.mesh.self().name, packaged: s.host.app.packaged, startedAt: options.startedAt, peer: devices.peer.state(),
         notice: readStartNotice(s), ...posixShellInfo(), ...wakeTimersInfo(), ...diskAccessInfo(), // task_ss5jx8n6: Settings › General names a PC without any bash
+        ...(takesCompanyCard(s.db) ? { seat: true as const } : {}),
         ...(s.host.app.sandboxOff ? { sandboxOff: s.host.app.sandboxOff } : {}),
         ...(cleanup?.last() ? { lastCleanup: cleanup.last() } : {}),
       }),
@@ -186,6 +188,7 @@ export function createNetwork(options: NetworkOptions): Network {
     offers: devices.offers,
     elsewhere: devices.elsewhere,
     company: { // identity-sync P5: removals everywhere, communication only
+      keys: devices.company.keys,
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key, word) => (word?.own ? devices.ownRemovals : devices.company).remove(key),
       removeSelf: () => devices.company.removeSelf(),

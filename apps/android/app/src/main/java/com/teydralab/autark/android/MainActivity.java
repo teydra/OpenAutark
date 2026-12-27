@@ -46,6 +46,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
@@ -69,6 +70,7 @@ import com.teydralab.autark.android.feedback.FeedbackForm;
 import com.teydralab.autark.android.feedback.FeedbackSend;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.DotCall;
@@ -102,6 +104,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     };
 
     private WebView web;
+    private MyIdScreen myId;
     private PhoneChrome chrome;
     private FrameLayout content, incomingCard, pairHost;
     /** The pairing levels (in pairHost) wait behind the page; `joined`: the company a parked pairing added meanwhile. */
@@ -190,9 +193,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         preferences = getSharedPreferences("pairing", MODE_PRIVATE);
         getSharedPreferences("connection", MODE_PRIVATE).edit().clear().apply(); // 0.1.0's https origin is no longer used
         optional(() -> PhoneDownloads.sweep(this)); // cache parts of a process that ended mid-download (review of #67, point 7)
+        optional(() -> tidy(app));
         companies = CompanyLink.companies(this, preferences);
         companies.screen(AgentScreen.sign(this));
-        port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this); // P8: the page's frames go over its link
+        if (com.teydralab.autark.android.person.Parts.ON) myId = new MyIdScreen(this);
+        port = new NativePort(this, () -> origin, () -> link == null ? null : link.connection, this, myId); // P8: the page's frames go over its link
         offers = new CompanyOffers(this, companies, port, () -> link == null ? null : link.connection, this::sendCompanies);
         content = new FrameLayout(this);
         updates = new UpdateBar(this);
@@ -240,6 +245,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
+    }
+
+    /** Late enough not to share the disk with the first page. */
+    private static final long TIDY_AFTER_MS = 25_000;
+    private static boolean tidied;
+
+    /** 24.12.2026: captures, the bubble's files and unfinished shared files of an ended process go once per process, not only
+     *  when the same thing is used again (OldFiles: only old ones, and none of this process). Main thread. */
+    private static void tidy(Context app) {
+        if (tidied) return;
+        tidied = true;
+        MAIN.postDelayed(() -> {
+            Thread worker = new Thread(() -> {
+                optional(() -> CaptureFiles.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.BubblePick.sweep(app));
+                optional(() -> com.teydralab.autark.android.phoneuse.SharedFiles.sweep(app));
+            }, "autark-tidy");
+            worker.setPriority(Thread.MIN_PRIORITY);
+            worker.start();
+        }, TIDY_AFTER_MS);
     }
 
     /** A part the screen does without (bar colours, the notification question, the update line): its failure never stops the app. */
@@ -374,7 +399,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             late.opened(linked, theirs != null ? theirs : CompanyLink.waitingLink(this).take(System.currentTimeMillis()), came);
         }
         if (followed) follow(linked);
+        if (companies.screen() == null) sayIncomplete(intent);
         boolean own = OwnIntent.take(this, intent);
+        if (myId != null && own && MyIdNotice.OPEN.equals(intent.getAction())) { myId.page.show(); return true; }
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
         String accepted = own ? intent.getStringExtra(CallSession.EXTRA_ACCEPT) : null;
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
@@ -385,7 +412,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
-        if (route != null) { if (pageUp) toPage(route, came); else { pendingRoute = route; pendingSince = came; } }
+        if (route != null) { if (pageUp) toPage(route, came, false); else { pendingRoute = route; pendingSince = came; } }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         boolean upgrade = PhoneUseUpgrade.wanted(intent);
@@ -394,11 +421,20 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The page opens the place of an intent that came at `since`; when that calls a chat, the page asks the app whether it was the one
-     *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime). */
-    private void toPage(String asked, long since) {
+     *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime).
+     *  `loaded`: the page has only just loaded, so the place takes its start screen's place (PhoneRoutes.opening). */
+    private void toPage(String asked, long since, boolean loaded) {
         String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
         port.opening(route);
-        web.evaluateJavascript("location.hash='" + route + "'", null);
+        web.evaluateJavascript(loaded ? PhoneRoutes.opening(route) : "location.hash='" + route + "'", null);
+    }
+
+    /** A pair link whose key part is damaged opens nothing; the person hears why, once, as a good link opens once. */
+    private void sayIncomplete(Intent intent) {
+        String incomplete = ConnectionAddress.incomplete(intent.getDataString());
+        if (incomplete == null || !ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, false)) return;
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        Toast.makeText(this, incomplete, Toast.LENGTH_LONG).show();
     }
 
     static void incomingChanged() { on(MainActivity::showIncomingCall); }
@@ -836,6 +872,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         MAIN.post(() -> { MainActivity shown = alive(); step.accept(shown != null ? shown.offers : CompanyOffers.unseen(app)); });
     }
 
+    /** The screen that is open, for a dialog over the page (OfferCode); null: none. Main thread. */
+    static Activity front() { return alive(); }
+
     /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
     private static MainActivity alive() {
         MainActivity shown = current;
@@ -1030,7 +1069,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         port.pageLoaded(view, url);
         pageUp = true;
         if (pendingShare != null) { port.share(pendingShare.text, pendingShare.files); pendingShare = null; }
-        if (pendingRoute != null) { toPage(pendingRoute, pendingSince); pendingRoute = null; }
+        if (pendingRoute != null) { toPage(pendingRoute, pendingSince, true); pendingRoute = null; }
     }
 
     /** The renderer crashed or was killed: a new WebView on the same place, or on the start page when that place ended it again (PageEnds). */
@@ -1382,8 +1421,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     boolean updateNeedsPage() { return !setup && !pageRests; }
     void askUpdateIdle(long request) { if (port != null) port.askUpdateIdle(request); }
 
-    @Override protected void onStart() { stoppedAt = -1; super.onStart(); }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); }
+    @Override protected void onStart() {
+        stoppedAt = -1;
+        super.onStart();
+        if (myId != null) optional(() -> Start.hold(this, Start.PAGE, app -> CompanyLink.companies(app).size(), MyIdNotice.at(getApplicationContext()))); // My ID, off: person/Start
+    }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (!isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }
@@ -1392,6 +1435,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** Back: the pairing levels walk back; a native screen returns to the app; the web UI goes back one layer; with none left the app goes to the background. */
     private void goBack() {
+        if (myId != null && myId.back()) return;
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
         if (parked) { backParked(); return; }
         if (setup && PairScreens.back()) return;
@@ -1448,6 +1492,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
+        OfferCode.again(alive());
         keys.removeCallbacks(asleep);
         awake.asleep(); // seen by the person from here
         inSight();
@@ -1459,6 +1504,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
+        if (myId != null) myId.front();
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
@@ -1469,7 +1515,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { if (myId != null) myId.away(); paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         // A second recreation during a wipe or on another display still carries only the person's place.
@@ -1490,6 +1536,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         out.putBoolean(SENT, waits == sent);
         out.putBoolean(SHELLS, waits == shells);
     }
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (myId != null) myId.touch(event);
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode(), action = event.getAction();
         if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
@@ -1534,6 +1585,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again, or the code that stood there (HELD)
         PhoneUseCard.close();
+        OfferCode.gone(this); // the next screen shows it again
         FeedbackForm.close(this);
         PairScreens.stop();
         if (port != null) port.dispose();
@@ -1558,6 +1610,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
+        if (myId != null && myId.permission(code, results)) return;
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {

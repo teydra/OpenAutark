@@ -11,6 +11,7 @@
 
 import type { Agent, AgentTemplate, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
+import type { UpcomingMeeting } from '../model/meeting.ts';
 import type { CreateTaskInput, Task, TaskFilter, TaskView } from '../model/tasks.ts';
 import type { KnowledgeItem, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
@@ -53,8 +54,8 @@ export interface Methods {
   'settings.securityLog': { params: void; result: import('../model/security-log.ts').SecurityChange[] };
   /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
   'ui.opened': { params: void; result: { ok: true } };
-  'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
-  'ui.saveDraft': { params: { conversationId: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
+  'ui.state': { params: void | { boundDrafts?: boolean }; result: { drafts: Record<string, string>; draftRefs?: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
+  'ui.saveDraft': { params: { conversationId: string; chatRef?: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
   /** Main only: what keeps this company awake (runtime/compose/rest-readiness.ts); `awake`: "Keep this PC awake" is on. */
@@ -109,20 +110,21 @@ export interface Methods {
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
 
   // ----------------------------------------------------------------- chats
-  'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
+  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
   'chats.get': { params: { id: string }; result: ConversationSummary };
-  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
-  'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
+  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
+  'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see
+  'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings>; when?: { start: number; end: number } | null }; result: Conversation }; // when: a meeting's time, null takes it off
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };
   /** Up to `seq` – or, from a phone that reads its local store (its seqs are its own), up to the line `messageId` (phone-local 02.12.2026). */
-  'chats.markRead': { params: { id: string; seq?: number; messageId?: string }; result: { ok: true } };
-  'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
+  'chats.markRead': { params: { id: string; chatRef?: string; seq?: number; messageId?: string }; result: { ok: true } };
+  'chats.search': { params: { text: string; conversationId?: string; limit?: number; sidebar?: boolean }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
   /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */
-  'messages.list': { params: { conversationId: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
+  'messages.list': { params: { conversationId: string; chatRef?: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };
   'messages.delete': { params: { id: string }; result: { ok: true } };
@@ -193,8 +195,8 @@ export interface Methods {
    * Chunks of one `uploadId` (prefix 'up') arrive in `index` order; the call with `final: true`
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
    */
-  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
-  'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
+  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
+  'files.uploadPath': { params: { path: string; device?: string; conversationId?: string; chatRef?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
   /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */

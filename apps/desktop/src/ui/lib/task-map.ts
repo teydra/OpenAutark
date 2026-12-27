@@ -16,6 +16,7 @@ import { computed, signal } from '@preact/signals';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { readsLocal } from './local-store.ts';
+import { thingGone, thingHere } from './router.ts';
 
 /** Every task this window knows, by id – a row without its steps (they are rows of their own). */
 const rows = signal<ReadonlyMap<string, TaskView>>(new Map());
@@ -33,6 +34,7 @@ const finishedAt = (task: Pick<Task, 'completedAt' | 'updatedAt'>): number => ta
  * rev, a nested step only when newer than the row held. The row is kept without steps.
  */
 function place(into: Map<string, TaskView>, task: Task | TaskView, own: boolean): void {
+  thingHere('task', task.id);
   const known = into.get(task.id);
   if (!known || task.rev > known.rev || (own && task.rev === known.rev)) {
     into.set(task.id, { conversationTitle: known?.conversationTitle ?? '', running: known?.running ?? false, ...task, steps: [], progress: { done: 0, total: 0 } }); // what a newer copy lacks was cleared
@@ -54,6 +56,7 @@ export function putTasks(list: readonly TaskView[]): void {
 
 /** task.removed, or a delete this window made. */
 export function dropTask(id: string): void {
+  thingGone('task', id); // Back passes its screens (router.ts)
   if (!rows.peek().has(id)) return;
   const next = new Map(rows.peek());
   next.delete(id);

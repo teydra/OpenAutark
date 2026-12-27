@@ -211,7 +211,7 @@ test('the PC: the menu closes while a company is on its way and it fails: the ne
   page.end();
 });
 
-test('the PC: a company this device was removed from says that it needs an Accept, asks through the join, and can be asked anew', async () => {
+test('the PC: a company this device was removed from says that it shows a code, asks through the join, and can be asked anew', async () => {
   const page = open('desktop', {
     'companies.offers': () => ({ offers: [{ key: 'wine', name: 'Winery', on: 'Kitchen PC', ask: true }] }),
     'companies.addHere': () => ({ ask: true, code: '000000000' }),
@@ -220,11 +220,11 @@ test('the PC: a company this device was removed from says that it needs an Accep
   });
   await page.says('Winery');
   page.press(page.tiles()[0]);
-  await page.says('This device was removed from Winery. Adding it again needs Accept on a device that is in it.');
+  await page.says('This device was removed from Winery. Adding it again shows a code: type it on a device that is in the company.');
   const joins = () => page.calls.filter(({ method }) => method === 'profiles.createCompany').map(({ params }) => params);
   page.press(page.button(ADD));
   await page.says('Go on in the window that just opened.');
-  const join = { start: 'join', code: '000000000', name: 'Sam' };
+  const join = { start: 'join', code: '000000000', own: true, name: 'Sam' };
   assert.deepEqual(joins(), [join]);
   assert.doesNotMatch(page.root.textContent, /000000000/, 'the code is shown nowhere');
   await page.settled();
@@ -234,7 +234,7 @@ test('the PC: a company this device was removed from says that it needs an Accep
   page.end();
 });
 
-test('the phone: the app adds one at a time; the Accept with the digits to compare, a device that is off, a failure with its button, and Open', async () => {
+test('the phone: the app adds one at a time; the code to type on the other device, a device that is off, a failure with its button, and Open', async () => {
   const page = open('pwa');
   assert.equal(page.root.textContent, `${TITLE} Looking on your other devices`);
   await page.settled();
@@ -244,7 +244,7 @@ test('the phone: the app adds one at a time; the Accept with the digits to compa
   page.say({ t: 'offers', list: [{ key: 'wine', name: 'Winery', on: 'Kitchen PC', ask: true }, { key: 'star', name: 'North Star', on: 'Laptop', again: true }] });
   await page.says('North Star');
   page.press(page.tiles()[0]);
-  await page.says('needs Accept');
+  await page.says('shows a code');
   page.press(page.button(ADD));
   await page.says('Adding it to this device…');
   page.press(page.tiles()[1]);
@@ -252,7 +252,7 @@ test('the phone: the app adds one at a time; the Accept with the digits to compa
   assert.equal(page.button(ADD)?.attributes.disabled, 'true', 'the other one waits');
   page.say({ t: 'offerAdded', key: 'wine', asking: true, digits: '0472' });
   page.press(page.tiles()[0]);
-  await page.says('Press Accept on one of your devices that is in Winery. It shows the same code: 0472');
+  await page.says('Type 0472 on one of your devices that is in Winery.');
   assert.equal(page.button(ADD), undefined, 'waiting: only the line');
 
   page.press(page.tiles()[1]);

@@ -84,6 +84,18 @@ public final class ShellWiringTest {
                 && downloads.contains("DISK.execute(() -> {") && downloads.contains("PartFiles.sweepOnce(cache, System.currentTimeMillis())"), "the start sweeps old cache parts off the main thread");
         check(downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") > 0 && downloads.indexOf("PartFiles.sweepOnce(activity.getCacheDir()") < downloads.indexOf("File.createTempFile(\"download\"")
                 && downloads.contains("PartFiles.begin(part);") && downloads.contains("PartFiles.end(part);") && downloads.contains("PartFiles.end(done);"), "the first download of a process sweeps before it creates a part; a running part is registered until it ends");
+        // 24.12.2026: captures, bubble files and parts of shared files went only when the same thing was used again; now once after
+        // the start too, away from the main thread – and nothing of the running process ever goes (it may wait in a draft).
+        int tidy = opened.indexOf("private static void tidy(Context app)");
+        String tidying = tidy < 0 ? "" : opened.substring(tidy, opened.indexOf("\n    }\n", tidy));
+        check(opened.indexOf("optional(() -> tidy(app));", appStart) > appStart && opened.indexOf("optional(() -> tidy(app));", appStart) < opened.indexOf("createWebView();", appStart)
+                && tidying.contains("if (tidied) return;") && tidying.contains("new Thread(") && tidying.contains("TIDY_AFTER_MS")
+                && tidying.contains("CaptureFiles.sweep(app)") && tidying.contains("BubblePick.sweep(app)") && tidying.contains("SharedFiles.sweep(app)"), "the start clears old leftovers late and off the main thread");
+        String pick = source("phoneuse/BubblePick.java"), shared = source("phoneuse/SharedFiles.java");
+        for (String keeper : new String[] { capture, pick, shared })
+            check(keeper.contains("static final OldFiles OLD = new OldFiles(") && keeper.contains("OLD.once(") && !keeper.contains("lastModified()") && !keeper.contains("getLastModifiedTime("), "old files go by OldFiles alone, once per process");
+        check(capture.indexOf("sweep(context);") > 0 && capture.indexOf("sweep(context);") < capture.indexOf("file.createNewFile()")
+                && pick.indexOf("sweep(context);") > 0 && pick.indexOf("sweep(context);") < pick.indexOf("file.createNewFile()"), "and before the process' first own file");
         // 18.12.2026: a saved file opens from the page, read by the app Android picks and by no other.
         check(port.contains("case \"open\": openSaved(text(in, \"file\")); break;") && port.contains("\"saved\", \"name\", name, \"file\", file"), "'saved' names the page's file, 'open' takes it");
         check(downloads.contains("Intent.ACTION_VIEW).setDataAndType(kept.uri, type)") && downloads.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK") && !downloads.contains("Uri.fromFile(")
@@ -121,7 +133,7 @@ public final class ShellWiringTest {
         check(linkKept.contains("if (code == null || moving) return;") && linkKept.contains("if (agents) { arrivals.drop(this::letLie); return; }") && linkKept.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
-        check(pairScreens.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
@@ -142,6 +154,7 @@ public final class ShellWiringTest {
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
         String web = source("PhoneWeb.java");
         check(web.contains("\" AutarkAndroid/\" + UpdateCheck.installedName(activity) + device()") && web.contains("\" (Android \" + release"), "the user agent names Android and the device");
+        myIdScreen(main);
         String pair = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java")), StandardCharsets.UTF_8);
         // 29.11.2026 (S9 1080x2220, display size large): the usage-count sentence pushed "Scan QR code" and "Enter the code instead"
         // off the first level, which did not scroll. It scrolls now: one ScrollView that fills the viewport (the spacers keep
@@ -149,6 +162,16 @@ public final class ShellWiringTest {
         int startAt = pair.indexOf("private static void start()");
         String start = pair.substring(startAt, pair.indexOf("private static void scan()", startAt));
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
+        String scanner = between(pair, "private static void scan()", "private static void code()");
+        String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
+        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in Settings") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"Company ID or My ID")
+                && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
+        check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
+        String reads = between(pair, "private static boolean scanned(", "private static void picked(");
+        check(reads.contains("ConnectionAddress.scanned(text)") && reads.contains("go(id);")
+                && reads.contains("String why = refusal(text,") && reads.contains("!why.contentEquals(message.getText())) status(why);"), "old codes still proceed and repeated frames say the same sentence once");
+        check(between(pair, "private static void picked(", "private static void typedId(").contains("refusal(text,")
+                && pair.contains("ConnectionAddress.refused(text, null)") && pair.contains("Parts.ON ? \"Use this My ID in your profile menu"), "the scanner and the gallery give the same directions for a personal code");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
         check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");
@@ -390,6 +413,25 @@ public final class ShellWiringTest {
                 && darkCapture.contains("if (approval != ApprovalPage.captureTicket()) throw"),
                 "an approval page also stops a dark-screen capture");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
+    }
+
+    private static void myIdScreen(String main) throws Exception {
+        String screen = source("MyIdScreen.java");
+        String front = between(screen, "void front()", "void away()");
+        check(main.contains("if (myId != null) myId.front();") && screen.contains("returned = () -> send.accept(Json.write(Json.map(\"t\", \"myId.updated\", \"anew\", true)))")
+                && front.contains("returned.run()") && front.indexOf("returned.run()") < front.indexOf("status.run()"), "return asks for the current picture even when status stays the same");
+        check(between(screen, "boolean ready()", "void close()").contains("if (activity.inFront()) main.postDelayed(status,")
+                && between(screen, "void close()", "void front()").contains("main.removeCallbacks(status)")
+                && between(screen, "void away()", "boolean asks()").contains("main.removeCallbacks(status)"), "a quick return rechecks availability only while the page is here");
+
+        String keys = source("MyIdPad.java");
+        check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
+                && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")
+                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the two numbers there")
+                && keys.contains("tap with one finger"), "the pad explains direct taps and the other way to answer before any key works");
+        check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
+        check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
+                && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
     }
 
     private static String between(String all, String from, String to) {

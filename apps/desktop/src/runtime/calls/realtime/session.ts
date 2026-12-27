@@ -55,6 +55,7 @@ interface Waiter { after: number; resolve(pull: RealtimePull): void; timer: unkn
 interface Session {
   id: string;
   conversationId: string;
+  chatRef?: string;
   device: CallDevice;
   /** The device's call in this chat (its lines carry this id) and who holds its row (shared/model/call.ts callHolder). */
   callId: string;
@@ -90,7 +91,8 @@ export class RealtimeCalls {
 
   /** `there`: a ring is answered only on the PC that rang – another PC refuses before anything opens. */
   async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false): Promise<{ sessionId: string; model: string; agentId: string }> {
-    if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
+    const chat = this.s.chats.get(conversationId);
+    if (!chat) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     admit(this.s, conversationId); // the door (call-door.ts), before the chat's history goes to a provider
     const record = take ? this.deps.log.record(conversationId, take) : undefined;
     if (take && !record) throw new WorkforceError('not_found', 'Call not found.', { details: { callId: take } });
@@ -114,7 +116,7 @@ export class RealtimeCalls {
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
     for (const one of stale) this.end(one, TAKEN_OVER); // its late close no longer finds it and ends nothing
     const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
-    const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
+    const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, chatRef: chat.chatRef, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
     session.stay = this.stay(session);
     this.sessions.set(session.id, session);
     // From now on the device leaving ends it – also while the key is read and the provider connects.
@@ -153,6 +155,7 @@ export class RealtimeCalls {
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
       }, this.events(session));
+      this.checkChat(session);
       session.model = session.handle.model;
     } catch (error) {
       const reason = session.closed;
@@ -238,11 +241,18 @@ export class RealtimeCalls {
   /** The sessions of a chat, in the order they began. */
   private inChat(conversationId: string): Session[] { return [...this.sessions.values()].filter((one) => one.conversationId === conversationId); }
 
+  private checkChat(session: Session): void {
+    if (!session.chatRef || this.s.chats.get(session.conversationId)?.chatRef === session.chatRef) return;
+    this.end(session, 'The call’s chat changed.');
+    throw new WorkforceError('unavailable', 'Open the chat again before calling.');
+  }
+
   /**
    * The provider is open: the session comes into its call, and every one that began before it in this chat ends. A later start that
    * still connects goes on – the last tap wins. Throws when the way in is gone (the ring rang out): then whatever ran runs on.
    */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
+    this.checkChat(session);
     if (this.stay(session) !== session.stay) throw new WorkforceError('conflict', TAKEN_OVER);
     const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
     // Another person took the call while this one connected: it only joined beside them (attached.holder names the joined device itself).
@@ -257,6 +267,7 @@ export class RealtimeCalls {
     const session = this.sessions.get(sessionId);
     if (!session || session.closed) throw new WorkforceError('not_found', 'The realtime session ended.', { details: { sessionId } });
     if (session.device.key !== deviceKey) throw new WorkforceError('forbidden', 'This realtime session belongs to another device.');
+    this.checkChat(session);
     return session;
   }
 
@@ -300,6 +311,9 @@ export class RealtimeCalls {
 
   /** A chat line during the session: the written answer of the agent or a colleague is told by the voice; the person's typed text is context. */
   private chatLine(session: Session, message: Message): void {
+    if (message.conversationId === session.conversationId) {
+      try { this.checkChat(session); } catch { return; }
+    }
     const record = callRecord(message);
     if (record?.id === session.callId && session.holder && callHolder(record) !== session.holder) { this.end(session, TAKEN_OVER); return; } // another device took the call
     chatLine(this.s, session, message, session.handle?.session, session.handle?.hub);
@@ -316,7 +330,7 @@ export class RealtimeCalls {
 
   private write(session: Session, fn: () => unknown): void {
     if (session.closed) return;
-    try { fn(); } catch (error) { this.s.log.warn('realtime line not stored', { conversationId: session.conversationId, error: String(error) }); }
+    try { this.checkChat(session); fn(); } catch (error) { this.s.log.warn('realtime line not stored', { conversationId: session.conversationId, error: String(error) }); }
   }
 
   private push(session: Session, event: Unsequenced<RealtimeOut>): void {

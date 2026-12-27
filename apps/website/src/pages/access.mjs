@@ -196,9 +196,9 @@ ${pageHero({
         ${h2('others')}
         <ul>
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
-          <li><strong>Your phone</strong>${st('phone')}: a phone joins with your My ID; both screens show the same 4 digits and you accept on one of your devices. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
+          <li><strong>Your phone</strong>${st('phone')}: a phone joins with your My ID; you type the code it shows on one of your devices and accept there. It then belongs to your whole company and sees what you see. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
           <li><strong>Colleagues</strong>${st('people')} join with your Company ID, and you accept each one as a person of the company. They see the chats and tasks they belong to.</li>
-          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one after comparing 4 digits. A linked PC’s agent can then run tools here like one of your own. Our meeting server helps your devices find each other by the Company ID and My ID; what passes through it is end-to-end encrypted, and you can set your own or none.</li>
+          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. Our meeting server helps your devices find each other by the Company ID and My ID; what passes through it is end-to-end encrypted, and you can set your own or none.</li>
         </ul>
 
         ${h2('unsigned')}

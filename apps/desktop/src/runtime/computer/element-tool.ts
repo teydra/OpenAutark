@@ -18,7 +18,7 @@ import type { ComputerService } from './service.ts';
 import { deviceAction, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
 import { judgeTyped, typedText } from '../secrets/handles.ts';
 import { callerOf } from './lease.ts';
-import { MOTION_ARG } from './tool-notes.ts';
+import { ASKED_ARG, MOTION_ARG } from './tool-notes.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 const INT = { type: 'integer' };
@@ -41,7 +41,7 @@ export const EXPECT_ARG = {
   additionalProperties: false,
 };
 
-type ActArgs = { ref?: string; window?: number; name?: string; automationId?: string; role?: string; action: ElementAction | 'focus_window'; value?: string; expect?: ActExpectation; motion?: MotionStyle };
+type ActArgs = { ref?: string; window?: number; name?: string; automationId?: string; role?: string; action: ElementAction | 'focus_window'; value?: string; expect?: ActExpectation; motion?: MotionStyle; asked?: boolean };
 
 /** The element steps over the facts they share with the other computer tools (tools.ts computerTools). */
 export function elementTool(computer: ComputerService, refLabels: RefLabels, apps: WindowApps): ToolDef {
@@ -60,6 +60,7 @@ export function elementTool(computer: ComputerService, refLabels: RefLabels, app
         value: { type: 'string', maxLength: 10_000, description: 'set_value text; toggle on/off; scroll direction.' },
         expect: EXPECT_ARG,
         motion: MOTION_ARG,
+        asked: ASKED_ARG,
       },
       required: ['action'],
       additionalProperties: false,

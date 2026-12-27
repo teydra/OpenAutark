@@ -5,10 +5,10 @@
 //   A → B          { device A, ephA, commit = H("commit" ‖ ephA ‖ ephB ‖ Na) }
 //   B → A  remote2 { Nb, sigB = Ed25519_B("B" ‖ T) }
 //   A → B          { Na, sigA = Ed25519_A("A" ‖ T) }        T = H(device A, device B, ephA, ephB, commit, role)
-//   code  = 4 digits of H("code" ‖ T ‖ Na ‖ Nb), shown on both screens
+//   code  = 4 digits of H("code" ‖ T ‖ Na ‖ Nb), shown by B and typed at A (runtime/remote/typed-code.ts)
 //   key   = HKDF(X25519(eph, eph'), salt T) – MACs the waiting, cancel and acceptance messages.
 // A commits to Na before it sees Nb and B reveals Nb before it sees Na, so someone in the middle (two exchanges with
-// different ephemeral keys) cannot steer both codes to the same value (at most once in 10 000 tries, and requests are rate
+// different ephemeral keys) cannot steer both codes to the same value (at most once in 10 000 tries, and tries are
 // limited). The signatures bind each device's long-term key – the one that gets pinned – to T. H is SHA-256 over
 // length-prefixed parts; device infos are hashed in the one stable JSON (shared/text/stable-json.ts). The bytes:
 // test/link-vectors/link-v1.json (Android's RemotePair.java checks the same).

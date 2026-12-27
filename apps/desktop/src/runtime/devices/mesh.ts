@@ -2,7 +2,7 @@
 // showing its row signed by a device of my list is taken (`setCompany`, company/trust.ts); colleagues stay unlinked.
 // Owns: storing a proven PC (`add`, after remote/*), peer connections, their status, forwarding calls, addresses, the
 // method registry (link kinds: mesh-methods.ts), rename/revoke.
-// Dialing (reach.ts): stored and meeting-seen addresses, WebRTC, then the meeting server's tunnel, whose link moves to a
+// Dialing (reach.ts): the addresses each PC told, WebRTC, then the meeting server's tunnel, whose link moves to a
 // straight way once there is one (mesh-direct.ts). `reconnect()` dials every PC without a live link. Retries: one rule
 // and one timer per PC (mesh-retry.ts) – the larger id a step behind, a refusal ends it. If both dial at once, the
 // smaller id's link stays. Only the keepalive (keepalive.ts, 15 s pings) judges a live link. `bye` tells every link why

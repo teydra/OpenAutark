@@ -8,6 +8,9 @@ import { RecordingFeed } from './recording-feed.ts';
 import { recordingPieces } from './recording-pieces.ts';
 
 const DRAIN_MS = 7_000;
+// The speakers' own files get what time is left after the sound and speech; on the way out they must leave room for the stop.
+const TRACKS_WAIT_MS = 10_000;
+const TRACKS_LEAVING_MS = 5_000;
 const active = new Map<string, () => Promise<void>>();
 
 interface RecordingWindow {
@@ -49,10 +52,13 @@ export function recordingEnd(callId: string, id: string, numbered: boolean | und
     flushed = !failed;
     if (failed) {
       // The PC may still be recording after the last piece lost its way. Do not mask the first error with its answer.
-      if (numbered || !left) void window.call('calls.recordStop', { id }).catch(() => undefined);
+      feed.dropTracks();
+      const short = await feed.tracksEnd(0);
+      if (numbered || !left) void window.call('calls.recordStop', { id, ...(numbered && short.length ? { short } : {}) }).catch(() => undefined);
       throw failed.error;
     }
-    if (numbered || !left) await window.call('calls.recordStop', { id, ...(numbered ? { durationMs } : {}) });
+    const short = await feed.tracksEnd(TRACKS_WAIT_MS);
+    if (numbered || !left) await window.call('calls.recordStop', { id, ...(numbered ? { durationMs, ...(short.length ? { short } : {}) } : {}) });
   };
   // Set the shared promise before ending the local recording: a signal can run the other end in the same stack.
   let done: Promise<void> | undefined;
@@ -74,7 +80,8 @@ export function recordingEnd(callId: string, id: string, numbered: boolean | und
         if (!flushed) report(new Error('The last part of the recording may be missing.'));
         resolve();
       }, DRAIN_MS);
-      const ready = () => { clearTimeout(timer); resolve(); };
+      const hurry = setTimeout(() => feed.dropTracks(), TRACKS_LEAVING_MS);
+      const ready = () => { clearTimeout(timer); clearTimeout(hurry); resolve(); };
       void end.then(ready, ready);
     });
   }

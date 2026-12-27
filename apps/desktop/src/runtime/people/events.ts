@@ -24,7 +24,7 @@ import type { Person } from '../../shared/model/people.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
+import { roomForPerson, chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
 import { personSettings, viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
 import { sharedPane } from './rpc-pane.ts';
 import type { PaneTabs } from '../../shared/api/methods-tabs.ts';
@@ -153,7 +153,8 @@ export function personRemoval(s: Services, scope: PersonScope, topic: Topic, eve
   if (typeof id !== 'string') return undefined;
   const was = s.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NOT NULL', [id, scope.personId]);
   if (!was) return undefined;
-  return { event: 'conversation.removed', data: { id } };
+  const { chatRef } = data as ConversationSummary;
+  return { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } };
 }
 
 /** The payload a person's device receives for an event it may see. */
@@ -168,7 +169,7 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
       const summary = data as ConversationSummary;
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
-      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, nameOf);
+      return viewSummary(self, roomForPerson(s.db, self, summary), { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, nameOf);
     }
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it

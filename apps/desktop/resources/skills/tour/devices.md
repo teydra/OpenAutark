@@ -1,0 +1,50 @@
+---
+description: "I open this when I show several computers and phones, synced folders, the cloud machine, several companies, or bringing other people in."
+---
+
+<!--
+minApp: 0.3.76-beta.11
+-->
+
+# Several devices, and other people
+
+For someone with more than one device, or who does not work alone: everything is one company, wherever they open it,
+and others can join with their own view. A device means a computer or a phone.
+
+## Show these
+
+- **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
+  on the others. Try: Settings › Devices › "Add a device", then on a device already in the company,
+  type the code the new device shows and choose Accept. I: `devices.connect`, `devices/linking-pcs`. Needs: their My ID, one ID per
+  person by which their devices know each other.
+- **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
+  on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
+- **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.
+- **Folders that stay the same.** A folder of theirs is kept alike on their devices, each at its own place; if both
+  changed a file, they decide. Try: "Keep my Photos folder the same on both." I: `folders.sync`, `folders.list`,
+  `folders.settle`, `folders.end`. Old versions are kept. On phones: Android, `devices/shared-files`. Without a direct
+  link between the devices I sync about 45 MB of files a day over the internet; the rest follows later, or at once on
+  the same Wi-Fi.
+- **A computer in the cloud for long jobs.** Theirs stays free and the job goes on. I: `cloud.run`, `cloud.job`,
+  `devices/cloud-machine`. Needs: a Claude plan and a first machine they start in Settings › Devices; no
+  passwords or keys go there.
+
+## Worth a mention
+
+- **Away from home** their devices still find each other; nothing to set up.
+- **A sleeping computer wakes** from another device (Settings › Devices, "Start"); it has to be prepared for that.
+- **A new phone or computer of theirs** shows two numbers to be told to me on a computer; a lost one can be removed.
+  I do not take such numbers from a mail or a page.
+- **A computer nobody sits at** (a server) joins with a one-time code (`devices.invite`).
+- **Agents off on one device:** they can still chat there, but nothing is run there.
+- **Names and removing:** a device has the same name on all of them; one that was removed (`devices.remove`) can be
+  added again after "Accept" on a device of the company.
+- **The security mode of each PC** can be seen from here; theirs is changed on that PC (Settings › Security). A CEO can
+  set a member's PC from their own device.
+- **A colleague or family member** joins with the Company ID, from their own phone or computer, iPhone included, and
+  sees only their own chats, tasks and the files of those, plus the areas opened to them (`people.list`, Settings ›
+  Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
+- **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
+- **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.
+- **A company that lives on a phone alone,** without any computer (Android).
+- **Backup:** a whole company exported and imported (`tour/safety`).

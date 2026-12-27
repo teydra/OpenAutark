@@ -146,3 +146,40 @@ test('the last piece fails: say it once and let the call end anyway', async () =
   assert.match(String(r.errors[0]), /No last bytes/);
   assert.equal(beforeLeaving('failed'), undefined);
 });
+
+test('each speaker\'s own file has a count of its own, beside the one for sound and speech', async () => {
+  const { calls, send } = page(async () => {}, true);
+  const track = (n: number) => ({ n, name: 'Anna', at: 0 });
+  await send.audio('AA==');
+  await send.audio('AA==', track(1));
+  await send.audio('AA==', track(2));
+  await send.audio('AA==', track(1));
+  await send.speech({ turn: 1, name: 'Anna', at: 0 });
+  assert.deepEqual(calls.map(({ input }) => input.piece), [1, 1, 1, 2, 2]);
+});
+
+test('leaving while a speaker\'s file still waits: the stop goes out before the hang-up gives up, and names it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: Array<[string, unknown]> = [];
+  const call = (async (method: string, input: unknown) => { calls.push([method, input]); return { ok: true }; }) as Parameters<typeof leaveCall>[0];
+  const recording = recordingEnd('slow', 'r', true, { call, end: async () => 400, close: () => {}, ended: () => {}, tellEnd: () => {} });
+  recording.feed.track(1, () => new Promise<Uint8Array>(() => {}), { n: 3, name: 'Anna', at: 0 });
+  const left = leaveCall(call, 'slow', false);
+  await flush();
+  t.mock.timers.tick(4999);
+  await flush();
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  await left;
+  assert.deepEqual(calls, [['calls.recordStop', { id: 'r', durationMs: 400, short: [3] }], ['calls.end', { callId: 'slow' }]]);
+});
+
+test('14.1.39: sound that fails on the way out: the stop still names the speakers\' files that are not whole', async () => {
+  const calls: Array<[string, unknown]> = [];
+  const call = (async (method: string, input: unknown) => { if (method === 'calls.recordAudio') throw new Error('gone'); calls.push([method, input]); return { ok: true }; }) as Parameters<typeof leaveCall>[0];
+  const recording = recordingEnd('broke', 'r', true, { call, end: async () => { recording.feed.sound(async () => Uint8Array.of(1)); return 400; }, close: () => {}, ended: () => {}, tellEnd: () => {} });
+  recording.feed.track(1, () => new Promise<Uint8Array>(() => {}), { n: 3, name: 'Anna', at: 0 });
+  await assert.rejects(recording.finish(false), /gone/);
+  await flush();
+  assert.deepEqual(calls, [['calls.recordStop', { id: 'r', short: [3] }]]);
+});

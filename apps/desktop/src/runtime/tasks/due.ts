@@ -3,7 +3,7 @@
 //    day without a time at the start of that working day). It rings on one of their PCs (devices/sync/home.ts turnOf), and
 //    after a start or a sleep it waits SETTLE_MS so that a stamp another PC set arrives first;
 //    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
-//  - a person's own appointment (calendar, not all day) is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
+//  - a person's own appointment (calendar, not all day) or meeting is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
 //    in a notice of its own that stays until it starts (notify/due.ts) – on every receiver, the phones too;
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens. 20.12.2026 (Stanislaus): a time the agent set on its
@@ -23,16 +23,18 @@ import { isFinished, isPaused, ownerOf, type Task } from '../../shared/model/tas
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere, TURN_MS, turnOf } from '../devices/sync/home.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
-import { DueNotices, type DueItem } from '../notify/due.ts';
+import { DueNotices, DUE_SHOW_MS, SOON_TAG, type DueItem } from '../notify/due.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
 import { clockText, dayKey, dayName, dueText } from '../context/time.ts';
 import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
+import { KvRepo } from '../store/kv.ts';
+import { meetingRow, timedMeeting, timedMeetings } from '../calendar/meetings.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { addFacts } from './changes.ts';
-import { tell } from './give.ts';
+import { ringsStill, tell, type OneNotice } from './tell.ts';
 import { noticeTitle } from './names.ts';
 import type { TaskServiceImpl } from './service.ts';
 
@@ -48,6 +50,10 @@ export const SOON_MS = 10 * 60_000;
 export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
   & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths' | 'ownership'>>;
 
+// A mark travels between PCs, but only the PC that sent a reminder replaces it when its time changes.
+const OPEN_MEETINGS = 'open-meeting-notices';
+type OpenMeeting = { id: string; who: string; start: number };
+
 export class TaskTimes implements ClockSource {
   private readonly s: DueDeps;
   private readonly notices = new DueNotices();
@@ -56,7 +62,12 @@ export class TaskTimes implements ClockSource {
   /** 'team' rows placed from here, at the revision they had: one whose placing failed waits for a change or the next start. */
   private readonly tried = new Map<string, number>();
 
-  constructor(deps: DueDeps) { this.s = deps; }
+  private readonly open = new Map<string, OpenMeeting>();
+
+  constructor(deps: DueDeps) {
+    this.s = deps;
+    for (const { key, value } of new KvRepo(deps.db).list<OpenMeeting>(OPEN_MEETINGS)) this.open.set(key, value);
+  }
 
   /** Joins the clock: a task written with a time arms it, one already due is handled at once. */
   join(clock: RuntimeClock): void {
@@ -72,6 +83,15 @@ export class TaskTimes implements ClockSource {
     this.s.bus.on('calendar.upserted', (event) => {
       if (event.kind !== 'event') return;
       if (event.startAt - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
+    });
+    // whom a meeting reminds can change while its calendar row stays (a company meeting's): the chat says so itself
+    const replacing = (id: string) => [...this.open.values()].some((notice) => notice.id === id);
+    this.s.bus.on('conversation.removed', ({ id }) => { if (replacing(id)) queueMicrotask(() => clock.tick()); });
+    this.s.bus.on('conversation.upserted', (chat) => {
+      if (replacing(chat.id)) { queueMicrotask(() => clock.tick()); return; }
+      const start = chat.settings.when?.start;
+      if (start === undefined || start <= this.s.clock.now()) return;
+      if (start - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
   }
 
@@ -99,17 +119,19 @@ export class TaskTimes implements ClockSource {
 
   run(now: number): void {
     const rings: DueItem[] = [];
+    const told: OneNotice['told'] = new Map();
     for (const { task, at, from } of this.unhandled(now)) {
       if (from > now) continue;
       try {
         if (task.assigneeKind === 'agent') this.wake(task, now);
-        else this.ring(task, at, rings);
+        else this.ring(task, at, rings, told);
       } catch (error) {
         this.s.log?.warn('task time not handled – tried again', { taskId: task.id, error: String(error) });
       }
     }
     this.soon(now, rings);
-    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice); // one due notice per person
+    this.replaceMoved(now);
+    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice, 'always'); // one due notice per person
     for (const { task, from } of this.unplaced()) {
       if (from > now) continue;
       this.tried.set(task.id, task.rev);
@@ -137,14 +159,31 @@ export class TaskTimes implements ClockSource {
     return turn.ahead ? Math.max(ready, changedAt) + turn.ahead * TURN_MS : ready;
   }
 
-  /** The persons' appointments still ahead and not yet noticed; declined ones never. */
+  /** The persons' appointments and meetings still ahead and not yet noticed; declined ones never. */
   private coming(now: number): Array<{ event: CalendarEvent; from: number }> {
     const marks = new NoticedMarks(this.s.db);
-    return new CalendarRepo(this.s.db).personalFrom(now).flatMap((event) => {
+    // a meeting with a time reminds each person in it, a company meeting too (its calendar row is the company's)
+    const meetings = timedMeetings(this.s.db, now).filter((m) => m.start > now).flatMap((m) => m.persons.map((person) => meetingRow(m, person)));
+    return [...new CalendarRepo(this.s.db).personalFrom(now), ...meetings].flatMap((event) => {
       if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return [];
       const from = this.mine(noticeKey(event), event.startAt - SOON_MS, event.updatedAt);
       return from === undefined ? [] : [{ event, from: Math.min(from, event.startAt - 60_000) }]; // before it starts, even out of turn
     });
+  }
+
+  /** A move within the window already replaced the notice in soon(). Otherwise replace it with a short
+   *  correction under the same tag. Never repeat a title after someone loses access. */
+  private replaceMoved(now: number): void {
+    for (const [key, { id, who, start }] of this.open) {
+      if (start > now) {
+        const meeting = timedMeeting(this.s.db, id);
+        if (meeting?.start === start && meeting.persons.includes(who)) continue;
+        tell(this.s, who, { kind: 'todo', tag: `${SOON_TAG}:${key}`, title: 'Meeting reminder withdrawn',
+          body: 'The time or invitation changed.', route: '#/tasks', closeAfterMs: DUE_SHOW_MS }, 'always');
+      }
+      this.open.delete(key);
+      new KvRepo(this.s.db).delete(OPEN_MEETINGS, key);
+    }
   }
 
   private soon(now: number, rings: DueItem[]): void {
@@ -152,8 +191,14 @@ export class TaskTimes implements ClockSource {
       if (from > now) continue;
       try {
         new NoticedMarks(this.s.db).mark(event, now); // stamped first, as a to-do is
+        const key = event.meetingId ? `meeting/${encodeURIComponent(event.ownerId)}/${encodeURIComponent(event.meetingId)}` : noticeKey(event);
+        if (event.meetingId) {
+          const notice = { id: event.meetingId, who: event.ownerId, start: event.startAt };
+          this.open.set(key, notice);
+          new KvRepo(this.s.db).set(OPEN_MEETINGS, key, notice, now);
+        }
         rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
-          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key: noticeKey(event) });
+          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key });
       } catch (error) {
         this.s.log?.warn('appointment not noticed – tried again', { eventId: event.id, error: String(error) });
       }
@@ -180,7 +225,7 @@ export class TaskTimes implements ClockSource {
     return agent !== undefined && agent.archivedAt === undefined && !homeElsewhere(this.s, agent.id);
   }
 
-  private ring(task: Task, at: number, rings: DueItem[]): void {
+  private ring(task: Task, at: number, rings: DueItem[], told: OneNotice['told']): void {
     // 16.12.2026: an ask whose deadline passed unanswered takes its recommended option (catalog.ts deadlineAnswer) – the line
     // in its room says so (tasks/human.ts answer) and its asker is woken as for any answer; the person can still change it.
     const auto = deadlineAnswer(task.widget);
@@ -193,8 +238,8 @@ export class TaskTimes implements ClockSource {
       if (auto) draft.at = deadline; // "Later" reminded before the deadline: that is its time again
     }));
     const item = { who: ownerOf(task)!, title: noticeTitle(task), body: excerpt(task.notes, 160), taskId: task.id };
-    if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
-    else rings.push(item);
+    if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id }, task);
+    else { const last = ringsStill(this.s, task, { who: item.who, told }); if (last !== undefined) rings.push({ ...item, last }); }
   }
 
   private wake(task: Task, now: number): void {

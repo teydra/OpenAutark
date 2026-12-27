@@ -27,6 +27,8 @@
 // identity-sync P8: page → app {t:'link', f: frame} (the page's RPC frames over the app's channel) and {t:'frame', key, html,
 // policy} (an ```app frame for the local entrance); app → page {t:'link', f}, {t:'link.state', up, pc?} (replayed) and
 // {t:'frame', key, ok} (pwa/phone-link.ts).
+// CALL WATCH (app calls in Meetings): page → app {t:'callWatch', open?}, app → page {t:'callWatch', access, available}
+// (replayed; lib/call-watch.ts).
 // PHONE AUDIO 28.11.2026: page → app {t:'phoneAudio', on?}, app → page {t:'phoneAudio', on, available, title, text}
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
@@ -61,7 +63,7 @@
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
 // (replayed, also by itself when it changes); page → app offerAdd {key} – the tap –, app → page offerAdded {key, ok: true, id} |
-// {key, asking: true, digits?} (waits for an Accept beside these 4 digits, a last word follows) | {key, off: true, on} | {key, error}. The app does not switch.
+// {key, asking: true, digits?} (waits until the code is typed on the other device, a last word follows; the app shows the code itself, `digits` came only from 0.3.76-beta.8) | {key, off: true, on} | {key, error}. The app does not switch.
 // SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
 // reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the
@@ -95,7 +97,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'callWatch', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back', 'offers', 'myId.show', 'bubble.tasks']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

@@ -3,7 +3,7 @@
 // server parses frames, runs every request independently (no head-of-line blocking) through
 // the handler table, replies `{id, result}` / `{id, error}` and pushes bus events to the
 // connections subscribed to the event's topic and allowed to see it, each with the payload its
-// scope may see (scopes.ts; a join request's code only the person's: join-codes.ts).
+// scope may see (scopes.ts).
 // Every handler runs as its caller (rpc/caller.ts: the scope) so code further down can narrow what that caller's answer may do (DEV5B).
 // Owns: dispatch, per-connection state (topics, abort signal, in-flight cap), event fan-out
 // (incl. `run.item` → `runs:<agentId>`, and `agent.activity` as chat/live.ts allActivity: each running run's step and
@@ -37,17 +37,19 @@ import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shar
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
+import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { OwnEvents } from './own-events.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
-import { joinEventFor } from './join-codes.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
+import { splitForReader } from './handlers/splits.ts';
+import type { SplitGroupView } from '../../shared/model/splits.ts';
 import { parseFrame } from './connection.ts';
 import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
@@ -321,6 +323,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event.startsWith('message.')) data = chatEvent(this.deps.services(), event, data);
     if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {
@@ -360,10 +363,12 @@ export class RpcServer {
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
+    const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, data)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : projected);
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 

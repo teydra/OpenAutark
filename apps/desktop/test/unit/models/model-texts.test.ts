@@ -16,7 +16,7 @@ import type { Row } from '../../../../../scripts/model-priors/table.mts';
 
 const FIXTURE = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/table-fixture/openrouter-models.json');
 const keyFor = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-const listedModel = (name: string, input: number, more: Partial<Listed> = {}): Listed => ({ name, released: '2026-11-01', price: { input, output: input * 5 }, max: true, inputs: [], places: [], ...more });
+const listedModel = (name: string, input: number, more: Partial<Listed> = {}): Listed => ({ name, released: '2026-11-01', price: { input, output: input * 5 }, max: true, places: [], ...more });
 const rated = (name: string, overall: number, more: Partial<Row> = {}): Row => ({ key: keyFor(name), name, overall, sources: ['epoch', 'arena'], taskCosts: [], solved: [], ...more }) as Row;
 const texts = (rows: Row[], listed: Listed[], firsts: First[] = []) => aboutTexts({ rows, listed, firsts, keyFor });
 /** The same with the table's real keys: a snapshot's date stands behind the base ("novaflash 1214"). */
@@ -24,14 +24,15 @@ const keyedTexts = (rows: Array<[string, number]>, listed: Listed[]) => aboutTex
 /** Boards of forty models each, on which a model takes these places. */
 const on = (places: Record<string, number>) => Object.entries(places).map(([category, rank]) => ({ category, rank, of: 40 }));
 
-test('the system sees by itself what a model is good at: its role, what it takes in, its first places and its weak side', () => {
+test('the system sees by itself what a model is good at: its role, its first places and its weak side', () => {
   const written = texts([rated('Nova 6.3', 60), rated('Vela 5', 48), rated('Pico 1', 20)], [
-    listedModel('Nova 6.3', 8, { inputs: ['pictures', 'files', 'sound'], places: on({ codetovideo: 1, gamedev: 1, pdf: 2, spreadsheet: 31 }) }),
-    listedModel('Vela 5', 8, { inputs: ['pictures'] }), listedModel('Pico 1', 8),
+    listedModel('Nova 6.3', 8, { places: on({ codetovideo: 1, gamedev: 1, pdf: 2, spreadsheet: 31 }) }),
+    listedModel('Vela 5', 8), listedModel('Pico 1', 8),
   ]);
-  assert.equal(written.nova63, 'for leading, hard decisions, final judgement; multimodal (pictures, files, sound); strong at (blind votes): 1st in animation by code, games, 2nd in PDF documents; weaker at spreadsheets (31st of 40+)');
-  assert.equal(written.vela5, 'for most parts of a job, not final judgement; multimodal (pictures)');
-  assert.equal(written.pico1, 'weak overall: only bulk work and tiny pieces with an example; text only');
+  assert.equal(written.nova63, 'for leading, hard decisions, final judgement; strong at (blind votes): 1st in animation by code, games, 2nd in PDF documents; weaker at spreadsheets (31st of 40+)');
+  assert.equal(written.vela5, 'for most parts of a job, not final judgement');
+  assert.equal(written.pico1, 'weak overall: only bulk work and tiny pieces with an example');
+  assert.doesNotMatch(JSON.stringify(written), /multimodal|text only/, 'what reaches a model depends on its route: models/hears.ts says it (13.1.15)');
   const later = texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, { places: on({ codetovideo: 12, gamedev: 1 }) })]);
   assert.doesNotMatch(later.nova63, /animation/, 'the votes changed, and so did the text');
 });
@@ -71,18 +72,18 @@ test('the price never speaks against what a task cost in the same table', () => 
 
 test('a new version has its text from the day the public list names it, and takes the older one\'s place only once tests have rated it', () => {
   const written = texts([rated('Nova 6.2', 55), rated('Nova 6.1', 50), rated('Vela 5', 60)], [
-    listedModel('Nova 6.3', 8, { released: '2026-12-20', inputs: ['pictures'], places: on({ gamedev: 1 }) }),
+    listedModel('Nova 6.3', 8, { released: '2026-12-20', places: on({ gamedev: 1 }) }),
     listedModel('Nova 6.2', 8), listedModel('Nova 6.1', 4, { released: '2026-10-01' }), listedModel('Vela 5', 8), listedModel('Unheard 1', 8),
   ]);
-  assert.equal(written.nova63, 'no test of the table has rated it yet; multimodal (pictures); Nova 6.2 before it: for leading, hard decisions, final judgement; strong at (blind votes): 1st in games');
-  assert.equal(written.nova62, 'for leading, hard decisions, final judgement; newer: Nova 6.3, not tested yet; text only');
+  assert.equal(written.nova63, 'no test of the table has rated it yet; Nova 6.2 before it: for leading, hard decisions, final judgement; strong at (blind votes): 1st in games');
+  assert.equal(written.nova62, 'for leading, hard decisions, final judgement; newer: Nova 6.3, not tested yet');
   assert.equal(written.nova61, 'older version: take Nova 6.2, newer and better, at a higher list price');
   assert.equal(written.unheard1, undefined, 'nothing is known of it: the list\'s own sentence serves (catalog-merge.ts)');
 
   const list = [listedModel('Nova 6.3', 8, { released: '2026-12-20' }), listedModel('Nova 6.2', 8)];
   const once = texts([rated('Nova 6.3', 60, { sources: ['epoch'] }), rated('Nova 6.2', 55)], list);
-  assert.equal(once.nova62, 'for leading, hard decisions, final judgement; newer: Nova 6.3, rated by one test only; text only');
-  assert.equal(once.nova63, 'for leading, hard decisions, final judgement (rated by one test only); text only');
+  assert.equal(once.nova62, 'for leading, hard decisions, final judgement; newer: Nova 6.3, rated by one test only');
+  assert.equal(once.nova63, 'for leading, hard decisions, final judgement (rated by one test only)');
   const twice = texts([rated('Nova 6.3', 60), rated('Nova 6.2', 55)], list);
   assert.equal(twice.nova62, 'older version: take Nova 6.3, newer and better, at the same list price');
   const both = texts([rated('Nova 6.3', 60, { sources: ['epoch'] }), rated('Nova 6.2', 55, { sources: ['epoch'] })], list);
@@ -94,7 +95,7 @@ test('a newer version that is weaker takes nobody\'s place, and "better" is said
   const list = [listedModel('Nova 6.1', 5, { released: '2026-06-01' }), listedModel('Nova 6.2', 5, { released: '2026-09-01' }), listedModel('Nova 6.3', 5, { released: '2026-12-01' }), listedModel('Vela 5', 10)];
   const weaker = texts([rated('Nova 6.1', 52), rated('Nova 6.2', 60), rated('Nova 6.3', 50), rated('Vela 5', 58)], list);
   assert.equal(weaker.nova61, 'older version: take Nova 6.2, newer and better, at the same list price', 'the best newer one, not the newest');
-  assert.match(weaker.nova62, /^for leading, hard decisions, final judgement; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(weaker.nova62, /^for leading, hard decisions, final judgement; newer: Nova 6\.3, rated lower so far$/);
   assert.match(weaker.vela5, /; Nova 6\.2 is as good or better overall at 50% of its list price$/, 'it is still one to compare with');
   const once = texts([rated('Nova 6.1', 52, { sources: ['epoch'] }), rated('Nova 6.2', 60, { sources: ['epoch'] }), rated('Nova 6.3', 53, { sources: ['epoch'] })], list);
   assert.match(once.nova61, /^older version: take Nova 6\.2, newer and better/);
@@ -105,12 +106,12 @@ test('a newer version that is weaker takes nobody\'s place, and "better" is said
   const untested = texts([rated('Nova 6.2', 62, { effort: 'max' }), rated('Nova 6.3', 60, { effort: 'high' })], list);
   assert.equal(untested.nova62, 'older version: take Nova 6.3, newer and about as good, at the same list price');
   const close = texts([rated('Nova 6.2', 60, { effort: 'high' }), rated('Nova 6.3', 62, { effort: 'max' })], list);
-  assert.match(close.nova62, /; newer: Nova 6\.3, about as good; /);
+  assert.match(close.nova62, /; newer: Nova 6\.3, about as good(?:; |$)/);
   // the older one's best score was measured above its rated effort: that one is compared
   const own = rated('Nova 6.2', 32.9, { effort: 'xhigh', efforts: [{ effort: 'max', overall: 37.5 }] });
   const at = (overall: number, effort: 'high' | 'max') => texts([own, rated('Nova 6.3', overall, { effort })], list).nova62;
   assert.equal(at(34, 'high'), 'older version: take Nova 6.3, newer and about as good, at the same list price');
-  assert.match(at(32, 'max'), /; newer: Nova 6\.3, rated lower so far; /);
+  assert.match(at(32, 'max'), /; newer: Nova 6\.3, rated lower so far(?:; |$)/);
   assert.match(texts([own, rated('Vela 5', 34, { effort: 'high' })], [listedModel('Nova 6.2', 20), listedModel('Vela 5', 10)]).nova62, /; Vela 5 is about as good overall at 50% of its list price$/);
 });
 
@@ -123,9 +124,9 @@ test('no text sends an agent to a dated snapshot: the app would show it as the m
 });
 
 test('a model the list names with a date behind it is found by its id', () => {
-  const list = [listedModel('Flow 4 Pro 0423', 2, { id: 'flow-4-pro', inputs: ['pictures'] }), listedModel('Nova 6.3', 20)];
+  const list = [listedModel('Flow 4 Pro 0423', 2, { id: 'flow-4-pro' }), listedModel('Nova 6.3', 20)];
   const written = keyedTexts([['Flow 4 Pro', 50], ['Nova 6.3', 62]], list);
-  assert.match(written.flow4pro, /; multimodal \(pictures\); very cheap for how good it is$/);
+  assert.match(written.flow4pro, /; very cheap for how good it is$/);
 });
 
 test('one new line in the public list changes no other model\'s text, least of all under another maker\'s name', () => {
@@ -136,16 +137,17 @@ test('one new line in the public list changes no other model\'s text, least of a
   assert.deepEqual(other, before, 'the same name from another maker is no version of it');
   const own = texts(rows, [...list, listedModel('Nova 6.9', 1, { maker: 'nova-lab', released: '2026-12-24' })]);
   assert.deepEqual([own.vela5, own.pico1], [before.vela5, before.pico1], 'the best model stays the measure of the others');
-  assert.match(own.nova62, /^for leading, .*; newer: Nova 6\.9, not tested yet; /);
+  assert.match(own.nova62, /^for leading, .*; newer: Nova 6\.9, not tested yet(?:; |$)/);
 });
 
 test('no text is cut in the middle: a long one names fewer areas, then whole parts go, the last ones first', () => {
-  const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, { inputs: ['pictures', 'files', 'sound'],
+  const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, {
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);
-  const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(200).nova63 };
-  assert.equal(written.fewer, `for leading, hard decisions, final judgement; multimodal (pictures, files, sound); strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)} and 2 more`);
-  assert.equal(written.one, `for leading, hard decisions, final judgement; multimodal (pictures, files, sound); strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
-  assert.equal(written.none, 'for leading, hard decisions, final judgement; multimodal (pictures, files, sound)');
+  const written = { three: long(40).nova63, fewer: long(80).nova63, one: long(120).nova63, none: long(250).nova63 };
+  assert.equal(written.three, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)} and 3 more`, 'three areas at most, the others counted');
+  assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(80)}, ${'b'.repeat(80)} and 4 more`);
+  assert.equal(written.one, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
+  assert.equal(written.none, 'for leading, hard decisions, final judgement');
   for (const text of Object.values(written)) assert.equal(noteText(text), text, 'the app takes it as it is');
   assert.ok(NOTE_MAX === 300, 'the workflow checks the same length');
 });
@@ -154,7 +156,7 @@ test("without the public list there is no text at all: the feed's check then kee
   assert.deepEqual(texts([rated('Nova 6.3', 60)], []), {});
 });
 
-test("OpenRouter's list: other routes and repeats of a model are left out, its inputs are the three a text names", async () => {
+test("OpenRouter's list: other routes and repeats of a model are left out", async () => {
   const listing = (id: string, name: string) => ({ id, name, created: 1_797_000_000, pricing: { prompt: '0.000004', completion: '0.00002' }, architecture: { input_modalities: ['text'] } });
   const fetched = JSON.parse(await LISTED.text(async () => Buffer.from(JSON.stringify({ data: [
     listing('nova-lab/nova-6.3', 'Nova Lab: Nova 6.3'), listing('nova-lab/nova-6.3:batch', 'Nova Lab: Nova 6.3 (batch)'), listing('~nova-lab/nova-latest', 'Nova Lab: Nova Latest'),
@@ -164,9 +166,6 @@ test("OpenRouter's list: other routes and repeats of a model are left out, its i
   const list = readListed(readFileSync(FIXTURE, 'utf8'));
   assert.equal(LISTED.file, path.basename(FIXTURE));
   assert.equal(list.length, 22);
-  assert.deepEqual(list.find(({ name }) => name === 'GPT-6.3 Astra')?.inputs, ['pictures', 'files', 'sound']);
-  assert.deepEqual(list.find(({ name }) => name === 'GLM 5.4')?.inputs, []);
-  assert.deepEqual(list.find(({ name }) => name === 'Muse Wonder')?.inputs, ['pictures', 'files', 'sound'], 'no video: Autark hands none to a model');
   assert.equal(list.find(({ name }) => name === 'GPT-6.3 Astra')?.maker, 'openai');
   const models = JSON.parse(readFileSync(FIXTURE, 'utf8')).models as Array<Record<string, unknown>>;
   const astra = models.find(({ name }) => String(name).endsWith('GPT-6.3 Astra'))!;
@@ -176,18 +175,21 @@ test("OpenRouter's list: other routes and repeats of a model are left out, its i
   const named = readListed(JSON.stringify({ models: [copy, ...models] })).filter(({ name }) => name === 'GPT-6.3 Astra');
   assert.deepEqual(named, list.filter(({ name }) => name === 'GPT-6.3 Astra'), 'of two makers\' models with one name the one listed first counts, wherever it stands');
   const free = readListed(JSON.stringify({ models: [...models, { ...astra, id: 'openai/gpt-free', name: 'OpenAI: GPT Free', input: '0', output: '0' }] })).find(({ name }) => name === 'GPT Free');
-  assert.deepEqual([free?.price, free?.inputs, free?.places.length], [undefined, ['pictures', 'files', 'sound'], list.find(({ name }) => name === 'GPT-6.3 Astra')?.places.length], 'no price, and still known for what it takes and its places');
+  assert.deepEqual([free?.price, free?.places.length], [undefined, list.find(({ name }) => name === 'GPT-6.3 Astra')?.places.length], 'no price, and still known for its places');
 });
 
 test('the feed carries the texts, for the apps from before them on every entry of ours; an app shows them before any other note', () => {
+  // a feed from before 27.12.2026 still says what the maker's API takes: the app leaves that out, its route can differ (models/hears.ts)
+  const old = 'for leading; multimodal (pictures, files, sound); Nova 6.2 before it: for simple parts; text only; strong at (blind votes): 1st in games';
+  const clean = 'for leading; Nova 6.2 before it: for simple parts; strong at (blind votes): 1st in games';
   const judgment = { version: '2026-12-24', categories: {}, models: [
     { match: 'nova-6.3*', name: 'Nova 6.3', strengths: {} }, { match: 'vela-5*', name: 'Vela 5', strengths: {} },
     { match: 'some-embed*', name: 'Embed', strengths: {}, note: 'Embeddings for word search only: no chat.' },
   ] };
-  const table = { rows: [], notes: { nova63: 'for leading; text only', 'broken key': 'x', newcomer2: 'for simple parts', empty1: '' } };
+  const table = { rows: [], notes: { nova63: old, 'broken key': 'x', newcomer2: 'for simple parts, text only models beside it', empty1: '', bare1: 'text only' } };
   const { feed } = buildFeed({ judgment, table });
-  assert.deepEqual(feed.notes, { newcomer2: 'for simple parts', nova63: 'for leading; text only' });
-  assert.deepEqual(feed.models.map(({ note }) => note), ['for leading; text only', '', 'Embeddings for word search only: no chat.']);
+  assert.deepEqual(feed.notes, { bare1: 'text only', newcomer2: 'for simple parts, text only models beside it', nova63: old });
+  assert.deepEqual(feed.models.map(({ note }) => note), [old, '', 'Embeddings for word search only: no chat.']);
 
   const app = Priors.parse({ version: 'old', categories: {}, models: [
     { match: 'nova-6.3*', strengths: {}, note: 'weak at animation, written by hand' }, { match: 'vela-5*', strengths: {}, note: 'written by hand' },
@@ -195,11 +197,12 @@ test('the feed carries the texts, for the apps from before them on every entry o
   app.adopt(Priors.parse(JSON.parse(JSON.stringify(feed))));
   const list = parseFeed({ data: [{ id: 'x/vela-5', description: 'A model for long documents.', pricing: { prompt: '0.000002', completion: '0.000006' } }] });
   const noteFor = (model: string) => buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model, name: model, efforts: [] }, priors: app, feed: list }).note;
-  assert.equal(noteFor('x/nova-6.3'), 'for leading; text only');
-  assert.equal(noteFor('x/newcomer-2'), 'for simple parts', 'a model without an entry of ours');
+  assert.equal(noteFor('x/nova-6.3'), clean);
+  assert.equal(noteFor('x/bare-1'), undefined, 'nothing else stood in it');
+  assert.equal(noteFor('x/newcomer-2'), 'for simple parts, text only models beside it', 'a model without an entry of ours; only the whole part goes, never words inside a sentence');
   assert.equal(noteFor('x/vela-5'), 'OpenRouter says: "A model for long documents."', "an app's old hand-written text is gone");
   const local = buildModel({ provider: 'ollama', engine: 'compatible', listed: { model: 'nova-6.3:8b', name: 'nova-6.3:8b', efforts: [] }, priors: app });
-  assert.notEqual(local.note, 'for leading; text only', 'measured on the hosted model, not on the small copy on this PC');
+  assert.ok(app.wrote(clean) && ![old, clean].includes(local.note ?? ''), 'measured on the hosted model, not on the small copy on this PC');
 });
 
 test('no text on what a model is good at stands in our own file: an entry\'s note says only what a thing is', () => {

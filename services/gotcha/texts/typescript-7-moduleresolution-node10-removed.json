@@ -1,0 +1,27 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "TypeScript 7: error TS5108: Option 'moduleResolution=node10' has been removed",
+  "short": "A bundler builds your code: set \"moduleResolution\": \"bundler\". Node runs the output of tsc: set \"module\": \"nodenext\" and delete the line moduleResolution. \"ignoreDeprecations\": \"6.0\" no longer helps in 7.",
+  "way": "set moduleResolution bundler, or module nodenext for plain Node",
+  "expected": "A tsconfig.json with \"moduleResolution\": \"node\" compiles, as it did in TypeScript 5.",
+  "got": "error TS5108: Option 'moduleResolution=node10' has been removed. Please remove it from your configuration.",
+  "why": "TypeScript 6.0 marked a group of old settings, 7.0 (8 Jul 2026) removed them: target es5, moduleResolution node, node10 and classic, module amd, umd and system, outFile, baseUrl, downlevelIteration, and false for esModuleInterop, allowSyntheticDefaultImports and alwaysStrict. For outFile, baseUrl and downlevelIteration the code is TS5102 instead of TS5108. The message says node10 although your file says node; both mean the same.",
+  "fix": "Bundler (Vite, webpack, esbuild): \"module\": \"esnext\", \"moduleResolution\": \"bundler\".\nNode runs the output: \"module\": \"nodenext\" and no moduleResolution. Relative imports in ES modules then need the ending .js.\nCommonJS output without new endings: \"module\": \"commonjs\", \"moduleResolution\": \"bundler\".\nLeaving moduleResolution out works too: version 7 then derives it from module.",
+  "check": "npx tsc --version   7.x is this case. tsc names every removed setting of the file in one run. With module amd, umd or system a line TS5095 about 'bundler' can come first, although your file does not say bundler; it goes when module is changed.",
+  "applies": "TypeScript 7.0 and later. Run on 7.0.2 and 7.1.2, Linux. In 6.0 the same settings give TS5107 or TS5101, and there \"ignoreDeprecations\": \"6.0\" still helps.",
+  "how": "did",
+  "sources": [
+    "https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/",
+    "https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/"
+  ],
+  "missing": "",
+  "tags": [
+    "typescript",
+    "typescript-7",
+    "tsconfig",
+    "module-resolution",
+    "since:2026-07"
+  ]
+}

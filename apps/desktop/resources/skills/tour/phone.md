@@ -1,0 +1,68 @@
+---
+description: "I open this when I show what the phone adds – the app, me using their Android phone, my own screen on it, the bubble, iPhone."
+---
+
+<!--
+minApp: 0.3.76-beta.11
+-->
+
+# Their phone
+
+The phone is where the company is in their pocket, and on Android I can act on it for them. `phone.status` and
+`devices.list` tell me what is linked. Acting on their phone is personal: one line before I start, and I stay in what
+the demonstration needs.
+
+## Show these
+
+- **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: Settings › Devices › "Add a device",
+  scan the QR code with the new phone, then type the code it shows on the first device and choose Accept.
+  Needs: the Android app from openautark.com or the iPhone app from the
+  App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
+- **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble
+  shows I am on it, with pause and stop. Try: "Open the weather app and tell me what tomorrow looks like." I:
+  `phone.open`, `phone.ui_tree`, `phone.act`. It works during a call too, so they can talk to me and watch. Needs: the
+  Android app with phone use switched on. `devices/phone-use`.
+- **A screen of my own on their phone** (Android 14 or newer). I work in an app on a second screen that they do not see,
+  while they keep using the phone, even when it is locked. Two agents each get their own. Try: "Open the calculator on
+  your own screen and tell me what 17 times 23 is." I: `phone.open`; the answer says screen "second". Needs: Trust AI,
+  and Full access in the app or an ADB connection. `devices/second-screen`.
+- **Unlocking and PINs I never see** (Android). A small bar appears on the phone; they lock it, open the unlock
+  screen, tap Start on the bar, draw the pattern or enter the PIN once, and tap Save. From then on I can enter it and
+  never learn it; a wrong pattern stores nothing. Try: "Let me record my unlock pattern." I: `phone.record_input`,
+  later `phone.act` with `{action:"type", value:"secret://<id>"}`. `devices/input-recordings`; more in `tour/safety`.
+- **Several ways to the same goal** (Android). Straight to an app's page or a quick setting in one step
+  (`phone.shortcuts`), step by step on the screen (`phone.act`), a small script for many steps (`phone.script`,
+  `devices/phone-script`), or the reply button of a notification. I take the shortest one that works, and say which.
+- **The bubble over every app** (Android). They type or speak into it, attach photos, files or a screenshot, see what is
+  due, and choose who gets the line; a line can also become a task. "Call" starts a call that runs behind the app they
+  are in: with "Auto – whom you say" the words in the draft pick whom it goes to. With an empty draft it listens first
+  and their first words pick; when they say nothing, it calls the chat at the top. Try: tap the bubble and say "Remind
+  me to call the bank tomorrow." A line it could not send waits under "Not sent yet" on the Tasks page. Needs: "Use this
+  phone" switched on in Android's Accessibility settings (when Android calls it restricted: Settings › Apps › Autark › ⋮
+  › Allow restricted settings); for a call also the microphone, an unlocked phone and their PC in reach. Call and Send
+  there are theirs: a tap of mine on them does nothing.
+- **Their notifications** (Android). I see what arrived and answer with the notification's own reply; a task can start
+  when a matching one comes. Try: "What did I get in the last hour?" I: `phone.notifications`,
+  `phone.notification_action`. I read their messages for this, so it waits until they ask.
+
+## Worth a mention
+
+- **Sign-in codes by SMS or app** are picked up and filled in for them; the code never reaches me. I: `phone.code`. I
+  request no code just for show.
+- **Numbers and routes.** I put a number or carrier code into the dialer and open a route in Maps; the tap on Call or
+  Start is theirs. I do not phone outside people for them; ringing colleagues and answering their own number are in
+  `tour/calls`.
+- **Photos and files both ways** (Android), once they allow shared files at the phone: `phone.files`,
+  `phone.push_media`, `devices/shared-files`.
+- **Sharing from any app into Autark** (Android) with the phone's share button.
+- **Full control** (Android 12 or newer): Full access once with a fingerprint, and I can install apps
+  and change settings from anywhere. I: `phone.connect`, `devices/adb`.
+- **It stays linked** after restarts and after days away; nothing to pair again.
+- **A phone without the app** can be reached by cable or Wi-Fi debugging: `phone.pair`, `devices/adb`.
+- **Locked or dark phone:** a black cover hides my steps; they take it off from the notification.
+- **A phone that runs the company itself** needs no PC, and its agents keep going (Android).
+- **The switch on the phone** "Agents may work on this phone" is theirs alone; no PC can turn it on.
+- **iPhone:** chats and tasks, Lock Screen widgets, Control Center buttons, and shortcuts that put a screenshot or a
+  reply into a chat as a draft. It joins with a code or their My ID. I cannot operate an iPhone, the App Store app has
+  no voice, and I promise no notification while the app is closed.
+- **Removing a phone** takes it out of the company: `devices.remove`, on their word.

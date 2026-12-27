@@ -37,12 +37,14 @@ export interface SectionInfo {
 }
 
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
+/** The person's own rows on General (PersonPrefs.tsx), in the PC window too. */
+const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring'];
 
 /** Icon, gates and search words of every page; what it is and holds says shared/model/settings-pages.ts. */
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.
-  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio'] },
+  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', ...PREFERENCE_WORDS] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
     'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
@@ -62,10 +64,6 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
-  { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [
-    'profile', 'name', 'your name', 'photo', 'picture', 'avatar', 'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications',
-    'ringtone', 'ring tone', 'ring',
-  ] },
   { id: 'calendar', icon: 'calendar-blank', requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
     'work start', 'work end', 'client id', 'client secret', 'own google app',
@@ -97,7 +95,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
   { id: 'plugins', icon: 'plus', requires: ['plugins.list'], keywords: [
-    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code', 'discover', 'install', 'find',
+    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
   ] },
   { id: 'about', icon: 'info', requires: [], keywords: ['beta',
     'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',
@@ -115,7 +113,7 @@ const PC_PAGE = SECTIONS.find((section) => section.id === 'pc')!;
 const PC_WINDOW: readonly SectionInfo[] = SECTIONS.filter((section) => section !== PC_PAGE).map((section) => ({
   ...section,
   ...(section.scope === 'pc' ? { scope: 'device' as const } : {}),
-  ...(section.id === 'general' ? { keywords: [...APPEARANCE_WORDS, ...PC_PAGE.keywords] } : {}),
+  ...(section.id === 'general' ? { keywords: [...APPEARANCE_WORDS, ...PREFERENCE_WORDS, ...PC_PAGE.keywords] } : {}),
 }));
 
 /** The pages Settings has where it is open (place.ts), in order. */

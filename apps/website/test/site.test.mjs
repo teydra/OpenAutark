@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -40,6 +40,40 @@ test('Search Console: every built page of the site carries the one verification 
     const html = readFileSync(join(root, 'dist', f), 'utf8');
     const head = html.slice(0, html.indexOf('</head>'));
     assert.equal(head.split(tag).length - 1, 1, `${f}: the tag must appear once in <head>`);
+  }
+});
+
+test('the switch of the plugin store: while it is off nothing of the site leads to the plugin page, which stays ready', async () => {
+  const { PLUGINS_OPEN } = await import('../src/config.mjs');
+  checkStore(root, site.url, PLUGINS_OPEN);
+  assert.ok((await import('../src/pages/plugins.mjs')).default(rel).includes('<h2 id="trust"'), 'the page itself can be built at any time');
+});
+
+function checkStore(folder, url, open) {
+  const dist = join(folder, 'dist');
+  const base = new URL(url + '/').pathname;
+  const dir = join(dist, ...base.split('/').filter(Boolean));
+  const read = (file) => readFileSync(join(dir, file), 'utf8');
+  assert.equal(existsSync(join(dir, 'plugins/index.html')), open);
+  assert.equal(read('index.html').includes('href="' + base + 'plugins/"'), open, 'footer');
+  assert.equal(read('sitemap.xml').includes('<loc>' + url + '/plugins/</loc>'), open, 'sitemap');
+  if (!open) for (const file of readdirSync(dist, { recursive: true }).map(String)) {
+    if (/\.(html|xml|txt|json)$/.test(file)) assert.doesNotMatch(readFileSync(join(dist, file), 'utf8'), /\/plugins\/|teydra\/autark-plugins/, file);
+  }
+}
+
+test('open the store and close it again under a path prefix: no page or link left behind', (t) => {
+  // A sibling so the guest page can still read ../desktop. Never build over the site's own dist or edit its config.
+  const copy = mkdtempSync(join(root, '..', '.site-store-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true, maxRetries: 3 }));
+  for (const name of ['build.mjs', 'src', 'public', 'worker/release-map.mjs']) cpSync(join(root, name), join(copy, name), { recursive: true });
+  const file = join(copy, 'src/config.mjs');
+  const original = readFileSync(file, 'utf8');
+  const url = 'https://host.example/autark';
+  for (const open of [true, false]) {
+    writeFileSync(file, original.replace(/export const PLUGINS_OPEN = (true|false);/, 'export const PLUGINS_OPEN = ' + open + ';'));
+    execFileSync(process.execPath, ['build.mjs'], { cwd: copy, env: { ...process.env, SITE_URL: url, OFFLINE: '1' } });
+    checkStore(copy, url, open);
   }
 });
 
@@ -101,7 +135,28 @@ test('home: hero with one auto download button, three steps, footer – no platf
 test('/pair/ stays out of search, keeps the typed ID and offers the Android app with the Android page as fallback', async () => {
   const html = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(html.includes('noindex') && html.includes('data-pair-id') && html.includes('data-pair-copy'));
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes("link.slice(link.lastIndexOf('#') + 1)"), 'the code shown stands behind the last # of the link');
+  assert.ok(js.includes('${location.pathname}#${link') && !js.includes('?id='), 'the app gets the whole link');
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
+});
+
+test('/pair/ Copy: the nine digits, which every app\'s code field takes, also from a link with the company\'s key', async () => {
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  const digits = '811926419', key = 'A'.repeat(43);
+  for (const os of ['iphone', 'android', 'mac', 'windows']) for (const hash of [`#${digits}`, `#${key}#${digits}`, `#${key}%23${digits}`]) {
+    const part = () => ({ hidden: true, textContent: '', dataset: { package: 'p', fallback: 'f' }, classList: { add() {} }, addEventListener(_, press) { this.press = press; } });
+    const parts = Object.fromEntries(['[data-pair-id]', '[data-pair-copy]', '[data-pair-ios]', '[data-pair-open]', 'span'].map((name) => [name, part()]));
+    const copied = [];
+    new Function('$', 'location', 'navigator', 'os', block)((name) => parts[name], { hash, host: 'openautark.com', origin: 'https://openautark.com', pathname: '/pair/' }, { clipboard: { writeText: async (text) => { copied.push(text); } } }, os);
+    assert.equal(parts['[data-pair-id]'].textContent, digits);
+    await parts['[data-pair-copy]'].press();
+    assert.deepEqual(copied, [digits], `${os} ${hash}`);
+    assert.equal(parts.span.textContent, 'Copied');
+    if (os === 'android') assert.ok(parts['[data-pair-open]'].href.includes(`/pair/${decodeURIComponent(hash)}#Intent;`), 'opening hands the whole link on');
+  }
 });
 
 test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {

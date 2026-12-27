@@ -21,7 +21,7 @@ const PEOPLE_MAX = 8;
 const READ_MAX = 200;
 
 /** The people whose tasks live here: an employee's PC also names its company's people (people.list), but not what they see. */
-function peopleHere(s: PeopleListsDeps): string[] {
+export function peopleHere(s: PeopleListsDeps): string[] {
   const others = (s.people?.list() ?? []).filter((person) => person.id !== HUMAN_ID && person.status === 'active' && s.people?.get(person.id));
   return [HUMAN_ID, ...others.map((person) => person.id)];
 }
