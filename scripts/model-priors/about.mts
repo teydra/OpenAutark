@@ -56,7 +56,7 @@ const LEAST_RANKED = 20;
 const STRONG = { place: 5, share: 0.2 };
 /** Areas named in one text, strong and weak, fewer from step to step where it gets too long; the strong ones left out are counted. */
 interface Named { strong: number; weak: number }
-const NAMED: readonly Named[] = [[5, 2], [4, 2], [3, 2], [2, 2], [2, 1], [1, 1]].map(([strong, weak]) => ({ strong, weak }));
+const NAMED: readonly Named[] = [[3, 2], [2, 2], [2, 1], [1, 1]].map(([strong, weak]) => ({ strong, weak }));
 /** Weaker: in the lower part of a board (share of its length), and this far below the model's usual place, known from as many boards. */
 const WEAK = { place: 0.4, below: 0.3, boards: 4 };
 /** At this share of the other list price a model counts as much cheaper. */

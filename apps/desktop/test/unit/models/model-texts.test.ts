@@ -143,8 +143,9 @@ test('one new line in the public list changes no other model\'s text, least of a
 test('no text is cut in the middle: a long one names fewer areas, then whole parts go, the last ones first', () => {
   const long = (length: number) => texts([rated('Nova 6.3', 60)], [listedModel('Nova 6.3', 8, {
     places: on(Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((letter) => [letter.repeat(length), 1]))) })]);
-  const written = { fewer: long(40).nova63, one: long(120).nova63, none: long(250).nova63 };
-  assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)}, ${'d'.repeat(40)}, ${'e'.repeat(40)} and 1 more`);
+  const written = { three: long(40).nova63, fewer: long(80).nova63, one: long(120).nova63, none: long(250).nova63 };
+  assert.equal(written.three, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(40)}, ${'b'.repeat(40)}, ${'c'.repeat(40)} and 3 more`, 'three areas at most, the others counted');
+  assert.equal(written.fewer, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(80)}, ${'b'.repeat(80)} and 4 more`);
   assert.equal(written.one, `for leading, hard decisions, final judgement; strong at (blind votes): 1st in ${'a'.repeat(120)} and 5 more`);
   assert.equal(written.none, 'for leading, hard decisions, final judgement');
   for (const text of Object.values(written)) assert.equal(noteText(text), text, 'the app takes it as it is');
