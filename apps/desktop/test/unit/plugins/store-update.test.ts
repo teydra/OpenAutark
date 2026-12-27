@@ -241,17 +241,17 @@ test('an update that cannot take its place puts the old version back', async (t)
 });
 
 test('installed again while the folder of before could not get back into its place: first it does, with one\'s own files', async (t) => {
-  let blocked = '';
-  const { s, w } = await market(t, { store: { step: (name) => { if (blocked && name === 'move') { writeFileSync(blocked, 'in the way'); throw new Error('the disk said no'); } } } });
+  let held = false;
+  const { s, w } = await market(t, { store: { step: (name) => { if (held && (name === 'move' || name === 'back')) throw new Error('the disk said no'); } } });
   s.put('ada.hi', ONE);
   await install(w, 'ada.hi');
   w.write('hi/mine.txt', 'my own');
   await next(s, w);
-  blocked = w.dir('hi');
+  held = true;
   await assert.rejects(install(w, 'ada.hi'), /the disk said no/);
+  assert.ok(!existsSync(w.dir('hi')), 'its place is empty');
   await assert.rejects(look(w, 'ada.hi'), refused('conflict', /still holds its folder from before/));
-  rmSync(blocked);
-  blocked = '';
+  held = false;
   assert.equal((await look(w, 'ada.hi')).update?.changedHere, 0, 'it is an update again, not a new plugin');
   assert.deepEqual(whole(w, 'hi'), { ...ONE, 'mine.txt': 'my own' });
   await install(w, 'ada.hi');
