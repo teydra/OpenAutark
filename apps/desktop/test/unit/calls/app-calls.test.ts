@@ -294,6 +294,24 @@ test('a second call under the same key ends the first; a restarted phone app kee
   assert.equal(r.chats.get(second.meetingId!)!.archivedAt, undefined);
 });
 
+test('after the phone app started anew during a call, its meeting offers no button any more', async (t) => {
+  const r = rig(t);
+  const asked = phoneActs(r, () => ['hangup']);
+  const phone = r.ownPhone();
+  await r.on(phone);
+  const id = (await r.report(phone, { call: 'b-c1' })).meetingId!;
+  await r.report(phone, { call: 'b-c1', state: 'active' });
+  await settle();
+  assert.deepEqual(r.chats.get(id)!.settings.source?.can, ['hangup']);
+  const sent = asked.length;
+  await r.report(phone, { call: 'b-c2', state: 'active' });
+  await r.report(phone, { call: 'b-c2', state: 'active' });
+  await settle();
+  assert.deepEqual(r.chats.get(id)!.settings.source?.can, []);
+  await assert.rejects(phone.call('appCalls.act', { meetingId: id, action: 'hangup' }), /on the phone itself/);
+  assert.equal(asked.length, sent);
+});
+
 test('what the phone no longer shows is closed, for that phone only', async (t) => {
   const r = rig(t);
   const first = r.ownPhone('dev_a', 'First phone');

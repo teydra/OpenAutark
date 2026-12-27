@@ -187,6 +187,16 @@ public final class CallWatchRuleTest {
         check(post(rule, real(app, "call", CallWatchRule.ONGOING, false, false)) == null, "CallStyle outgoing, dialing");
     }
 
+    private static void nameChanges() {
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report ring = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ava");
+        rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        check(rule.ownButtons("k"), "answered under its name: its buttons");
+        check(rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ben") == null && !rule.ownButtons("k"), "another name in the running call: no button");
+        rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        check(rule.ownButtons("k") && "k".equals(rule.find("k", ring.call)), "its own name again: its buttons");
+    }
+
     private static void wiring() throws java.io.IOException {
         String manifest = source("app/src/main/AndroidManifest.xml"), lite = source("app/src/playLite/AndroidManifest.xml");
         check(manifest.contains("android:name=\".CallWatch\"") && manifest.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
@@ -249,6 +259,7 @@ public final class CallWatchRuleTest {
         otherAppsNotice();
         secondCaller();
         waitingCall();
+        nameChanges();
         wiring();
         System.out.println("CallWatchRuleTest PASS (" + assertions + " checks)");
     }
