@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { oldRemoved, removeOldLines, startOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { RECLAIM_NS } from '../../../src/runtime/files/references.ts';
 import { askTarget } from '../../../src/runtime/people/ask-target.ts';
 import { ConversationRepo, OLD_READ } from '../../../src/runtime/chat/conversation-repo.ts';
@@ -268,7 +269,7 @@ test('a chat set to keep everything between two portions keeps all that is left'
   assert.equal(left().length, 300);
 });
 
-test('what hung on a line goes with it: its file, the state of its blocks, its place in the search', async (t) => {
+test('expiry clears blocks and search, not a file a kept step of a finished run can still name', async (t) => {
   const f = rpcFixture();
   t.after(f.cleanup);
   f.org.add(agent(AVA, 'Ava'));
@@ -277,12 +278,18 @@ test('what hung on a line goes with it: its file, the state of its blocks, its p
   const file = await f.services.files.put(new TextEncoder().encode('the plan'), 'plan.txt');
   const first = f.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'orchid', attachments: [{ fileId: file.id, name: 'plan.txt', mime: file.mime, size: file.size }] });
   f.db.run(`INSERT INTO kv (ns, key, value, updated_at) VALUES ('block_state', ?, '{}', 0), ('block_state', 'msg_other:0', '{}', 0)`, [`${first.id}:0`]);
+  f.db.run("INSERT INTO runs (id, agent_id, trigger, status, ended_at) VALUES ('run_plan', ?, 'message', 'done', ?)", [AVA, f.clock.now()]);
+  f.db.run("INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_plan', 'run_plan', 1, 'tool_call', 'files.read', ?, ?)",
+    [JSON.stringify({ callId: 'plan', args: { file: file.id } }), f.clock.now()]);
+  new KvRepo(f.db).set('fold', AVA + '|main', { at: f.clock.now(), keep: ['ri_plan'], hidden: [], rewritten: {} }, f.clock.now());
   daily(f, chat.id, 12);
   f.clock.advance(60 * DAY);
   const queued = () => f.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ?', [RECLAIM_NS]).map((row) => row.key);
   assert.deepEqual(queued(), []);
   await removeOldLines(f.services);
-  assert.deepEqual(queued(), [file.id]);
+  assert.deepEqual(queued(), [], 'expiry never queues a stored file');
+  const kept = f.db.get<{ id: string }>("SELECT json_extract(data, '$.args.file') AS id FROM run_items WHERE id = 'ri_plan'")!;
+  assert.equal(new TextDecoder().decode(await f.services.files.read(kept.id)), 'the plan');
   assert.deepEqual(f.db.all<{ key: string }>(`SELECT key FROM kv WHERE ns = 'block_state'`).map((row) => row.key), ['msg_other:0']);
   assert.deepEqual(f.chats.search('orchid'), []);
   assert.equal(Number(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages_fts')!.n), 10);

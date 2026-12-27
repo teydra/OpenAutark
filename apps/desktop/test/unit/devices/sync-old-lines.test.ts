@@ -5,6 +5,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { removeOldLines, wentOld } from '../../../src/runtime/chat/old-lines.ts';
+import { existsSync } from 'node:fs';
+import { needBlob } from '../../../src/runtime/devices/sync/blobs.ts';
+import { Blobs } from '../../../src/runtime/files/store.ts';
+import { tempDir } from '../store/helpers.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { agent } from '../chat/harness.ts';
 import { BEN, employee } from './ceo-net.ts';
@@ -168,6 +172,41 @@ test('the time chosen last counts on both PCs, also against a newer change of th
   relink(net);
   await settled();
   assert.equal(unitCalls(net, 'conversations').length, calls, 'both have the same: nothing goes back and forth');
+});
+
+test('a PC can first open an attachment after its message expired on the only PC with the bytes', async (t) => {
+  const { net, pc } = rig(t);
+  const a = pc('dev_a');
+  const b = pc('dev_b');
+  const store = (one: Pc) => {
+    const temp = tempDir();
+    const { db, clock, services } = one.h;
+    const files = new Blobs({ db, clock, blobs: temp.dir, log: services.log });
+    services.files = files;
+    t.after(() => { files.cleanup.dispose(); temp.cleanup(); });
+    return { files, paths: { ...services.paths, blobs: temp.dir } };
+  };
+  const here = store(a);
+  const there = store(b);
+  link(a, b);
+  const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id;
+  const file = await here.files.put(new TextEncoder().encode('the plan'), 'plan.txt');
+  const first = say(a, chat, 'open later', { attachments: [{ fileId: file.id, name: file.name, size: file.size, mime: file.mime }] });
+  await settled();
+  assert.ok(there.files.get(file.id), 'the file card arrived');
+  assert.equal(existsSync(there.files.path(file.id)), false);
+  net.up = false;
+  daily(net, a, chat, 1, 45);
+  await clean(a);
+  await here.files.cleanup.idle();
+  assert.ok(wentOld(a.h.db, first.id));
+  net.up = true;
+  relink(net);
+  await settled();
+  const line = b.h.chats.messages(chat, { limit: 100 }).find((m) => m.id === first.id);
+  assert.equal(line?.attachments?.[0]?.fileId, file.id, 'the other PC still has the message');
+  assert.ok(await needBlob({ ...b.h.services, ...there }, file.id));
+  assert.equal(new TextDecoder().decode(await there.files.read(file.id)), 'the plan');
 });
 
 test('a file cleaned up on one PC stays on the other, and comes again when it is sent again', async (t) => {
