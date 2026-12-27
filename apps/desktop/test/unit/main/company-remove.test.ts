@@ -19,6 +19,8 @@ import path from 'node:path';
 import { companiesDir, remainingCompanies, startingCompany } from '../../../src/main/companies.ts';
 import { moveFirstData, removeCompany, returnedCompanies, sweepRemoved, type RemoveDeps, type SweepDeps } from '../../../src/main/company-remove.ts';
 import { HostServices, type HostServicesDeps } from '../../../src/main/host-services.ts';
+import { commitStop, FOLLOW_FILE } from '../../../src/host/company-loading.ts';
+import { openStop, prepareStop } from '../../../src/host/stop-mark.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 
@@ -153,6 +155,55 @@ test('company.remove of another running company asks it to remove itself, then s
   const r = removeDeps(p.companies, 'company-2');
   await removeCompany({ id: 'company-3' }, r.deps);
   assert.deepEqual(r.calls, ['call company-3 company-3', 'sweep']);
+});
+
+/** company-3 is being added and somebody pressed Stop; `waits`: it was filling, so it has to say first what it still owes. */
+function stopping(p: ReturnType<typeof pc>, waits: boolean) {
+  const dir = path.join(p.dir, 'company-3'), operation = 'c'.repeat(32), stop = operation + 'd'.repeat(32);
+  writeFileSync(path.join(dir, FOLLOW_FILE), JSON.stringify({ key: 'shop', from: 'first', operation, stop: { nonce: stop, pid: process.pid } }));
+  openStop(dir, stop, waits);
+  return { dir, stop, runs: () => writeFileSync(path.join(dir, 'runtime.json'), JSON.stringify({ port: 1, token: 'tok', pid: process.pid })) };
+}
+
+test('27.12.2026 an add that is stopped: only its own claim removes it, and one that was filling is asked first, once', async () => {
+  for (const waits of [false, true]) {
+    const p = pc();
+    const { dir, stop } = stopping(p, waits);
+    const r = removeDeps(p.companies, 'company-2');
+    assert.equal(await code(() => removeCompany({ id: 'company-3', stop: 'c'.repeat(64) }, r.deps)), 'conflict', 'another claim');
+    assert.equal(await code(() => removeCompany({ id: 'company-3', stop: undefined }, r.deps)), 'conflict', 'a stop that names none is no ordinary removal');
+    assert.deepEqual([existsSync(path.join(dir, REMOVED_FILE)), r.calls], [false, []]);
+    assert.equal(await code(() => removeCompany({ id: 'company-3', stop }, r.deps)), waits ? 'unavailable' : 'none');
+    assert.deepEqual([existsSync(path.join(dir, REMOVED_FILE)), r.calls], waits ? [false, []] : [true, ['sweep']]);
+  }
+  const answers: Array<[string, (dir: string, stop: string) => boolean, string]> = [
+    ['it says no', () => false, 'unavailable'],
+    ['it decided, and its answer came too late', (dir, stop) => { assert.ok(prepareStop(dir, stop) && commitStop(dir, stop)); return false; }, 'none'],
+    ['it decided, and another sweep was faster', (dir, stop) => { assert.ok(prepareStop(dir, stop) && commitStop(dir, stop)); renameSync(dir, path.join(tmp, `bin-${++n}`)); return true; }, 'none'],
+  ];
+  for (const [what, answer, expected] of answers) {
+    const p = pc();
+    const { dir, stop, runs } = stopping(p, true);
+    runs();
+    const r = removeDeps(p.companies, 'company-2');
+    const asked: unknown[] = [];
+    r.deps.call = async (at, id, claim) => { asked.push([at, id, claim]); return answer(at, claim!); };
+    assert.equal(await code(() => removeCompany({ id: 'company-3', stop }, r.deps)), expected, what);
+    assert.deepEqual(asked, [[dir, 'company-3', stop]], what);
+    assert.deepEqual(r.calls, expected === 'none' ? ['sweep'] : [], what);
+  }
+});
+
+test('27.12.2026 an add stopped in its own window: it goes only once it was decided, then this app ends as after any removal', async () => {
+  const p = pc();
+  const { dir, stop } = stopping(p, true);
+  const r = removeDeps(p.companies, 'company-3');
+  assert.equal(await code(() => removeCompany({ id: 'company-3', stop }, r.deps)), 'unavailable');
+  assert.equal(r.calls.length, 0, 'nothing ends, nothing starts');
+  assert.ok(prepareStop(dir, stop) && commitStop(dir, stop));
+  assert.deepEqual(await removeCompany({ id: 'company-3', stop }, r.deps), { ok: true });
+  assert.equal(r.calls.at(-1), 'quit');
+  assert.ok(!r.calls.some((line) => line.startsWith('call')), 'it does not ask itself');
 });
 
 function sweepDeps(companies: { first: string; dir: string }, options: { refuse?: boolean; now?: number } = {}) {

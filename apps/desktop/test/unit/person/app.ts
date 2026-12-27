@@ -16,6 +16,7 @@ import { addMine } from '../../../src/runtime/person/join-tool.ts';
 import { removeMine } from '../../../src/runtime/person/remove-tool.ts';
 import type { MyIdService } from '../../../src/runtime/person/service.ts';
 import { startMyId, type MyIdStart } from '../../../src/runtime/person/start.ts';
+import { register as companies } from '../../../src/runtime/rpc/handlers/companies.ts';
 import { register } from '../../../src/runtime/rpc/handlers/my-id.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { localAgentTurn, type ToolContext, type ToolDef, type ToolOutput } from '../../../src/runtime/tools/types.ts';
@@ -109,6 +110,7 @@ export function open(_t: TestContext, at: Root, { id = null, person = ANNA, seed
   at.close.push(() => { wiring.stop(); if (!device) db.close(); });
   const table = new HandlerTable();
   register(table);
+  companies(table); // myId.stopLoad belongs to the existing company menu, even with My ID off
   return {
     s, db, dir, bus, seen, mode: given, wiring,
     call: async <T>(method: string, params: unknown = {}, scope: ClientScope = WINDOW): Promise<T> =>

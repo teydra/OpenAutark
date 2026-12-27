@@ -90,7 +90,7 @@ export interface HostOps {
    * 16.11.2026: takes a company off this PC (main/company-remove.ts): marks it, stops it, moves its folder to the recycle
    * bin; `name` (its label) names it in the notice. Main answers first; the company open here quits on the next tick.
    */
-  'company.remove': { args: { id: string | null; name?: string }; result: { ok: true } };
+  'company.remove': { args: { id: string | null; name?: string; stop?: string }; result: { ok: true } };
   /**
    * B-076: someone watches side tab `tab` from another PC or a phone (main/side-driver/caster.ts): `on` wakes the page,
    * starts its screencast or renews it (it ends a minute after the last renewal), off ends it now. Frames reach the

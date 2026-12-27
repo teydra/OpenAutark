@@ -14,6 +14,7 @@
 // snapshot (a failed backup removes what it wrote).
 
 import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
+import { STOPPING } from '../../host/stop-mark.ts';
 import { USER_HOME_FILE } from '../../host/user-home.ts';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -53,7 +54,7 @@ const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_F
  */
 export const isTempFile = (name: string): boolean => name.endsWith('.tmp') || name.endsWith('.part');
 /** An entry of <data> the backup leaves out: listed above, one of Electron's own (Chromium keeps them open: a copy fails on a locked file), or a temp file. */
-const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || entry.endsWith('.workforce-lock') || entry.endsWith(REPLACING) || isElectronProfileEntry(entry) || isTempFile(entry);
+const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || entry.endsWith('.workforce-lock') || entry.endsWith(REPLACING) || entry.startsWith(STOPPING) || isElectronProfileEntry(entry) || isTempFile(entry);
 
 /**
  * Copies one entry (file or folder, recursively) into the snapshot without temp files or the folders in `skip`. A file

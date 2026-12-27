@@ -25,6 +25,9 @@ import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLoc
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
+import { requireOwnScreen } from '../../person/own-screen.ts';
+import { stopLoad } from '../../remote/load-rows.ts';
+import { loadingOf } from '../../remote/loading.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { pairText } from '../../../shared/company/index.ts';
@@ -135,7 +138,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const { app } = ctx.services.host;
-    const entries = withOwnFacts(ctx.services, seen(ctx));
+    const entries = withOwnFacts(ctx.services, seen(ctx).filter((entry) => !entry.loading || entry.current));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
     const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(forAgent) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
@@ -144,30 +147,58 @@ export function register(table: HandlerTable): void {
     type: 'object', description: 'the companies the person has on their other devices and not on this PC, each with the device that has it', properties: {}, additionalProperties: false,
   } }, async (_params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Add companies on the PC.');
-    return { offers: await ctx.extras.offers.forThisPc() };
+    return { offers: await ctx.extras.offers.forThisPc(!!desktop(ctx)) };
   });
   table.add('companies.addHere', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'adds a company of companies.offers (`key`) to this PC, without a code; `ask`: it was taken out on another device, and the code this one then shows is typed on a device of the company',
     properties: { key: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }, required: ['key'], additionalProperties: false,
-  } }, ({ key }, ctx) => {
+  } }, async ({ key }, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Add companies on the PC.');
-    return ctx.extras.offers.addHere(key);
+    const answer = await ctx.extras.offers.addHere(key);
+    const dir = 'ok' in answer && companyFolder(ctx.services.host.app, answer.id);
+    return dir && loadingOf(dir) ? { ...answer, loading: true as const } : answer;
+  });
+  table.add('myId.stopLoad', { agent: 'person', params: {
+    type: 'object', description: 'Stop adding this company to this PC. Keep an unanswered request for a retry, otherwise recycle the unfinished folder.',
+    properties: { id: { type: 'string' }, key: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, operation: { type: 'string', pattern: '^[0-9a-f]{64}$' } },
+    required: ['id', 'key', 'operation'], additionalProperties: false,
+  } }, async ({ id, key, operation }, ctx) => {
+    requireOwnScreen(ctx.scope);
+    const { host } = ctx.services;
+    if (!host.removeCompany) throw new WorkforceError('unavailable', 'Stop adding a company on the PC.');
+    await stopLoad(host.app, id, key, operation, (dir) => askCompany(ctx, id, GOODBYE_MS, () =>
+      callCompany(dir, 'companies.list', {}, { signal: ctx.signal, timeoutMs: FACTS_MS })), async (self, stop) => {
+      // main asks another company to do the same by itself (companies.remove with this `stop`); once decided, nothing takes it back
+      if (self) await ctx.extras.company.leaveAlone(stop);
+      await host.removeCompany!({ id, stop });
+    });
+    return { ok: true };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {
     type: 'object',
     description: 'takes a company off this PC – id from companies.list, null = the first one. It stops, its start at sign-in goes, and its folder moves to the recycle bin (the first one\'s: its data, not the app\'s own profile; its workspace folder stays); li…',
-    properties: { id: { type: ['string', 'null'] } },
+    properties: {
+      id: { type: ['string', 'null'] },
+      stop: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'from this app itself: the add of this company that is being stopped; without that add nothing is removed' },
+    },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     if (!('id' in o)) bad('id', 'a company id from companies.list, or null for the first company');
     const id = companyId(o.id);
+    const stop = optText(o, 'stop');
     const { host } = ctx.services;
     if (!host.removeCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Companies are removed only in the desktop app.');
     const all = seen(ctx); // a company main already marked for removal is no longer in it
     const dir = companyFolder(host.app, id)!;
     const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
     if (!self && unseen(ctx, id)) throw noCompany();
+    if (stop !== undefined) { // main asks for an add that was stopped (main/company-remove.ts): only the company itself decides that
+      if (!/^[0-9a-f]{64}$/.test(stop)) bad('stop', 'the claim of an add that is being stopped'); // the table checks no pattern
+      if (!self) bad('stop', 'only the company that is being added takes this');
+      await ctx.extras.company.leaveAlone(stop);
+      return host.removeCompany({ id, stop });
+    }
     // this PC leaves the company: it says so before it stops, and it alone can (its key signs it); one that cannot start goes without
     const back = self ? await ctx.extras.company.leaveAlone() : undefined;
     if (!self) await askCompany(ctx, id, GOODBYE_MS, () => callCompany(dir, 'companies.list', {}, { signal: ctx.signal, timeoutMs: FACTS_MS })).catch(() => undefined);
@@ -292,14 +323,14 @@ function pickerHome(app: App, profileId: string): LocalUserHome {
   const { profile, companies } = openLocalUser(app, profileId);
   return {
     profile: pickerCard(profile),
-    companies: companies.map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
+    companies: companies.filter((entry) => !entry.loading).map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
   };
 }
 
 /** A row may have changed since main showed it. The first folder needs the same check as any other. */
 function stillListed(app: App, profileId: string, id: string | null): boolean {
   const home = openLocalUser(app, profileId);
-  if (!home.companies.some((entry) => entry.id === id)) return false;
+  if (!home.companies.some((entry) => entry.id === id && !entry.loading)) return false;
   const dir = companyFolder(app, id);
   if (!dir) return false;
   try {

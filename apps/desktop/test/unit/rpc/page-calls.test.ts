@@ -98,7 +98,7 @@ for (const mode of ['secure', 'trust'] as const) {
     for (const [method, params] of [
       ['companies.remove', { id: 'co_1' }], ['companies.leave', { id: 'co_1' }],
       ['companies.tool', { agentId: 'ag_1', company: 'x', name: 'files.read', args: {} }],
-      ['profiles.takePhone', ticket], ['profiles.markPhone', ticket], ['profiles.takePc', ticket], ['profiles.linkPc', ticket],
+      ['profiles.takePhone', ticket], ['profiles.markPhone', ticket], ['profiles.takePc', ticket], ['profiles.linkPc', ticket], ['profiles.repeatPc', ticket],
       ['profiles.followPc', ticket], ['profiles.takeFollow', { ...ticket, device: {} }], ['profiles.standing', ticket],
       ['profiles.linkPhone', ticket], ['profiles.linkLater', ticket], ['remote.qr', undefined],
     ] as const) {
