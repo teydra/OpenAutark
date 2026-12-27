@@ -1,6 +1,5 @@
 // The quick way into feedback that only the Android app has: volume up and volume down pressed together (volume-keys.ts).
-// Until the person knows it, the megaphone stands in the phone's top rows and its form says how; after "Got it" there, or
-// once they used the keys, the megaphone leaves those rows and feedback stands at the bottom of Settings (SettingsNav.tsx).
+// Until the person knows it, the megaphone stands in the phone's top rows and its form says how; after "Got it" there the megaphone leaves those rows and feedback stands at the bottom of Settings (SettingsNav.tsx).
 // Owns: whether this phone's person knows the keys, kept on this phone. Never: the form, the keys or the sending.
 
 import { signal } from '@preact/signals';

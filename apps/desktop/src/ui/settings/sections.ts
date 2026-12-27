@@ -37,14 +37,14 @@ export interface SectionInfo {
 }
 
 const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
+/** The person's own rows on General (PersonPrefs.tsx), in the PC window too. */
+const PREFERENCE_WORDS = ['theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring'];
 
 /** Icon, gates and search words of every page; what it is and holds says shared/model/settings-pages.ts. */
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.
-  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio',
-    'theme', 'dark', 'light', 'enter sends', 'send', 'sound', 'notifications', 'ringtone', 'ring tone', 'ring',
-  ] },
+  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', ...PREFERENCE_WORDS] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
     'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
@@ -113,7 +113,7 @@ const PC_PAGE = SECTIONS.find((section) => section.id === 'pc')!;
 const PC_WINDOW: readonly SectionInfo[] = SECTIONS.filter((section) => section !== PC_PAGE).map((section) => ({
   ...section,
   ...(section.scope === 'pc' ? { scope: 'device' as const } : {}),
-  ...(section.id === 'general' ? { keywords: [...APPEARANCE_WORDS, ...PC_PAGE.keywords] } : {}),
+  ...(section.id === 'general' ? { keywords: [...APPEARANCE_WORDS, ...PREFERENCE_WORDS, ...PC_PAGE.keywords] } : {}),
 }));
 
 /** The pages Settings has where it is open (place.ts), in order. */

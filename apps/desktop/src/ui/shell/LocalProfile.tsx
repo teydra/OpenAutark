@@ -177,7 +177,7 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
     {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
       <Photo name={name} photo={photo} change={change} />
-      <p class="dialog-text">Saved on this PC. You can change your picture later in the profile menu, the company logo at the top of Settings.</p>
+      <p class="dialog-text">Saved on this PC. You can change your picture later in the profile menu, and the company logo in the ⋯ beside the company.</p>
     </>}
     <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p>
     {join && <p ref={looking} class="dialog-text" role="status" hidden={!busy}>{busy && <><Spinner inline label="" /> Looking for the company</>}</p>}
