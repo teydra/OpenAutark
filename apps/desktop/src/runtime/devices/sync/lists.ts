@@ -74,6 +74,7 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier
     const wire = await wireOf(core, line);
     if (wire && mayHave(core.s, wire, self, peer)) assigned.push(shapeOut(core.s, wire, self, peer));
   }
+  if (!core.peer(id)) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const { users, devices: all } = listsOf(core);
   const devices = all.filter((device) => device.removedAt === undefined || !endedByOther(core.s.db, core.numbers, device.key, self?.device.key)); // told signed only
   const now = new Set(current(devices).values());
