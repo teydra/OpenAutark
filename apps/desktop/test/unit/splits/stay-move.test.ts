@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isArriving, startMoves } from '../../../src/runtime/agents/move.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { MOVED_TEXT, splitsOf, stopForMove, takeSplits, type SplitsWire } from '../../../src/runtime/splits/handover.ts';
@@ -61,8 +62,8 @@ test('its agent moves away and comes back without it: its place is kept meanwhil
   assert.match(wakes[0]!.note!, new RegExp(`#${line.seq}\\b`));
 });
 
-/** Its second turn works, with a note and a line of the person. `stop`: the person stops it there, and its lane has not reported the end yet. */
-function atWork({ stop }: { stop: boolean }) {
+/** Its second turn works, with a note and a line of the person. `before`: what happens in it first; `stop`: the person stops it there, and its lane has not reported the end yet. */
+function atWork({ stop, before }: { stop: boolean; before?: (w: StayWorld, id: string) => void }) {
   const w = stayWorld();
   twoPcs(w);
   const { groupId, id } = resting(w);
@@ -71,6 +72,7 @@ function atWork({ stop }: { stop: boolean }) {
   w.says('Did last night work?');
   w.lanes.free();
   assert.equal(w.starts(id), 2);
+  before?.(w, id);
   if (stop) w.splits.stop({ conversationId: w.task }, HUMAN_ID, undefined, true);
   assert.equal(w.row(groupId).status, 'running');
   return { w, groupId, id };
@@ -101,6 +103,17 @@ test('nobody stopped it, and its agent moves in the middle of its turn: it does 
   assert.equal(next.starts(id), 1);
   assert.match(notesOf(next), /The server moved/);
   assert.ok(notesOf(next).includes(MOVED_NOTE));
+});
+
+const endings: [string, (w: StayWorld, id: string) => void][] = [
+  ['it had ended itself in that turn', (w, id) => { journalAnswer(w.s, w.lanes.lanes.get(id)!.runId, 'The backups run by themselves now.', 'internal', undefined, { id: 'call_1', wake: true }); }],
+  ['its origin had called it back', (w, id) => { w.splits.callBack(id, true); }],
+];
+for (const [name, before] of endings) test(`${name}, then the person's Stop and the move: it does not rest at the new PC, its last turn is still to come`, async () => {
+  const { w: old, groupId, id } = atWork({ stop: true, before });
+  const next = arrivesWith(await leaves(old));
+  assert.equal(next.starts(id), 1);
+  assert.deepEqual([next.row(groupId).status, next.stay(id)!.rests], ['running', false]);
 });
 
 test('the person stops its turn, and its agent moves away and comes back without it: the main part does not get the stopped line', async () => {
