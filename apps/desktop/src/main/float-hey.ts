@@ -152,7 +152,11 @@ export class PcEar {
     this.after = [];
     const text = await this.read(take);
     if (round !== this.round) return;
-    if (!heardWords(text)) { this.reset(); return; } // something else: dropped, nobody hears of it
+    // The name on its own and "Hey Alter" are common false hits. Keep a request after a swallowed "Hey".
+    if (/^[\s\p{P}]*(?:autark|hey[\s\p{P}]+alter)[\s\p{P}]*$/iu.test(text) || !heardWords(text)) {
+      this.reset();
+      return;
+    }
     const words = afterWords(text);
     if (words) { this.reset(); await this.act(words); return; }
     if (!this.deps.allowed()) { this.reset(); return; } // taken meanwhile: it waits for no request

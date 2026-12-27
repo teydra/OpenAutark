@@ -50,6 +50,18 @@ test('the phone\'s clips: only "Hey Autark" at the start acts', async (t) => {
   t.diagnostic(`${rig.said.length} acted of ${clips.length} clips`);
 });
 
+test('the name alone and "Hey Alter" never open the PC microphone for a follow-up', async () => {
+  const sound = pcm('vctk-3.wav');
+  for (const text of ['Autark.', '„AUTARK!“', 'Hey Alter!', 'hey,   ALTER…']) {
+    const rig = listener(() => text);
+    await play(rig.ear, sound);
+    assert.deepEqual([rig.heard.length, rig.listens, rig.said], [1, [], []], text);
+  }
+  const rig = listener(() => 'Autark, call Peter');
+  await play(rig.ear, sound);
+  assert.deepEqual([rig.listens, rig.said], [[], ['Call Peter']]);
+});
+
 test('a bare "Hey Autark" waits for the request', async () => {
   let said = 'Hey Autark.';
   const rig = listener(() => said);
