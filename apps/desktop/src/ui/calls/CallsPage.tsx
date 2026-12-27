@@ -1,14 +1,16 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// Meetings: company meetings first, invite-only ones below, then Create meeting. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
+// Meetings: the upcoming ones with their times, company meetings, invite-only ones below, then Create meeting. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
 // the history takes entries out of it (calls-list-delete.ts); a right click or a long press on an entry does the same.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isRestricted } from '../../shared/model/meeting.ts';
+import { isRestricted, type UpcomingMeeting } from '../../shared/model/meeting.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
+import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { AgentAvatar, Avatar, Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
@@ -26,6 +28,7 @@ import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
 import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
+import { stillAhead, upcomingKey, upcomingLine } from '../meeting/meeting-time.ts';
 import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
 import { MeetingLink } from '../meeting/MeetingGuests.tsx';
 import { OutsideLink } from '../meeting/OutsideLink.tsx';
@@ -158,7 +161,7 @@ function Uncalled(props: { chat: ConversationSummary }) {
 }
 
 /** A meeting's card: how many are in it now, their faces, and Join (or Open where this device is in). */
-function Room(props: { chat: ConversationSummary }) {
+function Room(props: { chat: ConversationSummary; time?: string }) {
   const { chat } = props;
   const title = meetingName(chat);
   const who = whoIsIn(runningMeeting(chat.id).members, tileKey);
@@ -169,6 +172,7 @@ function Room(props: { chat: ConversationSummary }) {
         <span class="calls-face"><ChatFace chat={chat} size={40} /></span>
         <span class="calls-words">
           <span class="calls-name"><span class="calls-title">{title}</span>{chat.unread > 0 && <span class="calls-count"> · {chat.unread} unread</span>}</span>
+          {props.time && <span class="meeting-card-line tabular">{props.time}</span>}
           <span class="meeting-card-line tabular">{roomLine(who.length)}</span>
           {who.length > 0 && (
             <span class="meeting-faces" role="img" aria-label={who.map((one) => one.name).join(', ')} title={who.map((one) => one.name).join(', ')}>
@@ -186,6 +190,48 @@ function Room(props: { chat: ConversationSummary }) {
       </span>
       <MeetingLink chat={chat} />
     </li>
+  );
+}
+
+/** The meetings with a time that is not over, the running ones first. */
+function useUpcoming(now: number, query: string): UpcomingMeeting[] {
+  const [list, setList] = useState<UpcomingMeeting[]>([]);
+  const key = upcomingKey(conversations.value); // asked again when a meeting's time, name or presence changes
+  const allowed = can('meetings.upcoming');
+  useEffect(() => {
+    if (!allowed) return undefined;
+    let live = true;
+    rpc.call('meetings.upcoming', {}).then((answer) => { if (live) setList(answer.meetings); }, () => undefined); // the last list stays
+    return () => { live = false; };
+  }, [key, allowed]);
+  return stillAhead(list, now, query);
+}
+
+/** Their cards with the time: a meeting shown here is not listed again below until it is over. */
+function Upcoming(props: { now: number; list: UpcomingMeeting[] }) {
+  if (!props.list.length) return null;
+  return (
+    <div class="meeting-group">
+      <h3 class="calls-day">Upcoming</h3>
+      <ul class="calls-list" aria-label="Upcoming">
+        {props.list.map((meeting) => {
+          const chat = conversationMap.value.get(meeting.meetingId);
+          const time = `${upcomingLine(meeting, props.now)}${meeting.access === 'restricted' ? ' · Only invited' : ''}`;
+          if (chat) return <Room key={meeting.meetingId} chat={chat} time={time} />;
+          return (
+            <li key={meeting.meetingId} class="calls-entry row" data-chat={meeting.meetingId}>
+              <button type="button" class="calls-open" onClick={() => openMeeting(meeting.meetingId)}>
+                <span class="calls-face"><Avatar name={meeting.title} seed={meeting.meetingId} size={36} /></span>
+                <span class="calls-words">
+                  <span class="calls-name"><span class="calls-title">{meeting.title}</span></span>
+                  <span class="calls-line tabular">{time}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -226,10 +272,12 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
+  const ahead = useUpcoming(now, query);
+  const aheadIds = new Set(ahead.map((meeting) => meeting.meetingId));
   const groups = [
-    { title: 'Company', list: rooms.filter((chat) => !isRestricted(chat.settings)), none: 'No company meetings yet' },
-    { title: 'Only invited', list: rooms.filter((chat) => isRestricted(chat.settings)), none: 'No invite-only meetings yet' },
-  ];
+    { title: 'Company', all: rooms.filter((chat) => !isRestricted(chat.settings)), none: 'No company meetings yet' },
+    { title: 'Only invited', all: rooms.filter((chat) => isRestricted(chat.settings)), none: 'No invite-only meetings yet' },
+  ].map((group) => ({ ...group, list: group.all.filter((chat) => !aheadIds.has(chat.id)) }));
   const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: (callId, record) => (demo ? callLinkLost.value : callLost(callId, record, now)) }); // the demo's call is in no list
   const deletable = sections.some((section) => section.entries.some(canDelete));
   useEffect(() => { if (!deletable) setEditing(false); }, [deletable]); // nothing left to delete: the next call meets no open Edit
@@ -239,7 +287,8 @@ export function CallsPage() {
       <div class="calls-scroll">
         {calls === null ? <p class="muted calls-note"><Spinner inline label="Loading calls" /></p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
-          {groups.map((group) => (!query.trim() || group.list.length > 0) && ( // a search shows only where it found one
+          <Upcoming now={now} list={ahead} />
+          {groups.map((group) => (group.list.length > 0 || (!query.trim() && !group.all.length)) && ( // a search shows only where it found one; a group whose meetings are all upcoming is left out
             <div key={group.title} class="meeting-group">
               <h3 class="calls-day">{group.title}</h3>
               {group.list.length

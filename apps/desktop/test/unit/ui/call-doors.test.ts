@@ -64,7 +64,7 @@ async function list(trail: 'again' | 'join') {
     import { h, render } from 'preact';
     import { CallsPage } from './calls/CallsPage.tsx';
     export { joinMeeting } from './meeting/open-meeting.ts';
-    export const draw = (root) => render(h(CallsPage, null), root);`, ['calls/CallsPage.tsx', 'meeting/open-meeting.ts', 'chat/call/start-turn.ts'], {
+    export const draw = (root) => render(h(CallsPage, null), root);`, ['calls/CallsPage.tsx', 'meeting/open-meeting.ts', 'meeting/meeting-time.ts', 'chat/call/start-turn.ts'], {
     'lib/store.ts conversationMap': signalOf(new Map()), 'lib/store.ts conversations': signalOf([]), 'lib/store.ts isMobile': signalOf(true),
     'lib/store.ts route': signalOf({ view: 'calls' }), 'lib/context-menu.tsx useContextMenu': () => ({}), 'lib/toasts.ts toastError': (error: unknown) => { throw error; },
     'chat/call/call-notices.ts liveCalls': signalOf([]), 'chat/call/call-notices.ts offeredCalls': signalOf([]),
@@ -114,4 +114,27 @@ test('7.1.19: a call to picked agents goes on in the call the sheet has opened; 
   assert.equal(await startScoped({ conversationId: 'ch_1', scope: { kind: 'agents', agentIds: ['ag_ada'] } }), 'ch_calls');
   assert.equal(await startScoped({ conversationId: 'ch_1' }), 'ch_1');
   assert.deepEqual(started, [['opened', 'ch_calls', 'call_7'], ['start', 'ch_1']]);
+});
+
+test('a meeting with a time stands once on the page: its card under Upcoming, not again in its group', async () => {
+  const chat = { id: 'ch_plan', title: 'Weekly plan', unread: 0, settings: { room: true } };
+  const meetings = [{ meetingId: 'ch_plan', title: 'Weekly plan', start: 2_000, end: 3_000, access: 'company' }];
+  const { draw } = await page(`
+    import { h, render } from 'preact';
+    import { CallsPage } from './calls/CallsPage.tsx';
+    export const draw = (root) => render(h(CallsPage, null), root);`, ['calls/CallsPage.tsx', 'meeting/open-meeting.ts', 'meeting/meeting-time.ts'], {
+    'lib/store.ts conversationMap': signalOf(new Map([['ch_plan', chat]])), 'lib/store.ts conversations': signalOf([chat]), 'lib/store.ts isMobile': signalOf(true),
+    'lib/store.ts route': signalOf({ view: 'calls' }), 'lib/context-menu.tsx useContextMenu': () => ({}), 'lib/session.ts can': () => true,
+    'lib/rpc.ts rpc': { call: async () => ({ meetings }) }, 'calls/InCall.tsx useNow': () => 1_000,
+    'chat/call/call-notices.ts liveCalls': signalOf([]), 'chat/call/call-notices.ts offeredCalls': signalOf([]), 'chat/call/CallHeader.tsx inCallHere': () => false,
+    'calls/call-live-store.ts demo': false, 'calls/calls-list-store.ts recentCalls': signalOf([]), 'calls/calls-list-store.ts callsSeenAt': signalOf(0),
+    'calls/calls-list-store.ts loadCalls': async () => {}, 'calls/calls-list-model.ts callSections': () => [], 'calls/calls-list-model.ts notCalledYet': () => [],
+    'calls/calls-list-model.ts roomList': () => [chat], 'meeting/meeting-model.ts whoIsIn': () => [],
+  }) as { draw(root: Node): void };
+  const root = new Node('main');
+  draw(root);
+  await new Promise((resolve) => setTimeout(resolve, 200)); await settle();
+  const cards = root.all('li').filter((one) => one.attributes['data-chat'] === 'ch_plan');
+  assert.equal(cards.length, 1, 'once');
+  assert.ok((cards[0]!.attributes.class ?? '').includes('meeting-card'), 'with Join and settings');
 });

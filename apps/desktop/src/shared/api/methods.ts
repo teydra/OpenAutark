@@ -11,6 +11,7 @@
 
 import type { Agent, AgentTemplate, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
+import type { UpcomingMeeting } from '../model/meeting.ts';
 import type { CreateTaskInput, Task, TaskFilter, TaskView } from '../model/tasks.ts';
 import type { KnowledgeItem, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
@@ -111,8 +112,9 @@ export interface Methods {
   // ----------------------------------------------------------------- chats
   'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
   'chats.get': { params: { id: string }; result: ConversationSummary };
-  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
-  'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
+  'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
+  'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see
+  'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings>; when?: { start: number; end: number } | null }; result: Conversation }; // when: a meeting's time, null takes it off
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };

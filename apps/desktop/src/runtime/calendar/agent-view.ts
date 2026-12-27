@@ -31,6 +31,8 @@ export interface AgentEntry {
   when: string;
   allDay?: true;
   taskId?: string;
+  /** An Autark meeting's row: its chat. */
+  meetingId?: string;
   setBy: CalendarEvent['setBy'];
   state?: CalendarEvent['state'];
   source: 'local' | 'connected';
@@ -67,6 +69,7 @@ export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'statu
     if (task) entry.taskId = row.taskId;
   }
   if (row.readOnly) entry.readOnly = true;
+  if (row.meetingId) entry.meetingId = row.meetingId;
   const own = external || row.kind === 'todo' ? undefined : firstMeetingUrl(row.notes);
   if (own) entry.join = own;
   const meeting = external ? row.meeting : undefined;

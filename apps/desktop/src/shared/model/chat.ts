@@ -31,6 +31,7 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 export interface ConversationSettings {
   room?: true;
   meeting?: 'restricted'; // a meeting for invited people and agents only: it has no room, membership is the lock (shared/model/meeting.ts)
+  when?: { start: number; end: number }; // a meeting's start and end (epoch ms); set through chats.create / chats.update, never as a plain setting
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   everyone?: boolean; // everyone in the company is a member, people who join later too (runtime/chat/everyone.ts); agents are not
   outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)

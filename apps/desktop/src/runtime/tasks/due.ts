@@ -3,7 +3,7 @@
 //    day without a time at the start of that working day). It rings on one of their PCs (devices/sync/home.ts turnOf), and
 //    after a start or a sleep it waits SETTLE_MS so that a stamp another PC set arrives first;
 //    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
-//  - a person's own appointment (calendar, not all day) is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
+//  - a person's own appointment (calendar, not all day) or meeting is noticed SOON_MS before it starts, once per start (calendar/noticed.ts),
 //    in a notice of its own that stays until it starts (notify/due.ts) – on every receiver, the phones too;
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens. 20.12.2026 (Stanislaus): a time the agent set on its
@@ -28,6 +28,7 @@ import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
 import { clockText, dayKey, dayName, dueText } from '../context/time.ts';
 import { NoticedMarks, noticeKey } from '../calendar/noticed.ts';
 import { CalendarRepo } from '../calendar/repo.ts';
+import { meetingRow, timedMeetings } from '../calendar/meetings.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
@@ -72,6 +73,12 @@ export class TaskTimes implements ClockSource {
     this.s.bus.on('calendar.upserted', (event) => {
       if (event.kind !== 'event') return;
       if (event.startAt - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
+    });
+    // whom a meeting reminds can change while its calendar row stays (a company meeting's): the chat says so itself
+    this.s.bus.on('conversation.upserted', (chat) => {
+      const start = chat.settings.when?.start;
+      if (start === undefined || start <= this.s.clock.now()) return;
+      if (start - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
   }
 
@@ -137,10 +144,12 @@ export class TaskTimes implements ClockSource {
     return turn.ahead ? Math.max(ready, changedAt) + turn.ahead * TURN_MS : ready;
   }
 
-  /** The persons' appointments still ahead and not yet noticed; declined ones never. */
+  /** The persons' appointments and meetings still ahead and not yet noticed; declined ones never. */
   private coming(now: number): Array<{ event: CalendarEvent; from: number }> {
     const marks = new NoticedMarks(this.s.db);
-    return new CalendarRepo(this.s.db).personalFrom(now).flatMap((event) => {
+    // a meeting with a time reminds each person in it, a company meeting too (its calendar row is the company's)
+    const meetings = timedMeetings(this.s.db, now).filter((m) => m.start >= now).flatMap((m) => m.persons.map((person) => meetingRow(m, person)));
+    return [...new CalendarRepo(this.s.db).personalFrom(now), ...meetings].flatMap((event) => {
       if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return [];
       const from = this.mine(noticeKey(event), event.startAt - SOON_MS, event.updatedAt);
       return from === undefined ? [] : [{ event, from: Math.min(from, event.startAt - 60_000) }]; // before it starts, even out of turn
