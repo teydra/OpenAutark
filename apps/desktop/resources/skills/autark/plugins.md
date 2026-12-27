@@ -77,6 +77,8 @@ When they named only a wish ("something with my week"), I build my best reading 
   Without an icon, or with a name the app has none for, the first letter of the title stands in the bar.
 - `settings`: what the person fills in, such as a town or a key ("What the person fills in" below).
 - `internet`: only when the page loads something from the web (below). It is about the page alone: `plugin.ts` reaches the web without it.
+- `devices`: `"pc"` when the dashboard is not for phones, `"phone"` when it is not for PCs. Without it the dashboard shows on both, and a
+  browser counts as a PC. It is about the dashboard alone: `plugin.ts` runs on the PC that has the folder, also with `"phone"`.
 - A folder whose name starts with a dot is no plugin, so a draft can wait in `.my-day`. A link to a folder elsewhere is none
   either: the files themselves lie here.
 

@@ -68,6 +68,13 @@
 .set-row.stack.plugin-search { gap: 6px; }
 .plugin-search > [role="status"] { min-height: 1.5em; }
 #settings-plugin-search { min-height: 75vh; }
+/* where a plugin goes (InstallOn.tsx): the ways to choose, then a line for each device they reach, in line with the words of the way */
+.install-on { margin-top: 6px; color: var(--text); }
+.install-devices { margin: 2px 0 0; padding: 0; list-style: none; }
+.install-on > .install-devices { padding-left: 24px; }
+.install-on > .install-devices > li { display: flex; align-items: center; min-height: 28px; }
+.install-says { color: var(--muted); }
+.plugin-others { margin: 2px 0 0 -12px; }
 .plugin-stars { display: flex; align-items: center; }
 .plugin-stars > span { margin-right: 6px; }
 .plugin-stars > button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: calc(16px * var(--ui-text, 1)); line-height: 1; cursor: pointer; }

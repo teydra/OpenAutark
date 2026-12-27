@@ -67,6 +67,15 @@ test('Secure mode and the web: the whole limit is said only in the window that h
   assert.doesNotMatch(phone, /loads nothing/);
 });
 
+test('a dashboard installed only elsewhere can be added to this bar even when there are no others', async () => {
+  const at = await page({ list: [plugin('garden')], saved: { only: { garden: ['laptop'] } } });
+  assert.deepEqual(at.switches(), ['Garden in the bar']);
+  assert.deepEqual(at.switchedOn(), []);
+  await at.flip('Garden in the bar', true);
+  assert.deepEqual(at.switchedOn(), ['Garden in the bar']);
+  assert.deepEqual(at.sent('settings.update'), [{ plugins: { bars: { self: { off: [] } }, only: { garden: ['laptop', 'self'] } } }]);
+});
+
 test('a switch for each dashboard: off takes it out of this device\'s bar and nothing else, on brings it back', async () => {
   const at = await page({ list: [plugin('garden'), plugin('weather', { createdAt: 2 })] });
   assert.deepEqual(at.switches(), ['Garden in the bar', 'Weather in the bar']);

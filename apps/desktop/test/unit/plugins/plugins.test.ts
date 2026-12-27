@@ -80,6 +80,8 @@ test('a page that ran into its time limit is not built again on every open, only
   await assert.rejects(call('plugins.open', { id: 'slow' }), /takes too long to put together/);
   assert.ok(known.get('slow')!.late! >= first, 'after a while it is tried again');
 
+  // The usual limit from here on: on a busy PC a small page can take 40 ms too, and then the folder's own name stands in its row.
+  (plugins as unknown as { deps: { buildMs?: number } }).deps.buildMs = undefined;
   write('slow/index.html', '<title>Quick</title>quick now');
   assert.equal((await list())[0].title, 'Quick');
   assert.match((await call<{ html: string }>('plugins.open', { id: 'slow' })).html, /quick now/);
@@ -209,6 +211,24 @@ test('the web stays off while the mode holds it, and a paused plugin says so', a
   assert.equal((await call<{ policy: string }>('plugins.open', { id: 'a' })).policy, SANDBOX_CSP);
 });
 
+test('a plugin can say that its dashboard is for PCs only or for phones only; a wrong word is named and it shows on both', async (t) => {
+  const { list, write } = setup(t);
+  write('a/index.html', '<p>a</p>');
+  const [plain] = await list();
+  assert.equal('devices' in plain, false);
+  for (const devices of ['pc', 'phone']) {
+    write('a/plugin.json', JSON.stringify({ devices, about: `for ${devices}` }));
+    const [info] = await list();
+    assert.deepEqual([info.devices, info.problem], [devices, undefined]);
+  }
+  for (const devices of ['tablet', ['pc'], true]) {
+    write('a/plugin.json', JSON.stringify({ devices, about: `wrong ${String(devices)}` }));
+    const [info] = await list();
+    assert.equal('devices' in info, false);
+    assert.match(info.problem ?? '', /"devices" has to be "pc" or "phone"/);
+  }
+});
+
 test('broken and wrong entries: the last good plugin.json stays, every problem names the file', async (t) => {
   const { list, write } = setup(t);
   write('a/index.html', '<p>a</p>');
@@ -322,6 +342,9 @@ test('what the settings say after a plugin is removed: neither paused nor in any
   assert.deepEqual(withoutPlugin(choice, 'a'), { paused: ['b'], bars: { self: { off: [], order: ['b'] } } });
   assert.deepEqual(withoutPlugin(choice, 'b'), { paused: ['a'], bars: { self: { off: ['a'], order: ['a'] }, dev_phone: { order: [] } } });
   assert.equal(withoutPlugin(choice, 'c'), undefined);
+  assert.deepEqual(withoutPlugin({ paused: [], only: { a: ['self'], b: [] } }, 'a'), { only: { a: null } }, 'nor for which devices it was');
+  assert.deepEqual(withoutPlugin({ paused: [], only: { a: ['self'], b: [] } }, 'b'), { only: { b: null } });
+  assert.equal(withoutPlugin({ paused: [], only: { a: ['self'] } }, 'constructor'), undefined);
   assert.equal(withoutPlugin({ paused: [] }, 'a'), undefined);
   assert.equal(withoutPlugin(undefined, 'a'), undefined);
 });
@@ -389,6 +412,16 @@ test('link: a token for exactly this plugin', async (t) => {
   assert.match(url, /^\/sandbox\/plugin\?/);
   assert.ok(sandboxTokens(services).verifyPlugin(query.get('p')!, query.get('e'), query.get('t')));
   assert.ok(!sandboxTokens(services).verifyPlugin('other', query.get('e'), query.get('t')));
+});
+
+test('every window hears of a removal, also when the plugin came and went between two looks at the list', async (t) => {
+  const { write, call, recorder, plugins } = setup(t);
+  write('stays/index.html', 'x');
+  plugins.changed();
+  await until(() => recorder.of('plugins.updated').length === 1);
+  write('a/index.html', 'x');
+  await call('plugins.remove', { id: 'a' });
+  await until(() => recorder.of('plugins.updated').length === 2);
 });
 
 test('a change deep in a plugin\'s folder reaches every window, watched for real', async (t) => {

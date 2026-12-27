@@ -58,6 +58,8 @@ test('an update that brings the first program says that it gets the keys given b
   await install(w, 'ada.weather');
   const seen = await next(weather(asks), '2026-12-24');
   assert.deepEqual([seen.update?.keys, 'asks' in seen], [true, false]);
+  assert.deepEqual(seen.asksThere, [{ words: 'a key', key: true }], 'a first install on another PC still asks');
+  assert.match(plainLook(seen).asksThere![0]!.words, /^\[words of the plugin /);
   assert.deepEqual(asksOf(seen), ['Any key you gave it before goes to its new program, which can use it and send it anywhere.']);
   const answer = await w.store.install('ada.weather', agentOf('agent-1'));
   assert.equal(answer.step, 'look');

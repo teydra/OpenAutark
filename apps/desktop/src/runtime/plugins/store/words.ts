@@ -30,6 +30,7 @@ export function plainFor(plugin: StorePlugin): StorePlugin {
 export const plainLook = (look: StoreLook): StoreLook => ({
   ...look, title: quoted(look.id, look.title, MAX_TITLE),
   ...(look.asks ? { asks: look.asks.map((ask) => ({ ...ask, words: quoted(look.id, ask.words, MAX_TITLE) })) } : {}),
+  ...(look.asksThere ? { asksThere: look.asksThere.map((ask) => ({ ...ask, words: quoted(look.id, ask.words, MAX_TITLE) })) } : {}),
 });
 
 type Part = 'dashboard' | 'program' | 'internet';

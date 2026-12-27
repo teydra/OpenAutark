@@ -6,6 +6,7 @@ import { bridge } from '../lib/platform.ts';
 import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { otherDevice } from '../plugins/devices.ts';
 import { buildWithAi, plugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion } from '../plugins/words.ts';
 import { act, ActionButton, Group, Note, Row, useBusy, useInline } from './controls.tsx';
@@ -17,6 +18,7 @@ export function PluginDiscover(props: { offline: boolean; what: string; entry: P
   const { offline } = props;
   const [adding, runAdd] = useBusy();
   const program = useInline(); // a chosen folder that has a program: the question before it is copied
+  const other = !offline && otherDevice.value;
   const canBuild = can('chats.direct');
   const mayAdd = can('plugins.add');
   const pickFolder = mayAdd ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog
@@ -39,19 +41,20 @@ export function PluginDiscover(props: { offline: boolean; what: string; entry: P
       {!offline && can('plugins.find') && <PluginStore entry={props.entry} installed={plugins.value} />}
       <Group title="Get a new plugin" id="settings-plugins-discover" hint={`${props.what} ${DASHBOARD_READS} ${DASHBOARD_WEB} A plugin with a program of its own can do far more.`}>
         {offline && <Row label={<Note>Not connected to {thePc}. Adding a plugin needs the connection.</Note>} />}
-        {canBuild && (
+        {other && <Row label="Other ways to add a plugin" hint="For local options, select this device in the list above." />}
+        {!other && canBuild && (
           <Row label="Build one with AI" hint="Opens a chat with your request begun: say what you want to see and send it">
             <ActionButton label="Build" disabled={offline} onClick={() => void buildWithAi()} />
           </Row>
         )}
-        {pickFolder ? (
+        {!other && (pickFolder ? (
           <Row label="Add a folder" inline={program} hint="A plugin you already have on this PC. Autark copies it, without node_modules, .git and links, and first tells you if it has a program of its own.">
             <ActionButton label="Choose…" busy={adding} disabled={offline} onClick={() => void add()} />
           </Row>
         ) : (
           <Row label={mayAdd || canBuild ? 'Add a folder' : "This device can't add plugins"}
             hint={`A plugin you already have as a folder is added in Autark's window on ${thePc}.`} />
-        )}
+        ))}
       </Group>
     </>
   );

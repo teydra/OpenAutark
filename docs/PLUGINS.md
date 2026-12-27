@@ -212,11 +212,19 @@ The program does not start before everything it needs is there. After a change i
 
 A key lies encrypted in Settings › Secrets. Your program gets it and can use it as it likes. Agents can use what lies in Secrets too, so it is not the plugin's alone.
 
-None of this lies in the plugin's folder. Whoever gets the folder from you gets the questions, not your answers. When you remove the plugin, your answers go too. A key you gave it stays in Settings › Secrets if you have another PC linked, because the plugin may still need it there.
+Whoever gets the plugin folder gets the questions, not your answers. Removing the plugin on one PC clears the form there. A key you picked from Secrets stays. A key you entered in the form can also stay, for example if another linked PC might use it or the plugin is set to install on future PCs.
 
 *Idea: a weather page that anyone can install and that asks for their own town.*
 
 How-to: [What the person fills in](../apps/desktop/resources/skills/autark/plugins.md#what-the-person-fills-in) · [A service with a key](../apps/desktop/resources/skills/autark/plugins-code.md#a-service-with-a-key)
+
+### On a second PC or a phone
+
+Choose the devices in Settings › Plugins when installing from the store. Each PC gets the same version from the store itself, even if it has to wait until it is back online. In Secure mode the person there confirms it. For a plugin outside the store, add a copy of its folder on each PC instead.
+
+The order sends no answers or keys. Each PC has its own form, saved state and data folder. Fill in the form on each PC. If your key is already in Settings › Secrets on a linked PC, you can choose it there.
+
+A phone shows the dashboard of the PC it connects to, using that PC's answers. To limit where your dashboard appears, put `"devices": "phone"` or `"devices": "pc"` in `plugin.json`. Leave it out for both. A browser counts as a PC. The program still runs on the PC with the folder.
 
 ### What the plugin keeps
 
@@ -230,7 +238,7 @@ Three places, each for its own kind of thing:
 
 Let only one of the two halves write the state. An open dashboard hears of a new value with `wf.on('state', fn)`, so it shows what the program just found without asking again and again. When values follow each other very fast, it hears the last one, not each.
 
-All three stay when the plugin is paused or updated. They go when you remove it in Settings › Plugins.
+Pausing or updating keeps all three. Remove in Settings › Plugins clears the saved state and data folder on that PC and removes the program's own keys unless they are still in use. Files the program put elsewhere are not part of this cleanup.
 
 *Idea: a counter for a habit, kept with one click.*
 

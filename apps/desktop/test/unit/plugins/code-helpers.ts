@@ -14,6 +14,7 @@ import { PluginTools } from '../../../src/runtime/plugins/tools.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { register as pluginCalls } from '../../../src/runtime/rpc/handlers/plugins.ts';
 import { register as storeCalls } from '../../../src/runtime/rpc/handlers/plugin-store.ts';
+import { register as deviceCalls } from '../../../src/runtime/rpc/handlers/plugin-devices.ts';
 import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
@@ -62,6 +63,7 @@ export function world(t: TestContext, options: WorldOptions = {}): World {
   const table = s1Table();
   pluginCalls(table);
   storeCalls(table);
+  deviceCalls(table);
   const fixture = rpcFixture({ table });
   const { data, logs } = fixture.paths;
   const ends: Array<() => Promise<void>> = [];

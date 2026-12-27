@@ -3,7 +3,8 @@
 // the interface says "Open the HTTPS address" there), computed from the handler table with the rule the server enforces
 // (table.ts scopeDenial). The UI gates its controls with it instead of guessing from the platform or keeping a list of its
 // own (Einfach-Runde 2). One handler for everyone (point 22): a person's session names them, and without the right to start
-// chats it holds no chats.create, so their app offers no "+ Chat" that would be refused. `device` (2.1.163): the device asking.
+// chats it holds no chats.create, so their app offers no "+ Chat" that would be refused. `device` (2.1.163): the device asking,
+// `deviceKind`: what its row says it is.
 // Owns: that projection. Never: grants anything – the server still checks every call.
 
 import type { MethodName, SessionInfo } from '../../../shared/api/methods.ts';
@@ -13,7 +14,7 @@ import { PAGES_MAY } from '../../security/page-calls.ts';
 import { pluginHas } from '../../security/plugin-calls.ts';
 import { personOf } from '../actor.ts';
 import { scopeDenial, secureScope } from '../table.ts';
-import type { HandlerTable } from '../table.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** The old capability list older interfaces check (shared/api/methods-devices.ts SessionInfo.capabilities). */
 const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', readonly string[]>> = {
@@ -54,8 +55,15 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Pe
   return { ...asking, kind, secure: secureScope(scope), ...methods, ...voice, capabilities: OLD_CAPABILITIES[kind] };
 }
 
+/** What the asking phone or browser is, so that a plugin for PCs or for phones only shows where it belongs. */
+function kindOfAsking({ scope, services }: HandlerContext): Pick<SessionInfo, 'deviceKind'> {
+  if (!('deviceId' in scope) || !scope.deviceId) return {};
+  const kind = services.devices?.list().find((device) => device.id === scope.deviceId)?.kind;
+  return kind ? { deviceKind: kind } : {};
+}
+
 export function register(table: HandlerTable): void {
   table.add('session.info', { agent: 'open', person: 'member', params: {
     type: 'object', description: 'Who this connection is and which methods it may call (open to every authenticated client).', properties: {},
-  } }, (_params, ctx) => sessionInfo(table, ctx.scope, personOf(ctx)));
+  } }, (_params, ctx) => ({ ...sessionInfo(table, ctx.scope, personOf(ctx)), ...kindOfAsking(ctx) }));
 }

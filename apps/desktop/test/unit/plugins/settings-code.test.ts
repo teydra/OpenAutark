@@ -26,6 +26,8 @@ import { securityDefaults } from '../../../src/shared/model/security-settings.ts
 import type { SettingsPatch } from '../../../src/shared/model/system.ts';
 import { TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { until } from './host-helpers.ts';
+import { OrderRows } from '../../../src/runtime/plugins/orders/store.ts';
+import { of, order } from './order-helpers.ts';
 import { KEY, KEY2, NS } from './settings-world.ts';
 
 const SLOW = { timeout: 180_000 };
@@ -268,6 +270,19 @@ test('Remove takes the values, the folder of its data and the keys made for it; 
   assert.equal(form.needs.length, 3);
   await assert.rejects(a.ask('proof'), /your town/);
   assert.deepEqual(a.starts(), []);
+});
+
+test('an order for future PCs keeps a form key, even before a second PC is linked', SLOW, async (t) => {
+  const a = app(t);
+  a.write('weather', ASKS);
+  await a.appears();
+  await a.fill({ town: 'Vienna', token: KEY });
+  await a.offered();
+  const [entry] = a.vault.list();
+  new OrderRows(a.services.db).place(order(of('human'), 'human', { plugin: 'ada.weather' }), Date.now());
+  assert.deepEqual(await a.call('plugins.remove', { id: 'weather' }), { ok: true, kept: [entry!.label] });
+  assert.equal(a.kv.get(NS, 'weather'), undefined);
+  assert.deepEqual(a.vault.list().map(({ id }) => id), [entry!.id]);
 });
 
 test('with another PC linked, Remove keeps the keys made here and says which; the same folder name does not get them by itself', SLOW, async (t) => {

@@ -3,6 +3,7 @@
 // (PluginSettings.tsx), and Pause, Open folder and Remove, with a filter once there are several. Discover (PluginDiscover.tsx):
 // the ways to a new one. The list, the choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say
 // the same. What a dashboard can read is said in plugins/words.ts.
+// The device choice applies to both pages; another device has its own bar and list (PluginDevices.tsx).
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
 import { useState } from 'preact/hooks';
@@ -16,8 +17,9 @@ import { can } from '../lib/session.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { down } from '../shell/connection-line.ts';
 import { Spinner } from '../lib/ui.tsx';
+import { devicesLoad, otherDevice } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
-import { bar, choicesOf, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
+import { allFor, bar, listError, mayChange, pausePlugin, plugins, pluginsLoad, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, saysOfItself } from '../plugins/words.ts';
 import { ActionButton, Group, Note, Row, Segmented, useInline } from './controls.tsx';
 import { openPathHere } from './open-file.ts';
@@ -27,6 +29,8 @@ import { codeState, PluginCode } from './PluginCode.tsx';
 import { againQuestion, ByLine, StoreLines, TakenOut } from './PluginFromStore.tsx';
 import { PluginSettings, useSettingsOpen } from './PluginSettings.tsx';
 import { stays } from './plugin-settings-draft.ts';
+import { OtherDevice, WhichDevice } from './PluginDevices.tsx';
+import { PluginAsks, PluginOrders } from './PluginOrders.tsx';
 import { thePc } from './place.ts';
 import { askToInstall } from './store-question.tsx';
 import { BIN, FROM_STORE_HINT } from './store-words.ts';
@@ -169,7 +173,7 @@ function Installed(props: { offline: boolean; entry: PluginEntry }) {
   const fromStore = shown?.filter((plugin) => plugin.store) ?? [];
   return (
     <>
-      {!!choicesOf().length && (
+      {!!allFor().length && (
         <Group title="Dashboards in the bar" id="settings-dashboard" hint={mayChange() ? BAR : undefined}>
           <PluginBar offline={offline} />
         </Group>
@@ -212,16 +216,22 @@ function Installed(props: { offline: boolean; entry: PluginEntry }) {
 
 export function PluginsPage() {
   pluginsLoad.use();
+  devicesLoad.use();
   const entry = usePluginEntry(plugins.value, can('plugins.find'));
   const page = entry.discover ? DISCOVER : 'installed';
   const offline = down.value; // only after the app's grace: a short drop shows nothing
+  const other = offline ? undefined : otherDevice.value;
   return (
     <>
       <div class="plugin-tabs">
         <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]}
           onChange={(next) => navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) }, { replace: true })} />
       </div>
-      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} /> : <Installed key={entry.id} entry={entry} offline={offline} />}
+      {!offline && !entry.discover && <PluginAsks />}
+      {!offline && <WhichDevice />}
+      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} />
+        : other ? <OtherDevice device={other} /> : <Installed key={entry.id} entry={entry} offline={offline} />}
+      {!offline && !entry.discover && <PluginOrders />}
     </>
   );
 }

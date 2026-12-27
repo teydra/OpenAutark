@@ -356,7 +356,7 @@ export class Plugins {
       times, notes, ...(built?.late ? { late: Date.now() } : {}),
       info: {
         title, ...(read.value.about ? { about: read.value.about } : {}), ...(icon ? { icon } : {}),
-        ...(page !== undefined ? { dashboard: page } : {}), internet: read.value.internet,
+        ...(page !== undefined ? { dashboard: page } : {}), ...(read.value.devices ? { devices: read.value.devices } : {}), internet: read.value.internet,
       },
     };
     this.known.set(id, known);
