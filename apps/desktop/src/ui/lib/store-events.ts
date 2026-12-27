@@ -19,8 +19,9 @@ import { effect } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from './rpc.ts';
 import {
-  accounts, activity, allAgents, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll, models,
-  signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos, updateState, upsertById, upsertChat, usage,
+  accounts, activity, allAgents, chatsLoading, conversationMap, conversations, dropBefore, dropMessage, forgetChat, forgetSignInFailure, fromEvent, loadAll,
+  loadingSign, models, signInFailures, putMessage, receiveSettings, removeById, roomOf, route, shownConversationId, systemInfo, todoClock, todos,
+  updateState, upsertById, upsertChat, upsertChats, usage,
 } from './store.ts';
 import { dropTask, putTask, taskViews } from './task-map.ts';
 import { openWork } from './working.ts';
@@ -100,6 +101,9 @@ function wireTodoClock(): void {
   });
 }
 
+/** Chats that are here sooner show no sign. */
+export const SIGN_AFTER_MS = 500;
+
 /**
  * A runtime notification reaches this window. OS notifications and their sound are main's job; in-window we show a toast
  * for what matters (a to-do, a blocker or an important message stays until Open or Dismiss, see below). The runtime's
@@ -119,6 +123,15 @@ export function wireEvents(): void {
   // chats / messages – a phone app's are its local store's (pwa/local-page.ts)
   const stored = (): boolean => !readsLocal();
   rpc.on('conversation.upserted', (chat) => { if (stored()) upsertChat(chat); }); // its `last` goes into the chat's list (store.ts)
+  // A linked device's chats come together: one change of the list. The single events after it say nothing new (upsertChat).
+  rpc.on('chats.loaded', ({ chats }) => { if (stored()) upsertChats(chats); });
+  rpc.on('chats.loading', ({ loading }) => { chatsLoading.value = loading && stored(); });
+  effect(() => { if (rpc.status.value !== 'open') chatsLoading.value = false; }); // the next connection is told anew (runtime/rpc/kept-events.ts)
+  effect(() => {
+    if (!chatsLoading.value) { loadingSign.value = false; return; }
+    const late = setTimeout(() => { loadingSign.value = true; }, SIGN_AFTER_MS);
+    return () => clearTimeout(late);
+  });
   rpc.on('conversation.removed', ({ id }) => { if (stored()) { fromEvent(() => removeById(conversations, id)); forgetChat(id); } });
   rpc.on('message.created', (message) => { if (stored()) putMessage(message, true); });
   rpc.on('message.updated', (message) => { if (stored()) putMessage(message); });
@@ -154,7 +167,7 @@ export function wireEvents(): void {
 
   // system
   rpc.on('settings.updated', receiveSettings);
-  rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/server.ts KEPT): a phone has no other way to read it
+  rpc.on('update.state', (state) => { updateState.value = state; }); // also right after every (re)connect's subscribe (runtime/rpc/kept-events.ts): a phone has no other way to read it
   rpc.on('notify', hearNotice);
 
   // RC1: the start notice ("Updated to X · N tasks continued") once per start, also after a reload. F25: one saying an
