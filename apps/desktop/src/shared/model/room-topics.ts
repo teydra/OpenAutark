@@ -1,0 +1,35 @@
+// A topic offer is not an invitation to the chat. The person or agent still chooses, and
+// the room can require admission even from a member. Neither setting changes who sees the chat.
+// Owns: the two defaults and the private view for one recipient. Never: grants admission.
+
+import type { ConversationSettings } from './chat.ts';
+import { accessOf } from './meeting.ts';
+
+type Room = { id: string; settings: ConversationSettings; archivedAt?: number };
+
+export type RoomEntry = 'open' | 'ask';
+export type RoomAnswer = 'approved' | 'pending' | 'denied';
+export type RoomAction = 'decline' | 'request' | 'allow' | 'deny';
+
+export interface RoomCandidate { id: string; kind: 'agent' | 'person'; name: string; role: string }
+export interface RoomSpeech { conversationId: string; callId: string; personId: string; text: string; signal?: AbortSignal }
+export interface RoomRequest { requestId: string; name: string; kind: 'agent' | 'person' }
+export interface RoomTopic {
+  conversationId: string;
+  callId: string;
+  entry: RoomEntry;
+  state: 'ready' | RoomAnswer | 'inside';
+  offer?: string;
+  requests: RoomRequest[];
+}
+
+export function roomMatching({ id, settings, archivedAt }: Room): boolean {
+  return archivedAt === undefined && accessOf(settings) === 'company' && !settings.temporary && !settings.source
+    && !settings.direct && !settings.ownOf && !settings.outsideLink
+    && (settings.roomMatching ?? id === 'ch_default_company_room') === true;
+}
+
+export function roomEntry({ settings }: Room): RoomEntry {
+  if (settings.temporary || settings.source || !accessOf(settings)) return 'open';
+  return settings.roomEntry ?? (accessOf(settings) === 'company' ? 'open' : 'ask');
+}
