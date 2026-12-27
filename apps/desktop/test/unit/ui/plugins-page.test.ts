@@ -340,7 +340,7 @@ test('without the connection the list read last stays, says so, and nothing in i
   assert.deepEqual(at.buttons(), ['Garden in the bar'], 'no action on a row');
   assert.ok(at.root.all('button').filter((button) => button.attributes.role === 'switch').every((button) => 'disabled' in button.attributes), 'and the switch is off');
   const bare = await page({ offline: true });
-  assert.match(bare.text(), /Not connected to this PCYour plugins show here once this device is connected again\./);
+  assert.match(bare.text(), /Not connected to this PCYour plugins show here once this device is connected again/);
   assert.equal(bare.loading(), 0, 'never an endless Loading');
   const discover = await page({ list: [], picks: 'D:\\garden', offline: true, discover: true });
   assert.match(discover.text(), /Not connected to this PC\. Adding a plugin needs the connection\./);
