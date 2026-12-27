@@ -30,7 +30,7 @@ import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
 import { leaveCall, linkedAgain, START_LOST, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
 import { leaveLost } from '../call/realtime-call.ts';
-import { staying } from '../call/stay.ts';
+import { staying, type StartAttempt } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
@@ -91,6 +91,7 @@ export class PageConversation {
   private hangingUp = false; // the person's End runs now: every other end leaves the call as one nobody hung up (7.1.19)
   private readonly hungUp = new Set<string>(); // calls whose start the person hung up before the PC had named them
   private readonly callless = new Set<Start>(); // given up while their chat talks on: its call is asked for once the link is back
+  private readonly attempts = new Map<string, StartAttempt>(); // voice session, not chat: a line cut before the call id can reach the PC before or after the retry
   private releases: Array<() => void> = [];
 
   constructor(deps: PageConversationDeps) {
@@ -105,14 +106,15 @@ export class PageConversation {
         call: (async (method: string, params?: unknown, timeoutMs?: number, source?: VoiceSource) => {
           const over = this.overSince(source?.id);
           const starting = method === 'chats.get' || method === 'calls.start';
-          const send = () => this.bound(source, over, (target) => {
-            const call = this.checked(target) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+          const line = method === 'messages.send' && source ? this.attempts.get(source.id) : undefined;
+          const send = (attempt = line) => this.bound(source, over, (target) => {
+            const call = this.checked(target, attempt) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
             return call(method, params, timeoutMs);
           }, starting ? startLeft() : undefined);
           const result = await (method === 'calls.end' ? this.leaves((params as { callId: string }).callId)
             : method === 'voice.transcribe' || method === 'messages.send' ? throughBreak(send, over)
               : method === 'chats.get' ? startThroughBreak(send, over)
-                : method === 'calls.start' ? this.opened(send, params as Start & { callId?: string }, over) : send());
+                : method === 'calls.start' ? this.opened(send, params as Start & { callId?: string }, over, source?.id) : send());
           meter.answered(method, params, result);
           return result;
         }) as ConversationRpc['call'],
@@ -136,12 +138,12 @@ export class PageConversation {
   }
 
   /** staying may repeat a request without a stay. Check again at the actual dispatch, inside that retry too. */
-  private checked(target?: { beforeCall(): void }): typeof rpc.call {
-    if (!target) return this.call;
+  private checked(target?: { beforeCall(): void }, attempt?: StartAttempt): typeof rpc.call {
+    if (!target && !attempt) return this.call;
     return staying((method, params, timeoutMs?: number) => {
-      target.beforeCall();
+      target?.beforeCall();
       return this.deps.rpc.call(method, params, timeoutMs);
-    });
+    }, attempt);
   }
 
   /** Every attempt, including the first after a break. Keep the same check for the bytes read before each upload chunk. */
@@ -163,16 +165,17 @@ export class PageConversation {
   }
 
   /** The call of a start: with a call's id the start fails when the link stays away (start()). Without one a page talks without a call too, so it goes on (calledLate). */
-  private async opened(send: () => Promise<unknown>, { conversationId, callId, chatRef }: Start & { callId?: string }, over: () => boolean): Promise<unknown> {
+  private async opened(send: (attempt: StartAttempt) => Promise<unknown>, { conversationId, callId, chatRef }: Start & { callId?: string }, over: () => boolean, session?: string): Promise<unknown> {
     const start = [...this.starts].find((one) => one.conversationId === conversationId && one.chatRef === chatRef && !one.over);
+    const attempt: StartAttempt = {}; // without a call id even the quiet retry is the same tap, not a new Join
     try {
-      const call = await startThroughBreak(send, over) as ResultOf<'calls.start'>;
+      const call = await startThroughBreak(() => send(attempt), over) as ResultOf<'calls.start'>;
       if (start?.over === 'ended' && !this.sessions.sessions().some((chat) => chat.conversationId === conversationId)) this.hungUp.add(call.callId);
       return call;
     } catch (error) {
       // A server-side target refusal isn't permission to carry on without a call.
       if (chatRef && error instanceof RpcError && error.code === 'unavailable' && !connectionFailure(error)) throw new VoiceTargetChanged();
-      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, start ?? { conversationId, chatRef }, over);
+      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, start ?? { conversationId, chatRef }, over, attempt, session);
       throw error;
     }
   }
@@ -184,13 +187,13 @@ export class PageConversation {
   }
 
   /** 7.1.19: once the link is back, a chat that talks since such a start asks for its call again – the PC gives the one it opened –, so that its End is one there too. Another device of the person may be in it by now: it keeps the sound (`handoff`). When the chat is over by then, that call is left. */
-  private async calledLate(error: unknown, start: Start, over: () => boolean): Promise<void> {
+  private async calledLate(error: unknown, start: Start, over: () => boolean, attempt: StartAttempt, session?: string): Promise<void> {
     const { conversationId, chatRef } = start;
-    const session = this.sessions.sessions().find((chat) => chat.conversationId === conversationId)?.id;
+    if (session !== undefined && !over()) this.attempts.set(session, attempt);
     this.callless.add(start);
     try {
       if (!over()) await linkedAgain(error);
-      const send = () => this.bound(start, over, (target) => this.checked(target)('calls.start', { conversationId, ...(chatRef ? { chatRef } : {}), handoff: false }));
+      const send = () => this.bound(start, over, (target) => this.checked(target, attempt)('calls.start', { conversationId, ...(chatRef ? { chatRef } : {}), handoff: false }));
       const call = over() ? undefined : await throughBreak(send, over).catch(() => undefined);
       if (!call || !this.sessions.called(session, call)) void leaveLost(this.call, conversationId, call?.callId, start.over === 'ended', chatRef);
     } finally { this.callless.delete(start); }
@@ -306,6 +309,7 @@ export class PageConversation {
   }
 
   private published(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void {
+    for (const id of this.attempts.keys()) if (!chats.some((chat) => chat.id === id)) this.attempts.delete(id);
     if (mic) this.capture?.follow(mic);
     else this.rest();
     // A line the connection lost again and again ends its call: the toast layer keeps quiet about the connection's own
