@@ -7,6 +7,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callDevices } from '../../../src/shared/model/call.ts';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { roomRoster } from '../../../src/runtime/calls/topics/roster.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { callPresenceTools } from '../../../src/runtime/tools/builtin/call-presence.ts';
@@ -88,6 +89,17 @@ test('call.presence filters restricted rooms even if the viewer still has a live
   const visible = (await read(bell)).rooms;
   assert.equal(visible[0]?.callId, callId);
   assert.equal(visible[0]?.people.some(p => p.id === ada.id), false, 'a no-longer-eligible seat is not shown to others either');
+});
+
+test('a meeting with its own outside link answers the door only, never presence', async t => {
+  const { f, hub, start, read } = setup(t);
+  const room = f.chats.create({ createdBy: HUMAN_ID, agentIds: [ada.id], settings: { meeting: 'restricted', roomEntry: 'ask', outsideLink: 'https://meet.google.com/abc-defg-hij' } });
+  const callId = await start(room.id);
+  hub.setRole(callId, ada.id, 'listening', 'person');
+  assert.deepEqual(roomRoster(f.services, room.id), [], 'nothing for matching or presence');
+  assert.deepEqual(await read(ada), { rooms: [] });
+  assert.deepEqual(roomRoster(f.services, room.id, undefined, { admission: true }).map(c => c.id).sort(), [ada.id, ownerPerson.id]);
+  assert.deepEqual(roomRoster(f.services, room.id, robin.id, { admission: true }), [], 'not invited');
 });
 
 test('call.presence requires the verified local agent turn', async t => {

@@ -16,12 +16,12 @@ import { selfNumbers } from '../../numbers/store.ts';
 import { PeopleRepo } from '../../people/repo.ts';
 import { ownerPersonId } from '../call-row.ts';
 
-export function meetingHere(s: RuntimeServices, conversationId: string) {
+export function meetingHere(s: RuntimeServices, conversationId: string, admission = false) {
   const chat = s.chats.get(conversationId);
   if (!chat || chat.archivedAt !== undefined || removedHere(s.db)) return;
   const settings = chat.settings;
   const access = accessOf(settings);
-  if (!access || settings.temporary || settings.source || settings.direct || settings.outsideLink
+  if (!access || settings.temporary || settings.source || settings.direct || (settings.outsideLink && !admission)
     || (access === 'company' && settings.ownOf)) return;
   const members = s.chats.members(conversationId).filter(m => m.leftAt === undefined);
   const humans = members.filter(m => m.kind === 'human');
@@ -35,9 +35,10 @@ export function meetingHere(s: RuntimeServices, conversationId: string) {
 
 /** For topic offers and the authorized presence read. Check the caller before
  * assembling candidates. A seat sees a translated membership list in which
- * 'human' means the employee, not the company's first CEO. */
-export function roomRoster(s: RuntimeServices, conversationId: string, viewer?: string): RoomCandidate[] {
-  const room = meetingHere(s, conversationId);
+ * 'human' means the employee, not the company's first CEO. `admission` is for the door only:
+ * a meeting with its own Meet, Teams or Zoom link has one too, but no matching or presence. */
+export function roomRoster(s: RuntimeServices, conversationId: string, viewer?: string, use?: { admission: true }): RoomCandidate[] {
+  const room = meetingHere(s, conversationId, use?.admission);
   if (!room || (viewer !== undefined && !room.agent(viewer))) return [];
   const seat = memberHere(s.db) || isSeat(s.db);
   if (seat && fromCompany(s.db, conversationId)) return [];
