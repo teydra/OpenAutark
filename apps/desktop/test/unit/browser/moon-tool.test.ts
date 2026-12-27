@@ -77,6 +77,39 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.equal(info.dollars, spend[0] ?? 0);
 });
 
+test('a shared tab asks to leave: keep the question open without passing it to a worker', async () => {
+  for (const where of ['chat', 'global']) {
+    for (const at of ['open', 'go', 'look', 'settle']) {
+      const question: MoonView = { ...page, ask: true, dialog: { type: 'beforeunload', text: 'Unsaved test-marker' } };
+      let first = true;
+      const t = toolCtx({ side: async ({ moon }) => {
+        const { op } = moon!.call;
+        if (op !== 'look' && op !== 'go' && op !== 'settle') return { ok: true, moon: {} };
+        const here = first ? 'open' : op;
+        first = false;
+        return { ok: true, moon: { view: here === at ? question : page } };
+      } });
+      const h = await company([entered('acc_key', 'anthropic')]);
+      const ctx = { ...t.ctx, services: Object.assign(h.services, { host: t.services.host, secrets: t.services.secrets }) };
+      const mock = provider(({ body }) => answered(JSON.stringify(body.messages).includes('TODAY:') ? 'k Tab\n= "Finished."' : 'harmless'));
+      const tool = moonTool(scriptBrowser().browser, new Places(), { fetch: mock.fetch, pause: noPause });
+      const run = tool.run({ job, where, ...(at === 'go' ? { url } : {}) }, ctx);
+      if (at === 'open') {
+        await assert.rejects(run, { code: 'conflict', message: /unsaved work/ });
+      } else {
+        const out = await run;
+        assert.match(textOf(out), /STOPPED: .*unsaved work/, at);
+        assert.doesNotMatch(textOf(out), /Finished|test-marker/);
+      }
+      const calls = t.sideCalls.map((c) => c.moon!.call);
+      assert.equal(calls.at(-1)?.op, 'end');
+      assert.deepEqual(calls.flatMap((c) => c.op === 'do' ? [c.step.do] : []), at === 'settle' ? ['key'] : [], at);
+      assert.doesNotMatch(JSON.stringify(mock.sent), /Unsaved test-marker/);
+      if (at !== 'settle') assert.equal(mock.sent.length, 0, at);
+    }
+  }
+});
+
 // A field outside a form with no messaging words: Ask needs the submit marker from s. The checks call every press `verdict`.
 async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless') {
   const events: string[] = [];
