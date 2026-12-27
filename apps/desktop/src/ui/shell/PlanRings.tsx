@@ -14,7 +14,7 @@ import { usage } from '../lib/store.ts';
 import { limitSlots, quotaLabel, resetClock } from '../lib/limits.ts';
 import { refreshUsage } from '../lib/usage-refresh.ts';
 import { planInk } from '../lib/plan-ink.ts';
-import { Details, numbersFor, titled } from './QuotaRail.tsx';
+import { Details, numbersFor, titled, useFreshUsage } from './QuotaRail.tsx';
 import { RINGS, planArcs, planTurns } from './plan-rings.ts';
 import type { PlanTurn } from './plan-rings.ts';
 
@@ -28,7 +28,7 @@ export function planCells(): HeaderCell[] {
 
 /** "work, in use, 62% left". */
 const said = ({ entry, left }: PlanTurn, numbers: ReadonlyMap<string, number>): string =>
-  `${titled(entry, numbers)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}`;
+  `${titled(entry, numbers)}${entry.active ? ', in use' : ''}, ${left === undefined ? 'share unknown' : `${left}% left`}${entry.limits?.stale ? ', stale reading' : ''}`;
 
 function Rings(props: { plans: PlanTurn[] }) {
   const rings = planArcs(props.plans);
@@ -42,7 +42,7 @@ function Rings(props: { plans: PlanTurn[] }) {
             <circle class={`plan-ring-track${arcs.length ? '' : ' unknown'}`} cx="15" cy="15" r={r} stroke-width={width} />
             {arcs.map((arc) => arc.left > 0 && (
               <circle
-                key={arc.plan.entry.accountId} class={`plan-ring-arc ${planInk(arc.plan.entry.provider)}`} cx="15" cy="15" r={r}
+                key={arc.plan.entry.accountId} class={`plan-ring-arc ${planInk(arc.plan.entry.provider)}${arc.plan.entry.limits?.stale ? ' stale' : ''}`} cx="15" cy="15" r={r}
                 stroke-width={arc.width} stroke-dasharray={`${(arc.left / 100) * length} ${length}`} transform="rotate(-90 15 15)"
               />
             ))}
@@ -78,9 +78,9 @@ export function PlanRings() {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string>();
+  useFreshUsage(); // the rail's part where there is no rail
   const now = Date.now();
   const plans = planTurns(usage.value, now);
-  const next = plans.find((plan) => !plan.entry.active)?.entry;
   const numbers = numbersFor(usage.value);
   const close = () => { setOpen(false); setDetail(undefined); };
   const groups = HEADINGS.map((heading, group) => ({
@@ -102,7 +102,10 @@ export function PlanRings() {
             <ul>
               {group.plans.map((plan) => (
                 <Row
-                  key={plan.entry.accountId} plan={plan} next={next} numbers={numbers} now={now} open={detail === plan.entry.accountId}
+                  key={plan.entry.accountId} plan={plan}
+                  // the plan that takes over from this one: its own provider's next in turn
+                  next={plans.find((other) => other.entry.provider === plan.entry.provider && other.turn > plan.turn)?.entry}
+                  numbers={numbers} now={now} open={detail === plan.entry.accountId}
                   onToggle={() => setDetail(detail === plan.entry.accountId ? undefined : plan.entry.accountId)}
                 />
               ))}

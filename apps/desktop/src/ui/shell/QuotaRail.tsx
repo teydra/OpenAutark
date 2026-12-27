@@ -160,14 +160,19 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary; numbers: Reado
   );
 }
 
-export function QuotaRail() {
+/** While a screen shows the plans: the window coming back to the front reads them again. */
+export function useFreshUsage(): void {
   useEffect(() => {
     signalledAt = Date.now(); // the shell's load just read usage
-    const front = () => signalActivity(); // per instance: the rail and the phone menu may both be mounted
+    const front = () => signalActivity();
     document.addEventListener('visibilitychange', front);
     window.addEventListener('focus', front);
     return () => { document.removeEventListener('visibilitychange', front); window.removeEventListener('focus', front); };
   }, []);
+}
+
+export function QuotaRail() {
+  useFreshUsage();
   const stack = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ above: false, below: false });
   const shown = usage.value.filter(hasReading);

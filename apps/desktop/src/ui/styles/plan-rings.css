@@ -2,7 +2,13 @@
    mobile.css, whose popovers are sheets at the bottom: this list hangs under the top row, where its icon is.
    Owns: these two. Never: a plan's colour (shell.css .ink-*). */
 
-.plan-rings { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); }
+.plan-rings { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); }
+.plan-rings::after { content: ''; position: absolute; inset: -4px; } /* the 44 px hit ring of its neighbours (mobile.css) */
+.plan-ring-arc.stale { opacity: .55; }
+/* the narrowest phones (large display size): the title keeps the room, the plans stay under Settings › Models */
+@media (max-width: 299px) { .mobile-shell [data-cell=plans] { display: none; } }
+/* a narrow desktop window: the header's cells are 32 px (mobile.css) */
+@media (max-width: 519px) { :root[data-platform=desktop] .mobile-shell .plan-rings { width: 32px; height: 32px; } }
 .plan-rings:hover, .plan-rings[aria-expanded=true] { background: var(--hover); }
 .plan-ring-track, .plan-ring-arc { fill: none; }
 .plan-ring-track { stroke: var(--line); }

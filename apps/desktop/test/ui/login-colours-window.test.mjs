@@ -174,22 +174,31 @@ test('every provider has one colour, the same for all its plans, in the rail, th
   await quiet.waitFor({ timeout: 60_000 });
   assert.equal(await quiet.locator('.account-limits').count(), 0, 'no line that waits for a reading its CLI never gives');
   await page.evaluate(() => window.__wfLogins(6));
-  // the phone's width: the badges stand in the profile menu
+  // the phone's width: the plans stand in the list behind the rings in the top row (shell/PlanRings.tsx)
   await page.evaluate(() => { location.hash = '#/'; });
+  const rows = page.locator('.plan-list .plan-row');
+  /** Name → colour of every row of the list now. */
+  const listed = async (n) => {
+    await page.waitForFunction((want) => document.querySelectorAll('.plan-list .plan-row').length === want, n);
+    const out = {};
+    for (let at = 0; at < n; at++) out[(await rows.nth(at).locator('.plan-row-name').textContent()).trim()] = await colour(rows.nth(at));
+    return out;
+  };
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.getByRole('button', { name: 'Profile menu' }).filter({ visible: true }).first().click();
-    await page.locator('.usage-badge:visible').first().waitFor();
-    assert.deepEqual(await badges(6), seen[scheme], `${scheme}: the same on a phone's width`);
-    await shot(`menu-390-${scheme}`);
+    await page.getByRole('button', { name: /^Plans:/ }).click();
+    assert.deepEqual(await listed(6), seen[scheme], `${scheme}: the same on a phone's width`);
+    await shot(`plans-390-${scheme}`);
     if (scheme === 'light') {
+      // alike names carry their number in the list too
       await page.evaluate(() => window.__wfAlike(true));
-      await page.locator('.usage-name.numbered:visible').first().waitFor();
-      await shot('menu-390-alike-light');
+      await rows.filter({ hasText: 'werkstatt-sued 2' }).waitFor();
+      await shot('plans-390-alike-light');
       await page.evaluate(() => window.__wfAlike(false));
-      await page.waitForFunction(() => !document.querySelector('.usage-name.numbered'));
+      await rows.filter({ hasText: 'werkstatt-sued 2' }).waitFor({ state: 'detached' });
     }
     await page.keyboard.press('Escape');
+    await rows.first().waitFor({ state: 'detached' });
   }
   assert.deepEqual(errors, []);
   t.diagnostic(`screenshots: ${shots}`);

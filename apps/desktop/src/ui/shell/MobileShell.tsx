@@ -72,7 +72,11 @@ function TopRow(props: { view: PhoneView }) {
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), ...planCells(), SETTINGS, PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
+  // the title keeps its room: a Settings page (lead) needs no way to Settings or its plans, and a row that already has a
+  // screen's own cell beside the Browser one (Calls) leaves the plans out
+  const crowded = !!nav?.cells?.length && (desktop || !!phonePane());
+  const plans = lead || crowded ? [] : planCells();
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 

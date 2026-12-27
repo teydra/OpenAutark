@@ -16,14 +16,16 @@ const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : 
 /** What the frame draws besides its top row, as stand-ins. */
 const FRAME = {
   './views.ts': `import { h } from 'preact';
-    export const phoneView = (at) => ({ key: at.view, pushed: false, title: 'Chats', body: h('p', {}, at.view) });`,
+    const TITLES = { chats: 'Chats', calls: 'Calls', settings: 'Settings' };
+    export const phoneView = (at) => ({ key: at.view, pushed: false, title: TITLES[at.view] ?? 'Chats', back: at.view === 'settings' ? 'tasks' : undefined,
+      header: at.view === 'calls' ? () => ({ cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
   '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', icon: 'megaphone', label: 'Feedback', onClick() {} });`,
   '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
   '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
-  '../workspace/phone-tabs.ts': 'export const phonePane = () => false;',
+  '../workspace/phone-tabs.ts': 'export const phonePane = () => window.hasPane === true;',
   '../workspace/WorkspacePane.tsx': 'export const WorkspacePane = () => null;',
   '../onboarding/TermsCard.tsx': 'export const TermsCard = () => null; export const termsAsked = { value: false };',
   '../calls/calls-list-store.ts': 'export const watchCalls = () => undefined;',
@@ -64,6 +66,7 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
         rpc.status.value = 'open';
         navigate({ view: 'chats' });
         window.route = route;
+        window.go = (view) => navigate({ view });
         render(h(MobileShell, {}), document.getElementById('root'));
       };
     ` },
@@ -169,6 +172,22 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       await last.tap();
       await list.locator('.usage-card').waitFor();
       if (kind === 'many') for (const name of ['Studio 1', 'Studio 2']) assert.ok(await list.getByText(name, { exact: true }).count() >= 1, name);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // the title is read whole with the Browser cell there too (the phone that shows its PC's tabs)
+  for (const [view, rings, gear] of [['chats', 1, 1], ['calls', 0, 1], ['settings', 0, 0]]) {
+    await t.test(`${view}: the title keeps its room beside the Browser cell`, async () => {
+      const { page, errors, shoot } = await start(PLANS, 360);
+      await page.evaluate((to) => { window.hasPane = true; window.go(to); }, view);
+      const title = page.locator('.mobile-top .frame-header-title');
+      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, view[0].toUpperCase() + view.slice(1));
+      await shoot(`title-${view}`);
+      await fits(page, 360);
+      assert.ok(await title.evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
+      assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), rings);
+      assert.equal(await page.locator('.mobile-top [data-cell=settings]').count(), gear);
       assert.deepEqual(errors, []);
     });
   }

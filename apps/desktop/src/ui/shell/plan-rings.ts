@@ -1,7 +1,7 @@
 // The phone header's plan rings, as numbers (shell/PlanRings.tsx draws them). Stanislaus 26.12.2026: the plans in use on
 // the outer ring as arcs over each other, the largest share left underneath; the plans that take over when those are empty
 // on the ring inside, and so on. A plan's turn is its place among its provider's plans – the one in use first, then in the
-// order usage.list gives them, which is the router's (runtime/accounts/monitor.ts). What an arc shows is what is left
+// router's order (UsageSummary.rank, runtime/accounts/monitor.ts). What an arc shows is what is left
 // before the plan stops: the smaller of its 5-hour and its weekly share. Unknown or a passed reset is no number, never a
 // full or an empty one.
 // Owns: the turns, the arcs and their widths. Never: draws, reads a store or names a colour.
@@ -31,7 +31,7 @@ export function planTurns(list: readonly UsageSummary[], now: number): PlanTurn[
   const read = list.filter((entry) => entry.weeklyRemainingPercent !== undefined || entry.limits?.windows.length);
   const taken = new Map<string, number>();
   return [...read]
-    .sort((a, b) => Number(b.active) - Number(a.active))
+    .sort((a, b) => Number(b.active) - Number(a.active) || (a.rank ?? 0) - (b.rank ?? 0))
     .map((entry) => {
       const turn = taken.get(entry.provider) ?? 0;
       taken.set(entry.provider, turn + 1);

@@ -96,14 +96,15 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     const first = selectCandidates(accounts, engine, now)[0];
     if (first) active.add(first.id);
   }
-  // in the router's order, so a screen can show which plan comes after which
-  const plans = accountOrder(accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider)), now);
+  const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider));
+  // the router's order travels beside the list, which keeps its own: a plan's number (ui/shell/quota-stack.ts) must not move with it
+  const routed = accountOrder(plans, now).map((account) => account.id);
   const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
     const weekly = longWindow(account.limits, now);
     const name = names.get(account.id);
     return {
-      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id),
+      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id), rank: routed.indexOf(account.id),
       weeklyRemainingPercent: weekly ? Math.max(0, 100 - weekly.usedPercent) : undefined, weeklyResetsAt: weekly?.resetsAt,
       // in reserve: read, but at the reserve cadence
       limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) ? staleMs : Math.max(staleMs, reserveStaleMs)) },

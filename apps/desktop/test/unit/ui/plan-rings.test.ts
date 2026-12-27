@@ -51,3 +51,8 @@ test('later turns sit on the rings inside; more turns than rings stay in the lis
   assert.deepEqual(turns.map((one) => one.turn), [0, 1, 2, 3]);
   assert.deepEqual(planArcs([]), []);
 });
+
+test('after the plan in use the turns follow the router\'s order (rank), whatever the order of the list', () => {
+  const turns = planTurns([plan('late', 'claude', 80, { rank: 2 }), plan('used', 'claude', 60, { active: true, rank: 1 }), plan('soon', 'claude', 10, { rank: 0 })], NOW);
+  assert.deepEqual(turns.map((one) => [one.entry.accountId, one.turn]), [['used', 0], ['soon', 1], ['late', 2]]);
+});
