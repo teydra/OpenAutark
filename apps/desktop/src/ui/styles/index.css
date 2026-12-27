@@ -32,6 +32,7 @@
 @import "./panel.css"; /* the one fixed area dialogs, confirms and pickers show in */
 @import "./feedback.css";
 @import "./mobile.css";
+@import "./plan-rings.css"; /* the plans in the phone's top row; after mobile.css, whose sheets it is not */
 @import "./phone-swipe.css"; /* B-078: swipe between a chat and its area on the phone */
 @import "./first-run.css"; /* B-044: the first-run layer */
 @import "./tasks.css";

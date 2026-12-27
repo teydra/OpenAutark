@@ -104,7 +104,7 @@ ${pageHero({
         ${h2('work')}
         <p>Work reaches your company in three places.</p>
         <h3>Chats${st('chats')}</h3>
-        <p>Talk to an agent one-to-one or in a group, like in a messenger. Every agent has a direct chat, and you can open as many more as you like. You can keep typing while an agent works. If something changes halfway, mark your message as important: it steers the work that is already running. Messages can be normal, important or quiet${st('rooms')}, in both directions, and every reply shows which model wrote it. The message box can also send later or on a schedule${st('schedule')}.</p>
+        <p>Talk to an agent one-to-one or in a group, like in a messenger. Every agent has a direct chat, and you can open as many more as you like. You can keep typing while an agent works. If something changes halfway, mark your message as important: it steers the work that is already running. Messages can be normal, important or quiet${st('rooms')}, in both directions, and every reply shows which model wrote it. Tell an agent when, and it starts later, or does the job again and again${st('schedule')}.</p>
         <h3>Tasks${st('work-inbox')}</h3>
         <p>One inbox for every task. Type or dictate. With Auto your manager takes it and decides who does it; or pick an agent yourself, or Me for your own list. The manager can split a dictated list: “research the three closest competitors, draft Friday’s newsletter, call the printer” can become one task for research, one for marketing and one on your own list. That is its judgement, not a fixed step.</p>
         <h3>Team${st('team-view')}</h3>

@@ -15,6 +15,9 @@ import type { PluginCode } from '../../../src/runtime/contracts/plugins.ts';
 import type { AskOptions } from '../../../src/runtime/plugins/host/process.ts';
 import { ALL_CHARS, PLUGIN_CHARS } from '../../../src/runtime/plugins/turn-lines.ts';
 import { beginStay } from '../../../src/runtime/splits/stays.ts';
+import { DELTA_LIMIT } from '../../../src/runtime/context/delta.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { pluginAuthor } from '../../../src/shared/model/external-contacts.ts';
@@ -74,6 +77,34 @@ test('the text stands under the plugin\'s title, before the news; the hook gets 
   assert.equal(typeof chat.title, 'string');
   assert.deepEqual(options?.context, { agentId: 'ag_tom', chatId: h.chat.id });
   assert.equal(options?.timeoutMs, 2000);
+});
+
+test('an older unread human line wakes the chat but not its paused task, and is not sent to the hook', async () => {
+  const h = setup();
+  const task = h.tasks.create({ title: 'Kiosk', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
+  threadOf(h.services, task.id);
+  const old = h.chats.send({ conversationId: task.id, authorId: 'human', body: 'Do we open on Tuesday?' });
+  h.tasks.pause(task.id, 'human');
+  const asked = wire(h.services, { kiosk: { title: 'Kiosk', answer: () => undefined } });
+  const authorId = pluginAuthor('kiosk', 'Kiosk');
+  const news = Array.from({ length: DELTA_LIMIT }, (_, n) => `Kiosk update ${n}`);
+  for (const body of news) h.chats.send({ conversationId: task.id, authorId, authorKind: 'external', body });
+  const wake = () => planTurn(h.services, h.request({ conversationId: task.id, taskId: task.id }));
+
+  const plan = await wake();
+  assert.ok(plan, 'the unread question fell outside the recent window but still warrants a turn');
+  assert.equal(plan.task, undefined, 'this is a chat turn, not a resumption');
+  assert.ok(isPaused(h.tasks.get(task.id)!));
+  await plan.pluginLines;
+  assert.equal(asked.length, 1);
+  const text = (asked[0].turn as { text: string }).text;
+  assert.ok(text.endsWith(news.at(-1)!));
+  assert.ok(!text.includes(old.body), 'the older question is not in the hook payload');
+
+  h.chats.markRead(task.id, h.tom.id, old.seq);
+  assert.equal(await wake(), undefined, 'once the question is read, the plugin-only wake is suppressed');
+  assert.equal(asked.length, 1);
+  assert.ok(isPaused(h.tasks.get(task.id)!));
 });
 
 test('a wake without a new line gives the hook its note', async () => {

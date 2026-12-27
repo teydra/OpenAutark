@@ -224,7 +224,7 @@ test('the PC: a company this device was removed from says that it needs an Accep
   const joins = () => page.calls.filter(({ method }) => method === 'profiles.createCompany').map(({ params }) => params);
   page.press(page.button(ADD));
   await page.says('Go on in the window that just opened.');
-  const join = { start: 'join', code: '000000000', name: 'Sam' };
+  const join = { start: 'join', code: '000000000', own: true, name: 'Sam' };
   assert.deepEqual(joins(), [join]);
   assert.doesNotMatch(page.root.textContent, /000000000/, 'the code is shown nowhere');
   await page.settled();

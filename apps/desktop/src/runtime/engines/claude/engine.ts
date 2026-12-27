@@ -32,8 +32,7 @@
 //
 // Lean turns (lean.ts): our stable prompt, no project settings, skills, commands or local hooks. Agents have core and hub tools and ask for summarized thinking; helpers have no built-ins.
 // Autark's own live text goes through a host hook (live-hook.ts), quotes in the user message. Without the hook both go there until the CLI reports hook support.
-// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session
-// --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
+// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
@@ -211,7 +210,8 @@ export class ClaudeEngine implements Engine {
     if (agentTurn && (plain ? input.signal.aborted : !(await cli.first(() => this.help(exe, input.account, FIRST_HELP_MS), input.signal)))) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // nothing written, no session marked
     const flags = agentTurn && !plain ? cli.args() : []; // summarized thinking, and compaction near the run ceiling where the CLI can (lean.ts)
     const base = path.join(this.deps.tempDir, `claude-${input.runId}-${this.uuid().slice(0, 8)}`);
-    const promptFile = input.system.stable ? `${base}.prompt.md` : undefined; // none: a helper turn on Claude Code's own prompt
+    // An agent can have deliberately empty instructions. Only a helper may ask for the CLI's own prompt.
+    const promptFile = agentTurn || input.system.stable ? `${base}.prompt.md` : undefined;
     const mcpFile = `${base}.mcp.json`;
     const { transcript, rest } = claudeHistory(resume ? [] : input.earlier ?? [], { cwd: input.cwd, uuid: this.uuid, now: this.now });
     const historyFile = transcript ? `${base}.history.jsonl` : undefined;

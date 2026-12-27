@@ -24,10 +24,10 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** App text is English only (CEO 13.12.2026): one greeting per mode – a first job (typed or spoken),
+/** App text is English only (CEO 13.12.2026): one greeting per mode – the tour (14.1.58), a first job (typed or spoken),
  *  then the optional points in one short paragraph; the Manager answers in the person's language from its first turn. */
-const GREETING = [/^Hi Lena Hess, I'm your Manager/, /microphone/, /do you use it too/, /not to interrupt/, /private/, /set everything up/, /saved browser logins/, /stored PC password/];
-const SECURE_GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\. Give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
+const GREETING = [/^Hi Lena Hess, I'm your Manager/, /Shall I show you everything Autark can do/, /microphone/, /do you use it too/, /not to interrupt/, /private/, /set everything up/, /saved browser logins/, /stored PC password/];
+const SECURE_GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\.\n\nShall I show you everything Autark can do/, /\n\nOr give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
 
 /** The chat harness (real chats, delivery, wakes) with real settings and the shipped prompts – as service.test.ts. */
 function withServices<H extends ReturnType<typeof harness>>(h: H) {

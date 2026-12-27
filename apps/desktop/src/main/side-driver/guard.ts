@@ -13,11 +13,14 @@
 
 import { heldMoveText, siteListed, siteOfUrl } from '../../shared/model/security-settings.ts';
 import { heldMove, SitePasses } from '../../shared/model/nav-rule.ts';
-import type { SideWeb } from '../../shared/model/side-browser.ts';
+import type { SideBrowserCall, SideWeb } from '../../shared/model/side-browser.ts';
 import type { TabCdp } from './cdp.ts';
 
 /** Fetch.requestPaused as the guard reads it. */
 interface Paused { requestId?: string; request?: { url?: string }; frameId?: string }
+
+/** 25.11.2026: the calls that move or change a tab – Secure mode's guard goes on with them. */
+export const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval']);
 
 const PATTERNS = [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }];
 

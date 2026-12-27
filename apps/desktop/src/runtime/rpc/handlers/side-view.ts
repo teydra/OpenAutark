@@ -26,6 +26,7 @@ import { callPc } from '../../pane/relay.ts';
 import { bad, input, onlyKeys, optId, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
+import { notPerson } from '../../security/rpc-guard.ts';
 import type { JsonSchema } from '../../tools/types.ts';
 
 /** What each of sideHandlers needs from an agent's wf: watching a tab is open, steering it is web. */
@@ -38,6 +39,11 @@ const SIDE_PARAMS: Record<keyof typeof SIDE_NEEDS, JsonSchema> = {
   'side.input': { type: 'object', description: 'A click, a key or typed text in a tab of the side pane.', properties: { ...DEVICE, tab: {}, input: { type: 'object' } }, required: ['input'], additionalProperties: false },
   'side.nav': { type: 'object', description: 'An address, back, forward, reload or a dialog answer in a tab of the side pane.', properties: { ...DEVICE, tab: {}, url: {}, action: {}, dialog: {} }, additionalProperties: false },
 };
+
+/** Steering and closing tabs over these calls is the person's (their windows, phone and linked PCs): an agent's wf would reach their tabs past the browser tool's rule. */
+export function personsTabs(ctx: Pick<HandlerContext, 'scope'>): void {
+  if (notPerson(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person steers or closes side tabs with this call. Work in your own tabs with the browser tool.');
+}
 
 /** side.open's answer when this PC has no pane to open it in. */
 export const PANE_MISSING = "The PC's browser pane is not available – it lives in Autark's window on the PC.";
@@ -106,6 +112,7 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
     return { data: reply.data };
   },
   'side.input': async (params, ctx) => {
+    personsTabs(ctx);
     const o = input(params);
     onlyKeys(o, ['device', 'tab', 'input']);
     const tab = sideTab(o);
@@ -116,6 +123,7 @@ export const sideHandlers: Record<'side.pull' | 'side.pullPart' | 'side.input' |
     return { ok: true as const };
   },
   'side.nav': async (params, ctx) => {
+    personsTabs(ctx);
     const o = input(params);
     onlyKeys(o, ['device', 'tab', 'url', 'action', 'dialog']);
     const tab = sideTab(o);

@@ -16,7 +16,7 @@ import { resolvePace } from '../../shared/model/pointer-pace.ts';
 import { planDrag } from '../../shared/model/hold-human.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import { SideError } from './cdp.ts';
-import { dialogAnswer, keyEvents, parseKey } from './keys.ts';
+import { appShortcut, dialogAnswer, keyEvents, parseKey } from './keys.ts';
 import type { SideTab } from './tab.ts';
 
 export interface StepContext {
@@ -32,6 +32,12 @@ export interface StepContext {
   /** The agent's cursor moves (overlay + pointer report) – before the mouse events run. */
   moved(path: MotionStep[], action: PointerAction, ref?: string): void;
 }
+
+/** 'step 3' or 'steps 3–20'. */
+const stepsText = (from: number, to: number): string => (from === to ? `step ${from}` : `steps ${from}–${to}`);
+/** B1: an act that stopped itself before step `done + 1` – what ran, what did not start and what to send again. */
+export const timeUpText = (done: number, total: number): string =>
+  `The time for one call was up, so ${stepsText(done + 1, total)} did not start – ${stepsText(1, done)} ran; send only ${stepsText(done + 1, total)} again.`;
 
 const GROUP = 'wf-side-step';
 let groupSeq = 0;
@@ -283,6 +289,8 @@ async function press(ctx: StepContext, key: string): Promise<void> {
     tab.dialog = undefined;
     return;
   }
+  // 27.12.2026: the window acts on these itself, on the tab shown in front – whoever owns it (Control+W would close the person's).
+  if (appShortcut(plan, tab.contents.isLoading())) throw new SideError(`${key} is a shortcut of the browser, not a key of the page: it could close or change a tab of the person's. Use the actions open, close, back, forward or reload.`);
   for (const event of keyEvents(plan)) { tab.agentKey(); await tab.cdp.send('Input.dispatchKeyEvent', event); }
 }
 

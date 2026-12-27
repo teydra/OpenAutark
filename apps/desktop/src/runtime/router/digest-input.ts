@@ -16,6 +16,7 @@
 // Owns: these queries, filters and caps. Never: calls a model or writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { fromMeetings } from '../knowledge/acl.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -64,6 +65,7 @@ function reading(db: DigestInputDeps['db']) {
   const hiddenTasks = new Set(db.all<{ id: string; private: number; space_id: string | null; assignee_id: string | null }>('SELECT id, private, space_id, assignee_id FROM tasks')
     .filter((task) => Number(task.private) === 1 || (task.space_id !== null && privateSpaces.has(task.space_id)) || (task.assignee_id !== null && hidden.has(task.assignee_id)))
     .map((task) => String(task.id)));
+  for (const id of fromMeetings(db)) hiddenTasks.add(id); // a restricted meeting, its tasks and their rooms
   const chats = new Map<string, boolean>();
   const chatReadable = (id: string): boolean => {
     let ok = chats.get(id);

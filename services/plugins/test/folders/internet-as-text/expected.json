@@ -1,0 +1,13 @@
+{
+  "shows": "\"true\" in quotes is no yes: the plugin gets no internet.",
+  "name": "garden",
+  "read": {
+    "title": "Garden",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 96,
+  "hash": "78189283bd59762a33e3785ea9f7cabc52883a7972ece263c53c73ff7746a21a"
+}

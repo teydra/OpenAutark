@@ -34,7 +34,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { unseenAttachments, unseenLines, type DeltaInput, type DeltaResult } from '../context/delta.ts';
+import { owedHumanLines, unseenAttachments, unseenLines, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
@@ -95,7 +95,8 @@ function onlyPlugins(services: RuntimeServices, request: TurnRequest, agentId: s
   if (!request.conversationId || request.notes.length) return false;
   const seen = services.chats.members(request.conversationId).find((item) => item.memberId === agentId && !item.leftAt)?.readSeq ?? 0;
   const lines = unseenLines(services, request.conversationId, seen).filter((line) => line.authorId !== agentId && line.kind !== 'status');
-  return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId));
+  return lines.length > 0 && lines.every((line) => isPluginAuthor(line.authorId))
+    && !owedHumanLines(services, agentId, request.conversationId, seen, mainSees(services, agentId, request.conversationId)).length;
 }
 
 /** Loads agent, task, chat and mode, and reads the effort and temperature asked for this turn (turn.ts takes what the turn used up). */
@@ -301,8 +302,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     delta = services.context.delta(query);
   }
   const timezone = services.settings.get().profile.timezone;
-  // A forked split session holds its parent's context already.
-  const recap = seeded ? undefined : previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session, stateless: !engine.caps.sessions }, timezone);
+  // A forked split session holds its parent's context, but none of the part's own runs.
+  const recap = previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session || seeded === true, stateless: !engine.caps.sessions }, timezone);
   // Einfach-Runde 29.11.2026: the restart line a wake carried (redelivery, recovery, a task's retry – restart-note.ts) is the cut-off
   // note's line; it says what the wake's note says: one note, not two.
   const carried = request.notes.find((wake) => isRestartNote(wake.text))?.text;
@@ -328,7 +329,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // stays in a chat has the open lines there, any other part none.
   const lane = plan.split ? plan.conversationId !== undefined : plan.thread === MAIN_THREAD;
   const open = lane ? readOrders(services, { agentId: plan.agent.id, given: delta.shown, ...(plan.split ? { forPart: plan.split.splitId } : {}) }, session ? sent?.orders : undefined) : undefined;
-  const block = session && open ? ordersText(open) : '';
+  const block = session && !seeded && open ? ordersText(open) : '';
   const given = lane && engine.caps.sessions
     ? [...new Set([...revisionsOf(services, delta.shown ?? []), ...(open ? open.all ?? [] : session ? sent?.orders ?? [] : [])])] : undefined;
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
@@ -342,21 +343,27 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
   if (plan.pluginLines) lines.unshift(...await plan.pluginLines); // marked line by line there; a retry reads the same answer
-  // A turn without a session looks back first: the handover, the messages so far, my other work, a few older hits.
-  const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
+  // A turn without a session of its own looks back first: the handover, the messages so far, my other work, a few older hits.
+  const fold = session && !seeded ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   // After a compaction not yet taken up the record opens with the handover's own header (after-compaction.md), else with the
-  // history one (projection.ts); neither says how the session began.
-  const head = foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
+  // history one (projection.ts), also when a compaction only put items away: their lines say how to get them back.
+  // Neither says how the session began.
+  const head = fold?.handover && foldPending(fold) ? services.prompts?.text('after-compaction') || PROJECTION.compacted : PROJECTION.history;
   const recalled = session || prefix ? undefined : await recallFor(services, plan);
-  const before = session || prefix ? [] : freshStart(services, {
+  // 6.1.55: the parent's seed holds none of the part's own turns. Read those by the same rules as on any fresh start,
+  // including the open lines of a chat it stays in. Put them after the seed as text, never also as engine history.
+  const fromParent = Boolean(seeded || prefix);
+  const before = session && !seeded ? [] : freshStart(services, {
     ...(recalled ? { recalled } : {}),
-    agentId: plan.agent.id, thread: plan.thread, head, focus: plan.focus, given: delta.shown, asText: !engine.caps.history, ...(lane ? { orders: open ?? null } : {}),
+    agentId: plan.agent.id, thread: plan.thread, given: delta.shown, ...(lane ? { orders: open ?? null } : {}),
+    ...(fromParent ? { fromParent: true, asText: true } : { head, focus: plan.focus, asText: !engine.caps.history }),
     ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
     // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
     answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   });
-  const earlier = engine.caps.history && before.length ? before : undefined;
-  if (prefix) lines.unshift(head, prefix, PROJECTION.fresh);
+  const earlier = !fromParent && engine.caps.history && before.length ? before : undefined;
+  const own = fromParent && before.length ? quoteHeaders(`My own work on this part so far:\n\n${freshText(before)}`) : undefined;
+  if (prefix || own) lines.unshift(...[head, prefix, own].filter((text): text is string => text !== undefined), PROJECTION.fresh);
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
