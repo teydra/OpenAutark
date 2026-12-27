@@ -196,7 +196,9 @@ test('the numbers move with a join: the company\'s chat that comes under the old
   chat('1.1.100');
   a.h.chats.update('1.1.100', { title: 'Company' }, 'human');
   fill('1.1.100');
+  b.h.clock.advance(1_000); // independent chats: same number before the join, different beginnings (chatRefOf)
   b.h.chats.create({ id: '1.1.100', agentIds: ['ag_mara'], createdBy: 'human', title: 'Local' });
+  assert.notEqual(a.h.chats.get('1.1.100')!.chatRef, b.h.chats.get('1.1.100')!.chatRef);
   let shown = 'Local';
   b.h.bus.on('conversation.upserted', (one) => { if (one.id === '1.1.100') shown = one.title; });
   b.h.bus.on('conversation.removed', (one) => { if (one.id === '1.1.100') shown = ''; });

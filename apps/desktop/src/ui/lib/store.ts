@@ -35,7 +35,8 @@ import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isSending } from './chat-order.ts';
-import { behind, canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
+import { putNewest, same } from './chat-previews.ts';
+import { canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
 import { conversationMap, conversations } from './chat-map.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
@@ -180,22 +181,6 @@ export function readWhileLoading(id: string): void {
   });
 }
 
-/** What the PC said before, said again. */
-const same = (held: unknown, next: unknown): boolean => JSON.stringify(held) === JSON.stringify(next);
-
-/** Each chat's `last` goes into its list; lists lacking it catch up, newest first, at most CATCH_UP_MAX. */
-function putNewest(chats: readonly ConversationSummary[], changed?: ReadonlyMap<string, string | undefined>): void {
-  let caught = 0;
-  for (const chat of chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-    const held = conversationMap.peek().get(chat.id);
-    if (!held || held.chatRef !== chat.chatRef || chat.last?.conversationId !== chat.id) continue;
-    if (changed?.has(chat.id) && changed.get(chat.id) === chat.chatRef) continue;
-    const last = chat.last, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-    putMessage(last, true, false);
-    if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
-  }
-}
-
 /** A removal during a load is checked against both the displayed list and the incoming snapshot. */
 export function removeChat(id: string, chatRef?: string): void {
   batch(() => {
@@ -216,8 +201,6 @@ export function agentName(id: string): string {
 
 // ------------------------------------------------------------------ loaders
 
-/** The most chats one (re)connect, or one chats.loaded, refreshes; the others refresh when opened or when their next line comes. */
-const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
 let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0, loadNumber = 0;
 /** What came for the lists a load replaces while it reads them: done once more when they are in, or a list read before it would undo it. */
