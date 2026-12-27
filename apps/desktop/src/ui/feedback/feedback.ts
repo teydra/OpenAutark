@@ -13,6 +13,7 @@ import { bridge } from '../lib/platform.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { consumeNative, hasNativePort, onNative, requestNativeShot, sendNative } from '../pwa/native-port.ts';
 import { joinSaid } from '../tasks/when-text.ts';
+import { learnKeys } from './shortcut.ts';
 import { listenVolumeKeys } from './volume-keys.ts';
 
 declare const __FEEDBACK_RECEIVER__: FeedbackTarget | null | undefined;
@@ -171,7 +172,8 @@ export function startFeedback(): () => void {
     consumeNative('feedback.open');
     if (canSendFeedback()) void openWith(message.image);
   });
-  const stopKeys = canSendFeedback() ? listenVolumeKeys(openFeedback, (said) => { draftText.value = joinSaid(draftText.peek(), said); }) : () => undefined;
+  const byKeys = () => { learnKeys(); return openFeedback(); }; // who uses the keys knows them
+  const stopKeys = canSendFeedback() ? listenVolumeKeys(byKeys, (said) => { draftText.value = joinSaid(draftText.peek(), said); }) : () => undefined;
   let at = route.peek();
   const stopRoute = effect(() => {
     if (route.value === at) return;

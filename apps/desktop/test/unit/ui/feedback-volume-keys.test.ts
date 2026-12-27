@@ -12,6 +12,7 @@ import { cancelDictation, dictating, dictationStarting } from '../../../src/ui/c
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { closeFeedback, draftImage, draftText, feedbackOpen, openFeedback, resetFeedback, startFeedback } from '../../../src/ui/feedback/feedback.ts';
 import { HOLD_MS } from '../../../src/ui/feedback/volume-keys.ts';
+import { feedbackInSettings } from '../../../src/ui/feedback/shortcut.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
 import { isMobile, route } from '../../../src/ui/lib/store.ts';
@@ -98,6 +99,14 @@ test('both keys short: the form opens with a picture of the screen before it, wh
   await p.hold(); // the time passes after the release
   assert.equal(p.mic.opened, 0);
   assert.equal(draftText.value, '');
+});
+
+test('using the keys once says the person knows them: the megaphone moves to Settings', async (t) => {
+  const p = phone(t);
+  await p.down();
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' });
+  t.after(() => { delete (navigator as unknown as { userAgent?: string }).userAgent; });
+  assert.equal(feedbackInSettings(), true);
 });
 
 test('both keys held: it listens until they are let go, then the words follow what the draft had', async (t) => {

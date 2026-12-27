@@ -219,6 +219,15 @@ test('16.11.2026 companies.remove / export / import: secure; remove names the co
   assert.equal(await call('companies.export', { id: 'company-9', dir: path.join(tmp, 'out') }), 'not_found');
   assert.equal(await call('companies.import', { path: 'relative' }), 'bad_request');
   assert.equal(await call('companies.import', { path: path.join(tmp, 'no-export') }), 'unavailable', 'no openCompany on this host');
+  // 27.12.2026: a phone names no folder (it has no picker for the PC's): the export lands in this PC's Downloads. The
+  // backup stops here, so nothing is written there.
+  let into = '';
+  const exporting = { scope: { kind: 'owner', person: true }, topics: new Set(), signal: new AbortController().signal,
+    services: { host, paths: { data: first }, clock: { now: () => 0 }, settings: { get: () => ({}) } },
+    extras: { portability: { backup: async (folder: string) => { into = folder; throw new Error('far enough'); } } } } as never;
+  await assert.rejects(async () => table.get('companies.export')!.handler({} as never, exporting), /far enough/);
+  assert.equal(path.dirname(into), path.join(os.homedir(), 'Downloads'));
+  assert.match(path.basename(into), /^Teydra Lab /);
 });
 
 test('20.11.2026 companies.remove of the company open here: it says its goodbye first, also as the only one; another one does it itself', async () => {

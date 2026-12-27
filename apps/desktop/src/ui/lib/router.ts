@@ -54,7 +54,7 @@ const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
   calls: 'models', 'audio-port': 'pc', library: 'skills',
-  appearance: 'general', customize: 'general', notifications: 'profile',
+  appearance: 'general', customize: 'general', notifications: 'general', profile: 'general',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
 

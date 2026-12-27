@@ -45,6 +45,7 @@
   :root[data-platform=desktop] .mobile-shell .frame-header-cell,
   :root[data-platform=desktop] .mobile-shell .frame-header-cell > .icon-button:not(.small),
   :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { width: 32px; height: 32px; }
+  :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { padding: 1px; } /* its 30 px picture stays centred */
 }
 /* Very narrow phones with large display size (task_244tjyzf: S9 at 270 px showed only "T.." and no search field):
    every header row's cells close up to 36 px with no gap, and while the search field is open only search and the profile

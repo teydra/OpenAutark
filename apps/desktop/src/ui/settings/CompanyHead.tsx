@@ -1,34 +1,36 @@
 // The company at the very top of Settings (CEO 17.12.2026: the logo with the name beside it, not a row of its own): a click
-// on the logo shows it larger, the pencil edits the name and the logo (profile.company, profile.logoFileId) in a panel.
+// on the logo shows it larger. Its name and logo are changed in the profile menu's ⋯ (Stanislaus 27.12.2026); where that
+// menu has no company list (a phone's browser), a pencil here opens the same panel (CompanyFields.tsx).
 // SettingsNav shows it above the three groups – in the PC's sidebar and on the phone's settings list.
-// Owns: this header and its two panels. Never: the upload itself (ProfilePage.tsx PictureRow).
+// Owns: this header and the large logo. Never: the rows that change the company.
 
 import { useState } from 'preact/hooks';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import { Panel } from '../lib/panel.tsx';
+import { platform } from '../lib/platform.ts';
 import { canEditOwnerSettings } from '../lib/session.ts';
-import { settings, updateSettings } from '../lib/store.ts';
+import { settings } from '../lib/store.ts';
 import { IconButton } from '../lib/ui.tsx';
-import { act, Row, TextField } from './controls.tsx';
-import { PictureRow } from './ProfilePage.tsx';
+import { inNativeApp } from '../pwa/native.ts';
+import { phoneCompanies } from '../pwa/phone-companies.ts';
+import { CompanyPanel } from './CompanyFields.tsx';
+import { companyList } from './settings-lists.ts';
 
 export function CompanyHead() {
   const [open, setOpen] = useState<'logo' | 'edit' | null>(null);
   const company = settings.value?.profile.company?.trim() ?? '';
   const close = () => setOpen(null);
-  const rename = (name: string) => { if (name.trim()) void act(() => updateSettings({ profile: { company: name.trim() } }), 'Could not save'); };
+  companyList.use(platform === 'desktop');
+  const inMenu = (inNativeApp() ? phoneCompanies.value : companyList.items.value).some((row) => row.current);
   return (
     <div class="settings-company">
       <button type="button" class="settings-company-logo" aria-label="Show the company logo" onClick={() => setOpen('logo')}><CompanyLogo size={32} /></button>
       <span class="settings-company-name">{company || 'Company'}</span>
-      {canEditOwnerSettings() && <IconButton icon="pencil-simple" label="Edit the company name and logo" size="small" onClick={() => setOpen('edit')} />}
+      {!inMenu && canEditOwnerSettings() && <IconButton icon="pencil-simple" label="Edit the company name and logo" size="small" onClick={() => setOpen('edit')} />}
       <Panel open={open === 'logo'} onClose={close} title={company || 'Company'}>
         <div class="settings-company-large"><CompanyLogo size={192} /></div>
       </Panel>
-      <Panel open={open === 'edit'} onClose={close} title="Company">
-        <Row label="Company name"><TextField label="Company name" value={company} onCommit={rename} /></Row>
-        <PictureRow label="Company logo" field="logoFileId" face={<CompanyLogo size={36} />} />
-      </Panel>
+      <CompanyPanel open={open === 'edit'} onClose={close} />
     </div>
   );
 }

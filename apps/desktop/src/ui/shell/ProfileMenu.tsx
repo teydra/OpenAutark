@@ -19,10 +19,13 @@
 // (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
 // has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
-// Owns: the bubble and menu. Never: saves the profile itself (settings/ProfilePage.tsx does), opens or switches a company
-// itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
+// Stanislaus 26.12.2026: the phone's ⋯ of the open company offers what the PC's does – name and logo (the only place to
+// change them), its account pages and Export…, which there goes into the PC's Downloads folder. The person's picture, name
+// and "Join another profile…" are the account view's; their preferences are on Settings' page of the device in use.
+// Owns: the bubble and menu. Never: saves a name or picture itself (settings/own-profile.tsx and CompanyFields.tsx do),
+// opens or switches a company itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
-import { Badge, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
+import { Badge, JoinProfileForm, otherProfiles, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
 import { AccountView, OwnName, OwnPicture } from './AccountView.tsx';
 import type { RemoveHere } from './AccountView.tsx';
 import { CompanyTiles } from './CompanyTiles.tsx';
@@ -35,19 +38,20 @@ import { IconButton, Menu } from '../lib/ui.tsx';
 import { deviceList } from '../lib/devices.ts';
 import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { isMobile, settings } from '../lib/store.ts';
-import { can } from '../lib/session.ts';
+import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { choose } from '../lib/dialog.tsx';
+import { choose, confirm } from '../lib/dialog.tsx';
 import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural, removeHereQuestion } from '../settings/company-actions.ts';
 import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { companyList } from '../settings/settings-lists.ts';
-import type { CompanyAction } from '../settings/company-actions.ts';
+import type { CompanyAction, CompanyRow } from '../settings/company-actions.ts';
+import { CompanyPanel } from '../settings/CompanyFields.tsx';
 import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
@@ -108,6 +112,13 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
+/** Export… on a phone: the PC it is paired with writes the open company into its Downloads folder (a phone cannot pick one there). */
+async function exportFromPhone(name: string): Promise<void> {
+  const sure = await confirm({ title: `Export ${name}?`, confirmLabel: 'Export', body: 'Your PC writes a copy into its Downloads folder, to open in Autark elsewhere. Its secrets.csv holds your secrets readable: keep that folder private.' });
+  const done = sure && await act(() => rpc.call('companies.export', {}), 'Could not export the company');
+  if (done) pushToast({ title: `${name} exported`, body: `On your PC: ${done.path} – secrets.csv holds ${plural(done.secrets, 'secret')} readable` }, 12_000);
+}
+
 const questionFor = (entry: CompanyEntry) => deleteQuestion(entry, companies.value.filter((other) => other.id !== entry.id));
 
 /** The company goes off this device (companies.remove). */
@@ -148,18 +159,27 @@ function removeHere(phone: boolean): RemoveHere | undefined {
   return entry && ((ask) => ask({ ...removeHereQuestion(entry.label, questionFor(entry)), run: () => removeFromHere(entry) }));
 }
 
-/** What a row of a company's ⋯ menu does: an account page of Settings, Export… or Delete…. */
-function companyAction(entry: CompanyEntry, action: CompanyAction): void {
-  if (action === 'profile') go.settings('team');
+/** What a row of a company's ⋯ menu does: its name and logo, an account page of Settings, Export… or Delete…. */
+function companyAction(action: CompanyAction, does: { edit: () => void; export: () => void; remove: () => void }): void {
+  if (action === 'edit') does.edit();
+  else if (action === 'profile') go.settings('team');
   else if (action === 'devices') go.settings('devices');
   else if (action === 'models') go.settings('models');
-  else if (action === 'export') void exportCompany(entry);
-  else void deleteCompany(entry);
+  else if (action === 'export') does.export();
+  else does.remove();
 }
 
-/** The companies this phone is paired with, each with its ⋯ once the app can leave (its 'status' says leave:true). */
+/** The phone's ⋯ rows: for the open company what the PC offers (no Export… for one that lives on the phone itself: there is
+ *  no PC folder to write to); another can only be deleted from here, once the app can leave (its 'status' says leave:true). */
+function phoneRows(company: PhoneCompany): CompanyRow[] {
+  const own = company.current && canEditOwnerSettings();
+  return companyMenu({ current: company.current }, {
+    canEdit: own, canExport: own && can('companies.export') && !phonePcOwns(company.id), canDelete: nativeCan('leave'),
+  });
+}
+
+/** The companies this phone is paired with, each with its ⋯ where it has a row to offer. */
 function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void): MenuItem[] {
-  const canLeave = nativeCan('leave');
   return list.map((company) => {
     const label = companyMenuName(company.name);
     return {
@@ -168,7 +188,7 @@ function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void)
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
-      ...(canLeave ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
+      ...(phoneRows(company).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
     };
   });
 }
@@ -207,6 +227,8 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const gear = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
+  const [editing, setEditing] = useState(false); // the open company's name and logo
+  const [joining, setJoining] = useState(false); // this company goes to another profile of the person
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
   const my = useMyIdMenu({ // the account view and My ID's, in the place of the companies
@@ -233,6 +255,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
     close();
     void showUsers().catch(() => pushToast({ tone: 'error', title: 'Could not open the list of users' }));
   });
+  const onJoin = platform === 'desktop' && canEditOwnerSettings() && otherProfiles(companies.value).length > 0 ? () => { close(); setJoining(true); } : undefined;
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
@@ -257,15 +280,21 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           {my.notice}
           <BarLine onAdd={my.top ? undefined : add} />
         </>}
-        view={account ? <AccountView onBack={my.back} onUsers={onUsers} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
+        view={account ? <AccountView onBack={my.back} onUsers={onUsers} onJoin={onJoin} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
         sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(isMobile.value ? [] : [settingsSection()])]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
-        sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
+        sections={phoneActing ? [{ items: phoneRows(phoneActing).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
+          edit: () => setEditing(true), export: () => void exportFromPhone(companyMenuName(phoneActing.name)), remove: () => void deletePhoneCompany(phoneActing),
+        }) })) }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting)}</span></div>}
-        sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
+        sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder, canEdit: canEditOwnerSettings() }).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
+          edit: () => setEditing(true), export: () => void exportCompany(acting), remove: () => void deleteCompany(acting),
+        }) })) }] : []} />
+      <CompanyPanel open={editing} onClose={() => setEditing(false)} />
+      {joining && <JoinProfileForm entries={companies.value} close={() => setJoining(false)} />}
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />
     </>

@@ -23,6 +23,7 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
+import { PersonPrefs } from './PersonPrefs.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
 import { ModelSetup } from './ModelSetup.tsx';

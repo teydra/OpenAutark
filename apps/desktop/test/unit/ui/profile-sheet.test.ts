@@ -39,7 +39,8 @@ const STUBS: Record<string, string> = {
   'settings/controls.tsx': `export const act = async () => undefined;
     export const TextField = () => null; export const useInline = () => ({});
     export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
-  'settings/ProfilePage.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/own-profile.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/CompanyFields.tsx': 'export const CompanyPanel = () => null;', // the company's name and logo: company-actions.test.ts
   'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());

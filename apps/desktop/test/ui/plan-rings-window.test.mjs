@@ -22,7 +22,7 @@ const FRAME = {
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
-  '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', icon: 'megaphone', label: 'Feedback', onClick() {} });`,
+  '../feedback/cell.tsx': `export const feedbackCells = () => [{ id: 'feedback', icon: 'megaphone', label: 'Feedback', onClick() {} }];`,
   '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
   '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
   '../workspace/phone-tabs.ts': 'export const phonePane = () => window.hasPane === true;',
@@ -210,6 +210,12 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       await fits(page, 400 - 138);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
       assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), 0);
+      // the 32 px button holds its 30 px picture in its middle (27.12.2026: it sat 4 px low and right)
+      const off = await page.locator('.mobile-top .profile-button').evaluate((button) => {
+        const [a, b] = [button, button.firstElementChild].map((one) => one.getBoundingClientRect());
+        return [b.left + b.width / 2 - a.left - a.width / 2, b.top + b.height / 2 - a.top - a.height / 2];
+      });
+      assert.ok(off.every((by) => Math.abs(by) <= 0.5), `the picture is off by ${off} px`);
       assert.deepEqual(errors, []);
     });
   }

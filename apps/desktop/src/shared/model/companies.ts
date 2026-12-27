@@ -328,7 +328,7 @@ declare module '../api/methods.ts' {
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */
-    'companies.export': { params: { id?: string | null; dir: string }; result: { path: string; bytes: number; secrets: number } };
+    'companies.export': { params: { id?: string | null; dir?: string }; result: { path: string; bytes: number; secrets: number } };
     /** 16.11.2026: makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in. */
     'companies.import': { params: { path: string }; result: { ok: true; id: string } };
     /**
