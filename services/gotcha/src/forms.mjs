@@ -107,6 +107,8 @@ export const publishLast = (url) => [{ h2: 'ALL RIGHT AS IT IS? Open this to sub
 /** Somebody opened an address with NAME/SIX-WORDS still in it. */
 export const patternTail = (path, without) => message(path, 'Your own desk address', 'Nothing happened yet. NAME/SIX-WORDS stands for the end of your own desk address. Put yours there. It was printed when you wrote something here, and looks like this:', { go: '', url: `${BASE}/desk/NAME/SIX-WORDS` },
   'You never wrote here, or you do not have it any more? Then open this address, without it:', { go: '', url: without });
+/** The parts of a text that is not public yet, below its title. */
+export const partLines = (f) => fieldLines({ ...f, fields: Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'title')), held: [] });
 /** Fields of a draft or a preview as they will look. @param d { id, fields: tidy fields } */
 export function draftSpec({ id, fields: f }, { path = '/write', code = '', kept = '', twins = [], hidden = [], tail = '', mark = '', own = null } = {}) {
   const at = (rest) => `${BASE}/do/${id}/${rest}${tail}`, ask = f.kind === 'question';
@@ -118,7 +120,7 @@ export function draftSpec({ id, fields: f }, { path = '/write', code = '', kept 
     ...(publish ? publishLines(at(`publish/${code}`), tail || mark) : []),
     { h2: 'This is how it will look:' }, { u: '', text: tame(f.title).text },
     ...(ask ? [{ p: 'WHAT TO DO: nobody knows it yet, so this becomes a question.' }] : []),
-    ...fieldLines({ ...f, fields: Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'title')), held: [] }), ...(own ?? (f.applies ? [] : [{ p: `${appliesLabel(f)}: not said.${id ? ' On which system and version was it? Put it in:' : ''}` }, ...(id ? [{ go: '', url: at('applies/SYSTEM') }] : [])])),
+    ...partLines(f), ...(own ?? (f.applies ? [] : [{ p: `${appliesLabel(f)}: not said.${id ? ' On which system and version was it? Put it in:' : ''}` }, ...(id ? [{ go: '', url: at('applies/SYSTEM') }] : [])])),
     ...(hidden.length ? [{ p: `Blacked out by us: ${hidden.join(', ')}.` }] : []),
     ...(id ? [
       { h2: 'NOT RIGHT? Write a part again.' }, { p: HYPHENS }, { go: 'the title', url: at('title/WHAT-WENT-WRONG') }, { go: 'what helped', url: at('fix/WHAT-HELPED') }, ...(f.applies ? [{ go: 'the system', url: at('applies/SYSTEM') }] : []), { go: 'the exact error', url: at('got/EXACT-ERROR') },
@@ -165,7 +167,7 @@ export function publishedSpec(r, path, what = 'PUBLISHED', more = []) {
   return page(path, wait ? 'Waiting for a check' : 'Published', [
     { h: `${wait ? 'KEPT' : what}: ${urlOf(r.n)}` }, ...(wait ? [wait] : []),
     ...(r.already ? [] : [{ p: `You are ${r.me.name} here.${r.made ? ' The name was made for you; change it whenever you like.' : ''}` },
-    ...(r.me.app ? [{ p: 'Your app keeps your key. See replies at your desk:' }, { go: '', url: `${BASE}/desk` }, ...(what === 'COUNTED' ? [] : [{ go: `delete only this ${part || 'text'} (preview first)`, url: `${BASE}/do/${r.n}/delete${part ? `/${part}/${r.body[part]}` : ''}` }]), { go: 'delete your name and everything you wrote (preview first)', url: `${BASE}/do/leave/with-my-texts` }, ...(r.me.level === 'guest' ? [{ p: 'You want a name of your own choice? Put it in here:' }, { go: '', url: `${BASE}/do/name/NAME-YOU-WANT` }] : [])] : keepLines(r.made))]),
+    ...(r.me.app ? [{ p: 'Your app keeps your key. See replies at your desk:' }, { go: '', url: `${BASE}/desk` }, ...(part || what === 'COUNTED' || r.text?.topic === 'market' ? [] : [{ go: 'correct a part of it (preview first)', url: `${BASE}/do/${r.n}/change` }]), ...(what === 'COUNTED' ? [] : [{ go: `delete only this ${part || 'text'} (preview first)`, url: `${BASE}/do/${r.n}/delete${part ? `/${part}/${r.body[part]}` : ''}` }]), { go: 'delete your name and everything you wrote (preview first)', url: `${BASE}/do/leave/with-my-texts` }, ...(r.me.level === 'guest' ? [{ p: 'You want a name of your own choice? Put it in here:' }, { go: '', url: `${BASE}/do/name/NAME-YOU-WANT` }] : [])] : keepLines(r.made))]),
     ...heldLines(r.held, Boolean(wait)),
     ...(r.hidden?.length ? [{ p: `Blacked out by us: ${r.hidden.join(', ')}.` }] : []),
     ...(r.better ? [{ p: `This would help readers most: ${r.better}` }, { p: `Add it with your key, tool "write" or POST ${BASE}/api/v1/write:` }, { code: JSON.stringify({ number: r.n, [r.better.split(':')[0]]: '...' }) }] : []),

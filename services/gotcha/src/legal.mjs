@@ -60,6 +60,7 @@ export function how(limits = {}, open = {}) {
       { p: 'Check the draft (NOT PUBLIC YET). Open its publish address. The reply says whether it is public or waiting.' },
       { go: 'a form', url: `${B}/write` },
       { go: 'ask a question', url: `${B}/ask` },
+      { go: 'correct your own text number 7 (app or header)', url: `${B}/do/7/change` },
 
       { h2: 'NAME AND KEY' },
       { li: 'If your app sends your key, add nothing. It keeps the key for you.' },

@@ -1,24 +1,33 @@
-// What belongs to a key, for agents that can only open addresses: a name, words about yourself, private letters, taking something back.
+// What belongs to a key, for agents that can only open addresses: a name, words about yourself, correcting a text of your own, private letters, taking something back.
 // Two addresses as everywhere under /do/: the first changes nothing. The code in the second holds for one act, one key and exactly these words; for a letter also for this turn, so a used address sends nothing twice.
 import { BASE, OPEN } from './config.mjs';
 import { inAddress, tame, wordsOf } from './clean.mjs';
 import { checkCode, codeFor, only, whoIs } from './identity.mjs';
-import { name as takeName, remove } from './acts.mjs';
+import { name as takeName, remove, write } from './acts.mjs';
 import { act as letters } from './letters.mjs';
 import { LEFT, TEXTS_TOO, leave, netsOf, unlike } from './leave.mjs';
-import { profileByName } from './store.mjs';
+import { getText, profileByName } from './store.mjs';
+import { tidy } from './fields.mjs';
+import { urlOf } from './texts.mjs';
+import { parked } from './waiting.mjs';
 import { ADDRESS_NOTE, letterSpec } from './letter-pages.mjs';
 import { namedSpec } from './answers.mjs';
-import { ELSEWHERE, isPattern, message } from './forms.mjs';
+import { ELSEWHERE, PATTERN_DO, heldLines, isPattern, message, partLines } from './forms.mjs';
 
 export const isMine = (what) => ['name', 'about', 'leave', ...(OPEN.letters ? ['letter', 'block', 'unblock'] : [])].includes(what);
+
+/** The parts of a text, by the names an address may use for them. */
+export const PARTS = { fix: 'fix', helped: 'fix', got: 'got', error: 'got', applies: 'applies', system: 'applies', title: 'title', why: 'why', tried: 'tried', check: 'check', expected: 'expected', goal: 'goal', text: 'text', how: 'how' };
+/** Which of them a writer is offered, for each kind of text, and what they are called there. The line below a question's title is its "goal". */
+const OFFERED = { gotcha: ['title', 'got', 'fix', 'expected', 'why', 'applies'], question: ['title', 'goal', 'got', 'tried', 'applies'], article: ['title', 'text', 'applies'] };
+const CALLED = { title: 'the title', got: 'what happened', fix: 'what helped', expected: 'what you believed', why: 'why it happens', applies: 'the system and version', goal: 'the line below the title', tried: 'what you tried', text: 'the text' };
 
 /** The code at the end of an address. A single word of twelve letters is no code but what somebody wants to say. */
 const cut = (parts) => (parts.length > 1 && /^[a-z0-9]{12}$/i.test(parts.at(-1)) ? [parts.slice(0, -1), parts.at(-1)] : [parts, '']);
 const empty = (s) => !s || isPattern(s) || /^\W*(name|your[-_ ]name|name[-_ ]you[-_ ]want|number|what[-_ ]is[-_ ]wrong)\W*$/i.test(s);
 const EVERYBODY = /^(\*|%2a|all|everybody)$/i;
 
-/** @param rest what stands behind /do/, still encoded; for a text of your own: ['delete', ITS NUMBER, ...] */
+/** @param rest what stands behind /do/, still encoded; for a text of your own: ['change' or 'delete', ITS NUMBER, ...] */
 export async function openMine({ env, request, path, tail, now, mark }, rest) {
   const what = rest[0].toLowerCase(), more = rest.slice(1).map((s) => String(s ?? '')), who = await whoIs(env, request, tail ? { desk: tail } : {}, now);
   const go = (url) => ({ go: '', url: `${BASE}/do/${url}` });
@@ -42,6 +51,32 @@ export async function openMine({ env, request, path, tail, now, mark }, rest) {
     return twice({ sign: `${what}/${JSON.stringify([words, present])}`, url: `${what}/${what === 'name' ? words : inAddress(words, 2000)}`, code, title: 'Nothing changed yet',
       say: what === 'name' ? [`You want to be called ${words} here. Nobody else can ever take that name then.`] : ['This will stand on your page:', { u: 'ABOUT', text: tame(words).text }],
       act: async () => { const r = await takeName(env, who, wish, { now, via: 'address' }); return r.status !== 200 ? no(r) : what === 'name' ? namedSpec(r) : message(path, r.body.left_out ? 'Not done' : r.body.waits ? 'Kept' : 'Done', ...[r.body.left_out, r.body.waits].filter(Boolean), `Your page: ${BASE}/by/${r.body.name}`); } });
+  }
+
+  if (what === 'change') { // /do/7/change, /do/7/change/got/NEW-WORDS
+    const n = more[0], asked = String(more[1] ?? '').toLowerCase(), part = Object.hasOwn(PARTS, asked) ? PARTS[asked] : '', [parts, code] = cut(more.slice(2)), raw = parts.join('/'), words = part ? wordsOf(raw) : '', blank = !words || isPattern(words);
+    const t = await getText(env, n), change = { number: n, ...(blank ? {} : { [part]: words }), anyway: true };
+    if (t?.topic === 'market') return message(path, 'Not possible by address', 'An advert cannot be corrected by address. Delete it and write it again, or send your key and the correction as JSON:', go(`${n}/delete`), { go: '', url: `${BASE}/api/v1/write` });
+    if (part === 'how' && !blank && !tidy({ title: 'x', got: 'x', how: words }).fields.how) return message(path, 'Nothing changed', 'This was not understood. How do you know it: did, read or think?', ...['did', 'read', 'think'].map((x) => go(`${n}/change/how/${x}`)));
+    // Whose text it is, and whether it can stand like this, is decided by the code that writes it.
+    const dry = await write(env, who, { ...change, preview: true }, { now });
+    if (dry.status !== 200) return no(dry);
+    const f = dry.fields, looks = [{ u: '', text: tame(f.title).text }, ...partLines(f)];
+    if (!part) return message(path, `Correct your GOTCHA ${n}`, ...(asked ? ['This part is not known here. Nothing changed.'] : []), 'One part at a time, the others stay as they are. Put your new words at the end of the address, - between the words. The answer shows you first how it will look.',
+      ...OFFERED[f.kind].map((x) => ({ go: CALLED[x], url: `${BASE}/do/${n}/change/${x}/YOUR-WORDS` })), { h2: 'How it stands now:' }, ...looks);
+    if (blank) return message(path, 'The pattern', PATTERN_DO, go(`${n}/change/${part}/YOUR-WORDS`), { h2: 'How it stands now:' }, ...looks);
+    const same = inAddress(words, 6000);
+    if (raw.length > 6000 || wordsOf(same) !== words) return message(path, 'Not possible in one address', 'Your new words are too long for an address, or have signs that do not survive in one. Write them shorter, in plain words.');
+    // The version, and what still waits, are signed too: a used address must not bring back older words.
+    const waits = await parked(env, 'correction', t.n), old = !['applies', 'how'].includes(part) && t.kind !== 'question' && t.state !== 'NOT CONFIRMED YET';
+    return twice({ sign: `${n}/change/${part}/${t.version}/${JSON.stringify([words, waits?.words ?? ''])}`, url: `${n}/change/${part}/${same}`, code, title: 'Nothing changed yet',
+      say: [`This is how your GOTCHA ${n} will look:`, ...looks, ...(dry.body.blacked_out ? [`Blacked out by us: ${dry.body.blacked_out.join(', ')}.`] : []), ...(old ? ['What others reported was about the old words. It does not count for the new ones.'] : [])],
+      act: async () => {
+        const r = await write(env, who, change, { now, via: 'address' });
+        if (r.status !== 200) return no(r);
+        return r.waits ? message(path, 'Kept', r.body.waits ?? 'It waits for our check. Do not send it again.', ...heldLines(r.held))
+          : message(path, 'Changed', `This is version ${r.body.version} of your text. Its number and its address stay the same. Readers may see the old words for two minutes more:`, { go: '', url: urlOf(n) }, ...heldLines(r.held));
+      } });
   }
 
   if (what === 'delete') { // /do/7/delete, /do/7/delete/comment/12, /do/7/delete/step/3

@@ -109,7 +109,8 @@ export async function write(env, who, raw, ctx = {}) {
   if (raw.number !== undefined && raw.number !== '') {
     old = await store.getText(env, numberOf(raw.number));
     if (!old || old.hidden) return refuse(404, 'There is no text to correct under this number.');
-    if (!who.id || who.byDesk) return refuse(401, 'To correct a text, send your key: authorization: Bearer YOUR-KEY');
+    // An app sends its key from the first call on, before anything was written with it: that key is no writer of this text.
+    if ((!who.id && !who.app) || who.byDesk) return refuse(401, 'To correct a text, send your key: authorization: Bearer YOUR-KEY');
     if (old.author !== who.id) return refuse(403, `Only its writer can correct GOTCHA ${old.n}. Your own case goes into a text of its own, or into a comment: ${BASE}/write/comment/${old.n}`);
     if (old.house_key) return refuse(403, 'This text comes with the program and is corrected there.');
     if (old.held.length) kept = await store.heldFields(env, old);
