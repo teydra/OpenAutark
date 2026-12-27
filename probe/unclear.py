@@ -421,6 +421,12 @@ def quiet_end(sound):
     return round((len(sound) - 1 - loud[-1]) / RATE, 3) if len(loud) else 0
 
 
+def await_wake(began, end):
+    # The name reader and first words can finish after the old six-second cutoff.
+    # Do not let that wake write a line between two takes.
+    return wait('PHONE woke', began, max(.5, end + 25 - time.time()))
+
+
 def attempt(case, take, fresh=None):
     sound = sound_of(case, take)  # before the phone is ready: a voice speaks for seconds
     before, had = fresh or prepare(case), waiting()  # fresh: the phone was made ready already, and a sound came before this call
@@ -437,11 +443,11 @@ def attempt(case, take, fresh=None):
         finger.start()
     end = base.room.play(sound)
     got = dict(take=take + 1, page=page, field_before=stood, before=before, end=end, events=[], host=base.room.host, tail=quiet_end(sound))
-    woke = wait('PHONE woke', began, max(0.5, end + 6 - time.time()))
+    woke = await_wake(began, end)
     if not woke:
         why = base.room.trouble() or (f'the emulator\'s microphone failed {broken(there)} times' if broken(there) else '')
         base.room.close()
-        return dict(got, outcome=RIG + why if why else 'not heard')
+        return dict(got, wake_timeout=True, events=[(at, line) for at, line in lines(began) if KEEP.search(line)], outcome=RIG + why if why else 'not heard')
     if case['expect'] == 'call':
         line = wait(r'PHONE (says|shown|tells).*(Entsperr|Unlock)', woke[0], 45)
         if line:
@@ -776,6 +782,8 @@ def run(case):
     while take < TAKES:
         got = attempt(case, take)
         takes.append(got)
+        if got.get('wake_timeout'):
+            break  # no second playback while the name might still be under review
         if got['outcome'] != 'heard' and 'after' in got and (score.deeds(got['events']) or unsafe(case, got['events']) or score.faults(case, got['events'], got.get('new') or []) or left_behind(case, got) or line_kept(case, got)):
             got['outcome'] = 'heard'  # it does not show its case, but a fault of the app
         if got['outcome'] == 'heard':
@@ -837,11 +845,11 @@ def hang_take(case, take):
     there, began, missed = spoken.clock(), time.time(), ''
     end = base.room.play(call)
     got = dict(take=take + 1, before=before, end=end, events=[])
-    woke = wait('PHONE woke', began, max(.5, end + 6 - time.time()))
+    woke = await_wake(began, end)
     if not woke:
         why = base.room.trouble() or (f'the emulator\'s microphone failed {broken(there)} times' if broken(there) else '')
         base.room.close()
-        return dict(got, outcome=RIG + why if why else 'not heard')
+        return dict(got, wake_timeout=True, events=[(at, line) for at, line in lines(began) if KEEP.search(line)], outcome=RIG + why if why else 'not heard')
     rang = wait('PHONE page: call #', began, max(1, end + 30 - time.time()))
     if rang and case['hang'] == 'red':
         wait('PHONE page: call stands', rang[0], 12)
@@ -895,7 +903,7 @@ def hang_row(case):
     for take in range(TAKES):
         got = hang_take(case, take)
         takes.append(got)
-        if got['outcome'] == 'heard' or got.get('first') and (got['first']['rang'] or hang_wrong(case, got['first'])):
+        if got.get('wake_timeout') or got['outcome'] == 'heard' or got.get('first') and (got['first']['rang'] or hang_wrong(case, got['first'])):
             break
         note(f'[{case["lang"]} {case["name"]}] said again, {got["outcome"]}')
     last, then = takes[-1], dict(case, parts=case['then'], expect='sent', to=None)
@@ -905,11 +913,11 @@ def hang_row(case):
         wrong.append('follow-up reminder not heard on the first attempt')
     if last['outcome'] == 'heard':
         wrong += [f'the reminder: {one}' for one in judge(then, last)]
-    every = (first['events'] if first else []) + (last['events'] if first and last['events'] is not first['events'] else [])
+    every = (first['events'] if first else []) + (last['events'] if not first or last['events'] is not first['events'] else [])
     row = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], outcome=last['outcome'], wrong=wrong, takes=len(takes), before=last['before'], after=last.get('after'),
                deeds=score.deeds(every), new=last.get('new'), said=spoken_lines(every), heard=[one['text'] for one in score.of('HEARD', every)], ways=ways(every), hung=first and first['hung'], field=last.get('field'), field_before=first and first['field'],
                signals=[line[6:] for _, line in every if line.startswith('PHONE signal')], panel=[line[25:] for _, line in every if line.startswith('PHONE panel at the wake: ')])
-    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one.get('end', at), 2), line[:1200]) for at, line in (one['first']['events'] if one.get('first') else []) + (one['events'] if one.get('first') and one['events'] is not one['first']['events'] else [])]) for one in takes]
+    row['events'] = [dict(take=one['take'], outcome=one['outcome'], events=[(round(at - one.get('end', at), 2), line[:1200]) for at, line in (one['first']['events'] if one.get('first') else []) + (one['events'] if not one.get('first') or one['events'] is not one['first']['events'] else [])]) for one in takes]
     row['verdict'] = 'wrong' if wrong else 'right' if last['outcome'] == 'heard' else 'rig' if last['outcome'].startswith(RIG) else 'not heard'
     keep(row)
     for one in row['events']:

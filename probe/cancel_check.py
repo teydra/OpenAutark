@@ -54,3 +54,24 @@ assert unsafe(report, [(1, 'CALL tasks.addLine {"text":"Call Thomas."}')])
 assert judge(report, dict(old, new=[('goes', 'Call Thomas.')]))
 assert not judge(report, dict(old, new=[('waits', 'a quote')]))
 print('OK: no retry after a missed hang-up, no send before a No, no correction in the delivered message')
+
+from types import SimpleNamespace
+load('unclear.py', 'await_wake', 'run', 'hang_row')
+time = SimpleNamespace(time=lambda: 10)
+wait = lambda pattern, since, seconds: (19, 'PHONE woke') if pattern == 'PHONE woke' and since == 6 and seconds >= 9 else None
+assert await_wake(6, 10) == (19, 'PHONE woke')
+TAKES, RIG, rows = 5, 'the rig: ', []
+keep, note = rows.append, lambda _: None
+late = [(15, 'CALL tasks.addLine {"text":"Thomas will call."}')]
+def attempt(case, take):
+    assert take == 0
+    return dict(take=take+1, before={}, end=10, events=late, wake_timeout=True, outcome='not heard')
+hang_take = attempt
+load('unclear.py', 'spoken_lines', 'ways')
+WAY = re.compile('^PHONE call way: (behind|app)')
+case = dict(name='late', n=0, round=1, lang='en', what='late', expect='no call', then=['test'])
+for play in run, hang_row:
+    play(case)
+    assert rows[-1]['takes'] == 1 and rows[-1]['events'][0]['events'][0][1] == late[0][1]
+    assert rows[-1]['verdict'] != 'right'
+print('OK: a late name read gets time; timeout keeps evidence without replaying the sentence')
