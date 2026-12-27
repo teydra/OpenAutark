@@ -15,7 +15,7 @@ import { DevicesRepo } from '../repo.ts';
 import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import { holdChats } from './chat-hold.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
-import { companyPcs, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
+import { companyPcs, DeviceNumberBusy, madeByOther, taken, userOf, type Self, type Taken } from './access.ts';
 import { complete, filledAgent, missingAt, SHORT } from './agent-setup.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
@@ -158,9 +158,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
           // Two PCs gave out one number. The entry that lost on version is a different device, not an old copy.
           // Ask again: the holder here may move on the very next line. If not, compare lists on the next pull.
           if (wire.k === 'devices' && !line.gone && typeof wire.s?.key === 'string' && wire.s.key && !sync.numbers.deviceByKey(wire.s.key) && sync.numbers.device(Number(wire.id))) {
-            sync.greeted.delete(from.id);
-            failed.push([wire.k, wire.id]);
-            continue;
+            throw new DeviceNumberBusy();
           }
           if (joined(sync, took.wire, ctx, line)) {
             applied.push({ took, existed: true, ctx });
@@ -201,6 +199,11 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (back) keepOne(sync); // before anything else is read or sent
       if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
+      if (error instanceof DeviceNumberBusy) {
+        sync.greeted.delete(from.id);
+        failed.push([wire.k, wire.id]);
+        continue;
+      }
       if (waitsForWay(s, error, wire, from.id)) continue; // its file comes later (lane.ts): nothing failed
       if (error instanceof Refused) {
         sync.refused.add(`${key}@${wire.l}.${wire.at}`);
