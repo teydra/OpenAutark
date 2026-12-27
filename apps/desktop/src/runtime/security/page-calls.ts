@@ -69,7 +69,7 @@ const APPOINTMENT = [
 /** What a plugin's code has of a model account (no page has one): not where its login or key is kept, nor an address that may hold one. */
 const ACCOUNT = [
   'id', 'provider', 'label', 'auth', 'state', 'plan', 'email', 'limits', 'coolingUntil', 'priority', 'enabled', 'detected', 'deviceId',
-  'credits', 'prepaidOnly', 'extraUsage', 'thisPcOnly', 'hold', 'tone', 'createdAt', 'checkedAt',
+  'credits', 'prepaidOnly', 'extraUsage', 'thisPcOnly', 'hold', 'createdAt', 'checkedAt',
 ] as const satisfies ReadonlyArray<keyof Account>;
 
 /** These fields of a row, where it has them. */

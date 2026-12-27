@@ -6,11 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  countdown, leftOf, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetOutcomeText,
+  countdown, leftOf, limitSlots, nextCredit, NO_RESET, otherWindows, PLAN_RESETS, planReset, resetButtonLabel, resetClock, resetConfirmText, resetOutcomeText,
   resetExpiryText, resetsAvailableText, windowLabel, windowText, shortWait, fiveHourOf,
 } from '../../../src/ui/lib/limits.ts';
 import { relative, resetTime, time } from '../../../src/ui/lib/format.ts';
-import type { AccountLimits } from '../../../src/shared/model/providers.ts';
+import { ACP_PLAN_PROVIDERS, type AccountLimits, type ProviderId } from '../../../src/shared/model/providers.ts';
+import { isPlanProvider } from '../../../src/shared/model/plan-roles.ts';
 
 const NOW = Date.UTC(2026, 9, 25, 12, 13, 0);
 const MIN = 60_000;
@@ -91,6 +92,28 @@ test('Codex reset texts: the button keeps its slot, the confirm says count, expi
   assert.deepEqual(resetOutcomeText('alreadyRedeemed'), resetOutcomeText('reset'), 'the same attempt went through before: done');
   assert.equal(resetOutcomeText('nothingToReset').ok, false);
   assert.equal(resetOutcomeText('noCredit').title, 'No reset available');
+});
+
+test('limit resets: every plan provider offers a banked reset, a page of its own or none; keys and local servers nothing', () => {
+  const plans: ProviderId[] = ['codex', 'claude', ...ACP_PLAN_PROVIDERS];
+  assert.ok(plans.filter((provider) => provider !== 'codex' && provider !== 'claude').every((provider) => !isPlanProvider(provider)));
+  assert.deepEqual(Object.keys(PLAN_RESETS).sort(), [...plans].sort(), 'a new plan provider needs its line');
+  const read: AccountLimits = { windows: [], readAt: NOW };
+  // Codex: the button while one is banked; 'none' once it reports zero; nothing claimed while no count is known
+  assert.deepEqual(planReset('codex', { ...read, resets: { available: 2 } }), { kind: 'banked', count: 2 });
+  assert.deepEqual(planReset('codex', { ...read, resets: { available: 0 } }), { kind: 'none' });
+  assert.equal(planReset('codex', read), undefined);
+  assert.equal(planReset('codex', undefined), undefined);
+  // Claude: always the link, never a count and never 'none' – no program can read its resets
+  for (const limits of [undefined, read, { ...read, resets: { available: 0 } }]) {
+    const claude = planReset('claude', limits);
+    assert.ok(claude?.kind === 'link');
+    assert.deepEqual([claude.label, claude.url, claude.note], ['Reset on claude.ai', 'https://claude.ai/settings/usage', 'If Claude gave your plan a reset, use it there.']);
+  }
+  for (const provider of ACP_PLAN_PROVIDERS) assert.deepEqual(planReset(provider, undefined), { kind: 'none' }, provider);
+  for (const provider of ['openai', 'anthropic', 'openrouter', 'ollama'] as ProviderId[]) assert.equal(planReset(provider, read), undefined, provider);
+  assert.equal(NO_RESET, 'No reset available');
+  assert.deepEqual(resetOutcomeText('nothingToReset'), { title: 'Nothing to reset', body: 'Your limits are not used enough for a reset yet. The reset is kept.', ok: false });
 });
 
 test('B-078 rail: the short wait to the 5-hour reset and the 5-hour ring only where the plan has that window', () => {

@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FREE_PLAN_LABEL, SHORT_PAUSE_LABEL, stateLabel } from '../../../src/ui/settings/providers.ts';
+import { FREE_PLAN_LABEL, planTileConnected, SHORT_PAUSE_LABEL, stateLabel } from '../../../src/ui/settings/providers.ts';
 import { resetClock } from '../../../src/ui/lib/limits.ts';
 import type { Account, LimitWindow } from '../../../src/shared/model/providers.ts';
 
@@ -37,4 +37,18 @@ test('B-051 L5: a Claude Free login says it needs Pro or Max – on its chip, ne
   assert.equal(stateLabel(free, NOW), FREE_PLAN_LABEL);
   assert.equal(stateLabel({ ...free, plan: 'pro' }, NOW), 'Error', 'another error keeps its label');
   assert.equal(stateLabel({ ...free, provider: 'codex', plan: 'free' }, NOW), 'Error', 'Codex is not blocked by plan');
+});
+
+test('plan tile does not say Connected when its only CLI account needs sign-in', () => {
+  const waiting: Account = {
+    id: 'acc_claude', provider: 'claude', label: 'Claude Code', auth: 'cli', state: 'needs_login', priority: 0,
+    enabled: true, detected: false, createdAt: NOW,
+  };
+  const signedIn: Account = { ...waiting, id: 'acc_other', state: 'ok' };
+
+  assert.equal(stateLabel(waiting, NOW), 'Sign-in needed');
+  assert.equal(planTileConnected('claude', [waiting]), false);
+  assert.equal(planTileConnected('claude', [waiting, { ...signedIn, provider: 'codex' }, { ...signedIn, auth: 'api_key' }]), false);
+  assert.equal(planTileConnected('claude', [waiting, signedIn]), true);
+  assert.equal(planTileConnected('claude', [waiting, { ...signedIn, state: 'cooling' }]), true);
 });

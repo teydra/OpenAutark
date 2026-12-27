@@ -51,6 +51,7 @@ const SHORTCUTS = [
   shortcut('lines', `Plan\n    ShortcutInfo {id=made_up, flags=0x20 [Man]\n      intents=[${starts(`act=x cmp=${CHAT}/.Compose`)}]\n  of today`, starts(`act=x cmp=${CHAT}/.Inbox`)),
   shortcut('off', 'Switched off', starts(`act=x cmp=${CHAT}/.Compose`), 'DisMan'),
   shortcut('data', 'With data', starts(`act=android.intent.action.VIEW dat=chat:/... cmp=${CHAT}/.Compose`)),
+  shortcut('identified', 'One chat', starts(`act=x id=one cmp=${CHAT}/.Compose`)),
   shortcut('extras', 'With extras', starts(`act=x cmp=${CHAT}/.Compose (has extras)`)),
   shortcut('mia', 'Mia', starts(`act=android.intent.action.CALL cmp=${CHAT}/.Out`)),
   shortcut('mia2', 'Mia', starts(`act=x cmp=${CHAT}/.VideoCallActivity`)),
@@ -145,6 +146,16 @@ test('over ADB the phone is asked for all three and nothing is started; shortcut
   const broken = fakeAdb([LISTING((args) => { if (args.join(' ').includes('get-shortcuts')) throw new WorkforceError('unavailable', 'too slow'); return undefined; })]);
   const rest = await broken.phone.entries(S);
   assert.deepEqual([rest.shortcuts, rest.cut, rest.apps.length], [[], true, 3]);
+});
+
+test('a shortcut whose id is split across lines leaves a hole even when Android says Success', async () => {
+  const split = SHORTCUTS.replace('ShortcutInfo {id=back,', 'ShortcutInfo {id=back\ncontinued,');
+  assert.notEqual(split, SHORTCUTS);
+  await assert.rejects(startOf({ kind: 'shortcut', package: CHAT, id: 'back' }, async () => split), { code: 'unavailable' });
+  const { phone } = fakeAdb([LISTING((args) => args.join(' ').includes(`get-shortcuts ${CHAT}`) ? out(split) : undefined)]);
+  const list = await phone.entries(S);
+  assert.deepEqual(list.shortcuts.map((entry) => entry.id), ['new_chat']);
+  assert.equal(list.cut, true);
 });
 
 test('over ADB a question the phone left without an answer is a hole in the list, and nothing there is an answer', async () => {
@@ -268,6 +279,8 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   const unknown = { opened: SETTINGS, stateUnknown: true };
   assert.deepEqual(await opened(home, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none, home), { answer: instead, waits: 2 }, 'it closed itself while no app was named');
+  assert.deepEqual(await opened(home, page, page, page, home), { answer: { opened: SETTINGS, front: home.front.pkg }, waits: 2 });
+  assert.deepEqual(await opened(home, page, page, page, none), { answer: unknown, waits: 2 });
   assert.deepEqual(await opened(home, page, none, page), { answer: SETTINGS, waits: 3 });
   assert.deepEqual(await opened(home, page, none), { answer: unknown, waits: 3 }, 'not proven to stay');
   assert.deepEqual(await opened(none), { answer: unknown, waits: 2 }, 'a phone that never says what is in front');
@@ -280,6 +293,18 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [page]), { answer: SETTINGS, waits: 0 }, 'the app itself is what was asked for');
   assert.deepEqual(await opened({ ...page, locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
   assert.deepEqual(await opened(page, home), { answer: instead, waits: 2 }, 'the app is gone');
+});
+
+test('over ADB a phone that stops answering after Home or an app start leaves the screen unknown', async () => {
+  const open = async (target: PhoneOpenTarget) => {
+    let looks = 0;
+    const { phone } = fakeAdb([(args) => args.join(' ').includes('AutarkWindowFocus:') && ++looks === 1 ? out('mWakefulness=Awake\nisKeyguardShowing=false') : undefined]);
+    const answer = await phone.open(S, target);
+    assert.equal(looks, 2);
+    return answer;
+  };
+  assert.deepEqual(await open({ shortcut: { kind: 'place', place: 'home' } }), { opened: 'home', stateUnknown: true });
+  assert.deepEqual(await open({ package: CHAT }), { opened: CHAT, stateUnknown: true });
 });
 
 test('over ADB a run that is stopped right after the start ends there, without a word about the screen', async () => {
@@ -394,11 +419,12 @@ test('a phone reached both ways: one list, kept; what only ADB lists opens over 
   const reading = merged.entries!(undefined);
   await answer({ result: ANSWER });
   const entries = await reading;
+  assert.equal(entries.serial, APP, 'the selected phone, not its temporary ADB link');
   assert.deepEqual(entries.shortcuts.map(({ id, way }) => [id, way]), [['new_chat', undefined], ['person', undefined], ['dynamic', 'adb']]);
   assert.equal((await merged.entries!(APP)).cached, true, 'the same phone by its name');
   assert.equal(reads(), 1);
   const dynamic: PhoneEntry = { kind: 'shortcut', package: CHAT, id: 'dynamic', way: 'adb' };
-  await merged.open(undefined, { shortcut: dynamic });
+  await merged.open(entries.serial, { shortcut: dynamic });
   assert.deepEqual(over, [[S, { shortcut: dynamic }]]);
   const opening = merged.open(undefined, { shortcut: { kind: 'app', package: 'org.example.tools', activity: 'org.example.tools.Torch' } });
   assert.deepEqual((await answer({ result: { opened: 'org.example.tools' } })).args, { shortcut: { kind: 'app', package: 'org.example.tools', activity: 'org.example.tools.Torch' } });

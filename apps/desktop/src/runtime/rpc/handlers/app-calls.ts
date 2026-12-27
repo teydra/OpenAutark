@@ -47,7 +47,7 @@ export function register(table: HandlerTable): void {
       properties: { key: { type: 'string' }, app: { type: 'string' }, label: { type: 'string' }, caller: { type: 'string' }, state: { type: 'string', enum: [...APP_CALL_STATES] } },
       required: ['key', 'app', 'label', 'state'], additionalProperties: false,
     },
-  }, (ctx, params) => {
+  }, (params, ctx) => {
     const phone = phoneOf(ctx);
     const o = input(params);
     onlyKeys(o, KEYS);
@@ -64,7 +64,7 @@ export function register(table: HandlerTable): void {
   table.add('appCalls.list', {
     agent: 'person', person: 'member',
     params: { type: 'object', properties: {}, additionalProperties: false },
-  }, (ctx) => ({ apps: listRules(ctx.services, askerOf(ctx)) }));
+  }, (_params, ctx) => ({ apps: listRules(ctx.services, askerOf(ctx)) }));
 
   table.add('appCalls.set', {
     agent: 'person', person: 'member',
@@ -73,7 +73,7 @@ export function register(table: HandlerTable): void {
       properties: { app: { type: 'string' }, mode: { type: 'string', enum: [...APP_CALL_MODES] }, title: { type: 'string' } },
       required: ['app', 'mode'], additionalProperties: false,
     },
-  }, (ctx, params) => {
+  }, (params, ctx) => {
     const person = askerOf(ctx);
     const o = input(params);
     onlyKeys(o, ['app', 'mode', 'title']);

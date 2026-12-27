@@ -26,7 +26,6 @@ function toAccount(row: Row): Account {
     ...(row.only_for ? { onlyFor: wordOf(row.only_for) } : {}), // whose alone it is among several CEOs (only-me.ts)
     ...(row.hold ? { hold: json<Account['hold']>(row.hold, undefined) } : {}), // 06.12.2026: switched itself off (a payment problem)
     ...(row.check_message ? { checkMessage: String(row.check_message) } : {}), // 07.12.2026: why its check fails here
-    ...(typeof row.tone === 'number' ? { tone: row.tone } : {}), // 2.1.118: its colour's place (tones.ts); save() leaves it as it is
     ...(row.person_key ? { personKey: String(row.person_key) } : {}), // 22.12.2026: the key the person entered themselves
   };
 }
@@ -67,8 +66,6 @@ export class AccountRepo {
   /** The catalog entry `entry` holds another value: one more for each account on it, also where nothing was approved (migration 156). */
   countSwap(entry: string): void { this.db.run("UPDATE accounts SET key_no = key_no + 1 WHERE auth = 'api_key' AND replace(secret_id, 'secret://', '') = ?", [entry]); }
 
-  /** The login's place among its kind's colours (tones.ts, its only writer). */
-  setTone(id: string, tone: number): void { this.db.run('UPDATE accounts SET tone = ? WHERE id = ?', [tone, id]); }
 
   remove(id: string): void {
     const provider = this.log && this.get(id)?.provider;
