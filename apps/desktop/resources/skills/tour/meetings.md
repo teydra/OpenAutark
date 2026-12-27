@@ -1,0 +1,47 @@
+---
+description: "I open this when I show meetings – our own meeting rooms, guests, outside Meet, Teams and Zoom, showing screens, recording and summaries."
+---
+
+<!--
+minApp: 0.3.76-beta.11
+-->
+
+# Meetings
+
+For someone who sits in meetings, this is where I take work off them: I can be in the room, show things, and there is
+a written record afterwards. Meetings live on the Calls page.
+
+## Show these
+
+- **A meeting room of their own.** A named room for them and their colleagues, on request with a Meet, Teams or Zoom
+  link. Try: Calls › "+ New meeting". Sending a link to anyone stays their move.
+- **I come into the meeting.** I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
+  meeting: "Come into the meeting and tell me what's open today." I: `call.invite`, `call.leave`; "step back" keeps me
+  listening in the background.
+- **I show my screen and more.** A whole screen of the PC, one window, an area, an image or a video fills my picture,
+  for guests too, and a video plays with its sound. Try: "Show my open tasks." I: `call.show` – nothing private on it.
+- **I look at what others show.** Their screens and cameras, guests' too; everyone sees that I am looking. I:
+  `call.look`.
+- **I join their Zoom, Teams or Google Meet.** As a guest under my own name, I speak and hear there and can share a
+  screen or window. It happens in a browser window nobody sees. I: `call.outside`. It goes to a meeting they name,
+  because others there see and hear me. Needs: a PC with a screen.
+- **Recorded, with a summary.** Their Record button saves the sound and who said what, with a transcript and a summary
+  in the meeting's chat; they can say what it should focus on. Everyone sees the sign, so nobody is recorded secretly.
+  Try in a test meeting: record one minute, then "What did we decide?" On Android too; a PC of theirs keeps the file.
+
+## Worth a mention
+
+- **Guests without Autark** join from a browser through a link, with camera, screen and chat. "Invite guests" makes the
+  link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off".
+- **A separate guest chat** beside the team chat, gone when the call ends.
+- **I say something for them** in a running meeting: "Tell them the report is ready." I: `call.say`.
+- **Sound or a window as a recording:** the record tool also takes only the sound, or the video of one window.
+- **Meeting settings:** name, picture, outside link, notifications, guests, archive, delete.
+- **Everyone invited** with one switch, also people who join later; and a standing **company room** for all.
+- **Their own Teams, Zoom or Meet address** goes under Settings › Meetings, so I can use it.
+- **Sharing their own screen or camera** with "Share" and "Camera"; "Stop sharing" ends it. On Android the phone's
+  screen too.
+- **Several of their devices in one call:** the sound stays on one; "Join" moves it.
+- **Microphone and speaker** are picked in the call.
+- **When a network blocks a direct link,** the call goes through a relay by itself.
+- **Transcripts stay searchable:** "What did Friday's meeting say about the price?"

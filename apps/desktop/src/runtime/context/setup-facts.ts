@@ -23,11 +23,12 @@ import { factsTable, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
+import { liveCallNow } from '../calls/voice/wiring.ts';
 import { profileZone } from './time.ts';
 
 export const APP_STATUS_HEADER = '## App status (live)';
 /** Hard cap of the rendered section (header included). */
-export const SETUP_CAP = 1650;
+export const SETUP_CAP = 1800;
 
 export interface SetupFacts {
   onboarding?: { completed: boolean };
@@ -42,6 +43,8 @@ export interface SetupFacts {
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
   phones?: { bind?: string; paired: number };
+  /** Whether a live call can start now, and why not (calls/voice/wiring.ts). */
+  live?: { ready: boolean; why?: string };
 }
 
 /** An account label without e-mail addresses (accounts/plan-hold.ts); also context/environment.ts, accounts/relogin.ts, the accounts tools. */
@@ -171,6 +174,7 @@ export function collectSetupFacts(services: RuntimeServices): SetupFacts {
     if (settings.pwa?.bind && settings.pwa.bind !== 'localhost') phones.bind = settings.pwa.bind;
     return phones;
   });
+  read('live', () => liveCallNow(services));
   return facts;
 }
 
@@ -232,6 +236,7 @@ function lines(facts: SetupFacts): string[] {
     const phones = facts.phones;
     add(100, `Paired phones/browsers: ${phones.paired}${phones.bind ? ` · browsers reach this PC over ${phones.bind}` : ''}`);
   }
+  if (facts.live) add(150, `Live call: ${facts.live.ready ? 'can start now' : `cannot start now${facts.live.why ? ` – ${facts.live.why}` : ''}`}`);
   return out;
 }
 
