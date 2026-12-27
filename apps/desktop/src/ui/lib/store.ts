@@ -15,7 +15,7 @@ import type { Account, ModelInfo, UsageSummary } from '../../shared/model/provid
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { desktopPort, rpc, RpcError } from './rpc.ts';
-import { foundGone, leaveGone, route, showsChat, thingGone, thingHere } from './router.ts';
+import { foundGone, leaveRemovedMeeting, route, thingGone, thingHere } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
@@ -181,17 +181,12 @@ export function readWhileLoading(id: string): void {
 export function removeChat(id: string, chatRef?: string): void {
   batch(() => {
     const held = conversationMap.peek().get(id);
-    if (!held || held.chatRef === chatRef) {
-      fetching.delete(id);
-      forgetChat(id);
-    }
+    if (!held || held.chatRef === chatRef) { fetching.delete(id); forgetChat(id); }
     fromEvent(() => {
       const row = conversationMap.peek().get(id);
       if (row?.chatRef !== chatRef) return;
       removeById(conversations, id);
-      // Removing the row alone leaves the meeting stage and its Join button on screen.
-      const at = route.peek();
-      if (row && (at.view === 'meeting' || at.view === 'calls') && showsChat(id)(at)) leaveGone({ view: 'calls' }, showsChat(id));
+      if (row) leaveRemovedMeeting(id); // removing the row alone leaves the stage open
     });
   });
 }

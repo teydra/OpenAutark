@@ -318,6 +318,9 @@ export function leaveGone(to: Route, isGone: (at: Route) => boolean): void {
   leaving = state;
   history.back();
 }
+export function leaveRemovedMeeting(id: string, at = route.peek()): void {
+  if ((at.view === 'meeting' || at.view === 'calls') && showsChat(id)(at)) leaveGone({ view: 'calls' }, showsChat(id));
+}
 let leaving: unknown; // the entry leaveGone is stepping back from, until it has arrived
 
 /** Removal can finish on the profile or after Back has already opened Settings. */

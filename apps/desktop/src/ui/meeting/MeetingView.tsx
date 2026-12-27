@@ -39,7 +39,7 @@ import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
-import { back, navigate, route } from '../lib/router.ts';
+import { back, isGoneScreen, leaveRemovedMeeting, navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
@@ -74,7 +74,19 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   // a room the chat list leaves out (agent-only, the company room before its first line) is fetched on demand
   const missing = !chat;
-  useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
+  useEffect(() => {
+    if (!missing) return;
+    let active = true;
+    const here = () => {
+      const at = route.peek();
+      return active && at.view === 'meeting' && at.chat === conversationId && !conversationMap.peek().has(conversationId);
+    };
+    // A native notification can point at an invitation withdrawn since it was sent.
+    void ensureConversation(conversationId).then(() => {
+      if (here() && isGoneScreen(route.peek())) leaveRemovedMeeting(conversationId);
+    }, (error: unknown) => { if (here()) toastError(error, 'Meeting not loaded'); });
+    return () => { active = false; };
+  }, [conversationId, missing]);
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
 
   const wanted = inviteTo.value === conversationId; // Invite on the Meetings page or in the meeting's settings
@@ -101,6 +113,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const notRoom = !!chat && !isMeeting(chat.settings);
   useEffect(() => { if (notRoom) navigate({ view: 'chat', id: conversationId }, { replace: true }); }, [notRoom, conversationId]);
   if (notRoom) return null;
+  if (missing) return <Header zone={phone ? 'phone' : 'main'} lead={backCell(back)} title="Meeting" />;
 
   const join = () => {
     setJoining(true);

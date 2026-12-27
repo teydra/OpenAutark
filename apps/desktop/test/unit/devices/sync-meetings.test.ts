@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { meetingRowId } from '../../../src/runtime/calendar/meetings.ts';
 import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
+import { TURN_MS, turnOf } from '../../../src/runtime/devices/sync/home.ts';
+import { Notifications } from '../../../src/runtime/notify/service.ts';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { SETTLE_MS, SOON_MS, TaskTimes } from '../../../src/runtime/tasks/due.ts';
 import { AGENT, BEN, company, employee, settled } from './ceo-net.ts';
 import { link, type Pc } from './sync-net.ts';
 
@@ -94,4 +98,94 @@ test('a synced meeting moves once, disappears on withdrawal, and disappears agai
   clock.advance(1000);
   chats.archive(id);
   await calendars();
+});
+
+test('one employee desktop opens the reminder; only the company sends the phone copy', async (t) => {
+  const { net, make } = company(t, false);
+  const host = make('dev_host', 1);
+  const user = employee(net, host);
+  const ben = make('dev_ben', user);
+  const laptop = make('dev_laptop', user);
+  link(ben, laptop);
+  link(host, ben, BEN);
+  await settled();
+  const pcs = [ben, laptop];
+  let pushes = 0;
+  for (const { h } of pcs) {
+    const { db, bus, clock, services } = h;
+    const notifications = new Notifications({
+      bus, clock, log: services.log, host: { notify: async () => true }, relay: () => { pushes++; },
+      settings: new SettingsStore({ db, bus, clock, env: { locale: 'en-US', timezone: 'UTC' } }),
+    });
+    notifications.addChannel(() => { pushes++; });
+    services.notifications = notifications;
+  }
+  const { chats, clock } = host.h;
+  clock.advance(1000);
+  const start = clock.now() + 3_600_000;
+  const { id } = chats.create({
+    title: 'Board', createdBy: 'human', agentIds: [AGENT], settings: { meeting: 'restricted', when: { start, end: start + 900_000 } },
+  });
+  chats.setMembers(id, { add: [BEN] }, 'human');
+  await settled();
+  assert.equal(turnOf(ben.h.services, id), undefined, 'the seat still does no company work');
+  const notes = () => pcs.flatMap(({ h }) => h.of('notify').filter((note) => note.tag?.startsWith('soon:')));
+  const due = start - SOON_MS;
+  clock.set(due);
+  host.h.ring();
+  await settled();
+  assert.deepEqual(host.h.of('person.notice').filter((n) => n.title.startsWith('Soon:')).map((n) => n.personId), [BEN]);
+
+  // Both clocks tick before either one's mark arrives. The other desktop waits its turn.
+  for (const { h } of pcs) { h.clock.set(due); h.ring(); }
+  assert.equal(notes().length, 1);
+  const first = notes()[0]!;
+  assert.match(first.title, /^Soon: Board at /);
+  assert.deepEqual([first.to, first.toast, first.route, first.closeAfterMs], ['pc', true, '#/meeting/' + id, SOON_MS]);
+  await settled();
+  for (const { h } of pcs) {
+    h.clock.advance(TURN_MS);
+    new TaskTimes(h.services).run(h.clock.now());
+  }
+  assert.equal(notes().length, 1, 'not again after a restart or on the other PC');
+
+  clock.advance(TURN_MS + 1000);
+  chats.setMembers(id, { remove: [BEN] }, 'human');
+  await settled();
+  for (const { h } of pcs) new TaskTimes(h.services).run(h.clock.now());
+  assert.equal(notes().length, 2);
+  const last = notes()[1]!;
+  assert.deepEqual([last.title, last.tag, last.to, last.route], ['Meeting reminder withdrawn', first.tag, 'pc', '#/tasks']);
+  assert.equal(pushes, 0);
+  for (const { h } of pcs) assert.deepEqual(h.of('person.notice').filter((n) => n.kind === 'todo'), []);
+});
+
+test('a fresh employee seat waits for sync, then reminds once, never after the start', async (t) => {
+  const { net, make } = company(t, false);
+  const host = make('dev_host', 1);
+  const ben = make('dev_ben', employee(net, host));
+  link(host, ben, BEN);
+  await settled();
+  const { chats, clock } = host.h;
+  const h = ben.h;
+  h.times.resumed(h.clock.now());
+  for (const minutes of [2, 8]) {
+    clock.advance(1000);
+    const start = h.clock.now() + minutes * 60_000;
+    const { id } = chats.create({
+      title: 'Review ' + minutes, createdBy: 'human', agentIds: [AGENT], settings: { meeting: 'restricted', when: { start, end: start + 900_000 } },
+    });
+    chats.setMembers(id, { add: [BEN] }, 'human');
+  }
+  await settled();
+  h.ring();
+  assert.equal(h.notified.filter((n) => n.title.startsWith('Soon:')).length, 0, 'not during the initial sync');
+  assert.equal(h.times.next(h.clock.now()), h.clock.now() + SETTLE_MS);
+  // A delayed tick at the first start: only the second meeting is still ahead.
+  h.clock.advance(2 * 60_000);
+  h.ring();
+  h.ring();
+  const notices = h.notified.filter((n) => n.title.startsWith('Soon:'));
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]!.title, /^Soon: Review 8 at /);
 });

@@ -32,6 +32,7 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
   const office = await startRuntime({ env: { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.6,127.0.0.5' } });
   t.after(() => office.stop());
   const host = office.client;
+  await host.call('settings.update', { profile: { name: 'Kim', company: 'Studio' } });
   const peer = await until(async () => {
     await host.call('remote.state');
     const listener = (await host.call('system.info')).peer;
@@ -125,12 +126,23 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
   });
 
   const soon = slot(8);
+  const notices = () => page.evaluate(() => [...window.meetingNotices]);
+  // Count actual notices, not renders of the same status line.
+  await page.evaluate(() => {
+    window.meetingNotices = new Set();
+    new MutationObserver(() => {
+      for (const n of document.querySelectorAll('.status-note')) {
+        if (n.textContent.includes('Soon: Design review')) window.meetingNotices.add(n.dataset.notice);
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   const view = page.locator('.meeting-view');
   await t.test('Open on the Soon reminder leads to this meeting', async () => {
     await host.call('chats.update', { id, when: soon });
     const notice = page.locator('.status-note', { hasText: 'Soon: Design review' }).first();
     // Already due when this fresh PC started: allow its first minute for sync (tasks/due.ts SETTLE_MS).
     await notice.waitFor({ timeout: 100_000 });
+    assert.equal((await notices()).length, 1);
     await shot('04-soon');
     await notice.getByRole('button', { name: 'Open', exact: true }).click();
     await view.locator('.meeting-join').waitFor();
@@ -150,7 +162,10 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
     await check(guest, undefined, 'withdrawal on invited PC');
     await check(host, soon, 'organizer still has the scheduled meeting');
     await view.waitFor({ state: 'detached' });
-    assert.ok(!(await page.evaluate(() => location.hash)).startsWith('#/meeting/'));
+    await page.waitForFunction(() => location.hash === '#/calls');
+    await page.locator('.calls-page').first().waitFor();
+    assert.equal(await card.count(), 0);
+    assert.equal((await host.call('chats.get', { id })).title, title);
     await page.getByText(title, { exact: false }).first().waitFor({ state: 'hidden' });
     await shot('06-withdrawn');
   });
@@ -172,6 +187,18 @@ test('an invite-only meeting on two linked PCs', { timeout: 480_000 }, async (t)
     assert.deepEqual(await read(guest), { upcoming: [], calendar: [] });
     await assert.rejects(guest.call('chats.get', { id }), { code: 'not_found' });
     await shot('07-later');
+    assert.equal((await notices()).length, 1, 'one reminder on the employee desktop');
+  });
+
+  await t.test('a stale notification address returns to Meetings without Join', async () => {
+    await page.evaluate((id) => {
+      window.sawJoin = false;
+      new MutationObserver(() => { if (document.querySelector('.meeting-join')) window.sawJoin = true; })
+        .observe(document.body, { childList: true, subtree: true });
+      location.hash = '#/meeting/' + id;
+    }, id);
+    await page.waitForFunction(() => location.hash === '#/calls');
+    assert.equal(await page.evaluate(() => window.sawJoin), false);
   });
   assert.deepEqual(errors, []);
 });
