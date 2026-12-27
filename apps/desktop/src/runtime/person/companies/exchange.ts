@@ -51,7 +51,7 @@ export class Exchange {
   /** Only ties for a company that both devices have spoken of on this line. */
   #common(from: string, here: Here): Set<string> {
     const theirs = this.#deps.book.rows.get(from) ?? [];
-    return new Set(theirs.filter((row) => row.state === 'here' && here.rows.some(({ key }) => key === row.key)).map(({ key }) => key));
+    return new Set(theirs.filter((row) => row.state === 'here' && here.rows.some(({ key, state }) => key === row.key && state === 'here')).map(({ key }) => key));
   }
 
   ties({ from, body, ask }: Told): void {

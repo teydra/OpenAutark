@@ -30,9 +30,21 @@ export class Hand {
   readonly #deps: HandDeps;
   readonly #busy = new Map<string, Load>();
   readonly #seen = new Map<string, { n: string; wishes: Map<string, string> }>();
+  readonly #receipts = new Map<string, { load: Load; silent: string[] }>();
   #closed = false;
   constructor(deps: HandDeps) { this.#deps = deps; }
-  stop(): void { this.#closed = true; this.#seen.clear(); }
+  stop(): void { this.#closed = true; this.#seen.clear(); this.#receipts.clear(); }
+
+  /** Queued on a line does not mean applied. Only the asker, still on that line, can confirm it. */
+  taken({ from, body, ask }: Told): void {
+    const held = this.#receipts.get(from);
+    if (!held || ask || (body as { id?: unknown } | null)?.id !== held.load.id) return;
+    this.#receipts.delete(from);
+    const d = this.#deps;
+    if (d.trusts(from) && d.me() === held.load.holder && d.nonce(from) === held.load.n && !d.claim(from)) {
+      d.notice(held.load, held.silent);
+    }
+  }
 
   async hear({ from, body, ask }: Told): Promise<void> {
     const d = this.#deps;
@@ -96,7 +108,7 @@ export class Hand {
           if (!wanted()) return;
           if (d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
-            d.notice(load, silent);
+            this.#receipts.set(from, { load, silent });
             return;
           }
           await pause();

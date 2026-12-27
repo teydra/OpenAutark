@@ -40,21 +40,22 @@ export function currentHere(app: App, person: string): string | undefined {
   return isKey(key) && belongs(app, person) && !loadingHere(dir) ? key : undefined;
 }
 
-export function companiesHere(app: App, person: string, loading = loadingHere, read: (dir: string) => KeyRead = heldKey): Here {
+export function companiesHere(app: App, person: string, loading: (dir: string) => boolean | ReturnType<typeof loadingOf> = loadingOf, read: (dir: string) => KeyRead = heldKey): Here {
   const here: Here = { rows: [], pictures: new Map() };
   if (!belongs(app, person)) return here;
   for (const entry of companiesOfUser(app)) {
     const dir = companyFolder(app, entry.id)!;
     if ((entry as CompanyEntry & { home?: boolean }).home || existsSync(path.join(dir, 'user-home.json'))) continue;
-    if (!belongs({ ...app, dataDir: dir }, person) || loading(dir)) continue;
+    const stage = loading(dir);
+    if (!belongs({ ...app, dataDir: dir }, person) || (stage && stage !== 'filling')) continue;
     const key = read(dir); // also for this process: a stored key, no removed-here
-    if (!isKey(key) || loading(dir) || !belongs({ ...app, dataDir: dir }, person)) continue;
-    if (entry.current) here.current = key;
+    if (!isKey(key) || loading(dir) !== stage || !belongs({ ...app, dataDir: dir }, person)) continue;
+    if (entry.current && !stage) here.current = key;
     if (here.rows.length === MAX_ROWS || here.rows.some((row) => row.key === key)) continue;
     const icon = withPictures(app, [entry])[0]?.logo;
     const digest = isPicture(icon) ? digestOf(icon) : undefined;
     if (digest && icon) here.pictures.set(digest, icon);
-    here.rows.push({ key, name: entry.label.trim().slice(0, 80), state: 'here', ...(digest ? { digest } : {}) });
+    here.rows.push({ key, name: entry.label.trim().slice(0, 80), state: stage ? 'loading' : 'here', ...(digest ? { digest } : {}) });
   }
   return here;
 }

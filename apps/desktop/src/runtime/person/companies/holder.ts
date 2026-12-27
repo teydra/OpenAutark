@@ -64,7 +64,9 @@ export class LoadHolder {
         if (here && target) await (home.call ?? callCompany)(target.dir, 'profiles.undoLoad', { ticket, folder: here.folder });
       },
     });
-    this.#off = own.on('load', (message) => this.#hand.hear(message));
+    const load = own.on('load', (message) => this.#hand.hear(message));
+    const taken = own.on('load.taken', (message) => this.#hand.taken(message));
+    this.#off = () => { load(); taken(); };
   }
 
   stop(): void {
@@ -155,7 +157,8 @@ export class LoadHolder {
   view(): MyLoads {
     const { app, person, store, claims, loads } = this.#home;
     if (this.#closed || !belongs(app, person) || store.look().is !== 'in') return { loads: [], waiting: [] };
-    return { loads: loads.all(), waiting: claims.waiting() };
+    const older = this.#home.companies.older();
+    return { loads: loads.all(), waiting: claims.waiting(), ...(older.length ? { older } : {}) };
   }
 
   mine(key: string, by: string, press: Press): boolean {

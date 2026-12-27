@@ -53,6 +53,12 @@ export class MyIdService {
   #joins: Joins | undefined;
   readonly #loads = new Set<symbol>();
 
+  /** The window that was pressed needs the lines before it can ask. */
+  async forLoad(press: Press): Promise<void> {
+    onlyAPress(press);
+    await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#holder.take({ wait: true })); });
+  }
+
   /** Give a tap a short head start over a voluntary change of speaker. Never delay a removal. */
   holdLoad(): () => void {
     const id = Symbol();

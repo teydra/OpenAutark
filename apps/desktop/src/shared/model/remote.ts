@@ -177,7 +177,7 @@ export interface Offer {
   ask?: true;
   code?: string;
   /** Desktop only. Not a second offer: the copy this PC is still getting. */
-  load?: { id: string; operation?: string; retryHint?: string; stage: 'asking' | 'filling' | 'busy' };
+  load?: { id: string; person?: true; full?: true; operation?: string; retryHint?: string; stage: 'asking' | 'filling' | 'busy' };
   /** This PC is adding it now, for so many milliseconds. */
   adding?: number;
 }
@@ -216,7 +216,7 @@ declare module '../api/methods.ts' {
     'profiles.holds': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { live?: boolean } };
     'profiles.removeDevice': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.takeRemoval': { params: { ticket: string; folder: string }; result: { person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } } };
-    'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
+    'profiles.takeFollow': { params: { ticket: string; folder: string; device: object; half?: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** The lines to the person's own devices, for a company of this PC that does not hold them (runtime/person/line-ticket.ts). */
     'profiles.handOver': { params: { ticket: string; folder: string }; result: { grant: object; holder: object; undo?: string } | import('./my-id.ts').MyLoadNo };

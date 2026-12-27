@@ -24,6 +24,7 @@ export class Book {
   readonly file: string;
   readonly rows = new Map<string, Row[]>();
   readonly ties = new Map<string, Tie>();
+  readonly online = new Set<string>();
   #me = '';
   #dirty = false;
   #seen: string | undefined;
@@ -36,8 +37,10 @@ export class Book {
     const saved = read(this.file, LIMIT);
     if (saved === undefined && fs.existsSync(this.file)) throw new Error('Cannot read the company rows now.');
     if (this.#seen === saved) return;
-    const { v, me, rows, ties } = JSON.parse(saved ?? '{"v":1,"me":"","rows":[],"ties":[]}') as Record<string, unknown>;
+    const { v, me, rows, ties, online } = JSON.parse(saved ?? '{"v":1,"me":"","rows":[],"ties":[]}') as Record<string, unknown>;
     if (v !== 1 || typeof me !== 'string' || !Array.isArray(rows) || !Array.isArray(ties)) throw new Error('Unreadable company rows.');
+    this.online.clear();
+    if (Array.isArray(online)) for (const key of online) if (isKey(key)) this.online.add(key);
     this.rows.clear();
     this.ties.clear();
     this.#me = me;
@@ -62,11 +65,18 @@ export class Book {
   }
 
   /** The writer only. Removal never drops a tie: the company may still need it to recognise an old device. */
-  keep(me: string, trusted: Set<string>): void {
+  keep(me: string, trusted: Set<string>, online: string[] = []): void {
+    // A window without lines sees the speaker's last availability, never a guess by device name.
+    const active = online.filter((key) => trusted.has(key));
+    if (active.length !== this.online.size || active.some((key) => !this.online.has(key))) {
+      this.online.clear();
+      for (const key of active) this.online.add(key);
+      this.#dirty = true;
+    }
     if (me !== this.#me) { this.rows.clear(); this.#me = me; this.#dirty = true; }
     for (const key of this.rows.keys()) if (!trusted.has(key)) { this.rows.delete(key); this.#dirty = true; }
     if (!this.#dirty) return;
-    const saved = JSON.stringify({ v: 1, me, rows: [...this.rows], ties: [...this.ties.values()] });
+    const saved = JSON.stringify({ v: 1, me, online: [...this.online], rows: [...this.rows], ties: [...this.ties.values()] });
     if (Buffer.byteLength(saved) > LIMIT) throw new Error('Too many company rows.');
     writeAtomic(this.file, saved);
     this.#seen = saved;

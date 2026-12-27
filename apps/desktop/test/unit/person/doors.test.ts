@@ -45,6 +45,7 @@ async function desk(t: TestContext): Promise<Desk> {
 
 /** Every call that needs the person's own press, with params that would do. */
 const NEEDS_A_PRESS = (laptop: Home) => [
+  ['myId.load', { key: laptop.pc.me }],
   ['myId.stopLoad', { id: 'company-2', key: 'a'.repeat(43), operation: 'b'.repeat(64) }],
   ['myId.mine', { key: laptop.pc.me, by: laptop.pc.me }],
   ['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }],
@@ -122,7 +123,7 @@ test('reading is for this device\'s person too: a phone, a linked PC, another pe
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
+  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
@@ -159,6 +160,28 @@ test('what such a door could hand on instead of a press is refused', async (t) =
   }
   await assert.rejects(office.service.enter('42', pressed('Ida')), forbidden, 'an agent has a way of its own, with what the person said');
   assert.deepEqual(await keys(), was);
+});
+
+test('an agent presses Add only on the local CEO PC in Trust AI, with its own name, never a code', async (t) => {
+  const app = open(t, root(t));
+  const name = 'companies.load_mine';
+  const pressed: string[] = [];
+  app.s.personCompanies!.menu = () => [{ key: 'a'.repeat(43), name: 'North Star', on: 'Laptop' }];
+  app.s.loadTap!.load = async (_key, press) => {
+    pressed.push(press.agent!);
+    return { reason: 'accept', code: 'test only', on: 'Laptop' };
+  };
+  const args = { company: 'North Star' };
+  const call = (more: { agent?: string; fromPc?: string } = {}) => app.tool(args, { ...more, name });
+  await call({ fromPc: 'other' }).catch(() => undefined);
+  await call({ agent: 'unknown' }).catch(() => undefined);
+  app.mode.is = 'secure';
+  await call().catch(() => undefined);
+  assert.deepEqual(pressed, []);
+  app.mode.is = 'trust';
+  const answer = await call();
+  assert.deepEqual(pressed, ['Ida']);
+  assert.ok(!JSON.stringify(answer).includes('test only'));
 });
 
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */

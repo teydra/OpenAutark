@@ -76,6 +76,16 @@ export function register(table: HandlerTable): void {
     return { ok: ctx.services.loadHolder?.mine(keyOf(o), text(o, 'by', { max: 100 }), press) ?? false };
   });
 
+  table.add('myId.load', { agent: 'person', params: {
+    type: 'object', description: 'Own screen: add a company from another of your devices.',
+    properties: { key: { type: 'string', maxLength: 100 } }, required: ['key'],
+  } }, (params, ctx) => {
+    service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    if (!ctx.services.loadTap) throw new WorkforceError('unavailable', 'My ID is not available here.');
+    return ctx.services.loadTap.load(keyOf(input(params)), press);
+  });
+
   table.add('myId.companies', { agent: 'person', params: {
     type: 'object',
     description: 'Own window: companies on your other devices, not on this one.',

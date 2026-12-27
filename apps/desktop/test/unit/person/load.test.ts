@@ -35,13 +35,20 @@ function rig() {
   };
   const hand = new Hand(deps);
   const hear = (body = ask) => hand.hear({ ask: false, body, from: ask.person });
-  return { deps, state, events, hear };
+  return { deps, state, events, hear, hand };
 }
 
 test('one ask, one ticket, one notice with the silent devices; a second ask never takes its place', async () => {
-  const { events, hear } = rig();
+  const { events, hear, hand } = rig();
   await Promise.all([hear(), hear(), hear(other({ id: ask.n })), hear(other({ kind: 'phone' }))]);
-  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'busy', 'start', 'link', 'tie', 'loaded', 'silent Desk', 'end']);
+  assert.deepEqual(events, ['hold', 'wait', 'fresh', 'busy', 'start', 'link', 'tie', 'loaded', 'end']);
+  const receipt = { from: ask.person, ask: false, body: { id: ask.id } };
+  hand.taken({ ...receipt, from: ask.holder });
+  hand.taken({ ...receipt, body: { id: ask.n } });
+  assert.equal(events.includes('silent Desk'), false, 'a dropped grant is not a completed add');
+  hand.taken(receipt);
+  hand.taken(receipt);
+  assert.deepEqual(events.slice(-2), ['end', 'silent Desk']);
   await hear(other({ kind: 'phone' }));
   assert.equal(events.filter((e) => e === 'link').length, 1);
 });

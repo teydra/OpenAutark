@@ -54,11 +54,16 @@ test('only stored companies of this user: not another user, a home, a removed co
   fs.writeFileSync(path.join(home, 'user-home.json'), '{}');
   held(folder(at, 'company-4', ANNA), true);
   const loading = folder(at, 'company-5', ANNA);
-  held(loading);
+  const filling = held(loading);
   folder(at, 'company-6', ANNA);
   const here = companiesHere(app, ANNA, (dir) => dir === loading);
   assert.deepEqual(here.rows.map(({ key }) => key), [ours]);
   assert.equal(here.current, ours);
+  const local = (stage: 'asking' | 'filling' | undefined) => companiesHere(app, ANNA, (dir) => dir === loading ? stage : undefined)
+    .rows.find((item) => item.key === filling)?.state;
+  assert.equal(local('asking'), undefined);
+  assert.equal(local('filling'), 'loading');
+  assert.equal(local(undefined), 'here');
   assert.deepEqual(Object.keys(here.rows[0]!).sort(), ['key', 'name', 'state']);
   assert.deepEqual(companiesHere(app, BEN).rows, [], 'not even through a window of another user');
 });
@@ -132,7 +137,7 @@ async function desk(t: TestContext, junior = false) {
   const tell = (body: unknown, from = laptop.me) => own.kinds.of('companies')!({ from, body, ask: false });
   const words = () => calls.filter(({ kind }) => kind === 'companies').map(({ body }) => said(body)!.rows.map(({ key }) => key));
   const change = (next?: string) => { line = next; own.noted(); };
-  return { rows, tell, words, calls, office, own, laptop, pass, change, dataDir };
+  return { rows, tell, words, calls, office, own, laptop, pass, change, dataDir, app, time };
 }
 
 test('a company that just began goes once, only after both listed; ties only when both hold it on this very line', async (t) => {
@@ -162,6 +167,25 @@ test('a company that just began goes once, only after both listed; ties only whe
   await pass(ROUND_MS);
   assert.deepEqual(words(), [[], [key], [key]]);
   assert.equal(calls.filter(({ kind }) => kind === 'ties').length, 1, 'nothing based on an old list of companies');
+});
+
+test('another window reads availability from the speaker, and a new snapshot replaces the older-app hint', async (t) => {
+  const { rows, app, time, change, office, laptop, pass, tell } = await desk(t);
+  const own = new OwnDevices();
+  const store = office.store;
+  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => undefined });
+  const reader = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store,
+    myId: { links: undefined, sign: () => assert.fail() } });
+  t.after(() => { reader.stop(); own.close(); });
+  await pass(4 * ROUND_MS);
+  assert.deepEqual(rows.older(), ['Laptop']);
+  tell({ n, rows: [row] });
+  assert.deepEqual(rows.older(), []);
+  assert.equal(reader.menu()[0]?.off, undefined);
+  assert.ok(reader.holders(row.key).some((item) => item.key === laptop.me));
+  change();
+  await pass(ROUND_MS);
+  assert.equal(reader.menu()[0]?.off, true);
 });
 
 test('a stranger has no line here; replacement and removal take away a peer’s rows, also from disk', async (t) => {

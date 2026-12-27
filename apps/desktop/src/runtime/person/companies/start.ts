@@ -10,10 +10,11 @@ import type { Timers } from '../../devices/mesh.ts';
 import type { OwnDevice, OwnDevices } from '../own-devices.ts';
 import type { MyIdService } from '../service.ts';
 import type { PersonStore } from '../store.ts';
+import { loadRows } from '../../remote/load-rows.ts';
 import { Book } from './book.ts';
 import { Exchange } from './exchange.ts';
 import { belongs, companiesHere, currentHere, type App } from './rows.ts';
-import { tieOf, type Tie } from './ties.ts';
+import { halfTie, tieOf, type Tie } from './ties.ts';
 
 declare module '../../contracts.ts' {
   interface RuntimeServices { personCompanies?: PersonCompanies }
@@ -39,6 +40,7 @@ export class PersonCompanies {
   readonly #off: Array<() => void>;
   #timer: ReturnType<Timers['set']> | undefined;
   #stopped = false;
+  readonly #withoutRows = new Map<string, number>();
   #writer: MyIdService['links'];
 
   constructor(deps: Deps) {
@@ -99,7 +101,8 @@ export class PersonCompanies {
     const { myId, store } = this.#deps;
     if (!myId.links || this.#stopped) return;
     const { is, list, me } = store.look();
-    if (me && list) this.#book.keep(me, is === 'in' ? new Set(standingOf(list).in) : new Set());
+    if (me && list) this.#book.keep(me, is === 'in' ? new Set(standingOf(list).in) : new Set(),
+      this.#deps.own.devices().filter((d) => d.online).map((d) => d.key));
   }
 
   #round(): void {
@@ -116,7 +119,12 @@ export class PersonCompanies {
     if (!myId.links) return;
     for (const { key } of here.rows) this.#book.sign(key, me, (data) => myId.sign(data));
     this.#keep();
-    for (const device of devices) this.#exchange.tell(device.key, here);
+    for (const [key] of this.#withoutRows) if (!devices.some((d) => d.key === key && d.online)) this.#withoutRows.delete(key);
+    for (const device of devices) {
+      this.#exchange.tell(device.key, here);
+      if (!device.online || this.theirs(device.key)) this.#withoutRows.delete(device.key);
+      else this.#withoutRows.set(device.key, 1 + (this.#withoutRows.get(device.key) ?? 0));
+    }
   }
 
   nonce(peer: string): string | undefined { return this.#exchange.nonce(peer); }
@@ -138,14 +146,43 @@ export class PersonCompanies {
     return true;
   }
 
+  /** A folder can sign only its own half, even when it does not hold the person key. */
+  half(company: string): object | undefined {
+    const { app, person, identity, store } = this.#deps;
+    const { is, me } = store.look();
+    if (!this.#stopped && identity && me && is === 'in' && belongs(app, person)) return halfTie(identity, company, me, identity.deviceId);
+    return undefined;
+  }
+
+  holders(company: string): OwnDevice[] {
+    const { app, person, store, own } = this.#deps;
+    const { is, me } = store.look();
+    if (this.#stopped || !me || is !== 'in' || !belongs(app, person)) return [];
+    this.#book.open();
+    return own.devices().filter(({ key }) => own.trusts(key) &&
+      this.#book.of(me, key).some((row) => row.key === company && row.state === 'here'));
+  }
+
+  active(): boolean {
+    const { store, person, app } = this.#deps;
+    return !this.#stopped && belongs(app, person) && store.look().is === 'in';
+  }
+
+  older(): string[] {
+    const { own, myId } = this.#deps;
+    if (!myId.links || !this.active()) return [];
+    return own.devices().filter((d) => d.online && own.trusts(d.key) && !this.theirs(d.key) &&
+      (this.#withoutRows.get(d.key) ?? 0) >= 3).map((d) => d.name || 'Another device');
+  }
+
   menu(): MyCompany[] {
     const { app, person, store, own } = this.#deps;
     const { is, me } = store.look();
     if (this.#stopped || !me || is !== 'in' || !belongs(app, person)) return [];
     this.#book.open();
-    const held = new Set(companiesHere(app, person).rows.map((row) => row.key));
+    const held = new Set(companiesHere(app, person).rows.filter((row) => row.state === 'here').map((row) => row.key));
     const companies = new Map<string, MyCompany>();
-    const online = (device: OwnDevice) => device.online === false ? 1 : 0;
+    const online = (device: OwnDevice) => (device.online ?? this.#book.online.has(device.key)) ? 0 : 1;
     for (const device of own.devices().sort((a, b) => online(a) - online(b))) {
       if (!own.trusts(device.key)) continue;
       for (const { key, name, digest, state } of this.#book.of(me, device.key)) {
@@ -154,8 +191,14 @@ export class PersonCompanies {
         const on = device.name || 'Another device';
         if (old) { old.on += ' and ' + on; continue; }
         const icon = digest && this.#book.picture(digest);
-        companies.set(key, { key, name, on, ...(icon ? { icon } : {}), ...(device.online === false ? { off: true } : {}) });
+        companies.set(key, { key, name, on, ...(icon ? { icon } : {}), ...(online(device) ? { off: true } : {}) });
       }
+    }
+    // The local mark still owns Stop when its issuer has gone away. A legacy add stays on its own path.
+    for (const { key, load, adding, name } of loadRows(app, [])) {
+      if (!load?.person) { companies.delete(key); continue; }
+      const row = companies.get(key) ?? { key, name, on: '', off: true as const };
+      companies.set(key, { ...row, load, ...(adding !== undefined ? { adding } : {}) });
     }
     return [...companies.values()];
   }

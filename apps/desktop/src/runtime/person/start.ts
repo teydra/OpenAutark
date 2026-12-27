@@ -18,6 +18,9 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import { PersonCompanies } from './companies/start.ts';
 import { Claims } from './companies/claims.ts';
 import { Loads } from './companies/loads.ts';
+import { Tap } from './companies/tap.ts';
+import { loadMine } from './load-tool.ts';
+import { heldKey } from '../remote/company-keys.ts';
 import { LoadHolder } from './companies/holder.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -69,7 +72,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const here = path.resolve(app.dataDir);
   const company = here === path.resolve(app.companies.first) ? null : path.basename(here);
   const own = ownDevices(s);
-  const changed = () => { s.bus.emit('myId.updated', { at: s.clock.now() }); own.noted(); };
+  const changed = () => { s.bus.emit('myId.updated', { at: s.clock.now() }); own.noted(); s.loadTap?.changed(); };
   let person: string | undefined;
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
@@ -102,6 +105,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const end = () => {
     if (watched) unwatchFile(watched, onNotes);
     watched = undefined;
+    s.loadTap?.stop();
+    delete s.loadTap;
     s.loadHolder?.stop();
     delete s.loadHolder;
     s.personCompanies?.stop();
@@ -142,12 +147,21 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
       open: async (id) => s.host.openCompany!({ id, background: true }),
     });
+    s.loadTap = new Tap({
+      own, timers, store, myId, companies: s.personCompanies, person: person!, now: () => s.clock.now(),
+      follow: {
+        app, db: s.db, log: s.log, ownKey: () => heldKey(app.dataDir) ?? undefined,
+        open: (input) => s.host.openCompany!(input), remove: (input) => s.host.removeCompany!(input),
+        mesh: async () => { throw new Error('Not a company line.'); },
+        ...(start.call ? { call: start.call } : {}),
+      },
+    });
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
     void myId.start();
   };
 
-  for (const tool of [addMine(), removeMine()]) s.tools.register(tool);
+  for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);
   say();
   follow();
   const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];

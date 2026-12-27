@@ -38,7 +38,7 @@ test('while it is off nothing begins: no key, no file, no connection, no timer, 
       await assert.rejects(internal(method), says('forbidden'), method);
     }
     await rest();
-    assert.deepEqual([app.s.myId, app.s.ownDevices, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, undefined, 0, 0, 0, 0]);
+    assert.deepEqual([app.s.myId, app.s.ownDevices, app.s.loadTap, app.seen.listeners, app.seen.timers, app.seen.tools.size, app.seen.events], [undefined, undefined, undefined, 0, 0, 0, 0]);
     assert.equal(app.s.personCompanies, undefined);
     assert.equal(app.s.loadHolder, undefined);
     assert.deepEqual(shared(at), []);

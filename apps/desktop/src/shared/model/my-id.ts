@@ -153,7 +153,7 @@ export type MyIdEntered =
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
 /** A company on another own device, as the menu shows it. No device key, folder or company code. */
-export interface MyCompany { key: string; name: string; icon?: string; on: string; off?: true }
+export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; off?: true }
 
 export interface MyLoad {
   id: string; holder: string; person: string; at: number;
@@ -163,7 +163,10 @@ export interface MyLoadNo {
   reason: 'late' | 'claim' | 'gone' | 'loading' | 'rights' | 'removed' | 'below' | 'accept' | 'busy';
   code?: string; at?: number; above?: string;
 }
-export interface MyLoads { loads: MyLoad[]; waiting: Array<{ key: string; by: string }> }
+export type MyLoadResult = { ok: true; id: string; loading?: true } |
+  { reason: 'window'; company: string | null } | (MyLoadNo & { on: string });
+export interface MyLoads {
+  older?: string[]; loads: MyLoad[]; waiting: Array<{ key: string; by: string }> }
 
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
 export type LineWish =
@@ -183,6 +186,7 @@ declare module '../api/methods.ts' {
     'myId.get': { params: void; result: MyId };
     /** This window only: the rows of this profile's other devices, not those of company offers. */
     'myId.companies': { params: void; result: MyCompany[] };
+    'myId.load': { params: { key: string }; result: MyLoadResult };
     'myId.loads': { params: void; result: MyLoads };
     'myId.mine': { params: { key: string; by: string }; result: { ok: boolean } };
     /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
