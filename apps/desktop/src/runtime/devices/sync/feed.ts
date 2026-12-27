@@ -253,6 +253,10 @@ export class Feed {
       names.push(name);
     };
     const changed = (columns: readonly string[]) => columns.map((column) => `OLD."${column}" IS NOT NEW."${column}"`).join(' OR ');
+    // A removal carries no row. Keep the identity in its feed line (note preserves h), also for
+    // cascades: by the time a child goes, the parent row has already gone but its line is still here.
+    trigger('feed_chat_removal', 'BEFORE DELETE ON main.conversations',
+      "UPDATE feed SET h = 'chat:' || OLD.created_at || ':' || OLD.chat_ref WHERE kind = 'conversations' AND id = OLD.id;");
     for (const table of TABLES) {
       const key = table.key ?? 'id';
       const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
@@ -260,7 +264,13 @@ export class Feed {
       const columns = all.filter((column) => !skipped.has(column));
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1));
+      const removed = table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1);
+      const chatMark = table.name === 'messages' || table.name === 'chat_notes'
+        ? `UPDATE feed SET h = COALESCE(
+             (SELECT 'chat:' || created_at || ':' || chat_ref FROM conversations WHERE id = OLD.conversation_id),
+             (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
+           WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + chatMark);
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(

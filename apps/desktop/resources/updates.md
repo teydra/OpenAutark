@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.11
+- If restoring a PC leaves two different chats with the same number, each PC now keeps its own chat and draft. Update all your PCs. Check both PCs for messages: this does not combine the histories or recover anything already lost.
 - Messages waiting on the phone and unfinished meeting recordings stay with their original chat when its number changes. Update both the phone and the PC. If an older item has only a number, it stays on the device. Check the phone's outbox or the recording PC's company data folder under `recordings`. Confirm the chat with the person before sending a new message or sharing the saved sound. Tested with simulated moves and restarts, not on a real phone.
 - When a team member becomes a CEO, their earlier one-to-one chat with an agent keeps its messages and read position on both PCs, even after a rename. Update both PCs before the change. If an older version already shows the same person twice in a chat, leave the chat intact. This update does not merge those entries.
 - Hey Autark: reading a line from a note could start a call, and correcting a name could still send to the first person. The phone now keeps the quoted order as a draft and asks when the new recipient is unclear. If it hears a call with something to say as a message, it asks before acting. Not tried on a real phone yet.
