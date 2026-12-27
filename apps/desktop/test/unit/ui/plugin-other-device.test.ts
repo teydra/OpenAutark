@@ -81,7 +81,7 @@ test('a phone has a bar and no plugins; the PC of somebody else has no bar here,
 test('its plugins: pause and resume at once, Remove asks first, and one from an own folder is only shown', async () => {
   const setup: Setup = { devices: having([desk, attic]), does: { 'plugins.order': () => { setup.devices = having([desk, { ...attic, plugins: [there('tides', { is: 'paused' })] }]); } } };
   const at = await at_(setup, 'Attic');
-  assert.match(at.group(PLUGINS), /Tides.*Runs there, and has a dashboard.*Notes.*Not from the store, so it can be paused or removed only on that PC/);
+  assert.match(at.group(PLUGINS), /Tides.*Enabled there, and has a dashboard.*Notes.*Not from the store, so it can be paused or removed only on that PC/);
   assert.deepEqual(at.buttons().filter((name) => /Notes$/.test(name)), []);
   await at.click('Pause Tides');
   assert.match(at.group(PLUGINS), /Paused there/);
@@ -98,9 +98,11 @@ test('its plugins: pause and resume at once, Remove asks first, and one from an 
 
 test('a dashboard that is for one kind of device only says so, because the others look for it in vain', async () => {
   const says = async (more: Parameters<typeof there>[1]) => (await at_({ devices: having([desk, { ...attic, plugins: [there('tides', more)] }]) }, 'Attic')).group(PLUGINS);
-  assert.match(await says({ devices: 'phone' }), /Runs there; its dashboard shows on phones only/);
-  assert.match(await says({ devices: 'pc' }), /Runs there; its dashboard shows on PCs only/);
-  assert.doesNotMatch(await says({ devices: 'pc', dashboard: undefined }), /dashboard/);
+  assert.match(await says({ devices: 'phone' }), /Enabled there; its dashboard shows on phones only/);
+  assert.match(await says({ devices: 'pc' }), /Enabled there; its dashboard shows on PCs only/);
+  const program = await says({ devices: 'pc', dashboard: undefined });
+  assert.match(program, /Enabled there/);
+  assert.doesNotMatch(program, /dashboard|Runs there/);
   assert.match(await says({ devices: 'phone', is: 'paused' }), /Paused there/);
 });
 

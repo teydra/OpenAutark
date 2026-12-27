@@ -205,7 +205,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     assert.deepEqual(files('laptop', 'garden'), PLUGINS['mila.garden'].files);
     await until(() => stageOf('mila.garden'), (stage) => stage === 'done', 'Laptop to say it is done');
     await pick('Laptop');
-    await says(row('device-plugins', 'Garden'), 'Runs there, and has a dashboard');
+    await says(row('device-plugins', 'Garden'), 'Enabled there, and has a dashboard');
     await shot('2-laptop-page');
     await tab('Discover');
     await says(row('plugin-search', 'Garden'), 'Installed there');

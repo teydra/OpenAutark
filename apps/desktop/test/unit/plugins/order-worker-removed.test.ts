@@ -205,6 +205,25 @@ test('the folder went but cleanup failed: never turn that into success, and keep
   assert.doesNotMatch(JSON.stringify([one.warned, one.notices, told(one)]), /private local detail/);
 });
 
+test('a settings failure does not stop file cleanup or become a successful order', async (t) => {
+  const cleaned: string[] = [];
+  const one = await pc(t, 'cleo-1', {
+    settings: () => ({
+      check: async () => {}, look: () => {}, needs: () => [],
+      remove: async () => { throw new Error('private form detail'); },
+    }),
+    afterRemove: async (folder) => { cleaned.push(folder); },
+  });
+  const entry = one.s.put(CLOCK, PAGE);
+  await one.stands(one.send(entry, COMPANY, 'human'), 'done');
+  const order = one.send(entry, COMPANY, 'human', { want: 'remove' });
+  await over(one, order);
+  assert.deepEqual(cleaned, ['clock']);
+  assert.deepEqual(how(one, order), [false, 'failed', 'other']);
+  assert.equal(one.notices.filter(({ title }) => title.includes('could not be deleted')).length, 1);
+  assert.doesNotMatch(JSON.stringify([one.warned, one.notices, told(one)]), /private form detail/);
+});
+
 test('an update that broke off with the earlier folder held says why, even after it comes back', async (t) => {
   let breaks = false;
   const one = await pc(t, 'cleo-1', { store: { step: (at) => { if (breaks && at === 'move') throw new Crash('held'); } } });

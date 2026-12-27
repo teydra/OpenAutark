@@ -157,7 +157,7 @@ export class PluginSettingsStore {
           const old = row.fields.get(change.field.name);
           next.set(change.field.name, change.to === 'nothing' ? undefined : change.to === 'value' ? { value: change.value }
             : change.to === 'entry' ? { secret: change.id, made: old?.secret === change.id && old.made === true }
-            : { secret: await this.keep(old?.made ? old.secret : undefined, change.value, {
+            : { secret: await this.keep(old?.made && !this.deps.elsewhere(id) ? old.secret : undefined, change.value, {
               label: `${title}: ${needOf(change.field)}`, description: `The person gave this key to the plugin ${title}, in its settings.`, tags: [tagOf(id, change.field.name)],
             }, fresh), made: true });
         }
@@ -320,7 +320,8 @@ export class PluginSettingsStore {
 
   /** Saves a key: in the entry made for it before, else in a new one with a free id (then in `fresh`). */
   private async keep(old: string | undefined, value: string, about: { label: string; description: string; tags: string[] }, fresh: string[]): Promise<string> {
-    const entry = this.entries().get(old ?? '');
+    const entries = this.entries();
+    const entry = entries.get(old ?? '');
     // An entry the person has since put into a login, or that another plugin uses too, is no longer this one's to change.
     const same = isKey(entry) && !entry.group && this.uses(entry.id) <= 1;
     try {
@@ -328,7 +329,16 @@ export class PluginSettingsStore {
         this.empty.delete(entry.id);
         return (await this.deps.secrets.save({ id: entry.id, label: entry.label, kind: entry.kind, value })).id;
       }
-      const saved = await this.deps.secrets.save({ id: newId('sec'), createOnly: true, ...about, label: cut(about.label, 120), kind: 'api_key', value, route: 'keys' });
+      // A linked PC may have chosen the earlier entry. Keep it intact and distinguish the two in the form.
+      let label = cut(about.label, 120);
+      if (about.tags.length) {
+        const used = new Set([...entries.values()].map((one) => one.label));
+        for (let n = 2; used.has(label); n++) {
+          const suffix = ` (${n})`;
+          label = cut(about.label, 120 - suffix.length) + suffix;
+        }
+      }
+      const saved = await this.deps.secrets.save({ id: newId('sec'), createOnly: true, ...about, label, kind: 'api_key', value, route: 'keys' });
       fresh.push(saved.id);
       return saved.id;
     } catch (error) {

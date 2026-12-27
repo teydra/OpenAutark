@@ -54,7 +54,7 @@ const WHY: Record<PluginOrderWhy, string> = {
   space: 'there is no room left', other: 'something went wrong there. Order it again; that PC wrote the reason into its log',
   no: 'somebody there said no', absent: 'it is not there', own: 'somebody there set it another way themselves',
 };
-const NOW: Record<NonNullable<DeviceOrder['now']>, string> = { on: 'it runs there again', paused: 'it is paused there', absent: 'it is not there any more' };
+const NOW: Record<NonNullable<DeviceOrder['now']>, string> = { on: 'it is enabled there again', paused: 'it is paused there', absent: 'it is not there any more' };
 
 /** How far an order is at a device. */
 export function stands({ want, stage, why, now }: DeviceOrder, { online, knows, install, user }: Pick<PluginDevice, 'online' | 'knows' | 'install' | 'user'>): string {
@@ -80,7 +80,7 @@ export const GOES_THERE = `Its folder goes to the trash there, or to plugins/.re
 export const GOES_HERE = `Its folder goes to ${BIN}. ${WHAT_GOES}`;
 /** How a plugin is there now; a dashboard that is not for every kind of device is looked for in vain on the others, so it is said. */
 export const runsThere = ({ is, dashboard, devices }: Pick<PluginThere, 'is' | 'dashboard' | 'devices'>): string =>
-  is === 'paused' ? 'Paused there' : !dashboard ? 'Runs there' : devices === undefined ? 'Runs there, and has a dashboard' : `Runs there; its dashboard ${only(devices)}`;
+  is === 'paused' ? 'Paused there' : !dashboard ? 'Enabled there' : devices === undefined ? 'Enabled there, and has a dashboard' : `Enabled there; its dashboard ${only(devices)}`;
 /** For a plugin that an order for several devices would still bring there. */
 export const NOT_THERE = 'Do not install there';
 export const STAYS_WIDE = 'Your order goes on counting for the other devices.';

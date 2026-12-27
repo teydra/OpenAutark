@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { PluginRunner, type PluginRunnerDeps } from '../../../src/runtime/plugins/code.ts';
 import { afterRemove } from '../../../src/runtime/plugins/removed.ts';
-import { Plugins } from '../../../src/runtime/plugins/service.ts';
+import { Plugins, type PluginsDeps } from '../../../src/runtime/plugins/service.ts';
 import { PluginStore, type PluginStoreDeps } from '../../../src/runtime/plugins/store/service.ts';
 import { PluginTools } from '../../../src/runtime/plugins/tools.ts';
 import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
@@ -57,7 +57,14 @@ export interface World {
   next(): World;
 }
 
-export interface WorldOptions { trust?: boolean; files?: Record<string, string>; deps?: Partial<PluginRunnerDeps>; store?: Partial<PluginStoreDeps>; afterRemove?: ReturnType<typeof afterRemove> }
+export interface WorldOptions {
+  trust?: boolean;
+  files?: Record<string, string>;
+  deps?: Partial<PluginRunnerDeps>;
+  store?: Partial<PluginStoreDeps>;
+  afterRemove?: PluginsDeps['afterRemove'];
+  settings?: PluginsDeps['settings'];
+}
 
 export function world(t: TestContext, options: WorldOptions = {}): World {
   const table = s1Table();
@@ -92,7 +99,7 @@ export function world(t: TestContext, options: WorldOptions = {}): World {
       dataDir: data, kv, now: () => Date.now() + state.ahead, plugins: () => plugins, code: () => runner, trusts: () => state.trust, trash, ...options.store,
     });
     const plugins: Plugins = new Plugins({
-      dataDir: data, root, bus: fixture.bus, paused: () => state.paused, webHeld: () => !state.trust, trash, store, afterRemove: options.afterRemove ?? afterRemove(fixture.services.db, fixture.paths),
+      dataDir: data, root, bus: fixture.bus, paused: () => state.paused, webHeld: () => !state.trust, trash, store, settings: options.settings, afterRemove: options.afterRemove ?? afterRemove(fixture.services.db, fixture.paths),
     });
     store.start();
     root.start();

@@ -177,6 +177,21 @@ test('a new key replaces the one made here in the same entry, and never changes 
   assert.notEqual(w.row()!.fields.token.secret, mine);
 });
 
+test('changing a form key here leaves the one a linked PC may be using intact', async (t) => {
+  const w = start(t);
+  await w.store.set('weather', { town: 'Vienna', token: KEY });
+  const first = w.vault.list()[0]!;
+  w.state.elsewhere = true;
+  const after = await w.store.set('weather', { token: KEY2 });
+  const next = w.row()!.fields.token.secret!;
+  assert.notEqual(next, first.id);
+  assert.deepEqual(after.kept, [first.label]);
+  assert.equal(await w.vault.use(first.id, 'ag'), KEY);
+  assert.equal((await w.store.code('weather')).values.token, KEY2);
+  assert.deepEqual(new Set(w.vault.list().map((one) => one.label)), new Set([first.label, first.label + ' (2)']));
+  clean(w, JSON.stringify(after));
+});
+
 test('the key changes, goes or cannot be read in the catalog: the program follows, a required field is missing', async (t) => {
   const w = start(t, { weather: { token: 'key: your token' } });
   const mine = await entry(w);

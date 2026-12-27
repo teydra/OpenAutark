@@ -246,8 +246,12 @@ export class Plugins {
     held?.gone(true);
     this.forget(id);
     this.touched(); // it may have come and gone within one look at the list
-    const result = await this.deps.settings?.()?.remove(id, store?.id).catch(this.warn(id)) ?? { kept: [] }; // look() retries the form later
+    // A settings failure must not stop file cleanup or let an order report success. look() can retry a surviving row.
+    let result: { kept: string[] } = { kept: [] };
+    let formFailed = false;
+    try { result = await this.deps.settings?.()?.remove(id, store?.id) ?? result; } catch { formFailed = true; }
     try { await this.deps.afterRemove(id, result.kept); } catch (error) { throw new RemovalIncomplete(error); }
+    if (formFailed) throw new RemovalIncomplete(new WorkforceError('conflict', 'The plugin was removed, but Autark could not clear its settings. Check its keys in Settings › Secrets.'));
     return result;
   }
 

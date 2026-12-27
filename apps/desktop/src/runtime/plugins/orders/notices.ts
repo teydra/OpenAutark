@@ -32,7 +32,7 @@ export function doneNotice(held: HeldOrder, changed: Changed, folder: string | u
   const name = readableName(nameOf(order.plugin));
   const now: Record<Changed, string> = {
     installed: `“${name}” was installed on this PC`, updated: `“${name}” was updated on this PC`, paused: `“${name}” was paused on this PC`,
-    resumed: `“${name}” runs again on this PC`, removed: `“${name}” was removed from this PC`,
+    resumed: `“${name}” is enabled again on this PC`, removed: `“${name}” was removed from this PC`,
   };
   const then: Record<Changed, string> = {
     installed: `${accessOf(order)} ${order.want === 'pause' ? 'It is paused; you can switch it on' : 'You can pause'} or remove it in Settings, Plugins.`,
@@ -53,7 +53,7 @@ export function removalNotice(plugin: string, issue: 'keys' | 'files'): OrderNot
     body: 'Autark removed the plugin on this PC. Check whether you still use its keys before deleting them.',
   } : {
     kind: 'todo', title: `Some data of “${name}” could not be deleted`, route: '#/settings/plugins',
-    body: 'The plugin was removed from this PC. Close any program that still has its files open and check its folder in plugin-data and any keys in Settings › Secrets.',
+    body: 'The plugin was removed from this PC. Check its settings, its folder in plugin-data and its keys in Settings › Secrets before installing it again.',
   };
 }
 
