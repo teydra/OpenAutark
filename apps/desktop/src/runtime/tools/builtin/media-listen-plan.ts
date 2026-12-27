@@ -103,7 +103,7 @@ function originalSeconds(ctx: ToolContext, info: MediaInfo, format: AudioFormat)
 export interface ListenPlan { original: boolean; startMs: number; maxMs: number; seconds: number }
 
 /** The span the agent asked for: start/end in seconds, else a media: reference's time span, else from the start. */
-function askedSpan(args: { file: string; start?: number; end?: number }): { startMs?: number; endMs?: number } {
+export function askedSpan(args: { file: string; start?: number; end?: number }): { startMs?: number; endMs?: number } {
   if (args.start !== undefined || args.end !== undefined) {
     return { startMs: args.start === undefined ? undefined : Math.round(args.start * 1000), endMs: args.end === undefined ? undefined : Math.round(args.end * 1000) };
   }

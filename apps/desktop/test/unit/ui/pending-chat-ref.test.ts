@@ -1,7 +1,7 @@
 // A number can be reused while any of these promises is open. Only an author and a chat reference persist.
 // Owns: the outbox's binding, final acknowledgement, address changes and refusal handoff. Never: real RPC or storage.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { OutboxLine } from '../../../src/ui/chat/pending-sends.ts';
 
@@ -42,13 +42,13 @@ Object.assign(rpc, {
   on: () => () => undefined,
 });
 
-const { conversations, messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
+const { conversations, forgetChat, messagesFor, putMessage } = await import('../../../src/ui/lib/store.ts');
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { addPending, queueLine, sendingText, startChatOutbox } = await import('../../../src/ui/chat/pending-sends.ts');
 const { loadSession, session, sessionDisconnected } = await import('../../../src/ui/lib/session.ts');
 const { recordKeyFor } = await import('../../../src/ui/pwa/take-rows.ts');
-const { heldAttachment, takeStore } = await import('../../../src/ui/lib/take-store.ts');
+const { heldAttachment, heldKey, takeStore } = await import('../../../src/ui/lib/take-store.ts');
 const person = (supports = true) => ({ kind: 'person', secure: true, allowedMethods: ['files.uploadChunk', 'messages.send'], person: { id: 'per_a' }, ...(supports ? { chatRefs: true } : {}) }) as unknown as NonNullable<typeof session.value>;
 const connect = async (supports = true) => { startChatOutbox(); rpc.status.value = 'open'; await loadSession(async () => person(supports)); await turn(); };
 const turn = () => new Promise<void>((done) => setImmediate(done));
@@ -313,4 +313,54 @@ test('refreshing session.info on the same confirmed link during upload does not 
   assert.equal(await queueLine(line), true);
   assert.equal(uploads.length - before, 1);
   assert.equal(calls(id).length, 1);
+});
+
+/** Two chats send a line with a recording each, side by side. While both are on their way the numbers move on: the second's old one is the first's new one. */
+async function movedWhileUploading(t: TestContext, name: string, refusal?: () => never) {
+  const refs = [name + '-one', name + '-two'] as const;
+  const ids = ['msg_' + name + '_1', 'msg_' + name + '_2'] as const;
+  const go = Promise.withResolvers<void>();
+  t.after(() => { uploading = undefined; go.resolve(); rpc.status.value = 'closed'; });
+  // The fake summary list does not clear final messages when the next test reuses a number.
+  for (const id of ['21', '22', '23']) forgetChat(id);
+  view(['21', refs[0]], ['22', refs[1]]);
+  await connect();
+  const lines: OutboxLine[] = [];
+  for (const [i, chat] of ['21', '22'].entries()) {
+    const take = await takeStore.hold(new Blob(['wav ' + i], { type: 'audio/wav' }), refs[i] + '.wav', chat, 'person:per_a', refs[i]!);
+    lines.push({ ...make(chat, refs[i]!, ids[i]!), attachments: [heldAttachment(take)] });
+  }
+  let open = 0;
+  uploading = async () => { open++; await go.promise; refusal?.(); };
+  const results = lines.map((line) => queueLine(line));
+  for (let i = 0; i < 100 && open < 2; i++) await turn();
+  assert.equal(open, 2, 'both chats send side by side');
+  view(['21', 'taker'], ['22', refs[0]], ['23', refs[1]]);
+  uploading = refusal && (async () => { refusal(); });
+  go.resolve();
+  await Promise.all(results);
+  for (let i = 0; i < 100 && ids.some((id, at) => disk.has(row(refs[at]!, id))); i++) await turn();
+  assert.equal(ids.some((id, at) => disk.has(row(refs[at]!, id))), false, 'no line is left over');
+  for (const ref of refs) assert.deepEqual([...new Set(uploads.filter((p) => p.chatRef === ref).map((p) => p.name))], [ref + '.wav'], 'each chat got its own recording only');
+  return { refs, ids };
+}
+
+test('two chats whose numbers move on during their uploads: each line goes once, to its own chat', async (t) => {
+  const { refs, ids } = await movedWhileUploading(t, 'swap');
+  assert.deepEqual(calls(ids[0]).map((p) => [p.conversationId, p.chatRef]), [['22', refs[0]]]);
+  assert.deepEqual(calls(ids[1]).map((p) => [p.conversationId, p.chatRef]), [['23', refs[1]]]);
+  assert.deepEqual(['21', '22', '23'].map(shown), [[], [[ids[0], ids[0], 'final']], [[ids[1], ids[1], 'final']]]);
+});
+
+test('two chats whose numbers move on while their recordings are refused: words and recording come back once, each to its own field', async (t) => {
+  const { refs, ids } = await movedWhileUploading(t, 'swapback', () => { throw new RpcError({ code: 'bad_request', message: 'No such kind of file.' }); });
+  assert.deepEqual([...calls(ids[0]), ...calls(ids[1])], []);
+  assert.deepEqual(['21', '22', '23'].map(text), ['', ids[0], ids[1]]);
+  assert.deepEqual(['21', '22', '23'].map(shown), [[], [], []]);
+  for (const [i, chat] of ['22', '23'].entries()) {
+    const chips = draftFor(chat).peek().attachments;
+    assert.deepEqual(chips.map((file) => file.name), [refs[i] + '.wav']);
+    const piece = await takeStore.take(heldKey(chips[0]!.fileId)!, 'person:per_a', refs[i]);
+    assert.equal(await piece?.blob.text(), 'wav ' + i);
+  }
 });

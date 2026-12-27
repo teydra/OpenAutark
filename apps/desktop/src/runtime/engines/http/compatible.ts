@@ -17,7 +17,7 @@
 import type { Account, Effort, EngineId, ProviderId } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError, unheardText } from '../shared.ts';
+import { ToolNames, contextText, isRecord, num, outputImages, outputSounds, outputText, str, tryJson, declinedError, unheardText } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, endpointFor, postJson, readSse } from './common.ts';
@@ -83,6 +83,13 @@ export function listedInputs(row: object): Pick<EngineModel, 'vision' | 'audioIn
   return Array.isArray(inputs) && inputs.length ? { vision: inputs.includes('image'), audioIn: inputs.includes('audio') } : {};
 }
 
+/** A sound in the chat completions form its endpoint takes: Vercel AI Gateway refuses input_audio (HTTP 400, live 07.11.2026) and takes a recording as a file part (its docs). */
+function soundPart(format: 'wav' | 'mp3', data: string, filename: string, base: string): Record<string, unknown> {
+  return /ai-gateway\.vercel\.sh/i.test(base)
+    ? { type: 'file', file: { filename, file_data: `data:${format === 'mp3' ? 'audio/mpeg' : 'audio/wav'};base64,${data}` } }
+    : { type: 'input_audio', input_audio: { data, format } };
+}
+
 export class CompatibleEngine extends HttpEngine {
   readonly id: EngineId = 'compatible';
   private readonly effortProfiles = new Map<string, Map<string, CompatibleEffort>>();
@@ -127,11 +134,7 @@ export class CompatibleEngine extends HttpEngine {
   private async inputAudio(part: AudioPart, base: string): Promise<Array<Record<string, unknown>>> {
     const format = audioFormat(part.mime, part.name);
     const data = format ? await this.audio(part.path).catch(() => null) : undefined;
-    // Vercel AI Gateway refuses input_audio (HTTP 400, live 07.11.2026) and takes a recording as a file part (its docs).
-    const sound = /ai-gateway\.vercel\.sh/i.test(base)
-      ? { type: 'file', file: { filename: part.name, file_data: `data:${format === 'mp3' ? 'audio/mpeg' : 'audio/wav'};base64,${data}` } }
-      : { type: 'input_audio', input_audio: { data, format } };
-    if (format && data) return [sound, ...(part.text ? [{ type: 'text', text: part.text }] : [])];
+    if (format && data) return [soundPart(format, data, part.name, base), ...(part.text ? [{ type: 'text', text: part.text }] : [])];
     const why = !format ? 'only WAV and MP3 can be sent' : data === null ? 'the file could not be read' : `larger than ${AUDIO_INPUT_BYTES / 1024 / 1024} MB`;
     const text = unheardText(part);
     return [{ type: 'text', text: `[audio: ${part.name} (${part.mime}) – not sent: ${why}]${text ? `\n${text}` : ''}` }];
@@ -247,11 +250,14 @@ export class CompatibleEngine extends HttpEngine {
 
     const addResults = (results: Array<{ id: string; name: string; output: ToolOutput }>) => {
       const images: Array<Record<string, unknown>> = [];
+      const sounds: Array<Record<string, unknown>> = []; // 27.12.2026: only a model that hears gets one from a tool (media-look.ts)
       for (const r of results) {
-        messages.push({ role: 'tool', tool_call_id: r.id, content: (r.output.isError ? 'ERROR: ' : '') + (outputText(r.output) || 'ok') });
+        messages.push({ role: 'tool', tool_call_id: r.id, content: (r.output.isError ? 'ERROR: ' : '') + (outputText(r.output, undefined, true) || 'ok') });
         for (const img of outputImages(r.output)) images.push({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.dataBase64}` } });
+        for (const sound of outputSounds(r.output)) sounds.push(soundPart(audioFormat(sound.mime) ?? 'wav', sound.dataBase64, 'sound.wav', base));
       }
-      if (images.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the tool calls above:' }, ...images] });
+      const what = images.length ? (sounds.length ? 'Images and sound' : 'Images') : 'Sound';
+      if (images.length || sounds.length) messages.push({ role: 'user', content: [{ type: 'text', text: `${what} returned by the tool calls above:` }, ...images, ...sounds] });
     };
     const addUserText = (text: string) => { messages.push({ role: 'user', content: text }); }; // steering (base.ts)
     return { step, addResults, addUserText };

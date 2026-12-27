@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { MethodName, ResultOf } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import { codeOf } from '../../../src/shared/company/codes.ts';
+import { codeLink, codeOf } from '../../../src/shared/company/codes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { Host } from '../../../src/runtime/host.ts';
@@ -221,6 +221,15 @@ test('new company and Connect both use the selected user, not the launching comp
     assert(handedCode(destination) === undefined);
     assert(before.equals(readFileSync(bindingFile(first))));
   }
+});
+
+test('a pair link keeps the company it names on its way to the new window', async () => {
+  const { host, at } = pc();
+  const profileId = (await call(host, 'localUsers.create', { name: 'Lou' })).profile.id;
+  const link = codeLink(await codeOf(randomUUID()), Buffer.alloc(32, 7).toString('base64url'));
+  const { id } = await call(host, 'localUsers.start', { profileId, start: 'join', code: ` ${link} ` });
+  assert.equal(handedCode(at(id!)), link);
+  await assert.rejects(call(host, 'localUsers.start', { profileId, start: 'join', code: link.replace('#', '#x') }), refused('bad_request'));
 });
 
 test('invalid input or lost selection reserves nothing; a failed launch is not replayed', async () => {

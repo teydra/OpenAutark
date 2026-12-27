@@ -11,7 +11,8 @@
 // a try that ends like the one before (a lease renewal, a retry) is only counted, so the log shows changes.
 // 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) maps its port the same way while a meeting needs it, for
 // UDP and TCP; its lease is short, so that a PC that loses its power leaves no open port behind.
-// Owns: finding the router, mapping, renewing and removing one port, and the public base URL it gives.
+// Owns: finding the router, mapping, renewing and removing one port, and the public base URL it gives; the pace of such an
+// address (PortKeeper, also for http/pinhole.ts and http/outside-address.ts).
 // Never: opens any port but the peer listener's and the meeting relay's, asks for a mapping without an end, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
 // or polls (one renewal timer per mapping).
 
@@ -25,7 +26,7 @@ import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
  * A mapping in place: the outside address and port, and how to remove it. Where several openings stand in one, `lease`
  * is the shortest (it says when to renew) and `until` the moment the last of them ends (it says how long to remove).
  */
-export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; until?: number; remove(): Promise<void> }
+export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole' | 'stun'; lease: number; until?: number; remove(): Promise<void> }
 
 export interface PortMapDeps {
   log: () => Logger;
@@ -309,6 +310,14 @@ export class PortKeeper {
     this.port = port;
     await stopped;
     await this.renew(run);
+  }
+
+  /** Asks now instead of at the timer's next turn (this PC may be on another network); the URL stays until the answer. */
+  async again(): Promise<void> {
+    if (!this.port) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    await this.renew(++this.run);
   }
 
   private renew(run: number): Promise<void> {

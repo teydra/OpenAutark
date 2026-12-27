@@ -177,13 +177,13 @@ function Floating(props: PopoverProps) {
     if (!props.open) { setPos(null); return; }
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (ref.current?.contains(target) || props.anchor?.contains(target)) return;
+      if (!ref.current || ref.current.contains(target) || props.anchor?.contains(target)) return; // closed, but still listening until the next frame
       if ((target as Partial<Element>).closest?.('[data-keeps-popovers]') || covered(ref.current)) return;
       if (event.pointerType !== 'mouse') endTapHere();
       close.current();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || covered(ref.current)) return;
+      if (event.key !== 'Escape' || !ref.current || covered(ref.current)) return; // closed: the key belongs to what its row opened
       // preventDefault: Escape closes only the popover, never the panel around it (like lib/select.tsx).
       event.preventDefault(); event.stopPropagation();
       if (stepInside(true)) return;

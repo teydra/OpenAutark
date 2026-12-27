@@ -79,7 +79,7 @@ export function cutText(value: string, stored?: string, here = '', max = HEAD_CH
 /** Journal entries keep only short previews (big data lives in blobs). */
 export const JOURNAL_CHARS = 2_000;
 
-export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
+export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string, conversationId?: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
   const texts: string[] = []; // every text part, redacted and uncut
   const file = `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`;
@@ -87,7 +87,7 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
     // 16.12.2026: an image is bounded in pixels and bytes (media/vision-image.ts) – one too large would poison the engine's session
-    if (part.type === 'image') { content.push(deps.paths && deps.log ? await visionPart(deps as VisionServices, part) : part); continue; }
+    if (part.type === 'image') { content.push(deps.paths && deps.log ? await visionPart(deps as VisionServices, part, conversationId) : part); continue; }
     if (part.type !== 'text') { content.push(part); continue; }
     let value = safeRedact(deps.secrets, part.text);
     texts.push(value);
@@ -95,7 +95,7 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
     if (value.length > (whole ? WHOLE_CHARS + LABEL_CHARS : MAX_TEXT_CHARS)) {
       let stored: string | undefined;
       try {
-        const ref = await deps.files.put(new TextEncoder().encode(value), file, 'text/plain');
+        const ref = await deps.files.put(new TextEncoder().encode(value), file, 'text/plain', conversationId);
         blobIds.push(ref.id);
         try { stored = deps.files.path(ref.id); } catch { stored = undefined; }
       } catch { /* not stored: the note says so */ }
@@ -107,7 +107,7 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
   // Research 47 F (16.12.2026): a restore reads the stored copies in place of the whole answer, so small text beside a cut
   // part was lost. A mixed answer is stored once more, complete and in order, and that one copy is the one to restore.
   if (blobIds.length && texts.length > blobIds.length) {
-    try { blobIds.splice(0, blobIds.length, (await deps.files.put(new TextEncoder().encode(texts.join('\n')), file, 'text/plain')).id); } catch { /* the parts' own copies stay */ }
+    try { blobIds.splice(0, blobIds.length, (await deps.files.put(new TextEncoder().encode(texts.join('\n')), file, 'text/plain', conversationId)).id); } catch { /* the parts' own copies stay */ }
   }
   const structured = output.structured === undefined ? undefined : redactDeep(deps.secrets, output.structured);
   return { output: { ...output, content, structured }, blobIds };

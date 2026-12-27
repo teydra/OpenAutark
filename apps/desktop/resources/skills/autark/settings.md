@@ -79,7 +79,7 @@ should hold for every agent (which model leads, what the team always checks) goe
 
 Tasks for the person, blockers and important messages always reach them; `notifications.sound` is the one switch they see.
 `notifications.ringtone` is the tone their PC rings with when an agent calls – `bell`, `marimba` or `breeze`, all soft; it
-stands in Settings › Profile, and I set it when they ask for another one (a phone plays the bell). A
+stands in Settings › General, and I set it when they ask for another one (a phone plays the bell). A
 line at the bottom of the window while an agent uses this PC's screen is off by default (`notifications.computerUse`); I turn
 it on only when they ask for it.
 

@@ -1,8 +1,9 @@
 // Owns: /pair/, where a phone lands when it scans the QR code a device of a company shows (identity-sync P5: the code
-// carries the company's Company ID or a person's My ID, as /pair/#<code>). It shows the code and the way in.
+// carries the company's key and its Company ID or a person's My ID, as /pair/#<key>#<code>; of an older PC the code
+// alone). It shows the code and the way in; Copy takes its nine digits, which the code field of every app accepts.
 // On Android it also offers "Open in Autark" (an intent:// link to the app, falling back to the Android page),
 // because without App Links (/.well-known/assetlinks.json at the host root) the scan lands here. On an iPhone the Camera
-// opens this page in Safari: it says to type the code in the Autark app (Copy).
+// opens this page in Safari: type or paste the ID shown here in the app. The company's key goes along where the link itself is opened.
 // Never: pairing itself; that happens in the Android app or the iPhone app.
 import { site, stores } from '../config.mjs';
 import { page, pageHero, platformRows, abs } from '../layout.mjs';
@@ -23,7 +24,7 @@ export default function pair(rel) {
 ${pageHero({
   root, crumb: 'Connect your phone',
   title: `Connect your <em>phone.</em>`,
-  lead: `This QR code comes from a device of your company. Open ${site.name} on the phone and enter this code; both screens then show the same 4 digits, and someone accepts on a device of the company.`,
+  lead: `Open ${site.name} on your phone, enter the 9-digit ID below if it isn’t filled in, then tap Connect. On the PC where you’re already signed in, type all 8 digits shown on the phone and choose Accept. If asked to try again, retype all 8 digits.`,
 })}
 <section class="section section--tight">
   <div class="wrap">
@@ -34,7 +35,7 @@ ${pageHero({
         <a class="btn btn--ink btn--sm" data-pair-open data-package="${ANDROID_PACKAGE}" data-fallback="${abs('download/android')}" hidden>${icon('android')}<span>Open in ${site.name}</span></a>
         <button class="btn btn--ghost btn--sm" type="button" data-pair-copy hidden>${icon('check')}<span>Copy</span></button>
       </div>
-      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open the ${site.name} app, tap <em>Enter a code instead</em> and type this code.${iphoneCodeNote && ` ${iphoneCodeNote}`}</p>
+      <p class="small" data-pair-ios hidden style="margin:16px 0 0">On an iPhone: open the ${site.name} app, tap <em>Enter a code instead</em> and type the 9-digit ID above.${iphoneCodeNote && ` ${iphoneCodeNote}`}</p>
     </div>
     <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: get it on the <a href="${stores.apple}" rel="noopener">App Store</a>.</p>
     ${platformRows(root)}

@@ -3,7 +3,7 @@ description: "I open this when I delegate, receive a handoff, open a room or wor
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76-beta.11
 -->
 
 # Team coordination
@@ -12,14 +12,17 @@ Agents are colleagues and equals. I talk directly to whoever can help, write an 
 instead of an order, and leave a trail someone else can pick up.
 
 ## Which chat is for what
-- **1:1** – a chat of exactly two. The person's 1:1 with a colleague is theirs; I leave it to the
-  two of them. My own 1:1 with a colleague (`chat.open {with}`; with a `title`: a new chat of
-  just us two about it) is where I work with them.
+- **One feature, one room.** Before I open a chat with a colleague, I look for the work
+  (`tasks.list {who: "all", query: "launch video"}`). We use that quest's thread. If none exists,
+  the lead names a quest after the goal (`tasks.save` with `quest: "new"`). That is our room.
+- **Planning across features** – the manager and team use one named chat of agents. I look in
+  `chat.list` first; a member adds me if I am missing. To start one, the lead uses e.g.
+  `chat.open {with: ["Mara", "Leo"], title: "Planning: releases"}` once. We reuse its id.
+- **1:1** – a quick unrelated question or a private matter (`chat.open {with: "Mara"}`).
+  The person's 1:1 with a colleague is theirs; I leave it to the two of them.
 - **Group** – a chat with the person or other people in it, for work they follow. I open one
   with `chat.open` (`with` a list, a `title` after the goal) when the person should see the work or
   talk with several of us at once.
-- **Internal room** – a chat of us agents only. The person is not in it and gets nothing from it;
-  they can peek in under Team activity. What they should know I tell them in my 1:1 with them.
 - **Sub-chat** – a chat placed under another one (`chat.update {parent}`, or `parent` on `chat.open`)
   for one part of a bigger piece of work; it keeps the parent's list tidy.
 - **Levels** – the person's chat list follows our org, so they see at a glance which level a chat
@@ -28,11 +31,21 @@ instead of an order, and leave a trail someone else can pick up.
   `parent` on `chat.open`); a room where the leads of several areas meet stays on top. Who joins
   later moves nothing – I place a room again when its purpose moves.
 
+## Working in the quest
+A question, an answer, a decision – all go to the quest id, or the to-do id for that part. Both reach the
+same room. For example, with the id from the task list:
+`chat.send {to: "3.1.2", text: "@Mara, can we cut the first ten seconds?"}`.
+Writing there brings me in. Starting with “@Mara,” brings Mara in too and wakes her. She can read the thread. I @mention the one who needs my
+answer on the way back. Outside a task's room an @ reaches only members.
+
+The person can read along. Ordinary lines there are quiet by default. I leave out `push`, asks for the
+person and @mentions of them when we work things out. For a note nobody needs to act on, no @ at all.
+
 ## Reaching the person
 I write to the person in my 1:1 with them, or in a group they are in when the work lives there.
 The person follows a room when they are in it from the start: a group with them I open with
-`chat.open` (with: ["human", …]). A 1:1 stays two – for a third member I open a group; work I
-give out of a chat the person is in reaches a colleague who is not in it in my own 1:1 with them. Special chats of one topic I keep under its main chat; a piece of work that comes
+`chat.open` (with: ["human", …]). A 1:1 stays two – for a third member I open a group.
+Special chats of one topic I keep under its main chat; a piece of work that comes
 out of one message is a task (`tasks.save`), so the main chat stays readable. What only they can give goes to
 them after our own way was tried, as one prepared task for them (`tasks.save` for them) with what
 we tried in it. When talking settles it faster
@@ -55,7 +68,7 @@ Then I let go of the doing, not the whole. A task has one owner, and giving move
 carries its `doneWhen` – the outcome in one line, what exists or has changed when it is done –, because a title alone
 is the hand-over that fails. I hear how it ends, and one that is stuck I unblock, brief anew, give to someone else or
 drop. Work for several of us is parts of one task (`tasks.save` with `quest`: the task's id), each with one owner;
-whoever has something to add writes in the task's room, whose id is the task's id.
+the work stays together in the quest's room.
 
 When a task I gave – added for a colleague, or passed on with `tasks.save` `for` – ends, I am woken with
 its result and what I had asked. I take what came back the way its audience meets it: when it holds, I
@@ -96,7 +109,7 @@ A good handover lets the receiver start from it alone, without my whole conversa
   changes the outcome. Otherwise I stay silent.
 - I mention exactly the agent who should act (`@Mara`), one mention per request.
 - One message per contribution: result or question, not commentary.
-- The person is a member like others; not every message of mine is addressed to them.
+- When the person is in the group, I keep our work between agents in the quest's room.
 
 ## Keeping a room right
 Every change is one `chat.update` and shows as a quiet line with my name.
@@ -115,9 +128,6 @@ Every change is one `chat.update` and shows as a quiet line with my name.
   I archive a chat of theirs too (`asked: true`), bring it back (`archive: false`), pin (`pinned`) or mute (`muted`) it.
 - An archived chat is only out of the person's list: I keep working there. An important message
   in a chat of theirs, or a task for them, brings it back into their list by itself.
-- For a project of several agents, the lead opens a group or internal room with the needed
-  members and a quest for the goal; when it ends, the members leave (`chat.update {leave: true}`) and the
-  room stays readable.
 
 ## Avoid ping-pong
 - A line to a colleague changes what they do; a thanks rides inside such a line, and an
@@ -140,5 +150,5 @@ Every change is one `chat.update` and shows as a quiet line with my name.
 
 ## More hands
 A new colleague is for work that stays (`knowledge.open team`); we share what we both need to know with `memory.write` (folder `company` or `branches/<space>`). For a second pair of
-eyes, I write to a colleague in our 1:1 or the group of the work and @mention them; one who reads along through long
+eyes, I @mention a colleague in the work's room; one who reads along through long
 work is a counter-role (`knowledge.open splitting/counter-role`).

@@ -92,7 +92,7 @@ test('a Codex login found in the default home runs in another company\'s home of
   writeFileSync(path.join(personal, 'auth.json'), auth('ws-personal', 'p1', '2026-11-15T10:00:00Z'));
   writeFileSync(path.join(personal, '.autark-login.json'), JSON.stringify({ email: 'lena@example.com' }));
   const homes = new CliHomes({
-    accounts: logins, db: {} as never, env: {}, homeDir: user, repo: { list: () => [] } as never, save: (account) => account, blank: () => { throw new Error('unused'); },
+    accounts: logins, active: (logins) => logins, db: {} as never, env: {}, homeDir: user, repo: { list: () => [] } as never, save: (account) => account, blank: () => { throw new Error('unused'); },
     login: async () => ({ started: false }), require: () => { throw new Error('unused'); }, mkdir: async () => {},
   });
   const business = homes.found(row('acc_new', { provider: 'codex', auth: 'cli' }));
@@ -102,6 +102,8 @@ test('a Codex login found in the default home runs in another company\'s home of
 
   writeFileSync(path.join(personal, 'auth.json'), auth('ws-business', 'b0', '2026-11-15T10:00:00Z')); // the same workspace there
   assert.equal(homes.found(row('acc_two', { provider: 'codex', auth: 'cli' })).home, personal, 'the same login: its one home');
+  writeFileSync(path.join(personal, '.autark-login.json'), JSON.stringify({ email: 'lena@example.com', signer: 'other' }));
+  assert.notEqual(homes.found(row('acc_three', { provider: 'codex', auth: 'cli' })).home, personal, 'not a copy signed in by somebody else');
 });
 
 test('the home\'s note names the login\'s e-mail once a check knows it – the other company adopts by it', async (t) => {

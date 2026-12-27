@@ -80,13 +80,21 @@ export class ToolNames {
   }
 }
 
-export function outputText(output: ToolOutput, maxChars = 200_000): string {
-  const text = output.content.map((part) => (part.type === 'text' ? part.text : `[image ${part.mime}]`)).join('\n');
+/** Stands where a tool's sound was, on a route that hands none on: the model must not think it heard it. */
+export const SOUND_LEFT_OUT = '[sound not passed on: this connection takes none from a tool – media.listen lets a model that hears judge it]';
+
+/** `sound`: the route hands the output's sound on beside this text (outputSounds); else a line says it did not. */
+export function outputText(output: ToolOutput, maxChars = 200_000, sound = false): string {
+  const text = output.content.map((part) => (part.type === 'text' ? part.text : part.type === 'audio' && !sound ? SOUND_LEFT_OUT : `[${part.type} ${part.mime}]`)).join('\n');
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n[truncated]` : text;
 }
 
 export function outputImages(output: ToolOutput): Array<{ mime: string; dataBase64: string }> {
   return output.content.flatMap((part) => (part.type === 'image' ? [{ mime: part.mime, dataBase64: part.dataBase64 }] : []));
+}
+
+export function outputSounds(output: Pick<ToolOutput, 'content'>): Array<{ mime: string; dataBase64: string }> {
+  return output.content.flatMap((part) => (part.type === 'audio' ? [{ mime: part.mime, dataBase64: part.dataBase64 }] : []));
 }
 
 /** Runs a tool call and converts thrown errors into an error result the model can read. */

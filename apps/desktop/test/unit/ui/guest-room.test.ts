@@ -71,7 +71,7 @@ async function hosted(net: Awaited<ReturnType<typeof rig>>) {
   const host = await hostGuests({
     ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined, relay: () => { seen.logins++; },
     signal: (from, _to, signal) => { seen.signals.push({ from, signal }); },
-  }, net.relay.url);
+  }, net.relay.url, ['stun:relay.test:3478']); // this app's own STUN list names the relay these tests use
   net.closers.push(() => host.close());
   const fragment = new URL(await link.promise).hash.slice(1);
   host.people([HOST]);

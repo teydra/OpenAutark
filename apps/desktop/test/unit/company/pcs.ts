@@ -17,7 +17,7 @@ import type { About } from '../../../src/shared/company/index.ts';
 import { harness, type FakeOrg } from '../chat/harness.ts';
 import { fakeHost, silentLog } from '../devices/fakes.ts';
 import { ask, type PhoneKeys } from './phone.ts';
-import { settle, type Dev, type World } from './rig.ts';
+import { acceptOn, settle, type Dev, type World } from './rig.ts';
 
 export interface Pc {
   dev: Dev; s: RuntimeServices; pwa: PwaService; repo: DevicesRepo; org: FakeOrg; sync: Sync; clock: { advance(ms: number): void };
@@ -95,7 +95,7 @@ export async function join(pc: Pc, at: Pc, person?: string): Promise<void> {
   const before = new Set(at.dev.shown.map((view) => view.id));
   await (person ? pc.dev.remote.connect({ code: ids.companyId!, name: person }) : pc.dev.remote.connect({ code: ids.myId! }));
   await settle();
-  await at.dev.remote.decide(at.dev.shown.find((view) => !before.has(view.id))!.id, true);
+  await acceptOn(at.dev, at.dev.shown.find((view) => !before.has(view.id))!.id);
   await level(pc, at);
   assert.equal(pc.dev.remote.state().outgoing?.status, 'accepted');
 }
@@ -113,7 +113,7 @@ export async function company(world: World, options: { a?: PcOptions; b?: PcOpti
 export async function pair(on: Pc, options: { replace?: boolean; keys?: PhoneKeys; about?: About } = {}): Promise<number> {
   const before = new Set(on.dev.shown.map((view) => view.id));
   const phone = await ask(on.dev, undefined, true, options.keys);
-  await on.dev.remote.decide(on.dev.shown.find((view) => !before.has(view.id))!.id, true, options.replace ? { replace: true } : {});
+  await acceptOn(on.dev, on.dev.shown.find((view) => !before.has(view.id))!.id, options.replace ? { replace: true } : {});
   assert.equal((await phone.wait(options.about)).status, 'accepted');
   return on.dev.numbers.deviceByKey(phone.pub)!.n;
 }

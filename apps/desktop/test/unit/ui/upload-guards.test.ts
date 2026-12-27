@@ -239,8 +239,11 @@ test('rpc.open on a pull keeps the picked file’s ticket; reconnecting for the 
   reached = () => undefined;
   await connect('per_a');
   for (const fn of opened) fn();
-  await uploadLocalFile(file, target);
-  assert.equal(pieces(), 4, 'the old result was not reused on another connection');
+  assert.equal((await uploadLocalFile(file, target)).fileId, 'file_1');
+  const chunks = calls.filter((call) => call.method === 'files.uploadChunk').map(({ params }) => params);
+  assert.deepEqual(chunks.map((p) => p.index), [0, 1, 1], 'a new connection asks the PC for the file again, resuming at the last piece');
+  assert.equal(chunks[2]!.uploadId, chunks[1]!.uploadId);
+  assert.equal(chunks[2]!.final, true);
 });
 
 test('a fresh connection stops the next piece even if the answer object is identical', async () => {

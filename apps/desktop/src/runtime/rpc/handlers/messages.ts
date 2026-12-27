@@ -38,7 +38,7 @@ import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
 import { wentOld } from '../../chat/old-lines.ts';
 import { saidHere } from '../../person/said.ts';
-import { todos } from '../../agents/chat-line.ts';
+import { markRefusal, markedLine, todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { takeUpHeld } from '../../agents/held-turns.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
@@ -128,11 +128,15 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
   for (const key of PERSON_ONLY) if (o[key] !== undefined) bad(key, "no value on an agent's line (text, attachments, mentions, priority or silent, replyTo)");
   const body = text(o, 'body', { max: 60_000, allowEmpty: true, multiline: true });
   if (!body.trim()) bad('body', 'text'); // files go with text
+  const loud = levelOf(o);
+  const level = loud.silent ? 'quiet' : loud.priority === 'important' ? 'push' : 'normal';
+  const unmarkable = markRefusal(body, level, { s: services, agentId, conversationId }); // as chat.send: a mark that would be wrong sends nothing
+  if (unmarkable) throw new WorkforceError('bad_request', unmarkable, { details: { param: 'body' } });
   const attachments = attachmentsOf(services, o.attachments);
   const mentions = optMemberIds(o, 'mentions', 20);
   const runId = services.dispatcher.activity().find((item) => item.agentId === agentId && !item.split)?.runId;
   const message = services.chats.send({
-    conversationId, body, authorId: agentId, authorKind: 'agent', ...levelOf(o), ...(attachments.length ? { attachments } : {}),
+    conversationId, ...markedLine(body, level), authorId: agentId, authorKind: 'agent', ...loud, ...(attachments.length ? { attachments } : {}),
     ...(mentions?.length ? { mentions } : {}), ...(optId(o, 'replyTo') ? { replyTo: optId(o, 'replyTo') } : {}), ...(runId ? { runId } : {}),
   });
   todos(services, message);

@@ -13,12 +13,12 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import type { CallInviteResult, CallLiveHub, CallLiveState } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
-import { ownChats } from '../../chat/own-pair.ts';
+import { firstCeoSeated, ownChats, type OwnChats } from '../../chat/own-pair.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague, ringPerson } from '../../calls/live/ring-person.ts';
 import { ringsOf } from '../../calls/wiring.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
-import { namedOne } from './chat-joins.ts';
+import { ceoAlias, namedOne } from './chat-joins.ts';
 import { ceoMeant } from './chat-rooms.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -33,6 +33,19 @@ export function myCall(hub: CallLiveHub, ctx: Pick<ToolContext, 'conversationId'
   if (here) return here;
   const person = hub.personCall();
   return person && person.agents.some((agent) => agent.agentId === ctx.agent.id && agent.role !== 'out') ? person : undefined;
+}
+
+/** An explicit seat, or for this PC's CEO a shared human seat. Pairs follow their own rule (undefined). */
+function groupCeo(ctx: ToolContext, chatId: string, own: OwnChats, ref: string): boolean | undefined {
+  const chat = ctx.services.chats.get(chatId);
+  if (!chat || !own.isCeo(ref)) return false;
+  if (chat.settings.direct) return undefined;
+  const members = ctx.services.chats.members(chatId).filter((member) => member.leftAt === undefined && member.kind !== 'external');
+  const present = (id: string) => members.some((member) => member.kind === 'human' && member.memberId === id);
+  if (chat.settings.ownOf && members.length <= 2 && present(HUMAN_ID)) return undefined;
+  if (ref !== HUMAN_ID && present(ref)) return true;
+  if (ref === own.me) return present(HUMAN_ID) && (!chat.settings.ownOf || chat.settings.ownOf === ref);
+  return ref === HUMAN_ID && firstCeoSeated(own, chat, members);
 }
 
 const invite = defineTool<{ call?: string; agents?: string[]; people?: string[]; why: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display' }>({
@@ -96,8 +109,15 @@ const invite = defineTool<{ call?: string; agents?: string[]; people?: string[];
       // With several CEOs `human` is the one whose own chat I am in, else the one whose own chat the call runs in, else this PC's.
       const ceo = ceoMeant(ctx, id, said) ?? (id === HUMAN_ID ? own?.inChat(call.conversationId) : undefined);
       const away = ceo !== undefined && ceo !== own?.me ? ceo : undefined;
-      if (away === undefined ? ceo !== undefined || !isPersonId(id) : own?.inChat(call.conversationId) === away) {
+      const seated = ceo !== undefined && own?.several ? groupCeo(ctx, call.conversationId, own, ceo) : undefined;
+      if (away === undefined && seated === false && !ceoAlias(said)) {
+        result.refused.push({ name: wanted, why: "not a person in this call's chat – add them to the chat first" });
+        continue;
+      }
+      const inGroup = away !== undefined && seated;
+      if (away === undefined ? ceo !== undefined || !isPersonId(id) : inGroup || own?.inChat(call.conversationId) === away) {
         const other = away === undefined ? undefined : ctx.services.numbers?.userOf(away);
+        if (inGroup && !other) { result.refused.push({ name: wanted, why: 'no user number for this CEO' }); continue; }
         // On a leg `human` is this PC's CEO; the other one goes by their name there (call-people.ts), as in ringColleague.
         if (call.people.some((person) => person.state === 'in' && (away === undefined ? person.id === HUMAN_ID : person.id !== HUMAN_ID && person.name === other?.name))) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }

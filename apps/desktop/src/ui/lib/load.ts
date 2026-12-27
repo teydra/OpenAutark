@@ -43,8 +43,8 @@ export type OptionalSnapshot = 'accounts.list' | 'usage.list';
 export const SCOPED_SNAPSHOTS = ['chats.list', 'agents.activity', 'tasks.list'] as const;
 export type ScopedSnapshot = typeof SCOPED_SNAPSHOTS[number];
 
-/** The chat snapshot: every section (main, team, system) in one list. */
-export const CHAT_LIST = { includeHidden: true } as const;
+/** The chat snapshot: every section (main, team, system) in one list, with the tasks' rooms agents share (chat/team-activity.ts). */
+export const CHAT_LIST = { includeHidden: true, rooms: true } as const;
 
 /** The to-dos asked for: todos.list's largest page (the Tasks page's calendar and the badge need them all). */
 export const TODO_LIMIT = 200;

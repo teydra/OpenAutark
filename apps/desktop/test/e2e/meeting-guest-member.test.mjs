@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
+import { acceptOn, ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
@@ -28,7 +28,7 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
   const { deviceId } = (await momo.client.call('remote.state')).self;
   await momo.client.call('remote.connect', { code: companyId, name: 'Momo' });
   const [ask] = await until('Momo asks', () => kim.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 45_000);
-  await kim.client.call('remote.decide', { id: ask.id, accept: true });
+  await acceptOn(kim.client, momo.client, ask.id);
   await until('Momo is online', () => kim.client.call('devices.list').then((list) => list.find((device) => device.id === deviceId)?.status), (status) => status === 'online', 45_000);
   await until('Momo has the company', () => momo.client.call('settings.get').then((settings) => settings.profile.company), (name) => name === 'Dojo', 45_000);
   // a room's people see its call: Kim makes a meeting with Momo in it

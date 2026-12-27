@@ -3,8 +3,8 @@
 //   * #/settings/devices (and the old #/settings/remote link) scrolls to the Devices group: the "Company ID" and "My ID"
 //     rows (groups of three, Copy, each QR on show) and one row per device; no code field, no list of devices on this network;
 //   * the Company ID hint says "only this network (meeting server off)" – no meeting server is set in a test profile;
-//   * Tower enters My ID → "<Tower> asks to join" with "as <me>'s device" and the same 4-digit code big, Accept… / Decline;
-//     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
+//   * Tower enters My ID → "<Tower> asks to join" with whose device it becomes and a field for the 8 digits Tower shows, Accept / Decline;
+//     a wrong code says how many tries are left; the right one makes Tower a device row – with its
 //     number before its name (identity-sync P4), under its person's name and picture (2.1.163);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
 //   * a phone with its own switch for agents: the row says how it stands and where it is changed, and its menu has no second one;
@@ -26,14 +26,15 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { connect, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { connect, shownCode, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { shownLabel } from '../../src/shared/text/device-label.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
-test('Settings › Devices: Company ID and My ID with their QR, a request with the same code, Accept, Rename', { timeout: 240_000 }, async (t) => {
+test('Settings › Devices: Company ID and My ID with their QR, a request accepted with the code it shows, Rename', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-devices-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -62,6 +63,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const towerName = (await tower.client.call('remote.state')).self.name;
+  const askingName = shownLabel(towerName); // before it is accepted: a PC called ip-10-0-140-227 shows dots for its digits
   const row = (label) => devices.locator('.set-row', { has: page.locator('.set-row-label', { hasText: label }) });
 
   await page.evaluate(() => { location.hash = '#/settings/remote'; }); // the old link opens Devices
@@ -125,27 +127,40 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
   await cloud.getByRole('button', { name: 'Start', exact: true }).waitFor({ timeout: 10_000 });
   assert.deepEqual(await rpc.call('cloud.list'), []);
 
-  // Tower enters My ID: the request row with the same code; Accept… opens the form, Accept there makes Tower a device row.
+  // Tower enters My ID: the request row takes the code Tower shows; Accept makes Tower a device row.
   const out = await tower.client.call('remote.connect', { code: myId }).catch((error) => { t.diagnostic(`Tower found nobody: ${error.message}`); return undefined; });
   if (out) {
-    const request = row(`${towerName} asks to join`);
+    const request = row(`${askingName} asks to join`);
     await request.waitFor({ timeout: 15_000 });
     await request.locator('.set-row-hint', { hasText: '’s device' }).waitFor({ timeout: 5_000 });
-    for (let i = 0; i < 50 && !(await tower.client.call('remote.state')).outgoing?.code; i += 1) await page.waitForTimeout(100);
-    const code = (await tower.client.call('remote.state')).outgoing?.code;
-    assert.equal((await request.locator('.remote-code-big').textContent()).trim(), code, 'the same code on both devices');
+    const code = await shownCode(tower.client);
+    assert.match(code, /^\d{8}$/, 'Tower shows eight digits after a typed My ID');
+    assert.equal(await request.locator('.remote-code-big').count(), 0, 'no code to copy here');
+    assert.equal(await request.getByRole('textbox').count(), 1, 'CEO 16.12.2026: no name is typed when a device is accepted, only its code');
+    const field = request.getByRole('textbox', { name: `Code ${askingName} shows` });
+    const accept = request.getByRole('button', { name: 'Accept', exact: true });
     assert.equal(await request.getByRole('button', { name: 'Decline' }).count(), 1);
+    assert.equal(await accept.isDisabled(), true, 'off until the code is whole');
     await shot('devices-03-request-light');
     await page.emulateMedia({ colorScheme: 'dark' });
     await shot('devices-04-request-dark');
     await page.emulateMedia({ colorScheme: 'light' });
-    await request.getByRole('button', { name: 'Accept…' }).click();
-    const form = devices.locator('.remote-accept');
-    await form.waitFor({ timeout: 5_000 });
-    assert.equal(await form.getByRole('textbox').count(), 0, 'CEO 16.12.2026: no name is typed when a device is accepted');
-    assert.equal(await form.locator('.remote-accept-person').count(), 0, 'a My ID join names no person');
-    await shot('devices-04b-accept-form');
-    await form.getByRole('button', { name: 'Accept', exact: true }).click();
+    await field.fill(code.slice(0, 4));
+    assert.equal(await accept.isDisabled(), true, 'four of eight digits are not whole');
+    await field.fill(`${(Number(code[0]) + 1) % 10}${code.slice(1)}`);
+    await field.press('Enter');
+    await request.getByText('2 tries left.').waitFor({ timeout: 5_000 });
+    assert.equal(await field.inputValue(), '', 'ready for the next try');
+    await shot('devices-04b-wrong-code');
+    await field.fill(code.slice(0, 7) + String((Number(code[7]) + 1) % 10));
+    await field.press('Enter');
+    await request.getByText('1 try left.').waitFor({ timeout: 15_000 });
+    assert.equal(await field.inputValue(), '', 'after a wrong last digit the whole code is typed again');
+    assert.equal(await accept.isDisabled(), true, 'the previous answer cannot be sent again');
+    await field.fill(` ${code.slice(0, 4)}-${code.slice(4)} `);
+    assert.equal(await field.inputValue(), `${code.slice(0, 4)} ${code.slice(4)}`, 'a paste with other signs reads as the digits in fours');
+    await shot('devices-04c-code-typed');
+    await field.press('Enter');
     await request.waitFor({ state: 'detached', timeout: 15_000 });
     await linked.locator('.device-row .set-row-label', { hasText: towerName }).first().waitFor({ timeout: 30_000 });
     // identity-sync P4: a row names its device by its number (the legend's); whose it is stands above it (2.1.163).

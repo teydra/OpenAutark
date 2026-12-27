@@ -20,6 +20,7 @@ const stubs: Record<string, string> = {
   'lib/field/auto-height.ts': 'export const fitHeight = () => {};',
   'tasks/TodoRow.tsx':'export const TodoRow = () => null;',
   'tasks/jump.ts': 'export const openTask = () => {};',
+  'meeting/open-meeting.ts': 'export const openMeeting = (id) => { globalThis.opened.push(id); };',
 };
 const bundle = await build({
   stdin: { resolveDir: ui, contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
@@ -47,7 +48,8 @@ function fixture(desktop = false, waiting: string | null = null) {
     Object.assign(new Node(name), { style: {}, value: '', onclick: null, oninput: null, onsubmit: null }) };
   const calls: { method: string; params: Record<string, unknown>; resolve: (value: object) => void }[] = [];
   const call = (method: string, params: Record<string, unknown>) => new Promise((resolve) => calls.push({ method, params, resolve }));
-  const page = vm.runInNewContext(bundle.outputFiles[0].text + '\npage', { document, desktop, waiting, call, setTimeout, clearTimeout, queueMicrotask,
+  const opened: string[] = [];
+  const page = vm.runInNewContext(bundle.outputFiles[0].text + '\npage', { document, desktop, waiting, call, opened, setTimeout, clearTimeout, queueMicrotask,
     crypto: { getRandomValues: (bytes: Uint8Array) => bytes.fill(1) } });
   const { h, render, act, TasksPage, session, calendarDate, calendarMode, calendarWindow, dayRange, setDaySession, setDayZone } = page;
   session.value = grants;
@@ -78,8 +80,24 @@ function fixture(desktop = false, waiting: string | null = null) {
     const save = () => act(() => root.all('form')[0]!.fire('submit', { preventDefault() {} }));
     return { root, draw, entry, title, field, click, type, save };
   }
-  return { page, mount, show, act, windowOf, calls, answer };
+  return { page, mount, show, act, windowOf, calls, answer, opened };
 }
+
+test('a meeting stands once in the calendar, also after it moved, and opens the meeting instead of a form', () => {
+  const { mount, show, opened } = fixture();
+  const { root, click } = mount();
+  const entries = () => root.all('button').filter((b) => b.attributes.class?.startsWith('cal-entry '));
+  const meeting = { ...row, id: 'ch_1', ownerId: 'company', meetingId: 'ch_1', readOnly: true, title: 'Weekly plan' };
+  show([meeting]);
+  assert.equal(entries().length, 1);
+  click();
+  assert.deepEqual([...opened], ['ch_1']);
+  assert.equal(root.all('form').length, 0);
+  show([{ ...meeting, startAt: Date.UTC(2040, 2, 5, 13), endAt: Date.UTC(2040, 2, 5, 14), rev: 2 }]);
+  assert.equal(entries().length, 1);
+  show([]);
+  assert.equal(entries().length, 0);
+});
 
 test('an empty list says "Nothing to do." only once data was shown; before that it loads or says what it waits for', () => {
   const said = (waiting: string | null) => fixture(false, waiting).mount().root.all('p').find((p) => p.attributes.class === 'tasks-empty')?.textContent;

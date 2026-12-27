@@ -16,7 +16,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { companyFolder, listCompanies } from '../root/companies.ts';
+import { companyFolder, listCompanies, type callCompany } from '../root/companies.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import { alone, othersOf } from './alone.ts';
@@ -24,6 +24,7 @@ import { besideIn, personIn, sayBeside } from './beside.ts';
 import { nearFor } from './join/near-ask.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
+import { ownDevices } from './own-devices.ts';
 import { MyIdService, type MyIdDeps } from './service.ts';
 import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
@@ -37,7 +38,7 @@ declare module '../contracts.ts' {
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number }
+export interface MyIdStart { on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
@@ -62,7 +63,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const inTest = loopbackOnly();
   const here = path.resolve(app.dataDir);
   const company = here === path.resolve(app.companies.first) ? null : path.basename(here);
-  const changed = () => s.bus.emit('myId.updated', { at: s.clock.now() });
+  const own = ownDevices(s);
+  const changed = () => { s.bus.emit('myId.updated', { at: s.clock.now() }); own.noted(); };
   let person: string | undefined;
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
@@ -95,6 +97,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   const end = () => {
     if (watched) unwatchFile(watched, onNotes);
     watched = undefined;
+    own.detach();
     s.myId?.stop();
     s.myId = undefined;
   };
@@ -108,17 +111,18 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     const store = person ? personStore(app, s.host, s.clock, person) : undefined;
     if (!store) return;
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
-    s.myId = new MyIdService({
-      store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed,
+    const myId = s.myId = new MyIdService({
+      store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
       alone: () => kind === 'electron' && alone(mine().map(({ folder, whose }) => (whose ? besideIn(folder) : undefined))),
       companies: () => mine().length,
       near: (hear) => new Near({ clock: s.clock, timers, may, ...(inTest ? { bind: '127.0.0.1', targets: () => ['127.0.0.1'] } : {}), ...start.near }, hear),
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(inTest ? { url: NOWHERE } : {}), ...start.relay },
     });
+    own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, ...(start.call ? { call: start.call } : {}) });
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
-    void s.myId.start();
+    void myId.start();
   };
 
   for (const tool of [addMine(), removeMine()]) s.tools.register(tool);
@@ -133,6 +137,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       for (const off of offs) off();
       unwatchFile(binding, follow);
       if (settling !== undefined) timers.clear(settling);
+      own.close();
       end();
     },
   };

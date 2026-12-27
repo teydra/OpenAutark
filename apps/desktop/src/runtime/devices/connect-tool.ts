@@ -2,8 +2,10 @@
 // request as Settings › Devices "Enter a code" (remote.connect) with a Company ID or My ID. A Company ID makes this device
 // a device of a person of that company, a My ID one of that person's devices – either way it holds the company's key and
 // joins its sync. A Company ID join names whom it joins as: `name`, else the profile name here, as the window sends it.
-// In Trust AI mode this company's own agent asks as the window does (CEO 21.12.2026, 2.1.82): both screens show the same
-// 4-digit code at once, and a person there – or an agent of theirs in Trust AI mode, devices.decide – accepts with it.
+// The link of the QR code names the company, so only its devices are asked. This device then shows a code – 4 digits, 8 after
+// plain digits – and a person there, or an agent of theirs in Trust AI mode (devices.decide), accepts by typing it. An older
+// device there shows its own after plain digits, and the person here types it (remote.checkCode): no agent does or sees that.
+// In Trust AI mode this company's own agent asks as the window does (CEO 21.12.2026, 2.1.82).
 // Anyone else's request (a linked PC's agent, a guest) stops at 'confirm' until the person here says yes in Settings ›
 // Devices (remote.confirm). Its security need: setup, and in Secure mode the person's own step (connectText).
 // A join code (AJ1-…, devices.invite on a device of the company, 2.1.87) works here too, through the same request; its
@@ -39,11 +41,11 @@ function profileName(ctx: ToolContext): string {
 export function devicesConnect(link: DeviceLink): ToolDef {
   return defineTool<{ code: string; name?: string }>({
     name: 'devices.connect',
-    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. With a Company ID it becomes a device of a person of that company, with a My ID one of that person's devices; either way it holds the company's key and joins its sync. Both devices then show the same 4-digit code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts with it.",
+    description: "Asks to add this device to a company, by its 9-digit Company ID or a person's My ID. With a Company ID it becomes a device of a person of that company, with a My ID one of that person's devices; either way it holds the company's key and joins its sync. This device then shows a code – 4 digits with the link of the QR code, 8 after the plain digits – and a person there, or their agent in Trust AI mode with devices.decide, accepts by typing it. Nobody is needed here, unless I gave plain digits and the other device runs an older Autark: then the person here types the code that one shows. A join code needs no such code.",
     inputSchema: {
       type: 'object',
       properties: {
-        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The 9-digit Company ID or My ID; when the device is on another subnet or a VPN, add its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\").' },
+        code: { type: 'string', minLength: 9, maxLength: 200, description: 'The link of the QR code (https://openautark.com/pair/#…, best, it names the company), the 9-digit Company ID or My ID, or a join code (AJ1-…); when the device is on another subnet or a VPN, add its IPv4 address after @ (e.g. \"123 456 789 @ 192.168.2.20\").' },
         name: { type: 'string', maxLength: 80, description: 'A Company ID: whom this device joins as – one of that company\'s people, or a new person\'s name. Default: the profile name here.' },
       },
       required: ['code'],
@@ -61,12 +63,14 @@ export function devicesConnect(link: DeviceLink): ToolDef {
       const company = out.company || 'that company';
       const as = out.kind === 'personal' ? `one of ${out.person || 'that person'}'s devices` : out.myName ? `a device of ${out.myName}` : 'a device of a person of that company';
       const next = out.status === 'confirm'
-        ? `This device would join ${company} as ${as}. The person here says yes in Settings › Devices (or cancels); then ${out.name} and this device show the same code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts with it.`
+        ? `This device would join ${company} as ${as}. The person here says yes in Settings › Devices (or cancels); then this device shows a code, and a person there – or their agent in Trust AI mode, with devices.decide – accepts by typing it.`
+        : out.check
+          ? "The other device runs an older Autark and shows a 4-digit code. The person here reads it there and types it in this device's own window; then someone accepts there. I cannot see or type it. If nobody is at this device, I ask for the link of the QR code or a join code and call devices.connect with it: that takes this request's place."
         : out.status === 'waiting'
-          ? `This device asks to join ${company} as ${as}. Whoever accepts there needs the code ${out.code}: a person of ${company} in Settings › Devices, or their agent in Trust AI mode with devices.decide. devices.requests shows how it stands.`
+          ? `This device asks to join ${company} as ${as}. Whoever accepts there types the code ${out.code}: a person of ${company} in Settings › Devices, or their agent in Trust AI mode with devices.decide. devices.requests shows how it stands.`
           : out.reason || `The request is ${out.status}.`;
       return json({
-        status: out.status, device: out.name, kind: out.kind, ...(out.company ? { company: out.company } : {}), ...(out.person ? { person: out.person } : {}),
+        status: out.status, ...(out.name ? { device: out.name } : {}), kind: out.kind, ...(out.company ? { company: out.company } : {}), ...(out.person ? { person: out.person } : {}),
         ...(out.myName ? { joinsAs: out.myName } : {}), ...(out.status === 'waiting' && out.code ? { code: out.code } : {}), next,
       });
     },

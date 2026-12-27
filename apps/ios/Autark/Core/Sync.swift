@@ -97,6 +97,14 @@ extension NSLocking {
 public enum Clock {
     /// Milliseconds since 1970.
     public static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// Milliseconds from a fixed point of this run of the device: for how long something takes. Setting the time does not move it, and it
+    /// goes on while the phone sleeps.
+    static func steadyMs() -> Int64 {
+        var time = timespec()
+        clock_gettime(CLOCK_MONOTONIC_RAW, &time)
+        return Int64(time.tv_sec) * 1000 + Int64(time.tv_nsec) / 1_000_000
+    }
 }
 
 private let laterQueue = DispatchQueue(label: "autark-relay-later")

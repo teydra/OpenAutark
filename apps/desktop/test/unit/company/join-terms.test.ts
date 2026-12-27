@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TermsRecord } from '../../../src/shared/model/terms.ts';
-import { settle, World, type Dev } from './rig.ts';
+import { acceptOn, settle, World, type Dev } from './rig.ts';
 
 function book(records: Record<string, TermsRecord> = {}) {
   const taken: Array<[string, TermsRecord]> = [];
@@ -20,7 +20,7 @@ async function join(code: (a: Dev) => string, records: Record<string, TermsRecor
   a.company.ids(); // worked out from the first time they are asked for
   await settle();
   await world.ask(b, code(a), name);
-  await a.remote.decide(a.remote.state().incoming[0]!.id, true);
+  await acceptOn(a, a.remote.state().incoming[0]!.id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   return mine.taken;
