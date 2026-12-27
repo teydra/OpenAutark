@@ -16,6 +16,9 @@ import { waitsRenamed } from './read-marks.ts';
 import { markEarlier } from './agent-setup.ts';
 import { TABLES } from './tables.ts';
 
+/** Only PCs that exchange lists again before taking renamed rows get this suffix (serve.ts). */
+export const moveOf = (epoch: string): string | undefined => epoch.split('.moved.')[1];
+
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
@@ -213,6 +216,16 @@ export class Feed {
   }
 
   /**
+   * What a PC's list id ends in once lines took new ids here (serve.ts). A line that PC waits to ask for again is named by
+   * its old id (position.ts), and a renamed line keeps its place: only a read from the start still brings it. Not for a
+   * phone, which keeps its rows by id and would show a renamed one twice.
+   */
+  movedMark(): string {
+    const mark = new KvRepo(this.db).get<string>('sync.feed', 'moved');
+    return mark ? `.moved.${mark}` : '';
+  }
+
+  /**
    * Ids that moved to new numbers (runtime/numbers onMoved). Their lines have the new id already, at their place: the rewrite
    * goes through this table too (restamp.ts). A read mark that waits for its message waits on (read-marks.ts). A chat made at
    * the very time of another one can stand on the other side of it by now, where a round through the chats (chats-first.ts)
@@ -221,6 +234,7 @@ export class Feed {
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
     this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
     if (!ids.length) return;
+    new KvRepo(this.db).set('sync.feed', 'moved', randomUUID(), this.now()); // also distinct after restoring a backup
     waitsRenamed(this.db, stampMover(movedSources(ids))); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
     const arrived = new Set(ids.map(([, to]) => to));
     const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
