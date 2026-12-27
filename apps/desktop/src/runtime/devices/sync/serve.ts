@@ -10,7 +10,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
-import { goesAgain, removedChat } from './chat-ref.ts';
+import { goesAgain, removedChat, roomOfLine } from './chat-ref.ts';
 import { SHORT, withoutSetup } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
@@ -93,7 +93,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     added.add(`${kind}/${key}`);
     let wire: Wire | undefined;
     try {
-      wire = await wireOf(sync, line);
+      wire = await wireOf(sync, line, peer.device.kind === 'pc' && peer.user.n === self.user.n);
     } catch (error) { // the position moves past it: the asker keeps it and asks for it again – unless that can change nothing
       if (sync.unreadable(kind, key, error)) return;
       sync.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
@@ -185,11 +185,12 @@ function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
 }
 
 /** A line's state as it is here now; undefined: it stays here. */
-export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | undefined> {
+export async function wireOf(sync: DeviceSync, line: Entry, ownPc = true): Promise<Wire | undefined> {
   const kind = sync.kinds.get(line.kind);
   if (!kind) return undefined;
   const chat = !line.gone && (line.kind === 'reads' || line.kind === 'chat_notes')
     ? sync.s.db.get<{ chatRef: string; chatCreatedAt: number }>('SELECT chat_ref AS chatRef, created_at AS chatCreatedAt FROM conversations WHERE id = ?', [line.id]) : undefined;
+  const room = ownPc ? roomOfLine(sync.s.db, line) : undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
   if (line.kind === 'agents' && state && line.h.startsWith(SHORT)) {
@@ -199,7 +200,7 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   // A withdrawal heard as a member can never speak for the company, not even before the gift settles.
   if (line.kind === 'accounts' && line.gone && sync.self()?.user.role === 'ceo' && withdrawnAt(sync.s.db, line) !== undefined) return undefined;
   const who = line.gone && line.kind === 'accounts' ? removedBy(line.h) : undefined;
-  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...chat, ...(who ? { who } : {}) };
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...chat, ...room, ...(who ? { who } : {}) };
 }
 
 /** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */

@@ -28,7 +28,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
-import { noteAgain, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
+import { noteAgain, noteRoom, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -318,6 +318,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Ta
       return 'applied' as const;
     }
     const written = kind.write(id, state, ctx, existed) as Written;
+    if (k === 'conversations' && ctx.marks) noteRoom(sync.s.db, wire);
     if (k === 'messages' && !existed && (person || scoped)) queueDelivery(sync.s.db, id, scoped ? sync.s.clock.now() : undefined);
     return after(written, kind.read(id) as State | undefined);
   });

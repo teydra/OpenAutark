@@ -27,6 +27,9 @@ export interface Wire {
   /** A read mark, note or removal can arrive separately from its chat. Not part of the stored row. */
   chatRef?: string;
   chatCreatedAt?: number;
+  /** Between a person's PCs: the task behind a room, or the room behind a task. Null: none here. */
+  roomTaskAt?: number | null;
+  roomRef?: string | null;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
   /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */

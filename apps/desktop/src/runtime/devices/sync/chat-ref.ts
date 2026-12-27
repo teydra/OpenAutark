@@ -16,12 +16,12 @@ import type { State, Wire } from './kinds/kind.ts';
 const AGAIN_NS = 'sync.again';
 
 const chatLine = (kind: string) => kind === 'conversations' || kind === 'messages' || kind === 'chat_notes';
-const markOf = /^chat:(\d{1,16}):([\w-]{1,512})$/;
+const markOf = /^chat:(\d{1,16}):([\w-]{1,512})(?::(\d{1,16}))?$/;
 
 /** Between a person's own PCs only. An earlier app's removal has no identity. */
-export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'> | undefined {
+export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'> | undefined {
   const match = line.gone && chatLine(line.kind) && markOf.exec(line.h);
-  if (match) return { chatRef: match[2], chatCreatedAt: Number(match[1]) };
+  if (match) return { chatRef: match[2], chatCreatedAt: Number(match[1]), roomTaskAt: match[3] ? Number(match[3]) : null };
 }
 
 /** A removal passed on to a third PC keeps its identity. If the sender knew none,
@@ -29,11 +29,42 @@ export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'
 export function removedChatMark(wire: Wire, feed: Feed): string {
   if (!chatLine(wire.k)) return '';
   if (typeof wire.chatRef === 'string' && Number.isSafeInteger(wire.chatCreatedAt)) {
-    const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}`;
+    const task = Number.isSafeInteger(wire.roomTaskAt) ? ':' + wire.roomTaskAt : '';
+    const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}${task}`;
     if (markOf.test(mark)) return mark;
   }
   const line = feed.get(wire.k, wire.id);
   return line && removedChat(line) ? line.h : '';
+}
+
+/** kv sync.room: only while the room is here without its task. Its immutable reference, not the
+ * number, carries the task's beginning across pages and restarts. Feed.watch also keeps it on
+ * deleting a task first and transfers it to the removal mark when the room goes. */
+const taskAt = (db: Db, id: string) => db.get<{ created_at: number }>(
+  `SELECT created_at FROM tasks WHERE id = ?
+   UNION ALL SELECT CAST(value AS INTEGER) FROM kv WHERE ns = 'sync.room'
+     AND key = (SELECT chat_ref FROM conversations WHERE id = ?)`, [id, id])?.created_at;
+
+/** Called inside the write transaction, after the room itself. */
+export function noteRoom(db: Db, wire: Wire): void {
+  if (Number.isSafeInteger(wire.roomTaskAt) && typeof wire.s?.chat_ref === 'string') {
+    db.run(`INSERT OR REPLACE INTO kv (ns, key, value, updated_at)
+      SELECT 'sync.room', chat_ref, ?, ? FROM conversations WHERE id = ? AND chat_ref = ?
+      AND NOT EXISTS (SELECT 1 FROM tasks WHERE id = ?)`,
+      [String(wire.roomTaskAt), wire.at, wire.id, wire.s.chat_ref, wire.id]);
+  }
+}
+
+const localChat = (db: Db, id: string) => db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+
+/** Chats go first. A room can arrive before its task, and a task can arrive before either PC opens it.
+ * A task alone must not make an unrelated chat here its room. Only sent between the same person's PCs. */
+export function roomOfLine(db: Db, line: Entry): Pick<Wire, 'roomTaskAt' | 'roomRef'> | undefined {
+  const { kind, id } = line;
+  if (kind === 'tasks' && isStamp(id)) return { roomRef: line.gone ? null : localChat(db, id)?.chat_ref ?? null };
+  if (!line.gone && (kind === 'conversations' || kind === 'reads' || kind === 'chat_notes') && isStamp(id)) {
+    return { roomTaskAt: taskAt(db, id) ?? null };
+  }
 }
 
 /** A PC restored from a copy can start a different chat under a number another PC still uses.
@@ -43,8 +74,16 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
  * Check after access and before even joining read marks. Parents precede their lines in one answer. */
 export function otherChat(db: Db): (wire: Wire) => boolean {
   const apart = new Set<string>();
-  return ({ k, id, s: row, chatRef, chatCreatedAt }) => {
-    if (k === 'tasks' || (k === 'messages' && row)) return typeof row?.conversation_id === 'string' && apart.has(row.conversation_id);
+  return ({ k, id, s: row, chatRef, chatCreatedAt, roomTaskAt, roomRef }) => {
+    if (k === 'tasks' || (k === 'messages' && row)) {
+      if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
+      if (k !== 'tasks' || roomRef === undefined || !isStamp(id)) return false;
+      const task = taskAt(db, id);
+      if (task !== undefined) return !!row && task !== row.created_at;
+      // Even a task removal in the feed would make this chat a room (deleted-chats.ts).
+      const here = localChat(db, id);
+      return !!here && here.chat_ref !== roomRef;
+    }
     if (!chatLine(k) && k !== 'reads') return false;
     if (k === 'messages') {
       if (!chatRef) return false;
@@ -55,9 +94,19 @@ export function otherChat(db: Db): (wire: Wire) => boolean {
     const parent = k === 'conversations' && row;
     if (apart.has(id)) return true;
     if (!isStamp(id) || (!parent && !chatRef)) return false;
-    const here = db.get<{ chat_ref: string; created_at: number }>('SELECT chat_ref, created_at FROM conversations WHERE id = ?', [id]);
+    const here = localChat(db, id);
     const ref = parent ? parent.chat_ref : chatRef;
-    if (!here || here.chat_ref === ref || taskRoom(db, id)) return false;
+    if (here && here.chat_ref === ref) return false;
+    // The room exception is for two openings of one task, not a chat that took its number.
+    if (roomTaskAt !== undefined) {
+      const task = taskAt(db, id);
+      if (task !== undefined && task === roomTaskAt) return false;
+      if (task !== undefined || (here && roomTaskAt !== null)) {
+        if (parent) apart.add(id);
+        return true;
+      }
+    } else if (k !== 'messages' && taskRoom(db, id)) return false;
+    if (!here) return false;
     const began = parent ? parent.created_at : chatCreatedAt;
     if (here.created_at === began && !(here.chat_ref.startsWith('c_') && typeof ref === 'string' && ref.startsWith('c_'))) return false;
     if (parent) apart.add(id);
