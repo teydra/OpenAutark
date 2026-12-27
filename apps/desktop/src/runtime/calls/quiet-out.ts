@@ -1,11 +1,10 @@
 // 7.1.16: every device of a person stays in a call, but one has their sound; the others sit in it quiet, their microphones closed
 // (call-attach.ts). Who hangs up on the one with the sound has left the call: a quiet device left behind would get the sound and
-// say nothing, and a call of two people would not end. So the quiet ones leave with it, wherever they are – one on its way to
-// another PC at that moment too, which no row names (heard-notes.ts knows it). Not with a lost connection – its person may talk on
-// with another device – but with the End they press on it after that: the hang-up names the stays that were in when the connection
-// closed (CallJoin.along), so a device they pressed Join on since stays in. The same goes for an End on a device that is on its way
-// to another PC itself, with the sound. Not when the device only went on by another PC, and not in a room, whose devices leave one
-// by one – those callers do not ask here. A hang-up on a quiet device takes that one alone.
+// say nothing, and a call of two people would not end. So the quiet ones leave with it, wherever they are. Not with a lost
+// connection – its person may talk on with another device – but with the End they press on it after that: the hang-up names the
+// stays that were in when the connection closed (CallJoin.along), so a device they pressed Join on since stays in. Not when the
+// device only went on by another PC, and not in a room, whose devices leave one by one – those callers do not ask here. A
+// hang-up on a quiet device takes that one alone.
 // Owns: which legs of a row those are, and the row without them. Never: a note's word, a leg in memory or whether the call ends.
 
 import { soundLeg } from '../../shared/model/call-audio.ts';
@@ -14,22 +13,10 @@ import { samePhone } from '../../shared/model/same-phone.ts';
 import { withoutDevices } from './call-row.ts';
 import { legStay, over, sameStay } from './stay.ts';
 
-/** The person who has left the call by a hang-up on `who` (callHolder form): the one whose sound it has; undefined: a quiet device, nobody's, or not in. */
-export function leaver(record: CallRecord, who: string): string | undefined {
-  const person = callDevices(record).find((leg) => callHolder(leg) === who)?.personId;
-  return person && soundLeg(record, person) === who ? person : undefined;
-}
-
-/** Whether `device`, a leg of the call, sits in it quiet: another device of its person has their sound, not the same phone by another PC. */
-export function isQuiet(record: CallRecord, device: CallJoin): boolean {
-  const had = device.personId ? soundLeg(record, device.personId) : undefined, loud = callDevices(record).find((leg) => callHolder(leg) === had);
-  return loud !== undefined && callHolder(loud) !== callHolder(device) && !samePhone(loud, device);
-}
-
 /** The legs that leave with a hang-up on `who` (callHolder form), the holder's too; none when `who` has not its person's sound. The same phone, in again by another stay, hung up nowhere. */
 function along(record: CallRecord, who: string): CallJoin[] {
-  const loud = callDevices(record).find((leg) => callHolder(leg) === who), person = leaver(record, who);
-  if (!loud || !person) return [];
+  const loud = callDevices(record).find((leg) => callHolder(leg) === who), person = loud?.personId;
+  if (!loud || !person || soundLeg(record, person) !== who) return [];
   const cameBack = (leg: CallJoin) => samePhone(leg, loud) && !sameStay(legStay(record, loud), legStay(record, leg));
   return callDevices(record).filter((leg) => leg.personId === person && callHolder(leg) !== who && !cameBack(leg));
 }

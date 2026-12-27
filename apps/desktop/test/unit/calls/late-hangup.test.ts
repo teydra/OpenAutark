@@ -152,12 +152,12 @@ test('goes on: Ben pressed Join on his phone after the loss, by his second PC', 
   assert.equal(h.over(), true, 'and there he hangs up');
 });
 
-test('goes on: Ben pressed Join on his phone after the loss, and it is on its way in by the next PC; its hang-up there still ends the call', async (t) => {
+test('goes on: Ben\'s phone left his second PC and is on its way in by the next one; its hang-up there still ends the call', async (t) => {
   for (const comes of [true, false]) {
     const h = await apart(t);
-    await h.lost();
     h.note(MOBILE);
     await h.carry();
+    await h.lost();
     h.note({ ...MOBILE, next: 'phone-2' }, { left: true });
     assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG]]);
     await h.end();
@@ -302,20 +302,6 @@ for (const lost of [false, true]) test(`Ben has the sound on his window and is i
   assert.deepEqual([h.over(), h.legs()], [false, lost ? [AVA_LEG, MOBILE_LEG] : [AVA_LEG, BEN_LEG, MOBILE_LEG]], 'he may talk on with the phone');
   await h.end();
   assert.equal(h.over(), true);
-});
-
-test('his phone was in quiet before the loss and goes on by another PC: his End on the window takes it along, on its way or there already', async (t) => {
-  for (const comes of [true, false]) {
-    const h = await apart(t);
-    h.note(MOBILE);
-    await h.carry();
-    await h.lost();
-    h.note({ ...MOBILE, next: 'phone-2' }, { left: true });
-    if (comes) h.note({ ...MOBILE, pc: 'dev_ben', stay: 'phone-2' });
-    assert.equal(h.over(), false, 'he may talk on with the phone');
-    await h.end();
-    assert.equal(h.over(), true, comes ? 'there already' : 'on its way');
-  }
 });
 
 test('in a group his End after the loss takes along what he was in with then; what he joined with since stays, and so do the others', async (t) => {
