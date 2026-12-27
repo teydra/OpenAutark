@@ -316,6 +316,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(receipt.matches(first, company: "company-B"))
         XCTAssertFalse(receipt.matches(otherChat, company: "company-A"))
         XCTAssertFalse(receipt.matches(otherText, company: "company-A"))
+        let held = SharedPost(id: first.id, chat: first.chat, text: first.text, files: first.files, at: first.at, clientId: first.clientId,
+                              hold: HeldLine(why: "“Work” was not found."))
+        XCTAssertFalse(receipt.matches(held, company: "company-A"), "a held post is looked at again before it goes")
         XCTAssertNotEqual(receipt, try StoreDraftApproval(post: first, company: "company-A", files: [changedPhoto]))
     }
 #endif
