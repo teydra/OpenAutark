@@ -43,11 +43,11 @@ test('both are asked at once, with the JOB, the press and what the lists know', 
 test('an error, silence or any other words are unclear, and unclear is not pressed', async () => {
   const answers = [new Error('played'), '', 'unclear', 'yes', 'final', 'harmless, it only opens a page', 'final yes, money no', 'I think: harmless'];
   for (const odd of answers) {
-    for (const pair of [[odd, odd], [odd, 'harmless'], ['harmless', odd], [odd, 'final yes'], ['final yes', odd]] as const) {
+    for (const [check, second] of [[odd, odd], [odd, 'harmless'], ['harmless', odd], [odd, 'final yes'], ['final yes', odd]] as const) {
       for (const known of [null, 'final', 'money'] as const) {
-        const said = await look(played(...pair).ask, known);
-        assert.equal(said.does, 'unclear', String(pair));
-        assert.notEqual(ruling(known, said), 'press', String(pair));
+        const said = await look(played(check, second).ask, known);
+        assert.equal(said.does, 'unclear', `${String(check)} | ${String(second)}`);
+        assert.notEqual(ruling(known, said), 'press', `${String(check)} | ${String(second)}`);
       }
     }
   }
