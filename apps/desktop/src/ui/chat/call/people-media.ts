@@ -74,7 +74,7 @@ export class PeerSlots {
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
   private large = false;
-  private sendingLarge = false;
+  private sendingLarge: boolean | undefined; // undefined: this track has not taken its size yet
   private closed = false;
   private retry?: ReturnType<typeof setTimeout>;
   private selected: 'camera' | 'screen' | 'off' = 'off';
@@ -126,7 +126,11 @@ export class PeerSlots {
       for (const kind of ['camera', 'screen'] as const) {
         const track = kind === 'camera' ? camera : screen;
         const slot = this[kind];
-        if (this.sent[kind] !== track && slot) { await slot.sender.replaceTrack?.(track); this.sent[kind] = track; }
+        if (this.sent[kind] !== track && slot) {
+          await slot.sender.replaceTrack?.(track);
+          this.sent[kind] = track;
+          if (kind === 'camera') this.sendingLarge = undefined; // even the same cap may need a different scale
+        }
       }
       await this.cap();
     }).catch(() => undefined); // a connection closed meanwhile
@@ -161,7 +165,7 @@ export class PeerSlots {
       // If the sender refused the new size, no later look or track change need come: a third device stops
       // the line watcher, and one that says large says so once. Try again on the same queue, with fresh parameters.
       const video = this.out.video;
-      if (!this.closed && this.sendingLarge !== this.large && video?.kind === 'camera' && !video.cap) {
+      if (!this.closed && video?.kind === 'camera' && !video.cap && this.sent.camera === video.track && this.sendingLarge !== this.large) {
         this.retry = setTimeout(() => { void this.tune(); }, 1_000);
       }
     }
