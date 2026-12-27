@@ -161,7 +161,7 @@ test('"Send it to Thomas or Hanna?" – "call him" posts nothing, and a name two
   assert.deepEqual(await read({ words: 'Join the blue room', final: true, asked: tell }, says('join', 'Blue room')), { kind: 'join', conversationId: 'c-blue', name: 'Blue room', text });
   for (const picked of ['Anna Meyer', 'Anna Maier']) for (const among of [tell.among, ['c-meyer', 'c-maier']]) {
     const said = await read({ words: 'No, call Anna Meyer instead', final: true, asked: { ...tell, among } }, says('call', picked));
-    assert.deepEqual(said, { kind: 'ask', action: 'call', among: picked === 'Anna Meyer' ? [MEYER, MAIER] : [MAIER, MEYER], text }, `${picked} of ${among.join()}`);
+    assert.deepEqual(said, { kind: 'ask', action: 'call', among: picked === 'Anna Meyer' ? [MEYER, MAIER] : [MAIER, MEYER], text, byModel: true }, `${picked} of ${among.join()}`);
   }
   const phone = chat('c-phone', 'Phone Builder', ['builder']);
   for (const words of ['Thomas', 'the first one, please']) assert.deepEqual(await read({ words, asked: tell }), { kind: 'send', text, to: { kind: 'chat', id: 'c-thomas', name: 'Thomas' } }, words);
@@ -359,8 +359,8 @@ test('a name nobody said is called only when the model is very sure; else it is 
   const whom = { action: 'call' as const, among: [] }, message = { action: 'tell' as const, among: ['c-meyer', 'c-maier'], text: 'Tell Anna the train is late' };
   assert.deepEqual(await read({ words: 'Hejoter kalla doch', asked: whom }, says('call', 'Thomas', { sure: 0.6 })), asks, 'an answer is held to the same');
   assert.deepEqual(await read({ words: 'Hejoter kalla doch', asked: whom }, says('call', 'Thomas', { sure: 0.83 })), { kind: 'call', ...thomas });
-  assert.deepEqual(await read({ words: 'Hejoter kalla doch', asked: message }, says('tell', 'Thomas', { sure: 0.6 })), { kind: 'ask', action: 'tell', among: [thomas], text: message.text }, 'and a message is not sent there');
-  assert.deepEqual(await read({ words: 'the one with the taxes', asked: message }, says('tell', 'Anna Meyer', { sure: 0.6 })), { kind: 'send', text: message.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' } }, 'one of those it was asked about need not be named');
+  assert.deepEqual(await read({ words: 'Hejoter kalla doch', asked: message }, says('tell', 'Thomas', { sure: 0.6 })), { kind: 'ask', action: 'tell', among: [thomas], text: message.text, byModel: true }, 'and a message is not sent there');
+  assert.deepEqual(await read({ words: 'the one with the taxes', asked: message }, says('tell', 'Anna Meyer', { sure: 0.6 })), { kind: 'send', text: message.text, to: { kind: 'chat', id: 'c-meyer', name: 'Anna Meyer' }, byModel: true }, 'one of those it was asked about need not be named');
 });
 
 test('a "no" behind the last place the name was heard: that person is not called straight away', async () => {
@@ -395,7 +395,7 @@ test('an answer that is no yes to them reaches nobody, however sure the model is
     "Ok, don't call him.", "Ok, don't ask him.", "Ok, don't worry about calling him.", "Don't call him.", 'Ja, ruf ihn nicht an.', 'Yes, but not yet.', 'Ja, aber nicht heute.', 'Forget it.', 'Vergiss es.', 'Okay, lass es.', 'Wrong person.', 'Falsch.', 'Someone else.', 'Neither.', 'Keinen von beiden.', 'Nobody.'];
   for (const [list, among] of [[other, [hanna, thomas]], [refusal, [thomas]]] as const) for (const words of list) for (const asked of [one, two]) {
     assert.deepEqual(await read({ words, asked: { action: 'call', among: asked } }, says('call', 'Thomas', sure)), { kind: 'ask', action: 'call', among }, `${words} (${asked.length})`);
-    assert.deepEqual(await read({ words, final: true, asked: { action: 'tell', among: asked, text } }, says('tell', 'Thomas', sure)), { kind: 'ask', action: 'tell', among, text }, `${words}: a message (${asked.length})`);
+    assert.deepEqual(await read({ words, final: true, asked: { action: 'tell', among: asked, text } }, says('tell', 'Thomas', sure)), { kind: 'ask', action: 'tell', among, text, byModel: true }, `${words}: a message (${asked.length})`);
   }
   for (const words of ['Na klar.', 'Ja, ruf ihn an.', 'Ruf ihn an, ne?', 'Why not.', 'Warum nicht Thomas?', 'Thomas, nicht Hanna.', 'Nicht Hanna.', 'Yes, no rush.', 'Ja, wegen Hanna.', 'Evet.', 'Mach das.',
     'Klar, kein Problem.', 'No problem, call him.', 'Oui, pas de problème.', 'Sí, no hay problema.', 'Tak, nie ma problemu.', 'Ja, keine Eile.', 'Yes, no doubt.',
