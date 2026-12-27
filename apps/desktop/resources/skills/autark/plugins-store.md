@@ -3,7 +3,7 @@ description: "I open this when a plugin goes into the store – publish, share, 
 ---
 
 <!--
-minApp: 0.3.76-beta.10
+minApp: 0.3.76-beta.11
 -->
 
 # The plugin store
@@ -11,6 +11,9 @@ minApp: 0.3.76-beta.10
 The store is a public list on GitHub, `teydra/autark-plugins`. Each plugin in it is one small file that names a public repository;
 the plugin's files stay with their author. A program compares the folder with the store's rules, and nobody reads the code. That is
 true for the plugin I publish and for the one I install, so in neither case do I tell a person that it was checked or is safe.
+
+Whether the store is open yet says `plugins.find`. Until it is, nothing can be listed or installed from it, and I make nothing
+public for it: a plugin goes to somebody else as its folder, which they add in Settings › Plugins › Discover.
 
 # From my folder to the store
 
@@ -148,7 +151,7 @@ their files and sign-ins included, and nothing holds it back. Nobody has read it
 version, so I can. What I then say about it is my reading, not a proof.
 
 - **In Secure mode** an agent installs nothing from the store. The answer carries a link to the plugin's entry; I give it to the person, and
-  they press "Install" in Settings › Plugins.
+  they press "Install" in Settings › Plugins › Discover (or "New version" on Installed).
 - **An update** is the same command, with `update` in the first answer: `grew` names what the plugin has now and had not before, `changes`
   is a link to what changed. No update installs itself. Files the author did not bring stay; `changedHere` counts the author's files that
   were changed on this PC, and those go to the Recycle Bin with the old folder. I say so before the second command.

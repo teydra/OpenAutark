@@ -97,7 +97,7 @@
    action row sticks to the bottom edge – at the card's foot on a short step, pinned over the content
    on a long one, so Continue, Back and Start sit at the same place and never under the tab bar. Its
    divider spans the column's content, as the dividers inside the card do. */
-.mobile-shell .first-run-scroll { display: flex; flex-direction: column; }
+.mobile-shell .first-run-scroll { display: flex; flex-direction: column; scroll-padding-bottom: 112px; } /* the bar with its status line and its fade: "Next" on the keyboard brings the next field clear of it */
 .mobile-shell .first-run-column { display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; padding: var(--stack-body-top) 16px 0; } /* top: the stack's one inset (mobile.css) */
 .mobile-shell .first-run-card { flex: 1 0 auto; min-height: 0; padding: 0; border: 0; border-radius: 0; }
 .mobile-shell .first-run-actions {

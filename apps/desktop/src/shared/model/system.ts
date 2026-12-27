@@ -86,6 +86,8 @@ export interface VoiceSettings {
    * never. A pay-per-use key is never billed for it. An older stored 'on' reads as 'auto'.
    */
   retake?: 'auto' | 'off';
+  /** "Hey Autark" on this PC (main/float-hey.ts): the bubble listens for the words. Off unless switched on. */
+  hey?: boolean;
 }
 
 /**
@@ -265,6 +267,8 @@ export interface SystemInfo {
   deviceName: string;
   packaged: boolean;
   startedAt: number;
+  /** This PC takes its name and logo from the company the person joined, rather than editing them here. */
+  seat?: true;
   /** Whether linked PCs can reach this PC right now (Settings › Devices shows it). */
   peer?: PeerListenerState;
   /** RC1: what this start did after an update or a crash ("Updated to X · N tasks continued"), shown once. F25: `failed` – an

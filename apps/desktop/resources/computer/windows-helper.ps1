@@ -16,6 +16,8 @@
 # Sicher-Runde 19.11.2026 (additive, protocol 4 stays): Trust AI mode sends no pids (today's open helper); Secure mode
 # sends Autark's pids and never clears a window, and with chosen apps 'config' also takes `apps` (process names):
 # a press, keys or an element action for any other process answers 'forbidden' and sends nothing.
+# Where My ID is, 'config' also carries `again` (the checks run once more right before each press and each batch of keys)
+# and in Secure mode `front` (a press counts for the window in front too); each 'config' sets both anew, left out is off.
 # B-055 'path' (runtime/computer/motion.ts): steps x, y, t (ms since the start) replayed on a
 # Stopwatch with 1 ms timer resolution, then a click (hold pressMs), a drag along a second path or
 # wheel steps; an element click ('act' with `path`) bends the path onto the element's clickable
@@ -445,6 +447,8 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
         [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint period);
         [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint period);
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
@@ -477,6 +481,12 @@ namespace WorkforceHelper
     {
         public static readonly Dictionary<int, bool> AppPids = new Dictionary<int, bool>();
         public static HashSet<string> Apps = null;
+        /// Two rules of 'config' that the runtime names only where My ID is (helper-route.ts); a 'config' without them ends them.
+        /// FrontToo (`front`, Secure mode): a press also counts for the window in front. The touch keyboard and the clipboard
+        /// panel leave Autark's window there and put what is pressed on them into it.
+        /// LookAgain (`again`): the checks run once more right before each press and each batch of keys.
+        public static bool FrontToo = false;
+        public static bool LookAgain = false;
 
         /// The process name of pid (lower case), or "" when it cannot be read.
         static string NameOf(int pid)
@@ -521,8 +531,12 @@ namespace WorkforceHelper
         public static long Cleared(Dictionary<string, object> a)
         {
             object v = Args.Get(a, "app");
+            if (v is bool && (bool)v) return NoWindow;
             return v is double ? (long)(double)v : 0;
         }
+
+        /// Cleared for an element whose window could not be named ("app": true).
+        const long NoWindow = -1;
 
         static Dictionary<string, object> Hit(IntPtr root)
         {
@@ -548,13 +562,17 @@ namespace WorkforceHelper
             IntPtr under = Native.WindowFromPoint(p);
             Listed(under);
             IntPtr root = AppRoot(under);
+            bool front = root == IntPtr.Zero && FrontToo;
+            if (front) root = AppRoot(Native.GetForegroundWindow());
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             Dictionary<string, object> at = new Dictionary<string, object>();
             at["x"] = x;
             at["y"] = y;
             app["point"] = at;
-            throw new AppWindowException("That point is on Autark's own window, which stays closed to computer use in this company.", app);
+            throw new AppWindowException(front
+                ? "Autark's own window is in front, and a press on another one may still type into it; it stays closed to computer use in this company. Bring the window you mean to the front first (focus_window), then press there."
+                : "That point is on Autark's own window, which stays closed to computer use in this company.", app);
         }
 
         /// Keys and typed text go to the window in front.
@@ -577,14 +595,33 @@ namespace WorkforceHelper
             if (root == IntPtr.Zero) root = AppRoot(new IntPtr(current.NativeWindowHandle));
             // A web element of the app has no window handle of its own: reached through another
             // window (the desktop root) it would skip the check, so its process decides then.
-            if (root == IntPtr.Zero && AppPids.ContainsKey(current.ProcessId))
-                throw new HelperException("forbidden", "That element is in Autark's own window, which stays closed to computer use in this company.");
+            if (root == IntPtr.Zero && AppPids.ContainsKey(current.ProcessId) && cleared != NoWindow)
+                throw new AppWindowException("That element is in Autark's own window, which stays closed to computer use in this company.", new Dictionary<string, object>());
             if (root == IntPtr.Zero || root.ToInt64() == cleared) return;
             Dictionary<string, object> app = Hit(root);
             System.Windows.Rect r = current.BoundingRectangle;
             if (!r.IsEmpty && r.Width > 0 && r.Height > 0)
                 app["rect"] = new List<object> { (int)Math.Round(r.X), (int)Math.Round(r.Y), (int)Math.Round(r.Width), (int)Math.Round(r.Height) };
             throw new AppWindowException("That element is in Autark's own window, which stays closed to computer use in this company.", app);
+        }
+
+        /// With LookAgain, again right before a press or the next keys: Autark's window may have come in front since the step
+        /// began. It ends there then and is not sent again ('conflict'), because part of it has happened.
+        static HelperException CameInFront()
+        {
+            return new HelperException("conflict", "Autark's own window came in front while this step was under way, so it stopped there and nothing went into that window. Look at the screen before you go on.");
+        }
+
+        public static void PointStill(int x, int y, long cleared)
+        {
+            if (!LookAgain) return;
+            try { Point(x, y, cleared); } catch (AppWindowException) { throw CameInFront(); }
+        }
+
+        public static void ForegroundStill(long cleared)
+        {
+            if (!LookAgain) return;
+            try { Foreground(cleared); } catch (AppWindowException) { throw CameInFront(); }
         }
     }
 
@@ -717,6 +754,7 @@ namespace WorkforceHelper
             Thread.Sleep(30);
             for (int n = 0; n < count; n++)
             {
+                Guard.PointStill(x, y, cleared);
                 Send(new Native.INPUT[] { Mouse(flags[0], 0, 0, 0), Mouse(flags[1], 0, 0, 0) });
                 if (n + 1 < count) Thread.Sleep(60);
             }
@@ -746,11 +784,13 @@ namespace WorkforceHelper
                 else { batch.Add(Unicode(c, false)); batch.Add(Unicode(c, true)); }
                 if (batch.Count >= 40)
                 {
+                    Guard.ForegroundStill(cleared);
                     Send(batch.ToArray());
                     batch.Clear();
                     Thread.Sleep(8);
                 }
             }
+            if (batch.Count > 0) Guard.ForegroundStill(cleared);
             Send(batch.ToArray());
         }
 
@@ -776,6 +816,7 @@ namespace WorkforceHelper
                     down[i] = Key(codes[i], false);
                     up[codes.Length - 1 - i] = Key(codes[i], true);
                 }
+                if (r > 0) Guard.ForegroundStill(cleared);
                 try { Send(down); Thread.Sleep(25); }
                 finally { Send(up); }
                 if (r + 1 < repeat) Thread.Sleep(40);
@@ -940,11 +981,12 @@ namespace WorkforceHelper
             return last;
         }
 
-        static void Press(string button, int count, int pressMs, int gapMs)
+        static void Press(int x, int y, long cleared, string button, int count, int pressMs, int gapMs)
         {
             uint[] flags = Input.Buttons(button);
             for (int c = 0; c < count; c++)
             {
+                Guard.PointStill(x, y, cleared);
                 Input.SendMouse(flags[0]);
                 try { if (pressMs > 0) Thread.Sleep(pressMs); }
                 finally { Input.SendMouse(flags[1]); }
@@ -952,7 +994,7 @@ namespace WorkforceHelper
             }
         }
 
-        static void ClickAlong(Dictionary<string, object> a, int[] steps, string button, int count)
+        static void ClickAlong(Dictionary<string, object> a, int[] steps, string button, int count, long cleared)
         {
             Native.POINT last = Start(a);
             Native.timeBeginPeriod(1);
@@ -962,7 +1004,7 @@ namespace WorkforceHelper
                 Thread.Sleep(Args.Clamp(Args.Int(a, "dwellMs", 20), 0, 1000));
                 Interrupted(last, false);
                 ButtonsUp();
-                Press(button, count, Args.Clamp(Args.Int(a, "pressMs", 0), 0, 500), Args.Clamp(Args.Int(a, "gapMs", 60), 20, 400));
+                Press(last.X, last.Y, cleared, button, count, Args.Clamp(Args.Int(a, "pressMs", 0), 0, 500), Args.Clamp(Args.Int(a, "gapMs", 60), 20, 400));
             }
             finally { Native.timeEndPeriod(1); }
         }
@@ -980,7 +1022,7 @@ namespace WorkforceHelper
             {
                 Input.Buttons(button);
                 Guard.Point(fx, fy, cleared);
-                ClickAlong(a, steps, button, Args.Clamp(Args.Int(a, "count", 1), 1, 3));
+                ClickAlong(a, steps, button, Args.Clamp(Args.Int(a, "count", 1), 1, 3), cleared);
                 return Input.At(fx, fy);
             }
             if (end == "drag")
@@ -1002,6 +1044,7 @@ namespace WorkforceHelper
                     Interrupted(last, false);
                     ButtonsUp();
                     OnTarget(a, new int[] { fx, fy, 0 }); // again right before the press: a toast may have come up meanwhile
+                    Guard.PointStill(last.X, last.Y, cleared);
                     Input.SendMouse(flags[0]);
                     try
                     {
@@ -1070,7 +1113,7 @@ namespace WorkforceHelper
             steps[3 * n - 3] = px;
             steps[3 * n - 2] = py;
             Guard.Point(px, py, cleared);
-            ClickAlong(a, steps, button, count);
+            ClickAlong(a, steps, button, count, cleared);
         }
     }
 
@@ -1466,21 +1509,59 @@ namespace WorkforceHelper
             return d;
         }
 
-        public static List<object> List()
+        private static bool Shown(IntPtr hwnd)
+        {
+            if (!Native.IsWindowVisible(hwnd) || Native.GetWindowTextLength(hwnd) == 0) return false;
+            int cloaked;
+            return !(Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0);
+        }
+
+        // all: every other top-level window too, as {hwnd, hidden} - one only shown later (tray, another virtual desktop) is not a new one
+        public static List<object> List(bool all)
         {
             List<object> result = new List<object>();
             IntPtr foreground = Native.GetForegroundWindow();
             Dictionary<uint, string> names = new Dictionary<uint, string>();
+            int shown = 0;
             Native.EnumWindows(delegate (IntPtr hwnd, IntPtr lParam)
             {
-                if (!Native.IsWindowVisible(hwnd)) return true;
-                if (Native.GetWindowTextLength(hwnd) == 0) return true;
-                int cloaked;
-                if (Native.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
-                result.Add(Describe(hwnd, foreground, names));
-                return result.Count < 200;
+                if (shown < 200 && Shown(hwnd))
+                {
+                    shown++;
+                    Dictionary<string, object> one = Describe(hwnd, foreground, names);
+                    double scale = all ? Scale(hwnd) : 0;
+                    if (scale > 0) one["scale"] = scale;
+                    result.Add(one);
+                }
+                else if (all)
+                {
+                    Dictionary<string, object> other = new Dictionary<string, object> { { "hwnd", hwnd.ToInt64() }, { "hidden", true } };
+                    // a titled window on another virtual desktop: whose program it is (Ctrl+Q closes it too)
+                    if (Native.IsWindowVisible(hwnd) && Native.GetWindowTextLength(hwnd) > 0)
+                    {
+                        uint pid;
+                        Native.GetWindowThreadProcessId(hwnd, out pid);
+                        other["pid"] = (int)pid;
+                    }
+                    result.Add(other);
+                }
+                return all ? result.Count < 5000 : shown < 200;
             }, IntPtr.Zero);
+            // says that hidden windows are in the list: an older helper ignores all
+            if (all && result.Count < 5000) result.Add(new Dictionary<string, object> { { "all", true } });
             return result;
+        }
+
+        // the monitor's scale (1.5 = 150 %): title bar buttons grow with it
+        static double Scale(IntPtr hwnd)
+        {
+            try
+            {
+                uint x, y;
+                if (Native.GetDpiForMonitor(Native.MonitorFromWindow(hwnd, 2), 0, out x, out y) == 0 && x > 0) return x / 96.0;
+            }
+            catch (Exception) { }
+            return 0;
         }
 
         public static Dictionary<string, object> Focus(IntPtr hwnd)
@@ -2166,6 +2247,8 @@ namespace WorkforceHelper
                     HashSet<string> chosen = null;
                     if (apps != null) { chosen = new HashSet<string>(); foreach (object app in apps) if (app is string) chosen.Add(((string)app).ToLowerInvariant()); }
                     Guard.Apps = chosen;
+                    Guard.FrontToo = Args.Get(a, "front") is bool && (bool)Args.Get(a, "front");
+                    Guard.LookAgain = Args.Get(a, "again") is bool && (bool)Args.Get(a, "again");
                     return Done();
                 case "presence":
                     return Presence.Read();
@@ -2174,7 +2257,7 @@ namespace WorkforceHelper
                 case "screenshot":
                     return Screens.Shot(a);
                 case "windows":
-                    return Windows.List();
+                    return Windows.List(Args.Get(a, "all") is bool && (bool)Args.Get(a, "all"));
                 case "focus_window":
                     return Windows.Focus(Uia.Hwnd(a, false));
                 case "tree":

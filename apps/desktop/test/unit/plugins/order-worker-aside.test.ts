@@ -138,13 +138,30 @@ test('the last check of a removal finds the folder held: it tries again, still a
 });
 
 for (const at of ['move', 'record']) {
-  test(`her own install after a broken-off update stops before "${at}": only the copy that moved counts`, async (t) => {
+  test(`after an interrupted update the old copy is restored, even if a second try stops before "${at}"`, async (t) => {
+    const { one, first, breaks } = await withClock(t);
+    const later = one.s.put(CLOCK, LATER);
+    breaks();
+    await one.stands(one.send(later, COMPANY, 'human'), 'failed');
+    assert.equal(one.w.store.aside(CLOCK), true);
+    assert.ok((await look(one.w, CLOCK)).update, 'the earlier folder came back');
+    assert.equal((await one.w.store.folderOf(CLOCK))?.hash, first.hash);
+    breaks(at);
+    await assert.rejects(install(one.w, CLOCK), Crash);
+    await one.w.store.tick();
+    assert.equal((await one.w.store.folderOf(CLOCK))?.hash, at === 'record' ? later.hash : first.hash);
+    assert.deepEqual(one.w.store.cameBy('clock'), { orderer: 'human', on: 'company' });
+  });
+
+  test(`her own install after the old folder was deleted by hand stops before "${at}": only the copy that moved counts`, async (t) => {
     const { one, breaks } = await withClock(t);
     const { store, kv, plugins } = one.w;
     const later = one.s.put(CLOCK, LATER);
     breaks();
     await one.stands(one.send(later, COMPANY, 'human'), 'failed');
     assert.equal(store.aside(CLOCK), true);
+    for (const name of inPlugins(one.w)) if (name.startsWith('.replaced-')) rmSync(one.w.dir(name), { recursive: true });
+    assert.equal(store.aside(CLOCK), false);
     breaks(at);
     await assert.rejects(install(one.w, CLOCK), Crash);
     const notes = kv.list<{ prior?: string[] }>('plugin-store', 'swap:');
@@ -161,8 +178,7 @@ for (const at of ['move', 'record']) {
     assert.ok(told, 'the windows hear that the repair ended');
     assert.deepEqual(kv.list('plugin-store', 'swap:'), []);
     const here = await store.folderOf(CLOCK);
-    assert.equal(here?.name, 'clock');
-    assert.equal(here?.hash === later.hash, at === 'record');
-    assert.deepEqual(store.cameBy('clock'), at === 'record' ? undefined : { orderer: 'human', on: 'company' });
+    assert.deepEqual(here, at === 'record' ? { name: 'clock', hash: later.hash } : undefined);
+    if (here) assert.equal(store.cameBy(here.name), undefined, 'the old note cannot give her copy to the company');
   });
 }

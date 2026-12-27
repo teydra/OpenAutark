@@ -6,7 +6,7 @@ names one plugin and the public GitHub repository it comes from. The plugin itse
 
 **You want to install one?** In Autark, open Settings › Plugins and go to "Search the store".
 
-**Nobody reads the code of these plugins.** A program compares each folder with the rules below, and that is all.
+**The store does not review the code.** A program compares each folder with the rules below, and that is all.
 [What that means for you](#can-i-trust-a-plugin)
 
 ## List your plugin

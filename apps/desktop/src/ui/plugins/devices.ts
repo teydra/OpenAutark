@@ -15,6 +15,7 @@ import { route } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, session } from '../lib/session.ts';
 import { runOnOpen, sharedLoad } from '../lib/use-load.ts';
+import { DISCOVER } from '../settings/plugin-entry.ts';
 import { barThere, type BarSaid, type DeviceBar } from './device-bar.ts';
 
 /** Undefined until the first answer, and where this window may not ask. */
@@ -60,7 +61,7 @@ export const setDevice = (key: string | undefined): void => { chosen.value = key
 
 effect(() => {
   const at = route.value;
-  if (at.view !== 'settings' || at.section !== 'plugins' || at.entry !== undefined) chosen.value = undefined;
+  if (at.view !== 'settings' || at.section !== 'plugins' || (at.entry !== undefined && at.entry !== DISCOVER)) chosen.value = undefined;
 });
 
 /** What the store lists now, for exactly the files that would be installed. It asks for nothing yet and changes nothing. */

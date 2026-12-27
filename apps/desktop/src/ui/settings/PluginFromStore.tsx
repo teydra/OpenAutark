@@ -43,15 +43,15 @@ function Stars({ title, store, inline }: { title: string; store: PluginStoreInfo
 }
 
 /** What stands under its state. */
-export function StoreLines({ plugin, store, inline }: { plugin: PluginInfo; store: PluginStoreInfo; inline: Inline }) {
+export function StoreLines({ plugin, store, inline, offline }: { offline: boolean; plugin: PluginInfo; store: PluginStoreInfo; inline: Inline }) {
   if (store.out) return null;
   return (
     <>
       {store.ended && <div>{ENDED}</div>}
       {store.update && !can('plugins.install') && <div>A new version came out on {storeDay(store.update.since)}</div>}
       <DeviceLines plugin={store.id} />
-      {!store.ended && can('plugins.rate') && <Stars title={plugin.title} store={store} inline={inline} />}
-      {!store.ended && several.value && can('plugins.install') && (
+      {!offline && !store.ended && can('plugins.rate') && <Stars title={plugin.title} store={store} inline={inline} />}
+      {!offline && !store.ended && several.value && can('plugins.install') && (
         <ActionButton class="plugin-others" label="Other devices…" name={`${plugin.title} on other devices`} variant="ghost" busy={inline.busy} onClick={() => void askForOthers(inline, store.id)} />
       )}
     </>

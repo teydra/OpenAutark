@@ -77,8 +77,10 @@ export class Placer {
     } catch (error) {
       if (!(error instanceof Crash)) {
         const old = path.join(plugins, away, name);
-        if (markOfFolder(old) && !markOfFolder(place)) await moveFolder(old, place).catch(() => undefined); // it waits, repair() does not
-        this.repair(note);
+        try {
+          if (markOfFolder(old) && !markOfFolder(place)) { this.deps.step?.('back'); await moveFolder(old, place); } // it waits, repair() does not
+        } catch { /* repair() tries once more, and else its note stays */ }
+        this.repair({ key: note });
       }
       throw error;
     }
@@ -88,15 +90,15 @@ export class Placer {
 
   /**
    * Ends what an earlier run began, at once and without a wait, since the programs start right after. A folder that something
-   * holds just now keeps its note for the next time. `only`: this one note, while other moves may be under way.
+   * holds just now keeps its note for the next time. `only`: this one note or plugin, while other moves may be under way.
    */
-  repair(only?: string): boolean {
+  repair(only?: { key: string } | { id: string }): boolean {
     let ended = false;
     const notes = this.deps.kv.list<Note>(STORE_NS, NOTE);
     // A later install names all earlier notes of this plugin. Try it first, regardless of the order of the random keys.
     const skip = new Set<string>();
     for (const { key, value } of notes.sort((a, b) => (b.value.prior?.length ?? 0) - (a.value.prior?.length ?? 0))) {
-      if (skip.has(key) || (only !== undefined && key !== only)) continue;
+      if (skip.has(key) || (only && ('key' in only ? key !== only.key : value.record.id !== only.id))) continue;
       const prior = value.prior ?? [];
       try {
         if (this.repaired(value)) for (const old of prior) { skip.add(old); this.off(old); }
@@ -116,6 +118,12 @@ export class Placer {
       && name !== undefined && away !== undefined && markOfFolder(path.join(this.deps.plugins, away, name)) !== undefined);
   }
 
+  /** Puts it back now, unless something still holds it: then true, and nothing may take its place. Only this plugin's notes: others may be on the move. */
+  held(id: string): boolean {
+    if (this.aside(id)) this.repair({ id });
+    return this.aside(id);
+  }
+
   /** True when the new folder reached its place. Otherwise earlier moves still count. Throws while a folder is held. */
   private repaired(note: Note): boolean {
     const { plugins } = this.deps;
@@ -124,7 +132,7 @@ export class Placer {
     if (note.name === undefined || note.away === undefined) return false;
     const old = path.join(plugins, note.away, note.name);
     if (!markOfFolder(old)) { this.empty(note.away); return false; }
-    if (!markOfFolder(path.join(plugins, note.name))) { renameSync(old, path.join(plugins, note.name)); this.empty(note.away); }
+    if (!markOfFolder(path.join(plugins, note.name))) { this.deps.step?.('back'); renameSync(old, path.join(plugins, note.name)); this.empty(note.away); }
     return false; // a folder somebody put into the place stays there, and the old one goes to the Recycle Bin
   }
 

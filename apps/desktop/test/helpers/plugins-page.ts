@@ -17,7 +17,7 @@ import { Node, tinyDocument } from './dom-node.ts';
 import { build } from './esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginDiscover|PluginBar|PluginCode|PluginStore|PluginFromStore|PluginDevices|PluginOrders|InstallOn|store-question|controls)\.tsx|(store-words|device-words|plugin-entry)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins|devices|device-bar|words)\.ts|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => {}; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -37,7 +37,9 @@ const STUBS: Record<string, string> = {
       options.map((one) => h('option', { key: one.value, value: one.value, 'aria-selected': String(one.value === value) }, one.label)));`,
   'context-menu.tsx': `export const useContextMenu = (build) => ({ onContextMenu: () => globalThis.menuOpens(build({ touch: false, at: null })) });
     export const openContextMenu = () => undefined, closeContextMenu = () => undefined, buzz = () => undefined, ContextMenuHost = () => null;`,
-  'router.ts': "import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });",
+  'connection-line.ts': 'export const down = { value: globalThis.offline };',
+  'router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });
+    export const navigate = (to) => { globalThis.went.push(to); route.value = to; };`,
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
 const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
@@ -99,12 +101,15 @@ export interface Setup {
   does?: Record<string, (sent: unknown) => unknown>;
   /** The plugin the address names. */
   entry?: string;
+  discover?: boolean;
+  offline?: boolean;
   /** The typing rests when the test says so (`rest`), not when time has passed: on a busy PC two letters can be far apart. */
   restsByHand?: true;
 }
 
 export async function page(setup: Setup = {}) {
   const calls: [string, unknown][] = [];
+  const went: unknown[] = [];
   const landed: string[] = [];
   /** The page's long timers while `restsByHand`; short ones belong to the drawing and run by themselves. */
   const held = new Map<number, () => void>();
@@ -121,7 +126,7 @@ export async function page(setup: Setup = {}) {
   const context: Record<string, unknown> = {
     document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
     console, URL, setTimeout: later, clearTimeout: never, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows', entry: setup.entry,
+    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows', went, offline: setup.offline ?? false, entry: setup.discover ? 'discover' : setup.entry,
     may: (method: string) => !setup.not?.includes(method) && (method !== 'plugins.find' || setup.store !== undefined),
     shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
     answer: async (method: string, params: unknown) => {
@@ -154,17 +159,26 @@ export async function page(setup: Setup = {}) {
   render(h(PluginsPage, null), root);
   await settle();
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
+  const groupOf = (id: string) => everything(root).find((node) => node.attributes.id === id);
   const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
   for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  /** Until the store has answered, a while at most. */
+  // Until the first search is sent there is no "Looking…" or search field: the store might not be open yet.
+  // Wait for that call even on a slow PC and let an immediate answer draw. A test can also leave it unanswered.
+  const waitForStore = async (before: number) => {
+    if (!setup.store || setup.offline || setup.not?.includes('plugins.find') || !groupOf('settings-plugins-discover')) return;
+    for (let tries = 0; calls.filter(([method]) => method === 'plugins.find').length === before && tries < 50; tries += 1) await settle();
+    await settle();
+  };
+  await waitForStore(0);
+  /** Until a later search has answered, a while at most. */
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
-  const groupOf = (id: string) => everything(root).find((node) => node.attributes.id === id);
-  /** Their names: those of the page, or of one of its groups. */
-  const buttons = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').map(nameOf) ?? [];
+  /** Actions on the whole page or in one group, without the two tabs. */
+  const acts = (group?: string) => (group === undefined ? root : groupOf(group))?.all('button').filter((one) => one.attributes.role !== 'radio') ?? [];
+  const buttons = (group?: string) => acts(group).map(nameOf);
   const find = (label: string) => {
-    const button = root.all('button').find((one) => nameOf(one) === label);
+    const button = acts().find((one) => nameOf(one) === label);
     assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
     return button;
   };
@@ -261,6 +275,25 @@ export async function page(setup: Setup = {}) {
     },
     /** An order or a report changed: the page reads the devices again. */
     async hearDevices(list: PluginDeviceList) { setup.devices = list; (context.heard as Record<string, (event: object) => void>)['plugins.devices']!({}); await settle(); },
+    /** The choice between the two pages, as a person clicks it. */
+    async tab(label: 'Installed' | 'Discover') {
+      const button = root.all('button').find((one) => one.attributes.role === 'radio' && one.textContent.trim() === label);
+      assert.ok(button, `the page "${label}"`);
+      const before = calls.filter(([method]) => method === 'plugins.find').length;
+      const opening = label === 'Discover' && !groupOf('settings-plugins-discover');
+      await press(button);
+      if (opening) await waitForStore(before);
+    },
+    /** Where the page sent the person, in order. */
+    went: () => JSON.parse(JSON.stringify(went)) as { entry?: string }[],
+    /** Types into the field that narrows the list. */
+    async filter(value: string) {
+      const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Filter installed plugins');
+      assert.ok(field, 'the filter field');
+      Object.assign(field, { value });
+      field.fire('input', { currentTarget: field, target: field }); // preact/compat, loaded by lib/panel.tsx, listens as 'input'
+      await settle();
+    },
     async hear(list: PluginInfo[]) { (context.heard as Record<string, (event: object) => void>)['plugins.updated']!({ plugins: list }); await settle(); },
   };
 }

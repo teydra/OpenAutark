@@ -108,6 +108,11 @@ export function groupAccounts(list: Account[], now = Date.now()): Array<{ provid
 
 // ------------------------------------------------------------------ sign-in and found CLIs
 
+/** A plan waiting for sign-in does not connect its tile; another signed-in account still can. */
+export function planTileConnected(provider: ProviderId, accounts: readonly Pick<Account, 'provider' | 'auth' | 'state'>[]): boolean {
+  return accounts.some((account) => account.provider === provider && account.auth === 'cli' && account.state !== 'needs_login');
+}
+
 /** Where an official sign-in runs: the browser, or a terminal window that may stay open after it finished. */
 export type SignInKind = 'browser' | 'terminal';
 

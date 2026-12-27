@@ -7,6 +7,7 @@
 // the agent) – settings.mode is not written. B-078: settings.parentId places a chat under another one (null: back on top;
 // chat/children.ts checks it). Quests 20.11.2026: chats.thread finds or makes a task's room (tasks/thread.ts – rebuild
 // tasks P6: no message threads); chats.threadNews names the tasks whose room has unread lines.
+// Old messages go by themselves (chat/old-lines.ts): chats.oldLines says what a time would take, chats.oldRemoved what went.
 // One handler for every caller (point 22, rpc/actor.ts): a person of the organisation (F-52) lists, opens, reads and
 // searches only chats they read (people/access.ts chatAccess – F13 a CEO every company chat), from their visible time on,
 // ids in their view; starts chats and changes members by their own rules (people/rpc-chats.ts); opens a task's room only
@@ -15,12 +16,15 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { KEEP_TIMES, type ConversationSettings, type ConversationSummary, type KeepTime } from '../../../shared/model/chat.ts';
 import { OUTSIDE_LINK_HELP, OUTSIDE_LINK_MAX, outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { meetingLink } from '../../../shared/model/outside-meeting.ts';
 import { isHumanActor } from '../../../shared/model/people.ts';
+import { isRestricted } from '../../../shared/model/meeting.ts';
+import { INVITED_ADD } from '../../chat/members-change.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
+import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
 import { membership } from '../../people/access.ts';
 import { saidHere } from '../../person/said.ts';
 import { asideScope } from '../../security/person-click.ts';
@@ -39,7 +43,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'everyone', 'guests', 'outsideLink', 'outsideAgents'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'everyone', 'guests', 'outsideLink', 'outsideAgents', 'keep'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -74,6 +78,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
   if (out.outsideLink !== undefined) out.outsideLink = outsideLink(out.outsideLink);
   if (out.outsideAgents !== undefined) out.outsideAgents = ids(out, 'outsideAgents', 50); // b2 G6: who may join the link
+  if (out.keep !== undefined) optOneOf(out, 'keep', KEEP_TIMES);
   return out as Partial<ConversationSettings>;
 }
 
@@ -125,6 +130,7 @@ export function register(table: HandlerTable): void {
     properties: {
       title: { type: ['string', 'null'], maxLength: 120 },
       room: { type: 'boolean', enum: [true] },
+      access: { type: 'string', enum: ['company', 'restricted'] },
       outsideLink: { type: ['string', 'null'], maxLength: OUTSIDE_LINK_MAX },
       agentIds: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
       spaceId: { type: ['string', 'null'], maxLength: 128 },
@@ -136,18 +142,26 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     const o = input(params);
     const { chats } = ctx.services;
-    const room = optBool(o, 'room');
+    const access = optOneOf(o, 'access', ['company', 'restricted']);
+    const restricted = access === 'restricted';
+    if (restricted && optBool(o, 'room')) throw new WorkforceError('bad_request', 'A meeting is for the company or only for invited people, not both.', { details: { param: 'access' } });
+    const room = access === 'company' || optBool(o, 'room');
+    const meeting = room || restricted;
     const link = outsideLink(o.outsideLink ?? '', 'outsideLink');
-    if (link && !room) throw new WorkforceError('bad_request', 'Only a meeting (room) has a link.', { details: { param: 'outsideLink' } });
+    if (link && !meeting) throw new WorkforceError('bad_request', 'Only a meeting (room) has a link.', { details: { param: 'outsideLink' } });
     // F-52: a person with the right to start chats, with agents of their spaces and active people – the owner only when named.
-    const members = who.person ? personNewChat(ctx, who.person, o) : { agentIds: ids(o, 'agentIds', 50), spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
-    const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(room ? { settings: { room: true as const, ...(link ? { outsideLink: link } : {}) } } : {}) });
+    const members = who.person ? personNewChat(ctx, who.person, o, meeting) : { agentIds: (meeting ? optIds(o, 'agentIds', 50) : ids(o, 'agentIds', 50)) ?? [], spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
+    const title = optText(o, 'title', { max: 120, allowEmpty: true });
+    if (restricted && !title?.trim()) throw new WorkforceError('bad_request', 'An invite-only meeting needs a title.', { details: { param: 'title' } });
+    const everyone = access === 'company'; // chat/everyone.ts: each person is in it and lists it, also who joins later
+    const marks: Partial<ConversationSettings> = { ...(room ? { room: true } : {}), ...(everyone ? { everyone } : {}), ...(restricted ? { meeting: 'restricted' } : {}), ...(link ? { outsideLink: link } : {}) };
+    const conversation = chats.create({ title, ...members, createdBy: who.id, ...(meeting ? { settings: marks } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) saidHere(ctx.services, ctx.scope, chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) }));
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;
-    return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true, ...(made.settings.outsideLink ? { outsideLink: made.settings.outsideLink } : {}) } : {} } : made; // theirs, in their view, none of the owner's settings
+    return who.person ? { ...made, createdBy: HUMAN_ID, settings: meeting ? marks : {} } : made; // theirs, in their view, none of the owner's settings
   });
   table.add('chats.update', { agent: chatNeed, params: {
     type: 'object',
@@ -164,11 +178,32 @@ export function register(table: HandlerTable): void {
     checkDeviceSettings(ctx, settings);
     const conversationId = id(o);
     actorOf(ctx).mayAct(conversationId);
+    // An invite-only meeting: who else comes in is a person's decision, never an agent's (chat/members-change.ts holds the members).
+    if (settings && ['guests', 'outsideLink', 'outsideAgents'].some((key) => key in settings) && !isPersonScope(ctx.scope) && isRestricted(ctx.services.chats.get(conversationId)?.settings ?? {})) {
+      throw new WorkforceError('forbidden', 'Only a person changes who can come into an invite-only meeting.', { details: { conversationId } });
+    }
     if (settings && 'parentId' in settings) { // B-078: checked and written by chat/children.ts, never as a plain setting
       setParent(ctx.services, conversationId, settings.parentId ?? null, HUMAN_ID);
       delete settings.parentId;
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings }, HUMAN_ID);
+  });
+  table.add('chats.oldLines', { agent: 'open', params: {
+    type: 'object',
+    description: 'what `settings.keep` with this time would take from the chat today; offer: a chat without a time that is worth asking about (runtime/chat/old-lines.ts).',
+    properties: { id: { type: 'string', maxLength: 128 }, keep: { type: 'string', enum: [...KEEP_TIMES] } },
+    required: ['id', 'keep'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const who = actorOf(ctx);
+    const { chat } = who.reads(id(o));
+    who.mayAct(chat.id); // only whoever can set the time is asked
+    return oldLines(ctx.services, chat, o.keep as KeepTime, ctx.services.clock.now());
+  });
+  table.add('chats.oldRemoved', { ...PEOPLE, params: { type: 'object', description: 'Per chat: messages from before this time went from this PC as old – a phone that was away lets its copies go too.' } }, (_params, ctx) => {
+    const who = actorOf(ctx);
+    return oldRemoved(ctx.services.db).filter((chat) => who.access(chat.conversationId));
   });
   table.add('chats.thread', { ...PEOPLE, params: {
     type: 'object',
@@ -195,6 +230,8 @@ export function register(table: HandlerTable): void {
     if (who.person) return personMembers(ctx, who, o).map(who.member); // who started it changes its members (people/rpc-chats.ts)
     const change = { add: optIds(o, 'add', 50), remove: optMemberIds(o, 'remove', 50), lead: optId(o, 'lead') };
     who.mayAct(id(o));
+    // This call writes as the person of this PC, so for an invite-only meeting an agent's or a plugin's scope must not add.
+    if (change.add?.length && !isPersonScope(ctx.scope) && isRestricted(ctx.services.chats.get(id(o))?.settings ?? {})) throw new WorkforceError('forbidden', INVITED_ADD, { details: { conversationId: id(o) } });
     return ctx.services.chats.setMembers(id(o), change, HUMAN_ID);
   });
   table.add('chats.archive', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {

@@ -3,13 +3,15 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { createServer, type AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { approvedPhone, grantPhone, linkProfile, ownerOf, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { siblings as sameProfile } from '../../../src/runtime/remote/profile-pc.ts';
-import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { companyAnswers, companyRuns, listCompanies } from '../../../src/runtime/root/companies.ts';
+import { RUNTIME_FILE } from '../../../src/shared/model/companies.ts';
 import { createForProfile, dropHandedCode, followProfile, handedCode, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, renamedElsewhere, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { withOwnFacts } from '../../../src/runtime/tools/builtin/companies.ts';
 import { ownLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
@@ -492,6 +494,57 @@ test('one accepted phone: explicit siblings only, one ticket each, scoped to thi
   assert.throws(() => takePhone(tickets[1], 'company-3'), /Approve/);
   assert.notEqual((results[0] as typeof info).id, info.id);
   assert.deepEqual(results, [{ ...info, id: (results[0] as typeof info).id }, null]);
+});
+
+test('a chosen company that has ended is started for the phone, also when another program has its old process number; one that runs is not', async (t) => {
+  const { app, other } = fixture('phone-old-number');
+  const info = { id: 'dev_1234567890', pub: Buffer.alloc(32, 1).toString('base64url'), kind: 'phone' as const, addresses: [], name: 'Phone' };
+  const listening = async () => {
+    const server = createServer((socket) => { socket.on('error', () => {}); });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    return { server, port: (server.address() as AddressInfo).port };
+  };
+  const says = (dir: string, port: number) => writeFileSync(path.join(dir, RUNTIME_FILE), JSON.stringify({ port, token: 'test', pid: process.pid })); // this process lives, as the other program does
+  const ended = other('company-2').dataDir;
+  const up = other('company-3').dataDir;
+  const [gone, runs, next] = [await listening(), await listening(), await listening()];
+  t.after(() => { runs.server.close(); next.server.close(); });
+  await new Promise((resolve) => { gone.server.close(resolve); });
+  says(ended, gone.port);
+  says(up, runs.port);
+  assert.equal(companyRuns(ended), true, 'by its process number alone it looks as if it ran');
+  const opened: unknown[] = [];
+  const asked: Array<{ dir: string; up: boolean }> = [];
+  const grants = await linkProfile(app, ['company-2', 'company-3'], async (input) => {
+    opened.push(input);
+    setTimeout(() => says(ended, next.port), 300); // the app answers at once, the company is up a little later
+  }, async (dir) => {
+    asked.push({ dir, up: await companyAnswers(dir) });
+    return { grant: { dir } };
+  })(info);
+  assert.deepEqual(opened, [{ id: 'company-2', background: true }], 'only the one that has ended is started, and no window comes up');
+  assert.deepEqual(asked.sort((a, b) => a.dir.localeCompare(b.dir)), [{ dir: ended, up: true }, { dir: up, up: true }], 'and asked once it answers');
+  assert.deepEqual(grants, [{ dir: ended }, { dir: up }]);
+});
+
+test('a company whose next run takes its old port is asked for the phone only once that run has written its own token', async (t) => {
+  const { app, other } = fixture('phone-old-port');
+  const info = { id: 'dev_1234567890', pub: Buffer.alloc(32, 1).toString('base64url'), kind: 'phone' as const, addresses: [], name: 'Phone' };
+  const { dataDir: dir } = other('company-2');
+  const file = path.join(dir, RUNTIME_FILE);
+  const server = createServer((socket) => { socket.on('error', () => {}); });
+  const listen = (port: number) => new Promise<void>((resolve) => { server.listen(port, '127.0.0.1', resolve); });
+  await listen(0);
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => { server.close(resolve); });
+  t.after(() => server.close());
+  const says = (token: string) => writeFileSync(file, JSON.stringify({ port, token, pid: process.pid })); // this process lives, as the program with the old number does
+  says('old');
+  const grants = await linkProfile(app, ['company-2'], async () => {
+    await listen(port);
+    setTimeout(() => says('new'), 1_000); // a busy PC: it listens, and its runtime.json comes later
+  }, async () => ({ grant: { token: (JSON.parse(readFileSync(file, 'utf8')) as { token: string }).token } }))(info);
+  assert.deepEqual(grants, [{ token: 'new' }], 'the old one is refused, and the phone would miss this company');
 });
 
 test('a phone that cancels before a sibling is asked, or before it takes its ticket, is added to no further company', async () => {

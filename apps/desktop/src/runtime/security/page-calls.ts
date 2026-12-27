@@ -33,7 +33,7 @@ export const PAGES_MAY: ReadonlySet<string> = new Set<MethodName>([
 
 /** The events a page may hear, on the topics it asked for. */
 export const PAGES_HEAR: ReadonlySet<EventName> = new Set<EventName>([
-  'conversation.upserted', 'conversation.removed', 'message.created', 'message.updated', 'message.removed',
+  'conversation.upserted', 'conversation.removed', 'message.created', 'message.updated', 'message.removed', 'messages.oldRemoved',
   'task.upserted', 'task.removed', 'calendar.upserted', 'calendar.removed',
   'agent.upserted', 'agent.removed', 'agent.activity', 'run.upserted', 'space.upserted', 'person.upserted', 'person.removed',
   'knowledge.upserted', 'knowledge.removed', 'skills.changed', 'modes.changed', 'media.upserted',
@@ -69,7 +69,7 @@ const APPOINTMENT = [
 /** What a plugin's code has of a model account (no page has one): not where its login or key is kept, nor an address that may hold one. */
 const ACCOUNT = [
   'id', 'provider', 'label', 'auth', 'state', 'plan', 'email', 'limits', 'coolingUntil', 'priority', 'enabled', 'detected', 'deviceId',
-  'credits', 'prepaidOnly', 'extraUsage', 'thisPcOnly', 'hold', 'tone', 'createdAt', 'checkedAt',
+  'credits', 'prepaidOnly', 'extraUsage', 'thisPcOnly', 'hold', 'createdAt', 'checkedAt',
 ] as const satisfies ReadonlyArray<keyof Account>;
 
 /** These fields of a row, where it has them. */

@@ -115,7 +115,7 @@ final class ShortcutRule {
     }
 
     /** May a shortcut that the app `from` declares be listed and started? Its app starts it with its own rights, Autark only what is open to
-     *  every app. `carries`: its intent has an address, a type, extras or a clip; that goes to its own app only, another one just opens. */
+     *  every app. `carries`: its intent has an address, a type, extras, a clip or an identifier; that goes to its own app only, another one just opens. */
     static boolean shortcut(String action, String from, Target target, boolean carries) {
         return target.exported && target.enabled && target.free() && !"android".equals(target.pkg) && !calls(action) && (!carries || target.pkg.equals(from));
     }
@@ -139,6 +139,13 @@ final class ShortcutRule {
         if (front.equals(pkg)) return !pkg.equals(before) || came || passedMs >= STILL_MS ? pkg : null;
         return !before.isEmpty() && isNew(before, front, home) && looks >= LED_ON ? front : null;
     }
+
+    /**
+     * `pkg` is in front: is it unknown whether the entry itself came up? It is when `pkg` was in front already (`before`): a page that closed
+     * itself leaves the one from before there, which looks the same from here. No app named before may have been this one. `sole`: the entry
+     * is the app itself, so its being in front is all there is to know.
+     */
+    static boolean unsure(String pkg, String before, boolean sole) { return before.isEmpty() ? !sole : before.equals(pkg); }
 
     /** Is it worth another look after `passedMs`? For `waitMs` always, then only while something new is in front that has not stayed long enough. */
     static boolean lookAgain(String before, String front, String home, long passedMs, long waitMs) {

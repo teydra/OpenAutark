@@ -20,7 +20,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect, connectYes, phoneClient, startRuntime } from '../e2e/lib/runtime-client.mjs';
@@ -116,17 +115,6 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   await linked(rpc, laptopId, 'Laptop to be online');
   await linked(laptop.client, mine.deviceId, 'this device to be online for Laptop');
 
-  /** The devices list as each PC holds it, with the line of its change list: what a step says when the two do not agree. */
-  const rowsOf = (dataDir) => {
-    const db = new DatabaseSync(path.join(dataDir, 'workforce.db'), { readOnly: true, timeout: 5_000 });
-    try {
-      return db.prepare(`SELECT d.n, d.self, d.name, d.user_n AS user, d.security, d.security_at AS securityAt, f.l, f.at, f.by FROM devices d LEFT JOIN feed f ON f.kind = 'devices' AND f.id = CAST(d.n AS TEXT) ORDER BY d.n`).all()
-        .map((one) => ({ ...one, security: one.security ? JSON.parse(one.security).mode ?? one.security : null }));
-    } catch (error) { return String(error); } finally { db.close(); }
-  };
-  const lists = (when) => t.diagnostic(`devices ${when}: here ${JSON.stringify(rowsOf(profile))}; on Laptop ${JSON.stringify(rowsOf(laptopData))}`);
-  lists('after linking');
-
   // ---- what each PC really has ----
   const folders = {
     here: path.join((await rpc.call('system.root')).path, 'plugins'),
@@ -145,9 +133,11 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   const row = (id, title) => group(id).locator('.set-row', { has: page.locator('.set-row-label', { hasText: title }) });
   const says = (locator, text, ms = 60_000) => locator.filter({ hasText: text }).first().waitFor({ timeout: ms });
   const shot = async (name, at) => { await at?.scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
-  const open = async () => { await page.evaluate(() => { location.hash = '#/settings/plugins'; }); await group('plugin-search').waitFor({ timeout: 15_000 }); };
+  const open = async () => { await page.evaluate(() => { location.hash = '#/settings/plugins'; }); await group('plugin-device').waitFor({ timeout: 60_000 }); };
+  const tab = (name) => page.getByRole('radiogroup', { name: 'Plugins' }).getByRole('radio', { name, exact: true }).click({ timeout: 15_000 });
   const device = page.getByRole('combobox', { name: 'Device', exact: true });
   const pick = async (name) => {
+    await tab('Installed');
     await device.click();
     await page.getByRole('option', { name }).click({ timeout: 10_000 });
     await (name === 'Laptop' ? group('device-plugins') : group('plugins')).waitFor({ timeout: 10_000 });
@@ -156,12 +146,12 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   const ways = search.getByRole('radiogroup', { name: 'Install on' });
   const way = (label) => ways.getByRole('radio', { name: label, exact: true });
   const yes = search.getByRole('button', { name: 'Install', exact: true });
-  const ask = async (title) => { await search.getByRole('button', { name: `Install ${title}`, exact: true }).click({ timeout: 30_000 }); await ways.waitFor({ timeout: 30_000 }); };
+  const ask = async (title) => { await tab('Discover'); await search.getByRole('button', { name: `Install ${title}`, exact: true }).click({ timeout: 30_000 }); await ways.waitFor({ timeout: 30_000 }); };
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
   let off = false; // Laptop is stopped
   /** One step of the story; what it saw stays as a picture when it failed, and the next one begins with Laptop on and a page about this device that asks nothing. */
-  const part = (name, run, options = {}) => t.test(name, options, async () => {
+  const part = (name, run) => t.test(name, async () => {
     try { await run(); } catch (error) {
       await page.screenshot({ path: path.join(shots, `failed-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`) }).catch(() => undefined);
       await page.keyboard.press('Escape').catch(() => undefined);
@@ -178,20 +168,12 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   });
 
   await open();
-  await device.waitFor({ timeout: 60_000 });
   await until(onLaptop, (one) => one?.online && one.knows, 'Laptop to say what it has');
 
   // Laptop runs in Trust AI mode from its first start and nobody changed that: this device has to know it, or it says that Laptop asks.
-  // `todo`: the fault is in the devices list both PCs keep (devices/sync/kinds/numbers.ts), not in the plugins; it shows in the log and does not fail the run.
   await part('0 this device knows how safe Laptop is set', async () => {
-    try { await until(onLaptop, (one) => one?.install === 'run', 'this device to know that Laptop asks nothing', 30_000); } catch (error) {
-      lists('30 s later');
-      // said once more by a change, so that the steps after this one show what they are about
-      for (const mode of ['secure', 'trust']) await laptop.client.call('settings.update', { security: { mode } });
-      try { await until(onLaptop, (one) => one?.install === 'run', 'this device to know it after a change on Laptop', 30_000); } finally { lists('after a change on Laptop'); }
-      throw error;
-    }
-  }, { todo: 'a linked PC keeps its security mode to itself until it changes there' });
+    await until(onLaptop, (one) => one?.install === 'run', 'this device to know that Laptop asks nothing', 30_000);
+  });
 
   await part('1 plain Install is this device alone', async () => {
     await ask('Garden');
@@ -224,8 +206,9 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await until(() => stageOf('mila.garden'), (stage) => stage === 'done', 'Laptop to say it is done');
     await pick('Laptop');
     await says(row('device-plugins', 'Garden'), 'Runs there, and has a dashboard');
-    await says(row('plugin-search', 'Garden'), 'Installed there');
     await shot('2-laptop-page');
+    await tab('Discover');
+    await says(row('plugin-search', 'Garden'), 'Installed there');
     await pick('Studio PC');
   });
 
@@ -239,6 +222,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await shot('3-install-while-off', ways);
     await yes.click();
     await until(() => has('here', 'recipes'), Boolean, 'Recipes on this device');
+    await tab('Installed');
     const order = row('plugin-orders', 'Recipes');
     await says(order, 'Laptop: installs it when it is back online');
     await shot('3-waits-for-laptop', order);
@@ -294,6 +278,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   });
 
   await part('5b the question says it is for phones before the yes', async () => {
+    await tab('Discover');
     await search.getByRole('button', { name: 'Steps on other devices', exact: true }).click();
     await ways.waitFor({ timeout: 30_000 });
     await says(row('plugin-search', 'Steps'), 'Its dashboard shows on phones only.', 10_000);
@@ -309,6 +294,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     await way('All my devices').check();
     await yes.click();
     await until(() => has('here', 'tides'), Boolean, 'Tides on this device');
+    await tab('Installed');
     const order = row('plugin-orders', 'Tides');
     await order.getByRole('button', { name: 'Pause everywhere Tides', exact: true }).click({ timeout: 30_000 });
     await order.getByRole('button', { name: 'Resume everywhere Tides', exact: true }).waitFor({ timeout: 30_000 });
@@ -338,6 +324,7 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     const { asks } = await until(() => laptop.client.call('plugins.devices', {}), (list) => list.asks.length === 1, 'the question on Laptop');
     assert.deepEqual([asks[0].plugin, asks[0].want], ['mila.reading', 'install']);
     await until(() => stageOf('mila.reading'), (stage) => stage === 'asks', 'this device to know that it waits there');
+    await tab('Installed');
     await says(row('plugin-orders', 'Reading'), 'Laptop: waits for a yes there');
     await shot('6-waits-for-a-yes', row('plugin-orders', 'Reading'));
     await page.waitForTimeout(5_000); // longer than an order without a question takes
@@ -406,8 +393,8 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
     const named = (client) => client.call('devices.list').then((list) => list.find((one) => one.id === laptopId)?.name);
     await rpc.call('devices.rename', { id: laptopId, name: 'Kitchen laptop' });
     assert.equal(await named(rpc), 'Kitchen laptop');
-    try { await until(() => named(laptop.client), (name) => name === 'Kitchen laptop', 'Laptop to hear its new name', 30_000); } finally { lists('after the new name'); }
-  }, { todo: 'devices.rename does not tell the devices list that is kept alike' });
+    await until(() => named(laptop.client), (name) => name === 'Kitchen laptop', 'Laptop to hear its new name', 30_000);
+  });
 
   assert.deepEqual(errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text)), [], 'no renderer errors');
 });

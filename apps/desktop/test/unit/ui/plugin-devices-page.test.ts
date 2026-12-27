@@ -12,7 +12,7 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 
 const here = plugin('tides', { store: { id: ID, owner: 'maria-k', url: REPO, since: '2027-01-05' } });
 /** The page keeps the very setup it is given, so an answer may change what the page reads next. */
-const begin = async (setup: Setup) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); await at.click('Install Tides'); return at; };
+const begin = async (setup: Setup) => { const at = await page(Object.assign(setup, { discover: true, list: [], store, ...setup })); await at.click('Install Tides'); return at; };
 /** What the question says, from its title on. */
 const asked = (text: string) => text.slice(text.search(/(Install|Update) Tides by/));
 
@@ -22,6 +22,8 @@ test('with one device nothing is new: no choice, no word about devices, and no b
   assert.deepEqual(at.ways(), []);
   assert.doesNotMatch(at.text(), /This device|Install on|other devices/);
   const had = await page({ list: [here], store, devices: having([desk]) });
+  assert.doesNotMatch(had.buttons().join(), /other devices/);
+  await had.tab('Discover');
   assert.doesNotMatch(had.buttons().join(), /other devices/);
 });
 

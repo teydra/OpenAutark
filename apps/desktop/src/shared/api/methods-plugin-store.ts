@@ -112,9 +112,9 @@ declare module '../api/methods.ts' {
   interface Methods {
     /**
      * The store: the best matches for `query`, or without one the newest listed first, at most 50. `total`: how many match.
-     * `at`: the day the list was written.
+     * `at`: the day the list was written. `notYet`: the store is not open yet, so there is nothing to show and nothing wrong.
      */
-    'plugins.find': { params: { query?: string }; result: { at: string; total: number; plugins: StorePlugin[] } };
+    'plugins.find': { params: { query?: string }; result: { at: string; total: number; plugins: StorePlugin[]; notYet?: true } };
     /**
      * Installs a plugin from the store, or updates the installed one, in two steps. The first fetches its files to a side
      * folder and only says what it can access. The second installs exactly those files: an agent sends the same call again,

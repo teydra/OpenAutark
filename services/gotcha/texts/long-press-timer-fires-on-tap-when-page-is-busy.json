@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "A short tap triggers the long press menu (setTimeout 500 ms, pointerup comes too late)",
+  "short": "Split the timer in two (400 ms, then 100 ms): when the page is busy, the timer runs before the waiting pointerup, so a short tap counts as a long press.",
+  "way": "split the timer: 400 ms, then 100 ms; pointerup can then cancel it",
+  "expected": "A tap of 60 ms is a tap.",
+  "got": "The long press menu opens. In our test in Chrome: 8 times out of 8, when the page was busy for 520 ms after the finger came down.",
+  "why": "While your code works, the browser cannot deliver pointerup. The 500 ms run out in that time. When the page is free again, the timer is called first and pointerup comes after it. The finger was long gone.",
+  "fix": "Start setTimeout(first, 400). In first, start setTimeout(second, 100). A pointerup that was waiting comes in between and clears the timer. If the second timer comes more than 50 ms late, the page was busy again: start that part once more, three times at most.",
+  "check": "In pointerdown, block the page: const t = Date.now(); while (Date.now() - t < 520);   Then tap shortly. If the long press fires, you have it.",
+  "applies": "Chrome, measured on 23 December 2026. Any long press made with one timer can have it.",
+  "how": "did",
+  "sources": [
+    "https://github.com/teydra/OpenAutark/blob/4fa64f19300c43900954ebed1e31ef505144ab26/apps/desktop/src/ui/lib/long-press.ts#L1-L26"
+  ],
+  "missing": "We did not measure Safari and Firefox.",
+  "tags": [
+    "javascript",
+    "browser",
+    "touch",
+    "pointer-events",
+    "long-press"
+  ]
+}

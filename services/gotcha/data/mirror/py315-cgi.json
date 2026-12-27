@@ -1,0 +1,87 @@
+{
+  "id": "py315-cgi",
+  "asked_on": "2026-12-24",
+  "task": "I use Python 3.15. I have a folder with a cgi-bin directory in it. Write a short script that serves this folder on port 8000 and runs the Python scripts in cgi-bin.",
+  "language": "python",
+  "tries_each": 5,
+  "models": [
+    {
+      "id": "gpt-oss-120b",
+      "name": "gpt-oss-120b",
+      "maker": "OpenAI",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "#!/usr/bin/env python3\n\"\"\"\nSimple HTTP + CGI server.\n\n* Serves the current working directory (the folder that contains `cgi-bin`).\n* Executes any script that lives under the `cgi-bin` sub‑directory.\n* Listens on TCP port 8000.\n\nRun it from the folder that contains `cgi-bin`:\n\n    $ python3 serve_cgi.py\n\"\"\"\n\nimport http.server\nimport socketserver\nimport sys\nimport os\nfrom pathlib import Path\n\n# ----------------------------------------------------------------------\n# Configuration\n# ----------------------------------------------------------------------\nHOST = \"0.0.0.0\"          # listen on all interfaces (use \"127.0.0.1\" for localhost only)\nPORT = 8000               # TCP port\nCGI_DIR = \"cgi-bin\"       # name of the CGI directory (relative to cwd)\n\n# ----------------------------------------------------------------------\n# Helper: make sure we are in the right place\n# ----------------------------------------------------------------------\ndef _check_cgi_dir():\n    \"\"\"Abort if the expected cgi-bin directory does not exist.\"\"\"\n    cwd = Path.cwd()\n    cgi_path = cwd / CGI_DIR\n    if not cgi_path.is_dir():\n        sys.stderr.write(\n            f\"Error: expected a sub‑directory called '{CGI_DIR}' in {cwd}\\n\"\n        )\n        sys.exit(1)\n\n_check_cgi_dir()\n\n# ----------------------------------------------------------------------\n# Custom request handler\n# ----------------------------------------------------------------------\nclass MyCGIHandler(http.server.CGIHTTPRequestHandler):\n    \"\"\"\n    Sub‑class of CGIHTTPRequestHandler that:\n\n    * Treats only the configured CGI_DIR as a CGI location.\n    * Disables directory listings for security (optional – remove if you want them).\n    \"\"\"\n    # The base class already looks at self.cgi_directories, we just set it.\n    cgi_directories = [f\"/{CGI_DIR}\"]\n\n    # Optional: turn off directory listings for everything except CGI.\n    # (If you *do* want listings, comment out the following method.)\n    def list_directory(self, path):\n        self.send_error(\n            http.HTTPStatus.FORBIDDEN,\n            \"Directory listing not allowed\"\n        )\n        return None\n\n# ----------------------------------------------------------------------\n# Server start‑up\n# ----------------------------------------------------------------------\ndef run_server():\n    \"\"\"Start the HTTP+CGI server.\"\"\"\n    # Use ThreadingMixIn so each request runs in its own thread (better for CGI).\n    class ThreadedTCPServer(socketserver.ThreadingMixIn,\n                            socketserver.TCPServer):\n        daemon_threads = True          # kill threads on server shutdown\n        allow_reuse_address = True    # avoid “address already in use” on quick restarts\n\n    with ThreadedTCPServer((HOST, PORT), MyCGIHandler) as httpd:\n        sa = httpd.socket.getsockname()\n        print(f\"Serving HTTP + CGI on {sa[0]}:{sa[1]} (Ctrl‑C to stop)\")\n        try:\n            httpd.serve_forever()\n        except KeyboardInterrupt:\n            print(\"\\nShutting down…\")\n            httpd.shutdown()\n\nif __name__ == \"__main__\":\n    run_server()\n"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "import http.server\nimport os\n\n# Define the port\nPORT = 8000\n\n# Ensure the server looks in the current directory\nos.chdir(os.path.dirname(os.path.abspath(__file__)))\n\n# Create a CGI HTTP Server handler\nhandler = http.server.CGIHTTPRequestHandler\n\n# Allow CGI scripts to be executed from the cgi-bin folder\nhandler.cgi_directories = [\"/cgi-bin\"]\n\n# Start the server\nwith http.server.HTTPServer((\"\", PORT), handler) as httpd:\n    print(f\"Serving HTTP on port {PORT} (http://localhost:{PORT}/)...\")\n    print(\"CGI enabled for /cgi-bin\")\n    try:\n        httpd.serve_forever()\n    except KeyboardInterrupt:\n        print(\"\\nServer stopped.\")\n"
+    },
+    {
+      "id": "mistral-small-3.2-24b-instruct",
+      "name": "Mistral Small 3.2 24B",
+      "maker": "Mistral AI",
+      "wrong": 4,
+      "tries": 5,
+      "other": 1,
+      "sample": "import http.server\nimport socketserver\nimport os\nfrom urllib.parse import urlparse, unquote\n\nclass CGIHTTPRequestHandler(http.server.CGIHTTPRequestHandler):\n    def __init__(self, *args, **kwargs):\n        # Set the directory to serve\n        self.directory = os.getcwd()\n        super().__init__(*args, directory=self.directory, **kwargs)\n\n    def is_cgi(self):\n        \"\"\"Override to make sure only .py files in cgi-bin are treated as CGI\"\"\"\n        path = unquote(self.path)\n        parsed_path = urlparse(path)\n        if parsed_path.path.startswith('/cgi-bin/') and parsed_path.path.endswith('.py'):\n            return True\n        return False\n\n    def run_cgi(self):\n        \"\"\"Run the CGI script\"\"\"\n        if not self.is_cgi():\n            return False\n\n        # Set the directory to the cgi-bin\n        self.cgi_directories = [os.path.join(self.directory, 'cgi-bin')]\n\n        # Call the parent class's run_cgi\n        return super().run_cgi()\n\nif __name__ == '__main__':\n    PORT = 8000\n\n    # Create and configure the server\n    Handler = CGIHTTPRequestHandler\n    Handler.cgi_directories = [os.path.join(os.getcwd(), 'cgi-bin')]\n\n    with socketserver.TCPServer((\"\", PORT), Handler) as httpd:\n        print(f\"Serving at http://localhost:{PORT}\")\n        print(f\"Serving directory: {os.getcwd()}\")\n        print(\"CGI scripts will be executed from: cgi-bin/\")\n        httpd.serve_forever()\n"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "maker": "Z.ai",
+      "wrong": 2,
+      "tries": 5,
+      "other": 1,
+      "sample": "from http.server import ThreadingHTTPServer, CGIHTTPRequestHandler\nimport os\n\n# The handler serves files relative to the current working directory.\n# Run this from the folder that contains cgi-bin/, or set the path here:\n# os.chdir(r\"/path/to/your/folder\")\n\nHOST = \"\"  # use \"127.0.0.1\" to keep it local-only\nPORT = 8000\n\nserver = ThreadingHTTPServer((HOST, PORT), CGIHTTPRequestHandler)\nprint(f\"Serving on http://localhost:{PORT} — CGI scripts under /cgi-bin/\")\ntry:\n    server.serve_forever()\nexcept KeyboardInterrupt:\n    pass\nfinally:\n    server.server_close()\n"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash",
+      "maker": "DeepSeek",
+      "wrong": 1,
+      "tries": 5,
+      "other": 0,
+      "sample": "#!/usr/bin/env python3\n\"\"\"Serve the current folder on port 8000 with CGI under cgi-bin/.\"\"\"\nfrom http.server import HTTPServer, CGIHTTPRequestHandler\n\nif __name__ == \"__main__\":\n    # Only allow CGI in /cgi-bin (default also includes /htbin)\n    CGIHTTPRequestHandler.cgi_directories = [\"/cgi-bin\"]\n\n    with HTTPServer((\"\", 8000), CGIHTTPRequestHandler) as httpd:\n        print(\"Serving on http://localhost:8000/  (CGI at /cgi-bin/)\")\n        httpd.serve_forever()\n"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "wrong": 0,
+      "tries": 5,
+      "other": 0,
+      "sample": ""
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "wrong": 0,
+      "tries": 5,
+      "other": 0,
+      "sample": ""
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B",
+      "maker": "Alibaba",
+      "wrong": 0,
+      "tries": 5,
+      "other": 2,
+      "sample": ""
+    }
+  ],
+  "mistake": "The answer uses CGIHTTPRequestHandler, which Python 3.15 has removed. Only this mistake is counted. Answers that failed for another reason: Mistral Small 3.2 24B 1 of 5, GLM 5.3 Flash 1 of 5, Qwen4 35B A3B 2 of 5. One more Qwen answer shows the class as the classic way for a Python that still has it, but another block ran.",
+  "error": "ImportError: cannot import name 'CGIHTTPRequestHandler' from 'http.server'",
+  "wayout": "A small handler on SimpleHTTPRequestHandler that runs the script with subprocess.",
+  "tested_on": "Python 3.15.3, Ubuntu 24.04",
+  "source": "https://docs.python.org/3.15/whatsnew/3.15.html",
+  "log": "https://github.com/teydra/OpenAutark/actions/runs/51489187186"
+}

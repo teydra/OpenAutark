@@ -20,6 +20,7 @@ import { OFFSET_SCHEMA, type Anchor, type Offset, type Spot } from './anchors.ts
 import { deviceAction, onThisPc, type RefLabels, type WindowApps } from './seen.ts';
 import type { ComputerService } from './service.ts';
 import { callerOf } from './lease.ts';
+import { ASKED_ARG } from './tool-notes.ts';
 import { BATCH_MAX, said } from './flow-tools.ts';
 import { BOX_SCHEMA } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
@@ -62,6 +63,7 @@ const STEP_PROPS = {
   durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For drag: how long it takes; sliders, timelines and selections follow a slow one.' },
   expect: EXPECT_ARG,
   motion: { type: 'string', enum: [...MOTION_STYLES], description: 'How the pointer moves: human (the default, a hand-like curve in the style of the person recorded), glide (short and visible) or instant.' },
+  asked: ASKED_ARG,
 };
 const STEPS_PROP = {
   type: 'array', minItems: 1, maxItems: BATCH_MAX, items: { type: 'object' },
@@ -72,7 +74,7 @@ interface Fields {
   ref?: string; name?: string; automationId?: string; role?: string; window?: number;
   x?: number; y?: number; coords?: 'screen' | 'screenshot'; value?: string; box?: Area; key?: string; repeat?: number; dx?: number; dy?: number;
   from?: { ref?: string; x?: number; y?: number }; to?: { ref?: string; x?: number; y?: number }; by?: Offset; durationMs?: number;
-  expect?: ActExpectation; motion?: MotionStyle;
+  expect?: ActExpectation; motion?: MotionStyle; asked?: boolean;
 }
 type Act = WithWait<Fields & { action?: Action }>;
 type ActCall = Act & { steps?: unknown[] };
@@ -102,7 +104,9 @@ function planOf(step: Act): Plan {
   const clicks = action in CLICKS ? CLICKS[action as keyof typeof CLICKS] : undefined;
   const point = args.x !== undefined || args.y !== undefined;
   const element = !clicks && !TAKES[action] || clicks && !point && (ELEMENT_ACTIONS as readonly string[]).includes(action);
-  const takes = TAKES[action] ?? (clicks && !element ? [...FIND, ...POINT] : clicks ? [...ELEMENT_FIELDS, ...POINT] : ELEMENT_FIELDS);
+  const own = TAKES[action] ?? (clicks && !element ? [...FIND, ...POINT] : clicks ? [...ELEMENT_FIELDS, ...POINT] : ELEMENT_FIELDS);
+  const closes = action === 'window_close' || action === 'press' || action === 'invoke' || Boolean(clicks); // own-windows.ts
+  const takes = closes ? [...own, 'asked'] : own;
   const extra = Object.keys(args).filter((key) => args[key as keyof Fields] !== undefined && key !== 'motion' && !takes.includes(key));
   if (extra.length) {
     const front = (action === 'press') && extra.some((key) => (FIND as readonly string[]).includes(key));
@@ -110,12 +114,12 @@ function planOf(step: Act): Plan {
   }
   const named = args.name !== undefined || args.automationId !== undefined || args.role !== undefined;
   if (element) {
-    const { coords: _coords, ...own } = args;
-    return { by: 'act', args: given({ ...own, action }) };
+    const { coords: _coords, ...rest } = args;
+    return { by: 'act', args: given({ ...rest, action }) };
   }
   if (action === 'press') {
     if (!args.key) throw bad('press needs key, e.g. "ctrl+s".');
-    return { by: 'key', args: given({ keys: args.key, repeat: args.repeat }) };
+    return { by: 'key', args: given({ keys: args.key, repeat: args.repeat, asked: args.asked }) };
   }
   if (action === 'drag') return { by: 'drag', args: dragArgs(args) };
   if (action === 'type') {
@@ -137,7 +141,7 @@ function planOf(step: Act): Plan {
   const place = point ? { x: args.x, y: args.y, coords: args.coords } : { at: args.ref === undefined ? undefined : { ref: args.ref } };
   return {
     by: clicks ? 'click' : 'scroll',
-    args: given({ ...place, dx: args.dx, dy: args.dy, ...clicks, motion: args.motion }),
+    args: given({ ...place, dx: args.dx, dy: args.dy, ...clicks, motion: args.motion, asked: args.asked }),
     ...(!point && args.ref === undefined && named ? { find: 'at' as const } : {}),
   };
 }
@@ -235,7 +239,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts in a window: on a UI element by its ref, with the mouse or with the keyboard. The ref comes from computer.ui_tree; the window can be on this PC or a linked one. invoke, set_value, toggle, select, expand and collapse need no mouse, so they run while someone else uses the PC and are the first choice; it acts only while the element still matches what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: they share mouse and keyboard with whoever sits there. A secret goes in as its handle (secret://<id>) through set_value or type. The handle of an input recording (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its own window, the one named or the one in front; the answer says what differed and what the window did. Several actions go in one call as steps, in order, stopping at the first that fails.",
+    description: "Acts in a window: on a UI element by its ref, or by mouse or keyboard. Refs come from computer.ui_tree; linked PCs work too. invoke, set_value, toggle, select, expand and collapse need no mouse, so they work beside someone using the PC: first choice, and only while the element still is what I saw. click, hover, wheel and drag move the real pointer, type and press go to the window in front: shared with the person. I close windows I opened once done ([yours] in computer.windows), others only if the person asked (asked: true). A secret goes in as its handle (secret://<id>) through set_value or type. An input recording's handle (computer.record_input: a PIN pad, a drawing) enters its clicks once through type, in its window, named or in front; the answer says what differed and happened. Steps run several actions in one call, in order, until one fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true, more: stepNeeds },

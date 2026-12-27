@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { createLocalUser, listLocalUsers, openLocalUser } from '../../../src/runtime/root/local-users.ts';
+import { createLocalUser, listLocalUsers, openLocalUser, usersApart, withLocalUser } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, LEGACY, profileFile } from '../../../src/runtime/root/person.ts';
 import { localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
@@ -74,6 +74,32 @@ test('adding a namesake and switching back leave existing links, photos, setting
   assert(old.every((company, i) => profileLogins(company) === stores[i]));
 });
 
+test('companies from before there were users are one row, which any of their ids opens; an added user has their own', (t) => {
+  const { app, setup, restart } = pc();
+  const [here, other, bare] = [randomUUID(), randomUUID(), randomUUID()];
+  const store = randomUUID();
+  bind(setup(1).dataDir, { id: here, storeId: LEGACY });
+  bind(setup(2, 'Dana Day').dataDir, { id: other, storeId: store });
+  bind(setup(3, '').dataDir, { id: bare, storeId: randomUUID() });
+  const added = createLocalUser(app, 'Lou');
+  bind(setup(4, 'Lou').dataDir, { id: added.id, storeId: added.id });
+  const rows = () => listLocalUsers(restart()).map((row) => row.id).sort();
+  const opened = (id: string) => openLocalUser(restart(), id).companies.map((row) => row.id);
+  assert.deepEqual(rows(), [here, other, bare, added.id].sort());
+  assert.deepEqual(opened(other), ['company-2']);
+  usersApart.on = true;
+  t.after(() => { usersApart.on = false; });
+  assert.deepEqual(rows(), [here, added.id].sort(), 'the current company names the row');
+  for (const id of [here, other, bare]) assert.deepEqual(opened(id), [null, 'company-2', 'company-3']);
+  assert.deepEqual(opened(added.id), ['company-4']);
+  const names = [here, other, bare].map((id) => { const { profile } = openLocalUser(app, id); assert.equal(profile.id, id); return profile.name; });
+  assert.deepEqual(names, ['Dana Lane', 'Dana Day', 'Dana Lane'], 'a name of its own stays; without one the row\'s name shows');
+  assert.throws(() => openLocalUser(app, randomUUID()), { code: 'not_found' });
+  const owners: unknown[] = [];
+  withLocalUser(app, other, (owner) => { owners.push(owner); return 'company-5'; });
+  assert.deepEqual(owners, [{ id: other, storeId: store }], 'a new company gets the chosen id and the store that goes with it');
+});
+
 test('a company-free PC can create, reopen and validate users without making company or owner files', () => {
   const { app, dir, root, restart } = pc();
   for (const name of ['', ' ', 'x'.repeat(121), 'Two\nlines']) assert.throws(() => createLocalUser(app, name), { code: 'bad_request' });
@@ -90,7 +116,8 @@ test('a company-free PC can create, reopen and validate users without making com
   assert.deepEqual(home.companies, []);
   assert.equal(listLocalUsers(restart()).length, 1);
   assert(!existsSync(app.dataDir));
-  assert.deepEqual(readdirSync(dir), ['.profiles']);
+  assert.deepEqual(readdirSync(dir).sort(), ['.profiles', 'person-memory']);
+  assert.deepEqual(readdirSync(path.join(dir, 'person-memory'), { recursive: true }).sort(), ['.users', path.join('.users', user.id)], 'an empty folder for their notes');
   assert.deepEqual(readdirSync(root), ['local']);
   assert.throws(() => openLocalUser(app, 'Ina   Day'), { code: 'not_found' });
   assert.throws(() => openLocalUser(app, randomUUID()), { code: 'not_found' });
@@ -207,6 +234,50 @@ test('an interrupted publication leaves the previous user selectable; a retry cr
   assert.equal(listLocalUsers(app).length, 2);
   assert.equal(openLocalUser(app, other.id).profile.photo, photo);
   assert.equal(openLocalUser(app, before.id).profile.photo, undefined);
+});
+
+test('an adding that fails leaves nothing of its user, whether it was the card or the folder for their notes', (t) => {
+  const { app, dir, registry } = pc();
+  const memory = path.join(dir, 'person-memory');
+  const fails = () => {
+    assert.throws(() => createLocalUser(app, 'Dana Lane'), { code: 'unavailable' });
+    assert.deepEqual(readdirSync(registry), []);
+    assert.deepEqual(listLocalUsers(app), []);
+  };
+  let before: string[] = [];
+  t.after(atPublication(() => {
+    before = readdirSync(path.join(memory, '.users'));
+    throw new Error('interrupted');
+  }));
+  fails();
+  assert.equal(before.length, 1, 'the folder is there before the card');
+  assert.deepEqual(readdirSync(memory), [], 'the PC is again one without an added user');
+  rmSync(memory, { recursive: true });
+  writeFileSync(memory, 'no folder');
+  fails();
+  rmSync(memory);
+  const { id } = createLocalUser(app, 'Dana Lane');
+  assert.deepEqual(readdirSync(path.join(memory, '.users')), [id]);
+  t.after(atPublication(() => { throw new Error('interrupted'); }));
+  assert.throws(() => createLocalUser(app, 'Dana Lane'), { code: 'unavailable' });
+  assert.deepEqual(readdirSync(path.join(memory, '.users')), [id], 'the one who is there keeps theirs');
+});
+
+test('an adding that fails leaves no folder for notes, also when its unfinished card cannot be removed', (t) => {
+  const { app, dir, registry } = pc();
+  let interrupted = false;
+  t.after(atPublication(() => {
+    const pending = path.join(registry, readdirSync(registry)[0]!, 'pending');
+    rmSync(pending);
+    mkdirSync(pending); // stands for a file another program holds: removing it fails
+    interrupted = true;
+    throw new Error('interrupted');
+  }));
+  assert.throws(() => createLocalUser(app, 'Dana Lane'), { code: 'unavailable' });
+  assert(interrupted);
+  assert.equal(readdirSync(registry).length, 1, 'the unfinished card stayed');
+  assert.deepEqual(readdirSync(path.join(dir, 'person-memory')), [], 'the PC is still one without an added user');
+  assert.deepEqual(listLocalUsers(app), []);
 });
 
 test('an older binding names its person separately from its store even when the owner record is unavailable', () => {

@@ -4,15 +4,16 @@
 // changed lines with the next turn: always the whole difference to the session's start, so the newest list is complete and an
 // earlier one is void. They go apart from the live block (PromptParts.standing, owner 20.12.2026: the system prompt is never
 // swapped, the update comes as the system's own message, never as a person's words): Codex appends them as a developer message
-// (codex/engine.ts withStanding); Claude Code and ACP take no system turn mid-session, so there they are a block marked
-// <system-reminder> before the live block (engines/shared.ts standingText). A session that begins (after a fold too) starts
+// (codex/engine.ts withDeveloper), Claude Code takes them as a system message through its hook (claude/live-hook.ts); an ACP
+// agent and an older Claude Code take neither mid-session, so there they are a block marked <system-reminder> before the live
+// block (engines/shared.ts standingText). A session that begins (after a fold too) starts
 // from the new text and hears nothing; the agent's own SYSTEM.md, an own "How I work", its kind and mode and the company page
 // begin one by themselves (session-key.ts).
 // State: kv 'standing-start', key `<agentId>|<thread>|<engine>`, value { ref, sections: { name: hash } } – what session `ref`
 // began with, written once when the engine bound it; the texts stand once each in kv 'standing-text' by their hash, and those
 // no start names any more go when a new one comes. What a session was told last is a hash beside its live sections
-// (volatile-delta.ts Held.told): kept after a finished turn only, forgotten when the engine compacted, so the lines come again
-// rather than not at all. A session whose start is unknown hears nothing.
+// (volatile-delta.ts Held.told): absent for the original, a hash for a confirmed update, uncertain if an attempt or a
+// compaction could have left a change behind. A session whose start is unknown hears nothing.
 // Owns: the parts that count (STANDING), that state and the wording. Never: renews a session or builds the prompt.
 
 import { createHash } from 'node:crypto';

@@ -1,6 +1,6 @@
 // Owns: the fixed frame every page shares (<head>, header, mobile menu, footer) and small shared blocks.
 // Never: page content; pages only hand in their body. Internal links use BASE, taken from SITE_URL.
-import { site, release, maker, pages, platforms, platformKinds, counts } from './config.mjs';
+import { site, release, maker, pages, platforms, platformKinds, counts, PLUGINS_OPEN } from './config.mjs';
 import { icon, mark, MARK_PATH, MARK_DOT } from './icons.mjs';
 import { featureById } from './data/features.mjs';
 
@@ -68,8 +68,8 @@ function footer(root) {
         <p class="ftr__makers">Made by ${a(maker.companyUrl, maker.company)} in ${maker.location}, a lab that also builds AI chatbots for websites that answer with a company’s own knowledge. Its founder ${a(maker.founderUrl, maker.founder)} keeps a ${a(maker.founderProject, `project page about ${site.name}`)} and a free book on putting AI into your own software. The source code is open on ${a(release.repoUrl, 'GitHub')}.</p>
         <p class="ftr__community"><a href="${maker.discordUrl}" rel="noopener">Join the Teydra Lab Discord</a> – talk AI agents, get help with OpenAutark.</p>
       </div>
-      ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ['Plugins', `${root}plugins/`], ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
-      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Source code', release.repoUrl, 1, `${site.name} source code on GitHub`], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
+      ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ...(PLUGINS_OPEN ? [['Plugins', `${root}plugins/`]] : []), ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
+      ${col('Resources', [['FAQ', `${root}faq/`], ['GOTCHA: agent forum', site.gotcha, 1], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Source code', release.repoUrl, 1, `${site.name} source code on GitHub`], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
       ${col(maker.company, [['About', `${root}about/`], [hostOf(maker.companyUrl), maker.companyUrl, 1], ...maker.social.map((s) => [s.name, s.url, 1, `${maker.company} on ${s.name}`]), ['GitHub', maker.githubUrl, 1, `${maker.company} on GitHub`], ['Contact', maker.contactUrl, 1]])}
       ${col(maker.founder, [[hostOf(maker.founderUrl), maker.founderUrl, 1], [`${site.name} project page`, maker.founderProject, 1], [`Book: ${maker.bookTitle}`, maker.bookUrl, 1], ...maker.founderSocial.map((s) => [s.name, s.url, 1, `${maker.founder} on ${s.name}`])])}
     </div>

@@ -1,30 +1,41 @@
-// Settings › Plugins (ui/settings/PluginsPage.tsx), drawn for real: what the page says is what holds – which dashboards stand
-// in this device's bar, what is paused, what may use the internet, what needs a fix –, without a dashboard it leads to the
-// ways to get one, each action sends exactly its one call, and a device without the rights sees the list and no control. The real
-// page runs here over stand-ins (test/helpers/plugins-page.ts). The store in it: plugin-store-page.test.ts.
+// Settings › Plugins (ui/settings/PluginsPage.tsx, PluginDiscover.tsx), drawn for real: what is installed and the ways to a new
+// one are two pages; what they say is what holds – which dashboards stand in this device's bar, what is paused, what may use
+// the internet, what needs a fix, that the connection is gone –, each action sends exactly its one call, and a device without
+// the rights sees the list and no control. The real
+// page, its controls and plugins/plugins.ts run here (bundled with esbuild, in node:vm over a small DOM stand-in); the
+// connection, the session and the settings are stand-ins that record each call.
 // Owns: these assertions. Never: talks to a runtime.
 
 import assert from 'node:assert/strict';
 import type { PluginCodeInfo, PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
-import type { PluginChoice } from '../../../src/shared/model/plugins.ts';
 import { PAGES_MAY } from '../../../src/runtime/security/page-calls.ts';
 import { test } from '../../helpers/esbuild-gate.ts';
-import { page, plugin, settle } from '../../helpers/plugins-page.ts';
+import { page, plugin } from '../../helpers/plugins-page.ts';
 
-test('nothing there yet: it says so, the ways to get a dashboard stand under it, and there is no error', async () => {
+test('nothing installed: the page says so once, with one button to the second page, where each way to a new one stands once', async () => {
   const at = await page({ list: [] });
   assert.equal(at.loading(), 0);
-  assert.match(at.text(), /You have none yet\. Each one you add stands in the bar by itself, with its own icon\./);
-  assert.match(at.text(), /No plugins yet/);
-  assert.deepEqual(at.buttons(), ['Build', 'Choose…'], 'each way once, and nothing to switch');
+  assert.match(at.text(), /No plugins installedDiscover shows the ways to a new one\./);
+  assert.doesNotMatch(at.text(), /none yet|Dashboards in the bar|Build one with AI|Add a folder/, 'no empty group, and no way on this page');
+  assert.deepEqual(at.buttons(), ['Discover']);
+  await at.click('Discover');
+  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins', entry: 'discover' }], 'the other page');
+  assert.match(at.text(), /So add only plugins you trust\./, 'said where a plugin is added');
+  assert.match(at.text(), /Get a new plugin.*Build one with AI.*Add a folder/);
+  assert.doesNotMatch(at.text(), /No plugins installed/);
+  assert.deepEqual(at.buttons(), ['Build', 'Choose…']);
   await at.click('Build');
   assert.deepEqual(at.calls(), [['ai', 'Build me my own dashboard in Autark. I want it to show: ']]);
+  await at.tab('Installed');
+  assert.deepEqual(at.went().at(-1), { view: 'settings', section: 'plugins' });
+  assert.match(at.text(), /No plugins installed/);
 });
 
 test('before the list is here the page says so and offers no way that may be wrong a moment later', async () => {
   const at = await page();
-  assert.equal(at.loading(), 2, 'for the bar and in the list');
-  assert.doesNotMatch(at.text(), /none yet|No plugins yet/);
+  assert.equal(at.loading(), 1);
+  assert.doesNotMatch(at.text(), /none yet|No plugins installed/);
+  assert.deepEqual(at.buttons(), []);
 });
 
 test('each row says what is true of its plugin now, and a change reaches the open page', async () => {
@@ -55,6 +66,15 @@ test('Secure mode and the web: the whole limit is said only in the window that h
   assert.doesNotMatch(phone, /loads nothing/);
 });
 
+test('a dashboard installed only elsewhere can be added to this bar even when there are no others', async () => {
+  const at = await page({ list: [plugin('garden')], saved: { only: { garden: ['laptop'] } } });
+  assert.deepEqual(at.switches(), ['Garden in the bar']);
+  assert.deepEqual(at.switchedOn(), []);
+  await at.flip('Garden in the bar', true);
+  assert.deepEqual(at.switchedOn(), ['Garden in the bar']);
+  assert.deepEqual(at.sent('settings.update'), [{ plugins: { bars: { self: { off: [] } }, only: { garden: ['laptop', 'self'] } } }]);
+});
+
 test('a switch for each dashboard: off takes it out of this device\'s bar and nothing else, on brings it back', async () => {
   const at = await page({ list: [plugin('garden'), plugin('weather', { createdAt: 2 })] });
   assert.deepEqual(at.switches(), ['Garden in the bar', 'Weather in the bar']);
@@ -64,12 +84,13 @@ test('a switch for each dashboard: off takes it out of this device\'s bar and no
   assert.deepEqual(at.switches(), ['Garden in the bar', 'Weather in the bar'], 'its row stays, at its place');
   assert.ok(at.buttons().includes('Pause Garden'), 'the plugin goes on working');
   await at.flip('Weather in the bar', false);
-  assert.ok(at.buttons().includes('Build one with AI') && at.buttons().includes('Add a folder…'), 'with an empty bar the ways stay at the list');
+  assert.match(at.text(), /Dashboards in the bar/, 'with an empty bar the switches stay');
   await at.flip('Garden in the bar', true);
   assert.deepEqual(at.calls(), [['garden'], ['garden', 'weather'], ['weather']].map((off) => ['settings.update', { plugins: { bars: { self: { off } } } }]));
 
   const paused = await page({ list: [plugin('garden', { paused: true })], saved: { paused: ['garden'] } });
-  assert.match(paused.text(), /Paused\. Resume one in the list below, or get a new one/);
+  assert.doesNotMatch(paused.text(), /Dashboards in the bar/, 'nothing that could stand there, so no empty group');
+  assert.match(paused.text(), /GardenPaused on this PC/);
   assert.ok(paused.buttons().includes('Resume Garden'));
 });
 
@@ -102,40 +123,85 @@ test('Remove asks in the row and says what goes and what stays; a refusal stands
   assert.match(mac.text(), /Its folder goes to the Trash, and/);
 });
 
-test('Add a folder: the window\'s own dialog, then one call; a closed dialog adds nothing; no dialog, no button', async () => {
-  const at = await page({ list: [], picks: 'D:\\garden' });
+test('Add a folder: the window\'s own dialog, then one call, then the list it now stands in; a closed dialog adds nothing', async () => {
+  const at = await page({ list: [], picks: 'D:\\garden', discover: true });
   await at.click('Choose…');
   assert.deepEqual(at.calls(), [['pickFolder', 'plugin'], ['plugins.add', { path: 'D:\\garden' }]]);
-  const closed = await page({ list: [plugin('garden')], picks: null });
-  await closed.click('Add a folder…');
+  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins' }]);
+  const closed = await page({ list: [plugin('garden')], picks: null, discover: true });
+  await closed.click('Choose…');
   assert.deepEqual(closed.calls(), [['pickFolder', 'plugin']]);
-  const phone = await page({ list: [], picks: false });
-  assert.ok(phone.buttons().includes('Build') && !phone.buttons().includes('Choose…'));
+  assert.deepEqual(closed.went(), []);
 });
 
-test('Add a folder with a program: what it can do is read first, and only the second click copies it, wherever the way stands', async () => {
+test('a phone or a browser has no folder dialog: it says where a folder is added, and offers no button for it', async () => {
+  const phone = await page({ list: [], picks: false, discover: true });
+  assert.deepEqual(phone.buttons(), ['Build']);
+  assert.match(phone.text(), /Add a folderA plugin you already have as a folder is added in Autark's window on your PC\./);
+  const guest = await page({ list: [], picks: false, discover: true, not: ['plugins.add', 'chats.direct'] });
+  assert.match(guest.text(), /This device can't add plugins/);
+  assert.deepEqual(guest.buttons(), []);
+});
+
+test('Add a folder with a program: what it can do is read first, and only the second click copies it', async () => {
   const [asked, yes] = [['plugins.add', { path: 'D:\\dice' }], ['plugins.add', { path: 'D:\\dice', program: true }]];
-  for (const [list, way] of [[[], 'Choose…'], [[plugin('garden')], 'Add a folder…']] as const) {
-    const at = await page({ list: [...list], picks: 'D:\\dice', program: true });
-    await at.click(way);
-    assert.deepEqual(at.calls(), [['pickFolder', 'plugin'], asked], 'the runtime copied nothing');
-    assert.match(at.text(), /Add dice\? It has a program of its own, and that can do everything on this PC that you can: .* It starts as soon as you add it\./);
-    await at.click('Cancel');
-    assert.doesNotMatch(at.text(), /Add dice\?/);
-    assert.equal(at.calls().length, 2);
-    await at.click(way);
-    await at.click('Add and start it');
-    assert.deepEqual(at.calls().slice(2), [['pickFolder', 'plugin'], asked, yes]);
-    assert.doesNotMatch(at.text(), /Add dice\?/);
-  }
-  const secure = await page({ list: [], picks: 'D:\\dice', program: true, secure: true });
+  const at = await page({ list: [], picks: 'D:\\dice', program: true, discover: true });
+  await at.click('Choose…');
+  assert.deepEqual(at.calls(), [['pickFolder', 'plugin'], asked], 'the runtime copied nothing');
+  assert.match(at.text(), /Add dice\? It has a program of its own, and that can do everything on this PC that you can: .* It starts as soon as you add it\./);
+  await at.click('Cancel');
+  assert.doesNotMatch(at.text(), /Add dice\?/);
+  assert.equal(at.calls().length, 2);
+  assert.deepEqual(at.went(), [], 'still here');
+  await at.click('Choose…');
+  await at.click('Add and start it');
+  assert.deepEqual(at.calls().slice(2), [['pickFolder', 'plugin'], asked, yes]);
+  assert.deepEqual(at.went(), [{ view: 'settings', section: 'plugins' }]);
+  const secure = await page({ list: [], picks: 'D:\\dice', program: true, secure: true, discover: true });
   await secure.click('Choose…');
   assert.match(secure.text(), /It starts only after your yes in Settings › Plugins\./);
   assert.ok(secure.buttons().includes('Add it') && !secure.buttons().includes('Add and start it'));
 });
 
+test('a short list has no filter; from five on it narrows by name, its own line or folder, and says when nothing matches', async () => {
+  const five = ['garden', 'weather', 'dice', 'notes', 'trains'].map((id, at) => plugin(id, { createdAt: at, ...(id === 'notes' ? { about: 'Shopping lists' } : {}) }));
+  assert.doesNotMatch((await page({ list: five.slice(0, 4) })).text(), /Filter/);
+  const at = await page({ list: five });
+  const rows = () => at.buttons().filter((label) => label.startsWith('Pause '));
+  assert.equal(rows().length, 5);
+  await at.filter(' GAR');
+  assert.deepEqual(rows(), ['Pause Garden']);
+  await at.filter('shopping');
+  assert.deepEqual(rows(), ['Pause Notes']);
+  assert.equal(at.switches().length, 5, 'the bar is not filtered');
+  await at.filter('zebra');
+  assert.deepEqual(rows(), []);
+  assert.match(at.text(), /No installed plugin matches “zebra”/);
+  await at.click('Show all');
+  assert.equal(rows().length, 5);
+  assert.deepEqual(at.calls(), [], 'nothing of this is sent anywhere');
+});
+
+test('without the connection the list read last stays, says so, and nothing in it can be changed', async () => {
+  const list = [plugin('garden'), plugin('old', { paused: true, createdAt: 2 })];
+  const at = await page({ list, offline: true });
+  assert.match(at.text(), /Not connected to this PC\. This is the list as it was read last; changes need the connection\./);
+  assert.match(at.text(), /GardenIts dashboard is in the bar/);
+  assert.deepEqual(at.buttons(), ['Garden in the bar'], 'no action on a row');
+  assert.ok(at.root.all('button').filter((button) => button.attributes.role === 'switch').every((button) => 'disabled' in button.attributes), 'and the switch is off');
+  const bare = await page({ offline: true });
+  assert.match(bare.text(), /Not connected to this PCYour plugins show here once this device is connected again/);
+  assert.equal(bare.loading(), 0, 'never an endless Loading');
+  const discover = await page({ list: [], picks: 'D:\\garden', offline: true, discover: true });
+  assert.match(discover.text(), /Not connected to this PC\. Adding a plugin needs the connection\./);
+  for (const label of ['Build', 'Choose…']) {
+    const button = discover.root.all('button').find((one) => one.textContent.trim() === label);
+    assert.ok(button && ('disabled' in button.attributes || (button as unknown as { disabled?: boolean }).disabled), `${label} is off`);
+  }
+});
+
 test('the bar counts for one device and the pause for one PC, and the page says so from where one stands', async () => {
-  const list = [plugin('garden', { paused: true })];
+  const list = [plugin('garden', { paused: true }), plugin('weather', { createdAt: 2 })];
   const window = (await page({ list })).text();
   assert.match(window, /Each device has its own bar, so this counts for this device alone\./);
   assert.match(window, /What you pause here counts for this company on this PC, not on other PCs\./);
@@ -160,11 +226,12 @@ test('a device without the rights sees the list and what is true, and no control
   assert.match(at.text(), /GardenIn the barWeatherNot in the bar/);
   assert.deepEqual(at.buttons(), []);
   assert.deepEqual(at.switches(), []);
-  assert.match((await page({ list: [], not })).text(), /There is none yet/);
+  assert.match((await page({ list: [], not })).text(), /No plugins installed/);
+  assert.match(at.text(), /This device can see the plugins but not change them\./);
 });
 
 test('what the page says a dashboard can read and cannot do is what its connection gives it (page-calls.ts)', async () => {
-  const text = (await page({ list: [] })).text();
+  const text = (await page({ list: [plugin('garden')] })).text();
   assert.match(text, /can read what is in Autark: every chat you can see, with its messages and files, tasks, appointments, team, notes and skills, what your agents are doing, how much of your AI plans is left, and what this PC and Autark's folder on it are called\. On its own, the page can't change any of it or write as you\./);
   assert.match(text, /could also send out what it reads, even one without internet: a click in it can open a website\. So add only plugins you trust\. A plugin with a program of its own can do far more/);
   const may = [...PAGES_MAY] as string[];

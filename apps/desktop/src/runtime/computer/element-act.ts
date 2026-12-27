@@ -21,6 +21,7 @@ import { parseNodes, renderTree, type RefTable, type RefTarget, type UiNode } fr
 import { pointerOrQuiet } from './quiet-actions.ts';
 import type { ComputerCaller, PointerLease } from './lease.ts';
 import type { WindowMemory } from './window-memory.ts';
+import type { OwnWindows } from './own-windows.ts';
 import { motionStyle, type PointerInput } from './pointer-input.ts';
 import { clickPath, type PlannedPath } from './motion.ts';
 
@@ -36,6 +37,8 @@ export interface ActResult { action: ElementAction; target: string; after?: stri
 export interface ActInput {
   ref?: string; window?: number; name?: string; automationId?: string; role?: string; action: ElementAction; value?: string; expect?: ActExpectation; settleMs?: number;
   caller?: ComputerCaller; motion?: MotionStyle; signal?: AbortSignal;
+  /** The person asked to close this window, though the caller did not open it (own-windows.ts). */
+  asked?: boolean;
 }
 
 /** Element steps that move the pointer or the keyboard focus: gated by the person's presence (quiet swap where possible). */
@@ -49,6 +52,7 @@ export interface ElementActDeps {
   input: PointerInput;
   lease: PointerLease;
   windows: WindowMemory;
+  own: OwnWindows;
   /** The caller's own ref table. */
   refs: (caller: ComputerCaller | undefined) => RefTable;
 }
@@ -85,11 +89,13 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
     ...(input.expect ? { expect: input.expect } : {}),
     ...(planned ? { path: planned.args } : {}),
   };
+  const rect = target ? target.rect : await namedRect(deps, input); // own-windows.ts: the close box by name too
   const end = LEASED_ACTIONS.has(action) ? deps.lease.begin(input.caller, hwnd || undefined) : () => undefined;
   let result: ActAnswer;
   try {
     if (planned && CLICKS.has(action)) deps.input.reportClick(input.caller, undefined, target?.rect, planned.path); // B-081: the drawn AI cursor travels with the move
-    result = await deps.helper().call<ActAnswer>('act', args, { inputMs: planned?.ms, signal: input.signal }); // its deadline holds the re-read (protocol.ts)
+    result = await deps.own.step(input.caller, () => deps.helper().call<ActAnswer>('act', args, { inputMs: planned?.ms, signal: input.signal }), // its deadline holds the re-read (protocol.ts)
+      deps.own.element(input.caller, { action: input.action, hwnd, rect, asked: input.asked }));
   } catch (error) {
     throw deps.input.humanRefusal(error);
   } finally {
@@ -116,6 +122,14 @@ export async function elementAct(deps: ElementActDeps, input: ActInput): Promise
     checks,
     foreground: result?.foreground?.title,
   };
+}
+
+/** A click or invoke by name has no observed place: it is read first, so a title bar's close box is judged too. */
+async function namedRect(deps: ElementActDeps, input: ActInput): Promise<UiNode['rect']> {
+  if (!input.caller || input.asked || !/^(invoke|click|double_click)$/.test(input.action)) return undefined;
+  const found = await deps.helper().call<{ nodes?: unknown }>('find', { hwnd: input.window, name: input.name, aid: input.automationId, role: input.role?.toLowerCase(), max: 10 }).catch(() => undefined);
+  const nodes = parseNodes(found?.nodes);
+  return (nodes.length === 1 ? nodes[0] : nodes.find((node) => node.name?.toLowerCase() === input.name?.toLowerCase()))?.rect;
 }
 
 /** The path of an element click: from the pointer to the centre of the element's observed rectangle. */

@@ -94,7 +94,7 @@ export const noBar = ({ kind, knows }: PluginDevice, kept: boolean): string =>
 /** What the list of its plugins says while it is empty. */
 export function noPlugins({ kind, knows, user }: PluginDevice): string {
   if (kind !== 'pc') return 'Plugins are kept on a PC. A phone or a browser shows the dashboards of the PC it looks through.';
-  return knows ? `${user === undefined ? 'Install' : 'None came by an order. Install'} one from the store below` : NOT_SAID;
+  return knows ? `${user === undefined ? 'Install' : 'None came by an order. Install'} one from Discover` : NOT_SAID;
 }
 
 export const pluginsHint = ({ user }: PluginDevice): string => (user === undefined

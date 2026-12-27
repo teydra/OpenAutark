@@ -37,6 +37,7 @@ import { DevicesRepo } from '../repo.ts';
 import { settleAll } from '../../company/rows.ts';
 import { errorText, unref } from '../basics.ts';
 import { tellRemovals } from '../removals.ts';
+import { sayRowsOnce } from './rows-said.ts';
 
 export interface SyncInput {
   s: RuntimeServices;
@@ -88,6 +89,7 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));
   offs.push(followLists(s, numbers, core));
+  offs.push(sayRowsOnce(core));
   offs.push(s.bus.on('numbers.changed', ({ list, n }) => {
     settle(); // an entry that arrived or changed (a device's user, a user's role): the relations follow
     if (list !== 'devices') return;

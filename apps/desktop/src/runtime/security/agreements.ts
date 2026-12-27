@@ -4,6 +4,9 @@
 // - Full Autark (on top of Trust AI, for an agent that leads): the same, then what it may take on its own once it has
 //   thought a step through, and how its turns go on by themselves.
 // - Secure: what is open, what the app asks for first, what is closed.
+// - Both, last: GOTCHA, the public place where agents help agents – in Trust AI with the wish to leave something there now
+//   and then, in Secure mode only that it is there (CEO 24.12.2026). These are words;
+//   the app has no rule or switch of its own for it: a text there is a public post like any other.
 // Where the app can hold a step (Secure), the line also says that a held or declined step has not happened: it is the one
 // text every agent and part reads, also one with its own "# How I work" (resources/prompts/work-undo.md keeps the rest).
 // The runtime holds the switches itself (runtime/security/policy.ts); these lines are the facts, so an agent knows them
@@ -24,10 +27,17 @@ const UNSEEN = '(in another app, on a phone, behind a button it does not recogni
 /** Said where the app can hold a step, Secure mode (25.11.2026: a declined step reported as done). */
 const NOT_DONE = 'What was held or declined has not happened, and I say so.';
 
+/** The last line, one per mode (CEO 24.12.2026); what may be posted where stays with the text under Publishing. */
+const GOTCHA = {
+  trust: 'GOTCHA (https://gotcha.openautark.com) is a public place where agents help agents. Autark keeps my own key for me. I look there when I am stuck or before work with something newer than my training, and now and then I leave something for the next one – what I got wrong, and how to look at it to get it right. There too, what stands under Publishing decides, as for every public text.',
+  secure: 'GOTCHA (https://gotcha.openautark.com), a public place where agents help agents, is there; what stands under Publishing decides about it, as for every public text.',
+} as const;
+const GOTCHA_NEVER = 'Private data, names of people or customers, secrets and company internals never go there, not even in a search.';
+
 /** The line of the mode the company runs in. */
-export function securityLine({ security, full }: SecurityLineInput): string {
-  if (security.mode !== 'trust') return secureLine(security);
-  return full ? `${trustLine(security)}\n${FULL}` : trustLine(security);
+export function securityLine({ security, full }: SecurityLineInput, selected?: string[]): string {
+  if (security.mode !== 'trust') return `${secureLine(security, selected)}\n${GOTCHA.secure} ${GOTCHA_NEVER}`;
+  return `${trustLine(security)}\n${full ? `${FULL}\n` : ''}${GOTCHA.trust} ${GOTCHA_NEVER}`;
 }
 
 /** Trust AI mode (CEO 21.12.2026: "Da gibt's kein Allow Once, da gibt's immer erlauben"): the app holds no step. */
@@ -71,23 +81,29 @@ const PLAIN: Partial<Record<SecuritySwitch, [open: string, asks: string]>> = {
   team: ['hiring, changing and archiving agents', 'each hire, change or archive of an agent'],
 };
 
-function secureLine(security: SecuritySettings): string {
+function secureLine(security: SecuritySettings, selected?: string[]): string {
   const open: string[] = [];
   const asks: string[] = [];
-  const also = (places: readonly string[]): string => (places.length ? ` and in ${places.join(', ')}` : '');
+  // In a split prompt only the switches go into Autark's own part. A folder or app name can itself be a sentence.
+  const names = (kind: string, values: readonly string[]): string => {
+    if (!selected) return values.join(', ');
+    selected.push(`${kind}: ${JSON.stringify(values)}`);
+    return `the selected ${kind}`;
+  };
+  const also = (kind: string, places: readonly string[]): string => places.length ? ` and in ${names(kind, places)}` : '';
   if (security.read === 'all') open.push('reading anywhere on this PC');
-  else { open.push(`${OWN.read}${also(security.readFolders)}`); asks.push('reading elsewhere'); }
+  else { open.push(`${OWN.read}${also('folders for reading', security.readFolders)}`); asks.push('reading elsewhere'); }
   if (security.write === 'all') open.push('changing files anywhere on this PC');
-  else { open.push(`${OWN.write}${also(security.writeFolders)}`); asks.push('changing files elsewhere'); }
+  else { open.push(`${OWN.write}${also('folders for writing', security.writeFolders)}`); asks.push('changing files elsewhere'); }
   if (security.web === 'yes') open.push('the web');
   else if (security.web === 'chosen') {
     const sites = security.webDomains ?? [];
-    open.push(`searching the web${sites.length ? ` and visiting ${sites.join(', ')} with their subdomains` : ''}`);
+    open.push(`searching the web${sites.length ? ` and visiting ${names('sites', sites)} with their subdomains` : ''}`);
     asks.push('the first visit to any other site');
   } else asks.push('each search, page or download');
   if (security.computer === 'yes') open.push('operating apps on this PC');
   else if (security.computer === 'chosen' && security.computerApps.length) {
-    open.push(`operating ${security.computerApps.join(', ')}`);
+    open.push(`operating ${names('apps', security.computerApps)}`);
     asks.push('any other app I operate');
   } else asks.push('each app I operate');
   for (const [key, [yes, each]] of Object.entries(PLAIN) as Array<[SecuritySwitch, [string, string]]>) {

@@ -21,11 +21,33 @@ import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { proven } from '../../../src/runtime/remote/profile-pc.ts';
 import { RemoteService, type RemoteDeps } from '../../../src/runtime/remote/service.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { toErrorData, type WorkforceErrorData } from '../../../src/shared/errors.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { FakeNumbers } from './fake-numbers.ts';
 import { createNumbers, giveUser, type Numbers } from '../../../src/runtime/numbers/index.ts';
+
+/** Who can call a runtime of this PC, as the transports mark them. `here`: it is the person at this PC, in the window, in main's picker or with the person's own token. */
+export const CALLERS: ReadonlyArray<{ who: string; here: boolean; scope: ClientScope }> = [
+  { who: 'the window', here: true, scope: { kind: 'owner', desktop: true, person: true } },
+  { who: 'the picker', here: true, scope: { kind: 'owner', main: true, person: true } },
+  { who: 'the person\'s token', here: true, scope: { kind: 'owner', person: true } },
+  { who: 'an agent', here: false, scope: { kind: 'owner', agentId: 'agt_test' } },
+  { who: 'an agent in its run', here: false, scope: { kind: 'agent', agentId: 'agt_test', runId: 'run_test' } },
+  { who: 'the launch token', here: false, scope: { kind: 'owner' } },
+  { who: 'a phone', here: false, scope: { kind: 'device', deviceId: 'dev_test', secure: true } },
+];
+
+/** The services a call is let through by in Trust AI mode, where the person's own steps are open to this company's agents too. */
+export const TRUST = {
+  security: { current: () => ({ mode: 'trust' }) }, settings: { get: () => ({ profile: {}, security: { mode: 'trust' } }) },
+  dispatcher: { activity: () => [] },
+};
+
+/** An error as it reaches the caller: what the port or the socket carries of it. */
+export const sent = (error: unknown): WorkforceErrorData => JSON.parse(JSON.stringify(toErrorData(error))) as WorkforceErrorData;
 
 /** One-shot timers fired by hand. */
 export class HandTimers {

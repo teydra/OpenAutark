@@ -205,6 +205,40 @@ test('the window empties the session all looks share: what its servers kept in i
   assert.deepEqual(cleared.sort(), ['sign-ins', 'storage whole']);
 });
 
+test('a picture the compositor refuses or leaves empty is asked for again; then the page gives its own, or the reason is told', async () => {
+  const refused = () => Promise.reject(new Error('UnknownVizError'));
+  const image = (bytes: string) => ({ isEmpty: () => !bytes, getSize: () => ({ width: 360 }), toPNG: () => Buffer.from(bytes) });
+  const drawn = async (): Promise<unknown> => ({ data: Buffer.from('own').toString('base64') });
+  const picture = async (captures: Array<() => Promise<unknown>>, attached = true, own = drawn) => {
+    const sent: string[] = [];
+    let asked = 0;
+    class Window {
+      webContents = {
+        setAudioMuted: () => undefined, on: () => undefined, setWindowOpenHandler: () => undefined,
+        capturePage: () => captures[Math.min(asked++, captures.length - 1)]!(),
+        debugger: { isAttached: () => attached, sendCommand: (method: string) => { sent.push(method); return own(); } },
+      };
+      on(): void { /* nothing closes here */ }
+    }
+    const session = {
+      setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined, setDevicePermissionHandler: () => undefined,
+      webRequest: { onBeforeRequest: () => undefined }, on: () => undefined, protocol: { handle: () => undefined },
+    };
+    const open = lookWindows({ BrowserWindow: Window, fromPartition: () => session } as unknown as ElectronAnalyzerDeps);
+    const png = await open(async () => new Response()).picture(360).then((bytes) => new TextDecoder().decode(bytes), (error: Error) => `no: ${error.message}`);
+    return { png, asked, sent };
+  };
+  const [again, own, none, empty] = await Promise.all([
+    picture([refused, async () => image(''), async () => image('third')]), picture([refused]), picture([refused], false), picture([async () => image('')], false),
+  ]);
+  assert.deepEqual(again, { png: 'third', asked: 3, sent: [] });
+  assert.deepEqual(own, { png: 'own', asked: 5, sent: ['Page.captureScreenshot'] });
+  assert.deepEqual([none.png, empty.png], ['no: UnknownVizError', 'no: the picture stayed empty']);
+  const [failed, nothing] = await Promise.all([picture([refused], true, () => Promise.reject(new Error('Target closed'))), picture([refused], true, async () => ({}))]);
+  assert.deepEqual([failed.png, nothing.png], ['no: UnknownVizError', 'no: UnknownVizError'], 'the first reason is told');
+  assert.deepEqual([failed.sent.length, nothing.sent.length], [1, 1]);
+});
+
 test('a longer page gets a taller window, up to the limit', async () => {
   const { made, log } = looks(async ({ post }) => {
     assert.deepEqual(await (await post('grow', { height: 1234.2 })).json(), { height: 1235 });
@@ -242,8 +276,16 @@ test('a page that never rests, a window that closes or gives no picture: the loo
   assert.deepEqual(closing.log, ['open', '360x740 light', 'destroy']);
 
   const blank = looks(quiet, {}, { picture: () => Promise.reject(new Error('empty')) });
-  await assert.rejects(blank.made.look(ask()), /no picture of it could be taken/);
+  await assert.rejects(blank.made.look(ask()), /no picture of it could be taken \(empty\)\. That does not come from the dashboard/);
   assert.deepEqual(blank.log.slice(-1), ['destroy']);
+
+  let asked = false;
+  const held = looks(quiet, {}, { picture: () => { asked = true; return new Promise(() => undefined); } });
+  const waiting = held.made.look(ask());
+  while (!asked) await new Promise((resolve) => setImmediate(resolve));
+  held.timers[0]!();
+  await assert.rejects(waiting, /no picture of it could be taken \(it took too long\)\. That does not come from the dashboard/, 'a dashboard at rest is not blamed');
+  assert.deepEqual(held.log.slice(-1), ['destroy']);
 
   const quitting = looks(async () => undefined);
   const last = quitting.made.look(ask());

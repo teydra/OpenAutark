@@ -90,18 +90,24 @@ export class PluginLooks {
     let timer: unknown;
     try {
       return await new Promise<LookPicture>((resolve, reject) => {
+        let rested = false;
+        const noPicture = (why: string) => reject(new WorkforceError('internal', `The dashboard ran, but no picture of it could be taken (${why}). That does not come from the dashboard: look again.`));
         const shot: Shot = {
           ask, width, dark, token: randomUUID(), height: width < PHONE_BELOW ? LOOK_LIMITS.phoneHeight : LOOK_LIMITS.pcHeight, calls: [], sent, fail: reject,
           done: (seen) => {
+            rested = true;
             const calls = shot.calls.map((call) => (call.open ? { ...call, ms: Math.round(performance.now() - call.ms) } : { ...call }));
             window.picture(width).then(
               (png) => resolve({ ...seen, width, dark, height: shot.height, png, calls }),
-              () => reject(new WorkforceError('internal', 'The dashboard ran, but no picture of it could be taken.')),
+              (error: Error) => noPicture(error.message),
             );
           },
         };
         this.shot = shot;
-        timer = this.jobs.setTimer(() => reject(new WorkforceError('timeout', 'The dashboard did not come to rest. Look for a script in it that never ends.')), LOOK_LIMITS.shotMs);
+        timer = this.jobs.setTimer(() => {
+          if (rested) noPicture('it took too long');
+          else reject(new WorkforceError('timeout', 'The dashboard did not come to rest. Look for a script in it that never ends.'));
+        }, LOOK_LIMITS.shotMs);
         // Before each picture, not after a look: so it holds whatever became of the look before, and every picture starts alike.
         window.empty()
           .then(() => window.shape({ width, height: shot.height, dark }))

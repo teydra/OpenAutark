@@ -1,8 +1,10 @@
-// Owns: one RFC 6455 client connection (wss via the platform's TLS with normal certificate checks, ws for local tests):
+// Owns: one RFC 6455 connection, dialled (wss via the platform's TLS with normal certificate checks, ws for local tests):
 // the upgrade, masked frames, fragments, ping/pong and close; the time of the last frame of any kind (B-084: pings and
 // pongs too) and kill(), which ends a stuck connection at once; close() never waits for a stuck send, and a failed
 // connect leaves no socket open (B-084 review). F29: a caller may set the largest message and one bound for the connect
 // and the upgrade answer (DirectPipe: a PC's 8 MB channel frames, a short try per address); [IPv6] hosts dial unbracketed.
+// 24.12.2026 (My ID): the other end too – accepted() answers an upgrade that came to this phone (a person's own network); its frames go
+// out unmasked and those that come in have to be masked. Who may come in is decided before it (the listener) and after it (the handshake).
 // The listener has its socket (opened) before the first frame is read.
 // Never: skips certificate checks or reconnects by itself.
 package com.teydralab.autark.android.relay;
@@ -31,16 +33,20 @@ public final class WebSocketClient {
         void text(String text);
         void binary(byte[] data);
         void closed(String reason);
+        /** Asked on the reader thread as soon as the length of a message is known and before any memory is taken for it; false ends the connection. */
+        default boolean takes(long bytes) { return true; }
     }
 
     /** Largest message accepted from the server (control frames ≤ 16 KiB, tunnel frames ≤ 64 KiB + header). */
-    private static final int MAX_MESSAGE = 70 * 1024;
+    static final int MAX_MESSAGE = 70 * 1024;
 
     private final Socket socket;
     private final OutputStream out;
     private final DataInputStream in;
     private final Listener listener;
     private final int maxMessage;
+    /** This phone dialled: its frames are masked and the other end's are not (RFC 6455, 5.1). */
+    private final boolean dialled;
     /** Its own flag, not the send lock: kill() and the reader end the connection even while a send is stuck. */
     private final AtomicBoolean closed = new AtomicBoolean();
     /** One frame at a time; close() only tries it, so a send stuck on a dead link never holds up the caller of close(). */
@@ -51,12 +57,13 @@ public final class WebSocketClient {
     /** A frame could not be written: the connection is gone, not silent. */
     private volatile boolean unsent;
 
-    private WebSocketClient(Socket socket, InputStream in, Listener listener, int maxMessage) throws IOException {
+    private WebSocketClient(Socket socket, InputStream in, Listener listener, int maxMessage, boolean dialled) throws IOException {
         this.socket = socket;
         this.out = socket.getOutputStream();
         this.in = new DataInputStream(in);
         this.listener = listener;
         this.maxMessage = maxMessage;
+        this.dialled = dialled;
     }
 
     /** Connects and upgrades; the listener hears frames on a reader thread of its own. */
@@ -64,20 +71,25 @@ public final class WebSocketClient {
 
     /** The same with extra request header lines ("Cookie: …\r\n" – the phone's own socket through its local entrance). */
     public static WebSocketClient connect(String url, Listener listener, String headers) throws IOException {
-        return connect(url, listener, headers, MAX_MESSAGE, 10_000, 15_000);
+        return connect(url, listener, headers, MAX_MESSAGE, 10_000, 15_000, false);
     }
 
     /** F29: with the largest message taken and one bound for the TCP connect and the upgrade answer (ms). */
     public static WebSocketClient connect(String url, Listener listener, int maxMessage, int timeoutMs) throws IOException {
-        return connect(url, listener, "", maxMessage, timeoutMs, timeoutMs);
+        return connect(url, listener, "", maxMessage, timeoutMs, timeoutMs, false);
     }
 
     /** The same with their own bounds for the TCP connect and the upgrade answer (ms). */
     public static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs) throws IOException {
-        return connect(url, listener, "", maxMessage, connectMs, answerMs);
+        return connect(url, listener, maxMessage, connectMs, answerMs, false);
     }
 
-    private static WebSocketClient connect(String url, Listener listener, String headers, int maxMessage, int connectMs, int answerMs) throws IOException {
+    /** The same; `waits`: nothing is read before read() is called, for a listener that is there only later. */
+    static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
+        return connect(url, listener, "", maxMessage, connectMs, answerMs, waits);
+    }
+
+    private static WebSocketClient connect(String url, Listener listener, String headers, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
         if (headers.indexOf('\n') >= 0 && !headers.endsWith("\r\n")) throw new IOException("Bad header lines");
         URI uri = URI.create(url);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -87,11 +99,11 @@ public final class WebSocketClient {
         int port = uri.getPort() > 0 ? uri.getPort() : (tls ? 443 : 80);
         if (host == null) throw new IOException("Not a WebSocket address");
         Socket raw = new Socket();
-        try { return upgrade(raw, uri, host, port, tls, listener, headers, maxMessage, connectMs, answerMs); }
+        try { return upgrade(raw, uri, host, port, tls, listener, headers, maxMessage, connectMs, answerMs, waits); }
         catch (IOException | RuntimeException error) { try { raw.close(); } catch (IOException ignored) { /* closing */ } throw error; } // a failed try leaves no socket open
     }
 
-    private static WebSocketClient upgrade(Socket raw, URI uri, String host, int port, boolean tls, Listener listener, String headers, int maxMessage, int connectMs, int answerMs) throws IOException {
+    private static WebSocketClient upgrade(Socket raw, URI uri, String host, int port, boolean tls, Listener listener, String headers, int maxMessage, int connectMs, int answerMs, boolean waits) throws IOException {
         boolean v6 = host.startsWith("[") && host.endsWith("]");
         raw.connect(new InetSocketAddress(v6 ? host.substring(1, host.length() - 1) : host, port), connectMs);
         raw.setTcpNoDelay(true);
@@ -120,16 +132,36 @@ public final class WebSocketClient {
         InputStream input = socket.getInputStream();
         String head = readHead(input);
         if (!head.startsWith("HTTP/1.1 101")) { socket.close(); throw new IOException("The server did not accept the WebSocket (" + head.split("\r\n", 2)[0] + ")"); }
-        String accept = Crypto.b64urlStd(sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"));
+        String accept = acceptOf(key);
         if (!head.toLowerCase(Locale.ROOT).contains("sec-websocket-accept: " + accept.toLowerCase(Locale.ROOT))) { socket.close(); throw new IOException("Bad WebSocket accept"); }
         socket.setSoTimeout(0); // the relay pings every 30 s; RelayLink's watchdog and probe() end a silent connection
-        WebSocketClient client = new WebSocketClient(socket, input, listener, maxMessage);
-        Thread reader = new Thread(client::readLoop, "autark-relay-reader");
-        reader.setDaemon(true);
+        WebSocketClient client = new WebSocketClient(socket, input, listener, maxMessage, true);
         listener.opened(client);
-        reader.start();
+        if (!waits) client.read();
         return client;
     }
+
+    /**
+     * The other end: answers an upgrade request whose head was read from `input` already; `key`: its Sec-WebSocket-Key. Whoever dialled
+     * speaks first, so nothing is read before read() is called – the listener has to be there by then.
+     */
+    static WebSocketClient accepted(Socket socket, InputStream input, String key, Listener listener, int maxMessage) throws IOException {
+        WebSocketClient client = new WebSocketClient(socket, input, listener, maxMessage, false);
+        client.out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acceptOf(key) + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        client.out.flush();
+        socket.setSoTimeout(0);
+        listener.opened(client);
+        return client;
+    }
+
+    /** Reads its frames on a thread of its own from now on. */
+    void read() {
+        Thread reader = new Thread(this::readLoop, "autark-relay-reader");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
+    private static String acceptOf(String key) { return Crypto.b64urlStd(sha1(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")); }
 
     /** RFC 6455 fixes SHA-1 for the upgrade answer (not a security use). */
     private static byte[] sha1(String text) {
@@ -167,10 +199,13 @@ public final class WebSocketClient {
 
     /** The polite close frame when no send is under way, then the socket. On Android's main thread (a cancelled pairing,
      *  a company switch, forget) the write is refused with NetworkOnMainThreadException – the socket then just closes. */
-    public void close() {
+    public void close() { close(1000); }
+
+    /** The same with a number that says why. */
+    void close(int code) {
         if (closed.get()) return;
         if (sending.tryLock()) {
-            try { write(0x8, new byte[] { 0x03, (byte) 0xe8 }); } catch (IOException | RuntimeException ignored) { /* already gone, or the main thread */ }
+            try { write(0x8, new byte[] { (byte) (code >>> 8), (byte) code }); } catch (IOException | RuntimeException ignored) { /* already gone, or the main thread */ }
             finally { sending.unlock(); }
         }
         shutdown("closed");
@@ -191,16 +226,23 @@ public final class WebSocketClient {
         ByteArrayOutputStream frame = new ByteArrayOutputStream(payload.length + 14);
         frame.write(0x80 | opcode);
         int length = payload.length;
-        if (length < 126) frame.write(0x80 | length);
-        else if (length < 65536) { frame.write(0x80 | 126); frame.write(length >>> 8); frame.write(length & 0xff); }
-        else { frame.write(0x80 | 127); for (int i = 7; i >= 0; i--) frame.write((int) (((long) length) >>> (8 * i)) & 0xff); }
-        byte[] mask = Crypto.random(4);
-        frame.write(mask, 0, 4);
-        byte[] masked = new byte[length];
-        for (int i = 0; i < length; i++) masked[i] = (byte) (payload[i] ^ mask[i & 3]);
-        frame.write(masked, 0, length);
+        int masks = dialled ? 0x80 : 0;
+        if (length < 126) frame.write(masks | length);
+        else if (length < 65536) { frame.write(masks | 126); frame.write(length >>> 8); frame.write(length & 0xff); }
+        else { frame.write(masks | 127); for (int i = 7; i >= 0; i--) frame.write((int) (((long) length) >>> (8 * i)) & 0xff); }
+        if (dialled) {
+            byte[] mask = Crypto.random(4);
+            frame.write(mask, 0, 4);
+            frame.write(masked(payload, mask), 0, length);
+        } else frame.write(payload, 0, length);
         out.write(frame.toByteArray());
         out.flush();
+    }
+
+    private static byte[] masked(byte[] payload, byte[] mask) {
+        byte[] out = new byte[payload.length];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) (payload[i] ^ mask[i & 3]);
+        return out;
     }
 
     private void readLoop() {
@@ -216,8 +258,10 @@ public final class WebSocketClient {
                 long length = second & 0x7f;
                 if (length == 126) length = in.readUnsignedShort();
                 else if (length == 127) length = in.readLong();
-                if ((second & 0x80) != 0) throw new IOException("masked server frame");
-                if (length > maxMessage || length < 0) throw new IOException("frame too large");
+                if (((second & 0x80) != 0) == dialled) throw new IOException(dialled ? "masked server frame" : "a frame without its mask");
+                if (length > maxMessage || length < 0 || !listener.takes(opcode == 0x0 ? message.size() + length : length)) throw new IOException("frame too large");
+                byte[] mask = new byte[dialled ? 0 : 4];
+                in.readFully(mask);
                 byte[] payload = new byte[(int) length];
                 for (int at = 0; at < payload.length; ) {
                     int part = in.read(payload, at, payload.length - at);
@@ -226,6 +270,7 @@ public final class WebSocketClient {
                     arrived();
                 }
                 arrived();
+                if (!dialled) payload = masked(payload, mask);
                 if (opcode == 0x9) { send(0xA, payload); continue; }
                 if (opcode == 0xA) continue;
                 if (opcode == 0x8) { reason = "server closed (" + (payload.length >= 2 ? ((payload[0] & 0xff) << 8 | (payload[1] & 0xff)) : 1005) + ")"; break; }

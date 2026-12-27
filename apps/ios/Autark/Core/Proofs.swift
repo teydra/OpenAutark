@@ -35,9 +35,15 @@ public enum Proofs {
         let device = n(c["device"]), user = n(c["user"])
         if device < 1 || user < 1 { return nil }
         if let key = key, own != key { return nil }
-        let signed = Crypto.verify(publicKey: Crypto.fromB64url(company), message: Crypto.utf8(certText(company: company, device: device, user: user, key: own)),
-                                   signature: Crypto.fromB64url(sig))
+        let signed = signedBy(company, certText(company: company, device: device, user: user, key: own), sig)
         return signed ? Cert(company: company, device: device, user: user, key: own, sig: sig) : nil
+    }
+
+    /// The strict check every app makes alike (PersonKeys): both in their one spelling, and beside the library's yes the same rule
+    /// as for My ID. So a certificate or a leave counts alike on every device.
+    private static func signedBy(_ key: String, _ text: String, _ sig: String) -> Bool {
+        guard let key = PersonKey(key), let sig = PersonSignature(sig) else { return false }
+        return key.signed(text, sig)
     }
 
     /// A meeting-server find entry's certificate when it is for `pub`, signed by its company key and proves `code` – the Company
@@ -75,7 +81,7 @@ public enum Proofs {
               at >= 0, at <= 9_007_199_254_740_991, let by = Json.str(leave, "by"), let sig = Json.str(leave, "sig"), b64(by, 43), b64(sig, 86) else { return false }
         let keys = list.compactMap { $0 as? String }
         guard keys.count == list.count, keys.allSatisfy({ b64($0, 43) }), keys.contains(own), pins.contains(by) else { return false }
-        return Crypto.verify(publicKey: Crypto.fromB64url(by), message: Crypto.utf8(leaveText(user: user, keys: keys, at: Int64(at), by: by)), signature: Crypto.fromB64url(sig))
+        return signedBy(by, leaveText(user: user, keys: keys, at: Int64(at), by: by), sig)
     }
 
     // MARK: this phone's own goodbye, the tap on an offer, coming back

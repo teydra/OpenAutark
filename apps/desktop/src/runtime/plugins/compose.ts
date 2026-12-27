@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import '../../shared/api/methods-plugin-devices.ts';
-import { withoutPlugin, type PluginPatch } from '../../shared/model/plugins.ts';
+import { pluginLink, withoutPlugin, type PluginPatch } from '../../shared/model/plugins.ts';
 import type { SettingsPatch } from '../../shared/model/system.ts';
 import type { NotificationInput, RuntimeServices } from '../contracts.ts';
 import '../contracts/plugins.ts';
@@ -31,7 +31,7 @@ const runners = new WeakMap<PluginStore, PluginRunner>();
 
 /** The store switched a plugin off. A to-do's kind: it always arrives, and waits for the morning in quiet hours, as one with a tag of its own would not. */
 export const offNotice = ({ id, title, body }: { id: string; title: string; body: string }): NotificationInput =>
-  ({ kind: 'todo', title, body, route: `#/settings/plugins/${encodeURIComponent(id)}` });
+  ({ kind: 'todo', title, body, route: pluginLink(id) });
 
 /** <data>/plugins: one folder each, read where it lies, and the store some of them come from. Stop step 'plugins'. */
 export function createPlugins(s: RuntimeServices): Plugins {

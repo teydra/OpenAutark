@@ -1,7 +1,9 @@
 // The two files the store publishes, as this PC knows them: plugins.json (what there is, each at one fixed version) and
 // out.json (what was taken out, and why). The last good one of each lies in the database and stays until a better one comes: a
-// list that is empty, unreadable, of an unknown format or of an earlier run changes nothing. An entry that breaks a rule is
-// left out alone. What was taken out is no entry, whatever plugins.json says.
+// list that is empty, unreadable, of an unknown format or of an earlier run changes nothing. An out.json that cannot be read
+// changes nothing either, but nothing is installed until it can be. An entry that breaks a rule is left out alone. What was
+// taken out is no entry, whatever plugins.json says. As long as there never was a list, the store is not open yet: that is
+// remembered too, so that it is no error for anybody, also while this PC is offline.
 // Owns: reading and keeping these two files, and how old they may be. Never: a plugin's own files, or what follows from a line.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -107,6 +109,12 @@ export function readList(text: string): StoreList | undefined {
   return plugins.size ? { run: json.run, at: json.at, plugins: [...plugins.values()] } : undefined;
 }
 
+/** The right format without a single plugin. */
+function hasNone(text: string): boolean {
+  const plugins = parsed(text)?.plugins;
+  return Array.isArray(plugins) && !plugins.length;
+}
+
 /** out.json. An empty one is a good one: nothing is taken out. A reason nobody here knows still takes out. */
 export function readOut(text: string): Map<string, TakenOut> | undefined {
   const json = parsed(text);
@@ -120,8 +128,11 @@ export function readOut(text: string): Map<string, TakenOut> | undefined {
   return out;
 }
 
+/** An empty `text`: it was asked for, and there was none yet. */
 interface Kept { text: string; etag?: string }
-interface Source<T> { key: string; url(): string; max: number; read(text: string): T | undefined; /** Whether `next` may take the place of `now`. */ follows(next: T, now: T): boolean }
+const NOT_OPEN = 'The plugin store is not open yet.';
+const OUT_UNREAD = 'What was taken out of the plugin store cannot be read just now, so nothing was installed. Try again later.';
+interface Source<T> { key: string; url(): string; max: number; read(text: string): T | undefined; /** Whether `next` may take the place of `now`. */ follows(next: T, now: T): boolean; /** Whether this is the file of a store that has nothing yet. */ nothing?(text: string): boolean; /** Said when a new text cannot be read. Without it, such a text is passed over. */ unread?: string }
 
 /** One published file: the last good one, and when it was asked for last. */
 class Published<T> {
@@ -149,6 +160,9 @@ class Published<T> {
     return this.good?.value;
   }
 
+  /** There was none when it was asked for, and never one before. */
+  notYet(): boolean { return this.value() === undefined && this.kv.get<Kept>(STORE_NS, this.source.key)?.text === ''; }
+
   /** Asks for a newer one, unless that was done `within` the last milliseconds. Throws when it could not be asked. */
   async look(within: number): Promise<void> {
     const since = this.now() - this.asked;
@@ -164,12 +178,16 @@ class Published<T> {
     const before = this.value();
     const etag = this.good?.etag;
     const got: Fetched = await fetchRaw(this.source.url(), this.source.max, etag ? { etag } : {});
+    const text = got.status === 'new' ? Buffer.from(got.bytes).toString('utf8').replace(/^\ufeff/, '') : '';
+    if (before === undefined && this.source.nothing && (got.status === 'missing' || this.source.nothing(text))) {
+      this.kv.set(STORE_NS, this.source.key, { text: '' } satisfies Kept, this.now());
+      throw new WorkforceError('unavailable', NOT_OPEN);
+    }
     if (got.status === 'missing') throw new WorkforceError('unavailable', 'The plugin store cannot be found just now. Try again later.', { details: { answered: 404 } });
+    const value = got.status === 'new' ? this.source.read(text) : undefined;
+    if (got.status === 'new' && value === undefined && this.source.unread) throw new WorkforceError('unavailable', this.source.unread, { details: { answered: 200 } });
     this.asked = this.now();
-    if (got.status !== 'new') return;
-    const text = Buffer.from(got.bytes).toString('utf8').replace(/^\ufeff/, '');
-    const value = this.source.read(text);
-    if (value === undefined || (before !== undefined && !this.source.follows(value, before))) return;
+    if (got.status !== 'new' || value === undefined || (before !== undefined && !this.source.follows(value, before))) return;
     this.good = { value, ...(got.etag ? { etag: got.etag } : {}) };
     this.kv.set(STORE_NS, this.source.key, { text, ...(got.etag ? { etag: got.etag } : {}) } satisfies Kept, this.asked);
     this.onNew();
@@ -182,8 +200,8 @@ export class StoreLists {
 
   /** `onNew`: a newer list or a newer out.json has just taken its place, whoever asked for it. */
   constructor(kv: Pick<KvRepo, 'get' | 'set'>, now: () => number, onNew: () => void) {
-    this.listed = new Published({ key: LIST, url: listUrl, max: MAX_LIST, read: readList, follows: (next, before) => next.run >= before.run }, kv, now, onNew);
-    this.out = new Published<Map<string, TakenOut>>({ key: OUT, url: outUrl, max: MAX_OUT, read: readOut, follows: () => true }, kv, now, onNew);
+    this.listed = new Published({ key: LIST, url: listUrl, max: MAX_LIST, read: readList, follows: (next, before) => next.run >= before.run, nothing: hasNone }, kv, now, onNew);
+    this.out = new Published<Map<string, TakenOut>>({ key: OUT, url: outUrl, max: MAX_OUT, read: readOut, follows: () => true, unread: OUT_UNREAD }, kv, now, onNew);
   }
 
   /** What the store holds, without what was taken out. Undefined: no list was ever read here. */
@@ -197,10 +215,14 @@ export class StoreLists {
 
   takenOut(id: string): TakenOut | undefined { return this.out.value()?.get(id); }
 
+  /** The store is not open yet: there never was a list. */
+  notYet(): boolean { return this.listed.notYet(); }
+
   /** Asks for newer ones. The last good ones do as long as there is a list at all; without one the reason is thrown. */
   async look(): Promise<void> {
     const [list] = await Promise.allSettled([this.listed.look(FRESH_MS), this.out.look(FRESH_MS)]);
     if (this.listed.value()) return;
+    if (this.listed.notYet()) throw new WorkforceError('unavailable', NOT_OPEN);
     throw list.status === 'rejected' ? list.reason : new WorkforceError('unavailable', 'The plugin store cannot be read just now. Try again later.');
   }
 
@@ -210,7 +232,7 @@ export class StoreLists {
   /** The same for what was taken out: before anything is put into the plugins folder. */
   async lookOut(): Promise<void> {
     await this.out.look(0);
-    if (!this.out.value()) throw new WorkforceError('unavailable', 'What was taken out of the plugin store cannot be read just now, so nothing was installed. Try again later.');
+    if (!this.out.value()) throw new WorkforceError('unavailable', OUT_UNREAD);
   }
 
   /** The daily look: whether both could be asked. */

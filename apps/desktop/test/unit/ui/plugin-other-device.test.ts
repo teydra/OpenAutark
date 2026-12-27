@@ -12,7 +12,7 @@ import { page, plugin, type Setup } from '../../helpers/plugins-page.ts';
 const attic = device('attic', { plugins: [there('tides'), ownFolder('notes')], bars: [{ key: 'attic', off: ['notes'], order: ['notes'] }] });
 const at_ = async (setup: Setup, chosen?: string) => { const at = await page(Object.assign(setup, { list: [], store, ...setup })); if (chosen) await at.pick(chosen); return at; };
 const BAR = 'settings-device-bar', PLUGINS = 'settings-device-plugins', ASKS = 'settings-plugin-asks', COMING = 'settings-plugin-coming', ORDERS = 'settings-plugin-orders';
-/** What can be done with Tides in the list of the chosen device; the store below has buttons for it too. */
+/** What can be done with Tides in the list of the chosen device; Discover has buttons for it too. */
 const steps = (at: Awaited<ReturnType<typeof page>>): string[] => at.buttons(PLUGINS).filter((name) => / Tides$/.test(name)).map((name) => name.replace(' Tides', ''));
 
 test('with one device there is no choice; with several another one stands in place of this one, and nothing of it is changed here', async () => {
@@ -111,19 +111,26 @@ test('what is on its way there stands in its list and can be taken back; nothing
   await at.click('Take back Tides');
   assert.deepEqual(at.sent('plugins.cancel'), [{ key: 'one' }]);
   await at.hearDevices(having([desk, laptop]));
-  assert.match(at.group(PLUGINS), /No plugins there.*Install one from the store below/);
+  assert.match(at.group(PLUGINS), /No plugins there.*Install one from Discover/);
   await at.hearDevices(having([desk, { ...laptop, knows: false }]));
   assert.match(at.group(PLUGINS), /Not known yet.*It may need a newer Autark first/);
 });
 
 test('a plugin of the store goes to the chosen device: the question begins there', async () => {
   const at = await at_({ devices: having([desk, laptop, attic]), install: [look(), { step: 'ordered' }] }, 'Laptop');
+  await at.tab('Discover');
+  assert.equal(at.devices()[1], '> Laptop');
+  assert.equal(at.group(PLUGINS), '');
+  assert.ok(!at.buttons().includes('Choose…'), 'a local folder cannot go to Laptop');
   await at.click('Install Tides');
   assert.equal(at.off('Install'), false);
   await at.click('Install');
   assert.deepEqual(at.sent('plugins.install')[1], { id: ID, shown: 'first', on: ['laptop'] });
   await at.pick('Attic');
   assert.match(at.group('settings-plugin-search'), /Installed there/);
+  await at.tab('Installed');
+  assert.equal(at.devices()[2], '> Attic');
+  assert.match(at.group(PLUGINS), /Tides/);
 });
 
 test('an install that waits for my yes shows what the store\'s own question shows, and needs its tick', async () => {

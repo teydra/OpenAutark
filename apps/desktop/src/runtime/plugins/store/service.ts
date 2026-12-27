@@ -60,7 +60,6 @@ export interface PluginStoreDeps {
 /** Who installs. A person's window says itself what it showed; anyone else is known by `key`. */
 export type StoreCaller = { person: true; /** Their own click (security/rpc-guard.ts, isPersonClick). */ click: boolean } | { person: false; key: string; by: string };
 
-
 interface Shown { hash: string; lost: number; at: number }
 
 const treeUrl = (at: Pick<StoreEntry, 'repo' | 'commit' | 'path'>): string =>
@@ -176,8 +175,11 @@ export class PluginStore {
 
   // ---- the store ----
 
-  async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[] }> {
-    await this.lists.look();
+  async find(query = ''): Promise<{ at: string; total: number; plugins: StorePlugin[]; notYet?: true }> {
+    try { await this.lists.look(); } catch (error) {
+      if (this.lists.notYet()) return { at: '', total: 0, plugins: [], notYet: true };
+      throw error;
+    }
     this.takeOut();
     const list = this.lists.list()!; // look() throws without one
     const asked = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -236,6 +238,8 @@ export class PluginStore {
     await this.lists.look();
     if (hash !== undefined) await this.lists.lookOut();
     this.takeOut();
+    // An update of it broke off with the earlier folder put away. Installed as a new plugin now, that one, with one's own files in it, would go to the Recycle Bin.
+    if (to !== 'others' && this.placer.held(id)) throw new WorkforceError('conflict', "An update of this plugin broke off, and another program still holds its folder from before, so nothing was installed. Close programs that use the folder and try again.");
     const at = await this.records.folderOf(id);
     const { entry, side, access } = await this.fetched(id, at?.record, to !== 'here');
     const changes = to !== 'others' && at?.record.hash !== entry.hash; // anything on this PC
@@ -377,10 +381,10 @@ export class PluginStore {
       const kept = await keptOf(place, now.files, side.files);
       if (kept.lost > lost) throw new WorkforceError('conflict', "Files in the plugin's folder were changed just now, so nothing was updated. Look at the update again.");
       await bringAlong(place, side.folder, kept);
-      await this.mustBe(side, kept.files);
+      await this.mustBe(side, [...kept.files.values()]);
       still?.();
       await this.placer.replace(side.folder, name, record);
-      own = kept.files.length > 0;
+      own = kept.files.size > 0;
     });
     return { name, own };
   }

@@ -35,6 +35,7 @@ import { catchUp, isNew, type CatchUpStart } from './catch-up.ts';
 import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
+import { KeepNote } from './KeepMessages.tsx';
 import { TaskStart } from './TaskStart.tsx';
 import { partStarts, startIdOf, startOnItsWay } from './task-start.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -335,6 +336,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
         {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
         {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
+        {!room && start === 0 && complete && <KeepNote conversationId={conversationId} />}
         {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />

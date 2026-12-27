@@ -420,10 +420,10 @@ export class LiveSideband implements LiveVoiceSession {
    */
   drain(maxMs: number, ask?: LastAsk): Promise<void> {
     if (this.closed) return Promise.resolve();
+    if (this.last.on && maxMs <= 0) { this.turn.end(); this.last.end(); } // enough waited: what was heard so far goes out
     this.turn.want(ask && (() => (this.newHeard ? ask() : undefined)));
     if (!this.last.on) {
-      this.cutTimer?.stop();
-      this.cutTimer = null;
+      this.cutTimer?.stop(); this.cutTimer = null;
       this.cutting = true;
       try { this.options.cut?.(true); } catch { /* the leg's own */ }
       if (this.answering) this.finishAnswer(''); // heard as far as it got: a line of the call (its turn.done comes too late)
