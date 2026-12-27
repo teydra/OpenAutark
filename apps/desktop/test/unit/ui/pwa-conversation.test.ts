@@ -8,7 +8,7 @@
 // Owns: these assertions only. Never: a real microphone, recorder, speech engine or runtime.
 
 import { test, type TestContext } from 'node:test';
-import { shareHere } from '../../../src/ui/chat/call/room-speech.ts';
+import { endSharing, shareHere } from '../../../src/ui/chat/call/room-speech.ts';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
@@ -989,4 +989,17 @@ test('topic sharing uses one dictation, never a take already started before the 
     assert.deepEqual(finals, before ? [{ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket', action: 'final', fileId: 'f'.repeat(64) }] : []);
     f.conversation.stopAll();
   }
+});
+
+test('a stop must be acknowledged, or the exact link granting consent is dropped', async () => {
+  let drops = 0;
+  const drop = () => { drops++; };
+  await endSharing(async () => ({ active: false }), drop);
+  assert.equal(drops, 0);
+  await endSharing(async () => { throw new Error('too many requests'); }, drop);
+  assert.equal(drops, 1);
+  await endSharing(async () => ({ active: true }), drop);
+  assert.equal(drops, 2);
+  await endSharing(() => new Promise(() => {}), drop, 5);
+  assert.equal(drops, 3);
 });

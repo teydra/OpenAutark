@@ -48,7 +48,11 @@ function listen(ctx: HandlerContext, device: CallDevice, opt: SpeechOptIn, deliv
       if (entry && (entry.closing || entry.state.conversationId !== conversationId)) return;
       // A joined device with its own sound is not heard by the holder's ear.
       if (entry?.session && entry.state.media.holder === holder) {
-        return entry.state.media.leg === 'device' ? entry.session : undefined;
+        // No unordered socket completions, no Audio Port or mixed room track.
+        const engine = entry.state.voice?.engine;
+        if (entry.state.media.leg === 'device' && entry.session.transport === 'webrtc'
+          && (engine === 'codex-live' || engine === 'gpt-live')) return entry.session;
+        return;
       }
       return useValue(s.settings.get().routing, 'stt') === USE_OFF ? undefined : 'dictation';
     },

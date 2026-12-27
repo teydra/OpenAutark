@@ -178,7 +178,6 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   private get codex(): boolean { return this.options.route.dialect === 'codex'; }
-
   /** One provider event (from the sideband, or from the device: calls.voiceEvents). */
   feed(event: Record<string, unknown> | undefined): void {
     if (!event || this.closed) return;
@@ -231,6 +230,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
+          events.inputTurnDone?.();
           this.turn.follows(this.last);
           return;
         }
@@ -281,7 +281,6 @@ export class LiveSideband implements LiveVoiceSession {
   private turnFlushed = false;
   /** The provider reports turns (codex): an answer ends with its turn.done, not when the person starts talking. */
   private turns = false;
-
   private flushHeard(): void {
     const text = this.heardText.trim();
     this.heardText = '';
@@ -290,6 +289,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.userFlushed = true;
     this.turnFlushed = true;
     this.options.events.heard(text, 'person-mic');
+    if (!this.codex && !this.turns) this.options.events.inputTurnDone?.(); // public Live has only lines
   }
 
   /** A new answer: after a cut it is the voice's next words, so the leg plays again. */
