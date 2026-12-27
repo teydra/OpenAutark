@@ -68,8 +68,8 @@ export interface MeetingDeps {
   relayUrl(): string | undefined;
   /** This PC accepts connection requests (settings.devices.findable). */
   findable(): boolean;
-  /** The peer listener's port while it listens (the server builds this PC's public address from it). */
-  port(): number | undefined;
+  /** The peer listener's port while it listens, and the one the router gave it (the server builds this PC's public address from them). */
+  port(): number | undefined; outsidePort?(): number | undefined;
   timers?: Timers;
   socket?: RelayClientDeps['socket'];
   addresses?: RelayClientDeps['addresses'];
@@ -147,7 +147,7 @@ export class Meeting {
     const { bus, mesh } = this.deps;
     mesh.setMeeting({
       addresses: (record) => this.relay.addresses(record.fingerprint),
-      rtc: (record) => this.pcRtc?.dial(record.fingerprint),
+      rtc: (record) => this.pcRtc?.dial(record.fingerprint), fresh: (record) => this.pcRtc?.fresh(record?.fingerprint),
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
     this.offs.push(
@@ -176,7 +176,7 @@ export class Meeting {
   /** This PC's addresses changed (devices/net-change.ts): a connection on an address that left ends now, else it is probed. */
   networkChanged(): void { this.relay.networkChanged(); }
 
-  /** The peer listener moved: the server learns the new port. */
+  /** The peer listener moved, or the router gave or took its opening: the server learns the new port, and tells who it told the old one. */
   portChanged(): void { this.syncPeers(); }
 
   state(): RelayState {
@@ -327,13 +327,13 @@ export class Meeting {
       const done = () => { for (const [fp] of leaving) this.leaving.delete(fp); this.deps.phones?.prune?.(); this.syncPeers(); };
       if (this.deps.timers) this.deps.timers.set(done, PHONE_DRAIN_MS); else setTimeout(done, PHONE_DRAIN_MS).unref?.();
     }
-    let port: number | undefined;
-    try { port = this.deps.port(); } catch { port = undefined; }
+    let port: number | undefined; let outside: number | undefined;
+    try { port = this.deps.port(); outside = this.deps.outsidePort?.(); } catch { port = undefined; }
     const findable = this.stillTold('findable', () => this.deps.findable());
     const company = this.stillTold('company', () => this.deps.company?.relay());
     this.told = { pinned, removed, findable, company };
     this.readAgain();
-    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined);
+    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined, outside);
     this.changed();
   }
 

@@ -18,7 +18,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  COMPANY_FLAG, appCommand, callCompany, companiesDir, companyArgs, companyDir, companyFlag, openCompany, remainingCompanies, startFlag, startingCompany, stopOtherCompanies, wakeCompanies, wakeWhenUp,
+  COMPANY_FLAG, appCommand, callCompany, companiesDir, companyArgs, companyDir, companyFlag, openCompany, remainingCompanies, startCompanyAfterQuit, startFlag, startingCompany, stopOtherCompanies, wakeCompanies, wakeWhenUp,
   type CompanyOpenDeps,
 } from '../../../src/main/companies.ts';
 import { CREATING_FILE } from '../../../src/host/company-folder.ts';
@@ -165,6 +165,19 @@ test('a company starts from the same app: the AppImage itself on Linux, electron
   assert.deepEqual(appCommand(['--x'], { execPath: '/x/electron', defaultApp: true, argv: ['/x/electron', '/repo/app', '--y'] }), ['/x/electron', ['/repo/app', '--x']]);
   const mounted = { execPath: '/tmp/.mount_ab12/autark', appImage: '/home/ann/Autark.AppImage', argv: ['/tmp/.mount_ab12/autark'] };
   assert.deepEqual(appCommand(['--x'], mounted), ['/home/ann/Autark.AppImage', ['--x']], 'never the opener\'s own mount, which ends with it');
+});
+
+test('a company that was started while it ended starts itself again: the same company, in the background unless a person asked', () => {
+  const started: string[][] = [];
+  const relaunch = () => undefined;
+  const after: Parameters<typeof startCompanyAfterQuit>[3] = (next, electron) => {
+    assert.deepEqual([next.platform, next.pid, electron], [process.platform, process.pid, relaunch], 'once this process has ended');
+    started.push(next.args);
+  };
+  startCompanyAfterQuit('company-2', false, relaunch, after);
+  startCompanyAfterQuit('company-2', true, relaunch, after);
+  startCompanyAfterQuit(null, true, relaunch, after);
+  assert.deepEqual(started, [['--company=company-2', '--background'], ['--company=company-2'], []]);
 });
 
 test('20.12.2026: after an update the others start once this company\'s runtime is up, after the limit when it does not come up, or when it quits first – once', async () => {

@@ -17,6 +17,7 @@ function answers(pc: Pc): readonly string[] {
 function two() {
   const net = new Net(), a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b');
   Object.assign(a.h.services, { secrets: { redact: (text: string) => text.replaceAll('SENSITIVE', 'secret://ref') } });
+  for (const pc of [a, b]) Object.assign(pc.h.services, { runs: { get: () => undefined } }); // no turn here ran in a chat (rpc/ceo-work-door.test.ts has those)
   link(a, b);
   return { net, a, b, asked: () => net.calls.filter((call) => call.method === CONTEXT_METHOD).map((call) => `${call.from}>${call.to}`) };
 }

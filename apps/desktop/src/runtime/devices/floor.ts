@@ -4,7 +4,7 @@
 // still completes the handshake – it cannot do otherwise – but its link is an update-only link (mesh.ts): it does not
 // count as online (no sync, no tools), only the methods registered with `floor` pass in either
 // direction – ping, device.caps (so its own updater sees this PC's newer version and checks at once), device.addresses,
-// device.bye and system.update (an update can still be asked for from here) – and every other call either way is
+// device.bye, system.update (an update can still be asked for from here) and system.wake – and every other call either way is
 // refused with the text below. Settings › Devices, devices.list and STATUS.md name the PC and its version
 // (Device.outdated). Raised with the change that drops what an older PC needs; phone apps send `p` from this release on
 // and are not held to the floor yet (their own updater runs on the store's pace).
@@ -42,5 +42,5 @@ export function outdatedError(deviceId: string, name: string, version: string | 
 /** What a PC below the floor hears for any call but the update-only ones: who refuses, and to update itself. */
 export function tooOldHere(selfName: string, selfVersion: string | undefined): WorkforceError {
   const me = plainLabel(selfName) || 'The other PC';
-  return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false } });
+  return new WorkforceError('unavailable', `${me}${selfVersion ? ` (Autark ${selfVersion})` : ''} links only with an Autark of its release or newer: update Autark on this PC (Settings › About) – until then this link carries only the update.`, { details: { reachable: false, outdated: true } });
 }

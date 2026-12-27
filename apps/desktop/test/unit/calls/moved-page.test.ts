@@ -10,6 +10,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { callHolder, type CallRecord } from '../../../src/shared/model/call.ts';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { soundOnOther } from '../../../src/runtime/calls/call-attach.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -45,7 +46,7 @@ async function onB(heard: string[]) {
   h.chats.send({ conversationId: chat.id, body: 'Call from Phone', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call from Phone' }, call: record } });
 
   const signal = new AbortController().signal; // the phone's connection to B
-  const starts: Array<{ callId: string; joined?: true }> = [];
+  const starts: Array<{ callId: string; joined?: true; own?: true }> = [];
   const told: Array<string | undefined> = [];
   const waits: Array<() => void> = [];
   let onA = true;
@@ -61,7 +62,7 @@ async function onB(heard: string[]) {
         if (onA) return { callId: OLD, holder: 'dev_a/device:dev_phone' };
         const callId = log.start(chat.id, PHONE as never, signal, undefined, { handoff: true });
         const row = log.record(chat.id, callId);
-        const answer = { callId, holder: log.who(PHONE.key), ...(row && callHolder(row) !== log.who(PHONE.key) ? { joined: true as const } : {}) }; // rpc/handlers/calls.ts answer()
+        const answer = { callId, holder: log.who(PHONE.key), ...(row && callHolder(row) !== log.who(PHONE.key) ? { joined: true as const, ...(soundOnOther(row, PHONE, log.who(PHONE.key)) ? { own: true as const } : {}) } : {}) }; // rpc/handlers/calls.ts answer()
         starts.push(answer);
         return answer;
       }
@@ -107,6 +108,15 @@ test('a person who spoke on B, whose call ended by itself there, calls again: a 
   await p.a(true);
   await p.grace();
   assert.equal(p.voice.active, true);
+});
+
+test('7.1.14: the call still names the phone on A, where its page was before: a start on B opens this phone\'s microphone, it is no other device', async () => {
+  const p = await onB(['Hello, are you still there?', 'And now?']);
+  await p.say(); // the phone is a guest of A's call here
+  const again = await p.rpc.call('calls.start', { conversationId: p.chat.id });
+  assert.deepEqual([again.callId, again.joined, again.own], [OLD, true, undefined]);
+  await p.say();
+  assert.deepEqual(p.lines(), ['Hello, are you still there?', 'And now?']);
 });
 
 test('words said over a reply wait for its end: the call does not go before they are sent', async () => {

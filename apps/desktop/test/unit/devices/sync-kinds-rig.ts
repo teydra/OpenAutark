@@ -74,7 +74,7 @@ export function withFolders(pc: Pc): { root: string; data: string; workspace: st
   return { root, data, workspace, accounts, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-/** Until `check` holds (a scan gathers 1 s; a busy machine adds more), at most 10 s. */
-export async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (const end = Date.now() + 10_000; !(await check()) && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 10));
+/** Until `check` holds (a scan gathers 1 s; a busy machine adds more), at most `ms`. */
+export async function until(check: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+  for (const end = Date.now() + ms; !(await check()) && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 10));
 }

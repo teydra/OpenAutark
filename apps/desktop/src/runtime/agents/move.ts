@@ -6,7 +6,10 @@
 //   continue-wake, and its parts stop (dispatcher.leave); then its wakes go to its new PC (which first takes what this one
 //   has new) – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
-//   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there.
+//   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there – and
+//   which of the person's lines are finished (context/orders.ts). What of it names lines of a chat (where a part stays, the
+//   finished lines) means nothing before those lines are here, so the new PC first takes what the old one has new. Without them
+//   it takes only the notes and the hand-over stays owed: the old PC keeps its rows, so it can answer again.
 //   Part 2: its browser sign-ins and home-project changes still waiting here go to its homes (devices/sync/kinds/homes.ts
 //   homesNow); 18.12.2026: its homes stay as set – a PC left out of them is not added back.
 // - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
@@ -16,8 +19,9 @@
 //   PC the company moved the agent to): that PC answers when its leave is done – the turn ended, the parts stopped – and
 //   hands over the notes that still waited for the agent there (review L4). Meanwhile the agent is `arriving` (the
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
-//   is here (one info line). Then the wakes that waited here run. A hand-over not answered is owed (kv): this PC asks again when
-//   that PC is online, also after a restart, until it answers or the agent leaves – its parts' results still come, once.
+//   is here (one info line). Then the wakes that waited here run, and its parts are looked at once more: what came for them had
+//   to wait too. A hand-over not answered is owed (kv): this PC asks again when that PC is online or its lines have come, also
+//   after a restart, until it answers or the agent leaves – its parts' results still come, once.
 // - At start the parts of an agent that runs elsewhere stop here (this PC went down before its leave was done).
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
 //   main thread, read by that turn whatever woke it; a newer line replaces the older one; never a wake of its own.
@@ -34,11 +38,13 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, selfId } from '../devices/sync/home.ts';
+import type { DeviceSync } from '../devices/sync/pull.ts';
 import { settleHeld } from './held-turns.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
 import { splitsOf, stopForMove, takeSplits, type SplitsWire } from '../splits/handover.ts';
+import { settledOut, takeSettled, type SettledWire } from '../context/orders.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {
@@ -61,14 +67,16 @@ export const HANDOVER_METHOD = 'agents.handover';
 export const HANDOVER_MS = 60_000;
 /** How long the PC it came from waits for the row and its own leave: less than the asker listens, so what it gives up is never lost on a late answer. */
 export const SERVE_MS = 50_000;
+/** How long it then waits for that PC's new lines; what comes later brings the hand-over with it (askOwed). */
+export const LINES_MS = 30_000;
 /** The continue-wake's note of a turn a move stopped. */
 export const CUT_NOTE = 'My last turn was stopped when I moved to another PC – a call in flight may have been cut; I check what it did and go on.';
 /** At most this many waiting notes travel in a hand-over answer, each at most NOTE_CHARS long. */
 const NOTES = 6;
 const NOTE_CHARS = 4_000;
 
-/** Per runtime: agents whose record is still on its way from here, those waiting for a hand-over, the leaves running, own moves. */
-const state = new WeakMap<object, { leaving: Set<string>; arriving: Set<string>; asking: Set<string>; leaves: Map<string, Promise<void>>; own: Map<string, string> }>();
+/** Per runtime: agents whose record is still on its way from here, those waiting for a hand-over, the leaves running, own moves, and how another PC's new rows are taken. */
+const state = new WeakMap<object, { leaving: Set<string>; arriving: Set<string>; asking: Set<string>; leaves: Map<string, Promise<void>>; own: Map<string, string>; pull?: DeviceSync['pull'] }>();
 const stateOf = (s: RuntimeServices) => {
   let value = state.get(s);
   if (!value) state.set(s, (value = { leaving: new Set(), arriving: new Set(), asking: new Set(), leaves: new Map(), own: new Map() }));
@@ -171,20 +179,26 @@ const notesIn = (answer: unknown): string[] => {
   return Array.isArray(notes) ? notes.filter((note): note is string => typeof note === 'string' && note.length > 0).slice(-NOTES).map((note) => note.slice(0, NOTE_CHARS)) : [];
 };
 
-/** Asks `from` for the agent's hand-over and keeps what it answers (notes, split groups, parts, results); true when it answered. */
+/** Asks `from` for the agent's hand-over and keeps what it answers (notes, finished lines, split groups, parts, results); true when all of it is here. */
 async function askHandover(s: RuntimeServices, agentId: string, from: string): Promise<boolean> {
-  const { asking } = stateOf(s);
+  const { asking, pull } = stateOf(s);
   asking.add(agentId);
   try {
     const answer = await within(s.devices.call(from, HANDOVER_METHOD, { agentId }, undefined, HANDOVER_MS), HANDOVER_MS, undefined);
     if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
     const notes = notesIn(answer);
     if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
+    const { ok, splits, orders } = (answer ?? {}) as { ok?: unknown; splits?: unknown; orders?: unknown };
+    if (ok !== true) return false;
+    if (pull && !await within(pull(from), LINES_MS, false)) {
+      s.log.info('the lines of the PC it came from are not all here, its hand-over is asked for again after them', { agentId, from });
+      return false;
+    }
     if (homeElsewhere(s, agentId)) return false; // it left again meanwhile: its parts must not start here
-    takeSplits(s, agentId, from, (answer as { splits?: unknown } | undefined)?.splits);
-    const ok = (answer as { ok?: unknown } | undefined)?.ok === true;
-    if (ok) new KvRepo(s.db).delete(OWED_NS, agentId);
-    return ok;
+    takeSettled(s, agentId, orders); // before the parts: one that starts is shown the open lines
+    takeSplits(s, agentId, from, splits, !isArriving(s, agentId));
+    new KvRepo(s.db).delete(OWED_NS, agentId);
+    return true;
   } finally {
     asking.delete(agentId);
   }
@@ -228,6 +242,7 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
   } finally {
     arriving.delete(agentId);
     announceWakes(s, agentId);
+    s.splits?.pump?.(); // no part of it could start while it arrived, and no lane that ends says so again
   }
 }
 
@@ -250,7 +265,7 @@ const wentTo = (s: RuntimeServices, agentId: string, to: string | undefined): bo
  * the agent runs on now gets them; any other hears no, and asks again while it is owed one. So does one that no longer
  * listens (too late, given up or gone): nothing leaves this PC then.
  */
-export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire }> {
+export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire; orders?: SettledWire }> {
   const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
   if (typeof agentId !== 'string' || !s.org.get(agentId)) return { ok: false };
   // Konrad 26.11.2026: an employee's PC asks only for an agent this company moved there
@@ -268,14 +283,18 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
   kv.delete(NOTE_NS, agentId);
   const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== line).slice(-NOTES);
   const splits = splitsOf(s, agentId);
-  return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}) };
+  const orders = settledOut(s, agentId);
+  return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}), ...(orders ? { orders } : {}) };
 }
 
 /**
  * Watches every agent's PC (agent.upserted – a tool, the app, a synced row) and reacts when it left this PC or
- * came here; answers agents.handover on `mesh` (the PCs of the company's CEOs, and an employee's). Returns the off switch.
+ * came here; answers agents.handover on `mesh` (the PCs of the company's CEOs, and an employee's); `sync` brings the other
+ * PC's lines (without it they count as here). Returns the off switch.
  */
-export function startMoves(s: RuntimeServices, options: { mesh?: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void } } = {}): () => void {
+export function startMoves(s: RuntimeServices, options: { mesh?: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[]): void }; sync?: Pick<DeviceSync, 'pull' | 'onPulled'> } = {}): () => void {
+  const { sync } = options;
+  if (sync) stateOf(s).pull = (peer) => sync.pull(peer);
   const seen = new Map<string, { device: string; here: boolean }>();
   const look = (agent: Agent) => {
     const self = selfId(s.db);
@@ -284,6 +303,7 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
   try { for (const agent of s.org.list()) seen.set(agent.id, look(agent)); } catch (error) { s.log.warn('agents\' PCs not read', { error: String(error) }); }
   for (const [agentId, { here }] of seen) if (!here) stopForMove(s, agentId); // this PC went down before its leave was done
   const offOnline = s.bus.on('device.upserted', (device) => { if (device.status === 'online' && !device.self) askOwed(s, device.id); });
+  const offPulled = sync?.onPulled((peer) => askOwed(s, peer)); // what waited only for that PC's lines comes now
   askOwed(s);
   const off = s.bus.on('agent.upserted', (agent) => {
     const before = seen.get(agent.id);
@@ -296,5 +316,5 @@ export function startMoves(s: RuntimeServices, options: { mesh?: { register(meth
     else void arriveHere(s, agent.id, before.device);
   });
   options.mesh?.register(HANDOVER_METHOD, (params, from, signal) => serveHandover(s, params, from, signal), ['ceo', 'coceo', 'employee']); // 26.11.2026: an employee's PC an agent moved to
-  return () => { off(); offOnline(); };
+  return () => { off(); offOnline(); offPulled?.(); };
 }

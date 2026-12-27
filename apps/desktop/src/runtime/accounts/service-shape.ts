@@ -48,6 +48,8 @@ declare module '../contracts/models.ts' {
     loginReturn?(id: string, query: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the away sign-in this device started that still waits for the person. */
     pendingLogin?(device: string): ({ id: string; url: string } & AwaySignIn) | undefined;
+    /** 3.1.93 (optional like loginCode): the person closed the sheet; `ended`: the program ended with it. */
+    cancelLogin?(id: string, device?: string): Promise<{ ended: boolean }>;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */
     useReset?(id: string, creditId?: string): Promise<ResetOutcome>;
     /** B-044 (optional like useReset): an API endpoint's models and one tiny chat turn, before it is saved (endpoint-test.ts). */
@@ -67,6 +69,8 @@ export interface AccountServiceDeps {
   finder: ExecutableFinder; supervisor: Supervisor; secrets: SecretPort;
   /** Users and devices by number: whose device a login was signed in on (signer.ts); absent (tests): this person's. */
   numbers?: Numbers;
+  /** One call into another company on this PC (removed-logins.ts; default root/companies.ts callCompany). */
+  callCompany?: typeof import('../root/companies.ts').callCompany;
   /** settings.json: its `providers` section is where API connections live (provider-file.ts); absent (tests): they stay in the table. */
   settings?: ProviderSettings;
   detectDeps?: Partial<DetectDeps>;

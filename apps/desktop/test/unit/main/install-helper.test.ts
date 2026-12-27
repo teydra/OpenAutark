@@ -13,6 +13,7 @@ import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { linuxScreen } from '../../../src/host/linux-screen.ts';
 import {
   LINUX_HELPER_SCRIPT, LOCK_NAME, LOCK_STALE_MS, SETUP_LINK_NAME, WAIT_SECONDS, WINDOWS_HELPER_SCRIPT, helperLaunch, installWithHelper, linuxHelper, spawnHelper, takeInstallLock, windowsHelper,
   type HelperLaunch, type InstallHelperDeps,
@@ -95,6 +96,8 @@ test('Linux: sh with positional arguments, mv -f and chmod, then exec with --upd
   assert.match(LINUX_HELPER_SCRIPT, /mv -f "\$downloaded" "\$target"/);
   assert.match(LINUX_HELPER_SCRIPT, /chmod \+x "\$target"/);
   assert.match(LINUX_HELPER_SCRIPT, /exec "\$target" --updated/);
+  const lines = LINUX_HELPER_SCRIPT.split('\n');
+  assert.equal(lines[lines.findIndex((line) => line.includes('exec "$target"')) - 1], linuxScreen(), 'before either start: the text that finds the new version a screen');
 });
 
 function fakeUpdater(file: string | null): Updater & { original: Array<[boolean, boolean]> } {
@@ -360,9 +363,21 @@ test('Windows hung quit: only a matching drain marker authorizes the original PI
       } else {
         await new Promise<void>((resolve, reject) => spawnHelper(launch, dir, { started: resolve, failed: reject, ended: () => undefined }));
       }
-      const read = () => existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
-      await until(() => /left for the next try|new version started|did not land/.test(read()));
-      return read();
+      // The Windows helper briefly owns the log exclusively while appending. Keep the
+      // terminal snapshot: neither the final assertion in until nor the caller needs to reopen it.
+      let finished: string | undefined;
+      await until(() => {
+        if (finished !== undefined) return true;
+        try {
+          const log = readFileSync(logFile, 'utf8');
+          if (/left for the next try|new version started|did not land/.test(log)) finished = log;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT' && code !== 'EBUSY') throw error;
+        }
+        return finished !== undefined;
+      });
+      return finished!;
     };
     for (const log of [await run('stale', 'stale'), await run('reused', 'current', true)]) {
       assert.match(log, /left for the next try/);

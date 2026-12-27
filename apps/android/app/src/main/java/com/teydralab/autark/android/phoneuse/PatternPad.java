@@ -1,15 +1,14 @@
 // Owns: the pad a lock pattern is drawn on while an input recording runs on the lock screen (owner 21.12.2026, task 2.1.74:
 // the S23's keyguard gave no readable dots – "no readable dots (dotsFrom: none)" – so the dots are read from his finger here
 // instead). A transparent window over exactly the pattern view's bounds, up only on the lock screen while the take records
-// (RecordWatch decides, place/hide): at rest it draws nothing, so the real dots show through; while the finger is down a thin
-// trail and a small ring on each dot it reached, gone at finger up. At finger up the pad leaves, and its try is replayed on
+// (RecordWatch decides, place/hide): it draws nothing, even while the finger is down:
+// the real dots show through, but screenshots and recordings get no trail. At finger up the pad leaves, and its try is replayed on
 // the real view (dispatchGesture) straight through the dots' centres (PatternGrid.replay) – or, when no dot was reached, as
 // the finger went, so a plain tap still lands. Where the dots are: the view's own cells, else one picture of the view taken
-// as the pad comes up (the only picture taken while locked; it helps on keyguards without FLAG_SECURE – since Android 12 the
+// as the pad comes up (the only picture taken while locked; it helps on keyguards that allow screenshots – since Android 12 the
 // bouncer is secure on user builds, so on the S23 it comes back black), else the lattice the finger's own path fits
-// (PatternFit: he draws over the real dots), else AOSP's formula (PatternGrid). Rings show only on a grid that was read.
-// Never: a point, a dot or the picture kept, logged or sent – the picture is a luminance array in memory that goes once read;
-// FLAG_SECURE from the first touch or the picture's result on (not before: a secure window would black out that picture).
+// (PatternFit: he draws over the real dots), else AOSP's formula (PatternGrid).
+// Never: a point, a dot or the picture kept, logged or sent – the picture is a luminance array in memory that goes once read.
 package com.teydralab.autark.android.phoneuse;
 
 import android.accessibilityservice.AccessibilityService;
@@ -17,10 +16,7 @@ import android.accessibilityservice.GestureDescription;
 import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.ColorSpace;
-import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -33,7 +29,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -84,11 +79,10 @@ final class PatternPad {
     private int[] box;
     private float[] cells, screenGrid;
     private int still, shotRound, shotTries;
-    private boolean secure, shotAsked, told, closed;
+    private boolean picturesDone, shotAsked, told, closed;
     private float[] xs = new float[256], ys = new float[256];
     private int n;
     private long downMs;
-    private List<Integer> reached = new ArrayList<>();
 
     /** `locked`: whether the keyguard still shows – a replay after a fingerprint or face unlock is not sent. */
     PatternPad(AccessibilityService service, BooleanSupplier locked, Listener listener) {
@@ -126,7 +120,7 @@ final class PatternPad {
         boolean moved = box == null || !Arrays.equals(box, at);
         if (moved) {
             still = 0;
-            if (!secure) { screenGrid = null; shotRound++; shotAsked = false; } // a picture of other bounds is no use
+            if (!picturesDone) { screenGrid = null; shotRound++; shotAsked = false; } // a picture of other bounds is no use
         } else {
             still++;
         }
@@ -141,7 +135,7 @@ final class PatternPad {
             // review of PR 910, F3: a window that could not be moved is removed, never forgotten while still attached
             try { windows.updateViewLayout(surface, params); } catch (RuntimeException gone) { remove(); state = State.HIDDEN; return; }
         }
-        if (Build.VERSION.SDK_INT >= 30 && !secure && !shotAsked && still >= STILL_PLACES && !PatternGrid.sound(cells)) shoot();
+        if (Build.VERSION.SDK_INT >= 30 && !picturesDone && !shotAsked && still >= STILL_PLACES && !PatternGrid.sound(cells)) shoot();
     }
 
     private boolean add() {
@@ -149,8 +143,7 @@ final class PatternPad {
         surface = new Surface(context);
         params = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | (secure ? WindowManager.LayoutParams.FLAG_SECURE : 0),
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
         params.setTitle("Autark pattern pad");
@@ -189,7 +182,6 @@ final class PatternPad {
         n = 0;
         Arrays.fill(xs, 0f);
         Arrays.fill(ys, 0f);
-        reached = new ArrayList<>();
     }
 
     private void remove() {
@@ -198,14 +190,11 @@ final class PatternPad {
         surface = null;
     }
 
-    /** From now on out of screenshots and screen recordings: the trail shows the pattern. */
-    private void secure() {
-        if (secure) return;
-        secure = true;
-        shotRound++; // a picture still on its way is ignored
-        if (surface == null || params == null) return;
-        params.flags |= WindowManager.LayoutParams.FLAG_SECURE;
-        try { windows.updateViewLayout(surface, params); } catch (RuntimeException gone) { /* re-added secure */ }
+    /** The first touch or a final answer ends the search for the grid. Ignore any picture still on its way. */
+    private void stopPictures() {
+        if (picturesDone) return;
+        picturesDone = true;
+        shotRound++;
     }
 
     // ------------------------------------------------------------------ the picture
@@ -248,7 +237,7 @@ final class PatternPad {
         if (closed || round != shotRound) return; // a touch came first, or the view moved: not this picture's
         if (again && ++shotTries < 3) { shotAsked = false; return; } // the next place asks once more
         screenGrid = PatternGrid.sound(grid) ? grid : null;
-        secure();
+        stopPictures();
     }
 
     @TargetApi(30)
@@ -287,22 +276,17 @@ final class PatternPad {
 
     private float[] grid() { return PatternGrid.pick(cells, screenGrid); }
 
-    /** The grid was read (the view's cells or its picture), not guessed: only then are rings drawn while the finger moves. */
-    private boolean read() { return PatternGrid.sound(cells) || PatternGrid.sound(screenGrid); }
-
     private void down(MotionEvent event) {
         state = State.DRAWING;
-        secure();
+        stopPictures();
         downMs = event.getDownTime();
         n = 0;
-        reached = new ArrayList<>();
         point(event.getX(), event.getY());
     }
 
     private void moved(MotionEvent event) {
         for (int i = 0; i < event.getHistorySize(); i++) point(event.getHistoricalX(0, i), event.getHistoricalY(0, i));
         point(event.getX(), event.getY());
-        if (read()) reached = PatternGrid.dots(xs, ys, n, grid(), box[2] - box[0], box[3] - box[1]);
     }
 
     private void point(float x, float y) {
@@ -379,22 +363,7 @@ final class PatternPad {
     // ------------------------------------------------------------------ the window
 
     private final class Surface extends View {
-        private final Paint under = new Paint(Paint.ANTI_ALIAS_FLAG), over = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path trail = new Path();
-
-        Surface(Context context) {
-            super(context);
-            float dp = context.getResources().getDisplayMetrics().density;
-            for (Paint paint : new Paint[] { under, over }) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setStrokeJoin(Paint.Join.ROUND);
-            }
-            under.setColor(Color.argb(90, 0, 0, 0)); // a dark edge and a light core: seen on a light and a dark lock screen
-            under.setStrokeWidth(4 * dp);
-            over.setColor(Color.argb(150, 255, 255, 255));
-            over.setStrokeWidth(2 * dp);
-        }
+        Surface(Context context) { super(context); }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (event.getPointerId(event.getActionIndex()) != event.getPointerId(0) && event.getActionMasked() != MotionEvent.ACTION_MOVE) return true;
@@ -417,24 +386,7 @@ final class PatternPad {
                 default:
                     return true;
             }
-            invalidate();
             return true;
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            if (state != State.DRAWING || n == 0 || box == null) return; // at rest nothing: the real dots show
-            trail.reset();
-            trail.moveTo(xs[0], ys[0]);
-            for (int i = 1; i < n; i++) trail.lineTo(xs[i], ys[i]);
-            canvas.drawPath(trail, under);
-            canvas.drawPath(trail, over);
-            float[] grid = grid();
-            float w = box[2] - box[0], h = box[3] - box[1], ring = 0.12f * PatternGrid.pitch(grid, w, h);
-            for (int dot : reached) {
-                float x = grid[2 * (dot - 1)] * w, y = grid[2 * (dot - 1) + 1] * h;
-                canvas.drawCircle(x, y, ring, under);
-                canvas.drawCircle(x, y, ring, over);
-            }
         }
     }
 }

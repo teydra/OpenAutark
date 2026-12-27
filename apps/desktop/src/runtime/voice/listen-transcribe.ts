@@ -86,11 +86,13 @@ const aborted = (error: unknown, signal?: AbortSignal): boolean =>
  * person may say too is not asked here again: the chain's next way is its second hearing.
  */
 export async function listenWords(listen: Listener, input: ListenInput, fast?: string): Promise<string> {
+  input.signal?.throwIfAborted();
   const first = await listen(input);
   try {
     return spokenText(first.text, fast);
   } catch (error) {
     if (!isNotTranscript(error) || doubtedWords(error) !== undefined || !first.accountId) throw error;
+    input.signal?.throwIfAborted();
     const again = await listen({ ...input, avoid: [...(input.avoid ?? []), first.accountId] }).catch((failed: unknown) => {
       if (aborted(failed, input.signal)) throw failed;
       return undefined;
@@ -134,10 +136,10 @@ export function listenSkip(s: Listens, ref: Pick<FileRef, 'mime' | 'name' | 'siz
 }
 
 /** The listening model's transcript of a stored take ('' when it heard no speech); throws its user-safe error. `listener`: tests. */
-export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'id' | 'mime' | 'name'>, language?: string, listener?: Listener, dictation?: ListenDictation, paid = true): Promise<string> {
+export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'id' | 'mime' | 'name'>, language?: string, listener?: Listener, dictation?: ListenDictation, paid = true, signal?: AbortSignal): Promise<string> {
   const listen = listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
   return listenWords(listen, {
     // B-080: local() pulls the bytes of a take whose row came from another of the person's PCs
-    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: paid && listening(s, true).billed, use: 'stt', ...transcriptionAsk(language, dictation),
+    signal, audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: paid && listening(s, true).billed, use: 'stt', ...transcriptionAsk(language, dictation),
   });
 }

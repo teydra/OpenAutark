@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatRoute, parseRoute, SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
+import { pluginLink } from '../../../src/shared/model/plugins.ts';
+import { appAddress, formatRoute, parseRoute, SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
 import type { Route } from '../../../src/ui/lib/router.ts';
 
 const TASK = 'task_0123456789ab';
@@ -14,6 +15,16 @@ test('any other address opens the Tasks page; an older agent Work link opens its
   assert.deepEqual(parseRoute('#/team/ag_1/prompt'), { view: 'team', agentId: 'ag_1' });
   for (const link of ['#/team/ag_1/work', '#/team/ag_1/activity']) assert.deepEqual(parseRoute(link), { view: 'team', agentId: 'ag_1', activity: true }, link);
   assert.equal(formatRoute({ view: 'team', agentId: 'ag_1', activity: true }), '#/team/ag_1/activity');
+});
+
+test("a page's link: an address of the app is its route, a website none, and anything else is refused with the right form", () => {
+  assert.deepEqual(appAddress('#/chat/2.1.25'), { view: 'chat', id: '2.1.25' });
+  assert.deepEqual(appAddress('#/chat/2.1.25?call=1'), { view: 'chat', id: '2.1.25' }, 'a link never starts a call');
+  assert.deepEqual(appAddress('#/tasks/1.1.56'), { view: 'tasks', task: '1.1.56' });
+  assert.deepEqual(appAddress('#/tasks'), { view: 'tasks' });
+  assert.deepEqual(appAddress('#/settings/models'), { view: 'settings', section: 'models' });
+  for (const site of ['https://example.test/#/chat/1', 'example.test', '']) assert.equal(appAddress(site), undefined, site);
+  for (const wrong of ['#', '#/', '#top', '#/nothing', '#/tasks/for-you', '#/chat/%E0%A4%A']) assert.throws(() => appAddress(wrong), /no address in Autark/, wrong);
 });
 
 test('the profile can open Context directly, including on the phone and after reload', () => {
@@ -77,6 +88,16 @@ test('every page opens itself, an older name the page that holds its rows, an un
   assert.deepEqual(parseRoute('#/settings/speech'), { view: 'settings', section: 'models' });
   assert.ok(!(SETTINGS_PAGES as readonly string[]).includes('voice'));
   assert.equal(settingsPage(undefined), undefined);
+});
+
+test('#/settings/plugins/<id> is the Plugins page at one plugin; no other page takes such an id', () => {
+  const named = parseRoute(pluginLink('discover'));
+  assert.deepEqual(named, { view: 'settings', section: 'plugins', entry: '/discover' });
+  assert.equal(formatRoute(named), pluginLink('discover'));
+  assert.deepEqual(parseRoute('#/settings/plugins/maria-k.tides'), { view: 'settings', section: 'plugins', entry: 'maria-k.tides' });
+  assert.equal(formatRoute({ view: 'settings', section: 'plugins', entry: 'maria-k.tides' }), '#/settings/plugins/maria-k.tides');
+  assert.deepEqual(parseRoute('#/settings/plugins'), { view: 'settings', section: 'plugins' });
+  assert.deepEqual(parseRoute('#/settings/devices/maria-k.tides'), { view: 'settings', section: 'devices' });
 });
 
 test('every new route survives a round trip', () => {

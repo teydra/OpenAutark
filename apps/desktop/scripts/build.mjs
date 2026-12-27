@@ -1,10 +1,10 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, ui)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, pluginhost, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
 import { addLicences } from './bundle-licences.mjs';
+import { pdfFiles } from './pdf-files.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -68,9 +69,19 @@ const calendarRuntime = {
 };
 
 const targets = {
-  main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
+  // loader.css beside it: the floating button's page is no part of the UI's stylesheet and shows the same loader (main/float-bar-page.ts).
+  // hey_autark.bin: the phone's wake net, which the PC's "Hey Autark" hears with too (main/float-hey.ts).
+  main: async () => {
+    await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal });
+    await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
+    await cp(path.join(root, '../android/app/src/main/res/raw/hey_autark.bin'), path.join(out, 'hey_autark.bin'));
+  },
+  // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, entryPoints: { preload: 'src/preload/index.ts', meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts' }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
+  preload: () => build({ ...common, define: { ...common.define, __LOADER_CSS__: JSON.stringify(readFileSync(path.join(root, 'src/ui/styles/loader.css'), 'utf8')) }, entryPoints: {
+    preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
+    meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
+  }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // node22: the headless runtime also runs on a plain Node 22.16+ (cloud PCs, scripts/runtime-tarball.mjs), not only
   // Electron's – with the DisposableStack that Node 22 lacks (scripts/runtime-node22-shim.mjs).
@@ -92,6 +103,8 @@ const targets = {
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   // 22.12.2026: the meeting relay – a process of its own while a meeting runs through this PC (runtime/calls/relay).
   relay: () => build({ ...common, entryPoints: ['src/runtime/calls/relay/relay-main.ts'], outfile: 'app/relay.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
+  // 25.12.2026: the program a plugin's own code runs in, one process for each plugin that has code (runtime/plugins/host).
+  pluginhost: () => build({ ...common, entryPoints: ['src/runtime/plugins/host/host-main.ts'], outfile: 'app/plugin-host.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   ui: async () => {
     const uiOutput = iosStore ? 'app/ios-store-ui' : 'app/ui';
     // Store assets must not pick up a regular build's stale receiver-bearing chunks.
@@ -126,6 +139,7 @@ const targets = {
     await cp('assets/badge.png', output('badge.png')); // the notices' status-bar badge (ui/pwa/sw.ts)
     await cp('assets/icon.png', output('icon.png'));
     await cp('assets/icon-maskable.png', output('icon-maskable.png'));
+    await pdfFiles(path.join(root, 'node_modules'), output('pdf')); // 24.12.2026: what the PDF view reads (workspace/file-view/pdf)
   },
   // 17.11.2026: the page of main's hidden video preview window (main/media-preview.ts reads it as wf-file://media-preview/page.js), with mediabunny inside.
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
@@ -133,6 +147,9 @@ const targets = {
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
   callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 25.12.2026: the page a plugin's dashboard is drawn in for plugins.look (main/plugin-look.ts gives it as page.js), with the app's own frame.
+  // Diagrams belong to the mini-tools in a chat, whose code comes with that frame: a dashboard's frame never loads them.
+  pluginlook: () => build({ ...common, entryPoints: ['src/ui/plugins/look-page.tsx'], outfile: 'app/plugin-look-page.js', platform: 'browser', format: 'iife', target: 'chrome140', external: ['mermaid'], jsx: 'automatic', jsxImportSource: 'preact', loader: { '.svg': 'text' } }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

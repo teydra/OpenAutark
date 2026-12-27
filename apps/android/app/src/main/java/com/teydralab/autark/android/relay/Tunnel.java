@@ -18,19 +18,29 @@ public final class Tunnel implements Pipe {
     private static final int TEXT = 1;
     private static final int MORE = 2;
     private static final int MAX_MESSAGE = 8 * 1024 * 1024 + 1024;
+    /** What sealing a text adds to it. */
+    private static final int TAG = 16;
 
     final int tid;
     final String peer;
     private final Link link;
     private final byte[] sendKey;
     private final byte[] receiveKey;
+    /** Between a person's own devices (My ID): small until proved, as DirectPipe is. */
+    private final boolean bounded;
     private long sent;
     private long received;
     private final ByteArrayOutputStream parts = new ByteArrayOutputStream();
     private volatile Pipe.Listener listener;
     private volatile boolean closed;
+    private volatile String why = Ended.HERE;
+    /** The server's `held: "quota"` at its opening (RelayLink.open). */
+    volatile boolean small;
 
-    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey) {
+    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey) { this(tid, peer, link, sendKey, receiveKey, false); }
+
+    Tunnel(int tid, String peer, Link link, byte[] sendKey, byte[] receiveKey, boolean bounded) {
+        this.bounded = bounded;
         this.tid = tid;
         this.peer = peer;
         this.link = link;
@@ -41,6 +51,10 @@ public final class Tunnel implements Pipe {
     @Override public void listen(Pipe.Listener listener) { this.listener = listener; }
 
     @Override public boolean isClosed() { return closed; }
+
+    @Override public boolean small() { return small; }
+
+    @Override public String why() { return why; }
 
     @Override public synchronized void sendText(String text) {
         byte[] sealed = Crypto.seal(sendKey, sent++, text.getBytes(StandardCharsets.UTF_8));
@@ -68,30 +82,39 @@ public final class Tunnel implements Pipe {
     void receive(byte[] frame) {
         if (closed || frame.length < HEADER) return;
         int flags = frame[4];
+        if (bounded && !takes(parts.size() + frame.length - HEADER - ((flags & TEXT) != 0 ? TAG : 0))) { close(Ended.BROKEN); return; }
         parts.write(frame, HEADER, frame.length - HEADER);
-        if (parts.size() > MAX_MESSAGE) { close(); return; }
+        if (parts.size() > MAX_MESSAGE) { close(Ended.BROKEN); return; }
         if ((flags & MORE) != 0) return;
         byte[] whole = parts.toByteArray();
         parts.reset();
         boolean text = (flags & TEXT) != 0;
         if (text) {
             whole = Crypto.open(receiveKey, received, whole, 0, whole.length);
-            if (whole == null) { close(); return; }
+            if (whole == null) { close(Ended.BROKEN); return; }
             received++;
         }
         Listener target = listener;
         if (target != null) target.message(whole, text);
     }
 
-    public void close() {
-        if (closed) return;
-        try { link.close(tid); } catch (RuntimeException ignored) { /* relay gone */ }
-        ended();
+    private boolean takes(long bytes) {
+        Listener target = listener;
+        return bytes <= UNPROVED || (target != null && target.takes(bytes));
     }
 
-    /** The server or the connection ended the tunnel. */
-    void ended() {
+    @Override public void close() { close(Ended.HERE); }
+
+    private void close(String why) {
         if (closed) return;
+        try { link.close(tid); } catch (RuntimeException ignored) { /* relay gone */ }
+        ended(why);
+    }
+
+    /** The server or the connection ended the tunnel; why is one of Ended's kinds. */
+    void ended(String why) {
+        if (closed) return;
+        this.why = why;
         closed = true;
         Listener target = listener;
         if (target != null) target.closed();

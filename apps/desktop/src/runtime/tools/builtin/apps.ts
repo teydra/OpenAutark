@@ -3,7 +3,7 @@
 // step as the person's "Reconnect" – a mailbox logs in afresh, an MCP server that needs a sign-in opens its page for the
 // person ('waiting'). Category 'account', gate 'accounts' like the RPC method (rpc/handlers/connected-apps.ts).
 // apps.catalog reads the services Settings › Apps offers (shared/model/apps-catalog.ts), so the agent and the person see one list.
-// apps.copy_from (gap b5 G3, owner 20.12: "die MCP-Server … übertragen"): another company's MCP servers added here, each
+// apps.copy_from (gap b5 G3, owner 20.12: "die MCP-Server … übertragen"): MCP servers of the same user's other company added here, each
 // checked like an add, with the secret handles still missing named (apps/copy-company.ts); not where the person is an
 // employee (tools/placement.ts seatRefusal): a server's keys can stand in its entry, and this company is their employer's.
 // Owns: choosing the connector (by id, or the only one that needs it) and the answer text.
@@ -15,7 +15,8 @@ import { companyNames } from '../../../shared/model/companies.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { defineTool, internal } from './util.ts';
-import { companyFolder, listCompanies } from '../../root/companies.ts';
+import { companyFolder } from '../../root/companies.ts';
+import { companiesOfUser } from '../../root/local-users.ts';
 import { copyPlan, sourceCompany } from '../../apps/copy-company.ts';
 import { seatRefusal } from '../placement.ts';
 import '../../contracts/apps.ts';
@@ -105,7 +106,7 @@ const copyFrom = defineTool<CopyArgs>({
     const closed = seatRefusal(ctx.services);
     if (closed) return failure(closed);
     const app = ctx.services.host.app;
-    const entries = listCompanies(app);
+    const entries = companiesOfUser(app);
     const source = sourceCompany(entries, args.company);
     if (typeof source === 'string') return failure(source);
     const from = companyNames(entries)[entries.indexOf(source)]; // CEO 21.12.2026: by name, never the folder

@@ -6,7 +6,7 @@
 // travels through the browser itself: read from the agent's open profile right before it closes and at a leave
 // (browser/sessions.ts profileHooks, homes.ts homesNow) and kept here sealed with this device's keychain
 // (<data>/share/browser-<agent>.bin: what this profile last held – the base of the next comparison). A state that comes
-// is pulled into memory by its sha through the one file engine (files/engine.ts pullBytes; pieces by 'sync.file' op
+// is pulled into memory by its sha through the one file engine (sync/lane.ts bringBytes; pieces by 'sync.file' op
 // 'browser', served only to the agent's homes) and – the kind's write, the cookie merge hook – put into the profile at
 // once when it is open, else kept sealed beside it (….in.bin, one waiting state: a second one joins it) and put in before
 // the agent's next page here (files/cookies.ts putIn: what I changed here since stays, a sign-out travels and does not
@@ -14,7 +14,8 @@
 // change. `d` is the content's digest (cookies and sites in one order, no removals): only a real change counts, so two
 // open profiles never send the same sign-ins back and forth. A state that cannot be put in is tried at the next openings
 // and dropped after APPLY_TRIES; until then the profile here is read after it (read). A state larger than the root's
-// limit goes without IndexedDB; still larger stays here.
+// limit goes without IndexedDB; still larger stays here. A browser that does not answer ends its job after ANSWER_MS
+// (answered): the agent's next job, and the page of the sync that waits behind it with everything after it, goes on.
 // Owns: reading, keeping and applying the states. Never: copies a profile's files, or lets a cookie or a stored value reach
 // a log, a prompt, the UI or a device that is not one of the agent's homes (only ids, sizes and error codes are logged).
 
@@ -26,8 +27,9 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import type { ContextLike, StorageStateLike } from '../../../browser/page.ts';
 import { profileHooks, type Session } from '../../../browser/sessions.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceOf, pullBytes, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
+import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceAsk, pieceOf, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
 import { hashOf } from '../feed.ts';
+import { bringBytes } from '../lane.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 import { keyedQueue } from '../../../../shared/serial.ts';
@@ -40,6 +42,8 @@ export const MAX_STATE = BROWSER.maxBytes;
 /** How long a closing or leaving browser waits for its state to be read, and an opening one for a state to be put in. */
 const READ_MS = 8_000;
 const APPLY_MS = 20_000;
+/** How long the browser has for one answer; far more than a slow PC needs, so it only ends what hangs. */
+const ANSWER_MS = 60_000;
 /** A state that could not be put in this often is dropped. */
 export const APPLY_TRIES = 3;
 /** How long the bytes of a state stay unsealed in memory for the next piece another home asks for. */
@@ -54,6 +58,12 @@ const within = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> => n
   const timer = setTimeout(() => resolve(undefined), ms);
   unref(timer);
   promise.then(resolve, () => resolve(undefined)).finally(() => clearTimeout(timer));
+});
+/** The browser's answer; an error when none comes in ANSWER_MS, so that a job never holds its agent's queue for good. */
+const answered = <T>(promise: Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new WorkforceError('timeout', 'The browser did not answer.')), ANSWER_MS);
+  unref(timer);
+  promise.then(resolve, reject).finally(() => clearTimeout(timer));
 });
 const code = (error: unknown) => (error instanceof WorkforceError ? error.code : 'failed'); // an error text could quote a value
 const cookieKey = (cookie: Record<string, unknown>) => `${String(cookie.name)}\n${String(cookie.domain)}\n${String(cookie.path)}\n${JSON.stringify(cookie.partitionKey ?? null)}`;
@@ -117,9 +127,9 @@ export function browserKind(s: RuntimeServices): Kind {
   /** The profile's state now as text, with what went from it since `base`; undefined when there is none or it is too large. */
   const stateText = async (context: ContextLike, base: SharedState | undefined): Promise<{ text: string; state: StorageStateLike } | undefined> => {
     if (!context.storageState) return undefined;
-    let state = await context.storageState({ indexedDB: true });
+    let state = await answered(context.storageState({ indexedDB: true }));
     let out = textOf(base, state);
-    if (out.length > MAX_STATE) { state = await context.storageState(); out = textOf(base, state); }
+    if (out.length > MAX_STATE) { state = await answered(context.storageState()); out = textOf(base, state); }
     return out.length > MAX_STATE ? undefined : { text: out, state };
   };
 
@@ -161,8 +171,8 @@ export function browserKind(s: RuntimeServices): Kind {
       const incoming = await stateIn(file(agentId, true));
       if (!incoming) { await done(waiting.base); return; }
       const base = await stateIn(file(agentId));
-      const next = putIn(await context.storageState({ indexedDB: true }), incoming, base);
-      await context.setStorageState(next);
+      const next = putIn(await answered(context.storageState({ indexedDB: true })), incoming, base);
+      await answered(context.setStorageState(next));
       const text = textOf({ cookies: [], origins: [], removed: joinRemoved(base?.removed, incoming.removed) }, next); // those still gone are carried on
       await seal(file(agentId), text);
       await done(heldOf(text, next));
@@ -195,7 +205,7 @@ export function browserKind(s: RuntimeServices): Kind {
         if (!text) throw new WorkforceError('not_found', 'That state is not here.');
         served = { key, bytes: Buffer.from(text, 'utf8'), at: Date.now() };
       }
-      return pieceOf(served.bytes, p.offset);
+      return pieceOf(served.bytes, p.offset, pieceAsk(p));
     },
     now: async (agentId) => { // a leave: the open profile's state now
       const session = open.get(agentId);
@@ -214,8 +224,8 @@ export function browserKind(s: RuntimeServices): Kind {
       keep(agentId, { ...known, unit: known.in ? 'in' : 'base' });
       return held.d !== String(state.d ?? '') ? 'kept' : undefined;
     }
-    const holders = [...new Set([ctx.from.id, ...homePeers(s, agentId).filter((peer) => s.devices.online(peer))])];
-    const bytes = await pullBytes({ sha, size, max: MAX_STATE, holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'browser', agentId, sha, offset }) })) });
+    const peers = [...new Set([ctx.from.id, ...homePeers(s, agentId).filter((peer) => s.devices.online(peer))])];
+    const bytes = await bringBytes(s, { kind: 'browser', id: agentId, sha, size, ask: { op: 'browser', agentId, sha }, peers, sealed: true }, MAX_STATE);
     let incoming: unknown;
     try { incoming = JSON.parse(bytes.toString('utf8')); } catch { incoming = undefined; }
     if (!isState(incoming)) throw new Error('that is no browser state');

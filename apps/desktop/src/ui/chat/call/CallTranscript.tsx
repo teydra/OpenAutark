@@ -10,6 +10,7 @@
 import { useState } from 'preact/hooks';
 import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import { Dialog } from '../../lib/dialog.tsx';
 import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
@@ -21,7 +22,7 @@ import { useNow } from '../../calls/InCall.tsx';
 import { MessageItem } from '../MessageItem.tsx';
 import { callEntries } from '../message-rows.ts';
 import { callTitle, itemHead, itemSummary, sheetTitle, summaryLines } from './call-card-model.ts';
-import { callLinkLost } from './call-link.ts';
+import { callLost } from './call-away.ts';
 
 const nameOf = (agentId: string) => knownAgentMap.value.get(agentId)?.name;
 
@@ -35,7 +36,7 @@ export function CallTranscript(props: { messages: Message[] }) {
   const now = useNow();
   if (!row || !call) return null;
   const state = callState(call, now);
-  const lost = callLinkLost.value; // link down: a ringing or running call's state is unknown (Connection lost), the row writes no end
+  const lost = callLost(call.id, call, now); // link down or its PC gone: a live call's state is unknown (Connection lost), the row writes no end
   const live = (state === 'ringing' || state === 'running') && !lost;
   const chat = conversationMap.value.get(row.conversationId);
   const summary = itemSummary(call, now);
@@ -43,7 +44,7 @@ export function CallTranscript(props: { messages: Message[] }) {
   const running = state === 'running' && !lost;
   const tap = () => {
     if (!running) setOpen(true);
-    else if (chat?.settings.room) openMeeting(chat.id);
+    else if (chat && isMeeting(chat.settings)) openMeeting(chat.id);
     else inCallOpen.value = call.id;
   };
   return (

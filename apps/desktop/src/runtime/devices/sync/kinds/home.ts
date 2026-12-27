@@ -14,6 +14,8 @@
 //   through a link).
 // - A device that became one of the agent's homes gets its units once (backfill.ts backfillHomes): its vector may cover
 //   them already.
+// - Where only the meeting server's tunnel is left, a file waits for its way (sync/lane.ts): its entry stays pending, and
+//   `arrived` puts it on the disk when its bytes are here. A device whose entry is pending serves no piece of it.
 // - One job after the other per folder (looks, takes and fresh starts never run into each other).
 // Owns: the entries (kv 'sync.home'), the watches, the looks. Never: carries what roots.ts does not, follows a link,
 // writes outside the home folder, or logs a file's content.
@@ -24,8 +26,9 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { Guard, ROOTS, bumpVv, homePeers, inside, isAgentId, look, readPiece, walk, type Vv } from '../../files/index.ts';
+import { Guard, ROOTS, bumpVv, homePeers, inside, isAgentId, look, pieceAsk, readPiece, walk, type Vv } from '../../files/index.ts';
 import { Folders, type Folder } from './home-folder.ts';
+import { bring, waitsForWay } from '../lane.ts';
 import { complete, firstVv, seenOf, stateOf, type Entry, type FileState, type Take } from './home-take.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
@@ -120,12 +123,28 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
       put: (rel, next) => put(folder.agentId, rel, next),
       added: (rel) => changed('home', `${folder.agentId}:${rel}`),
       label: (n) => folders.label(n),
-      holders: () => [...new Set([...(from ? [from] : []), ...homePeers(s, folder.agentId).filter((peer) => s.devices.online(peer))])],
-      get: (peer, rel, offset) => s.devices.call(peer, 'sync.file', { op: 'home', agentId: folder.agentId, rel, offset }),
+      bring: (rel, { sha, size }, base, job) => bring(s, {
+        kind: 'home', id: `${folder.agentId}:${rel}`, sha, size: size || undefined, base,
+        ask: { op: 'home', agentId: folder.agentId, rel },
+        peers: [...new Set([...(from ? [from] : []), ...homePeers(s, folder.agentId).filter((peer) => s.devices.online(peer))])],
+      }, job),
       alive: () => folders.alive(folder),
       first,
       sibling: siblingOf(folder),
     };
+  };
+
+  /** Puts the pending `rel` on the disk and tells what then differs; false: it failed. One that waits for its way stays pending, and that is no failure. */
+  const finish = async (take: Take, rel: string, fresh: boolean, changed: Changed): Promise<boolean> => {
+    const { agentId } = take.folder;
+    try {
+      if (await complete(take, rel, fresh) === 'kept') changed('home', `${agentId}:${rel}`);
+    } catch (error) {
+      if (waitsForWay(s, error)) return true;
+      s.log.info('home project file not taken', { agentId, rel, error: errorText(error) });
+      return false;
+    }
+    return true;
   };
 
   // ---------------------------------------------------------------- looks
@@ -169,9 +188,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
     if (!folders.alive(folder)) { void lookAt(agentId, changed); return; } // it went or was replaced while this device looked: nothing it saw is told, the folder is read again
     for (const [rel, next] of found) { put(agentId, rel, next); changed('home', `${agentId}:${rel}`); }
     const take = takeOf(folder, guard, undefined, changed);
-    for (const rel of pending) {
-      try { if (await complete(take, rel, false) === 'kept') changed('home', `${agentId}:${rel}`); } catch (error) { s.log.info('home project file not taken', { agentId, rel, error: errorText(error) }); }
-    }
+    for (const rel of pending) await finish(take, rel, false, changed);
   };
 
   /** A fresh folder: what it holds is compared with the units – a file there that differs stays beside, a missing one comes, nothing is removed. */
@@ -187,7 +204,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
         const known = entry(agentId, rel);
         if (known) {
           if (!known.pending) put(agentId, rel, { ...known, pending: true, was: null });
-          if (await complete(take, rel, true) === 'kept') changed('home', `${agentId}:${rel}`);
+          if (!await finish(take, rel, true, changed)) failed++;
           continue;
         }
         const now = await look(root, rel, undefined, guard);
@@ -266,7 +283,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
       if (!homePeers(s, agentId).includes(from)) throw new WorkforceError('forbidden', 'A home project travels only between the devices its agent is at home on.');
       const folder = folders.current(agentId);
       const file = folder && typeof p.rel === 'string' && typeof p.offset === 'number' ? inside(folder.root, p.rel, HOME) : undefined;
-      const piece = file && await new Guard(folder!.root, HOME).ok(p.rel as string) ? await readPiece(file, p.offset as number) : undefined; // never through a link
+      const piece = file && !entry(agentId, p.rel as string)?.pending && await new Guard(folder!.root, HOME).ok(p.rel as string) ? await readPiece(file, p.offset as number, pieceAsk(p)) : undefined; // never through a link
       if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
       return piece;
     },
@@ -312,11 +329,28 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
         try {
           return await complete(takeOf(folder, new Guard(folder.root, HOME), ctx.from.id, announce ?? (() => {})), rel, false);
         } catch (error) {
+          if (waitsForWay(s, error)) return undefined; // it stays pending until its bytes are here (arrived)
           if (before) put(agentId, rel, before); else kv.delete(NS, `${agentId}:${rel}`); // as it was: it comes again
           recent.delete(agentId); // the next one reads the folder anew
           if (!folders.alive(folder) && announce) void lookAt(agentId, announce); // it went or was replaced: held, or a fresh start
           throw error;
         }
+      });
+    },
+    waits: (key) => {
+      const unit = parse(key);
+      const known = unit?.rel !== undefined ? entry(unit.agentId, unit.rel) : undefined;
+      return known?.pending ? known.sha : undefined;
+    },
+    arrived: async (key) => {
+      const { agentId, rel } = parse(key) ?? {};
+      if (!agentId || rel === undefined) return;
+      const changed = announce ?? (() => {});
+      const first = evaluate(agentId, true);
+      await run(first.key || `agent:${agentId}`, async () => {
+        const folder = evaluate(agentId, true);
+        if (folder.mode === 'on') await finish(takeOf(folder, new Guard(folder.root, HOME), undefined, changed), rel, false, changed);
+        else if (folder.mode === 'fresh' && announce) void lookAt(agentId, announce); // the fresh start puts it on the disk
       });
     },
     drop: () => {}, // a removal without what it removed deletes nothing: the file here goes back (wireOf restamps it)

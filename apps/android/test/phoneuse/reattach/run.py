@@ -78,6 +78,7 @@ stubs = {
     """,
     package + ".AppNotices": "public static void event(Object context, Object data) {}",
     package + ".CallNotice": "public static void restore(Object context, Object link) {}",
+    package + ".CallWatch": "public static void linked(Object link) {}",
     package + ".PhoneUseUpgrade": """
         public static void prompt(Object context) {}
         public static boolean offered(Object context) { return false; }
@@ -143,6 +144,12 @@ stubs = {
     """,
     package + ".shell.FullAccess": """
         public static void request(Object context, String device, Object params, Object reply) { throw new AssertionError(); }
+        public static void end(String device) {}
+        public static void stopped() {}
+    """,
+    package + ".code.AgentCode": """
+        public static void request(Object context, String device, Object params, Object reply) { throw new AssertionError(); }
+        public static void finished(String device, String job) {}
         public static void end(String device) {}
         public static void stopped() {}
     """,

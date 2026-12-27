@@ -15,6 +15,7 @@ import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import type { HandlerModule } from '../../../src/runtime/rpc/table.ts';
 import { memoryConnection } from './memory-connection.ts';
+import type { Db } from '../../../src/runtime/db/database.ts';
 import type { MemoryClient } from './memory-connection.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { Dispatcher, Paths, RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -67,6 +68,7 @@ export function fakeExtras(): RpcExtras & { policyStore: Map<string, ModelPolicy
       info: () => ({ version: '0.2.0', platform: 'test', arch: 'x64', dataDir: '/data', deviceId: 'dev_self', deviceName: 'Test PC', packaged: false, startedAt: 0 }),
       resources: () => ({ freeMemoryMb: 1, totalMemoryMb: 8, cpuCount: 4, heavySlots: 1, heavyInUse: 0, queued: 0, processes: [] }),
       restartReadiness: () => ({ ready: true, reasons: [], personBusy: false }), personTyped: () => {},
+      restReadiness: () => ({ busy: [], next: null, mark: '', awake: false }),
       prepareRestart: async () => {},
     },
     pwa: {
@@ -76,13 +78,14 @@ export function fakeExtras(): RpcExtras & { policyStore: Map<string, ModelPolicy
         return { token: 'device-token', deviceId: 'dev_new' };
       },
     },
+    door: { open: async () => ({ addresses: [] }) }, // a PC
   };
   return extras as unknown as RpcExtras & { policyStore: Map<string, ModelPolicy>; exchanges: Array<{ secret: string; name?: string }> };
 }
 
 /** Real chat/task/schedule services + settings, runs, blobs; fake dispatcher, host and extras. */
-export function rpcFixture(options: { table?: HandlerTable } = {}) {
-  const h = harness();
+export function rpcFixture(options: { table?: HandlerTable; db?: Db } = {}) {
+  const h = harness(options.db ? { db: options.db } : {});
   const temp = tempDir('wf-rpc-');
   const paths: Paths = {
     data: path.join(temp.dir, 'data'), workspace: path.join(temp.dir, 'workspace'), resources: path.join(temp.dir, 'resources'),

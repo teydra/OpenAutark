@@ -157,6 +157,9 @@ export class PeerServer {
   /** Like update(), and tries again after a failed listen (host resume, a new pairing). */
   refresh(): Promise<void> { return this.enqueue(true); }
 
+  /** A joiner or a linking window needs this listener right now. */
+  get held(): boolean { return this.holds > 0; }
+
   /** Keeps the listener open until the returned release runs; resolves once it listens (or could not). */
   async hold(): Promise<() => void> {
     this.holds++;
@@ -190,6 +193,12 @@ export class PeerServer {
 
   /** The port this listener accepts on (undefined while closed). */
   port(): number | undefined { return this.open?.port; }
+
+  /** The port it is reached on over IPv4 from outside this home: the one the router gave, else its own (a forward set by hand). */
+  outsidePort(): number | undefined {
+    const mapped = this.open && this.keeper?.url();
+    return mapped ? Number(new URL(mapped).port || 80) : this.port();
+  }
 
   /** Base URLs other PCs dial – read now (DHCP and VPNs change them); the fallback while closed. */
   addresses(): string[] {

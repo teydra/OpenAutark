@@ -5,12 +5,14 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { realtimeChat, startLive, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
-import { startOnce } from '../../../src/ui/chat/call/start-turn.ts';
+import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
+import { inTurn, startingChat, startOnce } from '../../../src/ui/chat/call/start-turn.ts';
 import { LOST_TEXT, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 
 const CHAT = 'ch_hangup0001';
@@ -23,8 +25,8 @@ afterEach(async () => { stopRealtime(); await flush(); });
 function device(over: Partial<TalkDeps> = {}, now = false) {
   const done: string[] = [];
   const starts: Array<{ chat: string; there: boolean; answer: (callId: string, more?: object) => void; refuse: (error: Error) => void }> = [];
-  const call = (async (method: string, params: { conversationId?: string; callId?: string; there?: boolean }) => {
-    if (method === 'calls.end') { done.push(`end ${params.callId}`); return { ok: true }; }
+  const call = (async (method: string, params: { conversationId?: string; callId?: string; there?: boolean; dropped?: boolean }) => {
+    if (method === 'calls.end') { done.push(`end ${params.callId}${params.dropped ? ' (nobody hung up)' : ''}`); return { ok: true }; }
     if (method === 'calls.decline') { done.push(`decline ${params.callId}`); return { ok: true }; }
     if (method !== 'calls.start') return { sdp: 'v=0' };
     done.push(`start ${params.conversationId}`);
@@ -62,6 +64,7 @@ function device(over: Partial<TalkDeps> = {}, now = false) {
     realtime: async () => { throw new Error('no realtime model'); },
     realtimeOn: () => false,
     voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    microphone: async () => ({ close: () => undefined }),
     miss: () => undefined,
     error: () => undefined,
     move: async () => true,
@@ -70,6 +73,47 @@ function device(over: Partial<TalkDeps> = {}, now = false) {
   };
   return { deps, done, starts };
 }
+
+test('2.1.255: a pending End on the page or from the notice tells the phone which call was cancelled before it goes off', async (t) => {
+  const events: string[] = [];
+  adoptPort({ postMessage: (data: string) => {
+    const message = JSON.parse(data);
+    if (message.t === 'call.hungUp') events.push(startingChat.peek() === message.chat ? message.chat : 'too late');
+  }, close: () => undefined } as unknown as MessagePort);
+  t.after(resetNativePort);
+  for (const where of [CHAT, undefined]) {
+    const d = device();
+    const talk = startCall(CHAT, undefined, d.deps);
+    await flush();
+    stopRealtime(NEXT);
+    assert.deepEqual(events, [], 'not the chat this start belongs to');
+    stopRealtime(where);
+    d.starts[0]!.answer('call_1');
+    await talk;
+    assert.deepEqual(events.splice(0), [CHAT], 'the bubble must not try this one again');
+    assert.deepEqual(events, []);
+  }
+  stopRealtime();
+  assert.deepEqual(events, [], 'not a hang-up without a call');
+});
+
+test('2.1.255: End in the notice names every pending voice once, even when a newer chat is starting', async (t) => {
+  const events: string[] = [];
+  adoptPort({ postMessage: (data: string) => {
+    const message = JSON.parse(data);
+    if (message.t === 'call.hungUp') events.push(startingChat.peek() === NEXT ? message.chat : 'too late');
+  }, close: () => undefined } as unknown as MessagePort);
+  t.after(() => { resetNativePort(); voiceSessions.value = []; });
+  voiceSessions.value = [{ id: 'a', conversationId: CHAT, phase: 'starting' }, { id: 'b', conversationId: NEXT, phase: 'starting' }];
+  await inTurn(NEXT, async (still) => {
+    stopRealtime(CHAT);
+    assert.deepEqual(events.splice(0), [CHAT], 'End on just one chat');
+    assert.ok(still());
+    stopRealtime();
+    assert.deepEqual(events.sort(), [CHAT, NEXT]);
+    assert.ok(!still());
+  });
+});
 
 test('hung up while the PC still opens the call: its late answer opens no voice and no microphone, and the call ends on the PC', async () => {
   const d = device();
@@ -130,6 +174,21 @@ test('another chat\'s call is started meanwhile: only that one talks, the first 
   await first;
   assert.equal(realtimeChat.peek(), NEXT);
   assert.deepEqual(d.done, [`start ${CHAT}`, `start ${NEXT}`, 'microphone', 'end call_1']);
+});
+
+test('7.1.19: a newer start in the same chat overtakes one and then finds no voice: the call the first one opened is left, as one nobody hung up', async () => {
+  const d = device({ voice: async () => false });
+  const first = startCall(CHAT, undefined, d.deps);
+  await flush();
+  const second = startCall(CHAT, undefined, d.deps).catch(() => undefined);
+  await flush();
+  d.starts[1]!.refuse(new Error('no voice free'));
+  await second;
+  d.starts[0]!.answer('call_1');
+  await first;
+  await flush();
+  assert.equal(realtimeChat.peek(), null);
+  assert.deepEqual(d.done, [`start ${CHAT}`, `start ${CHAT}`, 'end call_1 (nobody hung up)']);
 });
 
 test('hung up and started again in the same chat: the first start\'s late answer leaves the call to the second, which talks in it', async () => {
@@ -288,6 +347,21 @@ test('7.1.9: the answer to a join got lost with the connection and the person hu
   await joining;
   await flush();
   assert.deepEqual(d.done, [`start ${CHAT}`, 'end call_run']);
+});
+
+test('7.1.16: hung up while a Join still opens its microphone: it is closed again, and the PC is asked for nothing', async () => {
+  let opens: (microphone: { close(): void }) => void = () => undefined;
+  const d = device({ microphone: () => new Promise((resolve) => { opens = resolve; }) });
+  const joining = joinCall(CHAT, 'call_run', d.deps);
+  await flush();
+  assert.deepEqual(d.done, [], 'nothing is asked before it is open');
+  stopRealtime(CHAT);
+  opens({ close: () => { d.done.push('closed'); } });
+  await flush();
+  for (const asked of d.starts) asked.answer('call_run'); // none; a start asked all the same fails below instead of waiting for ever
+  await joining;
+  await flush();
+  assert.deepEqual(d.done, ['closed']);
 });
 
 test('7.1.9: a join the PC answered, hung up before this device knows its voice: the call is left', async () => {

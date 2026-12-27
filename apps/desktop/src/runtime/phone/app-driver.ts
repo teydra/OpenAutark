@@ -11,13 +11,11 @@
 // `say` with buttons (owner 19.11.2026) puts the AI's own labels there. When a run that used a phone is over
 // (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
 // "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
-// The phone's refusals reach the AI in its own words.
-// A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
-// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep.
+// The phone's refusals reach the AI in its own words. A type step brings back what the field reads afterwards (`text`): extra words show at once.
+// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // A phone found locked (2.1.98) says so in a step's answer (`relock`): it gets life signs (`alive`, relock.ts) until its run is really over.
-// Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
-// shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
+// Owns: the attached phones, the request/answer pairing (its waiting steps: shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
 // Never: reaches a phone that is not attached, or keeps a request beyond its timeout.
 
 import { randomBytes } from 'node:crypto';
@@ -31,6 +29,7 @@ import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
 import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
+import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
@@ -185,7 +184,7 @@ export class AppPhones implements PhoneDriver {
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
     const device = this.pick(serial);
     const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000)
-      .catch(tooOldFor('state', 'Waiting needs a newer Autark website build on this phone.')) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
+      .catch(tooOldFor('state', 'This version of Autark cannot wait for the screen on this phone.')) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
     if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
       throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
     }
@@ -193,12 +192,11 @@ export class AppPhones implements PhoneDriver {
     return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(sample.wrote === true ? { wrote: true as const } : {}), ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
   }
 
-  /** The same read-only 'state' step with `place`: it also says whether the front is the home screen and which app an
-   *  open would start, and leaves the person's bubble line for my next wait. An app before that ignores the extra words:
-   *  then a package stands for itself and a name only for itself. */
+  /** The same read-only 'state' step with `place`: also whether the front is the home screen and which app an open would start; the person's bubble
+   *  line stays for my next wait. An app before that ignores the extra words and an iPhone has no such step: there a package or a name stands for itself. */
   async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
     const named = open?.package ? { package: open.package } : open?.app ? { app: open.app } : {};
-    const seen = await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
+    const seen = isIphone(this.hardwareModel(this.pick(serial))) ? undefined : await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
     const target = str(seen?.target?.pkg, 200);
     if (target) return { pkg: target, label: str(seen?.target?.title, 200) };
     if (open?.package) return { pkg: open.package };
@@ -247,16 +245,17 @@ export class AppPhones implements PhoneDriver {
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const url = target.url ? phoneLink(target.url) : undefined;
     if (target.shortcut?.kind === 'place') { // the state is asked with `place`: what the person wrote stays for my next wait
-      await this.key(serial, target.shortcut.place, step);
-      return placeOf(target.shortcut.place, await this.ask(this.pick(serial), 'state', { aside: false, place: true }, step, 6_000).catch(() => undefined));
+      const device = this.pick(serial); await this.key(device, target.shortcut.place, step);
+      return placeOf(target.shortcut.place, async () => this.ask(this.pick(device), 'state', { aside: false, place: true }, step, 6_000));
     }
-    const args = target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
-    return openedOf(await this.ask(this.pick(serial), 'open', args, step), url ?? target.package ?? target.app ?? '');
+    const args = target.iphone !== undefined ? { shortcut: { id: target.iphone } } : target.shortcut ? { shortcut: forApp(target.shortcut) } : { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
+    return openedOf(await this.ask(this.pick(serial), 'open', args, step).catch(tooOldFor('open', NEEDS_IPHONE_APP)), url ?? target.package ?? target.app ?? '');
   }
 
   /** What the app can start on its phone: it is asked for every settings page there is, and answers with those it has. */
   async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
-    return entriesOf(await this.ask(this.pick(serial), 'shortcuts', { actions: SETTINGS_PAGES.map((page) => page.action) }, { signal: step?.signal, job: step?.job }).catch(tooOldFor('shortcuts', NEEDS_SHORTCUTS_APP)));
+    const asked = (args: Record<string, unknown>) => this.ask(this.pick(serial), 'shortcuts', args, { signal: step?.signal, job: step?.job });
+    return isIphone(this.hardwareModel(this.pick(serial))) ? entriesOfIphone(asked({})) : entriesOf(await asked({ actions: SETTINGS_PAGES.map((page) => page.action) }).catch(tooOldFor('shortcuts', NEEDS_SHORTCUTS_APP)));
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'
@@ -314,6 +313,7 @@ export class AppPhones implements PhoneDriver {
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
     const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
   }
+  async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
 
   // ---------------------------------------------------------------- internals
 
@@ -392,7 +392,7 @@ export class AppPhones implements PhoneDriver {
       // 'off' keeps the phone's own reason (no consent yet, a build without phone use) – only its bare "off" becomes PHONE_USE_OFF.
       const said = typeof reply.error.message === 'string' ? reply.error.message.trim() : '';
       const obsolete = this.steps.metaOf(reply.id)?.files && (/^Phone use is off|phone-use disclosure|Unknown step files/i.test(said));
-      const message = obsolete ? 'Shared files need a newer website build of Autark on this phone.' : reply.error.code === 'off'
+      const message = obsolete ? 'This version of Autark cannot use shared files on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
       this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));

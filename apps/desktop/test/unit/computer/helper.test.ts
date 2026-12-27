@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { WindowsHelper } from '../../../src/runtime/computer/helper.ts';
 import { DEADLINE_MS, HELPER_PROTOCOL, TYPE_MS_PER_CHAR, deadlineOf } from '../../../src/runtime/computer/protocol.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -40,7 +41,7 @@ test('starts lazily, matches answers by id and maps error codes', async () => {
   assert.equal((fake.calls[0].child.lines[0] as { op: string }).op, 'windows', 'no config line first');
   assert.equal(helper.running(), true);
   await assert.rejects(helper.call('act', { rid: '1' }), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && error.message === 'The element changed' && error.details === undefined);
-  await assert.rejects(helper.call('click', { x: 5, y: 6 }), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && error.details === undefined);
+  await assert.rejects(helper.call('click', { x: 5, y: 6 }), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && isDeepStrictEqual(error.details, { appWindow: { window: 77, point: { x: 5, y: 6 } } }));
   assert.deepEqual(await helper.call('presence'), { idleMs: 5 });
   assert.equal(fake.calls.length, 1); // one persistent process
   await helper.dispose();

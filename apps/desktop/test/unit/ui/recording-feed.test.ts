@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RecordingFeed } from '../../../src/ui/meeting/recording-feed.ts';
+import { RecordingFeed, TRACK_BACKLOG, type TrackOf } from '../../../src/ui/meeting/recording-feed.ts';
 
 type Sent = { audio: string } | { turn: number; name: string; at: number; data?: string; done?: boolean };
 const BLOCK = 100; // ms
@@ -79,4 +79,58 @@ test('the first failure is reported once and nothing is sent after it', async ()
   assert.deepEqual(sent, [{ audio: 'AQ==' }]);
   assert.equal(failures.length, 1);
   assert.equal(calls, 2);
+});
+
+const anna: TrackOf = { n: 1, name: 'Ann', at: 0 }, ben: TrackOf = { n: 2, name: 'Ben', at: 0 };
+const one = (byte: number) => async () => Uint8Array.of(byte);
+const audios = (sent: Sent[]) => sent.map((part) => 'audio' in part ? part.audio : '').filter(Boolean).sort();
+
+test('a speaker\'s own file that hangs holds up neither sound, speech nor the end; it counts as not whole', async () => {
+  const { feed, sent, say, failures } = rig();
+  feed.track(1, () => new Promise<Uint8Array>(() => {}), anna);
+  feed.sound(one(1));
+  say('Ann', 0, 2_000);
+  await feed.end();
+  assert.ok(sent.some((part) => 'audio' in part) && sent.some((part) => 'turn' in part && part.done));
+  assert.deepEqual(await feed.tracksEnd(5), [1]);
+  assert.equal(failures.length, 0);
+});
+
+test('a speaker\'s own file that fails ends there: the recording and the other files go on', async () => {
+  const { feed, sent, failures } = rig((part) => 'audio' in part && part.audio === 'AQ==');
+  feed.track(1, one(1), anna);
+  feed.track(1, one(2), anna);
+  feed.track(1, one(3), ben);
+  feed.sound(one(4));
+  await feed.end();
+  assert.deepEqual(await feed.tracksEnd(1_000), [1]);
+  feed.track(1, one(5), anna);
+  assert.deepEqual(audios(sent), ['Aw==', 'BA==']);
+  assert.equal(failures.length, 0);
+});
+
+test('a slow link: what waits of the files is bounded, and what was taken before still goes out', async () => {
+  const { feed, sent } = rig();
+  feed.track(TRACK_BACKLOG - 1, one(1), anna);
+  feed.track(2, one(2), ben);
+  feed.track(1, one(3), ben); // after a gap it would not play
+  feed.track(1, one(4), anna);
+  assert.deepEqual(await feed.tracksEnd(1_000), [2]);
+  assert.deepEqual(audios(sent), ['AQ==', 'BA==']);
+});
+
+test('14.1.39: a speaker\'s own file waits while sound is still on its way', async () => {
+  const sent: string[] = [];
+  let go = () => {};
+  const feed = new RecordingFeed({
+    audio: async (data, track) => { sent.push(track ? 'file ' + data : data); if (!track) await new Promise<void>((resolve) => { go = resolve; }); },
+    speech: async () => {}, failed: () => {},
+  });
+  feed.sound(one(1));
+  feed.track(1, one(2), anna);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ['AQ==']);
+  go();
+  assert.deepEqual(await feed.tracksEnd(1_000), []);
+  assert.deepEqual(sent, ['AQ==', 'file Ag==']);
 });

@@ -142,14 +142,25 @@ test('hash: a file just written is looked at again, an old one is not', async (t
   assert.equal(await source.hash('none.txt'), undefined);
 });
 
-test('mark: a root that is not there says so, one that was never marked has none', async (t) => {
-  const { root, source } = folder(t);
+test('mark: a root that is not there says so, one that was never marked has none, and one where nothing could travel says that too', async (t) => {
+  const { root, source } = folder(t, { 'desktop.ini': 'stays here' });
+  assert.deepEqual(await source.mark(), { bare: true });
+  mkdirSync(path.join(root, 'sub'));
   assert.deepEqual(await source.mark(), {});
   await source.setMark('f.1');
   assert.deepEqual(await source.mark(), { text: 'f.1' });
   rmSync(root, { recursive: true });
   assert.ok('missing' in await source.mark());
   await assert.rejects(source.list());
+});
+
+test('mark: one that cannot be read, because it changes or a virus scanner holds it, is read once more a moment later', async (t) => {
+  const { root, source } = folder(t);
+  const mark = path.join(root, OWN, 'mark');
+  mkdirSync(mark, { recursive: true }); // no program reads a folder as a file
+  assert.deepEqual(await source.mark(), { missing: 'The folder cannot be read now.' });
+  setTimeout(() => { rmSync(mark, { recursive: true }); writeFileSync(mark, 'f.1'); }, 50);
+  assert.deepEqual(await source.mark(), { text: 'f.1' });
 });
 
 test('parts: a transfer goes on where it stopped, a wrong one is thrown away, a full disk takes none', async (t) => {

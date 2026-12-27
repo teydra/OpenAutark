@@ -125,6 +125,24 @@ test('notify: close → not clicked; focused window → no OS toast; same tag re
   await rejectsWith(h.call('notify', { title: 5, body: 'y' }), 'bad_request');
 });
 
+test('notify.close: takes back the notice with that tag and no other; a tap on the one of My ID opens it', async () => {
+  const h = harness();
+  const asks = h.call('notify', { title: 'A new PC wants to join', body: '', tag: 'my-id' });
+  void h.call('notify', { title: 'A', body: 'b', tag: 'task_01jab3k9z7mx2c4q' });
+  await Promise.resolve();
+  assert.deepEqual(await h.call('notify.close', { tag: 'my-id' }), { ok: true });
+  assert.deepEqual(h.notifications.map(({ closed }) => closed), [true, false]);
+  h.notifications[0].fire('close');
+  assert.deepEqual(await asks, { clicked: false });
+  assert.deepEqual(await h.call('notify.close', { tag: 'my-id' }), { ok: true }, 'nothing stands any more');
+  await rejectsWith(h.call('notify.close', { tag: 5 }), 'bad_request');
+  const again = h.call('notify', { title: 'A new phone wants to join', body: '', tag: 'my-id' });
+  await Promise.resolve();
+  h.notifications[2].fire('click');
+  assert.deepEqual(await again, { clicked: true });
+  assert.deepEqual(h.calls.navigated, [{ view: 'my-id' }]);
+});
+
 test('notify sound: a focused window beeps, a silent notification never; a burst sounds once in 3 s (a clock set back mutes nothing), also as OS toasts', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const h = harness();
@@ -159,6 +177,7 @@ test('navigateTarget prefers explicit ids and ignores malformed ones', () => {
   assert.equal(navigateTarget({ conversationId: '../etc', tag: 'whatever' }), null);
   assert.deepEqual(navigateTarget({ taskId: '2.1.332', tag: 'x' }), { taskId: '2.1.332' }, '04.12.2026: a new task\'s id is a stamp');
   assert.deepEqual(navigateTarget({ tag: '2.1.332' }), { conversationId: '2.1.332' }, 'a bare stamp tag stays a chat id');
+  assert.deepEqual(navigateTarget({ tag: 'my-id' }), { view: 'my-id' }, '23.12.2026: a new device asks to join My ID');
 });
 
 test('openPath opens or reveals absolute paths only', async () => {

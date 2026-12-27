@@ -10,6 +10,7 @@ import type { TaskView } from '../model/tasks.ts';
 import type { Account, CliInstalling, ModelInfo, UsageSummary } from '../model/providers.ts';
 import type { Device, PwaState } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
+import type { RunChanges } from '../model/run-changes.ts';
 import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
@@ -35,10 +36,12 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
-  'conversation.removed': { id: string };
-  'message.created': Message;
-  'message.updated': Message;
-  'message.removed': { id: string; conversationId: string };
+  'conversation.removed': { id: string; chatRef?: string };
+  'message.created': Message & { chatRef?: string };
+  'message.updated': Message & { chatRef?: string };
+  'message.removed': { id: string; conversationId: string; chatRef?: string };
+  /** The chat's messages from before this time went at the daily clean-up (runtime/chat/old-lines.ts). */
+  'messages.oldRemoved': { conversationId: string; chatRef?: string; before: number };
   /** B-081: the ringing and running calls changed (shared/model/call.ts LiveCall; topic 'chats': every device of the person). */
   'calls.live': { calls: LiveCall[] };
   /** 1.1.33: the person took calls out of the Calls page's list, here or on another PC of theirs: read calls.recent again (topic 'chats'). */
@@ -49,7 +52,7 @@ export interface EventMap {
   /** The owner's unsent task line changed (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
   'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
+  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
@@ -72,6 +75,9 @@ export interface EventMap {
   /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks
    *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
   'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
+  /** 24.12.2026: what changed in that list since `n - 1`, instead of agent.activity, for a client that asked agents.follow
+   *  (rpc/follow-runs.ts); `open` whole when it changed. The RPC server sends it, nothing publishes it on the bus. */
+  'activity.changed': { n: number; open?: OpenWork[] } & RunChanges;
   'space.upserted': Space;
   'run.upserted': Run;
   'run.item': RunItem;
@@ -88,6 +94,12 @@ export interface EventMap {
   // system
   'settings.updated': Settings;
   'device.upserted': Device;
+  /** A user or device entry changed here or arrived by sync (runtime/numbers). */
+  'numbers.changed': { list: 'users' | 'devices'; n: number };
+  /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
+  'link.up': { deviceId: string };
+  /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
+  'link.way': Record<string, never>;
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
@@ -118,8 +130,11 @@ export interface EventMap {
     to?: 'pc' | 'phone';
     /** The settings, the chat's level and quiet hours let it interrupt (notify/service.ts): on false the phone apps show no notice; absent (a ring, a clear, an older PC): they decide without it. */
     push?: boolean;
-    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts). */
+    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts).
+     *  With `tag` the windows drop the toast under it too: a request to join that ended, its id as `taskId` (runtime/devices/join-notices.ts). */
     clear?: boolean;
+    /** This device gets no copy (the phone that itself has the call). */
+    notDevice?: string;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
@@ -143,6 +158,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'message.created':
     case 'message.updated':
     case 'message.removed':
+    case 'messages.oldRemoved':
     case 'notes.updated': // wave 3: a new version of the chat's shared notes (shared/model/notes.ts)
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
@@ -164,6 +180,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'agent.request':
     case 'agent.removed':
     case 'agent.activity':
+    case 'activity.changed':
     case 'space.upserted':
     case 'person.upserted': // F-52: people of the organisation (shared/model/people.ts)
     case 'person.removed': // F14: one who never joined left for good

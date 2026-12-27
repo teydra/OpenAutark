@@ -16,15 +16,19 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
-import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
+import { COMPANY_NOTE_MAX, DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
+import { securityOf, type Settings } from '../../shared/model/system.ts';
+import { MAX_TOPIC_TEXT, pcUseOf, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { useAutoHeight, useFitOnWidth } from '../lib/field/auto-height.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { rpc, RpcError } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { receiveSettings, settings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
-import { Note, Row, Segmented, useBusy } from './controls.tsx';
+import { CLEAR, Group, Note, Row, Segmented, useBusy } from './controls.tsx';
 import {
-  confirmText, lockedState, LOCK_WORD, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
+  confirmText, lockedState, LOCK_WORD, MEMBER_PC_NOTE, MODE_ROWS, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, topicWrite, type LockState,
 } from './security-model.ts';
 
 /** The lock of one field: open at once when it needs no double confirm, else Edit → confirm → open; lock() closes it. */
@@ -109,6 +113,85 @@ function Unsaved(props: { busy: boolean; onAgain: () => void; onDiscard: () => v
         <Button variant="ghost" class="small" disabled={props.busy} onClick={props.onDiscard}>Discard</Button>
       </span>
     </div>
+  );
+}
+
+/**
+ * One of Trust AI's two free texts, which live in the profile and are no local topic. Only Save writes it. `empty`: what
+ * stands above the field while there is no text; it is never the editable value.
+ */
+function NoteGroup(props: { name: 'deviceUse' | 'companyNote'; max: number; title: string; label: string; hint: string; empty: string; settings: Settings; editable: boolean }) {
+  const { name, label, max } = props;
+  const textOf = (from: Settings): string => from.profile?.[name]?.trim() || '';
+  const shown = textOf(props.settings);
+  const [edit, setEdit] = useState<{ base: string; draft: string }>();
+  const [busy, run] = useBusy();
+  const draft = edit?.draft ?? shown;
+  const area = useRef<HTMLTextAreaElement>(null);
+  useAutoHeight(area, [draft], Infinity, true);
+  useFitOnWidth(area, Infinity, true);
+  useEffect(() => setEdit((at) => at?.draft === shown ? undefined : at), [shown]);
+  const discard = () => setEdit(undefined);
+  const save = (base: string) => {
+    if (!props.editable || !edit || busy) return;
+    void run(async () => {
+      const current = await rpc.call('settings.get');
+      const live = settings.value; // an event may have arrived while the read was on the wire
+      if (!live || securityOf(live).mode !== 'trust' || textOf(live) !== base) return;
+      if (textOf(current) !== base || securityOf(current).mode !== 'trust') {
+        receiveSettings(current); // a missed change: keep the draft, let the person compare
+        return;
+      }
+      receiveSettings(await rpc.call('settings.update', { profile: { [name]: draft.trim() || CLEAR } }));
+      discard();
+    }, 'Could not save this text');
+  };
+  if (!props.editable && !can('security.topics')) return null;
+  const clash = edit && edit.base !== shown && draft.trim() !== shown;
+  return (
+    <Group title={props.title} hint={props.hint}>
+      <div class="sec-topic">
+        {!shown && <Note tone="muted">{props.empty}</Note>}
+        <textarea ref={area} class="set-textarea sec-topic-text" aria-label={label} rows={3} maxLength={max}
+          readOnly={!props.editable || busy} value={draft} spellcheck
+          onInput={(event) => {
+            const typed = event.currentTarget.value;
+            setEdit((at) => typed === shown ? undefined : { base: at?.base ?? shown, draft: typed });
+          }}
+          onKeyDown={(event) => { if (event.key === 'Escape' && !busy) discard(); }} />
+        {props.editable && edit && (clash
+          ? <Clash now={shown} busy={busy} onMine={() => save(shown)} onNew={discard} />
+          : <div class="sec-topic-head">
+            <span class="sec-topic-sub">{`${draft.length} / ${max}`}</span>
+            <span class="sec-topic-actions">
+              <Button variant="ghost" class="small" disabled={busy} onClick={discard}>Discard</Button>
+              <Button variant="secondary" class="small" busy={busy} disabled={draft.trim() === shown} onClick={() => save(shown)}>Save</Button>
+            </span>
+          </div>)}
+      </div>
+    </Group>
+  );
+}
+
+/** The person's own words for all their devices. The old choice for this PC stands beside it, never in it: it must not become a rule for every device. */
+export function DeviceUseGroup(props: { settings: Settings; editable: boolean }) {
+  const fallback = pcUseOf(securityOf(props.settings)) === 'team'
+    ? 'Current setting for this PC only: only the team uses it.'
+    : 'Current setting for this PC only: you use it too.';
+  return (
+    <NoteGroup {...props} name="deviceUse" max={DEVICE_USE_MAX} title="For you" label="For you: who uses which devices"
+      hint="Name each device, who uses it and what is private. This text guides agents in Trust AI on all your devices, in all your companies. It does not grant access."
+      empty={props.settings.onboarding?.deviceSetup ? 'Not settled yet. Who uses each device, when should the team stay out of your way, and what is private?' : fallback} />
+  );
+}
+
+/** What holds for everyone in the company (owner 24.12.2026, 19.1.2 #18). `ceoSets`: this PC only takes it over, a CEO writes it. */
+export function CompanyNoteGroup(props: { settings: Settings; editable: boolean; ceoSets: boolean }) {
+  const { settings: current, editable, ceoSets } = props;
+  return (
+    <NoteGroup settings={current} editable={editable && !ceoSets} name="companyNote" max={COMPANY_NOTE_MAX} title="For the whole company" label="For the whole company: what holds for everyone"
+      hint={ceoSets ? MEMBER_PC_NOTE : 'What holds for everyone in this company. It goes to every PC of the company, team members can read it there, so leave out secrets. A team member with a company of their own on their PC keeps their own text. It does not grant access.'}
+      empty={ceoSets ? 'No text yet' : 'No text yet. For example: "The office PC is only for the AI team. Customer files stay on it."'} />
   );
 }
 

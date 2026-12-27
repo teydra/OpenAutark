@@ -18,6 +18,9 @@ public final class PeerChannel: PipeListener {
 
     private static let maxFrame = 8 * 1024 * 1024
 
+    /// How long the device gets to answer the hello.
+    public static let welcomeSeconds: TimeInterval = 15
+
     /// The device (or its way) ended the handshake instead of answering it – what one that has removed this phone does.
     static let turnedAway = AutarkError("The device closed the handshake.")
 
@@ -36,21 +39,24 @@ public final class PeerChannel: PipeListener {
     private init(tunnel: LinkPipe) { self.tunnel = tunnel }
 
     /// Runs the handshake as the dialing side over `tunnel`; the device must prove the key `pcPublicKey`. `row`: this phone's signed
-    /// list row for the hello (nil: no `rows` field at all – a phone paired before has none until it re-enrolled).
-    public static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?, row: JSONObject? = nil) throws -> PeerChannel {
-        try connect(tunnel: tunnel, seed: seed, deviceId: deviceId, pcPublicKey: pcPublicKey, listener: listener, row: row, eph: Crypto.x25519Pair(), nonce: Crypto.random(16))
+    /// list row for the hello (nil: no `rows` field at all – a phone paired before has none until it re-enrolled). `welcomeSeconds`: a
+    /// shorter time for the answer (Door).
+    public static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?, row: JSONObject? = nil,
+                               welcomeSeconds: TimeInterval = PeerChannel.welcomeSeconds) throws -> PeerChannel {
+        try connect(tunnel: tunnel, seed: seed, deviceId: deviceId, pcPublicKey: pcPublicKey, listener: listener, row: row, eph: Crypto.x25519Pair(), nonce: Crypto.random(16),
+                    welcomeSeconds: welcomeSeconds)
     }
 
     /// With a given ephemeral pair and nonce (the link vectors).
     static func connect(tunnel: LinkPipe, seed: Bytes, deviceId: String, pcPublicKey: Bytes, listener: PeerListener?, row: JSONObject?,
-                        eph: (secret: Bytes, pub: Bytes), nonce: Bytes) throws -> PeerChannel {
+                        eph: (secret: Bytes, pub: Bytes), nonce: Bytes, welcomeSeconds: TimeInterval = PeerChannel.welcomeSeconds) throws -> PeerChannel {
         let channel = PeerChannel(tunnel: tunnel)
         channel.listener = listener
         tunnel.listen(channel)
         if tunnel.isClosed { throw AutarkError("The tunnel closed.") }
         let pub = Crypto.ed25519Public(seed: seed)
         tunnel.sendText(Json.write(PeerHandshake.hello(deviceId: deviceId, pub: pub, eph: eph.pub, nonce: nonce, row: row)))
-        let reply = channel.handshake.poll(timeout: 15)
+        let reply = channel.handshake.poll(timeout: welcomeSeconds)
         guard case .text(let welcomeText)? = reply else {
             tunnel.close()
             throw reply == nil ? AutarkError("The device did not answer the handshake.") : turnedAway
@@ -77,6 +83,8 @@ public final class PeerChannel: PipeListener {
 
     /// True while this channel runs straight to the PC (not through the meeting server).
     public var direct: Bool { tunnel.direct }
+    /// Only a few messages a minute get through (LinkPipe.small).
+    var small: Bool { tunnel.small }
 
     /// Pings the PC now over a direct socket (nothing for a tunnel: its server link is probed itself).
     public func probe() { tunnel.probe() }

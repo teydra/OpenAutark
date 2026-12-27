@@ -7,6 +7,8 @@ import { FIND_FOR_MS, joinOnStart, type HeadlessJoinDeps } from '../../../src/ru
 import { NO_INVITE_DEVICE } from '../../../src/runtime/remote/join.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { RemoteOutgoing } from '../../../src/shared/model/remote.ts';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
+import { row } from '../accounts/harness.ts';
 import { World, settle } from '../company/rig.ts';
 
 const CODE = 'AJ1-123456789-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -98,11 +100,15 @@ test('through the pairing flow: a fresh device joins with the code, and a second
   await settle();
   const { code } = await a.remote.invite({});
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
+  const plans = new AccountRepo(b.db);
+  plans.save(row('acc_mine', { provider: 'codex', auth: 'cli', thisPcOnly: true, onlyFor: { ref: 'nobody_there', at: 5 } }));
   const lines: string[] = [];
   const deps: HeadlessJoinDeps = { remote: b.remote, line: (text) => lines.push(text), now: () => b.clock.now(), sleep: () => settle(2) };
   assert.equal(await joinOnStart(deps, code), 'joined', lines.join('\n'));
   assert.equal(b.company.ids().companyId, a.company.ids().companyId);
   assert.equal(await joinOnStart(deps, code), 'already');
   assert.equal(a.remote.invites()[0].status, 'used');
+  const person = a.numbers.user(b.numbers.self()!.user)!.ref;
+  assert.deepEqual(plans.get('acc_mine')?.onlyFor, { ref: person, at: 5 }, 'the plan it brought is its person\'s by the company\'s list (company/joined.ts)');
   assert.ok(lines.every((line) => !line.includes(code.slice(-43))), lines.join('\n'));
 });

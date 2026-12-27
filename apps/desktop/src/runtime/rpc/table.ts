@@ -24,8 +24,9 @@
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { CallVia } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
-import { checkCall } from '../security/rpc-guard.ts';
+import { checkCall, isPersonScope } from '../security/rpc-guard.ts';
 import type { RpcNeed } from '../security/rpc-needs.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import { validate } from '../tools/validate.ts';
@@ -65,10 +66,14 @@ export interface HandlerContext {
   topics: Set<Topic>;
   /** Aborted when the connection closes (long calls may observe it). */
   signal: AbortSignal;
-  /** Send this request's result now, if its next synchronous step will disconnect the caller. */
+  /** Send this request's result now: its next synchronous step disconnects the caller, or an event right behind it builds on the answer. */
   replyNow?(result: unknown): void;
+  /** agents.follow for this caller's connection (rpc/follow-runs.ts); absent for a call without one (POST /rpc, in-process). */
+  follow?(ask: ParamsOf<'agents.follow'>): ResultOf<'agents.follow'>;
   /** Set by the server: owner, or a device on a secure transport. Absent counts as not secure. */
   secure?: boolean;
+  /** Set by the server for a call that came in on a phone's link: which way, and the key that proved itself there. */
+  via?: CallVia;
 }
 
 export type Handler<M extends MethodName> = (params: ParamsOf<M>, ctx: HandlerContext) => Promise<ResultOf<M>> | ResultOf<M>;
@@ -144,7 +149,7 @@ export class HandlerTable {
 /** An owner session that is not the person passes security/rpc-guard.ts with the method's need first; every other session goes straight in. */
 function guarded(method: string, need: RpcNeed, handler: Handler<MethodName>): Handler<MethodName> {
   return (params, ctx) => {
-    if (!ctx.scope || ctx.scope.kind !== 'owner' || (ctx.scope.person && !ctx.scope.agentId)) return handler(params, ctx); // no scope: the runtime itself
+    if (!ctx.scope || ctx.scope.kind !== 'owner' || isPersonScope(ctx.scope)) return handler(params, ctx); // no scope: the runtime itself
     return checkCall(method, need, params, ctx).then(() => handler(params, ctx));
   };
 }

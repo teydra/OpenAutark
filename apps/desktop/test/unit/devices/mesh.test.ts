@@ -141,7 +141,8 @@ test('5.1.19: what refusing devices say is heard one by one until one is believe
   assert.deepEqual(await dial(), [true, [1, 2], 0], 'the first one does not hide the true one');
   believed = undefined;
   low.mesh.setMeeting({ addresses: () => [], rtc: saying(1), tunnel: async () => { const [mine, theirs] = socketPair(); void high.mesh.accept(theirs); return mine; } });
-  assert.deepEqual(await dial(), [false, [], 0]);
+  assert.deepEqual(await dial(), [false, [], 1]);
+  assert.equal(low.timers.delays.at(-1), 4_000, 'no retry: the next look for a direct way beside the tunnel (16.1.4)');
   await until(() => linkedBoth(low, high), 'the other end of that way');
 });
 
@@ -331,10 +332,10 @@ test('KI-Runde 17.11.2026: new caps travel the same way – a phone that attache
   const { a, b } = await linkedPair();
   const seen = () => b.mesh.list().find((device) => device.id === idOf(a))?.caps;
   a.mesh.updateSelf({ caps: { appPhones: ['dev_phone'], os: 'win32' } });
-  await settle();
+  await until(() => seen()?.appPhones?.length === 1, 'the new caps'); // not `settle`: on a busy PC it can end before the frame is sealed and sent
   assert.deepEqual(seen()?.appPhones, ['dev_phone'], 'without a new address, the caps alone go out');
   a.mesh.updateSelf({ caps: { appPhones: [] } });
-  await settle();
+  await until(() => seen()?.appPhones?.length === 0, 'the empty list');
   assert.deepEqual(seen()?.appPhones, [], 'the phone left that PC: the empty list replaces it');
   assert.equal(seen()?.os, 'win32', 'the rest of its caps stand');
 });
@@ -412,6 +413,7 @@ test('a redial the other PC gave up behind its welcome (this one stalled) keeps 
   await settle();
   high.givesUp = true; // its handshake time ran out before this PC, stalled, read the welcome
   low.timers.fire();
+  await until(() => low.timers.count() > 0, 'the next try'); // the dial may still be checking the welcome
   await settle();
   assert.equal(low.mesh.online(idOf(high)), false, 'a link over a closed socket would never be heard to close');
   assert.equal(low.timers.count(), 1, 'the next try is armed');

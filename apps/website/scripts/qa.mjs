@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire(join(root, '..', 'desktop', 'package.json'))('playwright');
 const base = (process.env.QA_URL || 'http://127.0.0.1:4321').replace(/\/$/, '');
-const pages = ['/', '/product/', '/how-it-works/', '/access/', '/compare/', '/faq/', '/download/', '/download/windows/', '/download/mac/', '/download/linux/', '/download/android/', '/download/iphone/', '/pair/#123 456 789', '/changelog/', '/about/', '/brand/', '/404.html'];
+const pages = ['/', '/product/', '/how-it-works/', '/access/', '/compare/', '/faq/', '/download/', '/download/windows/', '/download/mac/', '/download/linux/', '/download/android/', '/download/iphone/', '/pair/#123 456 789', '/legal/terms/', '/legal/privacy/', '/changelog/', '/about/', '/brand/', '/404.html'];
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 

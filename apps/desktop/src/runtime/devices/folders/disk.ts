@@ -11,17 +11,20 @@
 // Owns: the files below one root. Never: decides which version is right or talks to another device.
 
 import { realpath as realpathCb, watch as fsWatch } from 'node:fs';
-import { appendFile, chmod, copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, statfs, unlink, utimes } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, link, lstat, mkdir, open, opendir, readFile, readdir, rename, rm, rmdir, stat, statfs, unlink, utimes } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { MAX_FILES, hashFile, readPiece, writeWhole } from '../files/index.ts';
-import { MAX_REL, OWN, WHY, asidePath, overdue, sift, travels, type Change, type Entry, type Kind, type Listing, type Put, type Source } from './source.ts';
+import { MAX_REL, OWN, WHY, asidePath, overdue, sift, staysHere, travels, type Change, type Entry, type Kind, type Listing, type Put, type Root, type Source } from './source.ts';
 
 /** Room that stays free on the disk. */
 const SPARE = 256 * 1024 * 1024;
 /** A file changed this shortly before its hash is hashed again: its time may not move with the next change. */
 const FRESH_MS = 3_000;
+/** A mark that cannot be read is read once more after this: it changes just then, or a virus scanner holds it. */
+const HELD_MS = 100;
 const IN_USE: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES', 'ETXTBSY']);
 const GONE: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
 
@@ -61,6 +64,14 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
   async function named(dir: string, name: string): Promise<string> {
     if (/^[\x20-\x7e]*$/.test(name) || await at(path.join(dir, name))) return name;
     return (await readdir(dir).catch(() => [])).find((other) => nfc(other) === name) ?? name;
+  }
+
+  /** Whether nothing in the root could travel; one that cannot be read is not called empty. */
+  async function bare(): Promise<boolean> {
+    try {
+      for await (const { name } of await opendir(root)) if (!staysHere(name)) return false;
+      return true;
+    } catch { return false; }
   }
 
   /** Where `rel` lies; undefined: a folder on the way is not there (`make`: it is made). */
@@ -143,13 +154,17 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
 
   return {
     async mark() {
-      try {
-        if (!(await stat(root)).isDirectory()) return { missing: 'It is not a folder.' };
-        return { text: await readFile(own('mark'), 'utf8') };
-      } catch (error) {
-        if (!GONE.has(codeOf(error))) return { missing: 'The folder cannot be read now.' };
-        return await at(root).catch(() => undefined) ? {} : { missing: 'The folder is not there (moved, deleted, or its drive is not connected).' };
-      }
+      const look = async (): Promise<Root | undefined> => {
+        try {
+          if (!(await stat(root)).isDirectory()) return { missing: 'It is not a folder.' };
+          return { text: await readFile(own('mark'), 'utf8') };
+        } catch (error) {
+          if (!GONE.has(codeOf(error))) return undefined;
+          if (!await at(root).catch(() => undefined)) return { missing: 'The folder is not there (moved, deleted, or its drive is not connected).' };
+          return await bare() ? { bare: true } : {};
+        }
+      };
+      return await look() ?? (await delay(HELD_MS), await look()) ?? { missing: 'The folder cannot be read now.' };
     },
     async setMark(text) {
       await mkdir(own('parts'), { recursive: true });

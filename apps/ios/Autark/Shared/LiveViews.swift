@@ -14,7 +14,7 @@ enum LiveLook {
         case .working: return Color(red: 0.20, green: 0.70, blue: 0.40)
         case .asking: return Color(red: 0.20, green: 0.45, blue: 0.95)
         case .paused: return Color(red: 0.95, green: 0.60, blue: 0.15)
-        case .ended: return Color.gray
+        case .ended, .silent: return Color.gray
         }
     }
 
@@ -24,6 +24,7 @@ enum LiveLook {
         case .asking: return "questionmark.bubble.fill"
         case .paused: return "pause.circle.fill"
         case .ended: return "checkmark.circle.fill"
+        case .silent: return "moon.zzz.fill"
         }
     }
 
@@ -33,6 +34,18 @@ enum LiveLook {
         case .asking: return "Asks you"
         case .paused: return "Paused – the phone is yours"
         case .ended: return "Done"
+        case .silent: return "No news from the PC – open Autark"
+        }
+    }
+
+    /// The same in a word or two, for the expanded island.
+    static func word(_ phase: LiveState.Phase) -> String {
+        switch phase {
+        case .working: return "Working"
+        case .asking: return "Asks"
+        case .paused: return "Paused"
+        case .ended: return "Done"
+        case .silent: return "No news"
         }
     }
 
@@ -146,7 +159,7 @@ struct LiveExpandedLeading: View {
 struct LiveExpandedTrailing: View {
     let state: LiveState
     var body: some View {
-        Label(state.state == .asking ? "Asks" : (state.state == .paused ? "Paused" : (state.state == .ended ? "Done" : "Working")), systemImage: LiveLook.symbol(state.state))
+        Label(LiveLook.word(state.state), systemImage: LiveLook.symbol(state.state))
             .font(.caption.weight(.semibold)).foregroundStyle(LiveLook.tint(state.state)).lineLimit(1)
     }
 }

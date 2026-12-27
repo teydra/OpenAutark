@@ -3,7 +3,8 @@
 // (chat/lead.ts pickLead: the explicit choice, else by rule), the initial settings (cleaned – a
 // hidden or app-owned chat is so from its first event on) and the member rows, the person as
 // 'owner' when they started it, and F-52 the people it names (a person who started it as its 'owner'),
-// in one transaction.
+// in one transaction. With several CEOs, a chat one of them starts with one agent names that CEO (own-pair.ts), and so does a
+// restricted meeting with them in it.
 // Owns: those writes. Never: emits events (the chat service announces the new chat).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -15,13 +16,17 @@ import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
 import { cleanSettings } from './clean-settings.ts';
+import { withKeep } from './keep.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { ownChats, type OwnDeps } from './own-pair.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { activePerson } from '../people/repo.ts';
 
 interface CreateDeps {
   db: Db;
   convs: ConversationRepo;
   org?: OrgService;
+  numbers?: OwnDeps['numbers'];
   now: number;
 }
 
@@ -39,8 +44,14 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   }
   if (!agentIds.length && !withHuman && !people.length) throw new WorkforceError('bad_request', 'A chat needs at least one member.');
   const title = input.title?.trim() ?? '';
+  // A given id is a task's thread and a voice room is open to all: the company's, nobody's own. A restricted meeting with a
+  // `human` row always says which CEO that is (shared/model/meeting.ts inMeeting).
+  const own = withHuman && (isRestricted(input.settings ?? {}) || (agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !isMeeting(input.settings ?? {})))
+    ? ownChats(deps) : undefined;
+  const id = input.id ?? syncedId(deps.db, 'ch', now, input.createdBy); // identity-sync P4: a new chat's id is a stamp
   const conversation: Conversation = {
-    id: input.id ?? syncedId(deps.db, 'ch', now, input.createdBy), // identity-sync P4: a new chat's id is a stamp
+    chatRef: convs.refFor(id, now),
+    id,
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
     // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle; a line said in a call never does).
     // A given id is a task's thread (tasks/thread.ts): named by its task (chat/titles.ts), never by a first line.
@@ -49,7 +60,8 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
     createdBy: input.createdBy,
     pinned: false,
     // F-52: people without the owner – marked as the people's chat until the owner joins.
-    settings: cleanSettings({ ...input.settings, ...(people.length && !withHuman ? { peopleChat: true } : {}) }),
+    // A new chat keeps its messages for a month until someone sets another time (chat/keep.ts).
+    settings: cleanSettings(withKeep({}, { ...input.settings, keep: input.settings?.keep ?? 'month', ...(people.length && !withHuman ? { peopleChat: true } : {}), ...(own?.several ? { ownOf: own.me } : {}) }, now)),
     lastSeq: 0,
     createdAt: now,
     updatedAt: now,

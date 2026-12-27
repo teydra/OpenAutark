@@ -5,10 +5,51 @@ No deployed mechanism proves that all clients participate in company ownership. 
 environment variable or command-line override. The synthetic suites mock client verification
 inside their own Node processes. The default-policy test runs without that mock.
 
-This blocks staged restore, import through restore, repair from a safety copy, automatic
-profile displacement, starting fresh and bringing back an old profile. A previously staged
-restore stops startup and remains pending. Ordinary opens and backups still use leases.
+This blocks a restore into an existing company, repair from a safety copy, automatic
+profile displacement, starting fresh and bringing back an old profile. A restore that an older
+version staged in place stops startup and remains pending. Ordinary opens and backups still use leases.
 A lock conflict is a reason to stop, never permission to delete a lock or start empty.
+
+## The copy before an update
+
+Before older data is migrated, `backups/pre-upgrade/<version>-s<schema>.db` keeps it as it was, with a `.json` manifest.
+Up to 128 MB the file is copied before the migration. A larger one is held instead (`runtime/db/held-copy.ts`): the WAL is
+emptied into the database file, and a second connection keeps a read transaction open on it. While that is open, SQLite lets
+no checkpoint of any connection write to the database file, so the migration and all later writes stay in `workforce.db-wal`.
+Once the runtime is ready, the file is copied beside the running app and the read transaction ends.
+
+Until then `<version>-s<schema>.pending` says that the copy is still owed, and **`workforce.db` alone is the old state**:
+
+- An orderly quit and a failed migration finish the copy before the connection closes.
+- After a kill the next start finishes it before it opens the database. Without enough disk space that start stops
+  (`backup_failed`) and changes nothing.
+- A copy beside the running app that fails (no room, a disk fault) is tried again after a minute, then every 10 to 15
+  minutes, and stops before it fills the disk. The file stays held meanwhile, every commit is flushed, and from the second
+  failure on the Manager has a task with the room it needs.
+- Do not open `workforce.db` with an older version or another tool while a `.pending` file is there: the last close of a
+  writing connection writes the WAL into the database file, and the old state is gone. The next start notices this (another
+  size, schema or `user_version`, which the hold raised in the WAL), logs "pre-update copy lost" and keeps no false copy.
+  Work on a private copy of `workforce.db`, `-wal` and `-shm` instead.
+
+## A backup opens as a new company
+
+Settings › About › Restore and Import a company do not replace anything, so they do not wait
+for that proof (`src/runtime/portability/new-company.ts`). A folder made for this, without
+`workforce.db`, `-wal`, `-shm` or `-journal`, cannot be open in any client. The first start of
+the new company checks this under the exclusive lease, and again directly before the rename.
+If a database has appeared, it refuses and touches nothing. The backup is only read.
+
+The order is: files and skills, the database as `workforce.db.part`, `quick_check`, the cut from
+the original, sync, marker `ready`, rename, result record, marker removed. Before `ready` a new
+start copies everything again from the backup. After it only the last steps are left. An error
+keeps the marker, and the start notice says that the backup could not be opened. This path runs
+on Windows too: `replacement-durability.ts` opens files and folders there with write access,
+because Windows refuses to flush a handle that is open for reading only. The new company's window
+may be open before its data goes in, and Windows deletes no file held open without the right to
+delete: entries of Electron's own (`src/shared/model/electron-profile.ts`) are never copied, also
+from an older backup that carries one. `test/ui/backup-second-company-window.test.mjs` opens a backup in the real app on both systems.
+
+The rest of this page is about replacing data in place.
 
 ## Protocol
 

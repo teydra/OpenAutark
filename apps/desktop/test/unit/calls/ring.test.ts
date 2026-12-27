@@ -18,6 +18,7 @@ import { Rings } from '../../../src/runtime/calls/ring.ts';
 import { CallLive } from '../../../src/runtime/calls/live/hub.ts';
 import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callPurpose } from '../../../src/runtime/calls/live/voice-context.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
@@ -274,6 +275,124 @@ test('the ring\'s end goes out as the same notify with its time up – for this 
   writeCallRow(h.services, sent.id, (record) => ({ ...record, participant: 'device:pc', name: 'Pixel', pc: 'dev_server', ring: { ...record.ring!, answeredAt: h.clock.now() } }));
   assert.deepEqual(ends().map((event) => [event.call?.id, event.toast]), [[callId, false], ['call_far', false]]);
   assert.equal(h.wakeRows().length, 1, 'the other PC\'s ring wakes nobody here');
+});
+
+// 7.1.35: the end that the other PC writes on removal may never reach this one. Its row is still here.
+function remoteRing(h: ReturnType<typeof setup>, id = 'call_far') {
+  const call: CallRecord = { id, participant: 'agent:ag_ben', name: 'Ben', pc: 'dev_server', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ben', why: 'Deploy', until: h.clock.now() + RING_MS } };
+  return h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Deploy', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Deploy' }, call } });
+}
+
+for (const way of ['mesh', 'list'] as const) {
+  test(`7.1.35: the PC that rang left by ${way} – stop once, let the next ring through and never restart on a late row`, async () => {
+    const h = setup();
+    const row = remoteRing(h);
+    const device = () => h.bus.emit('device.upserted', { id: 'dev_server' } as never);
+    const heard = () => h.of('notify').flatMap(({ call }) => call ? [[call.id, call.until]] : []);
+    device();
+    assert.equal(h.rings.current(h.chat.id)?.state, 'ringing', 'offline is not removal');
+    assert.equal(h.timers.pending.length, 1);
+    const until = h.record('call_far').ring!.until;
+    assert.deepEqual(heard(), [['call_far', until]]);
+    let next = 0;
+    h.rings.queue(() => { next++; });
+    new DevicesRepo(h.db).end('dev_server', h.clock.now(), h.clock.now());
+    if (way === 'mesh') device(); else h.bus.emit('numbers.changed', { list: 'devices', n: 2 });
+    assert.deepEqual([h.lives().at(-1), h.rings.ringing(), h.rings.current(h.chat.id), h.timers.pending], [[], undefined, undefined, []]);
+    assert.deepEqual(heard(), [['call_far', until], ['call_far', 0]]);
+    assert.equal(h.record('call_far').endedAt, undefined, 'this PC does not write an end for another one');
+    assert.throws(() => h.log.attach(h.chat.id, 'call_far', { key: 'pc', name: 'Office PC', personId: 'user:1' }), /already ended/, 'a tap on an old notice');
+    device();
+    h.bus.emit('message.updated', row);
+    remoteRing(h, 'call_late');
+    writeCallRow(h.services, row.id, (record) => ({ ...record, endedAt: h.clock.now() }));
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepEqual([next, h.wakeRows().length, h.alerts.length], [1, 0, 1]);
+    assert.deepEqual(heard(), [['call_far', until], ['call_far', 0]], 'neither rings nor stops twice');
+    h.rings.stop();
+    const again = new Rings({ services: () => h.services, log: h.log, timers: h.timers });
+    assert.deepEqual([again.live(), h.timers.pending], [[], []], 'even after restart the late one stays out');
+    again.stop();
+  });
+}
+
+test('7.1.35: a call another PC answered goes on when the PC that rang is removed', () => {
+  const h = setup();
+  const before = remoteRing(h);
+  h.log.attach(h.chat.id, 'call_far', { key: 'pc', name: 'Office PC', personId: 'user:1' });
+  new DevicesRepo(h.db).end('dev_server', h.clock.now(), h.clock.now());
+  h.bus.emit('device.upserted', { id: 'dev_server' } as never);
+  assert.deepEqual(h.rings.current(h.chat.id), { callId: 'call_far', state: 'running' });
+  h.bus.emit('message.updated', before);
+  h.clock.advance(RING_MS);
+  h.bus.emit('message.updated', before);
+  assert.deepEqual(h.rings.current(h.chat.id), { callId: 'call_far', state: 'running' }, 'the old ring never clears the answer');
+  assert.equal(h.of('notify').filter(({ call }) => call?.until === 0).length, 1);
+  h.log.end('call_far', 'pc');
+  assert.equal(h.rings.current(h.chat.id), undefined);
+  h.rings.stop();
+});
+
+test('7.1.35: a removal on the devices list takes a running call out even before the mesh drops its link', () => {
+  const h = setup();
+  h.online.add('dev_server');
+  const row = remoteRing(h);
+  writeCallRow(h.services, row.id, (record) => ({ ...record, participant: 'device:pc', ring: { ...record.ring!, answeredAt: h.clock.now() } }));
+  assert.equal(h.rings.current(h.chat.id)?.state, 'running');
+  new DevicesRepo(h.db).end('dev_server', h.clock.now(), h.clock.now());
+  h.bus.emit('numbers.changed', { list: 'devices', n: 2 });
+  h.bus.emit('message.updated', h.row('call_far'));
+  assert.deepEqual([h.lives().at(-1), h.rings.current(h.chat.id)], [[], undefined]);
+  assert.throws(() => h.log.attach(h.chat.id, 'call_far', { key: 'pc', name: 'Office PC', personId: 'user:1' }), /already ended/);
+  h.rings.stop();
+});
+
+test('5.1.22: on a removed PC nothing rings on: its own ring ends missed and wakes nobody, another PC\'s goes on there, a queued one never begins', async () => {
+  const h = setup();
+  const { callId } = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo' });
+  const far: CallRecord = { id: 'call_far', participant: 'agent:ag_ben', name: 'Ben', pc: 'dev_server', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ben', why: 'Deploy', until: h.clock.now() + RING_MS } };
+  h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Deploy', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Deploy' }, call: far } });
+  assert.equal(h.rings.live().length, 2);
+  let begun = 0;
+  h.rings.queue(() => { begun++; });
+  new DevicesRepo(h.db).upsert(device('dev_book', 'Office PC', { self: true, publicKey: 'key-book' }));
+  setRemovedHere(h.db, { key: 'key-book', at: 1, by: 'key-server' }, 1);
+  h.clock.advance(3000);
+  h.rings.endHere();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual([h.rings.live(), h.lives().at(-1), h.timers.pending], [[], [], []]);
+  assert.deepEqual(h.of('notify').filter((event) => event.call?.until === 0).map((event) => event.call?.id).sort(), [callId, 'call_far'].sort(), 'every phone here stops ringing');
+  assert.equal(callState(h.record(callId), h.clock.now()), 'missed');
+  assert.equal(h.record('call_far').endedAt, undefined);
+  assert.deepEqual([h.wakeRows().length, begun], [0, 0]);
+  // the other PC's ring stays out of the list and rings nothing while this PC is removed: its row comes again, a new one comes, the app starts anew
+  const heard = () => h.of('notify').filter((event) => event.call?.id.startsWith('call_far'));
+  const before = [heard().length, h.alerts.length];
+  const row = h.row('call_far');
+  h.bus.emit('message.updated', row);
+  h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Again', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Again' }, call: { ...far, id: 'call_far2' } } });
+  assert.deepEqual([h.rings.live(), h.timers.pending, [heard().length, h.alerts.length]], [[], [], before]);
+  h.rings.stop();
+  const again = new Rings({ services: () => h.services, log: h.log, timers: h.timers });
+  assert.deepEqual([again.live(), h.timers.pending, [heard().length, h.alerts.length]], [[], [], before]);
+  again.stop();
+});
+
+test('5.1.22: a ring of another PC that this PC let go of when it was removed: once it is in the company again, its real end still stops the phones', () => {
+  const h = setup();
+  const far: CallRecord = { id: 'call_far', participant: 'agent:ag_ben', name: 'Ben', pc: 'dev_server', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ben', why: 'Deploy', until: h.clock.now() + RING_MS } };
+  const row = h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Deploy', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Deploy' }, call: far } });
+  new DevicesRepo(h.db).upsert(device('dev_book', 'Office PC', { self: true, publicKey: 'key-book' }));
+  setRemovedHere(h.db, { key: 'key-book', at: 1, by: 'key-server' }, 1);
+  h.rings.endHere();
+  const stops = () => h.of('notify').filter((event) => event.call?.id === 'call_far' && event.call.until === 0).length;
+  assert.equal(stops(), 1);
+  clearRemovedHere(h.db);
+  h.clock.advance(3000);
+  writeCallRow(h.services, row.id, (record) => ({ ...record, endedAt: h.clock.now(), ring: { ...record.ring!, declined: { at: h.clock.now(), name: 'Phone' } } }));
+  assert.deepEqual([stops(), h.rings.live()], [2, []]);
+  assert.equal(h.wakeRows().length, 0, 'its own PC wakes Ben');
+  h.rings.stop();
 });
 
 test('an employee\'s seat PC neither rings nor lists the owner\'s calls; at start the rows that did not end are read again without an alert', async () => {

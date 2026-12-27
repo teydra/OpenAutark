@@ -6,10 +6,12 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { effect } from '@preact/signals';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { liveCalls, registerCallNotices } from '../../../src/ui/chat/call/call-notices.ts';
+import { callLost, SETTLE_MS } from '../../../src/ui/chat/call/call-away.ts';
+import { callsLoaded, liveCalls, registerCallNotices } from '../../../src/ui/chat/call/call-notices.ts';
 import { startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { showVoiceState } from '../../../src/ui/chat/composer/voice-state.ts';
 import { rowPreview } from '../../../src/ui/chat/row-preview.ts';
@@ -39,7 +41,7 @@ test('no Join while the page\'s PC does not answer – and it is offered again w
   assert.deepEqual(offered(), ['Sound on test-pc [Join]']);
   // the chat header's button and the Calls page take their Join from the same list
   for (const file of ['chat/call/CallHeader.tsx', 'calls/CallsPage.tsx']) assert.match(source(file), /offeredCalls\.value\.(find|some)\(/, file);
-  assert.match(source('calls/CallsPage.tsx'), /lost: callLinkLost\.value/, 'and its rows say Connection lost');
+  for (const file of ['calls/CallsPage.tsx', 'chat/call/CallTranscript.tsx', 'chat/row-preview.ts']) assert.match(source(file), /callLost\(/, `and ${file} says Connection lost`);
 });
 
 test('the chat list\'s line of a running call: its start and no clock, and what its card says while the PC does not answer', (t) => {
@@ -55,6 +57,56 @@ test('the chat list\'s line of a running call: its start and no clock, and what 
   rpc.status.value = 'closed';
   assert.equal(row({}), `Connection lost · ${time(startedAt)}`);
   assert.equal(row({ endedAt: startedAt + 30_000 }), `Call ended · ${time(startedAt)} · 0:30`, 'an end the PC wrote stays');
+});
+
+test('a running call that this PC does not list (its own PC is off): Connection lost – not before the list answered, nor while a start or an end is on its way (2.1.217)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = liveCalls as unknown as { value: LiveCall[] };
+  const loaded = callsLoaded as unknown as { value: boolean };
+  t.after(() => { calls.value = []; loaded.value = false; rpc.status.value = 'connecting'; });
+  const now = Date.now();
+  const lost = (over: object = {}, id = 'call_dead') => callLost(id, { startedAt: now - 60_000, ...over }, now);
+  rpc.status.value = 'open';
+  t.mock.timers.tick(SETTLE_MS * 2);
+  assert.equal(lost(), false, 'the PC has not said which calls run');
+  calls.value = [running];
+  loaded.value = true;
+  t.mock.timers.tick(SETTLE_MS);
+  assert.equal(lost(), false, 'listed');
+  calls.value = [{ ...running, last: { name: 'Ava', text: 'a new line' } }];
+  t.mock.timers.tick(SETTLE_MS - 1);
+  calls.value = [];
+  assert.equal(lost(), false, 'it just left the list: its end may be on its way');
+  t.mock.timers.tick(SETTLE_MS - 1);
+  assert.equal(lost(), false);
+  t.mock.timers.tick(1);
+  assert.equal(lost(), true, 'no end came: its PC is off');
+  assert.equal(lost({ endedAt: now - 1000 }), false, 'an end that was written stays');
+  assert.equal(lost({ ring: { by: 'ava', why: '', until: now + 20_000 } }), false, 'a ring is not a call that lost its PC');
+  assert.equal(lost({ startedAt: now - 2000 }, 'call_new'), false, 'a new call whose row came before the list');
+  calls.value = [running];
+  assert.equal(lost(), false, 'its PC is back: at once');
+  rpc.status.value = 'closed';
+  assert.equal(lost(), true, 'the page\'s own link is down');
+});
+
+test('a chat-list row drawn in the first seconds of a call and never since says Connection lost by itself when that call\'s PC goes (2.1.217)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = liveCalls as unknown as { value: LiveCall[] };
+  const loaded = callsLoaded as unknown as { value: boolean };
+  const startedAt = Date.now();
+  let now = startedAt + 4000;
+  rpc.status.value = 'open';
+  calls.value = [running];
+  loaded.value = true;
+  t.mock.timers.tick(SETTLE_MS);
+  const drawn: boolean[] = [];
+  const stop = effect(() => { drawn.push(callLost('call_dead', { startedAt }, now)); }); // a row: no clock, only what it read
+  t.after(() => { stop(); calls.value = []; loaded.value = false; rpc.status.value = 'connecting'; });
+  now = startedAt + 60_000;
+  calls.value = [];
+  t.mock.timers.tick(SETTLE_MS);
+  assert.deepEqual([drawn[0], drawn.at(-1)], [false, true]);
 });
 
 test('why a conversation ended by itself stays until Dismiss or the next call, and no newer toast pushes it out', async (t) => {

@@ -26,7 +26,7 @@ const DICTATION = { purpose: 'dictation' as const };
  * A transcriber whose four ways are all there and record that they were asked (in order); `answers` says which of them
  * answers (with that text) – the others fail with a WorkforceError.
  */
-function rig(choice: string | undefined, answers: Partial<Record<HearingWay, string>> = {}) {
+function rig(choice: string | undefined, answers: Partial<Record<HearingWay, string>> = {}, during?: (step: 'plan' | 'localFile' | 'read') => void) {
   const asked: HearingWay[] = [];
   const prompts: Array<{ system: string; prompt: string }> = [];
   const stored = new Map<string, string>();
@@ -48,7 +48,7 @@ function rig(choice: string | undefined, answers: Partial<Record<HearingWay, str
       candidates: (_engine?: string, model?: string) => (model === 'gemini-3-flash' ? [hearer] : [account]),
       apiKey: async () => 'sk-test', list: () => [],
     },
-    files: { get: (id: string) => (id === FILE_ID ? { id, mime: 'audio/wav', name: 'take.wav', size: 100, createdAt: 1 } : undefined), read: async () => new Uint8Array(100), path: (id: string) => `/files/${id}`, local: async (id: string) => `/files/${id}` },
+    files: { get: (id: string) => (id === FILE_ID ? { id, mime: 'audio/wav', name: 'take.wav', size: 100, createdAt: 1 } : undefined), read: async () => { during?.('read'); return new Uint8Array(100); }, path: (id: string) => `/files/${id}`, local: async (id: string) => { during?.('localFile'); return `/files/${id}`; } },
     secrets: { redact: (text: string) => text }, db,
   } as unknown as RuntimeServices;
   const refuse = (way: HearingWay) => new WorkforceError('unavailable', `${way} could not hear it.`);
@@ -61,7 +61,7 @@ function rig(choice: string | undefined, answers: Partial<Record<HearingWay, str
     if (answers.listener === undefined) throw refuse('listener');
     return { text: answers.listener, modelId: listening.id, paid: false };
   };
-  const plan = async () => { asked.push('plan'); if (answers.plan === undefined) throw refuse('plan'); return { text: answers.plan }; };
+  const plan = async () => { asked.push('plan'); during?.('plan'); if (answers.plan === undefined) throw refuse('plan'); return { text: answers.plan }; };
   const local = {
     sttModel: () => CANARY, hostDecodes: () => false,
     hear: async () => { asked.push('local'); if (answers.local === undefined) throw refuse('local'); return { text: answers.local }; },
@@ -70,11 +70,42 @@ function rig(choice: string | undefined, answers: Partial<Record<HearingWay, str
   return { transcriber, asked, prompts, stored };
 }
 
-test('the order of the ways follows the choice: the plan, a listening model, the service, the local model – "local" means local only', () => {
-  assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'local']);
-  assert.deepEqual(hearingOrder('codex'), ['plan', 'listener', 'service', 'login', 'local'], 'the plan picked: the same chain');
-  assert.deepEqual(hearingOrder('local'), ['local'], 'chosen for privacy or cost: never beside a listening model');
-  assert.deepEqual(hearingOrder('compatible:whisper-1'), ['service', 'listener', 'local'], 'a chosen service first, the plan is not asked');
+test('5.1.32: closing the recorder during the first attempt stops the chain, including after a file read', async () => {
+  for (const step of ['plan', 'localFile', 'read'] as const) {
+    const stop = new AbortController();
+    const t = rig(step === 'read' ? 'compatible:whisper-1' : 'auto', { listener: 'Second way.', service: 'Endpoint.' }, (at) => {
+      if (step === at) stop.abort();
+    });
+    await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: stop.signal }),
+      (error: unknown) => stop.signal.aborted && error === stop.signal.reason, step);
+    assert.deepEqual(t.asked, step === 'read' ? [] : ['plan'], step);
+    assert.equal(t.stored.size, 0);
+  }
+  const normal = rig('auto', { listener: 'Second way.' });
+  const result = await normal.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: new AbortController().signal });
+  assert.equal(result.text, 'Second way.');
+  assert.deepEqual(normal.asked, ['plan', 'listener']);
+});
+
+test('5.1.32: closing during the upload read sends nothing to the chosen service', async () => {
+  const stop = new AbortController();
+  let reads = 0;
+  const t = rig('compatible:whisper-1', { service: 'Endpoint.' }, (at) => {
+    // First the WAV check in recognitionFile, then the service prepares the upload.
+    if (at === 'read' && ++reads === 2) stop.abort();
+  });
+  await assert.rejects(t.transcriber.hearFile(FILE_ID, { ...DICTATION, wordsOnly: true, signal: stop.signal }),
+    (error: unknown) => stop.signal.aborted && error === stop.signal.reason);
+  assert.equal(reads, 2);
+  assert.deepEqual(t.asked, []);
+  assert.equal(t.stored.size, 0);
+});
+
+test('the order of the ways follows the choice: the plan, a listening model, the service, another PC, the local model – "local" means local only', () => {
+  assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'linked', 'local']);
+  assert.deepEqual(hearingOrder('codex'), ['plan', 'listener', 'service', 'login', 'linked', 'local'], 'the plan picked: the same chain');
+  assert.deepEqual(hearingOrder('local'), ['local'], 'chosen for privacy or cost: never beside a listening model or another PC');
+  assert.deepEqual(hearingOrder('compatible:whisper-1'), ['service', 'listener', 'linked', 'local'], 'a chosen service first, the plan is not asked');
   assert.deepEqual(hearingOrder('off'), []);
 });
 

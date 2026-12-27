@@ -15,11 +15,19 @@ export interface FileOps {
   /** Deletes `dir` with everything in it. */
   rmDir(dir: string): Promise<void>;
   /** Size in bytes, undefined when the file is missing. */
-  size(file: string): Promise<number | undefined>;
+  size(file: string, mode?: 'sweep'): Promise<number | undefined>;
   /** When the file was last written (epoch ms), undefined when it is missing. */
-  changedAt(file: string): Promise<number | undefined>;
+  changedAt(file: string, mode?: 'sweep'): Promise<number | undefined>;
   /** Names of the sub-folders of `dir` (none when it is missing). */
-  folders(dir: string): Promise<string[]>;
+  folders(dir: string, mode?: 'sweep'): Promise<string[]>;
+}
+
+/** Resume and fork just need a readable file. Only a sweep would forget the mark, so only ENOENT counts as absent there. */
+function onReadError<T>(mode: 'sweep' | undefined, fallback: T) {
+  return (error: NodeJS.ErrnoException): T => {
+    if (mode === 'sweep' && error.code !== 'ENOENT') throw error;
+    return fallback;
+  };
 }
 
 /** FileOps on this PC's disk (a written file and a made folder readable by their owner only). */
@@ -34,21 +42,32 @@ export const nodeFiles: FileOps = {
     return stats.filter((stat) => stat !== undefined).filter((stat) => stat.file).sort((a, b) => a.at - b.at).map((stat) => stat.name);
   },
   rmDir: (dir) => fsp.rm(dir, { recursive: true, force: true }),
-  size: (file) => fsp.stat(file).then((stat) => (stat.isFile() ? stat.size : undefined), () => undefined),
-  changedAt: (file) => fsp.stat(file).then((stat) => stat.mtimeMs, () => undefined),
-  folders: (dir) => fsp.readdir(dir, { withFileTypes: true }).then((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name), () => [] as string[]),
+  size: (file, mode) => fsp.stat(file).then((stat) => (stat.isFile() ? stat.size : undefined), onReadError(mode, undefined)),
+  changedAt: (file, mode) => fsp.stat(file).then((stat) => stat.mtimeMs, onReadError(mode, undefined)),
+  folders: async (dir, mode) => {
+    try {
+      const entries = await fsp.readdir(dir, { withFileTypes: true });
+      return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    } catch (error) {
+      if (mode !== 'sweep') return [];
+      // A disconnected projects link can give ENOENT even though the transcripts still exist.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && await fsp.lstat(dir).then(() => false, (err) => err.code === 'ENOENT')
+        && await fsp.stat(path.dirname(dir)).then((stat) => stat.isDirectory(), () => false)) return [];
+      throw error;
+    }
+  },
 };
 
 /**
  * The transcript of session `id` in `home`; undefined when there is none – also for a ref that is no session id (a path or
  * `project:` ref an earlier version's rebuild bound): such a session does not resume, the next turn starts fresh.
  */
-export async function findTranscript(files: Pick<FileOps, 'folders' | 'size'>, home: string, id: string): Promise<string | undefined> {
+export async function findTranscript(files: Pick<FileOps, 'folders' | 'size'>, home: string, id: string, mode?: 'sweep'): Promise<string | undefined> {
   if (/[\\/:]/.test(id)) return undefined;
   const projects = path.join(home, 'projects');
-  for (const folder of await files.folders(projects)) {
+  for (const folder of await files.folders(projects, mode)) {
     const file = path.join(projects, folder, `${id}.jsonl`);
-    if ((await files.size(file)) !== undefined) return file;
+    if ((await files.size(file, mode)) !== undefined) return file;
   }
   return undefined;
 }

@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { STATUS_GATHER_MS, StatusMap, statusFacts, statusLines, statusText, systemLine, type StatusFacts } from '../../../src/runtime/root/status.ts';
 import { ProblemRing } from '../../../src/runtime/system/log.ts';
-import { aroundSection } from '../../../src/runtime/context/environment.ts';
+import { companySection } from '../../../src/runtime/context/environment.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { recordingBus, tempDir } from '../store/helpers.ts';
@@ -122,7 +122,7 @@ test('a phone past its share of the meeting server\'s daily tunnel budget: one f
   assert.deepEqual(facts.meeting, { status: 'connected', phonesOver: [{ name: 'Pixel 8', mb: 70 }, { name: 'iPhone', mb: 90 }] });
   const lines = statusLines(facts).filter((entry) => entry.part === 'Meeting server');
   assert.deepEqual(lines.map((entry) => entry.word), ['ok', 'fallback']);
-  assert.match(lines[1].reason, /^Pixel 8 \(70 MB\), iPhone \(90 MB\) through its tunnel today – past 25 % of its daily budget per device \(256 MB\); a phone goes direct/);
+  assert.match(lines[1].reason, /^Pixel 8 \(70 MB\), iPhone \(90 MB\) through its tunnel today – past 25 % of its daily budget per device \(256 MB\); a phone goes direct .*; past the budget the tunnel goes on slowly until 00:00 UTC/);
   assert.deepEqual(statusLines({ problems: [], meeting: { status: 'connected' } }).map((entry) => entry.word), ['ok'], 'no phone over: no line');
 });
 // ---- the writer
@@ -212,13 +212,13 @@ test('a write that fails logs one warn, never throws, and does not wake itself',
 
 const agent = { id: 'ag_a', name: 'Ada' } as Agent;
 
-test('aroundSection: nothing while all parts are ok and, with one problem, the first not-ok line', (t) => {
+test('companySection: nothing while all parts are ok and, with one problem, the first not-ok line', (t) => {
   const temp = tempDir('wf-status-env-');
   t.after(temp.cleanup);
   const accounts = [{ label: 'Main', state: 'ok' }];
   const services = fakeServices(temp.dir, accounts);
   services.status = new StatusMap({ services: () => services, bus: recordingBus().bus, log: log(), ring: new ProblemRing(), sources: { disk: () => undefined } });
-  const system = () => aroundSection(services, { agent }).split('\n').filter((line) => line.startsWith('System:'));
+  const system = () => companySection(services, { agent }).split('\n').filter((line) => line.startsWith('System:'));
   assert.deepEqual(system(), []);
   accounts[0].state = 'needs_login';
   assert.deepEqual(system(), [`System: needs you – Engines & accounts: Main: sign-in lapsed – accounts.sign_in starts it, the person finishes it (details: ${path.join(temp.dir, 'STATUS.md')})`]);

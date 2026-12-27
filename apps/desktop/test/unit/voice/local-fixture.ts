@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { LocalSpeechModel } from '../../../src/shared/model/local-speech-models.ts';
 import type { SherpaAddon, SherpaResult, SherpaWave } from '../../../src/runtime/voice/local/addon.ts';
-import { MANIFEST, modelDir } from '../../../src/runtime/voice/local/store.ts';
+import { MANIFEST, modelDir, modelHash } from '../../../src/runtime/voice/local/store.ts';
 import { encodeWav } from '../../../src/shared/voice/wav.ts';
 
 export function tempData(): { dir: string; done: () => void } {
@@ -17,7 +17,7 @@ export function tempData(): { dir: string; done: () => void } {
 }
 
 /** Writes `model`'s files (one byte each) and its manifest, so isInstalled() says yes. */
-export function installFake(dataDir: string, model: LocalSpeechModel, sha256 = model.download.sha256): string {
+export function installFake(dataDir: string, model: LocalSpeechModel, sha256 = modelHash(model)): string {
   const dir = modelDir(dataDir, model);
   mkdirSync(dir, { recursive: true });
   for (const file of model.files) writeFileSync(path.join(dir, file), 'x');

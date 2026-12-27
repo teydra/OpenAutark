@@ -7,7 +7,7 @@
 //     Not now on the agent the floor already brought in (next) also sends it back to the background.
 //   calls.invite – the person's "+ Add": agents in (by 'person'), colleagues of the call's chat rung into it.
 //     Both ways in ask calls-chat.ts mayJoin: the person's tap adds a group's missing member first; a 1:1 stays two.
-//   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict; since 3.1.91
+//   calls.recent – the Calls page: the newest call rows of every chat but another CEO's own, with who was in and the end verdict; since 3.1.91
 //     also each call's item (its row id), its ring and the devices in it – fields added in place, the name kept, so a phone
 //     that talks to an older PC still gets its list (a renamed method would answer 'Unknown method' there).
 //   calls.clear – the person takes one chat's calls, or all, out of that list (calls/cleared.ts, 1.1.33): theirs alone, on all
@@ -18,11 +18,15 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callDeviceNames, callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
+import { thisPc } from '../../calls/call-row.ts';
 import { clearCalls, listedCallIds } from '../../calls/cleared.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { floorOf } from '../../calls/live/live-wiring.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
+import { callLogOf } from '../../calls/wiring.ts';
+import { links } from '../../devices/sync/home.ts';
+import { actorOf } from '../actor.ts';
 import { bad, input, oneOf, optNum, optStrings, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
@@ -39,15 +43,24 @@ function hubOf(ctx: Pick<HandlerContext, 'services'>) {
 
 function running(ctx: Pick<HandlerContext, 'services'>, callId: string) {
   const state = hubOf(ctx).state(callId);
-  if (!state) throw new WorkforceError('not_found', 'This call is not running.', { details: { callId } });
-  return state;
+  if (state) return state;
+  const pc = holderPc(ctx.services, callId);
+  if (pc) throw new WorkforceError('conflict', `This call runs on ${pc}. Only a device connected to ${pc} can change this.`, { details: { callId } });
+  throw new WorkforceError('not_found', 'This call is not running.', { details: { callId } });
 }
 
-/** The newest call rows (any chat), newest first – what the Calls page lists, without what the person took out. */
-export function recentCalls(services: HandlerContext['services'], limit: number): RecentCall[] {
+/** 2.1.217: the name of the other PC that holds this running call: its live state (roles, floor) is only there. A phone's page can be on this one by then. */
+export function holderPc(s: HandlerContext['services'], callId: string): string | undefined {
+  const log = callLogOf(s), chat = log?.chatOf?.(callId), record = log && chat !== undefined ? log.record(chat, callId) : undefined;
+  if (!record?.pc || record.pc === thisPc(s) || callState(record, s.clock.now()) !== 'running') return undefined;
+  return quiet(() => links(s.db).find((one) => one.record.id === record.pc)?.record.name.trim().slice(0, 40), undefined) || 'another PC';
+}
+
+/** The newest call rows (any chat but those `without`), newest first – what the Calls page lists, without what the person took out. */
+export function recentCalls(services: HandlerContext['services'], limit: number, without?: readonly string[]): RecentCall[] {
   const now = services.clock.now();
   const out: RecentCall[] = [];
-  for (const id of quiet(() => listedCallIds(services, limit), [])) {
+  for (const id of quiet(() => listedCallIds(services, limit, without), [])) {
     const message = quiet(() => services.chats.message(id), undefined);
     const record = message ? callRecord(message) : undefined;
     if (!message || !record) continue;
@@ -58,7 +71,7 @@ export function recentCalls(services: HandlerContext['services'], limit: number)
     const ring = record.ring;
     out.push({
       callId: record.id, conversationId: message.conversationId, title: quiet(() => services.chats.get(message.conversationId)?.title, undefined) ?? '',
-      startedAt: record.startedAt, ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}), state,
+      startedAt: record.startedAt, ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}), ...(record.lost ? { lost: record.lost } : {}), state,
       agents: record.summary?.in.length ? record.summary.in : names, ...(outcome ? { outcome } : {}),
       // 3.1.91: the Calls page – the call's item to open, how it rang, who is in it now (older clients read none of these)
       itemId: message.id,
@@ -155,7 +168,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     callDevice(ctx);
-    return { calls: recentCalls(ctx.services, optNum(o, 'limit', { min: 1, max: RECENT_MAX }) ?? 30) };
+    return { calls: recentCalls(ctx.services, optNum(o, 'limit', { min: 1, max: RECENT_MAX }) ?? 30, actorOf(ctx).theirs()) };
   });
   table.add('calls.clear', { agent: 'open', params: {
     type: 'object',

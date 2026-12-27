@@ -11,7 +11,7 @@ import type { MethodName } from '../api/methods.ts';
 export const SETTINGS_PAGES = [
   'general', 'pc', 'security', 'devices', // this device; on a phone 'pc' and 'security' are the PC's
   'profile', 'calendar', 'meetings', // this user
-  'team', 'models', 'skills', 'secrets', 'apps', // this company
+  'team', 'models', 'skills', 'secrets', 'apps', 'plugins', // this company
   'about', // the app itself
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
@@ -42,7 +42,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' } as 
 
 export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
   general: {
-    title: 'General', scope: 'device', about: 'text sizes, phone audio and "Hey Autark" of one screen: a PC\'s window, a phone or a browser',
+    title: 'General', scope: 'device', about: 'text sizes and phone audio of one screen: a PC\'s window, a phone or a browser; "Hey Autark" is set in the bubble on the phone',
     file: SETTINGS_FILE, keys: [], screen: true, methods: ['screen.settings'],
   },
   pc: {
@@ -51,27 +51,27 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     keys: [
       'preferences.openAtLogin', 'preferences.keepPcAwake', 'preferences.wakeForWork', 'preferences.closeUnused', 'preferences.relistCodexOnQuickRestart',
       'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth',
-      'notifications.computerUse', 'voice.localStt', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
+      'notifications.computerUse', 'voice.localStt', 'voice.hey', 'calls.audioPort', 'calls.audioPortNumber', 'calls.phone', 'pointer',
     ],
     methods: ['calls.audioPort', 'voice.localModels', 'voice.pullLocal', 'voice.removeLocal'],
   },
   security: {
     title: 'Security', scope: 'pc', about: 'Trust AI or Secure mode, its switches and agreements, requests, history (in Trust AI an agent changes an agreement with security.saveTrustAgreement; the mode, the switches, the answers and Full Autark stay the person\'s in every mode)',
-    file: SETTINGS_FILE, keys: ['security'],
+    file: SETTINGS_FILE, keys: ['security', 'profile.deviceUse', 'profile.companyNote'],
     methods: [
       'security.topics', 'security.saveTopic', 'security.saveTrustAgreement', 'security.apps', 'security.requests', 'security.answer', 'settings.securityLog',
       'security.fullAutark', 'security.signFullAutark', 'security.endFullAutark', 'devices.setSecurity', // 2.1.83: a CEO sets a member's PC's mode
     ],
   },
   devices: {
-    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders, the person\'s companies on their other devices; the Claude cloud machine',
+    title: 'Devices', scope: 'device', about: 'linked PCs, phones and browsers: connect, rename, remove, wake, agents on or off, who a device belongs to, synced folders; the Claude cloud machine',
     file: SETTINGS_FILE, keys: ['devices', 'pwa'],
     methods: [
-      'devices.list', 'devices.rename', 'devices.revoke', 'devices.keep', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
+      'devices.list', 'devices.rename', 'devices.revoke', 'devices.keep', 'devices.elsewhere', 'devices.wake', 'devices.waiting', 'devices.commOnly', 'devices.given', 'devices.give', 'devices.giveBack',
       'remote.state', 'remote.qr', 'remote.relay', 'remote.connect', 'remote.joinAs', 'remote.confirm', 'remote.cancel', 'remote.decide',
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders
-      'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: Companies (CompaniesField.tsx)
+      'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: the profile menu's tiles (company-offers.ts), on no page
       'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machines, no devices
     ],
   },
@@ -99,7 +99,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',
     file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
     methods: [
-      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.add', 'accounts.test',
+      'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.cancelLogin', 'accounts.add', 'accounts.test',
       'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status',
     ],
@@ -124,6 +124,11 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'apps.list', 'apps.add', 'apps.validateAdd', 'apps.setEnabled', 'apps.setToken', 'apps.reconnect', 'apps.remove', 'apps.mailSignIn',
       'github.status', 'github.signIn', 'github.signOut',
     ],
+  },
+  plugins: {
+    title: 'Plugins', scope: 'company', about: 'what anyone adds to Autark, one folder each: which dashboards stand in the bar, pause, remove, and the store of plugins other people made: search, install, new versions, stars',
+    file: { path: 'plugins', label: 'Open the plugins folder' }, keys: ['plugins', 'preferences.pluginsIntroSeen'],
+    methods: ['plugins.list', 'plugins.add', 'plugins.allow', 'plugins.remove', 'plugins.find', 'plugins.install', 'plugins.rate', 'plugins.again'],
   },
   about: {
     title: 'About', about: 'update, beta versions, restart, backup and restore, chat export, data retention',

@@ -31,6 +31,7 @@ export class OwedStop {
   private loaded = false;
   /** Whether a row may stand; one that is left over names only jobs that ended, and does nothing. */
   private row = true;
+  private keeping = false;
   constructor(host: OwedHost) { this.host = host; }
 
   /** Every job given so far stops. Throws the first failure once each had its turn; the word is owed then. */
@@ -69,7 +70,12 @@ export class OwedStop {
 
   private keep(): void {
     const { word } = this;
-    if (!word) return;
+    if (!word || this.keeping) return; // a stop it keeps can let an idle machine go, whose drop asks again from inside
+    this.keeping = true;
+    try { this.halted(word); } finally { this.keeping = false; }
+  }
+
+  private halted(word: NonNullable<OwedStop['word']>): void {
     word.tries += 1;
     word.held ??= this.ids();
     const failed: unknown[] = [];

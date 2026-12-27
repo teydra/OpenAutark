@@ -34,7 +34,8 @@ const STUBS: Record<string, string> = {
       return new Promise(() => {}); // an install or a sign-in stays under way
     } };`,
   'lib/ui.tsx': `import { h } from 'preact';
-    export const Button = (p) => h('button', { class: p.class, 'aria-busy': p.busy ? 'true' : undefined, disabled: p.disabled, onClick: p.onClick }, p.children);`,
+    export const Button = (p) => h('button', { class: p.class, 'aria-busy': p.busy ? 'true' : undefined, disabled: p.disabled, onClick: p.onClick }, p.children);
+    export const Spinner = () => null;`,
   'settings/controls.tsx': `import { h } from 'preact';
     export const useBusy = () => [false, (run) => run()];
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
@@ -46,12 +47,13 @@ const STUBS: Record<string, string> = {
   'lib/platform.ts': empty('openExternal'),
   'lib/limits.ts': empty('quotaLabel'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
-  'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens'),
+  'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens', 'cancelledMeanwhile', 'onAwayCancel'),
   'settings/account-actions.ts': empty('signInStarted'),
   // the one inline form, a plan login's row with its "+ API key" and a first-run key row with Enter again: just what ModelSetup hands them
   'settings/account-forms.tsx': `import { h } from 'preact';
     export const ConnectionForm = (p) => h('div', { class: 'connection-form', 'data-form': [p.kind, p.plan?.accountId, p.again ? 'again' : undefined].filter(Boolean).join(' ') });`,
   'settings/AccountRow.tsx': `import { h } from 'preact';
+    export const canShare = () => false;
     export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.download && h('i', { class: 'row-download' }, String(p.download.fetchMb)), p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
   'settings/ConnectionRow.tsx': `import { h } from 'preact';
     export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,

@@ -7,8 +7,8 @@
 // start ChatView captured; "↓ N new" counts new messages below the visible part and goes to the newest.
 // 13.11.2026: only real messages – who works shows in the live bar above the composer (LiveBar.tsx), never here.
 // Owner 24.11.2026: the person's lines on their way stand after the messages and a send scrolls to them; each own message
-// gets its ticks (receipts.ts, read from the chat's members, agent placement and – identity-sync P6 – the devices whose
-// version vector holds the line, line-receipts.ts). Einfach-Runde 29.11.2026: a line on its
+// gets its ticks (line-receipts.ts: from the chat's members, agent placement and – identity-sync P6 – the devices whose
+// version vector holds the line; a tick shown once stays after a reload, 25.12.2026). Einfach-Runde 29.11.2026: a line on its
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // 04.12.2026: a jump to a line (focusMessage – search hits, task links, the ask strip, tasks/jump.ts) pages older lines in
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
@@ -24,9 +24,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
+import { storeRead } from '../lib/local-store.ts';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
-import { receiptFor } from './receipts.ts';
-import { useLineReceipts } from './line-receipts.ts';
+import { useLineTicks } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
@@ -36,6 +36,7 @@ import { catchUp, isNew, type CatchUpStart } from './catch-up.ts';
 import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
+import { KeepNote } from './KeepMessages.tsx';
 import { TaskStart } from './TaskStart.tsx';
 import { partStarts, startIdOf, startOnItsWay } from './task-start.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -55,6 +56,13 @@ function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element 
   return find(messageId) ?? (line ? find(line) : null);
 }
 
+/** The topmost line on screen and where it stands. */
+function lineInView(scroller: HTMLElement): { el: Element; at: number } | undefined {
+  const edge = scroller.getBoundingClientRect().top;
+  const el = [...scroller.querySelectorAll('[data-message-id]')].find((line) => line.getBoundingClientRect().bottom > edge);
+  return el && { el, at: el.getBoundingClientRect().top };
+}
+
 export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null }) {
   const { conversationId } = props;
   const list = messagesFor(conversationId).value;
@@ -66,7 +74,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const slip = useRef<number | null>(null);
   /** The scroller's size as the resize observer last saw it ("w x h"). */
   const box = useRef('');
-  const anchor = useRef<{ height: number; top: number } | null>(null);
+  const anchor = useRef<{ height: number; top: number; line?: { el: Element; at: number } } | null>(null);
   /** A finger is on the list: the person holds it, and nothing sticks it to the newest line under them. */
   const touching = useRef(false);
   /** The oldest rendered line, and how many lines were rendered. */
@@ -83,7 +91,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const room = conversationMap.value.get(conversationId)?.task === true;
   const live = listIsLive(conversationId);
   /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
-  const complete = historyComplete.has(conversationId) || (live && !list.some((message) => !isSending(message)));
+  const complete = historyComplete.has(conversationId) || (live && storeRead.value && !list.some((message) => !isSending(message)));
   // Away from the newest line, and under a finger, the window keeps its oldest line: new lines below grow it instead of
   // sliding it, which took a line off the top above the one being read – the browser's own scroll anchoring missed that at
   // times (2.1.88). It grows to MAX_WINDOW lines (or the window paged up to) and slides beyond; a kept line deleted keeps the count.
@@ -94,9 +102,16 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     start = Math.max(0, list.length - Math.max(windowSize, MAX_WINDOW), Math.min(kept === -1 ? list.length - shownCount.current : kept, slid));
   }
   const visible = list.slice(start);
+  // Lines coming in above the ones on screen while the person is away from the end or holds the list – a phone's history right
+  // after its first screen (24.12.2026, pwa/local-page.ts), an older page – move nothing the person sees, also where the browser
+  // itself keeps no line in place (WKWebView).
+  if (scroller.current && first.current && !anchor.current && (!atBottom.current || touching.current) && visible.findIndex((message) => message.id === first.current) > 0) {
+    anchor.current = { height: scroller.current.scrollHeight, top: scroller.current.scrollTop, line: lineInView(scroller.current) }; // the line itself: new ones may come in below at the same moment
+  }
   first.current = visible[0]?.id ?? null;
   shownCount.current = visible.length;
   const rows = groupRows(visible);
+  const shown = rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []));
   const held = taskViews.value.has(conversationId);
   /** The person's parts without a line of their own, and whether `at` lies in the lines from index `from` on (an older one's place is not here yet). */
   const parts = room ? partStarts(taskViews.value.get(conversationId)?.steps ?? [], conversationId, list) : [];
@@ -107,8 +122,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const known = agentMap.value;
   /** The agent runs on the device this window talks to (no deviceId, or that device's): its cursor counts in this device's seqs ('seen'). Never a delivery proof – the runtime's receipts (lineReceipts) are the one source for that. */
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
-  /** identity-sync P6: which devices hold the visible own lines (their version vectors – line-receipts.ts). */
-  const receipts = useLineReceipts(conversationId, visible.filter((message) => message.authorKind === 'human' && message.state === 'final').slice(-60).map((message) => message.id));
+  const ticks = useLineTicks(conversationId, shown, conversationMap.value.get(conversationId)?.members ?? [], agentHere);
   const unsent = list.filter(isSending).length;
   const unsentBefore = useRef(unsent);
   if (unsent > unsentBefore.current) atBottom.current = true; // a line just sent: the chat goes to it, as after any send
@@ -142,7 +156,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     const el = scroller.current;
     if (!el) return;
     if (anchor.current) {
-      scrollTo(el, el.scrollHeight - anchor.current.height + anchor.current.top);
+      const { height, top, line } = anchor.current;
+      scrollTo(el, line?.el.isConnected ? el.scrollTop + line.el.getBoundingClientRect().top - line.at : el.scrollHeight - height + top);
       anchor.current = null;
     } else if (atBottom.current && !touching.current) {
       scrollTo(el, el.scrollHeight);
@@ -316,20 +331,17 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
 
   const nodes: VNode[] = [];
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
-  const members = conversationMap.value.get(conversationId)?.members ?? [];
-  const replaced = supersededCards(rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []))); // "too small" cards a newer one has replaced
+  const replaced = supersededCards(shown); // "too small" cards a newer one has replaced
   const shownParts = parts.filter((part) => within(part.at, start));
   /** The parts made before `time` that are not drawn yet. */
   const partsBefore = (time: number) => { while (shownParts.length && shownParts[0].at < time) { const { id } = shownParts.shift()!; nodes.push(<TaskStart key={startIdOf(id)} taskId={id} roomId={conversationId} lines={list} />); } };
   for (const row of rows) {
     partsBefore((row.kind === 'message' ? row.message : row.messages[0]).createdAt);
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
-    const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
-    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere, (memberId) => Boolean(held?.seen?.includes(memberId))) : undefined;
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} superseded={replaced.has(row.message.id)} />
+      ? <MessageItem key={row.message.id} message={row.message} receipt={ticks.get(row.message.id)} superseded={replaced.has(row.message.id)} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
   partsBefore(Infinity);
@@ -337,8 +349,9 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   return (
     <div class="message-scroller" ref={scroller} onScroll={onScroll}>
       <div class="message-column" role="log" aria-live="polite" aria-relevant="additions">
-        {loadingOlder && <div class="older-loading"><Spinner size={14} /></div>}
-        {props.loading && <div class="older-loading"><Spinner size={16} /></div>}
+        {loadingOlder && storeRead.value && <div class="older-loading"><Spinner size={14} /></div>}
+        {props.loading && storeRead.value && <div class="older-loading"><Spinner size={16} /></div>}
+        {!room && start === 0 && complete && <KeepNote conversationId={conversationId} />}
         {room && start === 0 && complete && <TaskStart taskId={conversationId} roomId={conversationId} lines={list} />}
         {nodes}
         <NewPill count={below} onClick={toNewest} />

@@ -10,7 +10,7 @@
 // injected).
 
 import { IPC } from '../shared/api/desktop.ts';
-import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickChat, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
@@ -32,6 +32,7 @@ export interface IpcMainLike {
 export interface IpcDeps {
   /** webContents id of our window, null when it is closed. */
   windowContentsId(): number | null;
+  showLocalUsers?(): Promise<void>;
   runtime: { desktopPort(): Promise<unknown | null>; status(): RuntimeStatus };
   updates: {
     state(): UpdateState;
@@ -44,7 +45,7 @@ export interface IpcDeps {
   armMedia(kinds: MediaKind[]): void;
   capture: { window(): Promise<string>; screen(): Promise<string> };
   files: {
-    pick(kind: PickKind): Promise<FileRef[]>;
+    pick(kind: PickKind, chat?: PickChat): Promise<FileRef[]>;
     /** The purpose is checked where the dialog is built (files-pick.ts). */
     pickFolder(purpose: unknown): Promise<string | AgentFolderChoice | null>;
     open(fileId: string, reveal: boolean): Promise<void>;
@@ -172,7 +173,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   // host helpers
   handle(IPC.captureWindow, () => deps.capture.window());
   handle(IPC.captureScreen, () => deps.capture.screen());
-  handle(IPC.filesPick, kind => deps.files.pick(args.pickKind(kind)));
+  handle(IPC.filesPick, (kind, chat) => deps.files.pick(args.pickKind(kind), args.pickChat(chat)));
   handle(IPC.filesPickFolder, purpose => deps.files.pickFolder(purpose));
   handle(IPC.filesOpen, (id, reveal) => deps.files.open(args.fileId(id), args.optionalFlag(reveal)));
   handle(IPC.clipboardWrite, text => deps.clipboardWrite(args.clipboardText(text)));
@@ -198,6 +199,13 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle(IPC.brokerSetUp, async () => deps.broker?.setUp() ?? { state: 'unavailable' });
   handle(IPC.macRightsGet, async () => deps.macRights?.status() ?? null);
   handle(IPC.macRightsShow, async () => { deps.macRights?.show(); });
+  handle(IPC.showLocalUsers, async (...values) => {
+    if (values.length) throw new args.IpcArgError('request');
+    try {
+      if (!deps.showLocalUsers) throw new Error();
+      await deps.showLocalUsers();
+    } catch { throw new Error('The user picker is unavailable.'); }
+  });
 
   // B-044: network back. A hidden window that shares the preload sends it too – dropped without a refusal line.
   ipc.on(IPC.online, event => {

@@ -112,8 +112,8 @@ test('paid use off, and a live line: the key is not billed, the log says why', a
 });
 
 test('a listener that bills comes after what is free or in a plan', async () => {
-  assert.deepEqual(hearingOrder('auto', false, true), ['plan', 'service', 'login', 'listener', 'local']);
-  assert.deepEqual(hearingOrder('auto', true, true), ['plan', 'login', 'listener', 'service', 'local']);
+  assert.deepEqual(hearingOrder('auto', false, true), ['plan', 'service', 'login', 'listener', 'linked', 'local']);
+  assert.deepEqual(hearingOrder('auto', true, true), ['plan', 'login', 'listener', 'service', 'linked', 'local']);
   const { services } = await rig();
-  assert.deepEqual(hearingWays(services), ['plan', 'service', 'login', 'listener', 'local']);
+  assert.deepEqual(hearingWays(services), ['plan', 'service', 'login', 'listener', 'linked', 'local']);
 });

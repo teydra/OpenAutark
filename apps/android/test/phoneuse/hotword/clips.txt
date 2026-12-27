@@ -1,5 +1,6 @@
 # file, the sample where the words end (- = the words are not in it; ~ = nor in this one, but the ear takes it and the text check refuses it), what is said. Made by hotword/README.md's voices.
 # kerstin: CC0; vctk, libritts: CC BY 4.0 (CSTR VCTK, LibriTTS). No speaker here was trained on.
+# hiss.wav is no voice and not listed below: a hiss by Zabuhailo (Freesound 146963, CC0), for VoiceGateTest.
 kerstin-1.wav	20800	Hey Autark, was steht heute an?
 kerstin-room-3.wav	20800	Hey Autark, erinnere mich um acht an den Termin.
 vctk-3.wav	20800	Hey Autark, call Peter.

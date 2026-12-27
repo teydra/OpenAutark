@@ -282,7 +282,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const details = page.locator('.call-engine-details');
   await details.waitFor({ timeout: 5_000 });
   assert.match(await details.textContent(), /gpt-live-1\.2-codex/);
-  assert.match(await details.textContent(), /unofficial/);
+  assert.match(await details.textContent(), /your plan/);
+  assert.doesNotMatch(await details.textContent(), /unofficial/i);
   // 1.4.7679: the voice switch – ChatGPT ticked (Auto's pick), every voice listed, one that can't run greyed with why
   await details.locator('.call-voice-option').first().waitFor({ timeout: 5_000 });
   assert.match(await details.locator('.call-voice-option[aria-checked="true"]').textContent(), /ChatGPT Live/);

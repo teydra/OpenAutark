@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { claudeAccount as bareAccount, claudeSetup, until, type ClaudeScript } from './claude-fixture.ts';
 import { tick, type SpawnCall } from './fakes.ts';
 import { readTry } from '../../../src/runtime/engines/claude/tries.ts';
-import { limitViews } from '../../../src/runtime/accounts/limits.ts';
 import { CLAUDE_MODELS, newerKnown } from '../../../src/runtime/engines/claude/models.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -35,11 +34,14 @@ function emptyStore(): KvRepo {
   return new KvRepo(db);
 }
 
-/** The engine over a program that names `init` (default: only 5.5), every try answered by `answer`. */
+/** What the program reports of the plan: a week with this much used. */
+const usageOf = (percent: number, resetsAt = NOW + 90 * 24 * 60 * 60_000) => ({ subscription_type: 'max', rate_limits_available: true, rate_limits: { seven_day: { utilization: percent, resets_at: new Date(resetsAt).toISOString() } } });
+
+/** The engine over a program that names `init` (default: only 5.5) and reports quota left, every try answered by `answer`. */
 function setup(answer: (model: string) => unknown[], options: { init?: ClaudeScript['init']; store?: KvRepo; off?: boolean; script?: ClaudeScript } = {}) {
   const store = options.store ?? emptyStore();
   const told: string[] = [];
-  const s = claudeSetup({ init: options.init ?? OLD, turn: (call) => answer(modelOf(call)), ...options.script }, options.off ? {} : { tries: { store, onModels: (id) => { told.push(id); } } });
+  const s = claudeSetup({ init: options.init ?? OLD, usage: usageOf(20), turn: (call) => answer(modelOf(call)), ...options.script }, options.off ? {} : { tries: { store, onModels: (id) => { told.push(id); } } });
   const tried = () => s.cli.of('turn').map(modelOf);
   const list = async (account = claudeAccount()) => (await s.engine.listModels(account)).map((entry) => entry.model);
   const settle = async () => { for (let i = 0; i < 60; i++) await tick(); };
@@ -128,17 +130,18 @@ test('nothing is tried when the program names the newest, without the store (tes
 test('nothing is tried where the run could cost money beyond the plan: the cost lock decides, as for every turn', async () => {
   const HOUR = 60 * 60_000;
   const left = [weekly(20, NOW + 24 * HOUR)];
-  const cases: Array<[string, Record<string, unknown>]> = [
+  const cases: Array<[string, Record<string, unknown>, ClaudeScript?]> = [
     ['signed in with a Console login, billed per use', { plan: 'api' }],
     ['out of quota', { limits: { windows: [weekly(100, NOW + HOUR)], readAt: NOW } }],
     ['out of quota, its reset unknown', { limits: { windows: [weekly(100)], readAt: NOW } }],
     ['already on extra usage', { limits: { windows: left, readAt: NOW, overageUntil: NOW + HOUR } }],
-    ['no reading', { limits: undefined }],
-    ['a reading from before the reset', { limits: { windows: [weekly(20, NOW - HOUR)], readAt: NOW - 2 * HOUR } }],
+    ['no reading', { limits: undefined }, { usage: undefined }],
+    ['quota left hours ago, and the program reports nothing now', { limits: { windows: left, readAt: NOW - 4 * HOUR } }, { usage: undefined }],
+    ['a reading from before the reset', { limits: { windows: [weekly(20, NOW - HOUR)], readAt: NOW - 2 * HOUR } }, { usage: usageOf(20, NOW - HOUR) }],
     ['only the windows of the newer models used up', { limits: { windows: [...left, { ...weekly(100, NOW + HOUR), name: 'weekly-opus' }, { ...weekly(100, NOW + HOUR), name: 'weekly-sonnet' }], readAt: NOW } }],
   ];
-  for (const [what, patch] of cases) {
-    const s = setup((model) => [yes(model)]);
+  for (const [what, patch, script] of cases) {
+    const s = setup((model) => [yes(model)], { script });
     assert.ok(!(await s.list(claudeAccount(patch))).includes(OPUS), what);
     await s.settle();
     assert.deepEqual(s.tried(), [], what);
@@ -184,16 +187,6 @@ test('a window the probe saw used up counts, also when a turn has reported anoth
     await s.settle();
     assert.deepEqual(s.tried(), tried, `week at ${weeklyPercent} %`);
   }
-});
-
-test('limitViews: a reading as old as the stored limits takes back no extra usage, a newer one stands alone', () => {
-  const stored = { windows: [weekly(20, NOW + 60_000)], readAt: NOW, overageUntil: NOW + 60_000 };
-  const reading = (readAt: number) => ({ windows: [weekly(40, NOW + 60_000)], readAt });
-  assert.deepEqual(limitViews(stored, undefined), [stored]);
-  assert.deepEqual(limitViews(undefined, reading(NOW)), [reading(NOW)]);
-  assert.deepEqual(limitViews(stored, reading(NOW)), [stored, reading(NOW)]);
-  assert.deepEqual(limitViews(stored, reading(NOW - 1)), [stored, reading(NOW - 1)]);
-  assert.deepEqual(limitViews(stored, reading(NOW + 1)), [reading(NOW + 1)]);
 });
 
 test('a yes on one account says nothing about another', async () => {

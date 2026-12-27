@@ -18,6 +18,7 @@ import { register as app } from './app.ts';
 import { register as media } from './media.ts';
 import { register as portability } from './portability.ts';
 import { register as browser } from './browser.ts'; // MP8: agent browser live view
+import { register as appCalls } from './app-calls.ts'; // incoming phone and app calls in Meetings
 import { register as sideView } from './side-view.ts'; // B-076: a side-browser tab watched from another PC or the phone
 import { register as pane } from './pane.ts'; // 21.11.2026: the pane between people (Open on, Share with)
 import { register as work } from './work.ts'; // 21.10. 17:09: the person's emergency stop of all agent work
@@ -31,6 +32,7 @@ import { register as callsLook } from './calls-look.ts'; // screen share: calls.
 import { register as callsRing } from './calls-ring.ts'; // Calls rebuilt (P3): calls.role / invite / recent
 import { register as callsVoice } from './calls-voice.ts'; // Calls rebuilt (P4): calls.engines / voiceOffer / voiceEvents / audioPort
 import { register as repair } from './repair.ts'; // repair.state: the start notice when a start could not open the company (also served by repair/server.ts)
+import { register as myId } from './my-id.ts'; // 23.12.2026: the person's own My ID, for the menu
 import { register as people } from './people.ts'; // F-52: people of the organisation (owner admin, joining, person variants)
 import { register as providerHistory } from './provider-history.ts'; // wave 2: provider histories (Codex thread/delete, Claude Code purge)
 import { register as notes } from './notes.ts'; // a chat's shared notes
@@ -43,8 +45,11 @@ import { register as splits } from './splits.ts'; // B-057: splits.list/get/stop
 import { register as abilities } from './abilities.ts'; // B-058: abilities.status – the abilities overview
 import { register as rpcMethods } from './rpc-methods.ts'; // rpc.methods: what can be called, with its params
 import { register as pages } from './pages.ts'; // the views in <data>/pages
+import { register as plugins } from './plugins.ts'; // the plugins in <data>/plugins and their dashboards
+import { register as pluginStore } from './plugin-store.ts'; // the store of plugins other people made
 import { register as companies } from './companies.ts'; // B-072: the companies on this PC (companies.list / companies.open)
 import { register as sideTabs } from './side-tabs.ts'; // B-076: the phone's side pane (tabs.get/set) and tab view positions
+import { register as direct } from './direct.ts'; // 24.12.2026: direct.open – this phone opens a port for the phone app that asks
 import { register as phoneUse } from './phone-use.ts'; // B-078: phoneUse.attach (the owner's Android phone; P8: its steps are calls on its link)
 import { register as fullAutark } from './full-autark.ts'; // 19.12.2026: Full Autark, signed by the person
 import { register as terms } from './terms.ts'; // 19.12.2026: the terms, accepted once per PC
@@ -62,7 +67,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, myId, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, appCalls, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, plugins, pluginStore, companies, sideTabs, phoneUse, direct, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

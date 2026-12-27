@@ -11,6 +11,7 @@ import { callState, personCanJoinCall, type CallRecord, type CallState } from '.
 import type { RecentCall } from '../../shared/model/call-live.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { itemLine } from '../chat/call/call-card-model.ts';
 import { dayMonth, startOfDay } from '../lib/format.ts';
 
@@ -29,6 +30,8 @@ export interface CallEntry {
   state: CallState;
   /** The call item's own words: "Call ended · 20:52 · 0:48", "On call · 20:55 · 1:12", "Missed call · 19:05". */
   line: string;
+  /** It says running, but its PC does not answer (chat/call/call-away.ts): no live dot, no device. */
+  lost: boolean;
   /** An agent rang (↙); else the person called (↗). */
   incoming: boolean;
   /** A missed call the page was not shown since – its title in bold, counted on the tab. */
@@ -82,18 +85,19 @@ export function variantOf(chat: ListChat | undefined, call?: RecentCall): EntryV
   return others.length > 1 ? 'bar' : 'row';
 }
 
-/** Whether the chat's call is joined directly from its header, with no sheet to choose in: a room, or more than one other member. The header cell and the Rooms list share it. */
+/** Whether the chat's call is joined directly from its header, with no sheet to choose in: a meeting, or more than one other member. The header cell and the Rooms list share it. */
 export function joinsDirectly(chat: ListChat): boolean {
-  return chat.settings.room === true || variantOf(chat) === 'bar';
+  return isMeeting(chat.settings) || variantOf(chat) === 'bar';
 }
 
 /**
- * The page's Meetings: the rooms (3.1.184: a meeting is a room's call) that the person may come into – the rule of the
- * runtime's door (shared/model/call.ts personCanJoinCall), so an agents-only room is not offered.
+ * The page's Meetings: company rooms and restricted meetings (3.1.184: a meeting is a room's call) that the person may
+ * come into – the rule of the runtime's door (shared/model/call.ts personCanJoinCall), so an agents-only room and a
+ * restricted meeting without the person are not offered.
  */
 export function roomList<T extends ListChat>(chats: readonly T[], search: { query: string; title: (chat: T) => string }): T[] {
   const query = search.query.trim().toLowerCase();
-  return chats.filter((chat) => !chat.archivedAt && !chat.task && chat.settings.room === true
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && isMeeting(chat.settings)
     && personCanJoinCall(chat, chat.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt))
     && (!query || search.title(chat).toLowerCase().includes(query)));
 }
@@ -105,9 +109,9 @@ function unseenMissed(call: RecentCall, state: CallState, seenAt: number): boole
 
 /**
  * The list: one entry per chat (its newest call), in day sections newest first; a running or ringing call heads Today.
- * `title` names a chat as the person sees it (the search filters by it). `lost`: the page's PC does not answer (call-link.ts).
+ * `title` names a chat as the person sees it (the search filters by it). `lost`: whether a call's PC does not answer (chat/call/call-away.ts).
  */
-export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; lost?: boolean; title: (id: string, call: RecentCall) => string }): CallSection[] {
+export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; lost?: (callId: string, record: ReturnType<typeof recordOf>) => boolean; title: (id: string, call: RecentCall) => string }): CallSection[] {
   const byChat = new Map<string, RecentCall[]>();
   for (const call of [...calls].sort((a, b) => b.startedAt - a.startedAt)) {
     const list = byChat.get(call.conversationId);
@@ -121,9 +125,10 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
     const record = recordOf(last);
     const state = callState(record, now);
     if (state === 'running' && options.rooms?.some((room) => room.id === conversationId)) continue; // one Join, on the meeting card
+    const lost = isLive(state) && options.lost?.(last.callId, record) === true;
     entries.push({
-      conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state,
-      line: itemLine(record, now, options.lost), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
+      conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state, lost,
+      line: itemLine(record, now, lost), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
     });
   }
   const live = entries.filter((entry) => isLive(entry.state));
@@ -154,11 +159,11 @@ export function entryTrail(state: CallState, at: { rings: boolean; here: boolean
   return 'again';
 }
 
-/** The person's 1:1s and groups with no call in the list – rows to call from (rooms, archived and system chats and task rooms stay out). */
+/** The person's 1:1s and groups with no call in the list – rows to call from (meetings, archived and system chats and task rooms stay out). */
 export function notCalledYet<T extends ListChat>(chats: readonly T[], calls: readonly RecentCall[], options: { query?: string; title: (chat: T) => string }): T[] {
   const called = new Set(calls.map((call) => call.conversationId));
   const query = options.query?.trim().toLowerCase() ?? '';
-  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && chat.settings.room !== true
+  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && !isMeeting(chat.settings)
     && chat.members.some((member) => !member.leftAt && member.memberId === HUMAN_ID) // the person's own chats, not an agents' one
     && chat.members.some((member) => !member.leftAt && member.memberId !== HUMAN_ID)
     && (!query || options.title(chat).toLowerCase().includes(query)));

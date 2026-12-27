@@ -95,7 +95,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   assert.equal((await rpc.call('agents.list')).length, before, 'nobody created');
-  assert.deepEqual(await onboarding(), { completed: true, step: 'done' }, 'Start completes the onboarding');
+  assert.deepEqual(await onboarding(), { completed: true, step: 'done', deviceSetup: true }, 'Start completes the onboarding');
   const human = (await rpc.call('messages.list', { conversationId: chatId, limit: 20 })).filter((message) => message.authorKind === 'human');
   assert.equal(human.length, 1, "the start text, once, as the person's line");
   // F07: the start line says the app sent it at Start (resources/prompts/onboarding.md, in the profile's language)
@@ -124,14 +124,14 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await setUpAgain();
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
   await ask.waitFor({ state: 'hidden', timeout: 5_000 });
-  assert.deepEqual(await onboarding(), { completed: true, step: 'done' }, 'Cancel changes nothing');
+  assert.deepEqual(await onboarding(), { completed: true, step: 'done', deviceSetup: true }, 'Cancel changes nothing');
   // Confirmed, it brings the layer back on the Tasks page.
   await setUpAgain();
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
   assert.equal(await step(), 'Step 1 of 2');
-  assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
+  assert.deepEqual(await onboarding(), { completed: false, step: 'ai', deviceSetup: true });
   await shot('lifecycle-04-again-light');
 
   // Set up again shows what the company has, not a new company's preselection (08.12.2026).

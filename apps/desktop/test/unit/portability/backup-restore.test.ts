@@ -1,18 +1,23 @@
 // Portability (runtime/portability/*): backup = a copy of the data folder (database via VACUUM INTO, the other
-// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, old chat copy chats/ or earlier backups); restore =
-// staged, then put back at the next start with the replaced data moved aside; "Export" = one JSON file with the
+// entries – the memory tree too – as they are, the workspace's and its agents' skills; no CLI logins, logs, old chat copy chats/ or earlier backups); in-place restore =
+// staged, then put back at the next start with the replaced data moved aside (nothing in the app starts one: new-company.test.ts); "Export" = one JSON file with the
 // agent, its folder's texts and its notes (secrets redacted).
 
 import '../db/synthetic-replacement.ts';
-import { assertRejected, windows } from '../db/replacement-refusal.ts';
+import { assertDisabled, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
-import { applyPendingRestore, restorePending } from '../../../src/runtime/portability/restore.ts';
+import { checkSnapshot } from '../../../src/runtime/portability/new-company.ts';
+import { applyPendingRestore, restorePending, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
+import { isHome, readHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import { portabilityFixture, remember } from './fixture.ts';
+
+/** Whatever Windows would read as the mark of a folder that is not set up yet. */
+const marks = (dir: string) => readdirSync(dir).filter((name) => name.toLowerCase() === USER_HOME_FILE);
 
 test('backup copies the data folder (not logins, logs, chats or old backups) and the workspace skills', async () => {
   const f = portabilityFixture({ fileDb: true });
@@ -100,9 +105,9 @@ test('restore is staged, then put back at the next start; the replaced data move
     writeFileSync(path.join(f.paths.data, 'theme.css'), 'new\n');
     writeFileSync(path.join(f.paths.data, 'settings.json'), '{ "profile": { "company": "New Co" } }\n');
     await assert.rejects(f.portability.restore(path.join(f.paths.data, 'agents')), /outside the data folder/);
-    if (windows) return await assertRejected(f.root, () => f.portability.restore(backup.path));
-    await f.portability.restore(backup.path);
-    assert.equal(restoreStatus({ paths: f.paths, host: {} } as never).staged?.path, path.resolve(backup.path));
+    if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
+    stageRestore(f.paths.data, backup.path, f.time.now());
+    assert.equal(stagedRestore(f.paths.data)?.path, path.resolve(backup.path));
     f.db.close();
     assert.equal(restorePending(f.paths.data), true);
     assert.equal(applyPendingRestore(f.paths.data, f.log, { workspace: f.paths.workspace, now: Date.UTC(2026, 9, 31, 12) }), true);
@@ -119,18 +124,45 @@ test('restore is staged, then put back at the next start; the replaced data move
   } finally { f.cleanup(); }
 });
 
+test('a backup never carries the mark of a folder that is not set up yet', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    const backup = await f.portability.backup();
+    assert.ok(existsSync(path.join(backup.path, 'workforce.db')));
+    assert.deepEqual(marks(backup.path), []);
+    assert.equal(isHome(f.paths.data), true, 'the folder itself keeps its own');
+  } finally { f.cleanup(); }
+});
+
+test('after a restore no mark says that the folder is not set up yet: the backup\'s stays out, the folder\'s own moves aside', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    const backup = await f.portability.backup();
+    for (const name of [USER_HOME_FILE, 'User-Home.JSON']) writeFileSync(path.join(backup.path, name), '{"version":1,"user":"legacy","begin":"connect"}\n');
+    writeHome(f.paths.data, { user: 'legacy', begin: 'new' });
+    if (windows) return assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
+    stageRestore(f.paths.data, backup.path, f.time.now());
+    f.db.close();
+    assert.equal(applyPendingRestore(f.paths.data, f.log, { workspace: f.paths.workspace, now: Date.UTC(2026, 9, 31, 12) }), true);
+    assert.deepEqual(marks(f.paths.data), []);
+    const aside = path.join(f.paths.data, readdirSync(f.paths.data).find((name) => name.startsWith('before-restore-'))!);
+    assert.deepEqual(readHome(aside), { user: 'legacy', begin: 'new' }, 'nothing is deleted');
+  } finally { f.cleanup(); }
+});
+
 test('a broken staged backup is refused once and the data stays', async () => {
   const f = portabilityFixture({ fileDb: true });
   try {
     const backup = await f.portability.backup();
     if (windows) {
-      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assertDisabled(f.root, () => stageRestore(f.paths.data, backup.path, f.time.now()));
       writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
-      await assert.rejects(f.portability.restore(backup.path), { code: 'bad_request' });
+      assert.throws(() => checkSnapshot(backup.path), { code: 'bad_request' });
       assert.equal(restorePending(f.paths.data), false);
       return;
     }
-    await f.portability.restore(backup.path);
+    stageRestore(f.paths.data, backup.path, f.time.now());
     writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
     f.db.close();
     assert.equal(applyPendingRestore(f.paths.data, f.log), false);

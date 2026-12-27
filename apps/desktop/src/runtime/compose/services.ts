@@ -24,6 +24,7 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
+import { createPlugins } from '../plugins/compose.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
@@ -70,6 +71,7 @@ import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
 import { vaultReader } from '../accounts/connect.ts';
+import { keyReader } from '../accounts/new-key.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
 import { programsFolder } from '../root/companies.ts';
@@ -116,6 +118,7 @@ import { createApps } from '../apps/index.ts'; // connectors: MCP servers and ma
 import { DeviceIdentity } from '../devices/identity.ts';
 import { DeviceMesh } from '../devices/mesh.ts';
 import { deviceLoad } from '../devices/load.ts';
+import { LinkTraffic } from '../devices/link-traffic.ts';
 import { readWakePrivateKey } from '../devices/wake.ts';
 import { MediaService } from '../media/service.ts';
 import { withMediaHook } from '../media/hook.ts';
@@ -167,7 +170,7 @@ export interface Core {
 export async function createCore(options: CoreOptions): Promise<Core> {
   const { host, paths, log } = options;
   const clock = systemClock;
-  // Upgrade safety: one pre-update copy (VACUUM INTO) before migrating older data; a failure is an UpgradeError (repair screen).
+  // Upgrade safety: one pre-update copy of older data (or the old file held for it) before migrating; a failure is an UpgradeError (repair screen).
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });
@@ -203,6 +206,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
+  // <data>/plugins: one folder each, read where it lies (plugins/compose.ts). Stop step 'plugins'.
+  s.plugins = createPlugins(s);
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents
@@ -321,7 +326,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.accounts = accounts;
   const engines = createEngineRegistry({
     supervisor, finder, paths, version: options.version, fake: options.fakeEngine, onPhone: host.noScreen,
-    apiKey: (account) => accounts.apiKey(account.id),
+    apiKey: keyReader(accounts), // 6.1.45: a running turn takes a renewed key only for the same use
     security: () => s.security, // Sicher-Runde 19.11.2026: Secure mode routes native tools through the gate
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)
     warn: (message, data) => log.warn(message, data),
@@ -374,7 +379,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // identity-sync P4: each device row names its user as the legend does (Settings › Devices)
   const userName = (n: number): string | undefined => { try { return s.numbers?.user(n)?.name; } catch { return undefined; } };
   const userRole = (n: number): 'ceo' | 'member' | undefined => { try { return s.numbers?.user(n)?.role; } catch { return undefined; } };
-  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), userName, userRole });
+  const mesh = new DeviceMesh({ db, identity, clock, log, bus, dial: (address, to) => dialPeer(address, undefined, to), load: () => deviceLoad(dispatcher.activity().length, s.security.current()), traffic: new LinkTraffic(log), userName, userRole });
   s.devices = mesh;
   // "Agents may work on this device" is one switch for all companies of this PC – settled before an agent is made or runs.
   shareAgentsOff({ db, clock, numbers: s.numbers, bus, shared: settings.onThisPc, told: (ref) => mesh.emit(ref), log });

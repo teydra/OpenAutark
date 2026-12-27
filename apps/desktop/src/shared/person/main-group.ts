@@ -37,8 +37,9 @@ function xOf(y: bigint): bigint | undefined {
   return square === (P - over) % P ? x * ROOT_OF_MINUS_1 % P : undefined;
 }
 
-/** Whether these 32 bytes are a point of the main group. The neutral point is one too: that it is no key, keys.ts says. */
+/** Whether these bytes are a point of the main group, 32 of them. The neutral point is one too: that it is no key, keys.ts says. */
 export function inMainGroup(point: Uint8Array): boolean {
+  if (point.length !== 32) return false;
   const y = numberIn(point) & ((1n << 255n) - 1n);
   const x = y < P ? xOf(y) : undefined;
   if (x === undefined) return false;

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
 import { machineText } from '../../../src/shared/text/cloud-text.ts';
-import { jobRow, machineRow, T0 } from './fake.ts';
+import { jobRow, machineRow, offline, T0 } from './fake.ts';
 import { HOUR, MIN, row, THREE, TWO, world } from './line-world.ts';
 
 test('one machine: ten jobs run one after the other on it, they all stand there, and none is started', async () => {
@@ -39,6 +39,7 @@ test('a machine says since when it works on its job: since it got it, not since 
 test('no job goes to a machine that is used up, signed out, failed or starting, and none hangs on it', async () => {
   for (const more of [{ state: 'limit', freeAt: T0 + 5 * HOUR }, { state: 'signed_out' }, { state: 'failed', why: 'offline' }, { state: 'starting' }] as const) {
     const w = world([row('cm_one'), row('cm_two', more)]);
+    if (more.state === 'failed') w.at('cm_two').look = async () => { throw offline(); }; // it stays away; one that answers comes back: look-again.test.ts
     w.add('cj_a', 'cj_b', 'cj_c');
     await w.clock.run(2 * HOUR);
     assert.deepEqual([w.ran('cj_b'), w.ran('cj_c'), w.wakes.length], [['cm_one'], ['cm_one'], 3], more.state);

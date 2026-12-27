@@ -70,6 +70,18 @@ public final class ShellWordsTest {
         has(ShellWords.failed(new AdbFailure(AdbFailure.Kind.SILENT, "test")), "Check that Wireless debugging is switched on", "after their own Connect");
         has(ShellWords.idle(37, ShellWhy.SILENT), "check that Wireless debugging is switched on", "and before it");
         for (AdbFailure.Kind kind : AdbFailure.Kind.values()) has(ShellWords.failed(new AdbFailure(kind, "test")), ".", kind + " has a sentence");
+        // The review of 24.12.2026: a helper that Android starts and that never comes was told as debugging that does not answer
+        has(ShellWords.idle(34, ShellWhy.LOST), "Android starts it", "debugging did answer there");
+        has(ShellWords.idle(34, ShellWhy.LOST), "tap Connect", "and what to do");
+        hasNot(ShellWords.idle(31, ShellWhy.LOST), "does not come up", "Android 12 keeps its own way");
+        // Where only the person can switch wireless debugging, they switched it on for this: after a failure it is still on
+        for (AdbFailure.Kind kind : AdbFailure.Kind.values()) {
+            AdbFailure broken = new AdbFailure(kind, "test");
+            equal(ShellWords.failed(broken), ShellWords.failed(broken, false), kind + ": off again, nothing more to say");
+            has(ShellWords.failed(broken, true), "Wireless debugging is still on", kind + ": the person hears it");
+            has(ShellWords.failed(broken, true), "switch it off in Android's settings", kind + ": and how it goes off");
+        }
+        has(ShellWords.failed(new AdbFailure(AdbFailure.Kind.NOT_PAIRED, "test"), true), ShellWords.failed(new AdbFailure(AdbFailure.Kind.NOT_PAIRED, "test")), "a forgotten key is still named");
         System.out.println("ShellWordsTest: " + checks + " checks passed");
     }
 

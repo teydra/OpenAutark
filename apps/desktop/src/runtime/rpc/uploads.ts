@@ -6,7 +6,7 @@
 // Never: keeps whole uploads in memory, lets another client append to someone's upload, or
 // runs a timer (expiry is checked lazily on the next upload call).
 
-import { appendFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { isId } from '../../shared/ids.ts';
@@ -22,7 +22,13 @@ const MAX_SESSIONS = 32;
 const SWEEP_EVERY_MS = 10 * 60_000;
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
 
-interface ChunkInput {
+/** Bound and standalone chunks must never be mixed, even for the same caller and upload id. */
+interface UploadTarget {
+  conversationId?: string;
+  chatRef?: string;
+}
+
+interface ChunkInput extends UploadTarget {
   uploadId: string;
   index: number;
   dataBase64: string;
@@ -43,7 +49,7 @@ interface ChunkUploadDeps {
   inMemoryMax?: number;
 }
 
-interface Session {
+interface Session extends UploadTarget {
   id: string;
   owner: string;
   name: string;
@@ -97,6 +103,9 @@ export class ChunkUploads {
     this.expire(now);
     let session = this.sessions.get(input.uploadId);
     if (session && session.owner !== input.owner) throw new WorkforceError('forbidden', 'This upload belongs to another device.');
+    if (session && (session.conversationId !== input.conversationId || session.chatRef !== input.chatRef)) {
+      throw new WorkforceError('unavailable', 'The upload target changed. Start the upload again.');
+    }
     if (!session) {
       if (input.index !== 0) {
         throw new WorkforceError('not_found', 'This upload expired or never started. Start it again.', { details: { uploadId: input.uploadId, expected: 0 } });
@@ -105,6 +114,7 @@ export class ChunkUploads {
       const dir = path.join(this.root, input.uploadId);
       session = {
         id: input.uploadId, owner: input.owner, name: input.name, mime: input.mime, dir, file: path.join(dir, safeFileName(input.name)),
+        conversationId: input.conversationId, chatRef: input.chatRef,
         next: 0, bytes: 0, touchedAt: now, queue: Promise.resolve(),
       };
       this.sessions.set(session.id, session);
@@ -143,7 +153,8 @@ export class ChunkUploads {
       throw new WorkforceError('bad_request', 'Uploads can be at most 300 MB.');
     }
     if (session.next === 0) await mkdir(session.dir, { recursive: true });
-    if (bytes.length) await appendFile(session.file, bytes, { mode: 0o600 });
+    // A restart forgets open sessions, not necessarily their temp files. Never adopt a previous session's bytes.
+    if (bytes.length) await writeFile(session.file, bytes, { flag: session.bytes ? 'a' : 'w', mode: 0o600 });
     session.next += 1;
     session.bytes += bytes.length;
     session.touchedAt = this.deps.clock.now();

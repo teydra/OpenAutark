@@ -5,17 +5,21 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
+import { removedBy } from '../../accounts/only-me.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { endedByOther } from '../../company/heard.ts';
 import { listedDevices } from '../../company/rules.ts';
 import { errorText } from '../basics.ts';
 import { mayHave, outgoing, reached, shapeOut, type Self } from './access.ts';
+import { goesAgain } from './chat-ref.ts';
+import { withdrawnAt } from './employee.ts';
 import { hashState } from './apply.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { ASSIGNED, deviceKey, personKey } from './kinds/assigned.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 import { filesIn } from './kinds/rows.ts';
 import { HAS_NS } from './notices.ts';
+import { phoneChats } from './phone-chats.ts';
 import { pruneSometimes } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
@@ -32,7 +36,7 @@ export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
 /** A request for lines, and its answer. */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean }
 /** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
 export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]> }
 /**
@@ -45,11 +49,13 @@ export interface Has { after: number; at: number; replay?: number; unread?: numb
 export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
   const peer = sync.peer(id);
   if (!peer) throw new WorkforceError('forbidden', 'This device takes no sync from that device.');
-  await sync.ready;
+  if (peer.device.kind === 'pc') await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts)
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const ask = (params ?? {}) as Ask;
-  const epoch = epochFor(sync, self, peer);
+  const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
+  // Replay once to phones with the chat reference, including unchanged pre-upgrade lines.
+  const epoch = epochFor(sync, self, peer) + (phone ? `.${phone.mark}` : '') + (peer.device.kind === 'pc' ? '' : '.refs');
   /** A PC that sees one of us as someone else's, or in another role, gets no row: it hears how it is here and asks again (pull.ts). */
   const differs = (): Page | undefined => {
     if (peer.device.kind !== 'pc') return undefined;
@@ -70,6 +76,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   let chars = 0;
   const add = async (kind: string, key: string, line = sync.feed.get(kind, key)): Promise<void> => {
     if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
+    // An older same-user PC would relay this unknown unit as company data. After upgrading it asks once by key (position.ts).
+    if (kind === 'settings' && key === 'profile.deviceUse' && ask.deviceUse !== true) return;
     if (kind === 'area' && !mayHave(sync.s, { k: kind, id: key, s: null }, self, peer)) return;
     added.add(`${kind}/${key}`);
     let wire: Wire | undefined;
@@ -82,8 +90,9 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
-    for (const one of outgoing(sync.s, wire, self, peer)) {
-      if (!mayHave(sync.s, one, self, peer)) continue;
+    for (const due of outgoing(sync.s, wire, self, peer)) {
+      const one = phone ? phone.give(due) : due;
+      if (!one || !mayHave(sync.s, one, self, peer)) continue;
       if (one.k === 'devices' && one.s && !sync.numbers.user(Number(one.s.user))) continue; // whose it is nobody here knows: no other device could place it
       if (peer.device.kind === 'pc' && one.k === 'devices' && one.s?.removedAt !== undefined && endedByOther(sync.s.db, sync.numbers, String(one.s.key), self.device.key)) continue; // told signed only (company/heard.ts)
       for (const [parent, parentKey] of needs(one)) await add(parent, parentKey, parent === 'users' ? userLine(sync, parentKey, self.id) : undefined);
@@ -95,13 +104,22 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     }
   };
   for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
+  // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
+  // the whole list, and page by page its first load was hundreds of empty answers.
+  const lines = sync.feed.after(after, sync.pageSize, peer.device.kind === 'pc' ? undefined : PAGE_KINDS);
+  const end = sync.feed.latest(); // read with the lines: what is noted while they are sent comes with the next answer
   let next = after;
-  for (const line of sync.feed.after(after, sync.pageSize)) {
+  let cut = lines.length === sync.pageSize;
+  for (const line of lines) {
     next = line.seq;
-    if (after > 0 && line.by === id && line.seq > replay) continue; // the asker made this change itself
+    if (after > 0 && line.by === id && line.seq > replay && !goesAgain(sync.s.db, line)) continue; // it wrote that itself
     await add(line.kind, line.id, line);
-    if (chars > PAGE_CHARS) break;
+    if (chars > PAGE_CHARS) { cut = true; break; }
   }
+  // A phone knows it is done when its last ask gets the SAME position back. If another folder entry arrives
+  // between every ask, do not move that finish line. Keep the actual acknowledgement for receipts and pruning.
+  const folders = peer.device.kind !== 'pc' && after > 0 && !lines.length && after < end && sync.feed.onlyFolders(after, end);
+  if (!cut && !folders) next = end;
   const meanwhile = differs(); // decided while the rows were read
   if (meanwhile) return meanwhile;
   if (out.length) reached(sync.s, out, self, peer);
@@ -110,14 +128,15 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     const now = kv.get<Has>(HAS_NS, String(peer.device.n));
     if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, sync.s.clock.now());
   }
-  return { rows, next, more: next < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
+  return { rows, next, more: (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(skipped.length ? { skipped: skipped.slice(0, sync.pageSize) } : {}) };
 }
 
 /**
  * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
  * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
  * A company's PC asks a member's from the start once more with the app that lets them take a to-do back ('.back'; '.areas'
- * before it): what they deleted or made private until then goes from there too.
+ * before it): what they deleted or made private until then goes from there too. A CEO's phone starts over whenever one of
+ * the other CEO's own chats is left out for it or comes back: servePage puts their mark (phone-chats.ts) behind this id.
  */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
   if (peer.user.n === self.user.n) return sync.feed.epoch();
@@ -142,7 +161,10 @@ export async function wireOf(sync: DeviceSync, line: Entry): Promise<Wire | unde
   if (!kind) return undefined;
   const state = line.gone && !kind.removal ? null : (await kind.read(line.id)) ?? null;
   if (!state && !line.gone && !(kind.retract && kind.has(line.id))) return undefined;
-  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state };
+  // A withdrawal heard as a member can never speak for the company, not even before the gift settles.
+  if (line.kind === 'accounts' && line.gone && sync.self()?.user.role === 'ceo' && withdrawnAt(sync.s.db, line) !== undefined) return undefined;
+  const who = line.gone && line.kind === 'accounts' ? removedBy(line.h) : undefined;
+  return { k: line.kind, id: line.id, l: line.l, at: line.at, by: line.by, s: state, ...(who ? { who } : {}) };
 }
 
 /** A person's line, for their device's: one who came with the lists alone has none until the next look, and gets it here – at 0, as there (pull.ts). */

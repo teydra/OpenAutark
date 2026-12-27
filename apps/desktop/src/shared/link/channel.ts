@@ -4,7 +4,7 @@
 // next counter at once and the frames leave in counter order; frames are opened in parallel and delivered in arrival
 // order. Messages that arrive before anyone listens wait (≤ 256) and go, in order, to every listener registered in the
 // same synchronous run (a microtask later). close() refuses new sends at once, lets the frames already sent leave, then
-// closes the wire.
+// closes the wire. When the wire ends, the channel is closed at once; what had arrived is still handed out, then the end is told.
 // B-087: a message whose frame would pass MAX_FRAME is refused in send() before its counter is used (the other side
 // would drop the whole link for it).
 // Owns: the Wire a link runs over, the framing, the counters and the backlog. Never: the handshake (handshake.ts,
@@ -28,6 +28,8 @@ export interface Wire<D extends Uint8Array = Uint8Array> {
   onMessage(listener: (data: D, isText: boolean) => void): void;
   /** `code`: the close code when the wire knows one (REFUSED_CLOSE: the other side refused this one; a network error is 1006). */
   onClose(listener: (code?: number, why?: CloseWhy) => void): void;
+  /** When a piece of a message that is not whole yet last came (Date.now()); a wire that cannot see that has none. */
+  movedAt?(): number | undefined;
 }
 
 /** The close code a device sends when it does not accept the other (unknown device, bad key or signature). */
@@ -45,7 +47,12 @@ export class SecureChannel {
   readonly peerPub: Bytes;
   /** identity-sync P2: the link protocol and app version the other side named in its hello or welcome. */
   readonly peerVersion: PeerVersion;
+  /** No more sends: this side closed it, or the wire ended. */
   closed = false;
+  /** Its end is told: nothing is handed out any more. */
+  private over = false;
+  /** Hears every message with the bytes of its frame, for a count (rendezvous/phone-kinds.ts); undefined: nobody counts. */
+  onFrame: ((message: unknown, bytes: number, way: 'out' | 'in') => void) | undefined;
   private readonly wire: Wire;
   private readonly sendKey: Promise<Key>;
   private readonly receiveKey: Promise<Key>;
@@ -56,8 +63,10 @@ export class SecureChannel {
   private unsent = 0;
   private wireClosed = false;
   private delivering: Promise<void> = Promise.resolve();
-  private listeners: Array<(message: unknown) => void> = [];
-  private backlog: unknown[] = [];
+  /** Frames that arrived and are still being opened. */
+  private opening = 0;
+  private listeners: Array<(message: unknown, bytes: number) => void> = [];
+  private backlog: Array<[message: unknown, bytes: number]> = [];
   private flushing = false;
   private closeListeners: Array<(code?: number, why?: CloseWhy) => void> = [];
   /** How it ended, for a listener that comes after. */
@@ -72,15 +81,19 @@ export class SecureChannel {
     this.peerPub = new Uint8Array(peer.pub);
     this.peerVersion = peer.version;
     wire.onMessage((data, isText) => this.receive(data, isText));
-    wire.onClose((code, why) => { this.wireClosed = true; this.markClosed(code, why); });
+    wire.onClose((code, why) => {
+      this.wireClosed = this.closed = true;
+      // What arrived before the end is still being opened: it is handed out first (a phone's last answer, its close right behind it).
+      if (this.opening) void this.delivering.then(() => this.end(code, why)); else this.end(code, why);
+    });
   }
 
   /**
    * Seals `message` as the next frame. Throws (nothing sent, no counter used) when the channel is closed, and a
    * 'bad_request' WorkforceError (details.reachable false) for a message too large for one frame. The promise resolves
-   * once the frame went to the wire (or the channel closed); it never rejects.
+   * once the frame went to the wire (or the channel closed); it never rejects. `onWritten`: it went, with its size there.
    */
-  send(message: unknown, onWritten?: () => void): Promise<void> {
+  send(message: unknown, onWritten?: (bytes: number) => void): Promise<void> {
     if (this.closed) throw new Error('Channel closed');
     const plain = utf8(JSON.stringify(message));
     if (plain.length + FRAME_OVERHEAD > MAX_FRAME) {
@@ -88,6 +101,7 @@ export class SecureChannel {
       throw new WorkforceError('bad_request', `Too large for the link: ${mb} MB (at most 8 MB per message).`, { details: { reachable: false, bytes: plain.length } });
     }
     const counter = this.sendCounter++;
+    this.count(message, plain.length + FRAME_OVERHEAD, 'out');
     const sealing = this.sendKey.then((key) => seal(key, counter, plain));
     sealing.catch(() => undefined); // handled in the chain below; this keeps a failure from counting as unhandled meanwhile
     this.unsent++;
@@ -95,7 +109,7 @@ export class SecureChannel {
       const body = await sealing;
       if (!this.wireClosed) {
         this.wire.send(concat(u64(counter), body));
-        try { onWritten?.(); } catch { /* a diagnostic must not close the channel */ }
+        try { onWritten?.(plain.length + FRAME_OVERHEAD); } catch { /* a diagnostic must not close the channel */ }
       }
     }).catch(() => this.close()).finally(() => { this.unsent--; });
     return this.sending;
@@ -113,51 +127,62 @@ export class SecureChannel {
     if (counter <= this.arrivedCounter) { this.close(); return; } // replay or reorder
     this.arrivedCounter = counter;
     const opening = this.receiveKey.then((key) => open(key, counter, frame.subarray(8)), () => undefined);
+    this.opening++;
     this.delivering = this.delivering.then(async () => {
       const plain = await opening;
-      if (this.closed) return;
+      if (this.over) return;
       let message: unknown;
       try { message = plain ? JSON.parse(fromUtf8(plain)) : undefined; } catch { message = undefined; }
       if (message === undefined) { this.close(); return; }
-      try { this.deliver(message); } catch (error) { void Promise.reject(error); } // a listener's error surfaces; the next frames still come
-    });
+      this.count(message, frame.length, 'in');
+      try { this.deliver(message, frame.length); } catch (error) { void Promise.reject(error); } // a listener's error surfaces; the next frames still come
+    }).finally(() => { this.opening--; });
   }
 
-  private deliver(message: unknown): void {
+  private count(message: unknown, bytes: number, way: 'out' | 'in'): void {
+    try { this.onFrame?.(message, bytes, way); } catch { /* a diagnostic must not close the channel */ }
+  }
+
+  private deliver(message: unknown, bytes: number): void {
     if (!this.listeners.length || this.flushing) { // while the backlog waits for its flush, newer ones queue behind it
       if (this.backlog.length >= BACKLOG) { this.close(); return; }
-      this.backlog.push(message);
+      this.backlog.push([message, bytes]);
       return;
     }
-    for (const listener of this.listeners) listener(message);
+    for (const listener of this.listeners) listener(message, bytes);
   }
 
-  onMessage(listener: (message: unknown) => void): void {
+  /** `bytes`: the message's size on the wire. */
+  onMessage(listener: (message: unknown, bytes: number) => void): void {
     this.listeners.push(listener);
     if (!this.backlog.length || this.flushing) return;
     this.flushing = true;
     void Promise.resolve().then(() => { // in order, before anything newer, to all listeners of this synchronous run
       this.flushing = false;
-      for (const message of this.backlog.splice(0)) for (const each of [...this.listeners]) each(message);
+      for (const message of this.backlog.splice(0)) for (const each of [...this.listeners]) each(...message);
     });
   }
 
   /** `code`: the wire's close code (1000 when this side closed it). Added after the end, it hears it a microtask later. */
   onClose(listener: (code?: number, why?: CloseWhy) => void): void {
-    if (this.closed) void Promise.resolve().then(() => listener(...this.ended));
+    if (this.over) void Promise.resolve().then(() => listener(...this.ended));
     else this.closeListeners.push(listener);
   }
 
+  /** When a piece of a longer message last came (Wire.movedAt): it is on its way, however slow the line. */
+  movedAt(): number | undefined { return this.wire.movedAt?.(); }
+
+  /** Ends it at once, also while the last frames of an ended wire are being opened. */
   close(): void {
-    if (this.closed) return;
+    if (this.over) return;
     const shut = () => { if (!this.wireClosed) { this.wireClosed = true; this.wire.close(1000, 'bye'); } };
     if (this.unsent) void this.sending.then(shut); else shut(); // the frames already sent leave first
-    this.markClosed(1000);
+    this.end(1000);
   }
 
-  private markClosed(code?: number, why?: CloseWhy): void {
-    if (this.closed) return;
-    this.closed = true;
+  private end(code?: number, why?: CloseWhy): void {
+    if (this.over) return;
+    this.over = this.closed = true;
     this.ended = [code, why];
     this.backlog = [];
     for (const listener of this.closeListeners) listener(code, why);

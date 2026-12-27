@@ -91,6 +91,9 @@ export type EngineEvent =
   // long it took, where it reports them (Claude Code compact_boundary, Codex contextCompaction); the executor journals it as a run note.
   | { type: 'compacted'; before?: number; after?: number; ms?: number };
 
+/** The live context by who wrote it: `own`, Autark's guidance and formatted data, and `quoted`, other free text. */
+export interface LiveParts { own: string; quoted: string }
+
 export interface EngineTurnInput {
   runId: string;
   agentId: string;
@@ -108,12 +111,14 @@ export interface EngineTurnInput {
   /** Resume target (engines with sessions); `contextTokens`: the engine's own count of it after its last request (Codex tells a repeat of that request's usage by it). */
   session?: { ref: string; generation: number; contextTokens?: number };
   /** `stable`: the system prompt, the same text for every session of an agent while its key holds. `volatile`: the live context
-   *  for this turn (all of it on a new session, what changed on a resumed one) – every engine sends it as the first
-   *  block of this turn's input (shared.ts contextText), never in a system prompt or instructions. `standing` (resumed sessions
+   *  for this turn (all of it on a new session, what changed on a resumed one) – sent as the first block of this turn's input
+   *  (shared.ts contextText), never in a system prompt or instructions. `live`: the same text in two parts, for an engine that
+   *  takes a system or developer message in a running session (Claude Code, Codex): `own`, including the skill catalogue, goes
+   *  as that message, and only `quoted`, which can hold what others wrote, stays in the input. `standing` (resumed sessions
    *  only): the lines of the standing text that changed since the session began (agents/stable-delta.ts) – an instruction of
-   *  the system, never a person's: appended as a system/developer message where the engine takes one mid-session (Codex), else
-   *  as the system-marked block before the live block (shared.ts standingText). The system prompt itself is never swapped. */
-  system: { stable: string; volatile: string; standing?: string };
+   *  the system, never a person's: sent as `own` is, else as the system-marked block before the live block (shared.ts
+   *  standingText). The system prompt itself is never swapped. */
+  system: { stable: string; volatile: string; live?: LiveParts; standing?: string };
   /** A fresh start only (no `session`), oldest first: the conversation so far as real turns, before `system.volatile` and `input`.
    *  Only for an engine with `caps.history`, which sends every one of them or fails the turn – none is dropped silently. */
   earlier?: EarlierTurn[];
@@ -138,6 +143,10 @@ export interface EngineTurnInput {
   nativeTools?: 'image';
   /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
   exactModel?: true;
+  /** Moonwalk's one-shot Claude checks: after checking this account's model and effort, never omit or remap --effort. */
+  exactEffort?: true;
+  /** Moonwalk: only complete results from Claude Code or Codex, never provisional output. With exactModel, reject a reported substitute. */
+  finalResultOnly?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its
@@ -169,6 +178,10 @@ export interface EngineTurnResult {
   /** B-049 F6: the engine compacted the native session's history during this turn (Codex contextCompaction, Claude Code
    *  compact_boundary) – the volatile sections sent earlier may be gone from it, so the next turn sends them all again. */
   compacted?: boolean;
+  /** The engine never took the live context's own part (`system.live.own`) this turn, so the next turn sends every section again. */
+  liveMissed?: true;
+  /** Own live text or a standing update went in user input. Retry it once this session can take system or developer input. */
+  liveFallback?: boolean;
 }
 
 /** One engine-produced file: inline bytes (base64 or a data: URL) or a saved file inside the workspace. */
@@ -211,6 +224,8 @@ export type KeepOpenInput = Pick<EngineTurnInput, 'account' | 'model' | 'effort'
 export interface Engine {
   readonly id: EngineId;
   readonly caps: EngineCaps;
+  /** Retry pending user fallbacks as system or developer input on this turn? Can change between turns. */
+  canPromoteLive?(account: Account): boolean;
   /** Models this account can run (catalog only; entitlement is proven by a completed turn). */
   listModels(account: Account): Promise<EngineModel[]>;
   /**
@@ -241,6 +256,8 @@ export interface Engine {
    * prompt and waits; the first line brings the ref it answers. Absent: the first line opens the session.
    */
   keepOpen?(input: KeepOpenInput): Promise<{ ref: string; generation: number }>;
+  /** Whether the process of such a conversation still runs: memory relief, room for another one or a new version may have ended it. Absent: not known. */
+  keeps?(ref: string): boolean;
   /** Free processes (idle kill / shutdown). */
   dispose(): Promise<void>;
   /**
@@ -288,6 +305,8 @@ export interface StaleSession {
   before: number;
   /** The folders this company's turns run in: a session of another folder stays (Claude Code keeps sessions by folder, a Codex rollout names its own). */
   folders: readonly string[];
+  /** Recorded folders of parts. They may no longer exist; never follow links at their former paths. */
+  worktrees?: readonly string[];
   /** Still true: no thread is bound to it and no part waits to fork it. */
   free(): boolean;
 }

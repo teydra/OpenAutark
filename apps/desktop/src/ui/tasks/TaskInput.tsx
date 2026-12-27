@@ -6,9 +6,12 @@
 // pwa/keyboard-paste.ts) or files dropped on it go with the line like the +'s files (22.12.2026; until then only the + took files).
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
+import { batch } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
+import type { Attachment } from '../../shared/model/chat.ts';
+import { newId } from '../../shared/ids.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { holdField } from '../chat/composer/take-targets.ts';
@@ -17,13 +20,14 @@ import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { addLineFiles, FileChips, LinePlus } from './LineExtras.tsx';
 import { dropLineTakes, lineSounds } from './line-takes.ts';
+import { activeLineSync, queueLine } from './line-sync.ts';
 import { sendLine } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
 import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
 
-/** The typed text in pieces, the found phrases marked (`used` the one that counts). */
+/** The place of the text's phrases, tinted (`used` the one that counts). Its letters are never seen: the field shows the one text. */
 function Marks(props: { text: string; phrases: readonly KeyedPhrase[]; used: KeyedPhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
   const parts = [];
   let at = 0;
@@ -45,6 +49,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const [dragOver, setDragOver] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
+  const unknown = useRef<{ id: string; text: string; files: Attachment[] }>(); // a try whose answer is not known: the same line again is the same task
   const key = micKey(props.scope);
   const mic = useFieldDictation(key, (said) => { line.text.value = joinSaid(line.text.peek(), said); });
   const now = todoClock.value;
@@ -57,36 +62,64 @@ export function TaskInput(props: { scope: PageScope }) {
     if (!el) return;
     line.field.current = el;
     fitHeight(el, 160);
+    if (mirror.current) mirror.current.scrollTop = el.scrollTop; // the browser moves the field for new words without a scroll event in time
   }, [text]);
 
   const submit = async () => {
     if (busy || uploads > 0 || line.giving.peek()) return;
+    const owner = activeLineSync();
     line.giving.value = true; // claimed before the dictated words are awaited: a second Give meanwhile would send the line twice
     try {
-      if (!await give()) return;
-    } finally { line.giving.value = false; setBusy(false); }
+      if (!await give(owner)) return;
+    } finally { if (owner === activeLineSync()) line.giving.value = false; setBusy(false); }
     field.current?.focus();
   };
   /** False: there was nothing to give. */
-  const give = async (): Promise<boolean> => {
+  const give = async (owner: ReturnType<typeof activeLineSync>): Promise<boolean> => {
     const said = await mic.settle();
+    if (owner !== activeLineSync()) return false;
     if (said) line.text.value = joinSaid(line.text.peek(), said);
     if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
-    const [given0, files0] = [line.text.peek(), line.files.peek()];
+    const [given0, files0, choice0] = [line.text.peek(), line.files.peek(), line.choice.peek()];
     const sound = await lineSounds(given0);
-    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...sound.files], sound.marks);
-    if (sent) {
-      if (!sent.keepFiles) dropLineTakes(given0);
-      const others = sent.tasks.filter((task) => !isMine(task));
-      setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
-      const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile
-      clearLine(line);
-      line.text.value = [...sent.failed, ...(typed === given0 ? [] : [typed])].join('\n'); // what did not stand stays to try again, before the new words
-      if (typed !== given0) line.choice.value = choice;
-      else if (sent.failed.length) line.choice.value = choiceAfter(given0, sent.failed, choice, Date.now(), zone); // the retry keeps its time choice
-      if (sent.keepFiles || files !== files0) line.files.value = files; // the first line failed: its files reached no task
+    if (owner !== activeLineSync()) return false;
+    if (await queueLine(given0, files0, sound, choice0)) { setGiven(''); return true; }
+    if (owner !== activeLineSync()) return false;
+    const again = unknown.current?.text === given0 && unknown.current.files === files0 ? unknown.current.id : undefined;
+    const id0 = again ?? owner?.lineId(given0, files0) ?? newId('up');
+    const sent = await sendLine(given0, choice0, [...files0, ...sound.files], sound.marks,
+      async (id) => owner === activeLineSync() && queueLine(given0, files0, sound, choice0, id), id0);
+    if (owner !== activeLineSync()) return false;
+    if (sent === 'waits') { setGiven(''); return true; }
+    const switched = line.text.peek() !== given0; // a view switch let a new line start meanwhile
+    if (!sent) {
+      unknown.current = { id: id0, text: given0, files: files0 };
+      if (!switched) return true;
+      // The new line keeps the field. This one goes on under its id, or waits as an entry; only where neither can be kept it stands here again.
+      const whole = files0.every((file) => line.files.peek().includes(file));
+      const safe = (whole && await queueLine(given0, files0, sound, choice0, id0)) || await owner?.park(given0, choice0, [given0], files0, sound);
+      if (!safe && owner === activeLineSync()) line.text.value = [given0, line.text.peek()].filter(Boolean).join('\n');
+      return true;
     }
+    unknown.current = undefined;
+    // What did not stand is a task of its own. Only where this device can't keep it does it stay in the field, before new words.
+    const left = sent.failed.length > 0 || (!!sent.keepFiles && files0.length > 0);
+    const parked = left && !!await owner?.park(given0, choice0, sent.failed, sent.keepFiles ? files0 : [], sent.keepFiles ? sound : undefined);
+    if (owner !== activeLineSync()) return false;
+    if (!sent.keepFiles) dropLineTakes(given0);
+    const others = sent.tasks.filter((task) => !isMine(task));
+    setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
+    const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()];
+    const back = parked ? [] : sent.failed;
+    batch(() => {
+      owner?.gave(id0); // with the emptied field, never before it: a page that closes between them would send the line again as a new one
+      clearLine(line);
+      line.text.value = [...back, ...(typed === given0 ? [] : [typed])].join('\n');
+      if (typed !== given0) line.choice.value = choice;
+      else if (back.length) line.choice.value = choiceAfter(given0, back, choice, Date.now(), zone); // the retry keeps its time choice
+      line.files.value = !parked && sent.keepFiles ? files : files.filter((file) => !files0.includes(file));
+    });
     return true;
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -102,14 +135,14 @@ export function TaskInput(props: { scope: PageScope }) {
   // Files in the clipboard (a screenshot, a copied picture) go with the line; plain text pastes as text.
   const onPaste = (event: ClipboardEvent) => {
     const files = [...(event.clipboardData?.files ?? [])];
-    if (files.length) { event.preventDefault(); void addLineFiles(line, files, onBusy); }
+    if (files.length) { event.preventDefault(); addLineFiles(line, files); }
   };
   const onDrop = (event: DragEvent) => {
     setDragOver(false);
     const files = [...(event.dataTransfer?.files ?? [])];
     if (!files.length) return; // dragged text lands in the field as usual
     event.preventDefault();
-    if (!busy) void addLineFiles(line, files, onBusy);
+    if (!busy) addLineFiles(line, files);
   };
   const has = text.trim().length > 0 || line.files.value.length > 0;
   return (

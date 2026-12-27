@@ -27,6 +27,14 @@ const DEVICE = 'https://www.kimi.ai/code/authorize_device?user_code=K1M2-N3P4';
 const account = (id: string, state: Account['state']): Account =>
   ({ id, provider: 'claude', label: 'Claude Code', auth: 'cli', enabled: true, state, priority: 0, detected: false, createdAt: 1 }) as Account;
 
+/** This phone's storage, as a page started anew finds it. */
+const stored = new Map<string, string>();
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } } });
+const KEY = 'wf.signInCancelled';
+const kept = () => JSON.parse(stored.get(KEY) ?? '{}') as Record<string, { at: number; tell?: true }>;
+const cancels = (calls: Array<[string, unknown]>) => calls.filter(([method]) => method === 'accounts.cancelLogin');
+const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 type Said = Record<string, unknown> & { t: string };
 const ports: MessagePort[] = [];
 const stops: Array<() => void> = [];
@@ -37,6 +45,7 @@ afterEach(() => {
   mock.restoreAll();
   openAwaySignIn('acc_k', { url: 'https://example.test', code: 'X' }); // forgets that it was closed
   awaySignIn.value = null; accounts.value = []; toasts.value = [];
+  stored.clear(); rpc.status.value = 'connecting';
 });
 
 /** Until `done` holds; the port's messages cross real event loops. */
@@ -66,10 +75,12 @@ async function app(options: { signIn?: boolean; signInPage?: boolean; callPc?: b
 /** The runtime: `answer` per call, every call noted; `open()` is the connection that came (again). */
 function runtime(answer: (method: string, params: Record<string, unknown>) => unknown): { calls: Array<[string, Record<string, unknown>]>; open: () => void } {
   const calls: Array<[string, Record<string, unknown>]> = [];
+  const opening = new Set<() => void>();
   const opened = new Set<() => void>();
   mock.method(rpc, 'call', async (method: string, params: Record<string, unknown> = {}) => { calls.push([method, params]); return answer(method, params); });
+  mock.method(rpc, 'onOpening', (fn: () => void) => { opening.add(fn); return () => { opening.delete(fn); }; });
   mock.method(rpc, 'onOpen', (fn: () => void) => { opened.add(fn); return () => { opened.delete(fn); }; });
-  return { calls, open: () => { for (const fn of [...opened]) fn(); } };
+  return { calls, open: () => { rpc.status.value = 'open'; for (const fn of [...opening, ...opened]) fn(); } };
 }
 
 const titles = () => toasts.value.map((toast) => toast.title);
@@ -291,6 +302,142 @@ test('a refusal that is not the connection ends the try at once', async () => {
   phone.say({ t: 'signin.back', id: 'acc_k', query: ANSWER });
   await until(() => awaySignIn.value?.failed === true, 'failed');
   assert.equal(tries, 1);
+});
+
+test('3.1.93: the X tells the PC once, the app stops listening, and only the account and the time are kept', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  const { calls, open } = runtime((method) => (method === 'accounts.pendingLogin' ? { id: 'acc_k', url: CLAUDE, returns: true } : { ended: true }));
+  rpc.status.value = 'open';
+  const phone = await app();
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  closeAwaySignIn();
+  closeAwaySignIn(); // a second tap on the X
+  await until(() => phone.said.some((msg) => msg.t === 'signin.done'), 'the app stops listening');
+  await wait();
+  open(); // the connection comes again
+  await wait();
+  assert.deepEqual(cancels(calls), [['accounts.cancelLogin', { id: 'acc_k' }]]);
+  assert.equal(awaySignIn.value, null);
+  assert.deepEqual(Object.keys(kept()), ['acc_k']);
+  assert.deepEqual(Object.keys(kept()['acc_k']!), ['at'], 'heard: nothing left to tell; no address, no code');
+});
+
+test('3.1.93: a page started anew keeps a cancelled sheet away, for as long as that sign-in could run', async () => {
+  accounts.value = [account('acc_r', 'needs_login')];
+  const { open } = runtime((method) => (method === 'accounts.pendingLogin' ? { id: 'acc_r', url: CLAUDE, returns: true } : null));
+  stops.push(startSignInBack(5));
+  stored.set(KEY, JSON.stringify({ acc_r: { at: Date.now() - 60_000 } })); // what the page before left
+  open();
+  await wait();
+  assert.equal(awaySignIn.value, null);
+  stored.set(KEY, JSON.stringify({ acc_r: { at: Date.now() - 16 * 60_000 } }));
+  open();
+  await until(() => awaySignIn.value !== null, 'an old entry holds nothing back');
+});
+
+test('3.1.93: the X without a connection is told on the next one, once, before the PC is asked for its sign-in', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  const { calls, open } = runtime((method) => (method === 'accounts.pendingLogin' ? null : { ended: true }));
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  closeAwaySignIn();
+  await wait();
+  assert.equal(calls.length, 0, 'nothing waits in the queue: it would go out a second time');
+  open();
+  await wait();
+  assert.deepEqual(calls.map(([method]) => method), ['accounts.cancelLogin', 'accounts.pendingLogin']);
+  open();
+  await wait();
+  assert.equal(cancels(calls).length, 1);
+});
+
+test('3.1.93: a cancel lost with the connection is told again; an older PC that refuses the call is asked once and its sheet stays away', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  let tries = 0;
+  const { calls, open } = runtime((method) => {
+    if (method === 'accounts.pendingLogin') return { id: 'acc_k', url: CLAUDE, returns: true };
+    tries += 1;
+    throw tries === 1 ? new Error(LOST_TEXT) : new RpcError({ code: 'not_found', message: 'Unknown method accounts.cancelLogin' });
+  });
+  rpc.status.value = 'open';
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  closeAwaySignIn();
+  await wait();
+  for (let i = 0; i < 2; i += 1) { open(); await wait(); }
+  assert.equal(cancels(calls).length, 2);
+  assert.equal(awaySignIn.value, null, 'the remembered account alone keeps it away');
+});
+
+test('3.1.93: a new start forgets the close and the cancel not yet told – it would end the new sign-in', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  const { calls, open } = runtime((method) => (method === 'accounts.pendingLogin' ? { id: 'acc_k', url: AGAIN, returns: true } : null));
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  closeAwaySignIn();
+  openAwaySignIn('acc_k', { url: AGAIN, returns: true });
+  assert.deepEqual(kept(), {});
+  awaySignIn.value = null; // a new page
+  open();
+  await until(() => awaySignIn.value !== null, 'the new sign-in is there after a reload');
+  assert.deepEqual(cancels(calls), []);
+});
+
+test('3.1.93: while the answer is on its way to the PC the X only closes the sheet: nothing is cancelled and the toast comes', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  let answered: (result: unknown) => void = () => undefined;
+  const { calls } = runtime((method) => (method === 'accounts.loginReturn' ? new Promise((resolve) => { answered = resolve; }) : null));
+  rpc.status.value = 'open';
+  const phone = await app();
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  phone.say({ t: 'signin.back', id: 'acc_k', query: ANSWER });
+  await until(() => calls.some(([method]) => method === 'accounts.loginReturn'), 'handed over');
+  assert.equal(awaySignIn.value?.confirming, true);
+  closeAwaySignIn();
+  assert.equal(awaySignIn.value, null);
+  answered({ ok: true });
+  await until(() => titles().length > 0, 'the toast');
+  assert.deepEqual(cancels(calls), []);
+  assert.deepEqual(kept(), {});
+});
+
+test('3.1.93: what the app still says about a cancelled page brings no sheet back and starts nothing', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  const { calls } = runtime((method) => {
+    if (method === 'accounts.loginReturn') throw new RpcError({ code: 'not_found', message: 'The sign-in ended – start it again.' });
+    return { ended: true };
+  });
+  rpc.status.value = 'open';
+  const phone = await app();
+  stops.push(startSignInBack(5));
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  closeAwaySignIn();
+  phone.say({ t: 'signin.back', id: 'acc_k', query: ANSWER });
+  await until(() => calls.some(([method]) => method === 'accounts.loginReturn'), 'handed over');
+  phone.say({ t: 'signin.back', id: 'acc_k', error: 'listen' });
+  await wait();
+  assert.equal(awaySignIn.value, null);
+  assert.deepEqual(titles(), []);
+  assert.deepEqual(calls.filter(([method]) => method === 'accounts.login'), []);
+});
+
+test('3.1.93: the X while the PC is asked for the page anew: cancelled again once it answered, no sheet and no page', async () => {
+  accounts.value = [account('acc_k', 'needs_login')];
+  let answered: (result: unknown) => void = () => undefined;
+  const { calls } = runtime((method) => (method === 'accounts.login' ? new Promise((resolve) => { answered = resolve; }) : { ended: true }));
+  rpc.status.value = 'open';
+  const phone = await app();
+  openAwaySignIn('acc_k', { url: CLAUDE, returns: true });
+  const again = openReturnPage();
+  closeAwaySignIn();
+  answered({ started: true, url: AGAIN, returns: true });
+  await again;
+  await wait();
+  assert.equal(awaySignIn.value, null);
+  assert.equal(cancels(calls).length, 2, 'the second one ends what the call started');
+  assert.ok(!phone.said.some((msg) => msg.t === 'signin' && msg['state'] === 'state-of-sign-in-2'));
 });
 
 test('the first-run plan button: the app opens the page, a second tap asks the PC and opens nothing twice', async () => {

@@ -17,6 +17,7 @@ import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
 import { isStamp } from '../shared/stamp.ts';
 import { MAC_RIGHTS, type MacRight } from '../shared/model/mac-rights.ts';
+import { MY_ID_TAG } from '../shared/model/my-id.ts';
 import { ownBytes, type DisplayInfo, type Shot } from './capture.ts';
 import { keyframeRequest, type KeyframeRequest } from './media-keyframes.ts';
 import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
@@ -70,6 +71,7 @@ export interface HostServicesDeps extends TimerHooks {
   pdf?(html: string): Promise<Uint8Array>;
   meeting?(ask: Args<'meeting'>): Promise<Result<'meeting'>>; // 19.12.2026: main/meeting-window.ts
   picture?(ask: Args<'picture'>): Promise<Result<'picture'>>; // 22.12.2026: main/picture-window.ts
+  look?(ask: Args<'plugin.look'>): Promise<Result<'plugin.look'>>; // 25.12.2026: main/plugin-look.ts
   macRights?(need: MacRight): void; // 22.12.2026: main/mac-rights/rights.ts
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
@@ -119,12 +121,13 @@ function text(value: unknown, name: string, max: number): string {
   return value.slice(0, max);
 }
 
-/** Where a notification click leads: explicit ids, else the tag (task id or chat id). */
+/** Where a notification click leads: explicit ids, else the tag (task id or chat id, or the request in the profile menu). */
 export function navigateTarget(args: { conversationId?: unknown; taskId?: unknown; tag?: unknown }): NavigateRequest | null {
   const request: NavigateRequest = {};
   if (isId(args.conversationId, 'ch') || isStamp(args.conversationId)) request.conversationId = args.conversationId; // identity-sync P4: a new chat's id is a stamp
   if (isId(args.taskId, 'task') || isStamp(args.taskId)) request.taskId = args.taskId; // 04.12.2026: a new task's id is a stamp too
   if (!request.conversationId && !request.taskId) {
+    if (args.tag === MY_ID_TAG) return { view: 'my-id' };
     if (isId(args.tag, 'task')) request.taskId = args.tag;
     else if (isId(args.tag, 'ch') || isStamp(args.tag)) request.conversationId = args.tag; // a bare stamp stays a chat id: a task's room opened as a chat opens its task (ui/lib/router.ts roomOpensTask)
   }
@@ -153,6 +156,7 @@ export class HostServices {
       case 'encrypt': return this.encrypt(args as Args<'encrypt'>);
       case 'decrypt': return this.decrypt(args as Args<'decrypt'>);
       case 'notify': return this.notify(args as Args<'notify'>);
+      case 'notify.close': this.takeBack(text(args.tag, 'tag', 120)); return { ok: true } satisfies Result<'notify.close'>;
       case 'openExternal': return this.openExternal(args as Args<'openExternal'>);
       case 'openPath': return this.openPath(args as Args<'openPath'>);
       case 'screenshot': return this.screenshot(args as Args<'screenshot'>);
@@ -188,6 +192,8 @@ export class HostServices {
       case 'picture':
         if (!this.deps.picture) throw new WorkforceError('unavailable', 'Showing something in a call needs the desktop app.');
         return this.deps.picture(args as unknown as Args<'picture'>);
+      case 'plugin.look': if (!this.deps.look) throw new WorkforceError('unavailable', 'Drawing a dashboard needs the desktop app.');
+        return this.deps.look(args as unknown as Args<'plugin.look'>);
       case 'mac.rights': { // an agent's work stopped at a right macOS has not given
         const { need } = args as Args<'mac.rights'>;
         if (!MAC_RIGHTS.includes(need)) bad('Invalid need.');
@@ -315,14 +321,16 @@ export class HostServices {
 
   /** Bounded list of live notifications; a new one with the same tag replaces the old toast. */
   private keep(notification: NotificationLike, tag: string | undefined): void {
-    if (tag) {
-      for (const entry of this.notifications.filter(item => item.tag === tag)) {
-        try { entry.notification.close(); } catch { /* gone */ }
-      }
-      this.notifications = this.notifications.filter(item => item.tag !== tag);
-    }
+    if (tag) this.takeBack(tag);
     this.notifications.push({ tag, notification });
     if (this.notifications.length > KEEP_NOTIFICATIONS) this.notifications = this.notifications.slice(-KEEP_NOTIFICATIONS);
+  }
+
+  private takeBack(tag: string): void {
+    for (const entry of this.notifications.filter(item => item.tag === tag)) {
+      try { entry.notification.close(); } catch { /* gone */ }
+    }
+    this.notifications = this.notifications.filter(item => item.tag !== tag);
   }
 
   private async openExternal(args: Args<'openExternal'>): Promise<Result<'openExternal'>> {

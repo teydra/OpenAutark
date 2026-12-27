@@ -16,7 +16,7 @@ import type { MenuItem } from '../lib/popover.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { ActionButton, Group, InlineForm, Note, Row, Toggle, useInline, useLive } from './controls.tsx';
@@ -93,7 +93,7 @@ export function AppsPage() {
       <Group title="Connected" id="settings-apps"
         actions={<button type="button" class="button ghost small" onClick={() => void setUpWithAi('Connect an app: ')}>Set up with AI</button>}>
         {list.error && <Row label="Unavailable" hint={list.error} reserve />}
-        {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
+        {list.loading && !list.data && !list.error && <Row label={<Note><Spinner inline /></Note>} reserve />}
         {list.data && !apps.length && <Row label="No apps connected yet" reserve />}
         {apps.map((app) => <AppRow key={app.id} app={app} onChanged={() => void list.reload()} onTools={() => setToolsOf(app.id)} onToken={() => setTokenFor(app)} />)}
         <ToolsList app={apps.find((app) => app.id === toolsOf)} onClose={() => setToolsOf(undefined)} />

@@ -34,11 +34,18 @@ test('Open on puts the same path of another PC in the tab\'s place, and back', (
   assert.ok(!ids().includes('folder:/notes'));
 });
 
-test('a picture, video, audio file or PDF can be shown in the Media tab, in the file tab\'s place', () => {
+test('media and documents can be shown in the Media tab, in the file tab\'s place', () => {
   assert.equal(showable('C:\\shots\\a.PNG'), true);
   assert.equal(showable('/v/clip.mp4'), true);
   assert.equal(showable('/d/report.pdf'), true);
-  assert.equal(showable('/d/notes.md'), false);
+  for (const name of ['report.docx', 'plan.XLSX', 'slides.pptx', 'book.epub', 'files.zip', 'letter.eml', 'photo.heic']) {
+    assert.equal(showable('/d/' + name), true, name);
+  }
+  for (const name of ['notes.md', 'test.ts', 'readme.txt', 'data.bin']) assert.equal(showable('/d/' + name), false, name);
+  for (const name of ['table.csv', 'table.tsv', 'page.html']) {
+    assert.equal(showable('/d/' + name, true), false, 'keep Read and Edit for ' + name);
+    assert.equal(showable('/d/' + name), true, 'Show when too large to edit: ' + name);
+  }
   openFileTab('/shots/b.png', undefined, SPACE, 'dev_tower');
   const at = ids().indexOf('file@dev_tower:/shots/b.png');
   showInMedia('/shots/b.png', 'file@dev_tower:/shots/b.png', SPACE, 'dev_tower');
@@ -105,6 +112,10 @@ test('a similar path opens as what it is, in the not-found tab\'s place on the s
   assert.equal(ids()[at], 'folder@dev_tower:/notes/old');
   openNear({ path: '/notes/shot.PNG', folder: false }, 'folder@dev_tower:/notes/old', SPACE, 'dev_tower');
   assert.equal(ids()[at], 'media@dev_tower:/notes/shot.PNG', 'a picture in the Media tab');
-  openNear({ path: '/notes/gone.txt', folder: false }, 'media@dev_tower:/notes/shot.PNG', SPACE, 'dev_tower');
+  openNear({ path: '/notes/plan.xlsx', folder: false }, 'media@dev_tower:/notes/shot.PNG', SPACE, 'dev_tower');
+  assert.equal(ids()[at], 'media@dev_tower:/notes/plan.xlsx');
+  openNear({ path: '/notes/plan.csv', folder: false }, 'media@dev_tower:/notes/plan.xlsx', SPACE, 'dev_tower');
+  assert.equal(ids()[at], 'file@dev_tower:/notes/plan.csv', 'the editable table');
+  openNear({ path: '/notes/gone.txt', folder: false }, 'file@dev_tower:/notes/plan.csv', SPACE, 'dev_tower');
   assert.equal(ids()[at], 'file@dev_tower:/notes/gone.txt');
 });

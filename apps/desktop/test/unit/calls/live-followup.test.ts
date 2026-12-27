@@ -10,6 +10,8 @@ import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
@@ -68,6 +70,29 @@ test("X-1: a live voice's call leaves its lines in the chat, the caller's never 
   assert.equal(s.executor.last().request.agentId, 'ag_ava');
   assert.match(notes(s.executor.last()), /book the venue for Friday/);
   assert.deepEqual(callRecord(s.chats.message(row.id)!)?.summary?.verdicts, { Ava: 'book the venue for Friday' });
+});
+
+test('5.1.22: a call that ends with the removal of its PC goes to no model and wakes nobody, also when the removal comes while the model reads', async () => {
+  for (const [removal, want] of [['none', [1, 1]], ['before the end', [0, 0]], ['while the model reads', [1, 0]]] as const) {
+    let asked = 0;
+    const removed = () => setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1);
+    const s = liveSetup(() => ({ open: () => {}, say: async () => { asked++; if (removal === 'while the model reads') removed(); return { text: 'Ava: yes – book the venue for Friday\nBen: no' }; }, close: () => {} }) as unknown as ReturnType<ChatOpener>);
+    new DevicesRepo(s.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true });
+    const now = s.clock.now();
+    const record = { id: 'call_1', startedAt: now, participant: 'device:pc', name: 'Laptop', pc: 'pc', lines: [], ring: { by: 'ag_ava', answeredAt: now, until: now + 45_000 } } as unknown as CallRecord;
+    const row = s.chats.send({ conversationId: s.call, body: 'Call', kind: 'status', silent: true, authorId: 'system', authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call: record } });
+    s.log.records.set('call_1', record);
+    s.log.start(s.call, 'call_1');
+    s.hub.attachVoice('call_1', fakeSession(), VOICE).heard('Book the venue for Friday', 'person-mic');
+    await s.flush();
+    if (removal === 'before the end') removed();
+    s.log.end(s.call, 'call_1');
+    await s.flush();
+    await s.flush();
+    assert.deepEqual([asked, s.executor.calls.length], want, `removal: ${removal}`);
+    const summary = callRecord(s.chats.message(row.id)!)?.summary; // who was in it stands there after every end (live/roster.ts); what a model made of the call only after an ordinary one
+    assert.deepEqual([summary?.in, summary?.verdicts], [['Ava'], removal === 'none' ? { Ava: 'book the venue for Friday' } : undefined], `the row, removal: ${removal}`);
+  }
 });
 
 test("all a voice says stands in the call's transcript, its unasked fillers (\"one moment…\") too (2.1.211); the agents get no line of those (09.12.2026)", async () => {
@@ -162,6 +187,33 @@ test("P2-5: the call's running lines go into a turn elsewhere without making the
     work.finish();
     await s.flush();
     assert.equal(s.executor.calls.length, handOver ? 2 : 1, handOver ? 'the hand-over runs the call chat next' : 'no turn for a plain delta');
+  }
+});
+
+test('5.1.22: a hand-over whose turn is still being asked when the PC is removed wakes nobody, also when the PC is back in the company', async () => {
+  for (const removal of ['none', 'back later', 'back before the answer'] as const) {
+    const s = liveSetup();
+    new DevicesRepo(s.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp_self', publicKey: 'key-self', addresses: [], caps: {}, status: 'online', self: true });
+    const listChanged = () => s.services.bus.emit('numbers.changed', { list: 'devices', n: 1 });
+    const back = () => { clearRemovedHere(s.db); listChanged(); };
+    s.startCall();
+    const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    const work = await s.turn(s.work);
+    let go: ((taken: boolean) => void) | undefined;
+    Object.assign(s.services.dispatcher, { relay: () => new Promise<boolean>((resolve) => { go = resolve; }) });
+    sink.delegated('Do it now', 'next');
+    await s.flush();
+    assert.ok(go, 'the running turn is asked');
+    if (removal !== 'none') { setRemovedHere(s.db, { key: 'key-self', at: 1, by: 'key-other' }, 1); listChanged(); }
+    if (removal === 'back before the answer') back();
+    go(false);
+    await s.flush();
+    assert.equal(s.services.wakes.pending('ag_ava'), removal === 'none' ? 1 : 0, `what waits for the agent, removal: ${removal}`); // a removed PC starts no turn anyway: a wake left here would run after the rejoin
+    work.finish();
+    await s.flush();
+    if (removal === 'back later') back();
+    await s.flush();
+    assert.equal(s.executor.calls.length, removal === 'none' ? 2 : 1, `turns, removal: ${removal}`);
   }
 });
 

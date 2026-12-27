@@ -28,7 +28,7 @@
 // open task for the same account (also none beside one a linked CEO PC made – B-091: each PC's check finds the
 // sign-out), creates a chat for the work, or throws into the turn that found the sign-out.
 
-import { SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { forUnnamedWork, isManager } from '../../shared/model/agent-kind.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import type { Account } from '../../shared/model/providers.ts';
@@ -39,10 +39,12 @@ import type { ReloginService } from '../contracts/relogin.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { attachRelogin, turnAccounts } from './failure.ts';
 import { cleanLabel } from '../context/setup-facts.ts';
+import { severalCeos } from '../company/rules.ts';
 import { KvRepo } from '../store/kv.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { planPeers } from '../devices/sync/plan-peers.ts';
+import { keptTo } from './only-me.ts';
 
 export const RELOGIN_NS = 'relogin';
 /** Sign-in tasks for one account within DAY_MS before the person gets the to-do instead. */
@@ -59,6 +61,12 @@ interface Entry { taskId?: string; times: number[] }
 const PROVIDERS: Record<string, string> = { codex: 'Codex', claude: 'Claude Code' };
 const providerName = (account: Account): string => PROVIDERS[account.provider] ?? account.provider;
 const labelOf = (account: Account): string => cleanLabel(account.label, account.email);
+/** Its name and its provider; once where they are the same. */
+const fullName = (account: Account): string => (labelOf(account) === providerName(account) ? labelOf(account) : `${labelOf(account)} (${providerName(account)})`);
+/** The CEO who keeps the plan to themselves beside other CEOs; undefined: the plan is no secret among those who see the work. */
+const keeper = (s: RuntimeServices, account: Account): string | undefined => (s.numbers && severalCeos(s.numbers) ? keptTo(account) : undefined);
+/** The plan as the team's work may name it: one a CEO keeps to themselves goes by its provider, as every CEO's PC has the work. */
+const inWork = (s: RuntimeServices, account: Account): Account => (keeper(s, account) ? { ...account, label: providerName(account), email: undefined } : account);
 
 export function signInTaskTitle(account: Account): string {
   return `Sign in to ${labelOf(account)} again`;
@@ -72,7 +80,7 @@ function pcLine(pc: string | undefined): string {
 /** The agent task's notes: what happened and the way through (no procedure beyond the tool and the boundary). `pc`: the PC that found the sign-out. */
 export function agentNotes(account: Account, pc?: string): string {
   return [
-    `${labelOf(account)} (${providerName(account)}) was signed out${pcLine(pc)}, so agents cannot use it until it is signed in again.`,
+    `${fullName(account)} was signed out${pcLine(pc)}, so agents cannot use it until it is signed in again.`,
     `accounts.sign_in with account "${account.id}" starts the official ${providerName(account)} sign-in on this PC${pc ? ` (${pc})` : ''}; it opens the sign-in page in this PC's default browser. I finish what I can there myself (screen tools, or a colleague in browser or computer mode).`,
     'I sign it in myself, like any work the person gives me: a stored login from the secrets catalog (by its secret:// handle, never its value), a two-factor code from the authenticator app on the linked phone where the person allowed it. Only a step that really only the person can do becomes a short, prepared to-do for them (tasks.save for the person), saying what I already tried – they can also finish it from their phone in Settings › Models.',
     'This task closes itself as soon as the account works again.',
@@ -83,7 +91,7 @@ export function humanNotes(account: Account, why: 'no_account' | 'no_agent' | 'c
   const reason = why === 'no_account' ? 'No other model account can run the team right now, so the agents wait for it.'
     : why === 'capped' ? `The team tried to sign it in again ${MAX_PER_DAY} times today without success.`
       : 'No agent can take over the sign-in right now.';
-  return `${labelOf(account)} (${providerName(account)}) was signed out${pcLine(pc)}. ${reason} Sign in again in Settings › Models${pc ? ` on ${pc}` : ''} – from your phone too; it takes a minute. This to-do closes itself once the account works again.`;
+  return `${fullName(account)} was signed out${pcLine(pc)}. ${reason} Sign in again in Settings › Models${pc ? ` on ${pc}` : ''} – from your phone too; it takes a minute. This to-do closes itself once the account works again.`;
 }
 
 /** This PC's name for the work (undefined where the PCs cannot be read). */
@@ -190,8 +198,11 @@ export class Relogin implements ReloginService {
 
   private create(s: RuntimeServices, account: Account): void {
     // one open sign-in task per account – also one a linked CEO PC made (its monitor finds the same sign-out; tasks travel, this kv not)
-    const linked = s.db.get(`SELECT 1 FROM tasks WHERE source_label = ? AND title = ? AND status IN (${[...OPEN].map(() => '?').join(', ')})`,
-      [RELOGIN_ORIGIN.label, signInTaskTitle(account), ...OPEN]);
+    // a plan without its own name in the work: another CEO's may read the same, so only work with its id counts, or a to-do of its own person
+    const owner = keeper(s, account);
+    const linked = s.db.get(`SELECT 1 FROM tasks WHERE source_label = ? AND title = ? AND status IN (${[...OPEN].map(() => '?').join(', ')})
+      ${owner ? "AND (instr(notes, ?) > 0 OR (assignee_kind = 'human' AND coalesce(assignee_id, ?) = ?))" : ''}`,
+      [RELOGIN_ORIGIN.label, signInTaskTitle(inWork(s, account)), ...OPEN, ...(owner ? [`"${account.id}"`, HUMAN_ID, owner] : [])]);
     if (this.openWork(account.id) || linked) return;
     // the account's newest state decides: a plan that is only at its limit (cooling) or already signed in again needs no sign-in
     const fresh = s.accounts.get(account.id);
@@ -211,7 +222,7 @@ export class Relogin implements ReloginService {
 
   private agentTask(s: RuntimeServices, account: Account, agent: Agent, clientId: string): TaskView {
     return s.tasks.create({
-      origin: RELOGIN_ORIGIN, title: signInTaskTitle(account), notes: agentNotes(account, pcName(s)),
+      origin: RELOGIN_ORIGIN, title: signInTaskTitle(inWork(s, account)), notes: agentNotes(inWork(s, account), pcName(s)),
       assigneeKind: 'agent', assigneeId: agent.id, priority: 1, createdBy: SYSTEM_ID, clientId,
     });
   }
@@ -219,8 +230,8 @@ export class Relogin implements ReloginService {
   private humanTodo(s: RuntimeServices, account: Account, why: 'no_account' | 'no_agent' | 'capped', clientId: string): TaskView {
     // The task lifecycle notifies the person of a new to-do (kind 'todo', naming it) – no second notification.
     return s.tasks.create({
-      origin: RELOGIN_ORIGIN, title: signInTaskTitle(account), notes: humanNotes(account, why, pcName(s)),
-      assigneeKind: 'human', createdBy: SYSTEM_ID, clientId,
+      origin: RELOGIN_ORIGIN, title: signInTaskTitle(inWork(s, account)), notes: humanNotes(inWork(s, account), why, pcName(s)),
+      assigneeKind: 'human', ...(keeper(s, account) ? { assigneeId: keeper(s, account) } : {}), createdBy: SYSTEM_ID, clientId,
     });
   }
 
@@ -235,7 +246,7 @@ export class Relogin implements ReloginService {
       const task = this.openWork(account.id);
       if (!task) return;
       s.tasks.finish(task.id, {
-        status: 'done', summary: `${labelOf(account)} works again.`,
+        status: 'done', summary: `${labelOf(inWork(s, account))} works again.`,
         evidence: [{ kind: 'check', label: `Account state: ${account.state}` }],
       }, SYSTEM_ID);
       this.save(s, account.id, { times: this.entry(s, account.id)?.times ?? [] });

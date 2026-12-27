@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership, REPLACING, RESTORE_MARKER, startupOwnership } from '../../../src/host/company-ownership.ts';
 import { droppedLoginFiles, removeLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
-import { applyPendingRestore, restoreStatusOf, stageRestore } from '../../../src/runtime/portability/restore.ts';
+import { applyPendingRestore, restoreStatusOf, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { syncedCopy } from '../accounts/synced-copy.ts';
 
 // Restore and import are the replacing actions left (D2, 20.12.2026).
@@ -186,12 +186,12 @@ async function restart() {
   if (marked) {
     assert.throws(() => startupOwnership(dataDir), { code: 'conflict' });
     assert.throws(() => companyOwnership(dataDir, 'exclusive'), { code: 'conflict' });
-    if (result.staged) assert.throws(() => applyPendingRestore(dataDir, console, { workspace }), { code: 'conflict' });
+    if (stagedRestore(dataDir)) assert.throws(() => applyPendingRestore(dataDir, console, { workspace }), { code: 'conflict' });
     assert.equal(result.last, undefined);
   } else {
     using lease = startupOwnership(dataDir);
     if (state === 'old') {
-      assert.ok(result.staged);
+      assert.ok(stagedRestore(dataDir));
       if (action === 'import') {
         assert.deepEqual(lease.files, []);
         assert.ok(!fs.existsSync(workspace));

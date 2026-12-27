@@ -47,7 +47,7 @@ export default {
   }
 };
 
-// The Mac DMG of this release in R2, or null. It has no /get/ id of its own: only "mac" above can serve it.
+// The Mac DMG of this release, or null. It has no /get/ id of its own: only "mac" above can lead to it.
 export const MAC_DMG = {
   "key": "v0.3.75/notarized-4c5fd94c9f85bac3.dmg",
   "name": "Autark-0.3.75-mac-universal-notarized.dmg",

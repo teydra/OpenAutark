@@ -1,13 +1,15 @@
-// Portability: backup = a copy of the data folder (backup.ts) and restore = put it back at the next start (restore.ts).
+// Portability: backup = a copy of the data folder (backup.ts) and restore = open one as a new company beside this one, which
+// stays as it is (24.12.2026, company.ts importCompany).
 // Owns: the entry points behind system.backup/restore/restoreStatus/restartRuntime.
-// Never: overwrites the live database while it is open (restore only stages).
+// Never: changes this company's data for a restore.
 
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { MANIFEST_FILE, checkBackup, createBackup, inBackupArea, isInside } from './backup.ts';
-import { restoreStatusOf, stageRestore } from './restore.ts';
+import { MANIFEST_FILE, createBackup, inBackupArea, isInside } from './backup.ts';
+import { importCompany } from './company.ts';
+import { restoreStatusOf } from './restore.ts';
 
 export interface PortabilityDeps {
   services: () => RuntimeServices;
@@ -35,26 +37,23 @@ export class Portability {
     }
   }
 
-  /** Checks a backup folder (or its manifest.json) and stages it for the next start. */
-  async restore(target: string): Promise<{ ok: true; restartRequired: true }> {
+  /** Opens a backup folder (or its manifest.json) as a new company; its id. */
+  async restore(target: string): Promise<{ ok: true; id: string }> {
     const s = this.deps.services();
     const folder = path.basename(target) === MANIFEST_FILE ? path.dirname(target) : path.resolve(target);
     if (isInside(folder, s.paths.data) && !inBackupArea(folder, s.paths.data)) throw new WorkforceError('bad_request', 'Choose a backup outside the data folder.');
-    checkBackup(folder);
-    stageRestore(s.paths.data, folder, s.clock.now());
-    s.log.info('restore staged', { folder });
-    return { ok: true, restartRequired: true };
+    return importCompany(s, folder);
   }
 }
 
-/** system.restoreStatus: a staged restore, the last one a start applied or refused, and whether the app can restart itself. */
+/** system.restoreStatus: the backup this company was opened from, and whether the app can restart itself. */
 export function restoreStatus(s: Pick<RuntimeServices, 'paths' | 'host'>): RestoreStatus {
   return restoreStatusOf(s.paths.data, typeof s.host.restart === 'function');
 }
 
-/** system.restartRuntime: the host stops this runtime and starts it again (a staged restore is applied by that start). */
+/** system.restartRuntime: the host stops this runtime and starts it again (the calendar's reconnect uses it). */
 export async function restartRuntime(s: Pick<RuntimeServices, 'host' | 'log'>): Promise<{ ok: true }> {
-  if (typeof s.host.restart !== 'function') throw new WorkforceError('unavailable', 'This runtime cannot restart itself. Restart Autark to finish.');
+  if (typeof s.host.restart !== 'function') throw new WorkforceError('unavailable', 'This runtime cannot restart itself. Restart Autark by hand.');
   s.log.info('restart requested');
   await s.host.restart();
   return { ok: true };

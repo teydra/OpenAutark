@@ -75,7 +75,9 @@ test('devices.send_file: big files in pieces, empty ones too, and it never overw
   assert.equal(sent.ok, true);
   assert.equal(sent.sentTo, 'Tower');
   assert.equal(sent.bytes, big.length);
-  assert.equal(calls.length, 10, 'begin, then nine pieces of at most 1 MiB (B-077)');
+  const pieces = calls.slice(1).map((call) => Buffer.from((call as { dataBase64: string }).dataBase64, 'base64').length);
+  assert.ok(pieces.length >= 9 && Math.max(...pieces) <= 1024 * 1024, 'begin, then pieces of at most 1 MiB (B-077)');
+  assert.equal(pieces.reduce((sum, length) => sum + length, 0), big.length, 'every byte once');
   assert.equal((calls[0] as { begin?: { name: string } }).begin?.name, 'big.bin');
   assert.equal(sent.path, path.join(there, 'inbox', 'My_PC', 'big.bin'), "under the sending PC's cleaned name");
   assert.ok(readFileSync(sent.path!).equals(big));

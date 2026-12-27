@@ -100,3 +100,28 @@ test('background: Autark restarts while it runs – the next start wakes its tas
   children[0].end(0);
   await settle();
 });
+
+test('6.1.35: Autark restarts while one still waits for memory – its agent checks for a result even if the last record still says waiting; one whose turn came reads as ever', async (t) => {
+  const h = harness();
+  h.org.add(agent('ag_anton', 'Anton'));
+  const task = h.tasks.create({ title: 'Build', assigneeKind: 'agent', assigneeId: 'ag_anton', createdBy: 'ag_anton' });
+  const { shell, children } = fakeShell();
+  const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
+  const goes: Array<(release: () => void) => void> = [];
+  const heavyCommands = { enter: () => ({ wait: new Promise<() => void>((resolve) => { goes.push(resolve); }), ahead: () => 0 }) };
+  const ctx = { agent: { id: 'ag_anton' }, runId: 'run_1', taskId: task.id, mode: 'manager', services: { ...h.services, heavyCommands, paths: { workspace: process.cwd() }, secrets: { redact: (text: string) => text } }, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
+  await tool.run({ command: 'npm run build', background: true }, ctx);
+  await tool.run({ command: 'npm test', background: true }, ctx);
+  goes[0](() => {}); // only the first one's turn comes
+  await settle();
+  t.after(async () => { children[0].end(0); goes[1](() => {}); await settle(); children[1].end(0); await settle(); });
+  assert.equal(children.length, 1);
+  const before = h.wakeRows().length;
+  h.ownership.recover();
+  const woken = h.wakeRows().slice(before);
+  assert.equal(woken.length, 1, 'one wake for the task, with a line for each command');
+  assert.deepEqual(woken[0].note!.split('\n').filter(Boolean).sort(), [
+    'Autark restarted while my background command "npm run build" ran; its outcome is unknown – I check its result before running it again.',
+    'Before Autark restarted, the last record of my background command "npm test" was that it waited for memory. It may have started since – I check its result before running it again.',
+  ]);
+});

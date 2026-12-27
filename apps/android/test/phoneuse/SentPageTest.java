@@ -38,12 +38,68 @@ public final class SentPageTest {
         check(!sent.drop(), "and goes only once");
     }
 
+    /** Which entry may change the status line: only the one it speaks of, and only while no newer line stands there. */
+    private static void notice() {
+        SendNotice notice = new SendNotice();
+        check(!notice.owns("a") && !notice.owns(null), "at the start the line belongs to nobody");
+
+        // One Send: the line is its own once it is stored, and its receipt ends it.
+        notice.changed(null); // "Sending …"
+        long first = notice.turn();
+        check(!notice.owns("a"), "not stored yet: no entry owns the line");
+        notice.stored(first, "a");
+        check(notice.owns("a") && !notice.owns("b") && !notice.owns(null), "stored: the line is its own, no other entry clears it");
+        notice.changed("a"); // the clock while Autark is out of reach
+        check(notice.owns("a"), "a Send that waits keeps its line");
+        notice.changed(null); // cleared by its receipt
+        check(!notice.owns("a"), "a second receipt finds nothing to clear");
+
+        // Two sends that say the same words: the first receipt leaves the second line alone.
+        notice.changed(null);
+        long a = notice.turn();
+        notice.stored(a, "a");
+        notice.changed(null);
+        long b = notice.turn();
+        check(!notice.owns("a"), "the next Send took the line");
+        notice.stored(a, "a");
+        check(!notice.owns("a"), "an entry stored late does not take a newer line");
+        notice.stored(b, "b");
+        check(notice.owns("b") && !notice.owns("a"), "the line is the second one's");
+
+        // Held, then sent by hand: the line names the held entry until it goes.
+        notice.changed("held");
+        check(notice.owns("held") && !notice.owns("b"), "a hold is said for its own entry");
+        notice.changed(null);
+        check(!notice.owns("held"), "released: its hold is gone");
+
+        // A line about something else, and the tick that clears later.
+        long tick = notice.turn();
+        check(notice.current(tick), "nothing newer: the tick may clear its line");
+        notice.changed(null); // "No camera opened."
+        check(!notice.current(tick), "a newer line, also with the same words, is not cleared by an old tick");
+        notice.stored(tick, "c");
+        check(!notice.owns("c"), "and a line about something else never becomes a Send's");
+    }
+
     public static void main(String[] args) throws Exception {
         page();
+        notice();
 
         String todo = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         String flash = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotFlash.java");
+
+        // The progress line belongs to the entry, not to an open panel (a receipt can arrive behind the dot).
+        String ended = part(todo, "private void roundEnded(", "private void brief(");
+        check(ended.contains("equals(awaiting)) { clearNotice(round.sent.get(i).id); continue; }"), "one sent later by hand or after the lock retires its own line too");
+        check(ended.contains("else settled(round.sent.get(i).id);") && ended.contains("notice.owns(awaiting)") && ended.contains("sayFor(awaiting, clockLine())"),
+                "folded success retires its own progress, a pending send keeps its clock");
+        check(ended.contains("sayFor(held.id, note)") && ended.contains("clearNotice(held.id)"), "a hold replaces progress, even behind the dot");
+        String release = part(todo, "try { outbox.release(entry); }", "sendOutbox();");
+        check(release.contains("clearNotice(entry.id);") && release.indexOf("return;") < release.indexOf("clearNotice(entry.id);"),
+                "only a successful release retires its own hold; a storage failure keeps its error");
+        check(todo.contains("else clearNotice(entry.id);") && todo.contains("if (notice.owns(id)) say(null);"), "only the right entry retires a notice on deletion");
+        check(todo.contains("if (!notice.current(tick)) { if (awaiting == null) dropSentPage(); return; }"), "the delayed tick does not clear a newer line");
 
         // The light: after the picture, only for the person, never in the next picture.
         check(todo.contains("Bitmap full = service.capture(session, Long.MAX_VALUE, false);\n        pageTaken();"), "the screenshot button flashes once its picture is there");
@@ -66,7 +122,7 @@ public final class SentPageTest {
         check(atSend.contains("boolean fromPanel = look == Look.PANEL;"), "a Send without the panel shows none");
         check(todo.contains("if (closed || turn != sendTurn || !busy || look != Look.PANEL) return;"), "a late page of an ended Send is not shown");
         String strip = part(todo, "private void renderStrip() {", "\n    }");
-        check(strip.contains("stripScroll.setVisibility(post.bare() && page == null ? View.GONE : View.VISIBLE);"), "the strip shows for the page alone");
+        check(strip.contains("stripScroll.setVisibility(strip.getChildCount() == 0 ? View.GONE : View.VISIBLE);"), "the strip shows for the page alone");
         check(strip.contains("if (!busy && !draftEmpty()) sentPage.drop();"), "a new draft does not carry the sent page");
         check(strip.contains("seen.setContentDescription(\"Screenshot of this page, sent along\");"), "the page is named for a screen reader");
         check(part(todo, "private void show(Look next) {", "\n    }").contains("if (wakeTake) stopWake();\n            dropSentPage();"), "folding takes it away");

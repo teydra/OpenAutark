@@ -65,7 +65,8 @@ public final class IncomingCallsTest {
         check(notice.contains("return OwnIntent.mark(app, new Intent(app, MainActivity.class)"), "a ring's Accept carries the mark");
         check(source("phoneuse/TodoButton").contains("OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute))"), "the bubble's call carries the mark");
         check(own.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && own.contains("intent.removeExtra(EXTRA)") && own.contains("Context.MODE_PRIVATE"), "the mark counts once, never again from Recents");
-        check(own.contains("value(context) + \".\" + random(8)") && own.contains("&& first(context, mark.substring(dot + 1));") && own.contains("return !UsedOnce.has(used, one);"), "nor when Android starts a task again with the intent it began with");
+        check(own.contains("value(context) + \".\" + random(8)") && own.contains("boolean first = first(context, mark.substring(dot + 1));") && own.contains("return !UsedOnce.has(used, one);"), "nor when Android starts a task again with the intent it began with");
+        check(own.indexOf("boolean first = first(") > 0 && own.indexOf("boolean first = first(") < own.indexOf("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY"), "a start from Recents uses the mark up as well");
         check(port.contains(".put(\"callOpened\", true)") && port.contains("case \"call.opened\": sendOpened(); break;"), "the page asks whose call it is");
         // 23.12.2026: an intent that came during the start is handled once, by Arrivals alone, and a call keeps the time it came
         check(main.split("arrive\\(", -1).length == 2 && main.split("arrivals\\.came\\(", -1).length == 3 && main.split("arrivals\\.pass\\(", -1).length == 4, "every intent goes through Arrivals: at the start, and once the app is on the screen it was opened for");

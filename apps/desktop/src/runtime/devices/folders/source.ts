@@ -47,9 +47,14 @@ export interface Change { expect: string; sha: string; at: number; aside: string
 /** done: it is there (`entry`; none after a removal). changed: something else is there. later: it is in use. gone: `from` holds not that content. Nothing moved but with done. */
 export type Put = { done: true; entry?: Entry } | 'changed' | 'later' | 'gone' | { problem: string };
 
+/**
+ * The text a root was marked with (none yet: undefined), or why the root cannot be used now; `away`: only because its device
+ * is not connected. `bare`: no mark, and nothing that could travel either – the empty place where a drive belongs.
+ */
+export type Root = { text?: string; bare?: true } | { missing: string; away?: true };
+
 export interface Source {
-  /** The text this root was marked with (none yet: undefined), or why the root cannot be used now; `away`: only because its device is not connected. */
-  mark(): Promise<{ text?: string } | { missing: string; away?: true }>;
+  mark(): Promise<Root>;
   setMark(text: string): Promise<void>;
   /** undefined: something changed, and the way there has no room for the list now; what is there is not known then. */
   list(): Promise<Listing | undefined>;

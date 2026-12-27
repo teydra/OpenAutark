@@ -10,7 +10,7 @@
 
 import type { Account } from '../../shared/model/providers.ts';
 import type { Logger } from '../contracts.ts';
-import { loginDir, loginFiles, ownHomes, whoIn, whoseLogin } from './cli-homes.ts';
+import { loginDir, loginFiles, ownHomes, planWho, whoIn } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
 
 /** What a row's home holds: whose login (undefined: the file does not say) and the login's own time (0: none). */
@@ -21,7 +21,7 @@ export function heldLogin(account: Account, env: NodeJS.ProcessEnv, homeDir: str
   const dir = loginDir(account, env, homeDir);
   const file = loginFiles(account.provider)[0];
   if (!dir || !file) return { at: 0 };
-  const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
+  const who = planWho(account, env, homeDir) ?? whoIn(account.provider, dir); // also what came with a login from another PC, whose home names nobody
   return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
 }
 

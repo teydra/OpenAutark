@@ -6,6 +6,9 @@
 // source, never on this timeout or a hidden keyboard. Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 final class ShotWait {
     private ShotWait() {}
 
@@ -15,6 +18,41 @@ final class ShotWait {
     static final long KEYBOARD_MS = 2_500;
     /** After the keyboard is gone the page below it lays itself out again; the picture waits for that. */
     static final long KEYBOARD_SETTLE_MS = 160;
+    /** A window Android stays silent about is asked again after this (24.12.2026, Android 16's emulator: in 3 of 20 sends the
+     *  first request brought no picture within HIDE_MS, the next one after it was answered in 26 ms). Over the 333 ms Android
+     *  wants between two requests, and early enough that the second one keeps most of HIDE_MS. */
+    static final long SILENT_MS = 500;
+
+    /** The picture of one window, asked for once or twice: the first that comes counts, whichever request brought it, and a
+     *  refusal ends the wait only when no other request is still open. */
+    static final class Answer<T> {
+        private final CountDownLatch over = new CountDownLatch(1);
+        private ShotFail none = ShotFail.of(ShotFail.Why.TIMEOUT);
+        private T picture;
+        private int open;
+
+        synchronized void asked() { open++; }
+
+        synchronized void came(T one) {
+            open--;
+            if (picture == null) picture = one;
+            over.countDown();
+        }
+
+        synchronized void refused(ShotFail why) {
+            open--;
+            none = why;
+            if (open == 0) over.countDown();
+        }
+
+        /** Whether it is over: a picture, or a refusal of all that was asked. */
+        boolean await(long ms) throws InterruptedException { return over.await(ms, TimeUnit.MILLISECONDS); }
+
+        synchronized T get() throws ShotFail {
+            if (picture == null) throw none;
+            return picture;
+        }
+    }
 
     /** A window on its way onto the screen (ShotHide): it came in time or it did not, one of the two and once. */
     static final class Entry {

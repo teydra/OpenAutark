@@ -1,7 +1,7 @@
 # The ear that hears "Hey Autark"
 
 Owns: how `app/src/main/res/raw/hey_autark.bin` is made, what it was made from, and how well it hears. The phone runs it
-in `phoneuse/WordEar.java`; nothing here is in the app. The last section is about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
+in `phoneuse/WordEar.java`; nothing here is in the app. "Only with a voice" and the last section are about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
 
 **The net in the app is a snapshot of 23 December 2026**: the training goes on, and this one was measured small, against the net
 before it. **No person's recording of "Hey Autark" was available.** All calls below are computer voices; how well it hears a real
@@ -37,6 +37,27 @@ Hedda, Katja, Stefan and Zira, near and with a room's echo, from 10 dB above to 
 rooms, 13 scenes at both limits: every clip heard without the gate was heard with it, in the same 64 ms (1,626 at 0.85, 1,691 at
 0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
 used to measure only. Not measured: a phone's battery, and a real voice in a real room.
+
+### The rest: a phone nobody is at
+
+Listening day and night took 1 to 1.2 % of the battery an hour on the owner's phone with its screen off, 0.2 % without it (25.12.2026).
+So a dark phone on its battery listens on for 15 minutes after somebody was last there, and then rests (`WakeRest`): the
+microphone is closed, and "Hey Autark" has no alarm and no wake lock of its own. **In a rest it hears nothing.** That is on purpose: whoever
+wants to be heard presses the power button, and always knows whether it listens.
+
+Somebody is there, and it listens for the whole time anew, when the screen goes on, the phone is lifted or carried where it has the sensors for it
+(`WakeSense`: Android's wake-up tilt sensor and its significant motion, which work while the processor sleeps), it is plugged in or unplugged,
+the words were heard, or a call, a take or a question of Autark's is under way. Sound in the room is nobody, and so are music, another app's recording and
+Autark working for the PC. On the charger it always listens. The bubble's settings have one row for the time: 15 minutes, 30 minutes, 1 hour, always.
+
+The time is the clock's, which goes on while the processor sleeps. What can be read as a state (screen, charger, call, take) is read
+at each look and not only told by its event, and during a rest there is a look every 10 s that the processor is awake anyway: a missed
+broadcast does not leave the phone deaf. The power button and the cable bring it back at once. A lift takes a moment longer, because
+the tilt sensor averages over about 2 seconds, and carrying takes some steps. Not every phone has that sensor: without it the bubble's
+row and the notice name only the power button. The log says which sensors the phone gave.
+The phone's log has a line when a rest begins and one when it ends: why, how long, and how much of it the processor slept.
+
+Not measured yet: what the rest takes from the battery on a real phone.
 
 ## How well it hears
 
@@ -78,6 +99,225 @@ What this small measurement leaves open:
 reactions than for the net before at its own limit, on the talk and music of the table above. The app's own code, which made the
 table, counts a little more of them for this net. That talk and music chose the limits, so they are no test of their own.
 
+## Only with a voice
+
+On a real phone in a still room a soft hiss or a breath out was enough to start it, though nobody spoke (23 December 2026). The phone
+vibrated, and only then the text check found no words. The net was hardly taught such sounds, and it sets every sound against the room, so
+in a still one a small sound counts as much as a loud one elsewhere. Since then a hit alone starts nothing: before anything vibrates,
+`VoiceGate` lets the second net (`VoiceEar`) hear the last two seconds, which it keeps in memory. Of these only the newest 24 blocks of
+32 ms count, the 0.8 s of the words themselves (25 December 2026). A hit counts when one of these holds:
+
+- at least 5 of the 24 are likely to 0.4 or more to be a voice;
+- at least 6 are likely to 0.15 or more, a trace of a voice as in a whisper, and the net of the words is sure to 0.7 or more;
+- the net of the words is sure to 0.9 or more.
+
+Else the listener goes on as if nothing had been, without closing the microphone, and asks again with every block as long as the net stays
+sure, so a call right behind a breath is heard. The phone's log then says `Hey Autark: a hit let go, there was no voice in it`, nothing more.
+A phone that cannot load the second net listens as before.
+
+The first rule (23 December) took 8 of all 62 blocks at 0.15, so a cough or a voiced breath up to two seconds before was enough. 32 hours
+of quiet sounds showed how much still came through: public recordings (mostly Coswara and FSD50K), softly laid into still rooms, with nobody
+calling. Wrong starts in them, counted with the app's own classes (what comes within 4 seconds is one start):
+
+| Sound | Hours | Locked phone (0.56): first rule → now | Lit phone (0.66): first rule → now |
+|---|---|---|---|
+| breathing | 8 | 29 → **12** | 18 → **9** |
+| coughs | 4 | 14 → **10** | 12 → **8** |
+| rooms | 4 | 6 → **5** | 3 → **3** |
+| the phone being handled* | 6 | 2 → **1** | 2 → **1** |
+| other small sounds* | 4 | 1 → **0** | 0 → **0** |
+| hiss* | 6 | 0 → 0 | 0 → 0 |
+| **all**, 32 hours | | **52 → 28** | **35 → 21** |
+
+\* These three say almost nothing (found on 26 December 2026): the script that laid the sounds into the rooms had saved the handling, the small
+sounds, the hiss and the breaths of FSD50K as silence. What was left there are the room and the people in it. The table holds for the breaths and coughs of Coswara.
+
+Without any gate there were 89 on the locked phone and 60 on the lit one. That is far more than a day at home gives: these hours hold little but such
+sounds. Soft calls did not pay for it. Of 37 calls laid into the quiet of the owner's phone, the same classes hear, locked, 30 with the first rule and 30 now
+where a call is 5 dB louder than the room, 19 and 20 where it is as loud as the room, 1 and 1 where it is 5 dB softer.
+
+The table the first rule was made with, 7.6 hours of other sounds and louder calls. Hits, without the gate → with it:
+
+| Sound | Tries | Lit phone (0.66) | Locked phone (0.56) |
+|---|---|---|---|
+| calls of a live AI voice, through the air into a microphone: 16 accents, whispering, yawning, a child | 68 | 54 → **54** | 55 → **55** |
+| the owner's own calls on his phone | four recordings | 49 → **49** | 47 → **47** |
+| the 68 calls with every trace of a voice computed out, a whisper at its worst | 68 | 56 → **50** | 59 → **53** |
+| breathing | 270 | 3 → **0** | 4 → **0** |
+| hiss, recorded and generated | 240 | 3 → **0** | 5 → **0** |
+| sighs | 180 | 0 → 0 | 3 → **1** |
+| coughs, sneezes | 135 | 2 → **1** | 2 → **1** |
+| chewing | 60 | 1 → **0** | 1 → **0** |
+| gasps, cloth, tearing, crumpling, typing, tapping, steps, zips, water, wind, machines | 945 | 0 → 0 | 0 → 0 |
+| breaths, hisses, sighs, gasps, coughs, sneezes and chewing once more: slower and faster, softer | 1,260 | 4 → **1** | 7 → **2** |
+| the quiet of the owner's phone, from half as loud to 32 times | 7 | 0 → 0 | 0 → 0 |
+| **all that is no call**, 7.6 hours | | **13 → 2** | **22 → 4** |
+
+The second numbers here are reckoned from what the voice net had said of every block at each hit, written down on 23 December, not from the sounds
+once more. For the first rule that way gives 3 and 8 wrong starts, the app itself had counted 3 and 7. The first rule kept one of the voiceless calls
+more, 51 and 54. A call through the air or of the owner's is heard at the same block as before; of the voiceless ones 8 of 53 come one or two blocks of
+64 ms later on the locked phone.
+
+The rule was chosen on one half of the calls and of all these hours, every version of a recording in the same half, and then looked at on the other, on the locked
+phone: quiet sounds 28 → 14 and 25 → 13 (first rule → now), other sounds 6 → 4 and 2 → 0, no call lost and one voiceless one. It does not hang on
+one exact number: with its neighbours 26 to 30 of the quiet sounds are left in this reckoning instead of 27, but 20 blocks instead of 24 lose three voiceless calls more,
+and 32 leave 35 sounds. What still starts the phone mostly has a voice in it: a cough, a sneeze, a sigh with a tone. The text check behind takes those back,
+as before.
+
+All these numbers belong to this net. Another net is sure in another way: for one that was only tried, the rule let more through on the lit phone than the
+first one had, 28 instead of 23. So with a new net the 0.7, the 0.9 and both limits are measured again, with these tables, before it goes into the app.
+
+Would a lower limit now pay? At 0.60 on the lit phone the 68 calls give 55 instead of 54, but 4 wrong starts are left instead of 2, and 23 instead
+of 21 of the quiet sounds. So the limits stay: what the net does not know it does not know at 0.60 either.
+
+It costs nothing between hits. The look itself takes time: on two PCs 60 to 140 ms for the two seconds, 2 for each further block, and up to 430
+where the net was fetched and run for the very first time. A listener ends with the call it hears, so nearly every hit is its first. The net is
+therefore fetched with the listener's first sound and runs over two seconds of silence, a block at a time, before a hit comes. The phone vibrates
+that much later, and the take knows by how much (`MicSource.late`): its ear expects the motor's hum there, else soft words behind it would count
+as a pause. The microphone's own buffer holds two seconds; a look longer than about 1.7 would lose sound. How long it takes on a phone nobody has
+measured yet: the phone's log says it at every hit that needs one, `Hey Autark: the look for a voice took 123 ms, first` (the listener's first
+look, or `later`).
+
+The calls and sounds of this second table lay over the quiet of a real phone, at a loudness of 120, 500 and 2,000 (RMS of 16-bit samples; 60 and 250 for the slower
+and faster ones). The sounds are 570 clips of FSD50K (Zenodo 4060432) under CC0 or CC BY, used to measure only; the one hiss in the tests is
+CC0. Not measured: a real person's whisper, breath by breath beside the phone, and the time on a phone.
+
+## Not certain: looked at first
+
+A cough has a voice in it, and so has talk that sounds like the words: the gate above lets both through. The phone then vibrated, showed
+itself and folded away again once the text check found no words. "Autark" alone, said beside the phone, was enough too. Since 26 December 2026
+the phone answers at once only when the ear is certain: the net at 0.93 or more, together with a voice (`VoiceGate.CERTAIN`). Any other hit is
+looked at first (`WakeProof`), and until that has found a call nobody sees or feels anything. The microphone runs on meanwhile, and the take begins
+where it would have begun, so nothing said is lost. When the net becomes certain during the look, the phone answers there and then.
+
+The look asks what the text check asks, only earlier, and ends with the first answer:
+
+1. Only the words themselves, cut out of the sound in three lengths: are they written down as "Hey Autark"? Then it was a call, and the look is over.
+2. The first seconds as one text: do they hold the words? Near them ("Hey Ottawa, …"), the small model on the PC is asked, as before.
+3. All that was said up to a pause of 0.7 s, 3.5 s at most: the PC judges whether it was meant for Autark. A clear no: nothing
+   happens. In doubt it counts only when one of the texts is near the words, greeting included, and the take stays in doubt: nothing is
+   sent or called until the PC is sure. The same when no PC answers in time. A very soft call loses its consonants or its "Hey", so two
+   more texts count as near: only the tune of the words ("Nie auf."), and the bare name when more than one cut had something before it.
+
+Without that clear no, a hit is let go only when all three cuts were heard. On a slow network one may get no answer, or no time: then the take starts
+in doubt and hears it itself, because the first seconds alone kept 60 % of the calls, and 79 % with the cuts (table further down).
+
+A take in doubt keeps what the look has heard, so no cut is heard twice, and "Autark" without its greeting does not end the doubt. When neither a
+PC nor a plan is in reach, the phone wakes as before and the take checks itself.
+
+After 8 s of a look nobody is asked any more; the one answer still under way has 5 s at most, so a look ends within about 13 s. Several hits during
+one look wait for their own, each with all that was said since; 12 s behind its hit the asking ends for those too, because the listener keeps
+20 s of sound.
+
+For these hits the name without its "Hey" does not count by itself: "Autark" and nothing behind it is let go, "Autark, ruf Thomas an" goes to the PC. "Hey Alter"
+is no call either (`WakeWord.called`, `bare`). The text of a take that has begun is read as before. With no PC and no plan to ask, every hit counts as it did before.
+The phone's log counts them: `3 looked at first, 2 of them no call`.
+
+Starts of today's ear on the same recordings, before → those the phone still answers at once; the rest is looked at first:
+
+| Sound | Locked phone (0.56) | Lit phone (0.66) |
+|---|---|---|
+| talk, 1.7 hours | 18 → **4** | 14 → **4** |
+| music, 4.2 hours | 19 → **1** | 14 → **1** |
+| breaths and coughs, the 334 pieces of the 32 hours above, each counted by itself | 24 → **4** | 21 → **4** |
+| "Autark" alone, 15 voices at three loudnesses | 14 → **2** | 11 → **2** |
+| "Hey Alter", the same way | 29 → **4** | 29 → **4** |
+| 400 names and words that sound like it | 34 → **7** | 23 → **7** |
+| "Hey Autark", the same way | 45 → 45 | 45 → 45 |
+| 237 calls in a quiet room | 211 → 202 | 206 → 202 |
+| the same calls in a room that echoes | 86 → 10 | 70 → 10 |
+| 37 soft calls at three rooms and four loudnesses, 444 tries | 309 → 238 | 304 → 238 |
+
+So in talk and music the phone answers a wrong hit at once 0.8 times an hour instead of 6.2 (locked). The ear hears every call it heard before: the limits and
+the gate are the same. A call that is far away or very soft is answered later, by the time the look takes.
+
+What the look then finds, by the texts of 445 hits written down earlier (the net at 0.58, a recognizer on a PC):
+
+| Hits | Taken as a call by the text, before → now | Near the words, the PC is asked | The PC judges the whole | Let go |
+|---|---|---|---|---|
+| 139 calls, quiet and in a room | 135 → 135 | 4 → 4 | 0 | 0 |
+| 283 calls over a television or music | 169 → 167 | 38 → 37 | 55 | 24 |
+| 23 names and words that sound like it | 1 → 1 | 16 → 16 | 6 | 0 |
+
+The two calls that lose their proof were written down as the bare name. Of the 79 in the last two columns 76 were thrown away before as well, so up to 3 of the 283
+over a television or music can be lost now. The text check alone kept none of the talk and music hits in the 8.5 hours
+of the table further up, and one of the 150 of another count, over 18.3 hours of talk.
+
+The wrong hits of the first table went through the look itself, with a recognizer on a PC and a judge that is never sure (27 December 2026): the worst case with a PC
+in reach. None was taken for a clear call; those that still start do so in doubt, where nothing is sent or called. All starts of the locked phone, before → now:
+
+| Sound | German recognizer | English recognizer |
+|---|---|---|
+| talk, 1.7 hours | 18 → 14 | 18 → 14 |
+| music, 4.2 hours | 19 → 5 | 19 → 12 |
+| breaths and coughs, 334 pieces | 24 → 5 | 24 → 11 |
+
+So talk and music together go from 6.2 starts an hour to 3.2, or 4.4 with the English recognizer, and nearer to 0.8 the more often the PC says a clear no. How often
+it does is not counted. Talk gains least: one cut that sounds a little like the name is enough for a start in doubt.
+
+The soft calls went through it the same way, with the German recognizer. Of the 309 the locked phone's ear hears, 238 are answered at once, 48 after the look because
+the words were read, and 23 in doubt; none is lost. Before, 4 of those in doubt counted as certain and one that is certain now did not: the 4 were written down as the
+bare name. When the PC says a clear no to every one it is asked about, 22 of the 309 show nothing at all; before, 20 of the 71 looked at folded away again.
+
+The small recognizer (Canary 180M, the English one of the table), set to German, loses a few: 238 at once, 44 after the look, 22 in doubt, and 5 show nothing although
+the PC is only unsure; before, these 5 started in doubt. With a clear no 27 show nothing, where 27 folded away before. For 4 of the 5 it wrote nothing but single
+letters. Taking such a text as not heard would keep those 4, and would start the phone at 4 more of the 24 breaths and coughs (15 instead of 11); neither the net's
+score nor the voice in the sound tells the two apart. So it stays as it is: a very soft call can be said again, a breath must not start the phone.
+
+0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
+at once instead of 2, one of which stands right at the limit: 0.929 in one run, just over it in another; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
+
+What it costs: a hit at 0.93 or more waits for the look for a voice too, 60 to 140 ms on two PCs; before, 0.9 was enough without one. And the sound of a hit that is
+no call goes to the recognizer while the phone shows nothing; before, it went there as well, and the phone had vibrated. Not measured: how long a look takes on a phone, a real
+person's whisper, and a real day with it.
+
+## Soft calls
+
+The net sets every sound against the room around it, so in a quiet room it knows a very soft call. The word check behind it asked for a
+fixed loudness: `SpokenAudio.voicedSpan` finds nobody below -48 dBFS. So the phone started, heard no voice and folded away again
+(24 December 2026). Since then a take that began with a soft call is made louder from its first sample on (`Lift`), by as much as the call
+lacked to -34 dBFS, 30 dB at most. The net, its two gates and the limits hear the sound as it is, so nothing starts more often, and a
+call of ordinary loudness is not touched at all.
+
+37 calls of the owner, played softer and softer into even noise, with the app's own classes and the locked phone's limit. The last column says
+in how many of the starts the word check got a voice to look at, before → with the lift:
+
+| Room | Call | Started | With a voice |
+|---|---|---|---|
+| -54 dBFS | -24 dBFS | 36 | 36 → 36 |
+| -54 | -44 | 34 | 34 → 34 |
+| -66 | -46 | 36 | 30 → **36** |
+| -66 | -56 | 32 | 0 → **32** |
+| -78 | -48 | 36 | 15 → **36** |
+| -78 | -58 | 34 | 0 → **34** |
+| -78 | -68 | 30 | 0 → **30** |
+| -90 | -70 | 34 | 0 → **34** |
+| -90 | -80 | 17 | 0 → **5** |
+
+A voice is not yet a name: a recognizer has to write it. 45 calls of computer voices, read by Parakeet TDT 0.6b v3, kept by the word check
+before → with the lift. In brackets those that were only near the name, about which the phone asks the PC:
+
+| Call | Room -78 dBFS | Room -66 dBFS |
+|---|---|---|
+| -30 dBFS | 44 → 44 | 42 → 42 (2) |
+| -50 | 1 → **43** (1) | 0 → **38** (4) |
+| -55 | 0 → **41** (3) | 0 → **25** (14) |
+| -60 | 0 → **39** (5) | 0 → **12** (14) |
+| -65 | 0 → **35** (8) | 0 → **0** (1) |
+
+So what is left to lose is no matter of loudness any more but of the room: a call less than about 10 dB above it is started for, and not
+understood.
+
+A soft sigh is louder behind the listener now too. Two sighs, a cough, a sneeze and a whispered sentence, at three speeds and six loudnesses
+from -61 to -24 dBFS, played 720 times into both rooms: 164 started, the same number with the lift and without, and the word check kept none of
+them either way. The whispered sentence, no name in it, counted as near the name 55 times instead of 39, and then the PC is asked.
+
+The lift follows the person, by the fifth loudest 32 ms of the last second and a half. When he speaks up it goes at once. It comes back by 2 dB in
+a second of sound, and only for sound that is within 6 dB of his call and stands out of the room as `voicedSpan` asks it. Without the first
+condition a television grew as loud as him and his turn did not end. Without the second an even room, climbing by itself in a long pause,
+passed for a voice. While the phone itself speaks the lift stays as it is.
+
+Not measured: a real person's soft voice across a room, and a television other than a made one.
 ## A real voice
 
 Nothing of this leaves the person's own PC. About ten minutes:
@@ -166,6 +406,22 @@ begins, so the text then stays whole, a wrong name included: cutting at a guess 
 a name ("Call Clara, no wait, Thomas"). With the first cuts the PC's model read 28 such texts three times each: 67 of 84 readings
 were right, 10 asked back, 7 waited for more words, none did a wrong thing. All calls here are computer voices.
 
+### Once more, without the name
+
+After "I did not understand that." the phone listens for 8 seconds more, once in a turn, and nobody has to say the name again. Others
+may be talking there, so the PC is first asked whether the words go on with that line (`calls.said` with `after`, `spoken-after.ts`):
+two answers side by side, and only two sure ones (0.9 each) let them count. The question knows none of the person's chats and tasks,
+so words count as well when the reading is sure (0.95) of a chat or a task they name. Else the turn ends without a word and keeps
+nothing. After a question back ("Call whom?") the question stays open and nobody is asked: only an answer to it counts.
+
+Measured on 23 December 2026 with computer voices, half of them with noise or a second voice behind, English and German: of 40
+requests said after that line 35 were taken (likely 74 to 95 %), of 80 lines of everyday talk and films 4. The answer takes 1.5 s in
+the middle, one in ten over 2.6 s, beside the reading and not after it. The same question after "Sent." and "Stopped." took under half
+of the requests, so there the phone does not listen on. Of 54 more requests, written and not spoken, most to a chat or a task, the
+question alone took 30 and together with the reading 47, and of all 124 unrelated lines still 4. Missed is mostly what names nobody
+("Somebody should order paper"); taken by mistake is "Do you know if Clara is free?" said to somebody else, when an agent is called
+Clara. How often others speak in those 8 seconds is not measured.
+
 ## Made from
 
 `split.py` says which voice, person, room and hour of sound trains the net, which chooses its limit, and which only tests it. It
@@ -251,7 +507,7 @@ the misheard try is left out of what is sent. "Mark the mission complete." still
 
 After "Hey Autark" a pause makes the phone act. Until 22.12.2026 a pause was sound below a loudness, so beside a fan or a television
 there often was none. Now `phoneuse/VoiceEar.java` runs Silero VAD 6.3 (MIT, `res/raw/silero_vad.bin`, 486 KB, about 21 million
-multiplications a second, only while such a take runs): a voice, and at least a fifth as loud as the person's loudest lately.
+multiplications a second, only while such a take runs and for a moment at a hit): a voice, and at least a fifth as loud as the person's loudest lately.
 
 Measured on 200 takes per language (Piper voices, a sentence with a pause after it, the noise that many dB below the voice): how many
 pauses in 100 were found within 6 s, and in brackets how many takes had one too early, inside the sentence.

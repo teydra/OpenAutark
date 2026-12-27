@@ -1,12 +1,14 @@
 // Owns: the iPhone's side of phone use as a state machine – a phoneUse.request in (the device's call, UseLink), its answer out
-// (UseLink.reply: back on the call that asked), and the Live Activity's content (LiveState) after every change. The iPhone answers only two steps (contract,
+// (UseLink.reply: back on the call that asked), and the Live Activity's content (LiveState) after every change. The iPhone answers four steps (contract,
 // IPHONE-WELLE2.md): `say` (the AI's line, or its question with ✓ / ✕ / its own labels, answered "yes" / "no" / the label, "none"
-// after 60 s without a tap – Android's UseService.say) and `done` (the PC's run is over: state ended, the activity closes); every
+// after 60 s without a tap – Android's UseService.say), `done` (the PC's run is over: state ended, the activity closes), `shortcuts`
+// (what this iPhone opens in one step, QuickOpen) and `open` (one of those, or a web address; the app opens it through onOpen); every
 // other step is refused with bad_request "Unknown step <op>." like an older Android app, because on iOS WebDriverAgent acts from the
 // PC (part D1), not the app. The person's buttons on the activity: Pause / Continue / Stop go to the PC as phoneUse.control
 // {job, action: pause | continue | stop}; Stop answers a waiting question and every queued step with the error `ended`, a step of
 // an ended job is refused (UseState). Steps run one at a time in arrival order: a question holds the steps after it until it is
-// answered (Android's step thread waits the same way). Time comes from `now` and `after` (tests drive both).
+// answered (Android's step thread waits the same way), and so does an `open` until iOS has answered. Time comes from
+// `now` and `after` (tests drive both).
 // The PC sends a question again with the same id when this phone attaches anew (part D2: the app was suspended, the socket came back):
 // a request that already waits here is not queued twice, and one answered lately gets the same answer again (the PC may have missed it).
 // Never: blocks the caller's thread, acts on the screen, or answers one request two different ways.
@@ -15,6 +17,9 @@ import Foundation
 public final class PhoneUseResponder {
     /// How long a question waits for a tap before it answers "none".
     public static let askMs = 60_000
+    /// How long iOS may take to open something; the PC waits 20 s for a step.
+    public static let openMs = 10_000
+    static let openWaits = "iOS has not said that it opened. It may be asking the person whether Autark may open that app: they tap Open."
 
     /// One step of the PC (phoneUse.request's data).
     public struct Request {
@@ -35,12 +40,26 @@ public final class PhoneUseResponder {
         }
     }
 
+    /// What came of an opening.
+    public enum Outcome: Equatable {
+        case opened
+        /// Autark went behind, but iOS has not said that something opened: the person may have left while iOS asked them.
+        case left
+        /// Nothing opened, and what was in the way.
+        case no(String)
+    }
+
     /// The answer to the request id: {id, result} or {id, error: {code, message}} (UseLink.reply).
     public var onReply: (JSONObject) -> Void = { _ in }
     /// phoneUse.control's params {job, action}.
     public var onControl: (JSONObject) -> Void = { _ in }
     /// The activity's content after a change; nil before the first step.
     public var onShow: (LiveState) -> Void = { _ in }
+
+    /// Opens something on this phone; its closure hears what came of it.
+    public var onOpen: ((QuickOpen.Target, @escaping (Outcome) -> Void) -> Void)?
+    /// The settings pages this iOS version opens for an app.
+    public var pages: () -> Set<QuickOpen.Page> = { [] }
 
     /// How many answered requests are remembered for the PC's resend.
     public static let answeredKept = 32
@@ -51,6 +70,8 @@ public final class PhoneUseResponder {
     private let lock = NSLock()
     private var queue = [Request]()
     private var question: (request: Request, labels: [String], serial: Int)?
+    /// The `open` iOS has not answered yet.
+    private var opening: (request: Request, title: String, serial: Int)?
     private var serial = 0
     private var draining = false
     /// A tap that came before its question (job, label, when).
@@ -78,7 +99,7 @@ public final class PhoneUseResponder {
     /// A step for this phone (the device's call on this phone's link); its answer goes to onReply now or once its question is answered.
     public func handle(_ request: Request) {
         lock.lock()
-        if question?.request.id == request.id || running == request.id || queue.contains(where: { $0.id == request.id }) {
+        if question?.request.id == request.id || opening?.request.id == request.id || running == request.id || queue.contains(where: { $0.id == request.id }) {
             lock.unlock() // the PC sent it again (this phone attached anew): it already waits here
             return
         }
@@ -139,12 +160,13 @@ public final class PhoneUseResponder {
         guard isLive(job), rules.end() else { return false }
         control("stop")
         lock.lock()
-        let open = question
+        let open = question?.request ?? opening?.request
         question = nil
+        opening = nil
         let waiting = queue
         queue = []
         lock.unlock()
-        if let open = open { reply(PhoneUseResponder.refusal(open.request.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
+        if let open = open { reply(PhoneUseResponder.refusal(open.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         for request in waiting { reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "ended", message: UseState.ended))) }
         end()
         return true
@@ -152,7 +174,7 @@ public final class PhoneUseResponder {
 
     // MARK: steps
 
-    /// Runs queued steps until one asks (its answer releases the rest) or none is left.
+    /// Runs queued steps until one asks or opens something (its answer releases the rest) or none is left.
     private func drain() {
         lock.lock()
         if draining { lock.unlock(); return } // the running drainer picks up what came meanwhile: one step at a time
@@ -160,7 +182,7 @@ public final class PhoneUseResponder {
         lock.unlock()
         while true {
             lock.lock()
-            if question != nil || queue.isEmpty { draining = false; lock.unlock(); return }
+            if question != nil || opening != nil || queue.isEmpty { draining = false; lock.unlock(); return }
             let request = queue.removeFirst()
             running = request.id
             lock.unlock()
@@ -178,9 +200,52 @@ public final class PhoneUseResponder {
             if isCurrent(request.job) { end() }
         case "say":
             say(request)
+        case "shortcuts":
+            if let refused = rules.step(request.job) { reply(PhoneUseResponder.refusal(request.id, refused)); return }
+            reply(["id": request.id, "result": QuickOpen.list(pages())])
+        case "open":
+            open(request)
         default:
             reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "bad_request", message: "Unknown step \(request.op).")))
         }
+    }
+
+    /// phone.open: answered once iOS says whether it opened (or after openMs).
+    private func open(_ request: Request) {
+        if let refused = rules.step(request.job) { reply(PhoneUseResponder.refusal(request.id, refused)); return }
+        switch QuickOpen.find(request.args, pages: pages()) {
+        case .no(let code, let message):
+            reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: code, message: message)))
+        case .open(let target):
+            guard let opener = onOpen else {
+                reply(PhoneUseResponder.refusal(request.id, UseState.Refusal(code: "unavailable", message: "This app cannot open anything right now.")))
+                return
+            }
+            lock.lock()
+            serial += 1
+            let mine = serial
+            opening = (request, target.title, mine)
+            lock.unlock()
+            // before it opens: the activity can start only while Autark is in front, and it is the person's way back
+            show(request, line: nil, ask: false, labels: [])
+            after(PhoneUseResponder.openMs) { [weak self] in self?.opened(mine, .no(PhoneUseResponder.openWaits)) }
+            opener(target) { [weak self] outcome in self?.opened(mine, outcome) }
+        }
+    }
+
+    /// iOS answered, or took too long: the first of the two is the reply. `away`: Autark is behind what opened; `unsure`: iOS has not said
+    /// that it opened.
+    private func opened(_ mine: Int, _ outcome: Outcome) {
+        lock.lock()
+        guard let open = opening, open.serial == mine else { lock.unlock(); return }
+        opening = nil
+        lock.unlock()
+        switch outcome {
+        case .opened: reply(["id": open.request.id, "result": ["opened": open.title, "away": true] as JSONObject])
+        case .left: reply(["id": open.request.id, "result": ["opened": open.title, "away": true, "unsure": true] as JSONObject])
+        case .no(let problem): reply(PhoneUseResponder.refusal(open.request.id, UseState.Refusal(code: "unavailable", message: problem)))
+        }
+        drain()
     }
 
     /// phone.say: a line answers {ok: true} at once; a question waits for a tap (or "none" after askMs).

@@ -85,6 +85,8 @@ export interface ModelScores {
   taskCosts: Array<{ test: CostTest; effort?: Effort; dollars: number }>;
   /** USD per solved task, in the named test's own dollars: compare only inside one test. */
   solved: Array<{ test: ScoreSource; effort?: Effort; dollars: number }>;
+  /** What a test that has not measured the model would roughly cost, worked out from the others (scripts/model-priors/estimates.mts): shown only with "~". */
+  estimated?: Pick<ModelScores, 'taskCosts' | 'solved'>;
   /** Arena (people's votes): the rating people's blind votes between two answers give it (Arena text leaderboard with style control). */
   votes?: number;
   /** Where Arena ranks it first of all models, board by board ("agent; text with style control: french"); one table cell. */
@@ -198,15 +200,16 @@ export interface Account {
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
   thisPcOnly?: boolean;
+  /** 24.12.2026: whose alone a plan login is, and when that was chosen. `ref`: that person's record id. With thisPcOnly and a ref
+   *  it goes to that person's own PCs only; thisPcOnly without one keeps it from the members' PCs, not from another CEO's.
+   *  `was`: whose it was before it was opened to others (runtime/accounts/only-me.ts). */
+  onlyFor?: { ref?: string; was?: string; at: number };
   /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan (a payment problem, no
    *  valid licence). Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
   checkMessage?: string;
-  /** 2.1.118: a plan login's place among the logins of its kind, which picks its colour (0: the kind's own; ui/lib/plan-ink.ts).
-   *  Given once and synced (runtime/accounts/tones.ts). */
-  tone?: number;
   /** 22.12.2026 (2.1.112): the key a person entered here themselves (charge.ts keyOf: catalog entry or variable name, never its
    *  value). Agents' work runs on exactly that key without paid use on (charge.ts enteredKey). Set by the person's add, new key or
    *  switching on, ended by their switching off (rpc/handlers/providers.ts); absent for every other key, and for one from before this. */
@@ -278,7 +281,7 @@ export interface ModelInfo {
   scores?: ModelScores;
   /** 23.12.2026: its release day ("2026-12-21", from the public price list); undefined when that list does not know the model. */
   released?: string;
-  /** 08.12.2026: our own practice line for the model (the priors' note); for one we have not tried, what the public list says of it. */
+  /** What the model is good for: the feed's text, written by a rule from others' measurements (24.12.2026, scripts/model-priors/about.mts); for one it does not know, what the public list says of it. */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;
@@ -329,15 +332,14 @@ export interface UsageSummary {
   label: string;
   /** B-078 (D17): the plan's short name for the rail (shared/model/plan-names.ts: a label of the person's own, else the e-mail's local part). */
   name?: string;
-  /** 2.1.118: Account.tone – the login's own colour (ui/lib/plan-ink.ts). */
-  tone?: number;
   active: boolean; // the plan its provider uses first right now (accounts/candidates.ts)
+  rank?: number; // its place in the order the router takes the plans (shared/model/account-order.ts); an older PC sends none
   weeklyRemainingPercent?: number; // the month's share where `limits` names a month and no week (plan-quota.ts longWindow)
   weeklyResetsAt?: number;
   limits?: AccountLimits;
 }
 
-export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type PlanPcs } from './detection.ts';
+export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type NotMyPc } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

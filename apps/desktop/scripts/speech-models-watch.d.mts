@@ -1,11 +1,9 @@
-// Types of scripts/speech-models-watch.mjs (the daily watch for a speech model file replaced at its source).
+// Types of scripts/speech-models-watch.mjs (the daily watch for speech model pins).
 
 import type { LocalSpeechModel } from '../src/shared/model/local-speech-models.ts';
 
 interface Options {
   models?: readonly LocalSpeechModel[];
-  token?: string;
-  api?: string;
   fetcher?: typeof fetch;
   log?: (line: string) => void;
   pause?: (ms: number) => Promise<unknown>;

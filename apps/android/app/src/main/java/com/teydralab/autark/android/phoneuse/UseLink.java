@@ -22,8 +22,10 @@
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
-// The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
+// The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap), and so do
+// other apps' calls noticed for Meetings (CallWatch: appCalls.report).
 // An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
+// A program an agent wrote for the app (op `code`) goes to code/AgentCode, which has a switch of its own too; every 'done' of its job ends it.
 // Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -34,8 +36,10 @@ import android.util.DisplayMetrics;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.CallNotice;
+import com.teydralab.autark.android.CallWatch;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
+import com.teydralab.autark.android.code.AgentCode;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.shell.FullAccess;
@@ -169,6 +173,7 @@ public final class UseLink {
         deadline.stop();
         sharedFiles.stop();
         FullAccess.end(deviceId);
+        AgentCode.end(deviceId);
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
         if (linked == this) { linked = null; tellLinked(); }
@@ -288,6 +293,7 @@ public final class UseLink {
                 tellAgents();
                 tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
                 CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
+                CallWatch.linked(UseLink.this); // and what other apps' calls did meanwhile
                 readyWithoutPc();
             }
             @Override public void error(String message) { /* the next link attaches again */ }
@@ -347,6 +353,7 @@ public final class UseLink {
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }
+        if ("code".equals(op)) { AgentCode.request(context, deviceId, request, reply); return; }
         // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
         synchronized (lock) {
@@ -374,6 +381,7 @@ public final class UseLink {
             if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
             if (really && service != null) service.over(job);
         }
+        AgentCode.finished(deviceId, job);
         reply.result(Json.map());
     }
 
@@ -429,6 +437,7 @@ public final class UseLink {
             if (service != null) service.link(owner, false);
         }
         FullAccess.end(deviceId);
+        AgentCode.end(deviceId);
         Events ear = events;
         if (ear != null) ear.closed();
     }
@@ -436,9 +445,9 @@ public final class UseLink {
     /** The 'off' answer the AI reads: what this phone has and what I do next. */
     private String offText(boolean serviceOn) {
         if (UseConsent.available(context)) return serviceOn ? "The person has not yet agreed to the phone-use disclosure in the app." : "Phone use is off on this phone.";
-        if (PhoneUseUpgrade.offered(context)) return "This app build carries no phone use. Autark is fetching its phone-use build by itself now "
-                + "(or after one tap on 'Let the AI use this phone'); then the person agrees and switches it on. I try again after that.";
-        return "This app build (from Google Play) carries no phone use and cannot add it by itself.";
+        if (PhoneUseUpgrade.offered(context)) return "In Autark Lite the person can tap 'Let the AI use this phone' "
+                + "or Settings › Devices › Whole version › Get. I try again once they agree and switch phone use on.";
+        return "Phone use is unavailable in the Google Play edition of Autark.";
     }
 
     private static String model() {

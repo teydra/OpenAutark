@@ -1,5 +1,6 @@
 // Simulator CI only: inspect the actual WKWebView and use its existing Composer input/Send handlers.
-// No direct RPC. The two markers allow the test to capture the filled composer before enabling Send.
+// No direct RPC. The two markers allow the test to capture the filled composer before enabling Send; the first one may hold the word to
+// write (else "Hallo"), and a new word begins a new message.
 #if AUTARK_SIM_E2E && targetEnvironment(simulator)
 import UIKit
 import WebKit
@@ -46,10 +47,12 @@ final class E2EDriver {
         guard !busy, let encoded = try? JSONEncoder().encode(chatRoute),
               let route = String(data: encoded, encoding: .utf8) else { return }
         busy = true
-        let drive = FileManager.default.fileExists(atPath: statusPath + ".go")
+        let go = FileManager.default.contents(atPath: statusPath + ".go")
+        let drive = go != nil
+        let word = String(decoding: go ?? Data(), as: UTF8.self).filter { $0.isASCII && $0.isLetter }
         let send = FileManager.default.fileExists(atPath: statusPath + ".send")
         let devices = FileManager.default.fileExists(atPath: statusPath + ".devices")
-        web.evaluateJavaScript(Self.probe(route: route, drive: drive, send: send, devices: devices)) { [weak self] result, _ in
+        web.evaluateJavaScript(Self.probe(route: route, word: word.isEmpty ? "Hallo" : word, drive: drive, send: send, devices: devices)) { [weak self] result, _ in
             MainActor.assumeIsolated {
                 guard let self = self else { return }
                 self.busy = false
@@ -97,20 +100,21 @@ final class E2EDriver {
         try? json.write(toFile: statusPath, atomically: true, encoding: .utf8)
     }
 
-    private static func probe(route: String, drive: Bool, send: Bool, devices: Bool) -> String {
+    private static func probe(route: String, word: String, drive: Bool, send: Bool, devices: Bool) -> String {
         #if APP_STORE
         let store = "true"
         #else
         let store = "false"
         #endif
         return """
-        (function (route, drive, allowSend, store, devices) {
+        (function (route, word, drive, allowSend, store, devices) {
           const devicesRoute = '#/settings/devices';
           if (store && devices && location.hash !== devicesRoute) {
             document.activeElement?.blur();
             location.hash = devicesRoute;
           }
           const s = window.__autarkSimE2E ||= { sent: false };
+          if (drive && s.word !== word) { s.word = word; s.sent = s.halloSeen = s.echoSeen = false; }
           const atChat = location.hash === route;
           function visible(el) {
             if (!el) return false;
@@ -133,7 +137,7 @@ final class E2EDriver {
           const canType = visible(box) && !box.disabled && !box.readOnly;
           const connectCard = /Connect this phone/.test(document.body?.innerText || '');
           if (drive && canType && !connectCard && !s.sent && box.value === '') {
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Hallo');
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, word);
             box.dispatchEvent(new Event('input', { bubbles: true }));
           }
           if (store && drive && canType && !s.photoStarted) {
@@ -149,7 +153,7 @@ final class E2EDriver {
           }
           const photoReady = !store || !!document.querySelector('.composer-area [aria-label="Remove e2e-synthetic.png"]');
           const button = atChat ? document.querySelector('button.send-button[aria-label="Send"]') : null;
-          const sendReady = photoReady && canType && box.value === 'Hallo' && visible(button) && !button.disabled;
+          const sendReady = photoReady && canType && box.value === word && visible(button) && !button.disabled;
           if (allowSend && drive && sendReady && !connectCard && !s.sent) {
             s.sent = true;
             button.click();
@@ -158,8 +162,9 @@ final class E2EDriver {
           const blankShell = document.readyState === 'complete' && !!root && !root.children.length;
           const messages = atChat ? [...document.querySelectorAll('.message-body')] : [];
           const text = el => el.innerText.trim();
-          const isEcho = t => /^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?Hallo(?=\\s|$)/.test(t);
-          const human = messages.find(el => el.closest('article.human') && text(el) === 'Hallo');
+          const echoOf = new RegExp(String.raw`^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?${word}(?=\\s|$)`);
+          const isEcho = t => echoOf.test(t);
+          const human = messages.find(el => el.closest('article.human') && text(el) === word);
           const echo = messages.find(el => el.closest('article.agent') && isEcho(text(el)));
           if (store && drive && s.sent && human && echo) {
             // A photo makes the thread taller than the viewport. Inspect both rendered bubbles
@@ -178,7 +183,7 @@ final class E2EDriver {
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
             atChat, deviceSettingsReady, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
-            halloVisible: texts.includes('Hallo'), echoVisible: texts.some(isEcho),
+            halloVisible: texts.includes(word), echoVisible: texts.some(isEcho),
             // Told apart when the echo is missing: never reached the page (no agent line in the DOM), or rendered but out of view.
             humanLines: messages.filter(el => el.closest('article.human')).length,
             agentLines: messages.filter(el => el.closest('article.agent')).length,
@@ -187,7 +192,7 @@ final class E2EDriver {
             viewportHeight: Math.round((window.visualViewport && window.visualViewport.height) || innerHeight),
             halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
-        })(\(route), \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
+        })(\(route), "\(word)", \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
         """
     }
 }

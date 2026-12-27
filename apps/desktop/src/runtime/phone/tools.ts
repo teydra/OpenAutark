@@ -39,16 +39,19 @@ import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
+import { scriptTool } from './script-tool.ts';
+import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { phoneShortcuts } from './shortcuts.ts';
+import { AWAY, AWAY_PAGE, AWAY_UNSURE } from './iphone-entries.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
 import { describeEntry, enterOnPhone } from './input-tools.ts';
 import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
 
-type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & ScriptPhone & { fileStep?: PhoneFileStep };
 
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
@@ -59,6 +62,17 @@ const ELSEWHERE = 'The app in "front" shows instead: it led on there, the page c
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
+const YES = '✓';
+
+/** The answers a say offers beside ✕; none: a plain line. With ask ✓ is always the first: a question for the phone that nobody can
+ *  say yes to runs out unanswered (25.12.2026), and the phone's notification shows only the first two. Buttons without ask stand alone. */
+function answersOf({ ask, buttons }: { ask?: boolean; buttons?: string[] }): string[] | undefined {
+  if (!Array.isArray(buttons)) return ask === true ? [YES] : undefined;
+  if (ask !== true) return buttons;
+  const own = buttons.filter((label) => String(label).trim() !== YES);
+  if (own.length >= PHONE_SAY_BUTTONS_MAX) throw new WorkforceError('bad_request', `With ask, ✓ is one of the ${PHONE_SAY_BUTTONS_MAX} answers: at most ${PHONE_SAY_BUTTONS_MAX - 1} of my own beside it. Nothing was asked.`);
+  return [YES, ...own];
+}
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 /** A phone's number in the device list, also written as text; no ADB serial is that short. */
@@ -258,7 +272,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (typeof args.shortcut === 'string' && args.shortcut) {
         const entry = await shortcuts.of(args.shortcut, typeof args.serial === 'string' ? args.serial : undefined, step(ctx)).catch(() => undefined);
         if (entry?.id === 'place:home') return 'look'; // like the key home
-        return entry?.package ? inApp(args, ctx, { package: entry.package }) : entry ? inFront(args, ctx) : undefined;
+        if (!entry) return undefined;
+        const selected = { ...args, serial: entry.serial ?? args.serial };
+        return entry.package ? inApp(selected, ctx, { package: entry.package }) : inFront(selected, ctx);
       }
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
       return named.package || named.app ? inApp(args, ctx, named) : undefined;
@@ -269,11 +285,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (args.shortcut && (args.url || args.package || args.app)) return failure('shortcut goes alone: its id says what opens.');
       const entry = args.shortcut ? await shortcuts.of(args.shortcut, args.serial, step(ctx)) : undefined;
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
-      const opened = await adb.open(args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
+      const opened = await adb.open(entry?.serial ?? args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
       const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
       if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
-      const note = result.already ? 'Already in front – not reopened.' : result.biometric
+      const note = result.away ? result.unsure ? AWAY_UNSURE : (entry?.kind === 'settings' ? AWAY_PAGE : AWAY) : result.already ? 'Already in front – not reopened.' : result.biometric
         ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : result.front ? `${ELSEWHERE} ${VERIFY}` : VERIFY;
       return json({ ...result, opened: named ? args.url : entry?.title ?? result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
@@ -281,7 +297,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string }>({
     name: 'phone.say',
-    description: "Asks the person on their phone, or shows them a line there, in the Autark app's bubble. ask: true asks for ✓ or ✕, buttons adds answers of my own (✕ stays); I get their answer, or none after 60 s. ✓ gives me the phone for this task, so this is how I ask for it when they are using it; with ask, waitFor runs only after ✓.",
+    description: "Asks the person on their phone, or shows them a line there, in the Autark app's bubble. ask: true asks for ✓ or ✕, with buttons also answers of my own; buttons without ask offers only those and ✕. I get their answer, or none after 60 s. ✓ gives me the phone for this task, so this is how I ask for it when they are using it; with ask, waitFor runs only after ✓.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -299,8 +315,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       const question = asks(args);
       ctx.status(question ? 'asking on the phone' : 'writing on the phone');
-      const buttons = Array.isArray(args.buttons) ? args.buttons : question ? ['✓'] : undefined;
-      const said = await adb.say(args.serial, args.text, buttons, step(ctx));
+      const said = await adb.say(args.serial, args.text, answersOf(args), step(ctx));
       if (!question) return text("The bubble shows my line until my next one or the end of this task's phone use.");
       if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       const unanswered = (line: string, more?: { answer: string } | { wrote: true }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
@@ -363,6 +378,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
   });
 
   return [
+    scriptTool(adb),
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
     ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),

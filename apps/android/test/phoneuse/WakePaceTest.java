@@ -132,6 +132,29 @@ public final class WakePaceTest {
         check(away.awake(night, false) && away.awake(night + WakePace.AWAY_MS - 1, false) && !away.awake(night + WakePace.AWAY_MS, false),
                 "the last look was an hour ago: a short drop is still one");
 
+        // review of 24.12.2026: the first sentence without internet ended, no microphone was open, and the phone slept before it listened again
+        WakePace gap = new WakePace();
+        long gone = 2_000 + WakePace.AWAY_MS;
+        check(gap.holds(1_000, true, false) && gap.holds(2_000, false, false) && !gap.holds(gone, false, false), "the PC is away for long: the listener's own microphone keeps the processor on");
+        check(gap.holds(gone + 2_000, false, true) && gap.holds(gone + 60_000, false, true), "a take, and the listener opening after it: the processor is held");
+        check(!gap.holds(gone + 62_000, false, false), "it listens again: let go");
+        check(gap.holds(gone + 70_000, true, true) && gap.holds(gone + 80_000, false, false) && !gap.holds(gone + 80_000 + WakePace.AWAY_MS, false, false),
+                "a PC that came and went during a take counts as any other time");
+
+        // review of 24.12.2026: a lost microphone's next try stands on a clock that stops with the processor
+        WakePace retry = new WakePace();
+        check(!retry.soon(1_000), "nothing lost: nothing to stay awake for");
+        long first = 1_000 + retry.lost(1_000);
+        check(retry.soon(1_000) && retry.soon(first - 1) && !retry.soon(first), "the first pause: awake until its try");
+        long second = first + retry.lost(first);
+        check(second == first + 60_000 && retry.soon(first) && retry.soon(second - 1) && !retry.soon(second), "the second one too");
+        retry.lost(second);
+        check(!retry.soon(second), "from the third on it may sleep");
+        retry.may(second + 1, true, false, false);
+        check(!retry.soon(second + 1), "the phone is not to listen: no pause runs");
+        retry.lost(second + 2);
+        check(retry.soon(second + 2), "and the next loss is a first one again");
+
         // what is due by the clock alone: a still phone is looked at then, and at nothing else
         WakePace due = new WakePace();
         check(due.due(0) == Long.MAX_VALUE, "nothing lost, nobody away: nothing is due");
@@ -153,7 +176,7 @@ public final class WakePaceTest {
         check(rings == 2_000 + WakePace.ASK_MS, "it went: one alarm");
         asks.awake(4_000, false);
         check(asks.rings(4_000, true) == rings && asks.rings(rings + 60_000, true) == rings, "each look leaves it its time, a late one too");
-        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked or no company: no alarm");
+        check(asks.rings(4_000, false) == WakePace.NONE, "the switch off, unlocked, no company or an open microphone, which keeps the processor on: no alarm");
         rings = asks.rings(5_000, true);
         check(rings == 5_000 + WakePace.ASK_MS, "and a new one after that");
         check(!asks.awake(rings, false) && asks.due(rings) == Long.MAX_VALUE, "until it rings the phone sleeps");

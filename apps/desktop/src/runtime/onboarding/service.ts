@@ -21,9 +21,11 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
+import { withoutOthers } from '../chat/own-pair.ts';
 import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { setupLines } from './brief.ts';
+import { securityOf } from '../../shared/model/system.ts';
+import { setupBrief, setupLines } from './brief.ts';
 
 export interface OnboardingDeps {
   services: () => RuntimeServices;
@@ -50,18 +52,21 @@ export class Onboarding {
     const s = this.deps.services();
     const manager = managerAgent(s.org.list()) ?? s.org.ensureSeed(); // none yet: made to connect, then set up as its own
     if (!manager) throw new WorkforceError('not_found', 'There is no Manager on the team.');
-    const conversationId = managerFirstChat(s.chats.list(), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
+    const conversationId = managerFirstChat(withoutOthers(s, s.chats.list()), manager.id)?.id ?? findOrCreateDirect(s, HUMAN_ID, manager.id, { createdBy: HUMAN_ID });
     const { start, answer } = setupLines(s);
+    const guided = Boolean(answer && setupBrief(s));
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
       // The start note and greeting appear together or not at all.
       s.db.tx(() => {
         if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { via: 'start' } }); // a note in every view; the agent still reads it as the person's line
-        s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });
+        s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent', ...(guided ? { meta: { setupGreeting: true } } : {}) });
       });
     }
     if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
-    s.settings.update({ onboarding: { completed: true, step: 'done' } });
+    // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
+    // before its first Start. Never seed the shared user setting with a question in place of a real answer.
+    s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };
   }

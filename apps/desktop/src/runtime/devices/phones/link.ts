@@ -4,7 +4,8 @@
 // - one RPC connection of the runtime's RPC server, with the scope its row gives (scope.ts – the certificate's user, no
 //   token): the page's and the app's calls are served there, their answers and the live frames (the events of the topics
 //   the phone holds) go to the phone's newest open channel; the page listens on every channel of its link, so a call
-//   answered after a way changed still arrives, and an event goes once;
+//   answered after a way changed still arrives, and an event goes once. Each new channel says so first ('link.way'): what
+//   went into a way that was dead already is lost, and the page asks what the PC has of it (ui/lib/rpc-way.ts);
 // - calls from this PC to the phone (`call`): phoneUse.request – the phone-use driver's request on the bus becomes a call,
 //   its answer the bus's phoneUse.reply (phone/app-driver.ts stays as it is) – and the sync's calls (devices.call routes to
 //   a linked phone, mesh.ts setPhones);
@@ -64,9 +65,14 @@ class PhoneLink {
   readonly channels: SecureChannel[] = [];
   private readonly paths = new WeakMap<SecureChannel, 'direct' | 'relay'>();
   lastSent = 0;
-  private readonly listeners: Array<(data: unknown) => void> = [];
+  private readonly listeners: Array<Parameters<RpcConnection['onMessage']>[0]> = [];
   private readonly closers: Array<() => void> = [];
   private ended = false;
+  // A process can open both ways, in either order. Never let a late marker of an older channel replace a newer one.
+  private opened = 0;
+  private marked = 0;
+  private run: string | undefined;
+  private onRun: ((run: string) => void) | undefined;
   /** Handshakes of this phone that are under way, and what was said to it while it had no other channel. */
   private expected = 0;
   /** Its rights changed or the PC stops: it waits for nothing and takes no channel any more. */
@@ -125,6 +131,7 @@ class PhoneLink {
       send: (frame) => { this.send(frame); },
       close: () => { this.end(bye()); }, // removed or new rights: it links again or is refused
       onMessage: (listener) => { this.listeners.push(listener); },
+      onCallRun: (listener) => { this.onRun = listener; if (this.run) listener(this.run); },
       onClose: (listener) => { if (this.ended) listener(); else this.closers.push(listener); },
     };
   }
@@ -132,7 +139,8 @@ class PhoneLink {
   add(channel: SecureChannel, path?: 'direct' | 'relay'): void {
     if (path) this.paths.set(channel, path);
     this.channels.push(channel);
-    channel.onMessage((message) => this.receive(channel, message));
+    const order = ++this.opened;
+    channel.onMessage((message) => this.receive(channel, order, message));
     channel.onClose((_code, why) => this.drop(channel, why?.error === 'relay daily limit'));
     if (channel.closed) this.drop(channel);
     for (const frame of this.kept.splice(0)) this.send(frame);
@@ -155,8 +163,19 @@ class PhoneLink {
     return () => { if (!over) { over = true; this.expected--; this.settle(); } };
   }
 
-  private receive(channel: SecureChannel, message: unknown): void {
-    if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
+  private receive(channel: SecureChannel, order: number, message: unknown): void {
+    const marker = message as { t?: unknown; run?: unknown } | null;
+    if (marker?.t === 'callRun') {
+      if (order <= this.marked || channel.closed || this.over || typeof marker.run !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(marker.run)) return;
+      this.marked = order;
+      if (marker.run !== this.run) { this.run = marker.run; this.onRun?.(this.run); }
+      return;
+    }
+    if (isCall(message)) {
+      const via = { way: this.paths.get(channel), key: Buffer.from(channel.peerPub).toString('base64url') };
+      for (const listener of this.listeners) listener(message, via);
+      return;
+    }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
     else this.calls.answer(message.id, (message as { result?: unknown }).result);
@@ -218,6 +237,7 @@ export class PhoneLinks {
       this.armBeat();
       this.changed(deviceId, true);
     }
+    link.send({ event: 'link.way', data: {} });
     return true;
   }
 

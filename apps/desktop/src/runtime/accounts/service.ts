@@ -3,8 +3,7 @@
 // environment (connect.ts, env-keys.ts – read in-process when needed, never stored); detection and
 // adoption (adoption.ts; removed detected logins stay dismissed until "Add again", dismissed.ts),
 // official-CLI login/logout (sign-in.ts – Copilot CLI and Kimi Code in a terminal window), limits, candidates per
-// engine and model, usage and turn-reported states.
-// CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
+// engine and model, usage and turn-reported states. CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
@@ -20,8 +19,9 @@
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
 // is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
-// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
+// reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone, cancelLogin ends it.
 // CLI homes are PC-local and shared across companies; sign-out is shared and twin rows merge (twins.ts).
+// 23.12.2026: the person's own Remove of a plan takes it from all their companies and PCs (removed-logins.ts).
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
 // Never: reads provider tokens itself (cli-homes.ts, logins.ts copy login files), stores key values, deletes a plan's home, or rotates mid-turn.
 
@@ -32,7 +32,6 @@ import { keySwapped, keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
-import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
 import { CheckReadings } from './check-result.ts';
@@ -41,11 +40,13 @@ import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
+import { RemovedLogins, type RemovedLogin, type RemovedRow } from './removed-logins.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultLogin, signedOut, whoseLogin } from './cli-homes.ts';
+import { CliHomes, defaultLogin, planWho, signedOut, whoseLogin } from './cli-homes.ts';
+import { TurnReports } from './turn-reports.ts';
 import { heldLogin, Twins } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
@@ -60,9 +61,9 @@ import type { AcpLaunch } from '../engines/acp/process.ts';
 import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { applySwitches } from './switches.ts';
+import { applySwitches, firstWord, noteRemoved, ownAtFirst, reusable } from './switches.ts';
 import { offersDefault, SignerMarks } from './signer.ts';
-import { claimDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
+import { claimDefault, recordHome, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -79,6 +80,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly resets: Resets;
   private readonly installs: CliInstalls;
   private readonly readings: CheckReadings;
+  private readonly reports: TurnReports;
   /** settings.json's connections (absent without a settings service: tests). */
   private readonly file?: ProviderFile;
   /** Set when the constructor is through: its own sync checks nothing (the engines come later; the monitor reads every account). */
@@ -92,6 +94,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly retaking = new Set<string>();
   /** Who signed in to the homes a sign-in runs for (signer.ts). */
   private readonly signers: SignerMarks;
+  /** The plans this person removed from themselves, in whichever company or PC of theirs. */
+  private readonly removed: RemovedLogins;
   private otherPcs: (OtherPcs & { answer(device: string, mine: boolean): void }) | undefined;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
@@ -115,17 +119,25 @@ export class AccountServiceImpl implements AccountServiceContract {
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), reusable: (account) => reusable(account, deps.numbers), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
-    if (!deps.demo) this.signers.recover(this.repo.list());
+    if (!deps.demo) { this.signers.recover(this.repo.list()); for (const account of ownAtFirst(deps, this.repo.list())) this.repo.save(account); } // whose alone the plans from before are
+    this.removed = new RemovedLogins({
+      db: deps.db, app: deps.demo ? undefined : deps.app, numbers: deps.numbers, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); }, move: async (id) => { await this.forSignIn(id, {}); void this.monitor.checkNow(id); },
+      env: () => this.env(), homeDir: () => deps.homeDir ?? os.homedir(), now: () => this.now(), log: deps.log, call: deps.callCompany,
+    });
     this.acp = new AcpPlans({
       ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), marks: this.signers.hooks, failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
+    this.reports = new TurnReports({
+      get: (id) => this.repo.get(id), save: (account) => this.save(account), publish: () => this.monitor.publish(), now: () => this.now(), stopped: () => this.disposed,
+      newerLogin: (account) => this.retaking.has(account.id) || this.retake(account),
+    });
     this.installs = new CliInstalls({
       ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined), progress: (now) => deps.bus.emit('account.installing', now),
       accounts: () => (this.disposed ? [] : this.repo.list()), check: (id) => void this.monitor.checkNow(id),
@@ -141,7 +153,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       this.checking = true;
     }
     const twins = new Twins({
-      list: () => this.repo.list(), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
+      list: () => this.repo.list().filter((account) => this.homes.itself(account) === account), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
       forget: (twin, keep) => this.forget(twin, { twinOf: keep }), move: (id, home) => { this.save({ ...this.require(id), home }); },
     });
     twins.merge(); // an installation from before may hold them already
@@ -155,8 +167,17 @@ export class AccountServiceImpl implements AccountServiceContract {
     deps.secrets.observe?.((id, swapped) => { if (swapped) { this.repo.countSwap(id); for (const account of keySwapped(this.repo.list(), id)) this.save(account); } }); // 3.1.44, 3.1.42
   }
 
-  /** The person's other PCs in this company (devices/connect.ts, once the devices are up). */
-  setOtherPcs(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void { this.otherPcs = pcs; }
+  /** The person's other PCs in this company (devices/connect.ts, once the devices are up). What was removed while this company was
+   * not running goes only now, as the sync has to hear of it. */
+  setOtherPcs(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void {
+    this.otherPcs = pcs;
+    void this.removed.settle().then(() => pcs.tellRemoved());
+  }
+
+  /** The plans this person removed, for their other PCs, and what those say of theirs (remote/plan-offers.ts). */
+  removedPlans(): RemovedLogin[] { return this.removed.list(); }
+  removedRows(): RemovedRow[] { return this.removed.rows.said(); }
+  takeRemoved(logins: readonly RemovedLogin[], rows?: readonly RemovedRow[]): Promise<boolean> { return this.removed.hear(logins, rows); }
 
   /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
   ownOffers(): Promise<HomeOffer[]> { return this.adoption.own(); }
@@ -193,11 +214,16 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** Also checks terminal sign-ins whose window may still be open (Settings asks when the person comes back). */
   async detect(force = false): Promise<DetectionReport> {
     await this.signIns.recheck();
+    if (await this.removed.settle()) void this.otherPcs?.tellRemoved();
     return this.adoption.detect(force);
   }
 
   /** 17.11.2026: "Use" for a plan login on offer (DetectionReport.found) – only now it is an account here. */
-  useFound(key: string): Promise<Account> { return this.adoption.useFound(key); }
+  async useFound(key: string, everyone = false): Promise<Account> {
+    const account = await this.adoption.useFound(key, everyone);
+    // their click says who gets it (CEO 23.12.2026); a PC from before that made it for its user alone
+    return everyone && account.thisPcOnly ? this.update(account.id, { thisPcOnly: false }) : account;
+  }
 
   /** "Not here": the offered plan login stays on the PC and unused in this company. */
   declineFound(key: string): Promise<void> { return this.adoption.declineFound(key); }
@@ -211,8 +237,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     return {
       id: newId('acc', this.now()), provider, label: PROVIDER_NAMES[provider] ?? provider, auth: 'none', state: 'unknown',
       priority: samePriority, enabled: true, detected: false, createdAt: this.now(),
-      // U14: a new plan is its user's alone (all of their PCs) until they switch "Share with team" on.
-      ...(patch.auth === 'cli' ? { thisPcOnly: true } : {}), ...patch,
+      // U14: a new plan is its user's alone (all of their PCs) until they choose "Everyone".
+      ...(patch.auth === 'cli' ? firstWord(this.deps, this.now()) : {}), ...patch,
     };
   }
 
@@ -247,7 +273,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `credits` (B-083): a plan's monthly API credits; on an API key it frees the key of the paid lock (repo.ts), so rpc/handlers/providers.ts decides who sets it. */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account {
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { ceos?: boolean }): Account {
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -255,7 +281,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
+    applySwitches(account, next, patch, this.deps, this.now()); // credits, extra usage, who uses a plan (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")
@@ -276,25 +302,26 @@ export class AccountServiceImpl implements AccountServiceContract {
     return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
   }
 
-  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
-  forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
+  /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts), nor, with `other`, the one it has now. */
+  forSignIn(id: string, other?: { home?: string }): Promise<Account> { return other ? this.homes.leave(this.require(id), true, other.home) : this.homes.forSignIn(this.require(id), true); }
 
   /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
   async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }
   async loginReturn(id: string, query: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query, device); }
   pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
+  async cancelLogin(id: string, device?: string): Promise<{ ended: boolean }> { this.require(id); return this.signIns.leave(id, device); } // 3.1.93: that sheet was closed; the account stays
 
   /**
-   * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the
+   * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
-   * One another person may run too stays signed in: only this company's account leaves it, for a home of its own.
+   * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
    */
   async logout(id: string): Promise<void> {
     let account = this.require(id);
     if (AcpPlans.handles(account.provider)) this.acp.logout(account);
     this.signingOut.add(id); // a check meanwhile sees the CLI signed out: the person's own, no sign-in work (check)
     try {
-      if (sharedWithOthers(this.deps.app, account)) account = await this.homes.leave(account);
+      if (this.homes.isAnothers(account)) account = await this.homes.leave(account);
       else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
       this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
@@ -303,26 +330,29 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /**
    * Drops this company's row; a plan's home stays – it is the login's, which other companies on this PC may use (it is
-   * dismissed here). `synced`: a linked PC took the account back, so the dismissal stays this PC's own.
+   * dismissed here). `synced`: a linked PC took the account back, so the dismissal stays this PC's own. `everywhere`: the
+   * person removed their plan – every company and PC of theirs drops it, and its sign-ins there end (removed-logins.ts).
    */
-  async remove(id: string, options: { synced?: boolean } = {}): Promise<void> {
+  async remove(id: string, options: { synced?: boolean; everywhere?: boolean } = {}): Promise<void> {
     const account = this.require(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
-    await this.signIns.cancel(id);
+    const everywhere = options.everywhere === true && this.removed.note(account); // first: when that cannot be kept, nothing is removed
+    const ended = this.signIns.cancel(id); if (!options.synced) await ended; // a synced one goes within the sync's own write (apply.ts), else its line would say this PC removed it
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's
     if (account.secretId && !handleId(account.secretId)) { try { this.deps.secrets.remove(account.secretId); } catch { /* already gone */ } }
     if (options.synced && account.home) { // first, and whether or not its files can go (devices/sync/login-cleanup.ts)
-      try { withdrawHome(this.deps.app, account.home); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
+      try { withdrawHome(this.deps.app, this.homes.itself(account).home!); } catch (error) { this.deps.log?.warn('withdrawn sign-in not recorded', { id, error: String(error) }); }
     }
     this.forget(account, options);
+    await (everywhere ? this.removed.spread([account]).then(() => void this.otherPcs?.tellRemoved()) : ended);
   }
 
   /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
-    this.resets.forget(account.id);
-    this.repo.remove(account.id);
+    this.resets.forget(account.id); if (synced) this.removed.taken(account); // before the row goes: it still says which home it ran on
+    this.repo.remove(account.id); if (!synced && !twinOf) noteRemoved(this.deps, account.id);
     // detection must not add it back; a twin's login is the kept row's
-    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
+    this.dismissed.addAccount(this.homes.itself(account), twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 
@@ -339,44 +369,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     return selectCandidates(this.repo.list(), engine, this.now(), model);
   }
 
-  markLimited(id: string, until: number, limits?: AccountLimits): void {
-    const account = this.repo.get(id);
-    if (!account) return;
-    this.save({ ...account, state: 'cooling', coolingUntil: until, limits: limits ? mergeLimits(account.limits, limits) : account.limits });
-    this.monitor.publish();
-  }
-
-  /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or – 09.12.2026, the one place – its server on this PC not answering ('unreachable': no cooling to wait out, the monitor asks again); true when that changed its state. */
-  markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean {
-    const account = this.repo.get(id);
-    if (!account || !account.enabled || account.state === state) return false;
-    // a stopping runtime (quit, update install) records no sign-out: its CLIs fail while the installer replaces files – on
-    // 23.11.2026 a quit that hung for minutes marked all four plans signed out and gave the person sign-in to-dos (0.3.19)
-    if (this.disposed) return false;
-    if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
-    if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
-    this.save({ ...account, state, ...(state === 'unreachable' ? { coolingUntil: undefined } : {}) });
-    this.monitor.publish();
-    return true;
-  }
-
-  /** 06.12.2026: off with its reason (a provider refused the plan), or – no hold – the reason cleared; true when it changed. */
-  setHold(id: string, hold?: AccountHold): boolean {
-    const account = this.repo.get(id);
-    if (!account || this.disposed || (hold ? !account.enabled : !account.hold)) return false;
-    this.save(hold ? { ...account, enabled: false, state: 'disabled', hold } : { ...account, hold: undefined });
-    this.monitor.publish();
-    return true;
-  }
-
-  updateLimits(id: string, limits: AccountLimits): void {
-    const account = this.repo.get(id);
-    if (!account) return;
-    const next: Account = { ...account, limits: mergeLimits(account.limits, limits) };
-    if (account.state === 'cooling' && (account.coolingUntil ?? 0) <= this.now()) { next.state = 'ok'; next.coolingUntil = undefined; }
-    this.save(next);
-    this.monitor.publish();
-  }
+  // What turns and readings report between two checks (turn-reports.ts).
+  markLimited(id: string, until: number, limits?: AccountLimits): void { this.reports.limited(id, until, limits); }
+  markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean { return this.reports.unavailable(id, state); }
+  setHold(id: string, hold?: AccountHold): boolean { return this.reports.hold(id, hold); }
+  updateLimits(id: string, limits: AccountLimits): void { this.reports.limits(id, limits); }
 
   /**
    * Runs the engine's official status check and stores what it read (check-result.ts). `background` (the monitor): a
@@ -401,9 +398,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (this.disposed) return account; // shutdown: a check whose process was stopped stores nothing
     this.retaking.delete(id);
     const fresh = this.require(id);
-    if (result.state === 'needs_login' && this.retake(fresh)) { this.retaking.add(id); void this.monitor.checkNow(id); return fresh; } // the default home's newer login, checked next
+    if (result.state === 'needs_login' && this.retake(fresh)) return fresh; // the default home's newer login, checked next
     this.installs.follow(fresh, result);
-    const next = this.readings.after(fresh, result, background, this.now());
+    const next = this.readings.after(fresh, result.missing && signedOut.has(this.deps.db, fresh) ? { ...result, state: 'needs_login' } : result, background, this.now()); // no program here to say it: the person's sign-out stands
     if (!next) return fresh;
     const saved = this.save(next);
     if (result.state === 'ok') signedOut.clear(this.deps.db, saved); // a login works here again: the sign-out mark ends
@@ -415,9 +412,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     return saved;
   }
 
-  /** A found Codex login whose copy is signed out takes the default home's newer one (cli-homes.ts retake) – never after the person signed out here. */
+  /** A found Codex login whose copy is signed out takes the default home's newer one (cli-homes.ts retake), and its check is asked for – never after the person signed out here. */
   private retake(account: Account): boolean {
-    return !this.signingOut.has(account.id) && !signedOut.has(this.deps.db, account) && this.homes.retake(account);
+    if (this.signingOut.has(account.id) || signedOut.has(this.deps.db, account) || !this.homes.retake(account)) return false;
+    this.retaking.add(account.id);
+    void this.monitor.checkNow(account.id);
+    return true;
   }
 
   /** A check in the monitor's queue whose result shows – a login that arrived from a linked PC (devices/sync/kinds/logins.ts). */

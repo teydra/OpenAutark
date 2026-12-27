@@ -28,6 +28,43 @@ public final class TakeSoundTest {
         return block;
     }
 
+    /** 2 s of talk, `gap` ms of quiet, a soft voice of `word` ms, and quiet; it is cut `after` ms from where the soft voice began. Returns where
+     *  the cut lies, from that voice's first sample, and whether the voice had only just begun. */
+    private static int[] soft(int gap, int word, int after) throws Exception {
+        List<Integer> cuts = Collections.synchronizedList(new ArrayList<>());
+        TakeSound take = new TakeSound((pcm, count) -> cuts.add(count), Long.MAX_VALUE);
+        int step = SpokenAudio.samples(10), talk = SpokenAudio.samples(2_000), from = talk + SpokenAudio.samples(gap), to = from + SpokenAudio.samples(word);
+        long voiceFrom = 0, voiceTo = 0;
+        java.util.Random room = new java.util.Random(3);
+        for (int at = 0; at < from + SpokenAudio.samples(after); at += step) {
+            short[] block = new short[step];
+            for (int i = at; i < at + step; i++) block[i - at] = (short) (i < talk ? (i % 2 == 0 ? 6_000 : -6_000) : i >= from && i < to ? (i % 2 == 0 ? 60 : -60) : room.nextInt(21) - 10);
+            if (at < talk || at >= from && at < to) {
+                if (voiceTo == 0 || at - voiceTo > SpokenAudio.samples(VoiceEar.GAP_MS)) voiceFrom = at;
+                voiceTo = at + step;
+            }
+            take.voice(voiceFrom, voiceTo);
+            take.heard(block, step);
+        }
+        boolean begun = take.cut(false);
+        take.written();
+        take.drop();
+        return new int[] { cuts.get(0) - from, begun ? 1 : 0 };
+    }
+
+    /** A soft "no" shortly before the words are read (SpokenTurn: 600 ms after the talk): they were cut in front of it, and the call began without it. */
+    private static void softly() throws Exception {
+        for (int gap = 210; gap < 600; gap += 30) for (int word = 150; word <= 450; word += 50) {
+            int[] cut = soft(gap, word, 600 - gap);
+            boolean whole = cut[0] >= SpokenAudio.samples(Math.min(word, 600 - gap)), before = cut[0] <= 0 && cut[0] >= -SpokenAudio.samples(gap);
+            check(whole && cut[1] == 0 || before && cut[1] == 1, "a soft word of " + word + " ms, " + gap + " ms after the talk: read whole, or known to be missing: " + cut[0] / 16 + " ms, " + cut[1]);
+        }
+        int[] said = soft(250, 200, 420), on = soft(100, 5_000, 4_000);
+        check(said[1] == 0 && said[0] >= SpokenAudio.samples(200), "said and over: the cut lies behind it");
+        check(on[1] == 0 && on[0] == SpokenAudio.samples(4_000), "a television talks on softly: all of it is read, as ever");
+        check(soft(300, 5_000, 200)[1] == 1 && soft(300, 5_000, 900)[1] == 0, "only a voice that has just begun is one");
+    }
+
     public static void main(String[] args) throws Exception {
         long most = SpokenAudio.samples(600_000);
         CountDownLatch disk = new CountDownLatch(1);
@@ -58,6 +95,47 @@ public final class TakeSoundTest {
         check(next == blocks * BLOCK && kept.size() >= 3, "every sample, in order: " + next + " in " + kept.size());
         for (Thread one : writers) check(one != Thread.currentThread() && one == writers.get(0), "one writing thread, not the microphone's");
         check(!take.silent(), "there was sound");
+
+        // somebody speaks on while the words so far are read: no word is cut in two, and nothing of it is lost
+        List<short[]> cuts = Collections.synchronizedList(new ArrayList<>());
+        TakeSound talk = new TakeSound((pcm, count) -> cuts.add(java.util.Arrays.copyOf(pcm, count)), most);
+        int gap = 0, all = 0;
+        for (int i = 0; i < 40; i++) {
+            short[] block = new short[BLOCK];
+            boolean quiet = i == 36; // the edge of the last word
+            if (quiet) gap = all;
+            for (int n = 0; n < BLOCK; n++) block[n] = (short) (quiet ? 1 : n % 2 == 0 ? 6_000 : -6_000);
+            talk.heard(block, BLOCK);
+            all += BLOCK;
+        }
+        talk.cut(true);
+        talk.written();
+        check(cuts.size() == 1 && cuts.get(0).length > gap && cuts.get(0).length < gap + BLOCK, "running talk is cut between two words: " + cuts.get(0).length + " of " + gap);
+        // a pause, and the next word begins in the moment of the cut: "Kellertuer" was read as two words (24.12.2026)
+        int hush = 0;
+        while (hush < SpokenAudio.samples(1_200)) { short[] block = new short[BLOCK]; for (int n = 0; n < BLOCK; n++) block[n] = (short) (n % 2 == 0 ? 30 : -30); talk.heard(block, BLOCK); hush += BLOCK; }
+        short[] onset = new short[BLOCK];
+        for (int n = 0; n < BLOCK; n++) onset[n] = (short) (n % 2 == 0 ? 900 : -900);
+        talk.heard(onset, BLOCK);
+        all += hush + BLOCK;
+        talk.cut(false);
+        talk.written();
+        int end = cuts.get(0).length + cuts.get(1).length;
+        check(cuts.size() == 2 && end <= all - BLOCK && end >= all - SpokenAudio.samples(TakeSound.PAUSE_CUT_MS), "a pause is cut in its quiet, and the word that just began opens the next piece: " + (all - end) + " samples left");
+        for (int i = 0; i < 40; i++) talk.heard(new short[BLOCK], BLOCK);
+        all += 40 * BLOCK;
+        talk.cut(true);
+        talk.written();
+        int early = end + cuts.get(2).length;
+        talk.rest();
+        for (short[] piece : cuts) all -= piece.length;
+        check(cuts.size() == 4 && early >= end + 40 * BLOCK - SpokenAudio.samples(TakeSound.AMID_MS) && all == 0, "never more than the last second is left for later, and nothing is lost");
+        TakeSound none = new TakeSound((pcm, count) -> cuts.add(pcm), most);
+        none.cut(true);
+        none.cut(false);
+        none.written();
+        check(cuts.size() == 4 && !none.cut(false), "nothing new, no piece");
+        softly();
 
         TakeSound silent = new TakeSound((pcm, count) -> { }, 2 * SpokenAudio.RATE);
         boolean full = false;

@@ -12,8 +12,11 @@
 // and an optional note under each (security-switches.tsx), money fixed closed; then the two remaining agreements. The
 // texts security-model.ts needsDoubleConfirm names are read-only until Edit and "Yes, change it", every time.
 // 18.12.2026, device and company apart (shared/model/settings-scope.ts): the first group names this PC and holds what counts
-// for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, right under it, who uses
-// this PC (pcUse: "You too" | "Only the team" – agents read it in their prompt; 02.12.2026); the second is this company's own on this PC – its mode and the report switch.
+// for every company on it – the device switch "Agents may work on this device" (agents-here.tsx) and, in Secure, who uses
+// this PC (pcUse). The second is this company's own on this PC – its mode and the report switch. In Trust AI two
+// free texts follow, each in its own group (24.12.2026): "For you" – who uses which devices, it goes with the person's
+// profile, not with this PC or company – and "For the whole company", which every PC of the company has, a member's too; on
+// a member's PC that is only their seat it is read-only (Device.seat). None for a single device: either text can name one.
 // (4) Changes, collapsed until "Show history" (security-changes.tsx). The public library switch is the company's: Skills &
 // memory (17.12.2026); the anonymous usage count is Profile's. A session that may not change the company's settings sees
 // everything read-only (canEditOwnerSettings, as on General).
@@ -42,7 +45,7 @@ import { AgentsHere } from './agents-here.tsx';
 import { act, Group, Note, Row, Select, useAsync } from './controls.tsx';
 import { FullAutarkRow } from './full-autark-row.tsx';
 import { ChangesGroup } from './security-changes.tsx';
-import { ModeRow, TopicField } from './security-fields.tsx';
+import { CompanyNoteGroup, DeviceUseGroup, ModeRow, TopicField } from './security-fields.tsx';
 import { pcTitle, thePc } from './place.ts';
 import { MEMBER_PC_HINT, MEMBER_PC_NOTE, memberPcs, NOT_SAID, plainNote, rowChange, rowSection, switchMode } from './security-model.ts';
 import { RequestsGroup } from './security-requests.tsx';
@@ -54,7 +57,7 @@ type Topics = Partial<Record<SecurityTopic, TopicText>>;
  * The shown mode's topic texts (null: none could be read – `error` says why; one read before stays when a later read fails:
  * the fields hold words being typed); again after a text changed – on
  * another device, in a second window, in its file (22.12.2026, task 2.1.91: an open page kept the old text until it was
- * loaded anew) –, a settings change (the name and who uses this PC are part of the defaults) or a reconnect.
+ * loaded anew) –, a settings change (the name and device use are part of the defaults) or a reconnect.
  */
 function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: TopicText) => void, string | null] {
   const [tick, setTick] = useState(0);
@@ -63,8 +66,12 @@ function useTopics(mode: SecurityMode): [Topics | null | undefined, (text: Topic
     const off = [rpc.on('settings.updated', again), rpc.on('securityTexts.changed', again)];
     return () => off.forEach((stop) => stop());
   }, []);
+  // A device agreement can also arrive in a settings read or save reply when the event itself was missed.
+  const current = settings.value;
+  const deviceUse = mode === 'trust' ? current?.profile.deviceUse : undefined;
+  const deviceSetup = mode === 'trust' ? current?.onboarding?.deviceSetup : undefined;
   const loaded = useAsync(() => rpc.call('security.topics', { mode })
-    .then((list) => ({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) as Topics })), [mode, tick]);
+    .then((list) => ({ mode, topics: Object.fromEntries(list.map((text) => [text.topic, text])) as Topics })), [mode, tick, deviceUse, deviceSetup]);
   const now = loaded.data?.mode === mode ? loaded.data : undefined; // another mode's texts never show under this one
   const latest = useRef(now);
   latest.current = now; // a save's answer joins the texts of now, not those of when it was sent
@@ -197,6 +204,7 @@ function SecurityBody(props: { settings: Settings }) {
   const security = securityOf(props.settings);
   const list = useDevices();
   const memberPc = list.find((device) => device.self)?.member === true; // a CEO sets this PC's mode and switches (2.1.83)
+  const seat = list.find((device) => device.self)?.seat === true; // and writes its note for the whole company
   const editable = canEditOwnerSettings();
   const switches = editable && !memberPc;
   const note = memberPc ? MEMBER_PC_NOTE : settingsLockNote();
@@ -213,13 +221,15 @@ function SecurityBody(props: { settings: Settings }) {
       {other ? <MemberPcBody key={other.id} device={other} company={company} /> : <>
         <Group title={pcTitle(pc)} hint={`These count for every company on ${thePc}`}>
           <AgentsHere />
-          <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
+          {security.mode === 'secure' && <SwitchRow mode="secure" name="pcUse" settings={security} editable={editable} />}
         </Group>
         <Group title={`${company} on ${thePc}`} hint={memberPc ? MEMBER_PC_HINT : 'Each company keeps its own security mode and switches on each PC'}>
           <ModeRow mode={security.mode} editable={switches} lockNote={note} />
           {security.mode === 'trust' && <FullAutarkRow editable={switches} />}
           {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={switches} />}
         </Group>
+        {security.mode === 'trust' && <DeviceUseGroup settings={props.settings} editable={editable} />}
+        {security.mode === 'trust' && <CompanyNoteGroup settings={props.settings} editable={editable} ceoSets={seat} />}
         {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}
         <ChangesGroup token={`${JSON.stringify(security)}|${share}`} topics={topics} />
         <RequestsGroup /> {/* last: answering one changes only the page's end, nothing above it moves (review M5) */}

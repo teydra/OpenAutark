@@ -15,13 +15,17 @@ import { swapWords, whenComposed } from '../chat/composer/take-targets.ts';
 import { bestWords, takeFile, type TakeSound } from '../lib/best-words.ts';
 import { dayZone } from '../lib/day-store.ts';
 import type { TakeFile } from '../lib/dictation.ts';
+import { localAuthor } from '../lib/draft-author.ts';
 import { spokenFrom } from '../lib/spoken-from.ts';
 import { micKey, type Line } from './page-state.ts';
 
-/** `words`: how the take reads in the line now; `best`: this phone asked the hearing model itself, no PC needs to. */
-interface LineTake extends TakeSound { words: string; best?: true }
+/** `words`: how the take reads in the line now; `heard`: told before other words stand for them; `best`: this phone asked the hearing model itself, no PC needs to. */
+interface LineTake extends TakeSound { author: string; words: string; best?: true; heard?: ((from: string, to: string) => void) | undefined }
 
 let takes: LineTake[] = [];
+
+/** A new identity must not hear or send the previous field's takes. */
+export function clearLineTakes(): void { takes = []; }
 
 /** A line goes out at most this much later for its recordings: on a slow network it goes with its words alone. */
 export const SOUND_WAIT_MS = 8_000;
@@ -32,20 +36,22 @@ const place = (text: string, take: LineTake): { start: number; end: number } | u
 };
 
 /** A take whose words are about to stand in the line: its sound is kept, and better words are asked for. */
-export function keepLineTake(line: Line, sound: TakeFile, words: string): void {
-  if (!words.trim()) return;
+export function keepLineTake(line: Line, sound: TakeFile, words: string, heard?: LineTake['heard']): void {
+  const author = sound.author ?? localAuthor();
+  if (!author || author !== localAuthor() || !words.trim()) return;
   takes = takes.filter((take) => place(line.text.peek(), take));
-  const take: LineTake = { name: sound.name, blob: sound.blob, words: words.trim() };
+  const take: LineTake = { author, name: sound.name, blob: sound.blob, words: words.trim(), heard };
   takes.push(take);
   setTimeout(() => void better(line, take), 0); // the words are in the line by then
 }
 
 async function better(line: Line, take: LineTake): Promise<void> {
+  if (take.author !== localAuthor() || !takes.includes(take)) return;
   const from = spokenFrom('task');
   const best = await bestWords(take, () => {
     const text = line.text.peek();
     const at = place(text, take);
-    if (!at) return undefined; // changed by hand, or given already
+    if (!at || !takes.includes(take)) return undefined; // changed by hand, or given already
     const typed = [text.slice(0, at.start), text.slice(at.end)].map((part) => part.trim()).filter(Boolean).join(' … ').slice(0, 2000);
     return { fast: take.words, from, ...(typed ? { typed } : {}) };
   });
@@ -55,12 +61,13 @@ async function better(line: Line, take: LineTake): Promise<void> {
 function replace(line: Line, take: LineTake, words: string): void {
   const before = line.text.peek();
   const at = place(before, take);
-  if (!at || line.giving.peek()) return;
+  if (!at || take.author !== localAuthor() || line.giving.peek() || !takes.includes(take)) return;
   const next = putSpan(before, undefined, at, { text: words.replace(/\s*\n\s*/g, ' ').trim() }).text; // a line break would make two tasks of it
   const by = next.length - before.length;
   if (next.length > LINE_TEXT_MAX) return;
   take.words = next.slice(at.start, at.end + by);
   if (next === before) return;
+  take.heard?.(before.slice(at.start, at.end), take.words);
   const move = (caret: number) => (caret <= at.start ? caret : caret >= at.end ? caret + by : Math.min(caret, at.end + by));
   for (const scope of ['main', 'pane'] as const) swapWords(micKey(scope), before, next, move);
   line.choice.value = choiceAfterEdit(before, next, line.choice.peek(), Date.now(), dayZone.peek()); // a picked time stays with its line
@@ -73,11 +80,13 @@ function replace(line: Line, take: LineTake, words: string): void {
  */
 export async function lineSounds(text: string): Promise<{ files: Attachment[]; marks?: TextMarks }> {
   const late = new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SOUND_WAIT_MS); });
-  const standing = takes.flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
+  const author = localAuthor();
+  const standing = takes.filter((take) => take.author === author).flatMap((take) => { const at = place(text, take); return at ? [{ take, at }] : []; });
   const heard = await Promise.all(standing.map(async ({ take, at }) => {
     const file = await Promise.race([takeFile(take).catch(() => undefined), late]);
     return file ? [{ file, span: { ...at, file: file.fileId, ...(take.best ? { best: true as const } : {}) } }] : [];
   }));
+  if (author !== localAuthor()) return { files: [] };
   const files = heard.flat().map((one) => one.file);
   return files.length ? { files, marks: { dictated: heard.flat().map((one) => one.span) } } : { files };
 }

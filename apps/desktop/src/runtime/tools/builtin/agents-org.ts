@@ -28,7 +28,9 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { EFFORT_PROPERTY, MODEL_PROPERTY, failure, json } from '../types.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { pinFor } from './agent-pin.ts';
+import { agentByRef, managerRef, noAgent, severalNamed } from './agent-ref.ts';
 import { areaKind } from '../../org/spaces.ts';
+import { ROLE_MAX } from '../../org/validate.ts';
 import { SYSTEM_FILE } from '../../../shared/model/agent-core.ts';
 import { DOUBLE_TEMPLATE } from '../../../shared/model/agent-kind.ts';
 import type { Agent } from '../../../shared/model/org.ts';
@@ -63,9 +65,9 @@ export function startLine(name: string): string {
 
 const HIRE_PROPS = {
   name: { type: 'string', maxLength: 60, description: 'The name the hire goes by, as the person wants it: a first name ("Mara"), a role ("Firmenberater") or both. Without it the hire gets a free first name.' },
-  template: { type: 'string', description: 'A key from agents.templates.' }, role: { type: 'string', maxLength: 120, description: 'The job.' },
+  template: { type: 'string', description: 'A key from agents.templates.' }, role: { type: 'string', maxLength: ROLE_MAX, description: 'The job.' },
   instructions: { type: 'string', maxLength: 8000, description: 'Who the colleague is and for whom they work, in a few lines: it becomes their job under "# Me", and they grow it from there. Their first piece of work is a to-do of its own (tasks.save).' },
-  mode: { type: 'string' }, manager: { type: 'string', description: 'Default me; "" is the person.' },
+  mode: { type: 'string' }, manager: { type: 'string', description: 'Id or name; default me, "" is the person.' },
   space: { type: 'string', description: "Default the template's or its manager's space; a private one only from inside it." },
   device: { type: 'integer', minimum: 1, description: "The number of the PC it works on, with its turns, terminal and screen work; default this one. It stays there, also while that PC is off; agents.update moves it." },
   model: MODEL_PROPERTY, effort: EFFORT_PROPERTY,
@@ -83,7 +85,7 @@ const HIRE_ITEM = Object.fromEntries(Object.entries(HIRE_PROPS).map(([key, prop]
 function placement(args: Hire, ctx: ToolContext): { spaceId?: string; label?: string; error?: string } {
   const org = ctx.services.org;
   const spaces = org.spaces();
-  const boss = org.get(args.manager ?? ctx.agent.id);
+  const boss = org.get(args.manager === undefined ? ctx.agent.id : managerRef(ctx, args.manager));
   const home = spaces.find((space) => space.id === boss?.spaceId);
   const kind = areaKind(args.template ? org.templates().find((template) => template.key === args.template) : undefined);
   if (args.space) {
@@ -164,7 +166,9 @@ async function hire(args: Hire, ctx: ToolContext): Promise<HireResult> {
       return { ok: true, agentId: existing.id, name: existing.name, role: existing.role, spaceId: existing.spaceId, existing: true, note: `${existing.name} already works for the person; I talk to them instead of hiring another.` };
     }
   }
-  const managerId = args.manager ?? (template && BESIDE.has(template.key) ? '' : ctx.agent.id); // '' = reports to the person
+  const unclear = severalNamed(ctx, args.manager);
+  if (unclear) return { ok: false, hire: label, error: unclear };
+  const managerId = args.manager !== undefined ? managerRef(ctx, args.manager) : template && BESIDE.has(template.key) ? '' : ctx.agent.id; // '' = reports to the person
   const place = placement(args, ctx);
   if (place.error) return { ok: false, hire: label, error: place.error };
   const mode = args.mode === undefined ? undefined : knownMode(ctx.services, args.mode);
@@ -262,26 +266,29 @@ const archiveAgent = defineTool<{ agent?: string; successor?: string; reason: st
   description: 'Archives an agent or myself. The successor takes over role, reports and open tasks; without one they move up to the manager. Its running work ends at once; when I archive myself, my turn ends as soon as this call and any other of mine still running are over, so I say my last words before it.',
   inputSchema: {
     type: 'object',
-    properties: { agent: { type: 'string', description: 'Id or name; default me.' }, successor: { type: 'string' }, reason: { type: 'string', minLength: 3, maxLength: 300 } },
+    properties: { agent: { type: 'string', description: 'Id or name; default me.' }, successor: { type: 'string', description: 'Id or name.' }, reason: { type: 'string', minLength: 3, maxLength: 300 } },
     required: ['reason'], additionalProperties: false,
   },
   category: 'agents',
   needs: { gate: 'team' },
   describe: (args, ctx) => {
-    const id = args.agent ?? ctx.agent.id;
-    const name = ctx.services.org.get(id)?.name ?? id;
-    const successor = args.successor ? ` (successor ${ctx.services.org.get(args.successor)?.name ?? args.successor})` : '';
+    const agent = agentByRef(ctx, args.agent);
+    const id = agent?.id ?? args.agent ?? ctx.agent.id;
+    const name = agent?.name ?? id;
+    const successor = args.successor ? ` (successor ${agentByRef(ctx, args.successor)?.name ?? args.successor})` : '';
     return { summary: `Archive agent ${name}${successor}: ${clip(args.reason, 160)}`, resource: id, reversible: true, external: false };
   },
   async run(args, ctx) {
     const org = ctx.services.org;
-    const targetId = args.agent ?? ctx.agent.id;
-    const target = org.get(targetId);
-    if (!target || target.archivedAt) return failure('Agent not found.');
+    const target = agentByRef(ctx, args.agent);
+    if (!target) return failure(noAgent(ctx, args.agent));
+    if (target.archivedAt) return failure(`${target.name} is archived already.`);
+    const targetId = target.id;
     const active = org.list();
     if (active.length <= 1) return failure('The last agent stays.');
-    const successor = args.successor ? org.get(args.successor) : undefined;
-    if (args.successor && (!successor || successor.archivedAt)) return failure('Successor not found.');
+    const successor = args.successor ? agentByRef(ctx, args.successor) : undefined;
+    if (args.successor && !successor) return failure(`Successor: ${noAgent(ctx, args.successor)}`);
+    if (successor?.archivedAt) return failure(`The successor ${successor.name} is archived.`);
     const reports = active.filter((agent) => agent.managerId === targetId && agent.id !== successor?.id).map((agent) => agent.name);
     const archive = () => { org.archive(targetId, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason, ...(successor ? { successorId: successor.id } : {}) }); };
     if (targetId === ctx.agent.id) removingMyself(ctx.runId, archive); else archive();

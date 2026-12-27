@@ -16,6 +16,7 @@ import net from 'node:net';
 import type { RTCPeerConnection } from 'werift';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import type { DeviceSettings } from '../../../shared/model/system.ts';
+import { addressOf, phoneNets } from '../phone-nets.ts';
 
 export const MAX_CANDIDATES = 32;
 export const MAX_CONNECTIONS = 8;
@@ -51,9 +52,14 @@ export function allowedCandidate(line: string): string | undefined {
 /** The STUN list this PC uses (settings.devices.stun), or undefined while the WebRTC way is off (devices.rtc false). */
 export const rtcStun = (devices: DeviceSettings): readonly string[] | undefined => (devices.rtc === false ? undefined : devices.stun ?? DEFAULT_STUN);
 
+/** This phone's own addresses, which werift cannot see there (phone-nets.ts), without those that lead nowhere; [] on a PC: werift reads them itself. */
+const phoneHosts = (): string[] => (phoneNets()?.list() ?? []).flatMap((net) => net.addresses.map((text) => addressOf(text)?.address ?? '').filter((address) => allowedAddress(address, 1024)));
+
 /** werift's settings for one try: exactly these STUN servers, UDP only, the address filters. */
 export function peerConfig(stun: readonly string[]) {
+  const hosts = phoneHosts();
   return {
+    ...(hosts.length ? { iceAdditionalHostAddresses: hosts } : {}),
     iceServers: stun.length ? [{ urls: [...stun] }] : [],
     iceUseDefaultStunServer: false, // werift's default falls back to stun.l.google.com behind an empty list
     iceUseTcp: false,

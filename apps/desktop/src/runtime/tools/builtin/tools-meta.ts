@@ -58,6 +58,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.code': '2fa two-factor verification code otp sms login sign-in one-time passcode pin tan authenticator mfa',
   'phone.logcat': 'adb logcat Android logs diagnostics priority tag package autark app link',
   'phone.emulator': 'Android SDK emulator AVD boot headless virtual device',
+  'phone.script': 'run code javascript script android api gps location position coordinates sensor bluetooth permission gallery album photo picture video delete trash rename move sort find files on the phone',
   'phone.files': 'android phone files photos videos shared storage list copy pull download push upload resume',
   'phone.push_media': 'android phone gallery video photo picture song music save play open send movies mediastore',
   'phone.authenticator_code': '2fa authenticator totp code google microsoft authy aegis mfa stripe login sign-in',

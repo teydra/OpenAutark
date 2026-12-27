@@ -1,12 +1,13 @@
 // A chat's title as one member sees it, for runtime texts (B-050 K2): shared/text/chat-names.ts
 // displayTitle with the runtime's member names – an agent's name, a person's (F-52), a bridged
-// contact's label, the owner's profile name (else the people register's name for them, "CEO", as
+// contact's label, a plugin's "Title (plugin)", the owner's profile name (else the people register's name for them, "CEO", as
 // people/escalation.ts has no settings). A two-member room is named after the other member. A task's thread
 // (tasks/thread.ts) is named by its task – the task's title as it is now.
 // Owns: that lookup. Never: stores a title (the stored title stays what was named or derived).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
+import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/people.ts';
@@ -26,6 +27,7 @@ export function memberName(s: NameDeps, id: string): string | undefined {
     try { profile = s.settings?.get().profile?.name?.trim() || undefined; } catch { profile = undefined; }
     return profile ?? (s.people?.nameOf(id)?.trim() || undefined);
   }
+  if (isPluginAuthor(id)) return externalMemberLabel(id);
   if (id.startsWith('ext:')) return id.split(':').pop() || undefined; // the label ends the id
   if (isPersonId(id) || id === OWNER_ALIAS) return s.people?.nameOf(id); // 'owner': the CEO on an employee's PC
   return s.org?.get(id)?.name;

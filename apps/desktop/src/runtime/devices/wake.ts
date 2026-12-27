@@ -3,7 +3,8 @@
 // - wakeKey: this PC's wake helper key, made once and kept in kv (ns 'device', not synced); its public half goes out in
 //   this PC's caps (`wakeKey`, mesh.ts start), so my other PCs can reach the helper.
 // - wakeFileFor / writeWakeFile: on the person's quit (devices.bye, handlers/devices.ts) <data>/wake.json is written for
-//   the helper (sleeper.ts) when the meeting server is set and at least one own PC or phone is linked – else it is removed.
+//   the helper (sleeper.ts), and kept current while the app runs (wake-keeper.ts). 12.1.21 (24.12.2026): also without a meeting
+//   server or a linked device – the helper then connects to nothing and only starts what is open or due.
 //   W (19.11.2026, owner: "vom Handy … auch erwachen lassen. Auch wenn die App komplett zu ist"): my own paired phones are
 //   pinned too, so a phone wakes this PC itself through the meeting server when none of my PCs is online.
 // - sendWake: the Start button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
@@ -11,6 +12,8 @@
 //   meeting server needs no change.
 // - helperWaits (23.12.2026, devices.waiting): the same find without the wake. A helper that waits proves that the PC is on
 //   and only its Autark is closed – what the views may then say (ui/settings/device-start.ts). It starts nothing.
+// - startResting (24.12.2026, 12.1.3): the start this PC asks for by itself (rest-wake.ts). Its wake is marked, so the helper there
+//   decides by its own run-state.json: a resting company starts, one a person closed stays closed and says so.
 // Owns: the helper key, its file and the sending side of a wake. Never: logs or returns a private key, wakes another
 // person's PC (only my own linked PCs, CEO links), or starts anything on this PC.
 
@@ -23,6 +26,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { remoteIdOf } from '../remote/id.ts';
 import { b64url, exportPrivate, generateEd25519, rawPublic } from './keys.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
+import { WAKE_CLOSED } from '../../shared/model/wake.ts';
 import type { DeviceRecord } from './repo.ts';
 import { MAX_PINS, WAKE_FILE, signWake, wakeFpOf, type WakeFile } from './wake-sign.ts';
 
@@ -71,18 +75,23 @@ export const ownPc = (record: DeviceRecord): boolean =>
 const ownPhone = (record: DeviceRecord): boolean =>
   record.kind === 'phone' && !record.self && !record.revokedAt && record.status !== 'revoked' && !record.personId && Boolean(record.publicKey);
 
-/** The helper's file: undefined without a meeting server or without an own linked PC or phone (nobody could wake this one). */
-export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile | undefined {
+/** The helper's file: the meeting server when one is set, and my own linked PCs and phones as its pins (none: nobody could wake this one). */
+export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
   const pinned = [...input.devices.filter(ownPc), ...input.devices.filter(ownPhone)];
   const pins = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! })).slice(0, MAX_PINS);
-  return input.relay && pins.length ? { v: 1, relay: input.relay, key: input.key, pins } : undefined;
+  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), key: input.key, pins };
 }
 
 /** Writes (owner-only file mode where the system has one) or removes <dir>/wake.json; true when written. Never throws. */
 export function writeWakeFile(dir: string, file: WakeFile | undefined): boolean {
+  return applyWakeFile(dir, file) && Boolean(file);
+}
+
+/** For the keeper, removing the file (or finding it already gone) is a success too. */
+export function applyWakeFile(dir: string, file: WakeFile | undefined): boolean {
   const target = path.join(dir, WAKE_FILE);
   try {
-    if (!file) { rmSync(target, { force: true }); return false; }
+    if (!file) { rmSync(target, { force: true }); return true; }
     const temp = `${target}.${process.pid}.tmp`;
     writeFileSync(temp, `${JSON.stringify(file)}\n`, { encoding: 'utf8', mode: 0o600 });
     try { chmodSync(temp, 0o600); } catch { /* Windows: the profile folder's own rights */ }
@@ -95,11 +104,13 @@ export function writeWakeFile(dir: string, file: WakeFile | undefined): boolean 
 
 /** What sendWake needs of the meeting server connection (rendezvous/relay-client.ts RelayClient has both). */
 export interface Waker {
+  state?(): { status: string }; // a file visit waits for the connection on a cold start
   find(remoteId: string, signal?: AbortSignal): Promise<Array<{ fp: string; pub: string; box: string }>>;
   request(fp: string, box: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
 }
 
-const unavailable = (message: string, deviceId?: string) => new WorkforceError('unavailable', message, deviceId ? { details: { deviceId } } : undefined);
+/** `more`: `silent` – no helper waits there; `answered` – its helper did, so that PC is on (wol.ts wakeOwn, sync/wake-near.ts). */
+const unavailable = (message: string, deviceId: string, more: { silent?: true; answered?: true } = {}) => new WorkforceError('unavailable', message, { details: { deviceId, ...more } });
 
 /** The helper of a linked own PC at the meeting server, found under its key; `entry` is undefined when none waits there. */
 async function findHelper(waker: Waker | undefined, record: DeviceRecord | undefined, signal?: AbortSignal) {
@@ -116,10 +127,24 @@ export async function helperWaits(waker: Waker | undefined, device: DeviceRecord
   return Boolean((await findHelper(waker, device, AbortSignal.timeout(timeoutMs))).entry);
 }
 
-/** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed. */
-export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number): Promise<void> {
+/**
+ * What came of a start this PC asked for by itself: 'taken' – the helper there starts the app; 'left' – nothing to start: a person closed
+ * it there, it is here already or it is no own PC; 'unreached' – no helper answered (that PC is off, asleep or offline, or on its way).
+ */
+export type Asked = 'taken' | 'left' | 'unreached';
+
+/** The start of an own PC whose company may rest, when this PC has something for it (rest-wake.ts); `markedWake` sends the wake (sendWake, `auto`). */
+export async function startResting(record: DeviceRecord | undefined, online: boolean, markedWake: () => Promise<void>): Promise<Asked> {
+  if (!record || !ownPc(record) || online) return 'left';
+  try { await markedWake(); return 'taken'; } catch (error) { return error instanceof WorkforceError && error.details?.closed === true ? 'left' : 'unreached'; }
+}
+
+/** One wake to a linked own PC's helper: found at the meeting server under its key, then the signed wake, sealed; `auto`: this PC asks by itself. */
+export async function sendWake(waker: Waker | undefined, device: DeviceRecord | undefined, sign: (data: Uint8Array) => Uint8Array, now: number, auto = false): Promise<void> {
   const { record, fp, entry } = await findHelper(waker, device);
-  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id);
-  const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18))), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown } | undefined;
-  if (reply?.ok !== true) throw unavailable(`${record.name} did not accept the start.`, record.id);
+  if (!entry) throw unavailable(`${record.name} does not answer: it is off, asleep or offline, or Autark was not closed normally there.`, record.id, { silent: true });
+  const reply = await waker!.request(fp, entry.box, signWake(sign, fp, entry.box, now, b64url(randomBytes(18)), auto), { timeoutMs: WAKE_REPLY_MS }) as { ok?: unknown; error?: { code?: unknown } } | undefined;
+  if (reply?.ok === true) return;
+  if (reply?.error?.code === WAKE_CLOSED) throw new WorkforceError('unavailable', `Autark was closed on ${record.name}.`, { details: { deviceId: record.id, closed: true, answered: true } });
+  throw unavailable(`${record.name} did not accept the start.`, record.id, { answered: true });
 }

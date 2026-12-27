@@ -27,6 +27,8 @@ public final class DotCall {
      *  and the app has to come up. */
     public enum Over { NO, ENDED, FAILED, APP }
 
+    private String chat; // the bubble’s target: End on the page may belong to a different chat
+    private boolean hungUp; // the page is stopping on purpose: do not retry a quiet start or report a failure
     private boolean asked;    // a call of the bubble's is on its way or runs
     private boolean live;     // it was connected
     private boolean pageCall; // the page holds a call now
@@ -47,7 +49,9 @@ public final class DotCall {
      * once the voice is connected. While the page already holds a call the app stays: the page swaps one call for the other,
      * and from the background the new one would not get the microphone.
      */
-    void ask(boolean fromOutside, long now) {
+    void ask(String target, boolean fromOutside, long now) {
+        chat = target;
+        hungUp = false;
         asked = true;
         live = false;
         back = fromOutside && !pageCall;
@@ -60,10 +64,16 @@ public final class DotCall {
     }
 
     /** The tap on Call, with the page alive behind the app the person is in: it takes the call there. */
-    void askQuiet(long now) {
-        ask(false, now);
+    void askQuiet(String target, long now) {
+        ask(target, false, now);
         quiet = true;
         changed();
+    }
+
+    /** The person ended the call on the page or in the notice. This arrives just before the page says its voice is off.
+     *  Unlike End on the dot, it needs no stop sent back to the page. */
+    public void hungUp(String target) {
+        if (asked && pageCall && target != null && target.equals(chat)) hungUp = true;
     }
 
     /** The page's voice now: `call` while it holds a call, `connected` once that call's voice is up. */
@@ -119,6 +129,13 @@ public final class DotCall {
         return pageCall;
     }
 
+    /** How long the page may still start the call of `target`, counted from the tap; 0 once the bubble gave it up, -1 when it
+     *  asked for no call there. A call ended on the dot counts on: the page's late start is stopped then (heard). */
+    public long startLeft(String target, long now) {
+        if (target == null || !target.equals(chat)) return -1;
+        return asked || unwanted ? Math.max(0, askedAt + START_MS - now) : 0;
+    }
+
     boolean active() { return asked; }
 
     Dot dot() {
@@ -129,6 +146,7 @@ public final class DotCall {
     /** How long until due() may say the call is over; -1 while the page holds it (or none is asked). */
     long overIn(long now) {
         if (!asked || pageCall) return -1;
+        if (hungUp) return 0;
         long until = goneAt >= 0 ? goneAt + GAP_MS : askedAt + (quiet ? QUIET_MS : START_MS);
         return Math.max(0, until - now);
     }
@@ -136,7 +154,7 @@ public final class DotCall {
     /** Says once that the call is over: the page's voice stayed off, or never came. */
     Over due(long now) {
         if (overIn(now) != 0) return Over.NO;
-        Over over = live ? Over.ENDED : quiet ? Over.APP : Over.FAILED;
+        Over over = live || hungUp ? Over.ENDED : quiet ? Over.APP : Over.FAILED;
         asked = false;
         back = false;
         changed();

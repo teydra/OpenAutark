@@ -3,7 +3,8 @@
 // It speaks exactly the protocol of runtime/devices/sleeper.ts + sleeper-main.ts and reads the same files:
 //   <data>\wake.json      the meeting server's address, the helper's own Ed25519 key (low value: it can only stand at the meeting
 //                         server and hear wakes) and the pins (the public keys of my own linked PCs and paired phones)
-//   <data>\run-state.json the app's own mark ('running' + a live pid ends this helper; the app is up)
+//   <data>\run-state.json the app's own mark ('running' + a live pid ends this helper; the app is up). Its 'quit' by 'rest' is a company
+//                         that stands still (shared/model/company-rest.ts); with awake:true this PC is to stay awake meanwhile
 //   <data>\work-state.json whether AI work was still open and when the next due time comes (12.1.3, 23.12.2026)
 //   <data>\next-due.json  the next due time alone: read only when an older version left no work-state.json
 //   <data>\relay-address.json  the meeting server's addresses of the last connection that worked, for a PC whose name lookup fails (12.1.8,
@@ -12,10 +13,17 @@
 //   <data>\logs\sleeper.log  its few lines, never a key.
 // One outbound WebSocket to the meeting server under the helper's key: signed challenge -> hello (findable, no peers) -> ready;
 // then it takes one kind of message: a sealed 'pair' request from a pinned key that carries a wake – fresh (60 s), once per nonce,
-// with the pin's Ed25519 signature over this helper's key, this session's box key, the time and the nonce (wf-wake-v1|...).
+// with the pin's Ed25519 signature over this helper's key, this session's box key, the time and the nonce (wf-wake-v1|...), and over the
+// mark `auto` of a wake that no person asked for.
 // Without a wake it starts the app when its company is needed (Life.NeedOf, the twin of shared/model/company-need.ts): AI work was still
 // open, or a due time came, also one that passed while the PC was off. It looks at its start and when work-state.json or run-state.json
 // changes, and arms one timer. Every start is one in the background (--background): no window jumps up on a PC someone works on.
+// While run-state.json says 'rest' with awake:true it holds this PC awake (12.1.3, 24.12.2026) by the app's own rule (runtime/day/keep-awake.ts):
+// a power request on mains power, an unknown power line counting as mains; the screen may turn off. It looks whenever it looks at something
+// else (a change of those files, each probe, each reconnect), so a change of the power line shows within about a minute, and lets go when
+// the run state says anything else and when it ends.
+// 12.1.21 (24.12.2026): a wake file without a meeting server or without pins is a company nobody could wake (WakeFile.Wakeable). Its helper
+// opens no connection: it keeps the time for what is open or due (Program.Watch) and looks at everything else once a minute.
 // Command line: AutarkWakeHelper.exe <data>\wake.json --app <path to Autark.exe> -- <the app's own start arguments>
 // Exit code (the broker's Waker.cs reads it): 0 for every end that is meant – the app already runs (every logon with autostart), a wake
 // was taken and the app started, another helper took over (4009), the single-instance mutex is held, nothing to wait for (no wake file,
@@ -23,10 +31,12 @@
 //
 // What a wake can do (Konrad's rules, 27.11.2026):
 //  1. Exactly one thing: start THE registered app (--app, set by the broker from the registration) for the signed-in person,
-//     with the registered arguments and --background. The wake takes no parameter, path or command: only op, at, nonce and sig are read.
+//     with the registered arguments and --background (--rest-only for automatic wakes). Only op, at, nonce, sig and auto are
+//     read, and auto can only keep it from starting: a PC that asks by itself starts a company that rests, never one a person closed.
 //  2. Only real wakes count: a sender that is no pin, a body that does not open, a bad or foreign signature, a stale or repeated
 //     wake is dropped WITHOUT any answer (the old helper answered 'forbidden'/'stale'). Work for pinned senders is throttled
-//     (a burst of 6, then one per 5 s), and after one accepted wake nothing else is taken for 30 s.
+//     (a burst of 6, then one per 5 s), and after a person's wake nothing else is taken for 30 s. A wake with auto never holds up a
+//     person's Start: a closed company answers 'closed', and even a start for a resting one can still be declined by Quit.
 //  3. Windows only. Mac and Linux have no broker and keep the Node helper (launchd / systemd --user); the broker falls back to
 //     the Node helper when this program is missing or does not start.
 // Memory: no JSON/crypto package, no ClientWebSocket, no regex, no LINQ; one thread reads the socket, a timer for the next
@@ -713,6 +723,9 @@ namespace AutarkWake
         public byte[] Pub;
         public string Fp;
         public List<WakePin> Pins = new List<WakePin>();
+
+        /// Somebody could wake this PC: a meeting server (Relay is null while none is set) and a device of mine (wake-sign.ts wakeable).
+        public bool Wakeable { get { return Relay != null && Pins.Count > 0; } }
     }
 
     public static class WakeRules
@@ -770,8 +783,8 @@ namespace AutarkWake
             return true;
         }
 
-        /// The helper's file as far as it is valid (null: no wake helper for this PC). Same rules as wake-sign.ts parseWakeFile; on top the
-        /// private key must be Ed25519 and belong to the public key it names.
+        /// The helper's file as far as it is valid (null: no wake helper for this PC); without a meeting server or pins it still counts
+        /// (WakeFile.Wakeable). Same rules as wake-sign.ts parseWakeFile; on top the private key must be Ed25519 and belong to the public key it names.
         public static WakeFile Parse(string text)
         {
             if (text == null || text.Length > MaxFileBytes) return null;
@@ -780,7 +793,7 @@ namespace AutarkWake
             if (map == null) return null;
             double? version = MiniJson.Num(map, "v");
             string relay = MiniJson.Str(map, "relay");
-            if (version != 1 || !IsRelayUrl(relay)) return null;
+            if (version != 1 || (map.ContainsKey("relay") && !IsRelayUrl(relay))) return null;
             object keyObject;
             Dictionary<string, object> key = map.TryGetValue("key", out keyObject) ? keyObject as Dictionary<string, object> : null;
             if (key == null) return null;
@@ -816,7 +829,7 @@ namespace AutarkWake
                 file.Pins.Add(entry);
                 if (file.Pins.Count >= MaxPins) break;
             }
-            return file.Pins.Count > 0 ? file : null;
+            return file;
         }
 
         public static bool SameBytes(byte[] a, byte[] b)
@@ -827,8 +840,16 @@ namespace AutarkWake
             return diff == 0;
         }
 
-        /// What a waker signs (shared/model/wake.ts wakeText).
-        public static string WakeText(string wakeFp, string box, string at, string nonce) { return "wf-wake-v1|" + wakeFp + "|" + box + "|" + at + "|" + nonce; }
+        /// What a waker signs (shared/model/wake.ts wakeText). `auto`: no person asked for this wake.
+        public static string WakeText(string wakeFp, string box, string at, string nonce, bool auto) { return "wf-wake-v1|" + wakeFp + "|" + box + "|" + at + "|" + nonce + (auto ? "|auto" : ""); }
+
+        /// The PC that sent this wake asked by itself (wake-sign.ts byItself): it may start a company that rests, not one that was closed.
+        public static bool ByItself(object body)
+        {
+            Dictionary<string, object> o = body as Dictionary<string, object>;
+            object flag;
+            return o != null && o.TryGetValue("auto", out flag) && flag is bool && (bool)flag;
+        }
 
         static bool NonceOk(string nonce)
         {
@@ -853,7 +874,7 @@ namespace AutarkWake
             if (sig == null || sig.Length > 128 || !B64.Charset(sig)) return false;
             byte[] sigBytes;
             try { sigBytes = B64.Dec(sig); } catch (Exception) { return false; }
-            byte[] text = Encoding.UTF8.GetBytes(WakeText(wakeFp, box, MiniJson.Number(at.Value), nonce));
+            byte[] text = Encoding.UTF8.GetBytes(WakeText(wakeFp, box, MiniJson.Number(at.Value), nonce, ByItself(body)));
             if (!Ed25519.Verify(pin.Pub, text, sigBytes)) return false;
             Prune(seen, nowMs);
             seen[nonce] = nowMs;
@@ -900,9 +921,12 @@ namespace AutarkWake
     public sealed class WakeCore
     {
         public const long HoldAfterWakeMs = 30000;
+        /// The answer to a wake a PC sent by itself while the company does not rest (sleeper.ts CLOSED).
+        const string Closed = "{\"ok\":false,\"error\":{\"code\":\"closed\",\"message\":\"Autark was closed there, so only a person starts it.\"}}";
         readonly WakeFile file;
         readonly Func<long> now;
         readonly Action<string> log;
+        readonly Func<bool> rests;
         readonly Dictionary<string, long> seen = new Dictionary<string, long>();
         readonly Throttle throttle = new Throttle(6, 5000);
         PairBox box = new PairBox();
@@ -912,7 +936,8 @@ namespace AutarkWake
         public int Dropped;
         int probeRef;
 
-        public WakeCore(WakeFile file, Func<long> now, Action<string> log) { this.file = file; this.now = now; this.log = log ?? (s => { }); }
+        /// `rests`: whether the company rests right now, asked at each wake that carries the mark.
+        public WakeCore(WakeFile file, Func<long> now, Action<string> log, Func<bool> rests) { this.file = file; this.now = now; this.log = log ?? (s => { }); this.rests = rests; }
 
         /// A new connection: a new box key (the old session's wakes no longer verify) and not ready until the server says so.
         public void NewSession() { box = new PairBox(); Ready = false; }
@@ -930,10 +955,10 @@ namespace AutarkWake
         string Sign(string text) { return B64.Enc(Ed25519.Sign(file.Seed, Encoding.UTF8.GetBytes(text))); }
 
         /// The text to send back (or null), for one text frame from the meeting server. `wake` is true when a valid wake was taken: the
-        /// caller sends the answer, then starts the app once.
-        public string OnFrame(string text, out bool wake)
+        /// caller sends the answer, then starts the app once. `restOnly` carries the automatic wake restriction into that start.
+        public string OnFrame(string text, out bool wake, out bool restOnly)
         {
-            wake = false;
+            wake = restOnly = false;
             Dictionary<string, object> frame;
             try { frame = MiniJson.Parse(text) as Dictionary<string, object>; } catch (Exception) { return null; }
             if (frame == null) return null;
@@ -946,13 +971,13 @@ namespace AutarkWake
                     + ",\"box\":" + MiniJson.Quote(box.PubText) + ",\"boxSig\":" + MiniJson.Quote(Sign("wf-relay-v1|box|" + box.PubText)) + ",\"peers\":[],\"findable\":true}";
             }
             if (type == "ready") { Ready = true; log("waiting for a wake at the meeting server"); return null; }
-            if (type == "pair") return Pair(frame, out wake);
+            if (type == "pair") return Pair(frame, out wake, out restOnly);
             return null;
         }
 
-        string Pair(Dictionary<string, object> frame, out bool wake)
+        string Pair(Dictionary<string, object> frame, out bool wake, out bool restOnly)
         {
-            wake = false;
+            wake = restOnly = false;
             long t = now();
             string from = MiniJson.Str(frame, "from");
             bool pinned = false;
@@ -963,12 +988,13 @@ namespace AutarkWake
             PairCipher cipher = box.FromSender(e, PairBox.PairInfo);
             object body = cipher == null ? null : cipher.OpenJson(c);
             if (body == null || !WakeRules.Check(body, from, file.Pins, file.Fp, box.PubText, t, seen)) { Dropped++; return null; }
-            lastWake = t;
-            wake = true;
-            log("woken by a linked PC: starting the app");
+            restOnly = WakeRules.ByItself(body);
+            wake = !restOnly || rests();
+            if (wake && !restOnly) lastWake = t;
+            log(wake ? "woken by a linked PC: starting the app" : "a linked PC asked by itself, and this company was closed: it stays closed");
             object reference;
             frame.TryGetValue("ref", out reference);
-            return "{\"t\":\"pairReply\"" + (frame.ContainsKey("ref") ? ",\"ref\":" + MiniJson.Write(reference) : "") + ",\"c\":" + MiniJson.Quote(cipher.SealText("{\"ok\":true}")) + "}";
+            return "{\"t\":\"pairReply\"" + (frame.ContainsKey("ref") ? ",\"ref\":" + MiniJson.Write(reference) : "") + ",\"c\":" + MiniJson.Quote(cipher.SealText(wake ? "{\"ok\":true}" : Closed)) + "}";
         }
     }
 
@@ -980,6 +1006,7 @@ namespace AutarkWake
         public double? At, Pid;
         public string By;
         public double? Fails; // unexpected ends in a row the app counted at its starts
+        public bool Awake; // a rest on a PC the person set to stay awake
 
         public static RunStateFile Parse(string text)
         {
@@ -992,6 +1019,8 @@ namespace AutarkWake
             state.Pid = MiniJson.Num(map, "pid");
             state.By = MiniJson.Str(map, "by");
             state.Fails = MiniJson.Num(map, "fails");
+            object flag;
+            state.Awake = map.TryGetValue("awake", out flag) && flag is bool && (bool)flag;
             return state;
         }
     }
@@ -1022,6 +1051,13 @@ namespace AutarkWake
             return state.Pid == null || alive((long)state.Pid.Value);
         }
 
+        /// The app ended because its company stands still (sleeper-life.ts resting); an unreadable run state is no rest.
+        public static bool Resting(RunStateFile run) { return run != null && run.State == "quit" && run.By == "rest"; }
+
+        /// This PC is held awake for a resting company: the person set it to stay awake, and it is not on battery (`acLine`: 0 = battery,
+        /// 1 = mains, anything else = unknown and counts as mains, as in runtime/day/keep-awake.ts).
+        public static bool HoldAwake(RunStateFile run, int acLine) { return Resting(run) && run.Awake && acLine != 0; }
+
         /// sleeper.json names another live helper.
         public static bool OtherHelper(long? markPid, long self, Func<long, bool> alive) { return markPid != null && markPid.Value != self && alive(markPid.Value); }
 
@@ -1051,13 +1087,17 @@ namespace AutarkWake
             double from = Math.Max(now, HoldUntil(run, stopped, since));
 
             object flag;
-            Need open = work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held ? new Need(from, "open") : null;
+            if (work != null && work.TryGetValue("open", out flag) && flag is bool && (bool)flag && !held) return new Need(from, "open");
             double? next = Time(work != null ? MiniJson.Num(work, "next") : nextDue);
             // due before the last start or quit: the running app had it already – unless its word is older than that time: it never got to it
             double? word = Time(work != null ? MiniJson.Num(work, "at") : null);
             bool fresh = next != null && (stopped == null ? next.Value > now : next.Value > stopped.Value || (word != null && word.Value < next.Value));
             Need due = fresh ? new Need(Math.Max(Math.Max(next.Value, from), held && stopped != null ? stopped.Value + PersonSettleMs : 0), "due") : null;
-            return open != null && due != null ? (due.At < open.At ? due : open) : open ?? due;
+            if (!Resting(run) || work == null || (work.TryGetValue("removed", out flag) && flag is bool && (bool)flag)) return due;
+            double? filesAt = Time(MiniJson.Num(work, "filesAt"));
+            if (filesAt == null) return due;
+            double at = Math.Max(filesAt.Value, from);
+            return due != null && due.At <= at ? due : new Need(at, "files");
         }
 
         /// Until when nothing starts it: an update still installing, or too many unexpected ends in a row.
@@ -1484,6 +1524,49 @@ namespace AutarkWake
             return now - (long)GetTickCount64();
         }
 
+        // REASON_CONTEXT with a simple string (Flags 1); 32 bytes with the larger half of its union
+        [StructLayout(LayoutKind.Sequential, Size = 32)]
+        struct ReasonContext
+        {
+            public uint Version, Flags;
+            [MarshalAs(UnmanagedType.LPWStr)] public string Reason;
+        }
+        const int SystemRequired = 1; // PowerRequestSystemRequired: the PC does not fall asleep by itself, its screen still turns off
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr PowerCreateRequest(ref ReasonContext reason);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerSetRequest(IntPtr request, int type);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerClearRequest(IntPtr request, int type);
+        [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus([Out] byte[] status);
+        static IntPtr request = IntPtr.Zero;
+
+        /// The power line as Windows tells it: 0 = battery, 1 = mains, 255 = unknown (also when it cannot say).
+        public static int AcLine()
+        {
+            byte[] status = new byte[12]; // SYSTEM_POWER_STATUS, its first byte is ACLineStatus
+            return GetSystemPowerStatus(status) ? status[0] : 255;
+        }
+
+        /// Holds this PC awake, or lets it sleep again; false = Windows refused the request. One caller at a time (Program.StayAwake).
+        public static bool StayAwake(bool on)
+        {
+            if (on && request == IntPtr.Zero)
+            {
+                ReasonContext reason = new ReasonContext();
+                reason.Flags = 1;
+                reason.Reason = "Autark keeps this device awake"; // what `powercfg /requests` shows, the app's own words (keep-awake.ts)
+                IntPtr made = PowerCreateRequest(ref reason);
+                if (made == IntPtr.Zero || made == (IntPtr)(-1)) return false;
+                if (!PowerSetRequest(made, SystemRequired)) { CloseHandle(made); return false; }
+                request = made;
+            }
+            else if (!on && request != IntPtr.Zero)
+            {
+                PowerClearRequest(request, SystemRequired);
+                CloseHandle(request);
+                request = IntPtr.Zero;
+            }
+            return true;
+        }
+
         /// Hands back the pages this process does not need right now (they come back from the standby list when touched).
         public static void Trim()
         {
@@ -1502,8 +1585,6 @@ namespace AutarkWake
         static List<string> appArgs = new List<string>();
         static volatile bool ended;
         static readonly ManualResetEvent endSignal = new ManualResetEvent(false);
-        static readonly object startGate = new object();
-        static bool starting;
         static WsClient client;
         static string markFile = "";
         static long startedAt, since;
@@ -1514,7 +1595,10 @@ namespace AutarkWake
         static System.Threading.Timer lookTimer;
         static Need armed;
         static string armedWhat = "", planned = "";
-        static bool needed;
+        static bool starting;
+        static long retryFilesAt;
+        static readonly object awakeGate = new object(); // taken last: nothing below it takes another
+        static bool awake, refused;
 
         static long NowMs() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; }
 
@@ -1573,7 +1657,20 @@ namespace AutarkWake
 
         static bool AppAlive(long pid) { return Procs.Alive(pid, Path.GetFileName(appExe), AppImage); }
         static bool HelperAlive(long pid) { return Procs.Alive(pid, ownImage, AppImage); }
-        static bool Running() { return Life.AppRunning(RunStateFile.Parse(Read("run-state.json")), AppAlive); }
+        static RunStateFile RunState() { return RunStateFile.Parse(Read("run-state.json")); }
+        static bool Running() { return Life.AppRunning(RunState(), AppAlive); }
+
+        /// Holds this PC awake, or lets go, as the run state and the power line say now (Life.HoldAwake). A change is logged, a refusal once.
+        static void StayAwake()
+        {
+            lock (awakeGate)
+            {
+                bool want = !ended && Life.HoldAwake(RunState(), Procs.AcLine());
+                if (want == awake) return;
+                if (Procs.StayAwake(want)) { awake = want; refused = false; Log(want ? "keeping this PC awake" : "this PC may sleep again"); }
+                else if (!refused) { refused = true; Log("Windows did not let this PC be kept awake"); }
+            }
+        }
 
         static long? MarkPid()
         {
@@ -1590,19 +1687,28 @@ namespace AutarkWake
             catch (Exception) { }
         }
 
-        /// The app with its registered arguments, in the background (no window), once: never while it runs, never twice at the same time.
-        static void StartApp()
+        /// True only for an unconditional start: the caller can then end this helper. The timer and the relay share one retry limit.
+        static bool StartApp(bool restOnly)
         {
-            lock (startGate)
+            lock (lookGate)
             {
-                if (starting || Running() || Gone()) return; // a removed company is never started again
-                starting = true;
+                if (ended || starting) return false;
+                if (Running() || Gone()) { End(); return false; }
+                if (restOnly)
+                {
+                    long now = NowMs();
+                    if (now < retryFilesAt) return false;
+                    retryFilesAt = now + Life.DueTickMs;
+                    lookTimer.Change(ChangedMs, Timeout.Infinite); // Quit can decline this start: re-arm for the next task or retry
+                }
+                else starting = true;
             }
             try
             {
                 StringBuilder args = new StringBuilder();
                 foreach (string arg in appArgs) args.Append(Life.Quote(arg)).Append(' ');
                 args.Append("--background");
+                if (restOnly) args.Append(" --rest-only"); // Quit may replace rest before the app gets the single-instance lock
                 ProcessStartInfo info = new ProcessStartInfo(appExe, args.ToString());
                 info.UseShellExecute = false;
                 info.WorkingDirectory = Path.GetDirectoryName(appExe);
@@ -1613,12 +1719,14 @@ namespace AutarkWake
                 Process.Start(info).Dispose();
             }
             catch (Exception e) { Log("app launch failed: " + e.GetType().Name); }
+            return !restOnly;
         }
 
         static void End()
         {
             if (ended) return;
             ended = true;
+            StayAwake();
             Log("ending");
             endSignal.Set();
             WsClient current = client;
@@ -1674,7 +1782,7 @@ namespace AutarkWake
             catch (Exception) { /* no watch: the helper waits on; a wake while the app runs changes nothing (single instance, in the background) */ }
             Log("started (pid " + Process.GetCurrentProcess().Id + ")");
             Look();
-            Connections(wake);
+            if (wake.Wakeable) Connections(wake); else Watch();
             Unmark();
             return 0;
         }
@@ -1696,22 +1804,31 @@ namespace AutarkWake
             return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(at).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         }
 
-        /// Is the company needed (Life.NeedOf)? Now: start it and end. Later: the one timer looks again then. Not at all: only a change does.
+        /// Is the company needed (Life.NeedOf)? Only an unconditional start ends the wait without a running mark.
         static void Look()
         {
+            bool restOnly;
             lock (lookGate)
             {
-                if (ended || needed) return;
+                if (ended || starting) return;
                 if (Running() || Gone()) { End(); return; }
+                StayAwake();
                 long now = NowMs();
                 // a start whose time has come is kept: without a run state the rule takes a time that just passed for an old one
-                if (armed == null || now < armed.At)
+                if (armed == null || now < armed.At || armed.Why == "files") // recheck rest even at the file slot: Quit cancels it
                 {
                     Dictionary<string, object> work = Map(Read("work-state.json"));
+                    // Hold back only the file slot in this snapshot: earlier scheduled work must still win.
+                    if (now < retryFilesAt && MiniJson.Num(work, "filesAt") < retryFilesAt) work["filesAt"] = (double)retryFilesAt;
                     double? nextDue = MiniJson.Num(Map(Read("next-due.json")), "at");
-                    armed = Life.NeedOf(work, nextDue, RunStateFile.Parse(Read("run-state.json")), now, since);
-                    if (armed == null) return;
-                    armedWhat = armed.Why == "open" ? "open work" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
+                    armed = Life.NeedOf(work, nextDue, RunState(), now, since);
+                    if (armed == null)
+                    {
+                        // A missed change or failed read after a conditional start need not be followed by another change.
+                        if (retryFilesAt > 0) lookTimer.Change(Life.DueTickMs, Timeout.Infinite);
+                        return;
+                    }
+                    armedWhat = armed.Why == "open" ? "open work" : armed.Why == "files" ? "files" : "scheduled work of " + Iso((work != null ? MiniJson.Num(work, "next") : nextDue).Value);
                 }
                 if (now < armed.At)
                 {
@@ -1721,10 +1838,10 @@ namespace AutarkWake
                     lookTimer.Change(Life.DueDelay(armed.At, now), Timeout.Infinite);
                     return;
                 }
-                needed = true;
+                restOnly = armed.Why == "files";
+                Log(armedWhat + ": starting the app");
             }
-            Log(armedWhat + ": starting the app");
-            StartApp();
+            if (!StartApp(restOnly)) return;
             Thread.Sleep(1000);
             End();
         }
@@ -1785,9 +1902,18 @@ namespace AutarkWake
             catch (Exception) { /* not kept: the next connection tries again */ }
         }
 
+        /// Nobody could wake this PC: no connection, only a look once a probe interval at what a watch may miss – the company is gone, the app
+        /// runs, something is needed, the power line changed. Work that is due has its own timer (Look).
+        static void Watch()
+        {
+            int probeMs = TimingSwitch("AUTARK_WAKE_PROBE_MS", 60000);
+            Procs.Trim();
+            while (!endSignal.WaitOne(probeMs)) Look();
+        }
+
         static void Connections(WakeFile wake)
         {
-            WakeCore core = new WakeCore(wake, NowMs, Log);
+            WakeCore core = new WakeCore(wake, NowMs, Log, () => Life.Resting(RunState()));
             int attempt = 0;
             int watchdogMs = TimingSwitch("AUTARK_WAKE_WATCHDOG_MS", 90000);
             int probeMs = TimingSwitch("AUTARK_WAKE_PROBE_MS", 60000);
@@ -1807,6 +1933,7 @@ namespace AutarkWake
                     probe = new System.Threading.Timer(delegate
                     {
                         if (!ended && Gone()) { End(); return; } // a <data> moved to the recycle bin sends the watch nothing
+                        StayAwake(); // the power line may have changed
                         try { if (core.Ready && !ended) ws.SendText(core.ProbeFrame()); }
                         catch (Exception) { /* a dead connection: the watchdog or the reader notices */ }
                     }, null, probeMs, probeMs);
@@ -1815,8 +1942,8 @@ namespace AutarkWake
                     {
                         string text = ws.ReadText();
                         if (text == null) continue;
-                        bool woke;
-                        string reply = core.OnFrame(text, out woke);
+                        bool woke, restOnly;
+                        string reply = core.OnFrame(text, out woke, out restOnly);
                         if (core.Ready)
                         {
                             attempt = 0;
@@ -1824,9 +1951,8 @@ namespace AutarkWake
                             noted = true;
                         }
                         if (reply != null) ws.SendText(reply);
-                        if (woke)
+                        if (woke && StartApp(restOnly))
                         {
-                            StartApp();
                             Thread.Sleep(500); // the answer is on its way
                             ws.Close(1000);
                             End();
@@ -1847,6 +1973,7 @@ namespace AutarkWake
                 client = null;
                 if (ended) break;
                 if (Gone()) { End(); break; }
+                StayAwake();
                 int delay = BackoffMs[Math.Min(attempt, BackoffMs.Length - 1)];
                 attempt++;
                 Procs.Trim();

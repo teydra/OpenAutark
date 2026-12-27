@@ -8,12 +8,15 @@
 // entry) says what this PC holds; the one scanner (files/scan.ts) finds changes by size, mtime and ctime, then by hash, and its
 // guard keeps every look, piece served, pull and removal off a path that leads through a link (never a change, never a
 // failure). A change is seen by the data folder watcher's tap (when there is one) and the owners' events within a second,
-// and every root is looked at again before each link-up (refresh). Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one
-// goes out only while it is the text the app accepted, its entry hashes exactly that text, and a pulled one is accepted
-// (security/topics.ts) before it is put in place. The merge rule is in the write: the newer version wins (the unit's
-// version order; at the first sync the older device's); a file saved here since its last look is a change of its own –
-// the later writer wins (over a removal too), and one saved here while its pull ran stays – what stays travels back ('kept'). A pull that
-// failed is answered as failed and comes again (engine retry, then the next link-up).
+// and every root is looked at again before each link-up (refresh); one pass runs and one waits, however many are asked for
+// (scans.ts), and both end with the sync. Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one goes out only while it is the text the app accepted, its
+// entry hashes exactly that text, and a pulled one is accepted (security/topics.ts) before it is put in place. The merge
+// rule is in the write: the newer version wins (the unit's version order; at the first sync the older device's); a file
+// saved here since its last look is a change of its own – the later writer wins (over a removal too), and one saved here
+// while its pull ran stays – what stays travels back ('kept'). A pull that failed is answered as failed and comes again
+// (engine retry, then the next link-up). What arrives for one path is written one after the other: two runs side by side
+// (a link that moved, two PCs) never take each other's file for a save here.
+// One that waits too long for its turn is answered as failed, so nothing else waits with it.
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
 import { createHash } from 'node:crypto';
@@ -22,19 +25,27 @@ import { lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
+import { keyedQueue } from '../../../../shared/serial.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { DevicesRepo } from '../../repo.ts';
-import { Guard, MAX_FILES, ROOTS, look, pull, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Seen } from '../../files/index.ts';
+import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
+import { allowanceOf } from '../../folders/allowance.ts';
 import { blobPiece } from '../blobs.ts';
 import { linkOf } from '../home.ts';
+import { Waits, bring } from '../lane.ts';
 import { homePiece } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { scanLine } from './scans.ts';
 import { SHA256, unref } from '../../basics.ts';
 
 const DATA = ROOTS.data;
 const NS = 'sync.files';
 const PREFIX = 'data:';
+/** The largest piece over the tunnel for a device that names no size: a message does not wait long behind it. */
+const FAR_PIECE = 128 * 1024;
+/** A write that waits longer for its path is answered as failed and comes again: the lines behind it in its run go on. */
+const TURN_MS = 5_000;
 
 /** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
 export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
@@ -42,6 +53,8 @@ export interface FileOptions {
   tap?: WatcherTap;
   /** The rename that puts a pulled file in place (tests make it refuse; default the writer's). */
   move?: (from: string, to: string) => void;
+  /** How long a write waits for the one before it on its path (tests; default TURN_MS). */
+  turnMs?: number;
 }
 
 const errorText = (error: unknown) => {
@@ -52,7 +65,16 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
-  let scanning: Promise<unknown> = Promise.resolve();
+  const turns = keyedQueue();
+  /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
+  let ended = false;
+  /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
+  const inTurn = <T>(rel: string, job: () => Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => { over = true; reject(new Error('another write of it is still under way')); }, options.turnMs ?? TURN_MS);
+    unref(timer);
+    void turns(rel, async () => { if (over) return; clearTimeout(timer); await job().then(resolve, reject); });
+  });
 
   /** The guard of the folder a path lies in (<data>, or the workspace for skills/) – one per job. */
   const guards = (): ((rel: string) => Guard) => {
@@ -84,12 +106,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return { sha: createHash('sha256').update(accepted).digest('hex'), size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
   };
 
-  /** Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. */
-  const check = async (rel: string, guardOf = guards()): Promise<boolean> => {
+  /**
+   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. `heard`: whether the
+   * change is still taken – if not, no entry is written, or no later look would tell of it.
+   */
+  const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
     const old = kv.get<Seen>(NS, rel);
     const now = await lookAt(rel, old, guardOf(rel));
-    if (now === undefined || now === 'skip') return false;
+    if (now === undefined || now === 'skip' || !heard()) return false;
     if (now === 'gone') {
       if (!old?.sha) return false;
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
@@ -104,8 +129,13 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> =>
     await check(rel, guardOf) && Math.floor(kv.get<Seen>(NS, rel)?.mtime ?? 0) >= at;
 
-  /** Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had: those that changed. */
-  const scan = async (root: string): Promise<string[]> => {
+  /**
+   * Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had. Each that
+   * changed goes to the engine before the next is looked at: its new entry stands here already, so no later look would
+   * tell of it again when the app closes in between.
+   */
+  const scan = async (root: string, changed: Changed): Promise<void> => {
+    if (ended) return;
     const rels = new Set<string>();
     const guardOf = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
@@ -118,22 +148,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       if (!info?.isDirectory() || rels.size >= MAX_FILES) continue; // a link to a folder is none: never followed
       for (const rel of await walk(file, { carries: (below) => DATA.carries(`${start}/${below}`) }, MAX_FILES - rels.size)) rels.add(`${start}/${rel}`);
     }
-    for (const row of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND (key = ? OR substr(key, 1, ?) = ?)', [NS, root, [...root].length + 1, `${root}/`])) rels.add(row.key);
-    const changed: string[] = [];
+    for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
-      try { if (await check(rel, guardOf)) changed.push(rel); } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
+      if (ended) return;
+      try {
+        if (await check(rel, guardOf, () => !ended)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
+      } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
-    return changed;
   };
-
-  /** Scans `roots` one job at a time and hands every change to the engine. */
-  const scanRoots = (roots: readonly string[], changed: Changed): Promise<void> => {
-    const run = scanning.then(async () => {
-      for (const root of roots) for (const rel of await scan(root)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
-    });
-    scanning = run.catch(() => undefined);
-    return run;
-  };
+  const scanRoots = scanLine(scan);
 
   /** Whether the file changed here since `mine` was stored (a save while its pull ran): told by its bytes, not its times. */
   const changedHere = (rel: string, file: string, mine: Seen | undefined): boolean => {
@@ -143,7 +166,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return now !== (mine?.sha ?? '');
   };
 
-  const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
+  const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | 'overtaken' | undefined> => {
     const rel = relOf(key);
     const sha = String(state.sha ?? '');
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
@@ -151,23 +174,24 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const guardOf = guards();
     const later = await savedLater(rel, ctx.at, guardOf);
     const mine = kv.get<Seen>(NS, rel);
-    if (mine?.sha === sha) return undefined;
+    if (mine?.sha === sha) return ctx.overtaken?.() ? 'overtaken' : undefined; // the same bytes: an older version of them does not set the newer line back
     if (later) return 'kept';
     const guard = guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
     const file = path.join(guard.root, ...rel.split('/'));
-    const holders = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
+    const peers = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
     let stays = false;
+    let late = false;
     await mkdir(path.dirname(file), { recursive: true });
     try {
-      await pull({
-        sha,
-        holders: holders.map((peer) => ({ name: peer, get: (offset) => s.devices.call(peer, 'sync.file', { op: 'get', rel, offset }) })),
+      const size = Number.isSafeInteger(state.size) ? state.size as number : undefined;
+      await bring(s, { kind: 'file', id: key, sha, size, ask: { op: 'get', rel }, peers, base: mine?.sha ? file : undefined }, {
         temp: () => tempBeside(file, DATA.part),
         place: (temp) => {
-          if (kv.get<Seen>(NS, rel)?.sha === sha) return false; // an overlapping pull put it in place
+          if (kv.get<Seen>(NS, rel)?.sha === sha) { late = Boolean(ctx.overtaken?.()); return false; } // these bytes are in place already
           // From here on in one synchronous step: no save here can land between the last look and the file in place.
           if (changedHere(rel, file, mine)) { stays = true; return false; }
+          if (ctx.overtaken?.()) { late = true; return false; }
           if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, readFileSync(temp, 'utf8')); // not put back as an edit (Secure mode)
           putInPlaceSync(temp, file, options.move);
           const info = lstatSync(file);
@@ -175,8 +199,10 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         },
       });
     } catch (error) {
+      if (error instanceof Waits) throw error; // apply.ts notes it
       throw new Error(`not pulled: ${errorText(error)}`); // answered as failed: it comes again
     }
+    if (late) return 'overtaken';
     if (!stays) return undefined;
     await check(rel, guardOf); // saved here while its pull ran: that file stays and goes back
     return 'kept';
@@ -191,20 +217,22 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     },
     has: (key) => Boolean(kv.get<Seen>(NS, relOf(key))?.sha),
     keys: () => kv.list<Seen>(NS, '').filter(({ value }) => value?.sha).map(({ key }) => PREFIX + key),
-    write,
-    drop: async (key, ctx) => {
+    write: (key, state, ctx) => inTurn(relOf(key), () => write(key, state, ctx)),
+    drop: (key, ctx) => inTurn(relOf(key), async () => {
       const rel = relOf(key);
       const guard = guards()(rel);
       if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
       if (await savedLater(rel, ctx.at)) return 'kept';
+      if (ctx.overtaken?.()) return 'overtaken';
       if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, null);
       rmSync(path.join(guard.root, ...rel.split('/')), { force: true });
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
       return undefined;
-    },
+    }),
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed: Changed) => {
+      ended = false;
       const queued = new Set<string>();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const soon = (rel: string) => {
@@ -223,7 +251,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
       if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'))));
-      return () => { for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      return () => { ended = true; for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }
@@ -231,16 +259,28 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
 /**
  * 'sync.file' from a CEO PC: one piece of a data file (only the accepted text of a security file), of a stored file's bytes,
  * or – ops 'home' and 'browser' – of an agent's home project file or browser state, for another of its homes (homes.ts).
+ * Over the tunnel each but a stored file (someone opened it) counts to the day's share, and what waits for its way there
+ * (`lane`) stops when that is used up.
  */
 export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
   if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files go only to the PCs of the company\'s CEOs.');
-  const p = (params ?? {}) as { op?: unknown; rel?: unknown; id?: unknown; offset?: unknown };
-  if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p as Record<string, unknown>, from);
+  const asked = (params ?? {}) as Record<string, unknown>;
+  const allowance = allowanceOf(s);
+  if (!allowance.far(from)) return pieceFor(s, asked, from);
+  const piece = await pieceFor(s, { most: FAR_PIECE, ...asked }, from) as Piece;
+  if (asked.op === 'blob') return piece;
+  if (asked.lane === 1) allowance.check(from, piece.size - (piece.from ?? asked.offset as number));
+  allowance.carried(from, piece.data.length * 0.75);
+  return piece;
+}
+
+async function pieceFor(s: RuntimeServices, p: Record<string, unknown>, from: string): Promise<unknown> {
+  if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p, from);
   if (typeof p.offset !== 'number' || !(p.op === 'get' && typeof p.rel === 'string') && !(p.op === 'blob' && typeof p.id === 'string')) {
     throw new WorkforceError('bad_request', 'Unknown file sync request.');
   }
   if (p.op === 'blob') {
-    const piece = await blobPiece(s, p.id as string, p.offset);
+    const piece = await blobPiece(s, p.id as string, p.offset, pieceAsk(p));
     if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
     return piece;
   }
@@ -253,7 +293,7 @@ export async function servePiece(s: RuntimeServices, params: unknown, from: stri
     try { bytes = readFileSync(file, 'utf8'); } catch { bytes = null; }
     if (bytes === null || !securityTopics(s).isAccepted(rel, bytes)) throw new WorkforceError('not_found', 'That file is not here.'); // REVIEW-2 12: only the accepted text goes out
   }
-  const piece = file ? await readPiece(file, p.offset) : undefined;
+  const piece = file ? await readPiece(file, p.offset, pieceAsk(p)) : undefined;
   if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
   return piece;
 }

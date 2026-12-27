@@ -8,6 +8,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { CalendarMode } from './calendar-model.ts';
+import type { PendingLine } from './line-delivery.ts';
 
 export type PageScope = 'main' | 'pane';
 
@@ -33,6 +34,9 @@ export interface Line {
 
 const shared = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
 const lines: Record<PageScope, Line> = { main: { ...shared, field: { current: null } }, pane: { ...shared, field: { current: null } } };
+
+/** This page's unsent tasks, oldest first, as the queue was last read (line-sync.ts): on their way or waiting for the person. */
+export const waitingLines = signal<readonly PendingLine[]>([]);
 
 export function lineOf(scope: PageScope): Line { return lines[scope]; }
 

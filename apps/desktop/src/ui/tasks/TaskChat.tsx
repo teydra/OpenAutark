@@ -10,9 +10,8 @@ import { conversationMap, roomOf, upsertChat } from '../lib/store.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
-import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
-import { ChatPlaceholder, ChatView } from '../chat/ChatView.tsx';
+import { ChatPlaceholder, ChatView, NotHere } from '../chat/ChatView.tsx';
 import { chatLead } from '../chat/ChatHeader.tsx';
 import { focusTask } from './jump.ts';
 import { useTask } from './task-cache.ts';
@@ -45,7 +44,7 @@ export function TaskChat(props: { taskId: string }) {
   // At its line, whatever led here – before the chat counts as read, which would hide its unread lines from lineOf.
   useLayoutEffect(() => { if (task) focusTask(task); }, [taskId, !!task]);
 
-  if (task === null || gone === taskId) return <ChatPlaceholder lead={chatLead({ task: true })}><EmptyState>This task is gone.</EmptyState></ChatPlaceholder>;
-  if (!room || !conversationMap.value.has(room)) return <ChatPlaceholder lead={chatLead({ task: true })}><Spinner /></ChatPlaceholder>;
+  if (task === null || gone === taskId) return <ChatPlaceholder lead={chatLead({ task: true })}><NotHere task gone /></ChatPlaceholder>;
+  if (!room || !conversationMap.value.has(room)) return <ChatPlaceholder lead={chatLead({ task: true })}><NotHere task /></ChatPlaceholder>;
   return <ChatView key={room} conversationId={room} />;
 }

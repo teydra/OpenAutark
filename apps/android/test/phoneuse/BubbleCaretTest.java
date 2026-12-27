@@ -20,6 +20,10 @@ public final class BubbleCaretTest {
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
         String reply = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         replyUpdates(reply);
+        String over = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleOver.java");
+        check(over.contains("onAttachedToWindow()") && over.contains("ScreenShare.privateWindow(this, true);")
+                && over.contains("onDetachedFromWindow()") && over.contains("ScreenShare.privateWindow(this, false);"),
+                "the draft is private before the keyboard and through the last frame of the fold");
         check(button.contains("busy && field != null && dest == field.getText()") && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
         check(typing.contains("if (!protectEditor())") && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)") && typing.contains("session = session.attached()"), "protect both editors before attachment");
         check(reply.indexOf("if (!person.mayWrite())") > 0 && reply.indexOf("if (!person.mayWrite())") < reply.indexOf("stack.sent(words)"), "lock check before consuming reply");
@@ -32,8 +36,16 @@ public final class BubbleCaretTest {
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "the panel stands in its activity, and over the app in BubbleOver's frame");
         check(button.contains("field = window.editor()") && typing.contains("new EditText(this)"), "the activity creates the visible editor");
-        check(!button.contains("field.setOnTouchListener") && !button.contains("getOffsetForPosition")
+        check(!button.contains("field.setOnTouchListener") && !button.contains("field.getOffsetForPosition")
                 && !typing.contains("mirror(") && !typing.replace("content.setAlpha(SMALL);", "").contains("setAlpha("), "native gestures and selection"); // only the whole window fades in (grow), never the editor
+        check(typing.contains("input.setCursorVisible(false);") && typing.contains("input.post(() -> input.setCursorVisible(true));"),
+                "the editor prepares its handles with a real window, not only during the panel's off-screen measure");
+        check(button.contains("overWords.setOnLongClickListener") && button.contains("openEditor(((TextView) v).getOffsetForPosition(down.x, down.y))")
+                && button.contains("activity.holdOnOpen(field, held)") && typing.contains("editor.performLongClick(x, y);"),
+                "a hold on the stand-in reaches the real editor at the word held");
+        check(typing.contains("if (hasWindowFocus()) focusEditor();") && typing.contains("if (at >= 0) hold(editor, at);")
+                && !typing.substring(typing.indexOf("void holdOnOpen("), typing.indexOf("private void hold(")).contains("whenFocused("),
+                "the clipboard timeout must not consume a hold before the window takes focus");
         check(!typing.contains("LengthFilter") && !button.contains("LengthFilter"), "no phone length cap");
         check(button.contains("field.setSelection(BubbleCaret.at(caret, field.length()))"), "programmatic edits clamp to actual length");
         check(button.contains("field.getSelectionStart(), field.getSelectionEnd()")
@@ -85,13 +97,13 @@ public final class BubbleCaretTest {
         capture.bind(value -> alpha[0] = value);
         check(alpha[0] == 1, "recreated head is visible");
 
-        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.ON, BubbleLock.NOTE}) {
-            boolean allowed = BubbleLock.ON.equals(choice) || BubbleLock.NOTE.equals(choice);
+        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.SEND, BubbleLock.KEEP}) {
+            boolean allowed = !BubbleLock.OFF.equals(choice);
             check(BubbleLock.access(choice, false) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.UNLOCKED_ONLY), "open unlocked");
             check(BubbleLock.access(choice, true) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.CLOSE), "screen off during pending or active reply");
             String reply = BubbleLock.reply(choice, true, "local");
-            check(allowed == (reply != null), "lock change between opening and dispatch");
-            if (allowed) check(reply.contains(BubbleLock.NOTE_TEXT) == BubbleLock.NOTE.equals(choice), "only Note annotates the reply");
+            check((allowed && !BubbleLock.KEEP.equals(choice)) == (reply != null), "lock change between opening and dispatch; Keep for me sends nothing from there");
+            if (reply != null) check(reply.startsWith(BubbleLock.NOTE_TEXT), "and a reply from there says so");
             check(BubbleLock.reply(BubbleLock.OFF, true, "local") == null, "revocation blocks dispatch");
             check("local".equals(BubbleLock.reply(choice, false, "local")), "unlocked retry has no note");
         }

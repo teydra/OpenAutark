@@ -1,12 +1,13 @@
 // What every phone step carries about its run (owner 08.12.2026, the line typed in the phone bubble): the job, the agent's
 // name for the bubble, and the person's 1:1 with that agent, so a line they type there reaches this agent – this PC picks
-// the chat, never the phone.
+// the chat, never the phone. When the run works in another CEO's own chat (chat/own-pair.ts), no 1:1 is made for this PC's CEO.
 // Also what the phone.* tools' answers and journal lines share: VERIFY and the summary's shape.
 // Owns: PhoneStepOptions from a tool's context, VERIFY, phone(). Never: talks to the phone or reads the chat.
 
 import type { ToolContext } from '../tools/types.ts';
 import type { PhoneStepOptions } from './driver.ts';
-import { findOrCreateDirect } from '../chat/direct.ts';
+import { findDirect, findOrCreateDirect } from '../chat/direct.ts';
+import { ownChats } from '../chat/own-pair.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 
@@ -31,10 +32,14 @@ export function bubbleName(name: string | undefined, title: string | undefined):
 /** An agent unknown here (a linked PC's): no chat, and the bubble takes no line. */
 export function phoneStep(ctx: ToolContext): PhoneStepOptions {
   let chat: string | undefined;
+  const at = ctx.conversationId ?? ctx.split?.parentConversationId;
   // findOrCreateDirect makes the person's 1:1 with this agent when it does not exist yet.
-  try { chat = findOrCreateDirect(ctx.services, HUMAN_ID, ctx.agent.id); } catch { /* no 1:1 here */ }
+  try {
+    const theirs = at !== undefined && ownChats(ctx.services)?.theirs(at) === true;
+    chat = (theirs ? findDirect : findOrCreateDirect)(ctx.services, HUMAN_ID, ctx.agent.id);
+  } catch { /* no 1:1 here */ }
   // goes with the first phone-use minApp ≥ 0.3.49: the chat (an older app sends the line there) and findOrCreateDirect above
-  const room = ctx.conversationId ?? ctx.split?.parentConversationId ?? chat;
+  const room = at ?? chat;
   // Two parts of one agent, or one agent in two chats, work side by side: each has a second screen of its own (second-screen.ts).
   // An agent of another company on this PC has none: how its own company is set (Secure mode, Trust AI) is not known here.
   const screen = ctx.fromCompany === undefined ? `${ctx.split?.splitId ?? ctx.agent?.id ?? ''}:${room ?? ''}` : undefined;

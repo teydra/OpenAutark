@@ -110,12 +110,35 @@ test('Trust AI: an agent changes keys of several pages in one call; null is the 
   assert.match(textOf(output), /^calls\.audioPortNumber = .+ \(the default\)$/m);
 });
 
+for (const key of ['deviceUse', 'companyNote'] as const) {
+  test(`only Trust AI agents can see or change profile.${key}, even with setup allowed in Secure`, async (t) => {
+    const h = rig(t);
+    const note = 'Office PC: shared\nPhone: mine';
+    const save = await h.call('settings.change', { set: { [`profile.${key}`]: note } });
+    assert.ok(!save.isError, textOf(save));
+    assert.equal(h.services.settings.get().profile[key], note);
+    assert.match(textOf(await h.call('settings.open', { page: 'security' })), /Office PC: shared/);
+    h.services.settings.update({ security: { ...securityDefaults('secure'), setup: 'yes' } });
+    const read = await h.call('settings.open', { page: 'security' });
+    assert.ok(!read.isError, textOf(read));
+    assert.doesNotMatch(textOf(read), /Office PC: shared/);
+    const blocked = await h.call('settings.change', { set: { [`profile.${key}`]: 'Personal' } });
+    assert.ok(blocked.isError);
+    assert.match(textOf(blocked), /Only Trust AI agents/);
+    const tom = new TestClient(h.server, { kind: 'owner', agentId: 'ag_tom' });
+    await assert.rejects(tom.call('settings.update', { profile: null }), /Only Trust AI agents/);
+    const updated = await tom.call('settings.update', { profile: { notes: 'short' } });
+    assert.doesNotMatch(JSON.stringify(updated), /Office PC: shared/);
+    assert.equal(h.services.settings.get().profile[key], note, 'Secure leaves the stored text alone');
+  });
+}
+
 test('a wrong key or value changes nothing and says what is wrong', async (t) => {
   const h = rig(t);
   const before = JSON.stringify(h.services.settings.get());
   for (const [set, why] of [
     [{ 'preferences.nope': 1 }, /There is no setting "preferences\.nope"/], [{ preferences: { theme: 'dark' } }, /There is no setting "preferences"/],
-    [{ 'providers.__proto__.x': 1 }, /There is no setting/], [{ 'screen.textPx': 99 }, /10.*24/], [{ 'screen.hotword': null }, /has no default/],
+    [{ 'providers.__proto__.x': 1 }, /There is no setting/], [{ 'screen.textPx': 99 }, /10.*24/], [{ 'screen.phoneAudio': null }, /has no default/],
     [{ 'preferences.theme': 'pink', 'profile.name': 'X' }, /theme/],
   ] as Array<[Record<string, unknown>, RegExp]>) {
     const output = await h.call('settings.change', { set });
@@ -125,6 +148,7 @@ test('a wrong key or value changes nothing and says what is wrong', async (t) =>
   assert.ok((await h.call('settings.change', {})).isError);
   assert.ok((await h.call('settings.change', { set: { 'profile.name': 'X' }, call: { method: 'devices.list' } })).isError);
   assert.match(textOf(await h.call('settings.change', { call: { method: 'runs.list' } })), /No Settings page has the command "runs\.list"/);
+  assert.match(textOf(await h.call('settings.change', { call: { method: 'system.info' } })), /No Settings page has the command "system\.info"/);
   assert.equal(JSON.stringify(h.services.settings.get()), before);
 });
 
@@ -163,14 +187,14 @@ test('the security section and the person\'s own commands are refused in every m
 
 test('a phone\'s own values are read and changed there, and only by the phone that is asked', async (t) => {
   const h = rig(t);
-  const pixel = screen(h, { kind: 'device', deviceId: 'dev_pixel' }, { textPx: 14, labelPx: 15, hotword: false });
+  const pixel = screen(h, { kind: 'device', deviceId: 'dev_pixel' }, { textPx: 14, labelPx: 15 });
   const other = screen(h, { kind: 'device', deviceId: 'dev_other' }, { textPx: 11 });
   const window = screen(h, { kind: 'owner', person: true, desktop: true } as ClientScope, { textPx: 12 });
   const read = textOf(await h.call('settings.open', { screen: 3 }));
   assert.match(read, /Kept by Pixel for itself:\nscreen\.textPx = 14/);
   assert.match(read, /screen\.phoneAudio = not there \(only in Autark's Android app\)/);
-  const changed = await h.call('settings.change', { screen: 3, set: { 'screen.textPx': 18, 'screen.hotword': true, 'screen.labelPx': null } });
-  assert.equal(textOf(changed), 'On Pixel:\nscreen.textPx = 18\nscreen.hotword = true\nscreen.labelPx = 13 (the default)');
+  const changed = await h.call('settings.change', { screen: 3, set: { 'screen.textPx': 18, 'screen.labelPx': null } });
+  assert.equal(textOf(changed), 'On Pixel:\nscreen.textPx = 18\nscreen.labelPx = 13 (the default)');
   assert.deepEqual([pixel.textPx, other.textPx, window.textPx], [18, 11, 12]);
   await h.call('settings.change', { set: { 'screen.textPx': 16 } });
   assert.deepEqual([pixel.textPx, window.textPx], [18, 16], 'without screen: this PC\'s window');
@@ -179,8 +203,8 @@ test('a phone\'s own values are read and changed there, and only by the phone th
 
 test('a screen that cannot do it says why; a part that was saved is named', async (t) => {
   const h = rig(t);
-  screen(h, { kind: 'device', deviceId: 'dev_pixel' }, { textPx: 14 }, ['hotword: only Autark\'s Android app has it.']);
-  const output = await h.call('settings.change', { screen: 3, set: { 'profile.name': 'Mia L.', 'screen.hotword': true } });
+  screen(h, { kind: 'device', deviceId: 'dev_pixel' }, { textPx: 14 }, ['phoneAudio: only Autark\'s Android app has it.']);
+  const output = await h.call('settings.change', { screen: 3, set: { 'profile.name': 'Mia L.', 'screen.phoneAudio': true } });
   assert.ok(output.isError);
   assert.match(textOf(output), /^profile\.name = "Mia L\."$/m);
   assert.match(textOf(output), /only Autark's Android app has it/);

@@ -14,6 +14,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { dropOf, isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import { aiOf } from '../../shared/model/system.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
@@ -22,11 +23,12 @@ import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import type { Wake } from '../contracts/wakes.ts';
 import { homeElsewhere, isSeat } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
-import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
+import { causeOf, onTask, type RestartCause, restartNote } from '../agents/restart-note.ts';
 import { AUTOMATIC_REASONS } from '../agents/dispatch-groups.ts';
 import { isOutage } from '../agents/outages.ts';
 import { cutKey, forgetCuts } from '../agents/turn-cuts.ts';
 import { KvRepo } from '../store/kv.ts';
+import { stayIn } from '../splits/stays.ts';
 import { HELD_AT } from '../wakes/queue.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
 import { workEnded } from '../tools/work-task.ts';
@@ -103,7 +105,7 @@ export class TaskOwnership implements OwnershipService {
     if (isPaused(task) || input.outcome === 'stopped') return; // the Stop paused it; one that is open by now was told to go on since
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
-    if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
+    if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: onTask(task) }) });
     else if (input.outcome !== 'interrupted' && !isOutage(input.outcome)) this.brakeOrNudge(task.id, input);
   }
 
@@ -143,7 +145,7 @@ export class TaskOwnership implements OwnershipService {
     const woken = this.willWake(task, now, (w) => w.claimedAt === undefined, (run) => run.split !== undefined);
     if (input.outcome === 'done' && !woken && brake.nudges < NUDGES) {
       brake.nudges++;
-      tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
+      tell(this.s, agentId, { reason: 'retry', taskId: id, note: `${saidTitle(task.createdBy, task.title, 80)} is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
     } else if (input.outcome === 'done' && !woken) { // no silent dead end: it waits on the person, with one line why
       kv.delete(BRAKE_NS, id);
       this.s.log?.warn('done check: waits on the person', { taskId: id, nudges: brake.nudges });
@@ -168,14 +170,16 @@ export class TaskOwnership implements OwnershipService {
     this.brake(task, `the app stopped in the middle of its turn ${times} times in a row`);
   }
 
-  /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background command. */
+  /** Something will wake the owner of an agent's task: a wait, a time ahead, a watch, a wake (as `wake` takes it), an open to-do, a run (as `run` takes it), a background
+   *  command, or a part of it stays with this task or its whole quest (splits/stays.ts): it rests until a line comes, and a reminder would bring the main turn into its place. */
   private willWake(task: Task, now: number, wake: (w: Wake) => boolean, run: (activity: AgentActivity) => boolean): boolean {
     const agentId = task.assigneeId!;
+    const stays = stayIn(this.s.db, agentId, roomOf(task))?.taskId;
     return task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
       || this.s.wakes.list(agentId).some((w) => w.taskId === task.id && w.dueAt < HELD_AT && wake(w))
       || this.t.repo.children(task.id).some((step) => !isFinished(step.status))
       || (this.s.dispatcher?.activity() ?? []).some((activity) => activity.agentId === agentId && run(activity))
-      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true;
+      || backgroundRunning(agentId, task.id) || this.s.cloud?.jobs.openFor(agentId, task.id) === true || stays === task.id || stays === roomOf(task);
   }
 
   /**
@@ -194,21 +198,44 @@ export class TaskOwnership implements OwnershipService {
     } catch (error) { this.s.log?.warn('quiet pass failed', { error: String(error) }); return 0; }
     for (const { id } of rows) {
       try {
-        const task = this.t.repo.get(id);
-        if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || !task.assigneeId) continue;
-        if (!this.active(task.assigneeId) || !this.here(task)) continue;
-        const last = this.lastSign(task);
-        if (now - last < QUIET_MS || (kv.get<number>(QUIET_NS, id) ?? 0) >= last) continue;
-        // a queued wake, or one claimed within the quiet span (its turn may still run); one claimed long ago is a lost turn
-        if (this.willWake(task, now, (w) => w.claimedAt === undefined || now - w.claimedAt < QUIET_MS, (activity) => activity.taskId === id || activity.split !== undefined)) continue;
+        const silent = this.silent(id, now - QUIET_MS, now);
+        if (!silent) continue;
+        const { task, last } = silent;
         kv.set(QUIET_NS, id, last, now);
         const minutes = Math.round((now - last) / 60_000);
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, key: `quiet:${id}`, note: `"${excerpt(task.title, 80)}" has been open and quiet for ${minutes} min and nothing will wake me for it: I go on with it, set a wait or a time on it, or close it.` });
+        tell(this.s, task.assigneeId!, { reason: 'retry', taskId: id, key: `quiet:${id}`, note: `${saidTitle(task.createdBy, task.title, 80)} has been open and quiet for ${minutes} min and nothing will wake me for it: I go on with it, set a wait or a time on it, or close it.` });
         this.s.log?.info('quiet pass: woke the owner', { taskId: id, agentId: task.assigneeId, minutes });
         woke++;
       } catch (error) { this.s.log?.warn('quiet pass: a task was skipped', { taskId: id, error: String(error) }); }
     }
     return woke;
+  }
+
+  /**
+   * 24.12.2026: whether the quiet pass still has a task to remind an owner of who `works`, now or once it was quiet long enough.
+   * Only a running company reminds, so this counts as open work (wakes/work-state.ts): a company that ended itself in between
+   * would leave the task lying. Once reminded it counts no longer. Throws when the tasks cannot be read; one bad row is passed over.
+   */
+  quietAhead(works: (agentId: string) => boolean): boolean {
+    const now = this.s.clock.now();
+    const rows = this.s.db.all<{ id: string; agent: string }>(`SELECT id, assignee_id AS agent FROM tasks WHERE assignee_kind = 'agent' AND status = 'open' AND assignee_id IS NOT NULL`);
+    const working = new Map<string, boolean>();
+    return rows.some(({ id, agent }) => {
+      if (!working.has(agent)) working.set(agent, works(agent));
+      try { return working.get(agent)! && this.silent(id, now, now) !== undefined; } catch (error) { this.s.log?.warn('quiet tasks: a task was skipped', { taskId: id, error: String(error) }); return false; }
+    });
+  }
+
+  /** The open agent task here that nothing will wake, whose last sign (`last`) is not after `upTo` and that no quiet pass has reminded of since. */
+  private silent(id: string, upTo: number, now: number): { task: Task; last: number } | undefined {
+    const task = this.t.repo.get(id);
+    if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || !task.assigneeId) return undefined;
+    if (!this.active(task.assigneeId) || !this.here(task)) return undefined;
+    const last = this.lastSign(task);
+    if (last > upTo || (new KvRepo(this.s.db).get<number>(QUIET_NS, id) ?? 0) >= last) return undefined;
+    // a queued wake, or one claimed within the quiet span (its turn may still run); one claimed long ago is a lost turn
+    if (this.willWake(task, now, (w) => w.claimedAt === undefined || now - w.claimedAt < QUIET_MS, (activity) => activity.taskId === id || activity.split !== undefined)) return undefined;
+    return { task, last };
   }
 
   /** The newest sign of work on a task: its change, its last step, the last line in its room. */
@@ -261,7 +288,7 @@ export class TaskOwnership implements OwnershipService {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
         if (stuck.has(id)) { this.cutTooOften(task, stuck.get(id)!); continue; }
-        if (!this.s.wakes.list(task.assigneeId).some(w => w.taskId === id && w.attempts > 0)) tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
+        if (!this.s.wakes.list(task.assigneeId).some(w => w.taskId === id && w.attempts > 0)) tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: onTask(task) }) });
         continued++;
       }
     }

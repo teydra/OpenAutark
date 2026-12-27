@@ -4,7 +4,7 @@
 // Owns: OFFICE_LIMITS, Package and Out. Never: reads files from disk or follows external relationships.
 
 import { readEntry, zipBudget, zipEntries, type ZipBudget, type ZipEntry } from './zip.ts';
-import { relationships } from './xml-scan.ts';
+import { relationships } from '../../shared/files/xml-scan.ts';
 
 export const OFFICE_LIMITS = {
   /** Largest document file that is opened. */

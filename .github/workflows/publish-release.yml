@@ -7,7 +7,10 @@ name: Publish release (an official version needs Stanislaus's approval)
 # - Beta vX.Y.Z-beta.N: the job `beta` runs at once, without his review.
 # In both, apps/desktop/scripts/release-publish.mjs then checks RELEASE_LOCK, "the tag is on main" and the draft with its
 # prerelease mark, for an official version that approval too, and publishes.
+# After a real publish android-first-scan.yml starts by itself. It knows this workflow by its name and the release by the run's
+# title below, which is the bare tag only when it is no dry run.
 # Never: builds, signs, uploads assets, creates or moves a tag, or runs on any ref other than main.
+run-name: ${{ inputs.dry_run && 'Dry run of ' || '' }}${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:

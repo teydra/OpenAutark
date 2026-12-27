@@ -20,6 +20,30 @@ test('a company with nothing to do stays closed', () => {
   }
 });
 
+test('a file exchange starts only a company at rest, including a slot missed while it was closing', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  const files = { ...work(false), at: run.at, filesAt: run.at - MIN };
+  assert.deepEqual(need({ run, work: files }), { at: NOW, why: 'files' });
+  assert.equal(need({ run, work: { ...files, removed: true } }), undefined);
+  assert.equal(need({ run, work: { ...files, filesAt: Number.NaN } }), undefined);
+  assert.equal(need({ work: files }), undefined);
+  assert.equal(need({ run: { ...run, state: 'running' }, work: files }), undefined);
+  for (const by of ['person', 'system', 'update', 'launcher'] as const) {
+    assert.equal(need({ run: { ...run, by, at: BOOT - MIN }, work: files }), undefined);
+    assert.equal(need({ run: { ...run, by }, work: files }), undefined);
+  }
+});
+
+test('the earlier time starts a resting company; on a tie, its own work wins', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  const filesAt = NOW + MIN;
+  const first = (next: number) => need({ run, work: { ...work(false, next), filesAt } });
+  assert.deepEqual(first(filesAt + 1), { at: filesAt, why: 'files' });
+  assert.deepEqual(first(filesAt - 1), { at: filesAt - 1, why: 'due' });
+  assert.deepEqual(first(filesAt), { at: filesAt, why: 'due' });
+  assert.deepEqual(need({ run, work: { ...work(true), filesAt: NOW - MIN } }), { at: NOW, why: 'open' });
+});
+
 test('open work starts it at once after a restart, a power cut, a kill – and after a quit from before the restart', () => {
   for (const run of [{ state: 'quit', by: 'system', at: BOOT - MIN }, { state: 'running', at: BOOT - 600 * MIN, pid: 7 }, { state: 'quit', by: 'person', at: BOOT - 60 * MIN }, { state: 'running', at: NOW - MIN, pid: 7 }] as const) {
     assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });
@@ -61,6 +85,14 @@ test('without a work state next-due.json of an older version counts; with one it
 test('an update keeps its time, then open work goes on', () => {
   const run = { state: 'quit', by: 'update', at: NOW - MIN } as const;
   assert.deepEqual(need({ run, work: work(true) }), { at: run.at + UPDATE_GRACE_MS, why: 'open' });
+});
+
+test('a company that ended itself to rest holds nothing: open work starts it at once, its next time at that time', () => {
+  const run = { state: 'quit', by: 'rest', at: NOW - MIN } as const;
+  assert.deepEqual(need({ run, work: work(true) }), { at: NOW, why: 'open' });
+  assert.deepEqual(need({ run, work: work(false, NOW + 90 * MIN) }), { at: NOW + 90 * MIN, why: 'due' });
+  assert.equal(need({ run, work: work(false) }), undefined, 'nothing to do: it stays at rest');
+  assert.equal(need({ run, work: { ...work(false, run.at - 2 * MIN), at: run.at - MIN } }), undefined, 'a time the running app already had');
 });
 
 test('from the third unexpected end in a row every start waits: 30 minutes from the last one, then twice as long each time, at most 8 hours', () => {

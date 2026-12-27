@@ -18,7 +18,7 @@ import { parseText } from '../settings/schema.ts';
 import { companyFolder, listCompanies } from './companies.ts';
 import { addRun, hadOwners, hasOwners, keepSeen, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
 import { ROOT_SETTINGS } from './layout.ts';
-import { writeAtomic } from './text-doc.ts';
+import { statFile, writeAtomic } from './text-doc.ts';
 
 export type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 /** The person, and the plan store, from before there were profiles. */
@@ -73,6 +73,25 @@ function written(app: App): Bound | undefined {
   return { id: shown ?? id, storeId: storeId ?? id, company, ...(start ? { start } : {}), ...(code ? { code } : {}), written: storeId ? 'whole' : 'older' };
 }
 
+/** Only an existing binding, including a committed first look at this exact old folder (before it first started).
+ * A picker cannot start migration, infer ownership by name, or use an unrecorded fallback person. */
+export function verifiedBindings(app: App) {
+  let seen: Seen | undefined;
+  return (dataDir: string): Pick<Bound, 'id' | 'storeId'> | undefined => {
+    if (!app.companies || !statFile(dataDir)?.isDirectory()) return;
+    const file = statFile(bindingFile(dataDir));
+    if (file && !file.isFile()) return;
+    const saved = written({ ...app, dataDir });
+    if (saved) return { id: saved.id, storeId: saved.storeId };
+    if (!used(dataDir)) return;
+    seen ??= readOwners(app.companies.dir, seenIn)?.got ?? new Map();
+    const kept = seen.get(path.basename(dataDir));
+    if (kept?.stamp && kept.stamp === stampOf(dataDir) && valid(kept.id) && valid(kept.storeId)) {
+      return { id: kept.id, storeId: kept.storeId };
+    }
+  };
+}
+
 /** The first look at this PC's old companies. The old store's first person keeps 'legacy'. Another name gets an id derived
  * from it, so all that person's companies come to the same one – with a plan store of its own only where it is clear that
  * this is another person. `lost`: there was a record, so today's names may be later ones and prove nothing. */
@@ -119,9 +138,11 @@ const placed = (seen: Seen, data: string): Bound => {
 };
 
 /** The person of the company in app.dataDir; undefined: an empty folder nobody chose one for. Throws when its binding is unreadable. */
-export function bound(app: App): Bound | undefined {
+export function bound(app: App, seen?: Seen): Bound | undefined {
   const own = written(app);
   if (own || !app.companies || !used(app.dataDir)) return own;
+  // A writer may have just recorded these folders. A second connection cannot see that decision yet.
+  if (seen) return placed(seen, app.dataDir);
   try {
     return placed(hasOwners(app.companies.dir) ? recorded(app, seenIn) : look(app).seen, app.dataDir);
   } catch { return { ...apart(app.dataDir), failed: true }; }

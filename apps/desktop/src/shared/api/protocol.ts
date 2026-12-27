@@ -37,6 +37,8 @@ export interface RpcRequest {
   params?: unknown;
   /** Set by the phone's app itself, never by its page: the page was on another display than the phone's own when it called (ClientScope side). */
   aside?: true;
+  /** Set by the window for a call that a page of <data>/pages makes: the runtime serves it over the page's own connection (rpc/page-client.ts). */
+  page?: true;
 }
 
 export interface RpcResponse {
@@ -49,6 +51,8 @@ export interface RpcResponse {
 export interface RpcEvent {
   event: string; // see EventMap keys
   data: unknown;
+  /** It goes to the pages open in this window (RpcRequest page), not to the window itself. */
+  page?: true;
 }
 
 export function isRequest(frame: unknown): frame is RpcRequest {
@@ -89,8 +93,12 @@ export type ClientScope =
    * `guest` – an agent that is not proven to be this company's own in its own turn (a linked PC's, another company's),
    * calling through settings.change: never a local agent where one is required (rpc-guard.ts requireTrustAgreementActor);
    * `agentName` is its name for the person's question, since this company's list does not hold it.
+   * 25.12.2026: `page` – a page of <data>/pages, over its own connection beside the window's (rpc/page-client.ts). It names
+   * nobody and is a guest too, so it has what is open to every owner session and what the security switches leave open.
+   * 25.12.2026: `plugin` – the own code of the plugin with this id, over its process's pipe (runtime/plugins/host/process.ts). It
+   * names nobody and is a guest too: never the person, never a trusted caller (rpc-guard.ts).
    */
-  | { kind: 'owner'; main?: true; desktop?: true; person?: true; agentId?: string; guest?: true; agentName?: string }
+  | { kind: 'owner'; main?: true; desktop?: true; person?: true; agentId?: string; guest?: true; agentName?: string; page?: true; plugin?: string }
   /**
    * PWA / phone of the owner: every paired device is the owner's, all the same (Einfach-Runde 2: no narrower tokens).
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers

@@ -11,9 +11,12 @@ export const NAME_SURE = 0.6;
 /** So much of the take is read: its first sentence says whether the name was called, and not more of the room goes to a model. */
 export const NAME_CHARS = 200;
 
+/** How the name comes back from a recognizer; the reading of a doubtful take is told the same (spoken-reading.ts). */
+export const NAME_SOUND = `"Autark" is spoken "ow-TARK" (German) or "oh-TARK", with "hey" or "hi" before it. The recognizer does not know the word. It writes made-up words, or real words and names that sound alike in the language it believes to hear, over one to four words, and often loses or changes the first or the last sound.`;
+
 export const NAME_SYSTEM = `A phone wakes when somebody says "Hey Autark" to it, and then does what they ask. A small detector that only knows the sound believes it just heard the name. It is often wrong: a television, a speech, a song or people talking to each other set it off too. A speech recognizer that does not know the name wrote down the first seconds, in any language. You see only this text and say whether it begins with the name, said to the phone.
 
-"Autark" is spoken "ow-TARK" (German) or "oh-TARK", with "hey" or "hi" before it. The recognizer does not know the word. It writes made-up words, or real words and names that sound alike in the language it believes to hear, over one to four words, and often loses or changes the first or the last sound. Say the opening aloud in your head and compare the sound, not the spelling.
+${NAME_SOUND} Say the opening aloud in your head and compare the sound, not the spelling.
 Having made a word or a person of the name, it may also bend what follows to fit: "X, open the door" becomes "X opened the door", and words of the request are misheard.
 
 called is true only when both hold:
@@ -55,10 +58,13 @@ export async function isNamed(words: string, ask: AskName): Promise<boolean> {
 }
 
 /** How sure the answer is that the name was said: 0 for a no; undefined when it is not the form. */
-export function nameSure(answer: string): number | undefined {
+export const nameSure = (answer: string): number | undefined => sureYes(answer, 'called');
+
+/** An answer of the form { <yes>: boolean, sure: 0 to 1 }: how sure it is of a yes, 0 for a no; undefined when it is not the form. */
+export function sureYes(answer: string, yes: string): number | undefined {
   let said: Record<string, unknown>;
   try { said = JSON.parse(answer) as Record<string, unknown>; } catch { return undefined; }
-  if (!said || typeof said !== 'object' || typeof said.called !== 'boolean') return undefined;
+  if (!said || typeof said !== 'object' || typeof said[yes] !== 'boolean') return undefined;
   if (typeof said.sure !== 'number' || !Number.isFinite(said.sure) || said.sure < 0 || said.sure > 1) return undefined;
-  return said.called ? said.sure : 0;
+  return said[yes] ? said.sure : 0;
 }

@@ -29,6 +29,18 @@ final class BubbleOver extends ScrollView {
         setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 
+    // Even before the keyboard opens, the panel shows the person's draft. The last picture of it
+    // stays attached during the handoff to BubbleTyping and through the fold animation.
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        ScreenShare.privateWindow(this, true);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        ScreenShare.privateWindow(this, false);
+    }
+
     int[] room() { return room; }
 
     void hold(View panel) {

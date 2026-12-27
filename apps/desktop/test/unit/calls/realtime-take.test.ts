@@ -123,6 +123,30 @@ test('a take by calls.start first, then the voice: the new holder opens it, and 
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
 });
 
+test('7.1.16: a joined device of another person that names no call gets no realtime voice; the holder still gets it', async () => {
+  const h = setup();
+  const other = { key: 'dev_other', name: 'Other', personId: 'user:2' };
+  h.log.attach(h.chat.id, 'call_ring', PC);
+  h.log.attach(h.chat.id, 'call_ring', other, { handoff: true });
+  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_other']);
+  await assert.rejects(h.realtime.open(h.chat.id, other), /you are in the call/);
+  assert.equal(h.opened.length, 0, 'no provider session beside the holder\'s');
+  await h.realtime.open(h.chat.id, PC);
+  assert.equal(h.opened.length, 1);
+});
+
+test('7.1.16: the person\'s quiet device that names no call gets no realtime voice; the device they took the call to does', async () => {
+  const h = setup();
+  const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
+  h.log.attach(h.chat.id, 'call_ring', PC);
+  h.log.attach(h.chat.id, 'call_ring', phone, { handoff: true });
+  assert.deepEqual([h.record().participant, h.record().joined?.map((leg) => [leg.participant, leg.quiet])], ['device:dev_phone', [['device:pc', true]]]);
+  await assert.rejects(h.realtime.open(h.chat.id, PC), /you are in the call/);
+  assert.equal(h.opened.length, 0);
+  await h.realtime.open(h.chat.id, phone);
+  assert.equal(h.opened.length, 1);
+});
+
 // Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).
 test('a ring in a chat with more agents: the voice speaks as the caller for the whole team and names the others', async () => {
   const h = setup({ group: true });
@@ -145,4 +169,38 @@ test('a realtime start that fails leaves the ring ringing: the voice conversatio
   await assert.rejects(late.realtime.open(late.chat.id, PC, undefined, 'call_ring'), /already ended/);
   assert.equal(late.opened[0].closed, true, 'the engine closes');
   assert.equal(late.record().ring?.answeredAt, undefined);
+});
+
+// The old realtime voice may finish sending its last recording pieces after this same device has pressed Join again.
+for (const stay of [undefined, 'first']) test('7.1.36: late close of a recorded call spares the next stay (before: ' + (stay ?? 'no stay') + ')', async () => {
+  const h = setup();
+  if (stay) h.log.attach(h.chat.id, 'call_ring', { ...PC, stay }, { handoff: true });
+  const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  await h.realtime.pull(first.sessionId, 'pc', 0, AbortSignal.abort());
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'next' }, { handoff: true });
+  const me = h.log.who('pc');
+  assert.equal(h.record().stays?.[me], 'next');
+  h.realtime.close(first.sessionId, 'pc');
+  assert.equal(h.opened[0].closed, true);
+  assert.equal(h.record().endedAt, undefined);
+  assert.equal(h.log.holder('call_ring'), me);
+  assert.equal(h.record().out?.includes('next') ?? false, false);
+  h.log.hangUp('call_ring', 'pc', 'next');
+  assert.ok(h.record().endedAt);
+});
+
+test('7.1.36: close still hangs up the same stay that opened realtime voice', async () => {
+  const h = setup();
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'first' }, { handoff: true });
+  const voice = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
+  h.realtime.close(voice.sessionId, 'pc');
+  assert.ok(h.record().endedAt);
+});
+
+test('7.1.36: an older open cannot claim a new stay while the provider connects', async () => {
+  const h = setup({ beforeOpen: () => { h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'next' }, { handoff: true }); } });
+  h.log.attach(h.chat.id, 'call_ring', { ...PC, stay: 'first' }, { handoff: true });
+  await assert.rejects(h.realtime.open(h.chat.id, PC, undefined, 'call_ring'), (error: Error) => error.message === TAKEN_OVER);
+  assert.equal(h.record().stays?.[h.log.who('pc')], 'next');
+  assert.equal(h.record().endedAt, undefined);
 });

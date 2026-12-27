@@ -17,10 +17,15 @@
      the next start), the job that tells a PC a kept "All my devices" (LeaveJob, kept over a restart: RECEIVE_BOOT_COMPLETED),
      the link that comes back by itself after a restart or an update (LinkReturn, not exported),
      the person's browser for a plan's sign-in (PhoneSignIn: its page opens there, over the app), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
-     activity on purpose, so the night theme applies. Never: embedded credentials, SMS or notification-listener access. -->
+     activity on purpose, so the night theme applies. Incoming phone and app calls for Meetings (CallWatch, a notification listener): inactive until
+     the person allows notification access in Android, reads call notices only, not in playLite. Never: embedded credentials or
+     SMS access, or another app's notification read through that listener. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- My ID (24.12.2026, off): the person's own devices call each other by a broadcast on the own network; without this lock many
+         phones never hear one. Held only while person/LanNet listens. Android asks the person nothing for it. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -136,6 +141,8 @@
             android:showWhenLocked="true" android:turnScreenOn="true" android:enableOnBackInvokedCallback="true" />
         <provider android:name=".CaptureFiles" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />
+        <!-- The app's own copy of a file picked for the page (PickedFiles). -->
+        <provider android:name=".PickedFiles" android:authorities="${applicationId}.picked" android:exported="false" />
         <!-- A saved file for the app that opens it, on Android 8–9 (SavedFiles). -->
         <provider android:name=".SavedFiles" android:authorities="${applicationId}.saved"
             android:exported="false" android:grantUriPermissions="true" />
@@ -160,8 +167,8 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize" />
-        <!-- The bubble on the lock screen (phoneuse/BubbleSettings): Android's App info shows it as "Additional settings in
-             the app"; it changes nothing while the phone is locked. -->
+        <!-- The locked phone's setting: calls and what is sent there (phoneuse/BubbleSettings). Android's App info shows it as
+             "Additional settings in the app"; it changes nothing while the phone is locked. -->
         <activity android:name=".phoneuse.BubbleSettings" android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
             android:taskAffinity="" android:noHistory="true">
@@ -193,6 +200,12 @@
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service" />
+        </service>
+        <service android:name=".CallWatch" android:exported="true" android:label="@string/app_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
     </application>
 </manifest>

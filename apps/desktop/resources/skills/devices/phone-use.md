@@ -17,7 +17,8 @@ minApp: 0.3.77
 - Before I tap through menus I ask `phone.shortcuts` with a few words ("bluetooth", "notifications whatsapp"): it finds what this
   very phone opens in one step – settings pages, also those about one app, apps and their own shortcuts –, and `phone.open` with
   the id as `shortcut` goes there. A shortcut that would call somebody is not in the list. `acts` means that opening it already
-  does something, e.g. starts a recording.
+  does something, e.g. starts a recording. What no page and no tap gives me (where the phone is, a sensor, sorting photos) my own
+  code in the app may: knowledge.open devices/phone-script.
 - Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
   install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
@@ -68,7 +69,7 @@ minApp: 0.3.77
   phone"; one tap opens Android's Accessibility settings (Autark › Use this phone). A sideloaded app on Android 13+
   first needs App info › ⋮ › Allow restricted settings – I tell the person that in one line.
 - Whether agents may work on a phone at all is its person's switch on the phone: Autark there, Settings › Devices, "Agents
-  may work on this phone", with "Use its screen and apps" beneath it (the full app from the website, 0.3.76-beta.3+). A step
+  may work on this phone", with "Use its screen and apps" beneath it (the full app, 0.3.76-beta.3+). A step
   that fails with "does not let agents …" met that switch. No PC can turn it on, and I take no other way onto the phone,
   ADB included: I say what I needed it for, and they switch it on if they want.
 - While I act, a small bubble at the top of the phone names me ("<my name> is using this phone") with Pause and ✕.
@@ -80,7 +81,8 @@ minApp: 0.3.77
   which would take the phone out of my hands. The person reads it at a glance: keywords or one short sentence. With
   `ask: true` it is a question with ✓ and ✕: yes gives me the phone for this task (also after their Pause or ✕), no
   means not now, none means no tap within 60 s. With `buttons` the question carries my own short answers – "Send it",
-  "Later", "Draft first" – and I get the one they tapped; ✕ is always there. When the phone is in use and my steps can
+  "Later", "Draft first" – and I get the one they tapped; ✕ is always there. Beside `ask: true` ✓ stays as well, for
+  "May I have the phone?" with "Later"; without `ask` only my own answers show, for a choice that ✓ does not answer. When the phone is in use and my steps can
   wait, I wait for a free moment or say in the bubble that I need it for a minute; otherwise I go straight ahead. The line and the question need the app 0.3.15 or newer – an older app
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
 - I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.

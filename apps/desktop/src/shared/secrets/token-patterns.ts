@@ -13,6 +13,8 @@
 // Owns: the patterns, findKeys, appRanges, inHandle, maskKey and handleCount. Never: prose rules ("password: x" – the
 // word after "password" is no key by its shape; redact-text.ts keeps that rule for reports).
 
+import { appFences } from '../blocks/fences.ts';
+
 export type KeyKind = 'api_key' | 'token' | 'note';
 /** `chat`: the shape a pasted key has in chat where it is stricter than the report redactor's `pattern`. */
 export interface KeyPattern { pattern: RegExp; chat?: RegExp; name: string; kind: KeyKind; mark: string }
@@ -20,7 +22,7 @@ export interface KeyPattern { pattern: RegExp; chat?: RegExp; name: string; kind
 /** In this order for the feedback redactor (a private key first, then the prefixed keys, the JWT, the Bearer credential). */
 export const KEY_PATTERNS: readonly KeyPattern[] = [
   // Never across a NUL or a second first line: a program that reads such keys holds their first and last line with its own data between.
-  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^\0-]|-(?!----BEGIN ))*?-----END [A-Z ]*PRIVATE KEY-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
+  { pattern: /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[^\0-]|-(?!----BEGIN ))*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g, name: 'Private key', kind: 'note', mark: '[private key]' },
   {
     pattern: /\b(?:sk|pk|rk)-(?:proj-|live-|test-|ant-(?:api\d+-)?|or-v1-)?[A-Za-z0-9_-]{16,}/g,
     chat: /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{32,}/g, name: 'API key', kind: 'api_key', mark: '[key]',
@@ -47,12 +49,11 @@ const MIN_KEY = 16;
 const GENERATED = (value: string) => /\d/.test(value) && /[A-Za-z]/.test(value);
 const HANDLE_BEFORE = /secret:\/\/[A-Za-z0-9_-]*$/;
 const HANDLE = /secret:\/\/[A-Za-z0-9_-]{1,128}/g;
-/** An ```app (or ```wf-app) fence up to its closing fence. An opening fence that never closes is no exception: its text is the message's. */
-const APP_FENCE = /((?<!`)`{3,}|(?<!~)~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?\1/g;
 
-/** Where each closed ```app fence of `text` stands, [from, to): an app's own text, which chat leaves as written. */
+/** Where each closed ```app (or ```wf-app) fence of `text` stands, [from, to): an app's own text, which chat leaves as written.
+ *  An opening fence that never closes is no exception: its text is the message's. */
 export function appRanges(text: string): Array<[number, number]> {
-  return [...text.matchAll(APP_FENCE)].map((match): [number, number] => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  return appFences(text).filter((fence) => fence.closed).map(({ from, to }): [number, number] => [from, to]);
 }
 
 /** Whether `value` is (a piece of) a secret:// handle in `text` – an id stored already, never a value. */

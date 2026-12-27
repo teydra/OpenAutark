@@ -94,8 +94,9 @@ test('the person goes first: their input refuses steps for 2 s and is reported a
   const allowed = await driver.call({ action: 'act', agent, steps: [{ action: 'hover', ref: 's23' }] });
   assert.equal(allowed.ok, true);
 
-  dbg.report({ k: 'in', e: 'move', x: 500, y: 400, target: { role: 'link', name: 'Terms' } });
-  assert.deepEqual(points.at(-1), { surface: 'side:web-1', actor: { kind: 'person', id: 'owner', name: 'Lukas' }, x: 500, y: 400, action: 'move', target: { role: 'link', name: 'Terms' } });
+  // Away from the agent's way (from 620,464 to 140,116, with a random bend): near it a move counts as the agent's own.
+  dbg.report({ k: 'in', e: 'move', x: 900, y: 700, target: { role: 'link', name: 'Terms' } });
+  assert.deepEqual(points.at(-1), { surface: 'side:web-1', actor: { kind: 'person', id: 'owner', name: 'Lukas' }, x: 900, y: 700, action: 'move', target: { role: 'link', name: 'Terms' } });
   dbg.calls = [];
   const refused = await driver.call({ action: 'act', agent, steps: [{ action: 'click', ref: 's24' }] });
   assert.deepEqual([refused.ok, refused.personActive, refused.done], [false, true, 0]);
@@ -225,7 +226,7 @@ test('tabs, open and close: the list, the opener of an opened tab, refusals as s
   assert.match((await driver.call({ action: 'open', agent, url: 'shop.example/new', chat: 'ch_1', show: true })).error!, /Close a browser tab before opening another/);
   assert.deepEqual(browser.opened, ['https://shop.example/new']);
   assert.deepEqual(browser.openers, [{ opener: { agentId: agent.id, agentName: agent.name, chatId: 'ch_1' }, show: true }]);
-  assert.deepEqual((await driver.call({ action: 'close', agent, tab: 'web-1' })).tabs, [], 'any tab may be closed');
+  assert.deepEqual((await driver.call({ action: 'close', agent, tab: 'web-1', asked: true })).tabs, [], 'the person asked');
   assert.match((await driver.call({ action: 'snapshot', agent, tab: 'web-2' })).error!, /There is no side-browser tab web-2/);
   assert.deepEqual(await driver.call({ action: 'act', agent: { id: 'ag_ada' } }), { ok: false, error: 'agent.name must be text.' });
   browser.pages = []; browser.active = {};
@@ -237,7 +238,7 @@ test('spaces: a call without a tab means its space and the tab it shows, a tab l
   browser.pages.push({ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', space: 'chat:ch_1', opener: { agentId: 'ag_ada', agentName: 'Ada', chatId: 'ch_1' } } as never);
   browser.contents.set('web-c', contents);
   assert.deepEqual((await driver.call({ action: 'tabs', agent })).tabs!.map((tab) => tab.id), ['web-1'], 'global');
-  assert.deepEqual((await driver.call({ action: 'tabs', agent, space: 'chat:ch_1' })).tabs, [{ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', active: false, by: 'Ada' }]);
+  assert.deepEqual((await driver.call({ action: 'tabs', agent, space: 'chat:ch_1' })).tabs, [{ id: 'web-c', url: 'https://chat.example/', title: 'Chat tab', active: false, by: 'Ada', mine: true }]);
   assert.match((await driver.call({ action: 'snapshot', agent, space: 'chat:other' })).error!, /no open tab/);
   assert.equal((await driver.call({ action: 'text', agent, space: 'chat:ch_1' })).tab, 'web-c');
   assert.equal((await driver.call({ action: 'text', agent, tab: 'web-c' })).tab, 'web-c', 'works from anywhere');
@@ -267,7 +268,7 @@ test('spaces: a call without a tab means its space and the tab it shows, a tab l
 test('open in the current tab, and a click that navigates: both wait for the new document, then hand over its snapshot', async () => {
   const { driver, dbg, contents } = setup();
   dbg.handlers['Page.navigate'] = (p) => { contents.url = p.url; return { frameId: 'main', loaderId: 'l1' }; };
-  const opened = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', newTab: false });
+  const opened = await driver.call({ action: 'open', agent, url: 'https://shop.example/terms', tab: 'web-1', newTab: false });
   assert.equal(opened.ok, true, opened.error);
   assert.equal(opened.url, 'https://shop.example/terms');
   assert.match(opened.text!, /- button "Pay" \[ref=s24\]/);

@@ -4,10 +4,12 @@
 // shown), so two devices in one room never echo. A hang-up on the sound device ends the quiet legs too; a lost connection
 // hands the call on. Anyone else joins beside with their own sound. Answer is for a ringing call. The person is the proven
 // one (CallDevice.personId, from the authenticated connection), never a name or a device label.
-// Owns: that rule, the quiet legs and the holder's person on a row. Never: the row's writing, transport or audio.
+// Owns: that rule, the quiet holder's leg and the holder's person on a row; who leaves with a hang-up: quiet-out.ts. Never: the row's writing, transport or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { callHolder, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { audioEpoch, soundLeg } from '../../shared/model/call-audio.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 
 /** How a device comes into a call: it answers a ring, takes its person's own call, or joins beside the devices in it. */
 export type AttachKind = 'answer' | 'join' | 'take';
@@ -18,6 +20,10 @@ export interface Taken { callId: string; holder: string; answered: boolean; reco
 /** What attach() did: its kind, how the call names the device, and – answer or take – the take. */
 export interface Attached { kind: AttachKind; callId: string; holder: string; taken?: Taken }
 
+/** Whether the device's proven person holds the running call, on this device or another of theirs; one who left (holderOut) holds it no more. */
+const ownCall = (record: Pick<CallRecord, 'personId' | 'holderOut'>, device: Pick<CallDevice, 'personId'>): boolean =>
+  device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
+
 /**
  * Answer: the call rings – a ring is one agent calling the person (a 1:1 leg), so only a leg that is a proven person
  * answers it. Take: the call runs and the device's proven person is the holder's – a holder without one (an older row,
@@ -26,8 +32,7 @@ export interface Attached { kind: AttachKind; callId: string; holder: string; ta
 export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, state: CallState, device: Pick<CallDevice, 'personId'>): AttachKind | undefined {
   if (state === 'ringing') return device.personId ? 'answer' : undefined;
   if (state !== 'running') return undefined;
-  const mine = device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
-  return mine ? 'take' : 'join';
+  return ownCall(record, device) ? 'take' : 'join';
 }
 
 /**
@@ -37,6 +42,16 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
  */
 export const callMeansJoin = (record: CallRecord | undefined, now: number, device: Pick<CallDevice, 'personId'>, who: string, seen: (pc: string) => boolean): boolean =>
   record?.pc !== undefined && !seen(record.pc) && callHolder(record) !== who && attachKind(record, callState(record, now), device) === 'take';
+
+/**
+ * 7.1.14: whether Call on `device` (`who` in the call) finds its person's sound on another device of theirs, whoever holds the
+ * call (7.1.16): then it opens no microphone beside that one. A phone the call names on the PC it was on before is this phone
+ * (same-phone.ts). `asks` (Member.asks): it asked for the sound itself, and a row of that epoch does not know it yet.
+ */
+export function soundOnOther(record: CallRecord, device: Pick<CallDevice, 'key' | 'personId'>, who: string, asks?: number): boolean {
+  const has = device.personId && asks !== audioEpoch(record) ? soundLeg(record, device.personId) : undefined;
+  return has !== undefined && has !== who && !samePhone({ participant: has.slice(has.indexOf('/') + 1) }, { participant: `device:${device.key}` });
+}
 
 /**
  * A take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true`). Without it – a speech
@@ -66,9 +81,4 @@ export function heldBy<T extends { personId?: string }>(row: T, device: Pick<Cal
 export function quietHolder(record: Pick<CallRecord, 'participant' | 'name' | 'pc' | 'person' | 'personId' | 'signs'>): CallJoin {
   const { participant, name, pc, person, personId } = record;
   return { participant, name, ...(pc ? { pc } : {}), ...(person ? { person } : {}), ...(personId ? { personId } : {}), ...(record.signs === callHolder(record) ? { signs: true } : {}), quiet: true };
-}
-
-/** The quiet legs among `joined` – devices of the holder's own proven person (their sound is on the holder). */
-export function quietLegs<T extends { device: Pick<CallDevice, 'personId'> }>(holder: Pick<CallDevice, 'personId'>, joined: readonly T[]): T[] {
-  return holder.personId ? joined.filter((member) => member.device.personId === holder.personId) : [];
 }

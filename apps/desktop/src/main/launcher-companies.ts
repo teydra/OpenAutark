@@ -14,7 +14,7 @@ import path from 'node:path';
 import { stripJsonc } from '../shared/jsonc.ts';
 import { sharedValueFile } from '../shared/model/settings-files.ts';
 import { companyArgs, remainingCompanies, spawnApp } from './companies.ts';
-import { BACKGROUND_FLAG, LAUNCHER_FLAG, launchMode, readNeed, readRunState, readWorkState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
+import { BACKGROUND_FLAG, LAUNCHER_FLAG, REST_ONLY_FLAG, launchMode, readNeed, readRunState, readWorkState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
 import { alive } from './wake-cleanup.ts';
 
 export const LAUNCHER_PEER_FLAG = '--launcher-peer';
@@ -51,6 +51,15 @@ export function companyLaunchMode(companiesDir: string, dataDir: string): Launch
   return launchMode(login, wakesWhileClosed(dataDir));
 }
 
+/**
+ * A start that is no launcher's goes on whatever the switches say. Only the Linux autostart entry's (`--sign-in`) does not open a
+ * company this PC was taken out of either (12.1.13), as companyLaunchMode has it for the launchers. The macOS login item still
+ * opens it: it carries no arguments, and Electron's wasOpenedAtLogin is set only just before 'ready' – this is decided earlier.
+ */
+export function ordinaryLaunchMode(dataDir: string, signIn: boolean): LaunchMode {
+  return signIn && readWorkState(dataDir)?.removed === true ? 'off' : 'login';
+}
+
 /** How the task's own company may start, after looking after the others once. */
 export function launchWindowsCompanies(input: {
   companies: Companies | null; // null for WORKFORCE_TEST_DATA
@@ -78,7 +87,7 @@ function launchSiblings(companies: Companies, current: string | null | undefined
     try {
       if (mode === 'login') { start([BACKGROUND_FLAG, LAUNCHER_FLAG, LAUNCHER_PEER_FLAG, ...companyArgs(id)]); continue; }
       const need = readNeed(dir, now, since);
-      if (need && need.at <= now) start([BACKGROUND_FLAG, ...companyArgs(id)]);
+      if (need && need.at <= now) start([BACKGROUND_FLAG, ...(need.why === 'files' ? [REST_ONLY_FLAG] : []), ...companyArgs(id)]);
       else helper(dir, companyArgs(id));
     } catch { /* a failed spawn does not stop the other companies */ }
   }

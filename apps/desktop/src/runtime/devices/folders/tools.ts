@@ -53,7 +53,10 @@ function shownTo(s: RuntimeServices, view: FolderView) {
   };
 }
 
-const oneOf = (s: RuntimeServices, id: string) => foldersOf(s).list().filter((view) => view.id === id).map((view) => shownTo(s, view))[0];
+const oneOf = async (s: RuntimeServices, id: string) => {
+  const view = await foldersOf(s).one(id);
+  return view && shownTo(s, view);
+};
 
 export const folderTools: ToolDef[] = [
   defineTool<{ name?: string; folder?: string; places: Wanted[] }>({
@@ -79,7 +82,7 @@ export const folderTools: ToolDef[] = [
     async run(args, ctx) {
       const s = ctx.services;
       const id = await foldersOf(s).set({ folder: args.folder, name: args.name, places: args.places.map((place) => placeOf(s, place)), agentId: ctx.agent.id });
-      return json(oneOf(s, id));
+      return json(await oneOf(s, id));
     },
   }),
   defineTool<Record<string, never>>({
@@ -90,7 +93,7 @@ export const folderTools: ToolDef[] = [
     needs: {},
     describe: () => ({ summary: 'Show the synced folders', reversible: true, external: false }),
     async run(_args, ctx) {
-      return json({ folders: foldersOf(ctx.services).list().map((view) => shownTo(ctx.services, view)) });
+      return json({ folders: (await foldersOf(ctx.services).list()).map((view) => shownTo(ctx.services, view)) });
     },
   }),
   defineTool<{ folder: string; path: string; shown: string; keep: string }>({
@@ -110,7 +113,7 @@ export const folderTools: ToolDef[] = [
     describe: (args) => ({ summary: `Decide the conflict on ${clip(args.path, 80)}`, resource: args.path, reversible: true, external: false }),
     async run(args, ctx) {
       await foldersOf(ctx.services).settle({ ...args, agentId: ctx.agent.id });
-      return json({ ok: true, ...oneOf(ctx.services, args.folder) });
+      return json({ ok: true, ...(await oneOf(ctx.services, args.folder)) });
     },
   }),
   defineTool<{ folder: string; onlyDevice?: number }>({
@@ -128,7 +131,7 @@ export const folderTools: ToolDef[] = [
       const device = args.onlyDevice === undefined ? undefined : s.devices.list().find((one) => one.n === args.onlyDevice)?.id;
       if (args.onlyDevice !== undefined && !device) throw new WorkforceError('not_found', `No device has the number ${args.onlyDevice}.`);
       await foldersOf(s).end(args.folder, device);
-      return json({ ok: true, ...(oneOf(s, args.folder) ?? { ended: true }) });
+      return json({ ok: true, ...((await oneOf(s, args.folder)) ?? { ended: true }) });
     },
   }),
 ];

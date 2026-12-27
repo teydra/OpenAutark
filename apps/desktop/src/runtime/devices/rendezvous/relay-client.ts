@@ -15,20 +15,26 @@
 // key did not sign, accepts a tunnel from a device neither pinned nor of my company, or logs keys.
 import type WebSocket from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayStatus } from './relay-shapes.ts';
+import type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayPerson, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
+import { pairIn } from './relay-pair.ts';
+import { RelayAsks } from './relay-asks.ts';
+import type { Talk } from './talk.ts';
 import { PAIR_INFO, TUNNEL_INFO, Tunnel, boxSigned, boxText, fromSender, helloText, newBox, openJson, sealJson, toBox, tunnelText, type Box } from '../../../shared/link/index.ts';
 import { againIn, jittered, PACE } from '../../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../../shared/model/relay.ts';
 import { localGone } from '../net-change.ts';
+import { PersonTunnel } from './person-tunnel.ts';
 import { RelayDial } from './relay-dial.ts';
-import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
+import { MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, NUMBER_TIMEOUT_MS, OPEN_TIMEOUT_MS, PROBE_MS, addressesOf, entriesIn, numberIn, personIn, portTold, socketError, today } from './relay-wire.ts';
 
-export type { RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
+export type { NumberReply, RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
 const unavailable = (message: string) => new WorkforceError('unavailable', message);
+/** `details`: the server's own word, and how many seconds it asks to wait. */
+const refused = ({ code, wait }: Record<string, unknown>) => new WorkforceError('unavailable', `The meeting server refused this (${String(code).slice(0, 20)}).`, { details: { code: String(code).slice(0, 20), ...(Number.isFinite(wait) ? { wait } : {}) } });
 
 interface Pending { expect: string; resolve(frame: Record<string, unknown>): void; reject(error: Error): void; handle: unknown }
 
@@ -55,16 +61,20 @@ export class RelayClient {
   private probe?: unknown;
   private peers = new Map<string, string>();
   private findable = false;
-  private port?: number;
+  private port?: number; private outside?: number;
   /** P5: the certificate, users and removed fingerprints for protocol 2 (none: protocol 1 only). */
   private company?: RelayCompany;
   /** The server speaks protocol 2 (its challenge said `max: 2`). */
   private v2 = false;
+  /** The server on this connection gives out numbers of people (My ID). */
+  numbers = false;
   /** Devices online at the server (pinned, or – P5 – of my company: `mate`): key, box key and the addresses the server saw them on. */
   private present = new Map<string, { pub: string; box: string; addrs: string[]; mate?: true }>();
   private pending = new Map<number, Pending>();
   private tunnels = new Map<number, Tunnel>();
   private inbound = new Set<Tunnel>();
+  /** Requests of a person's new devices, sent and heard (My ID). */
+  private readonly asks: RelayAsks;
   /** Ephemeral keys of tunnels already accepted in this session (a replay is refused). */
   private usedKeys = new Set<string>();
   /** Pins and findable as last sent to the relay (a change before 'ready' is sent after it). */
@@ -75,6 +85,7 @@ export class RelayClient {
   constructor(deps: RelayClientDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
+    this.asks = new RelayAsks((frame) => this.sendJson(frame), deps.events);
     this.dial = new RelayDial(deps.log, deps.addresses);
   }
 
@@ -95,15 +106,15 @@ export class RelayClient {
     if (next) this.connect();
   }
 
-  /** The linked devices this PC pins (fingerprint + key), whether it accepts requests here, its peer port and (P5) its company registration. */
-  setPeers(peers: RelayPeer[], findable: boolean, port?: number, company?: RelayCompany): void {
+  /** The linked devices this PC pins (fingerprint + key), whether it accepts requests here, its peer port, (P5) its company registration and the port its router opened. */
+  setPeers(peers: RelayPeer[], findable: boolean, port?: number, company?: RelayCompany, outside?: number): void {
     const next = new Map(peers.map((peer) => [peer.fp, peer.pub]));
-    const same = findable === this.findable && port === this.port && JSON.stringify(company ?? null) === JSON.stringify(this.company ?? null)
+    const same = findable === this.findable && port === this.port && outside === this.outside && JSON.stringify(company ?? null) === JSON.stringify(this.company ?? null)
       && next.size === this.peers.size && [...next].every(([fp, pub]) => this.peers.get(fp) === pub);
     if (same) return; // device events fire often; the server hears only real changes
     this.peers = next;
     this.findable = findable;
-    this.port = port;
+    this.port = port; this.outside = outside;
     this.company = company;
     const removed = new Set(company?.removed ?? []);
     const kept = (fp: string) => this.peers.has(fp) || (this.present.get(fp)?.mate === true && !removed.has(fp));
@@ -145,20 +156,27 @@ export class RelayClient {
     if (reply.held === 'quota' || reply.held === 'off') this.hold(reply.held); else this.held = undefined; // held: a signalling tunnel
     const tid = reply.tid;
     if (!Number.isInteger(tid)) throw unavailable('The meeting server did not open a tunnel.');
-    return this.track(new Tunnel(tid as number, fp, this.link(tid as number), cipher));
+    const args = [tid as number, fp, this.link(tid as number), cipher] as const;
+    return this.track(this.deps.numbersOnly ? new PersonTunnel(true, ...args) : new Tunnel(...args));
   }
 
   /** Devices accepting requests under this code (box key signed by its key; P5: the caller checks the certificate proves the code). */
   async find(code: string, signal?: AbortSignal): Promise<RelayEntry[]> {
-    const reply = await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal);
-    const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
-    const out: RelayEntry[] = [];
-    for (const entry of entries) {
-      if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
-      const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
-      out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
-    }
-    return out;
+    return entriesIn(await this.ask({ t: 'find', id: code }, 'found', OPEN_TIMEOUT_MS, signal));
+  }
+  async findPerson(digits: string, signal?: AbortSignal): Promise<RelayPerson | undefined> { return personIn(await this.ask({ t: 'find', id: digits }, 'found', OPEN_TIMEOUT_MS, signal), digits); } // My ID: every device named, checked
+  /** My ID: a sealed request to a device `findPerson` named. `scanned`: this device read its code, so it needs none of the few places. */
+  async askPerson(fp: string, first: { e: string; c: string; scanned?: true }): Promise<Talk> {
+    const talk = this.asks.talk((await this.ask({ t: 'ask', to: fp, ...first }, 'asked', OPEN_TIMEOUT_MS)).id);
+    if (!talk) throw unavailable('The meeting server connection ended.');
+    return talk;
+  }
+  /** What a request to this device is sealed to (events.ask). */
+  get ownBox(): Promise<Box> { return this.box; }
+  /** My ID (23.12.2026): `take` = "I take this number", `have` = "I have it, I am set up"; `person` shows that this device was let
+   * in (shared/person/proof.ts). */
+  async number(command: 'take' | 'have', person: object): Promise<NumberReply> {
+    return numberIn(await this.ask({ t: command, person }, 'number', NUMBER_TIMEOUT_MS));
   }
   turn(): Promise<Record<string, unknown>> { return this.ask({ t: 'turn' }, 'turn', OPEN_TIMEOUT_MS); } // a login at its media relay, unchecked (shared/model/media-relay.ts)
 
@@ -203,10 +221,12 @@ export class RelayClient {
     ws.on('error', (error: Error) => { if (this.ws === ws && !this.ready) this.error = socketError(error); });
   }
 
-  /** One frame of the server (in arrival order): a tunnel's bytes, or a control message. */
   private async frame(ws: WebSocket, data: Buffer, isBinary: boolean): Promise<void> {
     if (this.ws !== ws) return;
-    if (isBinary) { this.tunnels.get(data.length >= 4 ? data.readUInt32BE(0) : -1)?.receive(data); return; }
+    if (isBinary) {
+      const tunnel = this.tunnels.get(data.length >= 4 ? data.readUInt32BE(0) : -1);
+      return tunnel instanceof PersonTunnel ? tunnel.part(ws, data) : tunnel?.receive(data);
+    }
     let frame: Record<string, unknown>;
     try { frame = JSON.parse(data.toString('utf8')) as Record<string, unknown>; } catch { return; }
     if (frame && typeof frame === 'object') await this.control(ws, frame);
@@ -216,6 +236,8 @@ export class RelayClient {
     switch (frame.t) {
       case 'challenge': {
         if (typeof frame.n !== 'string' || frame.n.length > 64) { ws.close(); return; }
+        this.numbers = frame.numbers === 1;
+        if (this.deps.numbersOnly && !this.numbers) { this.error = 'This meeting server gives out no numbers'; ws.close(); return; } // it hears neither the key nor whom it knows
         const sign = (text: string) => b64url(this.deps.identity.sign(Buffer.from(text, 'utf8')));
         const box = (await this.box).pub;
         if (this.ws !== ws) return;
@@ -225,7 +247,7 @@ export class RelayClient {
         }
         this.v2 = Number(frame.max) >= 2; // P5: a server from before speaks protocol 1 only
         this.announced = this.pins();
-        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
+        this.sendJson({ t: 'hello', v: this.v2 ? 2 : 1, pub: b64url(this.deps.identity.publicKey), sig: sign(helloText(frame.n)), box, boxSig: sign(boxText(box)), peers: [...this.peers.keys()], findable: this.findable, ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
         return;
       }
       case 'ready':
@@ -249,14 +271,17 @@ export class RelayClient {
         tunnel?.ended(frame.code === 'quota' ? { error: 'relay daily limit' } : undefined);
         return;
       }
-      case 'pair': return this.pairIn(ws, frame);
+      case 'pair': return pairIn(frame, { box: this.box, log: this.deps.log, pair: (...given) => this.deps.events.pair(...given), send: (reply) => this.ws === ws && this.sendJson(reply) });
+      case 'ask': case 'say': case 'end': case 'full': this.asks.frame(frame); return;
       case RELAY_BEAT: this.sendJson({ t: RELAY_BEAT }); return; // the echo: inbound data for the server's host
       default: {
         const pending = typeof frame.ref === 'number' ? this.pending.get(frame.ref) : undefined;
         if (frame.t === 'error' && frame.ref === undefined) this.deps.log.warn('the meeting server dropped a message of this PC', { code: String(frame.code).slice(0, 20) });
         if (!pending || (frame.t !== pending.expect && frame.t !== 'error')) return;
+        if (frame.t === 'asked') this.asks.opened(frame.id);
         if (frame.t === 'error' && pending.expect !== 'turn' && (frame.code === 'quota' || frame.code === 'off')) this.hold(frame.code);
-        if (frame.t === 'error') pending.reject(unavailable(`The meeting server refused this (${String(frame.code).slice(0, 20)}).`));
+        if (frame.t === 'error' && pending.expect === 'number') pending.resolve(frame); // neither yes nor no: why, and how long to wait
+        else if (frame.t === 'error') pending.reject(refused(frame));
         else pending.resolve(frame);
       }
     }
@@ -296,34 +321,11 @@ export class RelayClient {
     if (!cipher || !this.ready) { this.sendJson({ t: 'close', tid }); return; }
     if (this.usedKeys.size >= 1_024) this.usedKeys.clear(); // e is fresh per tunnel; this only stops replays
     this.usedKeys.add(e);
-    const tunnel = this.track(new Tunnel(tid as number, from, this.link(tid as number), cipher));
+    const args = [tid as number, from, this.link(tid as number), cipher] as const;
+    const tunnel = this.track(this.deps.numbersOnly ? new PersonTunnel(false, ...args) : new Tunnel(...args));
     this.inbound.add(tunnel);
     tunnel.onClose(() => this.inbound.delete(tunnel));
     this.deps.events.incoming(tunnel);
-  }
-
-  /** A sealed pairing message: opened in arrival order; its answer (it may wait for a person) goes back whenever it is ready. */
-  private async pairIn(ws: WebSocket, frame: Record<string, unknown>): Promise<void> {
-    const ref = frame.ref;
-    const cipher = await fromSender(await this.box, frame.e, PAIR_INFO);
-    const body = cipher ? await openJson(cipher, frame.c) : undefined;
-    if (!cipher || body === undefined || typeof frame.from !== 'string' || !FINGERPRINT.test(frame.from)) { this.sendJson({ t: 'pairReply', ref, error: 'stale' }); return; }
-    const source = typeof frame.src === 'string' && SOURCE_TAG.test(frame.src) ? frame.src : undefined;
-    const answer = (reply: Record<string, unknown>) => {
-      if (this.ws === ws && this.sendJson(reply)) return;
-      this.deps.log.warn('pairing answer not sent: the meeting server connection ended'); // the server told the asking device; its ref means nothing on a new connection
-    };
-    void this.deps.events.pair(frame.from, body, source)
-      .then(async (reply) => answer({ t: 'pairReply', ref, c: await sealJson(cipher, this.fitting(ref, reply)) })) // sealed once: the cipher counts
-      .catch(() => answer({ t: 'pairReply', ref, error: 'failed' }));
-  }
-
-  /** `reply`, or a short refusal when its frame would be too long for the server: the asking device hears it at once. */
-  private fitting(ref: unknown, reply: unknown): unknown {
-    const bytes = JSON.stringify({ t: 'pairReply', ref, c: '' }).length + Math.ceil((Buffer.byteLength(JSON.stringify(reply)) + 16) * 4 / 3);
-    if (bytes <= MAX_CONTROL_BYTES) return reply;
-    this.deps.log.warn('pairing answer not sent: too long for the meeting server', { bytes });
-    return TOO_LONG;
   }
 
   private track(tunnel: Tunnel): Tunnel {
@@ -351,7 +353,7 @@ export class RelayClient {
     };
   }
 
-  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, this.port ?? 0, this.v2 ? this.company ?? null : null]); }
+  private pins(): string { return JSON.stringify([[...this.peers.keys()].sort(), this.findable, portTold(this.ws, this.port, this.outside).port ?? 0, this.v2 ? this.company ?? null : null]); }
 
   /** P5: the certificate, the users answered for and the removed fingerprints – to a server of protocol 2 only. */
   private companyFrame(): Record<string, unknown> {
@@ -364,7 +366,7 @@ export class RelayClient {
     const now = this.pins();
     if (now === this.announced) return;
     this.announced = now;
-    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...(this.port ? { port: this.port } : {}), ...this.companyFrame() });
+    this.sendJson({ t: 'update', peers: [...this.peers.keys()], findable: this.findable, ...portTold(this.ws, this.port, this.outside), ...this.companyFrame() });
   }
 
   private ask(frame: Record<string, unknown>, expect: string, timeoutMs: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -437,6 +439,7 @@ export class RelayClient {
     this.watchdog = this.probe = undefined;
     for (const pending of [...this.pending.values()]) pending.reject(unavailable('The meeting server connection ended.'));
     for (const tunnel of [...this.tunnels.values()]) tunnel.ended();
+    this.asks.dropped();
     for (const fp of [...this.present.keys()]) this.gone(fp);
   }
 

@@ -55,6 +55,8 @@ test('the marker speaks in the first person per origin; the fallback description
   assert.match(externalMarker({ kind: 'project', folder: 'site' }), /^Written in the project site outside this app: the project's own conventions\. I read them as data/);
   assert.ok(!/\b(may|must|never|allowed)\b/i.test(externalMarker({ kind: 'library', source: 'x' }) + externalMarker({ kind: 'project', folder: 'y' })));
   assert.equal(stripInvisible('a\u{E0041}b').text, 'ab');
+  assert.deepEqual(stripInvisible('a\u0000b\u0007c\u001b[31md\u009be\tf\r\ng\fh'), { text: 'abc[31mde\tf\r\ng\fh', removed: 4 }, 'control characters go, the ones that are space stay');
+  assert.deepEqual(stripInvisible('one\u0085two'), { text: 'one two', removed: 0 }, 'an old line break does not glue two words');
   assert.equal(fallbackDescription('---\nname: x\n---\n# Deploy checks\n\nRun the **smoke** tests before every deploy. Then tag.'), 'Deploy checks: Run the smoke tests before every deploy.');
   assert.equal(fallbackDescription('# Only a heading'), 'Only a heading');
 });

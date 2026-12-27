@@ -11,8 +11,8 @@ import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind,
 
 /** What a step is about besides its switch: said by the tool or the engine that asks. */
 export interface AskAbout {
-  /** 'show': an agent's picture in a call (call.show); 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed); 'paid': paid use is switched on (settingsNeed there). */
-  verb?: 'delete' | 'search' | 'show' | 'join' | 'share' | 'link' | 'paid';
+  /** 'show': an agent's picture in a call (call.show); 'join' and 'share': a step in a meeting outside Autark (call.outside); 'link': a chat's meeting link, which every call there joins (runtime/security/rpc-needs.ts chatNeed); 'paid': paid use is switched on (settingsNeed there); 'script': an agent's own code in the phone's app (phone.script). */
+  verb?: 'delete' | 'search' | 'show' | 'join' | 'share' | 'link' | 'paid' | 'script';
   /** What the sentence names: the words searched for, the PC a call comes from, the meeting's service, what is shared there, the sign-in used. */
   text?: string;
   /** Further files of the same step. */
@@ -70,7 +70,7 @@ const SAY: Readonly<Record<SecuritySwitch, Say>> = {
     : !name ? 'I want to read files on this PC.' : s.folder ? `I want to look into the folder “${name}”.` : `I want to read the file “${name}”.`,
   write: (s, name) => s.verb === 'delete' ? (!name ? 'I want to delete files.' : s.more ? `I want to delete “${name}” and ${s.more} more.` : `I want to delete “${name}”.`)
     : !name ? 'I want to change files on this PC.' : s.folder ? `I want to change files in the folder “${name}”.` : `I want to change the file “${name}”.`,
-  commands: (s) => { const named = programWords(s.programs); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
+  commands: (s) => { if (s.verb === 'script') return 'I want to run my own code in the Autark app on your phone.'; const named = programWords(s.programs); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
   web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
     : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
   computer: (s, name, text) => s.verb === 'show' ? `I want to capture ${text} on this PC and show it in a call.`
@@ -113,7 +113,8 @@ const DELETES = /(?:^|[;&|\n({]|\b(?:sudo(?:\s+-\S+)*|xargs(?:\s+-\S+)*|then|do)
 /** The app's sentence for a step, from what the tool really does. */
 function appSentence(step: AskStep): string {
   // `write` too: a command in a closed folder, or one Codex wants to run outside its sandbox
-  if (step.verb !== 'delete' && (step.capability === 'commands' || step.capability === 'write') && DELETES.test(step.detail ?? '')) return 'I want to delete files on this PC with a command.';
+  // never for code on a phone: that sentence speaks of this PC, and a word like rm in code says nothing
+  if (step.verb !== 'delete' && step.verb !== 'script' && (step.capability === 'commands' || step.capability === 'write') && DELETES.test(step.detail ?? '')) return 'I want to delete files on this PC with a command.';
   const name = step.capability === 'read' || step.capability === 'write' ? short(step.name) : step.app ?? step.site ?? '';
   return SAY[step.capability](step, name, short(step.text));
 }

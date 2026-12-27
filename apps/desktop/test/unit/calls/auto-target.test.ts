@@ -39,6 +39,13 @@ function services(choose?: (options: string[], context: string) => string | unde
   return { s: s as never, sent, asked };
 }
 
+test('5.1.22: the PC is removed while a model picks the chat: the words are posted nowhere', async () => {
+  const here = new AbortController();
+  const { s, sent, asked } = services((options) => { here.abort(); return options.find((option) => option.includes('Programmers')); });
+  assert.equal(await autoCall(s, 'Ich möchte mit den Entwicklern reden', chats, new Set(), undefined, here.signal), undefined);
+  assert.deepEqual([asked.length, sent], [1, []]);
+});
+
 test('the candidates are the callable chats: no archive, no task room, no chat without an agent; a running call is a meeting', () => {
   const targets = callTargets(services().s, chats, new Set(['c-standup']));
   assert.deepEqual(targets.map((target) => target.id), ['c-paula', 'c-dev', 'c-standup']);

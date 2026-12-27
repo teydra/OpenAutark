@@ -36,12 +36,17 @@ export function leaving(callId: string): { callId: string; stay?: string } {
   return { callId, stay: stay.id };
 }
 
-/** Asks with the stay; a PC that does not know the word (it names it) is asked without. */
-async function ask(call: Ask, method: string, params: { callId?: string; stay?: string }, timeoutMs?: number): Promise<unknown> {
+/** What a leave says: the stay that is over, and whether nobody hung up (`dropped`: its start failed). */
+interface Over { callId: string; stay?: string; dropped?: true }
+
+/** Asks with the stay and `dropped`; a PC that does not know a word (it names it) is asked without it. */
+async function ask(call: Ask, method: string, params: Partial<Over>, timeoutMs?: number): Promise<unknown> {
   try { return await call(method, params, timeoutMs); } catch (error) {
-    if (params.stay === undefined || (error as { data?: { details?: { param?: unknown } } }).data?.details?.param !== 'params.stay') throw error;
-    const { stay: _stay, ...known } = params;
-    return call(method, known, timeoutMs);
+    const named = (error as { data?: { details?: { param?: unknown } } }).data?.details?.param;
+    const word = (['stay', 'dropped'] as const).find((one) => params[one] !== undefined && named === `params.${one}`);
+    if (!word) throw error;
+    const { [word]: _word, ...known } = params;
+    return ask(call, method, known, timeoutMs);
   }
 }
 
@@ -76,9 +81,9 @@ async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: numbe
 }
 
 /** The hang-up, for the stay it names and for those before it that the PC may still have because no newer start was answered. */
-function end(call: Ask, over: { callId: string; stay?: string }, timeoutMs?: number): Promise<unknown> {
+function end(call: Ask, over: Over, timeoutMs?: number): Promise<unknown> {
   const now = stays.get(over.callId);
-  for (let one = now?.id === over.stay ? now?.before : undefined; one; one = one.before) void ask(call, 'calls.end', { callId: over.callId, stay: one.id }, timeoutMs).catch(() => undefined);
+  for (let one = now?.id === over.stay ? now?.before : undefined; one; one = one.before) void ask(call, 'calls.end', { ...over, stay: one.id }, timeoutMs).catch(() => undefined);
   return ask(call, 'calls.end', over, timeoutMs);
 }
 
@@ -87,7 +92,7 @@ export function staying(call: Call): Call {
   const plain = call as unknown as Ask;
   return ((method: string, params: any, timeoutMs?: number) => {
     if (method === 'calls.start') return start(plain, params, timeoutMs);
-    if (method === 'calls.end') return end(plain, params.stay === undefined ? leaving(params.callId) : params, timeoutMs);
+    if (method === 'calls.end') return end(plain, params.stay === undefined ? { ...params, ...leaving(params.callId) } : params, timeoutMs);
     if (method === 'messages.send' && params?.speech?.live === true) return line(plain, params, timeoutMs);
     return plain(method, params, timeoutMs);
   }) as unknown as Call;

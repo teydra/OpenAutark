@@ -3,11 +3,11 @@ package com.teydralab.autark.android.shell;
 // The page "Full access": the person's switch for it, the one set-up on the phone step by step, how it stands, and the way off.
 // Owns: the approval (per company) – a strong biometric, or without one the screen lock and then a hand on the phone (ShellTwoSteps) – and
 // the jumps to Android's own pages; which sentence is true when: ShellWords.
-// Never: switches anything on without that approval, takes a touch or key that no hand made for one, lets an agent see the page
-// (FLAG_SECURE), or pairs and starts itself (ShellPairing, ShellReturn).
+// Never: switches anything on without that approval, takes a touch or key that no hand made for one, lets Autark photograph the page
+// (ApprovalPage), or pairs and starts itself (ShellPairing, ShellReturn).
 
 import android.annotation.TargetApi;
-import android.app.Activity;
+import com.teydralab.autark.android.phoneuse.ApprovalPage;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -28,7 +28,6 @@ import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -42,7 +41,7 @@ import com.teydralab.autark.android.phoneuse.UseService;
 import java.io.IOException;
 
 @TargetApi(31) // opened() sends everybody else away
-public final class ShellSetup extends Activity {
+public final class ShellSetup extends ApprovalPage {
     private static final String DEVICE = "device", ASKED = "asked";
     private static final long AGENT_MS = 10_000;
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
@@ -89,14 +88,13 @@ public final class ShellSetup extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT >= 31) getWindow().setHideOverlayWindows(true); // a held key knows nothing of another app's window over this one
         setTitle("Full access");
         opened(getIntent());
         if (saved == null) tapped(getIntent());
     }
 
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); opened(intent); tapped(intent); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); if (!isFinishing()) { opened(intent); tapped(intent); } }
 
     private void opened(Intent intent) {
         device = intent.getStringExtra(DEVICE);
@@ -305,7 +303,7 @@ public final class ShellSetup extends Activity {
         ShellPairing.stop();
         Context app = getApplicationContext();
         new Thread(() -> {
-            try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken); } finally { connecting = false; }
+            try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken, ShellReturn.leftOn(app)); } finally { connecting = false; }
         }, "full-access-connect").start();
         watch();
     }

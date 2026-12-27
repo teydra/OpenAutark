@@ -12,10 +12,12 @@
 
 import type { FolderMember, FolderVersion, FolderView } from '../../shared/model/folders.ts';
 import type { DeviceGift } from '../../shared/api/methods-devices.ts';
-import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
+import { LINK_STALE_MS, type Device, type DeviceElsewhere } from '../../shared/model/devices.ts';
 import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
+import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
+import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { pcTitle } from './place.ts';
 
@@ -40,8 +42,12 @@ export function typedCode(value: string): string {
   return /^[\d\s-]*$/.test(value) ? groupDigits(value.replace(/\D/g, '').slice(0, 9)) : value;
 }
 
+/** The code a person's own device shows for a new device of theirs (My ID): it is scanned there and joins no company. */
+const MY_ID_CODE = 'This code belongs to a My ID.';
+
 /** What the field holds: `digits` once it is a whole code; `problem` when it cannot be one (nothing while it is incomplete). */
 export function readCode(value: string): { digits?: string; problem?: string } {
+  if (value.trim().startsWith(SCAN_START)) return { problem: MY_ID_CODE };
   const digits = codeDigits(value);
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
@@ -179,6 +185,8 @@ export function phoneDot(device: { lastSeenAt?: number }, now = Date.now()): 'on
 /** B-084: the Notifications row inside the Android app (the app shows them; Android's own settings turn them off). */
 export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · turn them off in Android’s settings for Autark';
 
+export const FULL_VERSION_HINT = 'With your permission, your AI can read the screen, tap and type on this phone';
+
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
@@ -216,7 +224,7 @@ export function awayText(device: Pick<Device, 'away' | 'status'>, time: (at: num
   if (!away) return '';
   if (away.reason === 'update') return now - away.at < UPDATE_BACK_MS ? `Updating… · since ${time(away.at)}` : `Not back after its update · ${time(away.at)}`;
   if (away.reason === 'session-end') return `Signed out or shut down · ${time(away.at)}`;
-  return `App closed · ${time(away.at)}`;
+  return `${away.rests ? 'Resting' : 'App closed'} · ${time(away.at)}`;
 }
 
 /** When a phone or browser was last in contact: its last sign-in to the PC that answers, or the newest answer over the connection it still holds (`link`). */
@@ -246,7 +254,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
   if (device.outdated) return { dot: 'offline', text: `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link` };
   const away = awayText(device, time, now);
-  if (page.waiting && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
+  if (page.waiting && !device.away?.rests && device.status === 'offline' && device.away?.reason !== 'update') return { dot: 'offline', text: `On, Autark closed${device.away && device.away.reason !== 'session-end' ? ` · ${time(device.away.at)}` : ''}` };
   if (away) return { dot: 'offline', text: away };
   if (device.status === 'online') return connected;
   if (device.status === 'connecting') return { dot: 'connecting', text: 'Connecting…' };
@@ -256,11 +264,13 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
 /**
  * A device row's second, quiet line: what it is and how its live link runs (7-2.4: straight between the PCs or through the
  * meeting server, devices/mesh.ts via). `added`: the day it was added, said when another device has the same name.
+ * Files still to come over the meeting server (16.1.4) are told here, in the quiet line: they come by themselves.
  */
 export function deviceFacts(device: Device, page: { here?: boolean; added?: string } = {}): string[] {
   const what = device.kind === 'phone' ? 'Phone' : device.kind === 'browser' ? 'Browser' : device.self && !page.here ? pcTitle() : 'PC';
   const via = device.kind !== 'pc' || device.self || device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
-  return [what, page.added ? `Added ${page.added}` : '', via].filter(Boolean);
+  const files = device.waiting, waits = files ? `${files.files} ${files.files === 1 ? 'file' : 'files'} still to come (${fileSize(files.bytes)}), bit by bit or at once over a direct link` : '';
+  return [what, page.added ? `Added ${page.added}` : '', via, waits].filter(Boolean);
 }
 
 /** The mark on the device this page runs on. */
@@ -285,11 +295,30 @@ export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: re
   return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
 }
 
-/** What Remove says will happen, also for the PC this page is connected to (5.1.20). app: a phone's app, which finds the next PC by itself. */
+/** What Remove says will happen, also for the PC this page is connected to (5.1.20); comesBack goes on. app: a phone's app, which finds the next PC by itself. */
 export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>, all: readonly Named[], app: boolean): string {
   const stops = device.self ? `Its agents stop. Nothing on it is deleted. ${app ? 'This phone goes on with another PC. ' : ''}` : '';
-  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}It comes back only after Accept on a device of the company.`;
+  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}`.trim();
 }
+
+/** The box in Remove's question for a device of the person's own; the names of the companies stand under it, and only those are meant (24.12.2026). */
+export const ALSO_REMOVE = 'Also remove it from these companies';
+/**
+ * What Remove says of the way back (runtime/remote/standing.ts). `where`: the person's other companies that have the device or
+ * may have it – undefined while they are asked, 'unknown' when that failed, null for a device that is not the person's own. `also`: the box is ticked.
+ */
+export function comesBack(device: Pick<Device, 'kind' | 'self'>, where: DeviceElsewhere | 'unknown' | null | undefined, also: boolean): string {
+  if (device.self || where === 'unknown') return 'To come back, it may have to be let in again on a device of the company.'; // self: another PC removes this one
+  if (where === null) return 'To come back, it has to be let in again on a device of the company.';
+  if (!where) return 'Checking your other companies';
+  const { companies, maybe } = where;
+  const still = companies.length && !also ? `This ${device.kind === 'phone' ? 'phone' : 'PC'} is still in ${listed(companies.map(({ name }) => name))}. From there it can come back with one tap.` : '';
+  const look = maybe.length ? `It may be in ${listed(maybe)} too. Look there: from there it could come back with one tap.` : '';
+  if (also) return [look, 'A company you have only on another PC keeps it until you remove it there.'].filter(Boolean).join(' '); // the box reaches the companies of one PC
+  return [still, look].filter(Boolean).join(' ') || 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.';
+}
+/** Companies that were to remove it too and did not. */
+export const stillIn = (device: string, companies: string[]) => ({ title: `${device} is still in ${listed(companies)}`, body: 'It could not be removed there. Open that company and remove it there.' });
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 /** A device on hold (Device.held): whose word is still missing, else who may keep it where this PC may not. */

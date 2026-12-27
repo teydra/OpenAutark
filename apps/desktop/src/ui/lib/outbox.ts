@@ -7,13 +7,13 @@
 // Storage calls run one after another, and storage trouble never fails a write: the entry stays in memory.
 // Einfach-Runde 29.11.2026: one send loop (lib/outbox.ts) and one waiting rule (shared/flow/again.ts). Before, the chat,
 // the feedback reports and the dictation pieces each had their own loop and timer; now each gives `delivery` its one
-// `send` for one entry, and the loop does the rest: oldest first, one at a time, the first 'waiting' ends the round, a round
+// `send` for one entry, and the loop does the rest: oldest first, one at a time, the first 'waiting' stops its queue, a round
 // again after every (re)connect and `online`, and – while the link is open – after againIn(tries, PACE.send).
 // Owns: the entries' storage and the one send loop (order, rounds, when to try again). Never: knows what an entry is
 // or how it goes to a PC (each user's `send` does that and says what became of the entry).
 
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { idbDelete, idbGet, idbSet, idbSweep } from '../pwa/idb.ts';
+import { idbBatch, idbDelete, idbGet, idbSetOnly, idbSweep } from '../pwa/idb.ts';
 import { rpc } from './rpc.ts';
 
 /** The storage underneath (IndexedDB in the page, a map in tests). */
@@ -23,18 +23,21 @@ export interface KeyValue {
   remove(key: string): Promise<void>;
   /** Every value under `prefix`. */
   values(prefix: string): Promise<unknown[]>;
+  /** All changes in one transaction; an undefined value deletes its key. */
+  batch?(changes: { key: string; value?: unknown }[]): Promise<void>;
 }
 
 /** This page's IndexedDB (null where there is none). */
 export const pageStorage: KeyValue | null = typeof indexedDB === 'undefined' ? null : {
   get: (key) => idbGet(key),
-  set: (key, value) => idbSet(key, value),
+  set: (key, value) => idbSetOnly(key, value), // on a full disk files a PC can give again make room (24.12.2026)
   remove: (key) => idbDelete(key),
   values: async (prefix) => {
     const out: unknown[] = [];
     await idbSweep(prefix, (value) => { out.push(value); return false; }); // a read: nothing is deleted
     return out;
   },
+  batch: (changes) => idbBatch(changes),
 };
 
 /** How one user's entries look: their key prefix, an entry's own key and time, and what counts as one. */
@@ -43,14 +46,23 @@ export interface OutboxKind<T> {
   key(entry: T): string;
   at(entry: T): number;
   valid(value: unknown): value is T;
+  /**
+   * Set when another open page may deliver or hand back an entry too: once storage holds an entry, storage says what it is, and
+   * this hears of one that is no longer there (another page's doing; never this page's own `remove`).
+   */
+  gone?(entry: T): void;
 }
 
-/** What became of one entry: a PC has it, a PC will never take it (the user's code handles that), or no answer yet. */
-export type Delivered = 'sent' | 'refused' | 'waiting';
+/** A PC has it, a final refusal, or keep it and retry on a timer (waiting) or only on a wake-up (paused). */
+export type Delivered = 'sent' | 'refused' | 'waiting' | 'paused';
 
 export interface DeliveryOptions<T> {
   /** The entries to try, oldest first (default: every entry; a user may drop expired or held ones here). */
   list?(): Promise<T[]>;
+  /** Independent ordered queues within one round. Default: one queue for the entire outbox. */
+  queueKey?(entry: T): string;
+  /** A draft synced to the PC can still own local files until Send. */
+  retain?(entry: T): boolean;
   /** The link to a PC is open: only then does a round that ended 'waiting' come back by itself (default: rpc is open). */
   connected?(): boolean;
   /** Runs `run` after every (re)connect (default: rpc.onOpen). */
@@ -70,6 +82,8 @@ export class Outbox<T> {
   private readonly kind: OutboxKind<T>;
   private readonly kv: KeyValue | null;
   private readonly memory = new Map<string, T>();
+  /** The entries of a kind with `gone` that storage holds as memory does: only for them storage may overrule memory. */
+  private readonly stored = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(kind: OutboxKind<T>, kv: KeyValue | null = pageStorage) {
@@ -77,38 +91,65 @@ export class Outbox<T> {
     this.kv = kv;
   }
 
+  /** A dependent blob is not on disk yet: this page may deliver the entry, a reload must not claim to have it. */
+  keepHere(entry: T): void { this.stored.delete(this.kind.key(entry)); this.memory.set(this.kind.key(entry), entry); }
+
   /** Keeps an entry: in memory at once, in storage when it can; true when storage holds it (or there is none), false when its write failed. */
   async put(entry: T): Promise<boolean> {
     const key = this.kind.key(entry);
-    this.memory.set(key, entry);
-    return !this.kv || (await this.run(async (kv) => { await kv.set(this.kind.prefix + key, entry); return true; })) === true;
+    this.keepHere(entry);
+    return !this.kv || (await this.run(async (kv) => {
+      await kv.set(this.kind.prefix + key, entry);
+      if (this.kind.gone && this.memory.get(key) === entry) this.stored.add(key);
+      return true;
+    })) === true;
   }
 
   async get(key: string): Promise<T | undefined> {
     const known = this.memory.get(key);
-    if (known) return known;
-    const value = await this.run((kv) => kv.get(this.kind.prefix + key));
-    return this.kind.valid(value) ? value : undefined;
+    if (known && !this.stored.has(key)) return known;
+    const read = await this.run(async (kv) => {
+      const found = await kv.get(this.kind.prefix + key);
+      const value = this.kind.valid(found) ? found : undefined;
+      this.follow(key, value);
+      return { value };
+    });
+    return this.memory.get(key) ?? (known ? undefined : read?.value);
   }
 
   /** Every entry, oldest first (memory and storage together: a reload's entries are only in storage). */
   async list(): Promise<T[]> {
+    const read = await this.run(async (kv) => {
+      const found = new Map((await kv.values(this.kind.prefix)).filter(this.kind.valid).map((value) => [this.kind.key(value), value]));
+      for (const key of [...this.stored]) this.follow(key, found.get(key));
+      if (this.kind.gone) for (const [key, value] of found) if (!this.memory.has(key)) { this.memory.set(key, value); this.stored.add(key); }
+      return found;
+    });
     const all = new Map(this.memory);
-    for (const value of await this.run((kv) => kv.values(this.kind.prefix)) ?? []) {
-      if (this.kind.valid(value) && !all.has(this.kind.key(value))) all.set(this.kind.key(value), value);
-    }
+    for (const [key, value] of read ?? []) if (!all.has(key)) all.set(key, value);
     return [...all.values()].sort((a, b) => this.kind.at(a) - this.kind.at(b));
+  }
+
+  /** Storage was read in its turn: a stored entry is what another page made of it, or gone. A `put` or `remove` since then took the key out of `stored`. */
+  private follow(key: string, value: T | undefined): void {
+    if (!this.stored.has(key)) return;
+    const known = this.memory.get(key);
+    if (value) { this.memory.set(key, value); return; }
+    this.memory.delete(key);
+    this.stored.delete(key);
+    if (known) this.kind.gone?.(known);
   }
 
   async remove(key: string): Promise<void> {
     this.memory.delete(key);
+    this.stored.delete(key);
     await this.run((kv) => kv.remove(this.kind.prefix + key));
   }
 
   /**
    * The one send loop for this outbox: `send` gives one entry to a PC. 'sent' and 'refused' remove the entry (what a
-   * refusal means – text given back, a toast – is `send`'s own business); the first 'waiting' ends the round. A round
-   * that ended 'waiting' comes back after againIn(tries, PACE.send) while connected (tries start again after any 'sent').
+   * refusal means – text given back, a toast – is `send`'s own business). 'waiting' and 'paused' stop that queue.
+   * Any 'waiting' brings the round back after againIn(tries, PACE.send) while connected, even if another queue succeeds.
    */
   delivery(send: (entry: T) => Promise<Delivered>, options: DeliveryOptions<T> = {}): Delivery {
     const list = options.list ?? (() => this.list());
@@ -129,11 +170,19 @@ export class Outbox<T> {
           do {
             again = false;
             waiting = false;
+            const blocked = new Set<string>();
             for (const entry of await list()) {
+              const queue = options.queueKey?.(entry);
+              if (queue !== undefined && blocked.has(queue)) continue;
               const outcome = await send(entry);
-              if (outcome !== 'waiting') await this.remove(this.kind.key(entry));
+              if (outcome === 'waiting' || outcome === 'paused') {
+                if (outcome === 'waiting') waiting = true;
+                if (queue === undefined) break;
+                blocked.add(queue);
+                continue;
+              }
+              if (!options.retain?.(entry)) await this.remove(this.kind.key(entry));
               if (outcome === 'sent') tries = 0;
-              if (outcome === 'waiting') { waiting = true; break; }
             }
           } while (again);
         } finally {

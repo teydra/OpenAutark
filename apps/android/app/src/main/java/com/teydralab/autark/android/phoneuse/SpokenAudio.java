@@ -77,8 +77,11 @@ final class SpokenAudio {
     static long soundMs(long bytes) { return bytes / 2 * 1000L / RATE; }
 
     /** Where a piece of pcm[0, length) ends: the middle of the quietest 50 ms window in its last QUIET_SEARCH_MS. */
-    static int quietCut(short[] pcm, int length) {
-        int start = Math.max(0, length - samples(QUIET_SEARCH_MS));
+    static int quietCut(short[] pcm, int length) { return quietCut(pcm, length, QUIET_SEARCH_MS); }
+
+    /** The same in its last `searchMs`. */
+    static int quietCut(short[] pcm, int length, int searchMs) {
+        int start = Math.max(0, length - samples(searchMs));
         if (length - start < WINDOW) return length;
         long best = Long.MAX_VALUE;
         int at = length;
@@ -98,19 +101,8 @@ final class SpokenAudio {
         int frames = count / FRAME;
         if (frames == 0) return null;
         double[] filtered = new double[count];
-        for (int i = 0; i < count; i++) filtered[i] = pcm[from + i] / 32768.0;
-        double rc = 1 / (2 * Math.PI * VOICE_HIGH_PASS_HZ);
-        double a = rc / (rc + 1.0 / RATE);
-        for (int pass = 0; pass < 2; pass++) {
-            double previousIn = filtered[0];
-            double previousOut = 0;
-            for (int i = 0; i < count; i++) {
-                double input = filtered[i];
-                previousOut = a * (previousOut + input - previousIn);
-                previousIn = input;
-                filtered[i] = previousOut;
-            }
-        }
+        HighPass pass = new HighPass();
+        for (int i = 0; i < count; i++) filtered[i] = pass.of(pcm[from + i] / 32768.0);
         double[] levels = new double[frames];
         boolean[] loud = new boolean[frames];
         for (int f = 0; f < frames; f++) {
@@ -139,6 +131,21 @@ final class SpokenAudio {
         if ((long) voiced * FRAME * 1000 / RATE < VOICE_MIN_MS) return null;
         int keep = samples(VOICE_KEEP_MS);
         return new int[] { Math.max(from, from + first * FRAME - keep), Math.min(to, from + (last + 1) * FRAME + keep) };
+    }
+
+    /** voicedSpan's high pass, sample by sample: twice the same one-pole filter, one behind the other. */
+    static final class HighPass {
+        private static final double RC = 1 / (2 * Math.PI * VOICE_HIGH_PASS_HZ), A = RC / (RC + 1.0 / RATE);
+        private double in, mid, out;
+        private boolean began;
+
+        double of(double sample) {
+            if (!began) { began = true; in = sample; }
+            double before = mid;
+            mid = A * (mid + sample - in);
+            in = sample;
+            return out = A * (out + mid - before);
+        }
     }
 
     /** files.upload's params for one WAV piece. */

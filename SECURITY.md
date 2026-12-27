@@ -11,8 +11,8 @@ by themselves.
 
 ## What is in scope
 
-- The desktop app and its downloads in this repository's releases (Windows, Mac, Linux), the Android app and the web app
-  a PC serves to a phone.
+- The desktop app and its downloads in this repository's releases (Windows, Mac, Linux), the Android app, the iPhone app
+  and the web app a PC serves to a phone.
 - The connection between your own devices (end-to-end encrypted; the meeting point only forwards encrypted bytes).
 - The release workflows in `.github/workflows/` and the automatic merge of `library/` pull requests.
 - Anything in `library/` that exposes a secret or personal data: report it the same way, and it is removed at once.

@@ -16,6 +16,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
+import { agentByRef } from '../../../src/runtime/tools/builtin/agent-ref.ts';
 import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { modeTools } from '../../../src/runtime/tools/builtin/modes.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
@@ -27,7 +28,8 @@ import { clock, memoryDb, recordingBus, RESOURCES } from '../store/helpers.ts';
 const MODE = { key: 'manager', name: 'Manager', tools: ['*'] } as unknown as ModeInfo;
 
 function rig() {
-  const org = new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
+  const db = memoryDb();
+  const org = new Org({ db, bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents') });
   const manager = org.ensureSeed()!;
   const summaries: string[] = [];
   const services = {
@@ -58,7 +60,7 @@ function rig() {
     try { data = JSON.parse(text); } catch { /* error text */ }
     return { failed: Boolean(out.isError), data: data as Record<string, any>, text };
   };
-  return { org, manager, summaries, run, services, registry };
+  return { org, db, manager, summaries, run, services, registry };
 }
 
 test('a team of three is one call with results per hire, all reporting to the manager', async () => {
@@ -154,6 +156,86 @@ test('archive: reports move up, an agent may archive itself, the last agent stay
   assert.match((await solo.run(solo.manager, 'agents.archive', { reason: 'Bye' })).text, /last agent stays/);
 });
 
+test('24.12.2026: agents.update and agents.archive find an agent by its whole name, a manager and a successor too', async () => {
+  const { org, manager, summaries, run } = rig();
+  const lead = org.create({ name: 'Runtime Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const moved = await run(manager, 'agents.update', { agent: ' dev ', manager: 'runtime lead', role: 'Backend' });
+  assert.equal(moved.failed, false, moved.text);
+  assert.equal(moved.data.agentId, dev.id);
+  assert.deepEqual([org.get(dev.id)?.role, org.get(dev.id)?.managerId], ['Backend', lead.id]);
+  assert.match(summaries.at(-1)!, /^Update agent Dev: reports to Runtime Lead/);
+
+  const part = await run(manager, 'agents.update', { agent: 'Runtime', role: 'Other' });
+  assert.equal(part.failed, true, 'part of a name changes nobody');
+  assert.match(part.text, /No agent has the id or name "Runtime"\. agents\.list shows them all/);
+  assert.equal(org.get(lead.id)?.role, 'Team lead');
+
+  const hired = await run(manager, 'agents.create', { name: 'Nora', role: 'Tester', manager: 'Runtime Lead' });
+  assert.equal(hired.failed, false, hired.text);
+  assert.equal(org.get(hired.data.agentId)?.managerId, lead.id);
+
+  assert.match((await run(manager, 'agents.archive', { agent: 'Runtime Lead', successor: 'Nobody', reason: 'Merged' })).text, /Successor: No agent has the id or name "Nobody"/);
+  const archived = await run(manager, 'agents.archive', { agent: 'Runtime Lead', successor: 'DEV', reason: 'Team merged' });
+  assert.equal(archived.failed, false, archived.text);
+  assert.match(summaries.at(-1)!, /^Archive agent Runtime Lead \(successor Dev\)/);
+  assert.ok(org.get(lead.id)?.archivedAt);
+  assert.equal(org.get(hired.data.agentId)?.managerId, dev.id, 'its report went to the successor');
+  assert.match((await run(manager, 'agents.archive', { agent: 'Runtime Lead', reason: 'Again' })).text, /is archived already/);
+
+  assert.equal((await run(manager, 'agents.archive', { agent: '', reason: 'Nobody named' })).failed, true, 'an empty name is nobody, not me');
+  assert.equal(org.get(manager.id)?.archivedAt, undefined);
+
+  const heir = org.create({ name: 'Runtime Lead', role: 'New lead', managerId: manager.id, createdBy: manager.id });
+  assert.equal((await run(manager, 'agents.update', { agent: 'Runtime Lead', role: 'Lead again' })).data.agentId, heir.id, 'the active one goes before the archived one of the same name');
+});
+
+test('24.12.2026: two active agents of one name: nobody is changed, and the refusal names both by id', async () => {
+  const { org, db, manager, run } = rig();
+  const hire = (name: string) => org.create({ name, role: 'Tester', managerId: manager.id, createdBy: manager.id });
+  const [first, second, dev] = [hire('Nora'), hire('Nora 2'), hire('Dev')];
+  db.run('UPDATE agents SET name = ? WHERE id = ?', ['nora', second.id]); // as the sync writes an agent another PC hired
+  for (const [tool, args] of [
+    ['agents.archive', { agent: 'Nora', reason: 'Not needed' }], ['agents.archive', { agent: 'Dev', successor: 'Nora', reason: 'Not needed' }],
+    ['agents.update', { agent: 'Nora', role: 'Other' }], ['agents.update', { agent: 'Dev', manager: 'Nora' }], ['agents.create', { name: 'Ivo', role: 'Helper', manager: 'Nora' }],
+  ] as const) {
+    const out = await run(manager, tool, args);
+    assert.equal(out.failed || out.data.ok === false, true, tool);
+    for (const part of [/Nora\W+ fits /, `Nora (${first.id})`, `nora (${second.id})`, /: name one by id/]) assert.ok(typeof part === 'string' ? out.text.includes(part) : part.test(out.text), `${tool}: ${out.text}`);
+  }
+  assert.equal(org.list().length, 4, 'nobody archived or hired');
+  assert.deepEqual([first, second, dev].map(({ id }) => [org.get(id)?.role, org.get(id)?.managerId]), [first, second, dev].map(() => ['Tester', manager.id]), 'nobody changed');
+  assert.equal((await run(manager, 'agents.archive', { agent: second.id, reason: 'Hired twice' })).failed, false);
+  assert.equal((await run(manager, 'agents.update', { agent: 'nora', role: 'Lead tester' })).data.agentId, first.id, 'the active one is clear again');
+
+  const human = hire('Human');
+  assert.equal((await run(manager, 'agents.update', { agent: 'Dev', manager: 'human' })).failed, false);
+  assert.notEqual(org.get(dev.id)?.managerId, human.id, '"human" is the person, whatever an agent is called');
+});
+
+test('24.12.2026: of two archived agents of one name, the one that worked is meant', () => {
+  const { org, db, manager, services } = rig();
+  const ctx = { agent: manager, services } as never;
+  const gone = () => { const agent = org.create({ name: 'Ivo', role: 'Tester', managerId: manager.id, createdBy: manager.id }); org.archive(agent.id); return agent.id; };
+  const undone = gone();
+  assert.equal(agentByRef(ctx, 'ivo')?.id, undone, 'one that left no trace is still found, as agents.list shows it');
+  const worked = gone();
+  assert.equal(agentByRef(ctx, 'Ivo'), undefined, 'two alike: nobody is meant');
+  db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_1', ?, 'message', 'done')`, [worked]);
+  assert.equal(agentByRef(ctx, 'Ivo')?.id, worked);
+});
+
+test('24.12.2026: a role has one limit, and the refusal says it', async () => {
+  const { org, manager, run, registry } = rig();
+  const max = ['agents.update', 'agents.create'].map((name) => (registry.get(name)!.inputSchema as { properties: { role: { maxLength: number } } }).properties.role.maxLength);
+  assert.deepEqual(max, [80, 80]);
+  assert.equal((await run(manager, 'agents.update', { role: 'x'.repeat(80) })).failed, false, 'the longest role the schema allows is kept');
+  assert.equal(org.get(manager.id)?.role.length, 80);
+  const long = await run(manager, 'agents.update', { role: 'x'.repeat(100) });
+  assert.equal(long.failed, true);
+  assert.match(long.text, /\b80\b/);
+  assert.throws(() => org.update(manager.id, { role: 'x'.repeat(100) }), /The role is too long: 100 characters, at most 80\./, 'the app\'s own form reads the same');
+});
 test('update: a report moves to another manager; cycles refused; avatar colour and emoji', async () => {
   const { org, manager, run } = rig();
   const lead = org.create({ name: 'Lead', role: 'Team lead', managerId: manager.id, createdBy: manager.id });

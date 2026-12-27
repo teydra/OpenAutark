@@ -9,7 +9,7 @@ import { LEAN_URL } from '../../src/runtime/engines/lean-codex.ts';
 const WAITS_MS = [5_000, 15_000, 30_000, 60_000, 60_000];
 
 /** The answer's raw stream, how long that one request took, and how long was waited before it. */
-export async function planAsk(login: LoginToken, body: string, timeoutMs = 15_000): Promise<{ text: string; ms: number; waitedMs: number }> {
+export async function planAsk(login: LoginToken, body: string, timeoutMs = 15_000, waits: readonly number[] = WAITS_MS): Promise<{ text: string; ms: number; waitedMs: number }> {
   let waitedMs = 0;
   for (let refused = 0; ; refused++) {
     const started = performance.now();
@@ -19,7 +19,7 @@ export async function planAsk(login: LoginToken, body: string, timeoutMs = 15_00
     });
     const text = await response.text();
     if (response.ok) return { text, ms: performance.now() - started, waitedMs };
-    const wait = response.status === 429 ? WAITS_MS[refused] : undefined;
+    const wait = response.status === 429 ? waits[refused] : undefined;
     if (wait === undefined) throw new Error(`HTTP ${response.status}`);
     console.log(`(refused with HTTP 429, asked again in ${wait / 1000} s)`);
     await new Promise((resolve) => setTimeout(resolve, wait));

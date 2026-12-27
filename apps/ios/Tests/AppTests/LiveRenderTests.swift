@@ -39,13 +39,13 @@ final class LiveRenderTests: XCTestCase {
     }
 
     func testLockScreenBanners() throws {
-        for kind in ["working", "asking", "buttons", "paused", "ended"] {
+        for kind in ["working", "asking", "buttons", "paused", "ended", "silent"] {
             try save(lockScreen(LiveController.demo(kind, now: 0)), name: "w2-lock-\(kind)-rendered")
         }
     }
 
     func testDynamicIsland() throws {
-        for kind in ["working", "asking", "buttons", "paused"] {
+        for kind in ["working", "asking", "buttons", "paused", "silent"] {
             let state = LiveController.demo(kind, now: 0)
             try save(LiveIslandPreview(state: state, shape: .compact).background(Color.white), name: "w2-island-compact-\(kind)-rendered")
             try save(LiveIslandPreview(state: state, shape: .expanded).background(Color.white), name: "w2-island-expanded-\(kind)-rendered")

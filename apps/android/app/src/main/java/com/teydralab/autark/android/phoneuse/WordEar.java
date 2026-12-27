@@ -107,6 +107,7 @@ final class WordEar implements WakeEar.Spotter {
     private boolean started;
     private final float[] lately = new float[3];
     private int rows;
+    private float sure;
 
     /** `net`: hey_autark.bin, at the limit in it. */
     WordEar(byte[] net) { this(net, 0); }
@@ -135,13 +136,15 @@ final class WordEar implements WakeEar.Spotter {
 
     /** The next samples; true when the words just ended in them. */
     @Override public boolean heard(short[] block, int count) {
-        boolean heard = false;
+        sure = 0;
         for (int i = 0; i < count; i++) {
             float[] numbers = add(block[i]);
-            if (numbers != null) heard |= next(numbers) >= limit;
+            if (numbers != null) sure = Math.max(sure, next(numbers));
         }
-        return heard;
+        return sure >= limit;
     }
+
+    @Override public float sure() { return sure; }
 
     /** The next sample; every 20 ms the numbers of the last 32 ms, else null. */
     float[] add(short sample) {
@@ -169,7 +172,8 @@ final class WordEar implements WakeEar.Spotter {
      */
     boolean heard(float[][] ring, int at, int missed) {
         for (int back = Math.min(missed, reach - 1); back > 0; back--) next(ring[(at + ring.length - back) % ring.length]);
-        return next(ring[at]) >= limit;
+        sure = next(ring[at]);
+        return sure >= limit;
     }
 
     private float likely(float[] numbers) {

@@ -6,6 +6,7 @@
 
 import { h, render, type ComponentChild } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { loaderMarkup } from '../../shared/brand/loader.ts';
 import { AI_VOICE_NOTICE, recordingNotice, seenNotice } from '../../shared/model/call.ts';
 import { avatarInitials, avatarPaletteIndex } from '../../shared/text/avatar-looks.ts';
 import { guestInvitation, MAX_GUEST_TEXT, type GuestGone } from './guest-link.ts';
@@ -77,7 +78,7 @@ function Entry(props: { room: GuestRoom; name: string; setName(name: string): vo
       ? h('div', { class: 'guest-card', role: 'status' },
         h('h1', null, phase === 'waiting' ? 'Waiting to be let in' : mic ? 'Allow your microphone' : 'Connecting…'),
         h('p', null, phase === 'waiting' ? 'The host sees that you are here.' : mic ? 'Your browser is asking. If you block it, you join muted.' : 'This can take a few seconds.'),
-        h('span', { class: 'guest-pulse', 'aria-hidden': 'true' }),
+        h('span', { class: 'spinner', 'aria-hidden': 'true', style: { width: '18px', height: '18px' }, dangerouslySetInnerHTML: { __html: loaderMarkup(18) } }),
         trouble,
         h('button', { type: 'button', class: 'button secondary', onClick: () => room.leave() }, 'Cancel'))
       : h('form', { class: 'guest-card', onSubmit: (event: Event) => { event.preventDefault(); props.join(); } },

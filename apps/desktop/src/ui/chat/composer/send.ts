@@ -16,15 +16,21 @@
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
-import { clearSent, draftFor, emptyDraft, type SendLevel } from './draft.ts';
+import { draftFor, draftTarget, emptyForSend, flushDraft, savedRevisions, type SendLevel } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
 import { renameTakes, takesToSend } from './draft-takes.ts';
+import { isLocalFile } from '../../lib/local-files.ts';
 import { spokenFrom } from '../../lib/spoken-from.ts';
+import { recordingsOf, recordKey } from './record-take.ts';
+import { ownAttachments } from './draft-fields.ts';
 import { queueLine } from '../pending-sends.ts';
 
 export interface DraftSend {
   conversationId: string;
+  /** For a Send that waited for dictation: the chat and author at the tap. */
+  chatRef?: string;
+  recordKey?: string;
   /** The text to send: the draft's, or a level command's text. */
   body: string;
   level: SendLevel;
@@ -37,19 +43,30 @@ export interface DraftSend {
 /** Hands the draft to the outbox; true once a PC holds the line (false: it waits for one, or came back to the field). */
 export function sendDraft(send: DraftSend): Promise<boolean> {
   const { conversationId, level } = send;
+  const target = draftTarget(conversationId);
+  const key = recordKey(conversationId);
+  if (!key || !target || (send.chatRef !== undefined && send.chatRef !== target.chatRef)
+    || (send.recordKey !== undefined && send.recordKey !== key)) return Promise.resolve(false);
   const id = send.id ?? newId('msg');
   const saved = draftFor(conversationId).peek();
-  const body = send.body.trim();
-  const speech = takeDraftSpeech(conversationId, saved.attachments);
+  const body = send.body.trim(), mentions = send.mentions(body);
   const fitting = marksFor(saved.text, saved.marks, body);
   const { files, held, names } = takesToSend(conversationId, fitting);
+  const attachments = [...saved.attachments, ...files];
+  if (!ownAttachments(attachments, target.chatRef) || key !== recordKey(conversationId) || draftFor(conversationId).peek() !== saved) return Promise.resolve(false);
+  const speech = takeDraftSpeech(conversationId, saved.attachments);
   const sentMarks = renameTakes(fitting, names);
   const marks = renameTakes(saved.marks, names); // a refused line comes back with its takes
-  const empty = emptyDraft(conversationId);
+  const recordings = recordingsOf(saved.attachments, key);
+  // A line whose file can't be stored lives in memory only: the saved draft keeps its words, the last typed ones too, until a PC has it.
+  if (saved.attachments.some((file) => isLocalFile(file.fileId))) flushDraft(conversationId);
+  const draftRevisions = savedRevisions(conversationId);
+  const kept = emptyForSend(conversationId);
   return queueLine({
-    ...saved, ...(marks ? { marks } : {}), attachments: [...saved.attachments, ...files],
-    id, conversationId, at: Date.now(), body, mentions: send.mentions(body), as: level,
+    ...saved, ...(marks ? { marks } : {}), attachments,
+    id, ...target, at: Date.now(), body, mentions, as: level, draftRevisions,
     ...(speech ? { speech: { ...speech, from: spokenFrom(speech.recording ? 'voice' : 'field') } } : {}),
     ...(sentMarks ? { sentMarks } : {}), ...(held ? { held } : {}),
-  }, () => clearSent(conversationId, empty));
+    recordKey: key, ...(recordings.length ? { recordings } : {}),
+  }, kept);
 }

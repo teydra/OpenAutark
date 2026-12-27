@@ -22,36 +22,46 @@
 // hears main's replay before any port connects) – and a phone's or browser's connection that joins its topic gets it at
 // once, so it knows after every (re)connect whether an update waits; the window has main's own, a CLI's `wf events`
 // hears only news.
+// 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
+// 25.12.2026: the pages open in a window are a client of their own on the window's connection (page-client.ts), made with their
+// first call and gone with the window; they hear and see what security/page-calls.ts gives them.
+// A phone's link can change its way under the connection: the answer to its events.subscribe names the calls in work and
+// how many events went out, so its page knows what the way before lost (ui/lib/rpc-way.ts).
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
-import { topicOf } from '../../shared/api/events.ts';
-import type { EventName, OpenWork } from '../../shared/api/events.ts';
+import { topicOf, type EventName } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
-import { WorkforceError, toErrorData } from '../../shared/errors.ts';
-import type { WorkforceErrorData } from '../../shared/errors.ts';
+import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
+import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
-import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
+import { OwnEvents } from './own-events.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { joinEventFor } from './join-codes.ts';
+import type { Settings } from '../../shared/model/system.ts';
+import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
+import { splitForReader } from './handlers/splits.ts';
+import type { SplitGroupView } from '../../shared/model/splits.ts';
 import { parseFrame } from './connection.ts';
-import type { RpcConnection } from './connection.ts';
+import type { CallVia, RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
-import { openWorkOf } from './handlers/org.ts';
-import { OpenWorkLook, stillOpen } from './open-work.ts';
+import { hostsPages, NO_PAGES_HERE, PAGE_SCOPE, pageConnection } from './page-client.ts';
+import { RunAgents } from './run-agents.ts';
+import { OPEN_MOVES, RunningWork, type WorkClient } from './running-work.ts';
+import { pageHears, seenBy } from '../security/page-calls.ts';
 import { mayReceive } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
-import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
+import { OwnSettings, personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { HandlerContext, HandlerTable } from './table.ts';
 
@@ -64,8 +74,6 @@ export interface RpcServerDeps {
 
 /** Requests one connection may have running at once; more get `rate_limited`. */
 const MAX_INFLIGHT = 64;
-/** runId → agentId entries kept for routing `run.item` events. */
-const RUN_CACHE = 512;
 const NEVER = new AbortController().signal;
 
 /** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
@@ -75,39 +83,46 @@ function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
 /** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
 const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
 
-/** Events after which who has work open may have changed, and how long the one look at it waits (turn-end bookkeeping follows the run's end). */
-const OPEN_MOVES: ReadonlySet<EventName> = new Set(['agent.activity', 'agent.upserted', 'task.upserted']);
-const OPEN_LOOK_MS = 300;
-const openKey = (open: readonly OpenWork[]): string => JSON.stringify(open);
-/** The running runs now (services without a dispatcher – the repair runtime, tests – have none). */
-const runsNow = (services: RuntimeServices): AgentActivity[] => { try { return allActivity(services.bus, services.dispatcher.activity()); } catch { return []; } };
-
-interface Client {
+interface Client extends WorkClient {
   connection: RpcConnection;
   scope: ClientScope;
   topics: Set<Topic>;
   abort: AbortController;
-  inflight: number;
+  /** Its requests in work. */
+  open: Set<RpcRequest>;
+  /** How many events went to it, from a random start: another client's count never fits a phone's page (ui/lib/rpc-way.ts). */
+  sent: number;
   closed: boolean;
   /** F-52: a person's rights when the connection was attached (people/events.ts personRights). */
   rights?: string;
+  /** The client of the pages open in this window, from their first call on (page-client.ts). */
+  pages?: Client;
   detach(): void;
 }
+
+/** A page's client, not a connection of its own. */
+const isPages = ({ scope }: Client): boolean => scope.kind === 'owner' && scope.page === true;
 
 export class RpcServer {
   private readonly deps: RpcServerDeps;
   private readonly table: HandlerTable;
   private readonly clients = new Set<Client>();
-  private readonly runAgents = new Map<string, string>();
+  private readonly runAgents = new RunAgents((runId) => this.deps.services().runs.get(runId));
   /** The last payload of each KEPT event. */
   private readonly kept = new Map<EventName, unknown>();
   private readonly offKept: Array<() => void> = [];
   private offBus: (() => void) | undefined;
-  /** The `open` list last sent (openKey) and the timer of the next look at it. */
-  private lastOpen = '';
-  private openTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly openWork = new OpenWorkLook(() => openWorkOf(this.deps.services()));
+  private readonly ownEvents = new OwnEvents(() => this.deps.services());
+  private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
+  private readonly work = new RunningWork<Client>({
+    clients: this.clients,
+    services: () => this.deps.services(),
+    send: (client, frame) => this.send(client, frame),
+    whole: (client, work, shared) => this.deliver(client, 'org', 'agent.activity', work, shared),
+    own: (scope, work) => this.ownEvents.work(scope, work),
+    failed: (error) => this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }),
+  });
 
   constructor(deps: RpcServerDeps) {
     this.deps = deps;
@@ -120,8 +135,11 @@ export class RpcServer {
 
   /** Number of attached connections (diagnostics). */
   get size(): number {
-    return this.clients.size;
+    return [...this.clients].filter((client) => !isPages(client)).length;
   }
+
+  /** Someone uses this company over a connection: anyone but main's own link and the window's with its pages (main itself says whether a window shows; compose/rest-readiness.ts) and a plugin (the process of one that holds something of its own counts there as work). */
+  get used(): boolean { return [...this.clients].some((client) => !isPages(client) && !(client.scope.kind === 'owner' && (client.scope.main || client.scope.desktop || client.scope.plugin !== undefined))); }
 
   /** Methods the table serves (diagnostics, tests). */
   methods(): string[] {
@@ -132,30 +150,47 @@ export class RpcServer {
 
   /** Serves one authenticated connection. The returned function detaches and closes it. */
   attach(connection: RpcConnection, scope: ClientScope): () => void {
+    const client = this.client(connection, scope);
+    if (scope.kind === 'person') { client.rights = this.rightsOf(scope.personId); this.ownSettings.look([client]); }
+    this.clients.add(client);
+    this.relinked(scope, client.abort.signal);
+    connection.onCallRun?.((run) => { if (!client.closed && scope.kind === 'device') this.relinked(scope, client.abort.signal, run); });
+    this.ensureBus();
+    connection.onMessage((data, via) => this.receive(client, data, via));
+    connection.onClose(() => client.detach());
+    return () => this.drop(client);
+  }
+
+  private client(connection: RpcConnection, scope: ClientScope): Client {
     const client: Client = {
-      connection, scope, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
+      connection, scope, topics: new Set(), abort: new AbortController(), open: new Set(), sent: Math.floor(Math.random() * 2 ** 40), closed: false,
       detach: () => {
         if (client.closed) return;
         client.closed = true;
+        client.pages?.detach();
         client.abort.abort();
         client.topics.clear();
         this.clients.delete(client);
         if (!this.clients.size) this.releaseBus();
       },
     };
-    if (scope.kind === 'person') client.rights = this.rightsOf(scope.personId);
-    this.clients.add(client);
-    this.relinked(scope, client.abort.signal);
-    this.ensureBus();
-    connection.onMessage((data) => this.receive(client, data));
-    connection.onClose(() => client.detach());
-    return () => this.drop(client);
+    return client;
+  }
+
+  /** The client of the pages open in this window; nothing on a connection that passes no pages on. */
+  private pagesOf(window: Client): Client | undefined {
+    if (!hostsPages(window.scope)) return undefined;
+    if (!window.pages) {
+      window.pages = this.client(pageConnection(window.connection, () => { if (!window.closed) this.drop(window); }), PAGE_SCOPE);
+      this.clients.add(window.pages);
+    }
+    return window.pages;
   }
 
   /** 3.1.237: a device of the person has a new connection – a call leg of it that waits out its grace goes on with it (a call nobody speaks in holds too). */
-  private relinked(scope: ClientScope, signal: AbortSignal): void {
+  private relinked(scope: ClientScope, signal: AbortSignal, run?: string): void {
     const key = callLegKey(scope);
-    if (key) callLogOf(this.deps.services())?.relinked(key, signal);
+    if (key) callLogOf(this.deps.services())?.relinked(key, signal, run);
   }
 
   /** Closes every connection and stops listening to the bus (shutdown). */
@@ -186,40 +221,49 @@ export class RpcServer {
 
   // ------------------------------------------------------------------ requests
 
-  private receive(client: Client, data: unknown): void {
+  private receive(client: Client, data: unknown, via?: CallVia): void {
     if (client.closed) return;
     const frame = parseFrame(data);
     if (!frame || !isRequest(frame)) return; // clients only send requests (Hello is the transport's)
     if (typeof frame.id !== 'number' || !Number.isFinite(frame.id)) return; // nothing to reply to
-    void this.handleRequest(client, frame);
+    const caller = frame.page === undefined ? client : this.pagesOf(client);
+    if (caller) void this.handleRequest(caller, frame, caller === client ? via : undefined);
+    else this.send(client, { id: frame.id, error: NO_PAGES_HERE });
   }
 
-  private async handleRequest(client: Client, request: RpcRequest): Promise<void> {
-    if (client.inflight >= MAX_INFLIGHT) {
+  private async handleRequest(client: Client, request: RpcRequest, via?: CallVia): Promise<void> {
+    if (client.open.size >= MAX_INFLIGHT) {
       this.send(client, { id: request.id, error: { code: 'rate_limited', message: 'Too many requests at once.', retryAfterMs: 1000 } });
       return;
     }
-    client.inflight++;
+    client.open.add(request);
     const before = request.method === 'events.subscribe' ? new Set(client.topics) : undefined;
     let reply: RpcResponse;
     let replied = false;
     try {
       const ctx = this.context(callScope(client.scope, request), client.topics, client.abort.signal);
+      if (via) ctx.via = via;
+      const seen = (result: unknown): unknown => seenBy(client.scope, request.method, result) ?? null;
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;
-        this.send(client, { id: request.id, result: result ?? null });
+        this.send(client, { id: request.id, result: seen(result) });
       };
+      ctx.follow = (ask) => this.work.follow(client, ask);
       const result = await this.dispatch(request.method, request.params, ctx);
-      reply = { id: request.id, result: result ?? null };
+      reply = { id: request.id, result: seen(result) };
     } catch (error) {
       reply = { id: request.id, error: this.errorData(error, typeof request.method === 'string' ? request.method : '?') };
     } finally {
-      client.inflight--;
+      client.open.delete(request);
     }
     if (replied || client.closed) return;
+    if (before && via && !reply.error) reply.result = { ...(reply.result as object), open: [...client.open].map(({ id }) => id), sent: client.sent };
     this.send(client, reply);
-    if (before) { this.sendKept(client, before); this.sendOpen(client, before); }
+    if (!before) return;
+    this.sendKept(client, before);
+    if (!before.has('org') && client.topics.has('org')) this.work.joined(client);
+    this.ownSettings.look([client]);
   }
 
   /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
@@ -270,94 +314,62 @@ export class RpcServer {
   private releaseBus(): void {
     this.offBus?.();
     this.offBus = undefined;
+    this.ownEvents.forget();
   }
 
   private forward(event: EventName, data: unknown): void {
-    if (event === 'run.upserted') this.rememberRun(data as Run);
+    this.ownEvents.heard(event, data);
+    if (event === 'run.upserted') this.runAgents.remember(data as Run);
     if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event.startsWith('message.')) data = chatEvent(this.deps.services(), event, data);
+    if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {
       // Run items travel only on the insight stream of their agent (not to every 'org' subscriber).
       if (!this.anyRunsSubscriber()) return;
-      const agentId = this.agentOfRun((data as RunItem).runId);
+      const agentId = this.runAgents.of((data as RunItem).runId);
       if (!agentId) return;
       topic = `runs:${agentId}`;
     } else {
       topic = topicOf(event, data);
     }
-    // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (chat/live.ts).
-    if (event === 'agent.activity') {
-      const last = this.openWork.look(); // first: it reads the dispatcher's list into chat/live.ts, the event's own list has the last word
-      const active = allActivity(this.deps.services().bus, (data as { active: AgentActivity[] }).active);
-      const open = stillOpen(last, active);
-      this.lastOpen = openKey(open);
-      data = { active, open };
-    }
+    // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (running-work.ts).
+    if (event === 'agent.activity') data = this.work.changed((data as { active: AgentActivity[] }).active);
     const shared: { frame?: RpcEvent } = {};
     for (const client of this.clients) {
       if (!client.closed && client.topics.has(topic)) this.deliver(client, topic, event, data, shared);
     }
-    if (OPEN_MOVES.has(event)) this.soonOpen();
-  }
-
-  /** Who has work open changes with a turn's end (after the run leaves the list), a Pause or Resume and a task: look again shortly, once. */
-  private soonOpen(): void {
-    if (this.openTimer) return;
-    this.openTimer = setTimeout(() => {
-      this.openTimer = undefined;
-      try { this.refreshOpen(); } catch (error) { this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }); }
-    }, Math.max(OPEN_LOOK_MS, this.openWork.wait()));
-    this.openTimer.unref?.();
-  }
-
-  /** Sends the running runs with a changed `open` list to the owner's windows and phones; nothing when it is the one they have. */
-  private refreshOpen(): void {
-    if (!this.clients.size) return;
-    if (this.openWork.wait() > 0) { this.soonOpen(); return; } // the list rests: look when it may be fresh
-    const last = this.openWork.look();
-    const active = runsNow(this.deps.services());
-    const open = stillOpen(last, active);
-    const key = openKey(open);
-    if (key === this.lastOpen) return;
-    this.lastOpen = key;
-    const data = { active, open };
-    const shared: { frame?: RpcEvent } = {};
-    for (const client of this.clients) {
-      if (!client.closed && client.scope.kind !== 'person' && client.topics.has('org')) this.deliver(client, 'org', 'agent.activity', data, shared);
-    }
-  }
-
-  /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect). */
-  private sendOpen(client: Client, before: ReadonlySet<Topic>): void {
-    if (client.scope.kind === 'person' || before.has('org') || !client.topics.has('org')) return;
-    const last = this.openWork.look();
-    const active = runsNow(this.deps.services());
-    const open = stillOpen(last, active);
-    if (!open.length) return;
-    this.deliver(client, 'org', 'agent.activity', { active, open });
+    if (OPEN_MOVES.has(event)) this.work.soon();
   }
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
+    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
+    if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
+    if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
     if (event === 'calls.signal') {
       const visible = callSignalFor(this.deps.services(), client.scope, data);
       if (visible) this.send(client, { event, data: visible });
       return;
     }
-    if (!mayReceive(client.scope, topic, event)) return;
+    if (!mayReceive(client.scope, topic, event, data)) return;
     if (event === 'calls.live') {
       const { calls } = data as { calls: LiveCall[] };
-      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls) } });
+      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
-    const seen = joinEventFor(client.scope, event, data); // a waiting row's code is the person's alone (rpc/join-codes.ts)
+    const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
+    const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, projected)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
     this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
@@ -396,6 +408,7 @@ export class RpcServer {
   /** Sends without ever throwing; a broken transport is closed and detached. */
   private send(client: Client, frame: RpcResponse | RpcEvent): void {
     if (client.closed) return;
+    if ('event' in frame) client.sent++;
     try {
       client.connection.send(frame);
     } catch (error) {
@@ -407,26 +420,6 @@ export class RpcServer {
   private anyRunsSubscriber(): boolean {
     for (const client of this.clients) if (hasRunsTopic(client.topics)) return true;
     return false;
-  }
-
-  private rememberRun(run: Run | undefined): void {
-    if (!run?.id || !run.agentId) return;
-    this.runAgents.delete(run.id);
-    this.runAgents.set(run.id, run.agentId);
-    if (this.runAgents.size > RUN_CACHE) this.runAgents.delete(this.runAgents.keys().next().value!);
-  }
-
-  private agentOfRun(runId: string | undefined): string | undefined {
-    if (!runId) return undefined;
-    const cached = this.runAgents.get(runId);
-    if (cached) return cached;
-    try {
-      const run = this.deps.services().runs.get(runId);
-      this.rememberRun(run);
-      return run?.agentId;
-    } catch {
-      return undefined;
-    }
   }
 
   /** A revoked or removed phone/browser loses its live connections immediately, not at the next reconnect. */

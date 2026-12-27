@@ -8,7 +8,9 @@ import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/
 import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
 import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
+import { externalMemberLabel } from '../../shared/model/external-contacts.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
+import { accountTerms, fillTerms, isOnlyAccountName, withoutAccountFill } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { hungUp, isOver, stayed, stayIn } from './stay.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
@@ -22,6 +24,13 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 /** A heard line that only spells a login's name – the voice made it up for silence. */
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
+
+/** A heard line's words without the login's name the voice made up for a pause; undefined: it was nothing else. */
+export const heardWords = (s: Pick<RuntimeServices, 'accounts'>, text: string): string | undefined => {
+  const accounts = quiet(() => s.accounts.list(), []);
+  if (isOnlyAccountName(text, accountTerms(accounts))) return undefined;
+  return withoutAccountFill(text, fillTerms(accounts)) || undefined;
+};
 
 /** The devices row (chat send's readOn) of a call leg here, `<pc>/device:<key>`: this PC for 'pc', the paired device's own id; none for another PC's, a program's or an agent's leg. */
 export function legDevice(s: Pick<RuntimeServices, 'db'>, leg: string): string | undefined {
@@ -107,7 +116,7 @@ function recordingNoted(record: CallRecord, device: CallJoin, told: RecordingNot
 
 /**
  * A join that asks for its person's sound (explicit handoff). `from`: the leg that had the sound when it asked (none: nobody) –
- * the holding PC applies it only while that is still so; a repeated or stale note does nothing.
+ * the holding PC applies it only while that is still so; a repeated or stale note does nothing. Of two that crossed, the later press counts (heard-notes.ts pressed).
  */
 export interface AudioHandoff { from?: string }
 
@@ -117,8 +126,8 @@ export const handoffOf = (record: CallRecord, device: Pick<CallDevice, 'personId
 
 /** The row once `device` (named `who`) has taken the call: it holds, the earlier holder stays in as `quiet`, a ring is answered at `answeredAt`. */
 export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDevice, who: string, quiet: CallJoin | undefined, answeredAt: number | undefined): CallRecord {
-  const rest = withoutDevices(record, [who]), pc = thisPc(s);
-  const joined = [...(rest.joined ?? []), ...(quiet ? [quiet] : [])];
+  const rest = withoutDevices(record, [who]), pc = thisPc(s), had = callHolder(record);
+  const joined = [...(rest.joined ?? []).map((leg) => (quiet?.quiet && alsoHad(leg, record.personId, had) ? { ...leg, quiet: true as const } : leg)), ...(quiet ? [quiet] : [])];
   const built: CallRecord = heldBy({ ...rest, ...(joined.length ? { joined } : {}), participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(answeredAt !== undefined && record.ring ? { ring: { ...record.ring, answeredAt } } : {}) }, device);
   if (!pc) delete built.pc;
   delete built.holderOut;
@@ -128,21 +137,22 @@ export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDev
 /** The row with its holder's person's sound on the holder. */
 export const soundToHolder = <T extends CallRecord>(record: T): T => grantAudio(record, callHolder(record));
 
-/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. Nobody joins or leaves with an agent's picture: that note reads `says`, or in general what the agent shows. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string): Parameters<RuntimeServices['chats']['send']>[0] {
+/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. Nobody joins or leaves with an agent's picture: that note reads `says`, or in general what the agent shows. `dropped`: for the PC with the leg, which takes it out itself (phone-legs.ts dropElsewhere); it changes no row. */
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string, dropped = false): Parameters<RuntimeServices['chats']['send']>[0] {
   const text = says ?? (pictureAgent(device) ? `${device.name} ${left ? 'shows its look again' : 'shows something'}.` : `${device.name} ${left ? 'left' : 'joined'} the call`);
-  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(handoff ? { handoff } : {}) } } } };
+  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(dropped ? { dropped: true } : {}), ...(handoff ? { handoff } : {}) } } } };
 }
 
 /** The join or leave a note tells (written here or synced, so its shape is checked), else undefined. */
-export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean; handoff?: AudioHandoff; recording?: RecordingNote } | undefined {
+export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean; dropped?: true; handoff?: AudioHandoff; recording?: RecordingNote } | undefined {
   const details = message.kind === 'status' ? message.meta.status?.details : undefined;
   const device = details?.device as Partial<CallJoin> | undefined;
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
   const asked = details.handoff as Partial<AudioHandoff> | null | undefined; // the sound is never read from a note's device: the row's holder writes it
   const from = typeof asked?.from === 'string' ? asked.from.slice(0, 200) : undefined;
-  const recording = notedRecording(details.recording), stay = stayIn(device.stay), next = details.left === true && stay.stay ? stayIn(device.next).stay : undefined;
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stay, ...(next ? { next } : {}) } };
+  const recording = notedRecording(details.recording), stay = stayIn(device.stay), gone = details.left === true && stay.stay !== undefined, next = gone ? stayIn(device.next).stay : undefined;
+  const along = gone && Array.isArray(device.along) ? device.along.slice(0, 20).flatMap((one) => stayIn(one).stay ?? []) : [];
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(details.left === true && details.dropped === true ? { dropped: true as const } : {}), ...(asked && typeof asked === 'object' ? { handoff: from ? { from } : {} } : {}), ...(recording ? { recording } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}), ...(device.signs === true ? { signs: true } : {}), ...stay, ...(next ? { next } : {}), ...(along.length ? { along } : {}) } };
 }
 
 /**
@@ -162,7 +172,20 @@ export function applyNote(record: CallRecord, noted: { device: CallJoin; left: b
   const all = stayed(known ? signsAs(record, who, device.signs) : { ...(person ? pinAudio(record, person) : record), joined: [...(record.joined ?? []), device] }, who, stay);
   const joined = all.recording && unseen(all) ? withoutRecording(all) : all;
   const asked = person !== undefined && noted.handoff !== undefined && noted.handoff.from === had;
-  return asked ? grantAudio(joined, who) : joined;
+  return asked ? handedOver(joined, person, who, had) : joined;
+}
+
+/** The leg of `person` is the device that `had` the sound (callHolder form), also where the call names one phone on two PCs: its page may sit at either (7.1.19). */
+const alsoHad = (leg: CallJoin, person: string | undefined, had: string): boolean =>
+  callHolder(leg) === had || (leg.personId === person && samePhone(leg, { participant: had.slice(had.indexOf('/') + 1) }));
+
+/** The row with the person's sound handed to `who`. The device beside the holder that `had` it is `quiet` from now on, with every leg of it: its page goes quiet (conversation-parts.ts outOf) – one that only lost its connection never is. */
+function handedOver(row: CallRecord, person: string, who: string, had: string | undefined): CallRecord {
+  const joined = row.joined?.map((leg) => {
+    const { quiet: _quiet, ...plain } = leg;
+    return callHolder(leg) === who ? plain : had !== undefined && alsoHad(leg, person, had) ? { ...plain, quiet: true as const } : leg;
+  });
+  return grantAudio(joined ? { ...row, joined } : row, who);
 }
 
 /** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row. */
@@ -180,7 +203,7 @@ function speaker(s: RuntimeServices, call: LineCall, message: Message): Pick<Cal
     const said = message.meta.call?.participant;
     return { from: said ?? `device:${call.holder.device.key}`, name: quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You' };
   }
-  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? message.authorId };
+  return { from: `${message.authorKind}:${message.authorId}`, name: quiet(() => s.people?.get(message.authorId)?.name, undefined) ?? externalMemberLabel(message.authorId) ?? message.authorId };
 }
 
 /** A row's words as its call line keeps them (a status row: its line), capped; undefined when it says nothing. */
@@ -249,6 +272,9 @@ export function callStartedAt(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>
   return state === 'running' || state === 'ringing' ? record.startedAt : undefined;
 }
 
+/** A ring nobody answered, declined or ended yet. Once a call is answered, such a row is an old copy of it: an answer is never taken back. */
+export const unanswered = (record: CallRecord): boolean => record.ring !== undefined && record.ring.answeredAt === undefined && !record.ring.declined && record.endedAt === undefined;
+
 /** Changes a call row's record; the row is saved and announced (it syncs) when it changed. False without such a row. */
 export function writeCallRow(s: RuntimeServices, rowId: string, change: (record: CallRecord) => CallRecord): boolean {
   try {
@@ -270,11 +296,11 @@ export function writeCallRow(s: RuntimeServices, rowId: string, change: (record:
 /** The status rows of a chat that name an id (in quotes): a message in a call row's lines, the call of a note. */
 const LISTING = `SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND instr(meta, ?) > 0`;
 
-/** The join, leave and recording notes of a call that the chat holds. */
+/** The join, leave and recording notes of a call that the chat holds; the word that a start failed (`dropped`) is none of them. */
 export function callNotes(s: RuntimeServices, conversationId: string, callId: string): Message[] {
   return quiet(() => s.db.all<{ id: string }>(LISTING, [conversationId, JSON.stringify(callId)]), []).flatMap(({ id }) => {
-    const message = quiet(() => s.chats.message(id), undefined);
-    return message && notedDevice(message)?.callId === callId ? [message] : [];
+    const message = quiet(() => s.chats.message(id), undefined), noted = message && notedDevice(message);
+    return noted?.callId === callId && !noted.dropped ? [message!] : [];
   });
 }
 

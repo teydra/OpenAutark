@@ -8,14 +8,25 @@ import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
-import type { Attachment, SpeechMeta } from '../model/chat.ts';
+import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
+/** One voice keeps its original target across captures, uploads and reconnects. */
+export interface VoiceSource { id: string; conversationId: string; chatRef?: string }
+
+/** Wire address only; unbound consumers retain their original contract. */
+export function voiceAddress({ conversationId, chatRef }: VoiceSource): { conversationId: string; chatRef?: string } {
+  return { conversationId, ...(chatRef !== undefined ? { chatRef } : {}) };
+}
+
+/** A target no longer matches. Neither a call-less conversation nor an audio fallback can safely continue. */
+export class VoiceTargetChanged extends Error {
+  constructor() { super('Waiting for this chat to reconnect.'); }
+}
+
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
-export interface VoiceSessionView {
-  id: string;
-  conversationId: string;
+export interface VoiceSessionView extends VoiceSource {
   status: 'starting' | 'listening' | 'transcribing' | 'responding' | 'speaking';
   hint?: string;
 }
@@ -25,11 +36,13 @@ export interface VoiceSessionEntry extends VoiceSessionView {
   listening: boolean;
   /** Replies of this chat waiting to be read aloud. */
   queued?: number;
+  /** The last line went to the chat as its recording, and no words came out of it there either. */
+  unheard?: boolean;
 }
 
 /** The runtime surface a conversation needs (the app's rpc). */
 export interface ConversationRpc {
-  call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
+  call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number, source?: VoiceSource): Promise<ResultOf<M>>;
   on<E extends 'message.created' | 'message.updated' | 'calls.live'>(event: E, listener: (data: EventMap[E]) => void): () => void;
   /** Holds the topic until the returned release is called. */
   subscribe(topic: Topic): Promise<() => void>;
@@ -52,15 +65,13 @@ export interface VoiceSessionsDeps {
   nameOf?(agentId: string): string | undefined;
   replyTimeoutMs?: number;
   /** Owner 19.11.2026: what this device shows on the chat's call (its camera, its screen, a cut-out) – it goes with the line. */
-  shown?(conversationId: string): Promise<Attachment[]>;
+  shown?(conversationId: string, chatRef?: string): Promise<Attachment[]>;
   /** Meetings v2: the chat call's live voice arrives here from another person's PC: its agent lines are not read again. */
   voicedElsewhere?(conversationId: string): boolean;
 }
 
 /** One talking chat inside the loop (conversation.ts VoiceSessions). */
-export interface TalkingChat {
-  id: string;
-  conversationId: string;
+export interface TalkingChat extends VoiceSource {
   title: string;
   starting: boolean;
   sentSeq: number | null;
@@ -73,11 +84,16 @@ export interface TalkingChat {
   holder?: string;
   /** Owner 19.11.2026: this device is in the call beside its holder (calls.start's `joined`). */
   joined?: boolean;
+  /** 7.1.16: joined, and the call has said that its person's sound is here: from then on a row that has this device `quiet` means another one took it. */
+  sounds?: boolean;
   /** Its call has been in the PC's list of running calls. */
   listed?: boolean;
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
   heard?: number;
   out?: number;
+  /** The recording its last line went as (sendAudio), until words are understood or an agent answers; and that no words came out of it (recordingHeard, noWordsYet). */
+  recording?: string;
+  unheard?: boolean;
   /** Owner 19.11.2026: the last words said in the call by others (agents, the person on another device), by row – the echo check. */
   lately?: Map<string, string>;
   /** The agent whose line was read last (its name goes in front when another one speaks). */
@@ -98,17 +114,42 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
   return name ? `${name}: ${reading.text}` : reading.text;
 }
 
-/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. */
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 8.1.22: the row may keep it as a `quiet` leg then; that one talks no more. 7.1.7: a phone the call names on another PC now is still in it. 7.1.16: joined, it is out too once another device of its person took the sound (`quiet`). */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  if (chat.joined) return record.endedAt !== undefined;
   const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
-  return !callDevices(record).some((leg) => !leg.quiet && (callHolder(leg) === chat.holder || samePhone(leg, me)));
+  const mine = callDevices(record).filter((leg) => callHolder(leg) === chat.holder || samePhone(leg, me));
+  const talks = mine.some((leg) => !leg.quiet);
+  if (!chat.joined) return !talks;
+  if (record.endedAt !== undefined) return true;
+  if (talks) chat.sounds = true;
+  return !talks && mine.length > 0 && chat.sounds === true; // a row from before its Join takes nothing away
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
 export function otherReads(chat: TalkingChat): boolean {
   if (chat.heard === undefined) return chat.joined === true && chat.sentSeq === null;
   return chat.sentSeq === null || chat.heard > chat.sentSeq;
+}
+
+/**
+ * What calls.start answered, as the chat keeps it. 7.1.14: with `own` nothing starts here, and this device stays in the call
+ * without a sound; beside another device (`joined`) that one reads the replies until a line is said here – also in a call taken by its id.
+ */
+export function entered(chat: TalkingChat, call: ResultOf<'calls.start'> | undefined): void {
+  if (chat.chatRef !== undefined && call?.chatRef !== undefined && chat.chatRef !== call.chatRef) throw new VoiceTargetChanged();
+  if (call?.own) throw new Error(ON_OTHER_DEVICE);
+  chat.callId = call?.callId ?? chat.callId;
+  chat.holder = call?.holder;
+  chat.joined = call?.joined === true;
+  chat.sounds = call?.sound === true;
+  if (chat.joined && chat.sentSeq === 0) chat.sentSeq = null;
+}
+
+/** The wait for a reply is over. */
+export function clearTimer(chat: TalkingChat): void {
+  const cancel = chat.cancelTimer;
+  chat.cancelTimer = undefined;
+  cancel?.();
 }
 
 /** The newest words said in the call by others, by row (the echo check). */
@@ -122,6 +163,8 @@ export function remember(chat: TalkingChat, id: string, body: string): void {
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;
 export const REPEAT_HINT = 'I did not catch that. Please say it again.';
+/** Why Call opens no microphone here: the person's other device has the call's sound (calls.start `own`). */
+export const ON_OTHER_DEVICE = 'This call runs on your other device. Press Join to talk here.';
 /** Why a call ended that this device did not end: its connection dropped, and with it the call at the PC. */
 export const CALL_LOST = 'The connection dropped and the call ended. Tap Call to call again.';
 /** No words of this chat are waiting or on their way to the PC. */
@@ -140,6 +183,36 @@ export async function lostCalls(rpc: ConversationRpc, chats: () => readonly Talk
   return asked.filter(({ chat, callId }) => chats().includes(chat) && chat.callId === callId && quiet(chat)
     && !live.calls.some((call) => call.callId === callId)).map(({ chat }) => chat);
 }
+/** Words are understood, or an agent answered: nothing is left to say about a recording. */
+export function understood(chat: TalkingChat): void {
+  chat.recording = undefined;
+  chat.unheard = undefined;
+}
+
+/**
+ * What the runtime says about the chat's last recording, which it hears itself (runtime/media/dictation.ts): no words for good
+ * (meta.dictation.failed), or its words, however late. True when that changed what the screen shows. Told apart by the file, so
+ * an older recording or another device's changes nothing.
+ */
+export function recordingHeard(chat: TalkingChat, message: Message): boolean {
+  const dictation = message.meta?.dictation as { fileId?: unknown; failed?: unknown } | undefined;
+  if (chat.recording === undefined || dictation?.fileId !== chat.recording) return false;
+  const before = chat.unheard;
+  if (dictation.failed === true) chat.unheard = true; else understood(chat);
+  return chat.unheard !== before;
+}
+
+/** UNHEARD_AFTER_MS after `recording` went out: true when it now counts as not understood. */
+export function noWordsYet(chat: TalkingChat, recording: string): boolean {
+  if (chat.recording !== recording || chat.unheard) return false;
+  chat.unheard = true;
+  return true;
+}
+/**
+ * How long a recording may take to become words before the screen says that there are none. Where nothing can be reached, the
+ * runtime tries again after a minute and gives up after half an hour (hear-file.ts): nobody waits that long before a screen.
+ */
+export const UNHEARD_AFTER_MS = 8_000;
 export const REPLY_TIMEOUT_MS = 120_000;
 export const TRANSCRIBE_TIMEOUT_MS = 130_000;
 /** What voice.transcribe accepts as `language`. */

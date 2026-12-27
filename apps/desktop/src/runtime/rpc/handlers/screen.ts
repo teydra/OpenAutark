@@ -32,7 +32,7 @@ function screenOf(ctx: HandlerContext, n: number | undefined): { device: string;
 
 export function register(table: HandlerTable): void {
   table.add('screen.settings', { agent: changeIsSetup, params: {
-    type: 'object', description: 'The settings one screen keeps for itself (text sizes, phone audio, "Hey Autark"), after changing the ones in `set`.',
+    type: 'object', description: 'The settings one screen keeps for itself (text sizes, phone audio), after changing the ones in `set`.',
     properties: {
       screen: { type: ['integer', 'null'], minimum: 1, description: 'A phone\'s or browser\'s number; none: this PC\'s window.' },
       set: { type: ['object', 'null'] },

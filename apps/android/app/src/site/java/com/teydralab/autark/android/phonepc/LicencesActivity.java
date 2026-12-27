@@ -22,7 +22,8 @@ import java.util.List;
  * The licences of the programs the app carries for the phone's PC: the notice first, from it the full texts. In the app and
  * offline, because the programs are in the APK whether the switch is on or not. One row per line: the longest text has 630 KB,
  * and a list draws only what is on the screen.
- * Owns: showing assets/phonepc/licenses. Never: their content (apps/android/native/proot makes it).
+ * Owns: showing assets/phonepc/licenses. Never: their content (apps/android/native/proot makes it; RHINO.txt,
+ * for the code field, lies in src/site/assets).
  */
 public final class LicencesActivity extends Activity {
     private static final String FOLDER = "phonepc/licenses", FIRST = "NOTICE.txt", FILE = "file";

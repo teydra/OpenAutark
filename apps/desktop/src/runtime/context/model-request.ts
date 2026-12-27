@@ -63,6 +63,12 @@ function redacted(s: RuntimeServices, body: unknown): string {
 
 const isPrompt = (item: unknown): boolean => ['system', 'developer'].includes((item as { role?: string } | null)?.role ?? '');
 
+/** Anthropic sends tool results as user messages, but they still belong with the call. */
+function startsTurn(item: unknown): boolean {
+  const message = item as { role?: string; content?: unknown } | null;
+  return message?.role === 'user' && !(Array.isArray(message.content) && message.content.some((part) => part?.type === 'tool_result'));
+}
+
 const leftOut = (count: number): string => `\n… [${count.toLocaleString('en')} characters left out here] …\n`;
 const LEFT_OUT = /\n… \[([\d,]+) characters left out here\] …\n/g;
 const NOTE_ROOM = leftOut(10 ** 12).length;
@@ -92,12 +98,20 @@ function fit(text: string): { text: string; cut?: true } {
   for (const key of ['earlier', 'messages', 'input', 'work']) {
     const items = body[key];
     if (!Array.isArray(items) || (key === 'input' && isEngineContext(body))) continue;
-    const keep: unknown[] = [];
-    items.forEach((item, i) => {
-      // The newest item stays; an engine's earlier turns may all go.
-      if (size > LIMIT * 0.9 && !isPrompt(item) && (key === 'earlier' || i < items.length - 1)) { size -= bytes(JSON.stringify(item)); dropped++; } else keep.push(item);
-    });
-    body[key] = keep;
+    // Engine turns and work are already grouped. On the wire only cut at the next turn:
+    // keep the leading prompt, and move any later instructions just before a user with that user.
+    const wire = key === 'messages' || key === 'input';
+    const first = wire ? items.findIndex((item) => !isPrompt(item)) : 0;
+    if (first < 0) continue;
+    let from = first;
+    for (let i = first + 1; size > LIMIT * 0.9 && i <= (key === 'earlier' ? items.length : items.length - 1); i++) {
+      if (wire && !startsTurn(items[i])) continue;
+      let end = i;
+      while (wire && end > from && isPrompt(items[end - 1])) end--;
+      while (from < end) size -= bytes(JSON.stringify(items[from++]));
+    }
+    dropped += from - first;
+    body[key] = [...items.slice(0, first), ...items.slice(from)];
   }
   if (dropped) body.left_out = (typeof body.left_out === 'number' ? body.left_out : 0) + dropped;
   let short = JSON.stringify(body);

@@ -11,22 +11,7 @@ import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import type { Kind, State } from '../../../src/runtime/devices/sync/kinds/kind.ts';
-import { FakeNumbers, link, makePc, Net, record, settle } from './sync-net.ts';
-
-/** A promise and what ends it. */
-function gate() {
-  let open = () => {};
-  const passed = new Promise<void>((resolve) => { open = resolve; });
-  return { passed, open };
-}
-
-/** A kind that is no table row; `over` replaces what a test is about. */
-function slow(name: string, over: Partial<Kind>): Kind {
-  return {
-    name, async: true, keys: () => ['one'], has: () => true, read: async () => ({ v: 1 }) as unknown as State,
-    write: async () => true, drop: async () => undefined, emit: () => undefined, ...over,
-  };
-}
+import { FakeNumbers, gate, link, makePc, Net, record, settle, slow } from './sync-net.ts';
 
 function core(...kinds: Kind[]) {
   const h = harness();

@@ -10,6 +10,8 @@ import { defineTool } from '../tools/builtin/util.ts';
 import { failure, json, type ToolDef } from '../tools/types.ts';
 import { isCall, words } from './adb-shortcuts.ts';
 import type { PhoneDriver, PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneStepOptions } from './driver.ts';
+import { refused } from './entries.ts';
+import { IPHONE_LIMITS } from './iphone-entries.ts';
 import { NEEDS_SHORTCUTS_APP, SHORTCUTS_SINCE } from './old-app.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
 import { phone, phoneStep } from './step.ts';
@@ -40,6 +42,9 @@ const ofPackage = (pkg: string): string[] => words(pkg).filter((word) => !EVERYW
 
 /** The phone's list as entries; pages about one app are made in the search, one per app that fits. */
 export function itemsOf(entries: PhoneEntries): Item[] {
+  if (entries.iphone) return entries.iphone.map(({ id, kind, title, package: pkg, words: more }): Item => ({
+    id, title, kind, package: pkg, target: { iphone: id }, title_: words(title), more: words(more ?? ''), far: kind === 'app' ? ofPackage(pkg) : [],
+  }));
   const icons = new Map<string, number>();
   for (const app of entries.apps) icons.set(app.package, (icons.get(app.package) ?? 0) + 1);
   const way = (item: { way?: 'adb' }) => (item.way ? { way: item.way } : {});
@@ -95,12 +100,12 @@ function fits(word: string, list: string[]): number {
 }
 const score = (word: string, item: Item): number => Math.max(fits(word, item.title_), fits(word, item.more) * 0.9, fits(word, item.far) * 0.6);
 
-/** The entries for `find`, best first: those every word fits, else those one of them does. */
-export function search(items: Item[], find: string, kind?: Kind): Item[] {
+/** The entries for `find`, best first: those every word fits (`whole`), else those one of them does. */
+function matches(items: Item[], find: string, kind?: Kind): { items: Item[]; whole: boolean } {
   const all = words(find);
   const named = all.filter((word) => !FILLERS.has(word));
   const asked = named.length ? named : all;
-  if (!asked.length) return [];
+  if (!asked.length) return { items: [], whole: false };
   const hits: Array<{ item: Item; score: number; whole: boolean }> = [];
   const add = (item: Item, scores: number[], less = 0) => {
     const sum = scores.reduce((total, one) => total + one, 0) - less;
@@ -124,10 +129,11 @@ export function search(items: Item[], find: string, kind?: Kind): Item[] {
     }
   }
   const whole = hits.some((hit) => hit.whole);
-  return hits.filter((hit) => hit.whole === whole)
+  return { whole, items: hits.filter((hit) => hit.whole === whole)
     .sort((a, b) => b.score - a.score || KINDS.indexOf(a.item.kind) - KINDS.indexOf(b.item.kind) || a.item.title.length - b.item.title.length || a.item.title.localeCompare(b.item.title))
-    .map((hit) => hit.item);
+    .map((hit) => hit.item) };
 }
+export const search = (items: Item[], find: string, kind?: Kind): Item[] => matches(items, find, kind).items;
 
 /** The entry of an id; undefined: this phone does not list it. */
 export function byId(items: Item[], id: string): Item | undefined {
@@ -156,29 +162,33 @@ const shown = ({ id, title, kind, package: pkg, needs, acts }: Item): Shortcut =
 export interface PhoneShortcuts {
   tool: ToolDef;
   /** What an id opens on this phone now. An id it does not list is refused. */
-  of(id: string, serial: string | undefined, step: PhoneStepOptions): Promise<Shortcut & { target: PhoneOpenTarget }>;
+  of(id: string, serial: string | undefined, step: PhoneStepOptions): Promise<Shortcut & { target: PhoneOpenTarget; serial?: string }>;
 }
 
-export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcuts {
+export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>, now: () => number = Date.now): PhoneShortcuts {
+  // A cached copy shares its apps array with exactly that reading. Keep only the last partial search on it, never a start target.
+  const interruptedLists = new WeakSet<PhoneEntries['apps']>();
+  const partial = new WeakMap<PhoneEntries['apps'], { query: string; at: number; answer: Record<string, unknown> }>();
   const read = async (serial: string | undefined, step: PhoneStepOptions, fresh = false) => {
+    step.signal?.throwIfAborted();
     const entries = await adb.entries?.(serial, step, fresh);
+    step.signal?.throwIfAborted();
     if (!entries) throw new WorkforceError('unavailable', NEEDS_SHORTCUTS_APP);
-    return { items: itemsOf(entries), cached: entries.cached, cut: entries.cut };
-  };
-  /** Looks in the list read a short while ago; what is missing there is looked for on the phone again, once. */
-  const look = async <T>(serial: string | undefined, step: PhoneStepOptions, find: (items: Item[]) => T | undefined) => {
-    const known = await read(serial, step);
-    const found = find(known.items);
-    if (found !== undefined || !known.cached) return { ...known, found };
-    const now = await read(serial, step, true);
-    return { ...now, found: find(now.items) };
+    return { ...entries, serial: entries.serial ?? serial, items: itemsOf(entries) };
   };
   return {
     async of(id, serial, step) {
-      const { found } = await look(serial, step, (items) => byId(items, id));
+      let list = await read(serial, step);
+      let found = byId(list.items, id);
+      if (list.cached && (!found || interruptedLists.has(list.apps))) {
+        list = await read(list.serial, step, true);
+        found = byId(list.items, id);
+      }
+      const { cut } = list;
+      if (!found && cut) throw new WorkforceError('unavailable', 'The phone did not answer everything, and this entry is not in what it named; nothing was opened. Try once more after a pause. If the list is still incomplete, use the menus instead.');
       if (!found) throw new WorkforceError('not_found', 'This phone lists no such entry; nothing was opened. phone.shortcuts with find gives the ids it has.');
       if (found.needs) throw new WorkforceError('bad_request', `This page is about one app; nothing was opened. phone.shortcuts finds it with the app's name, or its id goes with ?package=<the app's package>.`);
-      return found;
+      return { ...found, serial: list.serial };
     },
     tool: defineTool<{ find?: string; kind?: Kind; serial?: string }>({
       name: 'phone.shortcuts',
@@ -198,17 +208,45 @@ export function phoneShortcuts(adb: Pick<PhoneDriver, 'entries'>): PhoneShortcut
       async run(args, ctx) {
         if (args.kind !== undefined && !KINDS.includes(args.kind)) return failure(`kind is one of ${KINDS.join(', ')}.`);
         const find = args.find?.trim();
-        const { items, cut, found } = await look(args.serial, phoneStep(ctx), (all) => {
-          const hits = find ? search(all, find, args.kind) : [];
-          return !find || hits.length ? hits : undefined;
-        });
-        const cutLine = cut ? { cut: 'The phone took too long: some apps\' own shortcuts are missing.' } : {};
+        const step = phoneStep(ctx);
+        let list = await read(args.serial, step);
+        let found = matches(list.items, find ?? '', args.kind);
+        let earlier = false;
+        // An app installed a moment ago may fit all the words where the others fit only some.
+        const query = JSON.stringify([list.serial, args.kind, find]);
+        if (find && list.cached && !found.whole) {
+          const last = partial.get(list.apps);
+          if (last?.query === query && now() - last.at < 15_000) return json(last.answer);
+          const fresh = await read(list.serial, step, true).catch((error: unknown) => {
+            const interrupted = error instanceof WorkforceError && (error.code === 'unavailable' || error.code === 'timeout');
+            if (!interrupted || refused(error) || !found.items.length || list.iphone || step.signal?.aborted) throw error;
+            // Earlier hits remain useful for display. Before opening one, ask the phone again.
+            interruptedLists.add(list.apps);
+            earlier = true;
+            return { ...list, cut: true as const };
+          });
+          const next = earlier ? found : matches(fresh.items, find, args.kind);
+          // When the refresh lost a side, keep its earlier hits for display only. A complete answer supersedes them.
+          if (!earlier && fresh.cut && !next.whole && !list.iphone && list.serial === fresh.serial) {
+            const current = new Set(fresh.items.map((item) => item.id));
+            const missed = found.items.filter((item) => !current.has(item.id));
+            earlier = missed.length > 0;
+            next.items.push(...missed);
+          }
+          list = fresh;
+          found = next;
+        }
+        const { items, cut, iphone } = list;
+        const hits = found.items;
+        const why = earlier ? 'The phone did not answer everything: matches from its earlier list may no longer open.' : 'The phone did not answer everything: some entries may be missing.';
+        const cutLine = { ...(cut ? { cut: why } : {}), ...(iphone && !hits.length ? { iphone: IPHONE_LIMITS } : {}) };
         if (!find) return json({ ...overview(items, args.kind), ...cutLine });
-        const hits = found ?? [];
-        return json({
+        const answer = {
           entries: hits.slice(0, SHOWN).map(shown), ...(hits.length > SHOWN ? { more: hits.length - SHOWN } : {}), ...cutLine,
-          ...(hits.length ? {} : { note: 'Nothing on this phone fits. Fewer or other words may; without find I see its apps.' }),
-        });
+          ...(hits.length ? {} : { note: cut ? 'Nothing the phone named fits. Try once more after a pause. If the list is still incomplete, use the menus instead.' : 'Nothing on this phone fits. Fewer or other words may; without find I see its apps.' }),
+        };
+        if (!iphone && hits.length && !found.whole) partial.set(list.apps, { query, at: now(), answer });
+        return json(answer);
       },
     }),
   };

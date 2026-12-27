@@ -5,6 +5,7 @@
 // options, ranges and patterns from here.
 // Owns: the definitions and how the text is read. Never: reads or writes files, decides what applies.
 
+import { COMPANY_NOTE_MAX, DEVICE_USE_MAX } from '../../shared/model/settings-scope.ts';
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
@@ -15,6 +16,7 @@ import { MODEL_USES, OFFABLE_USES, USE_ABOUT, USE_AUTO, USE_LABELS, type ModelUs
 import { providerNotes } from '../../shared/model/provider-entries.ts';
 import { DEFAULT_RINGTONE, RINGTONE_NAMES } from '../../shared/model/ringtone.ts';
 import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
+import { OWN_BAR } from '../../shared/model/plugins.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
@@ -34,6 +36,11 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
+/** settings.plugins: the longest folder name (the file system's own limit), the most plugins a list names and the most bars kept. */
+export const PLUGIN_NAME_MAX = 255;
+export const PLUGIN_LIST_MAX = 200;
+export const PLUGIN_BARS_MAX = 200;
+const PLUGIN_LIST: Plain = { type: 'array', maxItems: PLUGIN_LIST_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_NAME_MAX } };
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -117,6 +124,8 @@ export const SECTIONS: readonly SectionDef[] = [
     // writes in and keep anything special in notes. An older settings.json's profile.language is left out (read.ts).
     text('timezone', 'Your time zone', 'an IANA time zone such as "Europe/Berlin"', { maxLength: 64, default: (pc: PcDefaults) => pc.timezone }),
     text('notes', 'How you want to be spoken to, kept by the AI (a language, a form of address) – every agent reads it', `text up to ${NOTES_MAX} characters`, { maxLength: NOTES_MAX, default: '' }),
+    text('deviceUse', 'Trust AI only: who uses each of your devices and what stays private, across your companies. Preferences, not permissions. Never include secrets.', `text up to ${DEVICE_USE_MAX} characters`, { maxLength: DEVICE_USE_MAX, default: '' }),
+    text('companyNote', 'Trust AI only: what holds for everyone in the company, on all its PCs. Members read it, only a CEO changes it; a member with a company of their own on their PC keeps their own there. Preferences, not permissions; where a personal note differs, the more careful one holds. Never include secrets.', `text up to ${COMPANY_NOTE_MAX} characters`, { maxLength: COMPANY_NOTE_MAX, default: '' }),
   ] },
   { key: 'apps', title: 'Apps – connected tools', keys: [
     flag('resultProjection', 'Keep only the locally approved fields from MCP connectors that declare a result projection', false),
@@ -140,6 +149,7 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',
       allowed: `a list of destination keys such as "tasks", "chats", "team" (up to ${NAV_ORDER_MAX}), or [] (the default order)`, default: [],
       schema: { maxItems: NAV_ORDER_MAX, items: { type: 'string', pattern: PATTERNS.navKey } } },
+    flag('pluginsIntroSeen', 'You have read what the plus above Tasks is for; true takes it away (Settings › Plugins stays)', false),
     // 0.3.20 (owner 24.11.2026): "Not here" on a found plan login holds on every PC of the company – this list travels with the settings sync.
     { key: 'declinedLogins', about: 'Plan logins you said "Not here" to or removed (accounts › Found); the list holds on all your PCs – "Use" or "Add again" takes one out', type: 'array',
       allowed: `a list of up to ${DECLINED_LOGINS_MAX} login keys such as "codex:default", or [] (none)`, default: [],
@@ -162,6 +172,7 @@ export const SECTIONS: readonly SectionDef[] = [
     VOICE_ENGINE_KEY, // Calls rebuilt 07.12.2026: the call's one voice (call-keys.ts)
     choice('localStt', 'This PC\'s speech-to-text model ("" = none; wf call voice.pullLocal downloads one)', ['', ...localSpeechIds('stt')], ''),
     choice('retake', 'Voice messages to an agent whose model cannot hear: auto = heard again, with speakers and unsure words marked, by a model that hears on a free account or any plan ($20 plans too), never on a pay-per-use key; off = never (the fast transcript only)', ['auto', 'off'], 'auto'),
+    flag('hey', '“Hey Autark” on this PC: the bubble\'s microphone listens for the words, read on this PC only (needs voice.localStt)', false),
   ] },
   { key: 'routing', title: 'Models', keys: [
     ...MODEL_USES.map((use) => useKey(use)),
@@ -183,6 +194,13 @@ export const SECTIONS: readonly SectionDef[] = [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
     text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
     text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),
+  ] },
+  { key: 'plugins', title: 'Plugins – the folders in plugins/, by name', keys: [
+    { key: 'paused', about: 'Plugins that are paused: they do not run and do not show; their files and what they keep stay', type: 'array',
+      allowed: `a list of folder names in plugins/ (up to ${PLUGIN_LIST_MAX}), or [] (none)`, default: [], schema: PLUGIN_LIST },
+    { key: 'bars', about: 'The dashboards in each device\'s icon bar: "off" are unticked there, "order" is your order. A dashboard neither names shows after those, the oldest first', type: 'object',
+      allowed: `{ "<device>": { "off": [folder names], "order": [folder names] } } with "${OWN_BAR}" for this PC's own window or an id from devices.list, or {} (every dashboard on every device)`, default: {},
+      schema: { maxProperties: PLUGIN_BARS_MAX, additionalProperties: { type: 'object', properties: { off: PLUGIN_LIST, order: PLUGIN_LIST }, additionalProperties: false } } },
   ] },
   { key: 'devices', title: 'Linked PCs', keys: [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),
@@ -227,6 +245,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),
+    { key: 'deviceSetup', about: 'This company started with the Trust AI device question; show it until there is a personal device note', type: 'boolean', options: [true, false] },
     choice('step', 'The first-run card on screen (done = finished)', ONBOARDING_STEPS, 'tour'),
   ] },
 ];

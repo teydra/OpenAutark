@@ -3,6 +3,9 @@
 // what the tray, the app's page, its rail icon and the PC's wake-up tell it. CEO 15.12.2026: the icon shows in every
 // company; a click or pull on it here, while another company has the bubble, brings it here – a pull comes under the
 // pointer, also when it was let go meanwhile. 22.12.2026: when nothing comes, the state says why (icon, Settings).
+// 24.12.2026: the bubble's shortcut and its tray entry live in the company that has it, also while it is hidden. So that
+// company ends itself to rest (company-rest.ts) only when another one is there to take the bubble over (keeps).
+// 25.12.2026: on a virtual screen of ours (Linux) nobody sees a bubble: that company opens none and leaves the lock to the others.
 // Owns: the open bubble of this company and the lock it waits for. Never: imports electron values (desktop.ts injects
 // them), draws or moves the bubble (float-bar*.ts) or decides who gets the lock.
 
@@ -21,6 +24,8 @@ export interface BubbleWiringDeps extends Omit<BarDeps, 'home' | 'window'> {
   /** The first company of this PC: without a lock it alone has the bubble. */
   first: boolean;
   wayland: boolean;
+  /** This company shows itself on a virtual screen of ours (linux-service.ts onOwnScreen). */
+  unseen: boolean;
   testMode: boolean;
   /** The lock itself (default holdBubbleLock; a fake in tests). */
   hold?: typeof holdBubbleLock;
@@ -38,13 +43,18 @@ export interface BubbleWiring {
   home(at: Point | null): void;
   /** For the rail icon and Settings' lines. */
   state(): BubbleHandleState;
+  /**
+   * If this company ended now, this PC would have no bubble and no Ctrl+Alt+N: it has them, on the screen or hidden, and no
+   * other company is known to wait for them – or nobody is known to have them yet, so they may be about to come here.
+   */
+  keeps(): boolean;
   /** The PC woke up or was unlocked. */
   wake(): void;
   close(): void;
 }
 
 export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: BubbleWiringDeps): BubbleWiring {
-  const { first, wayland } = deps;
+  const { first, wayland, unseen } = deps;
   let opened: OpenFloatBar | null = null;
   let lock: BubbleLock | null = null;
   let homeAt: Point | null = null;
@@ -94,7 +104,7 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
       // its global shortcut and its one window would reach the person's own Autark – unless that test asks for it itself.
       // A test that asks for it opens the bubble window alone – never the lock, which belongs to the person's own Autark.
       if (deps.testMode) { if (process.env.WORKFORCE_TEST_BUBBLE === '1' && !wayland) open(); return; }
-      if (lock || wayland) return;
+      if (lock || wayland || unseen) return;
       // No lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone.
       const address = bubbleLockAddress(deps.lock);
       if (!address) { if (first) open(); return; }
@@ -111,6 +121,7 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
     },
     home: (at) => { homeAt = at; },
     state,
+    keeps: () => opened ? !lock?.waited : !!lock && !lock.held && why !== 'first' && why !== 'failed',
     wake: () => opened?.wake(),
     close: () => { clearTimeout(waiting); opened?.close(); lock?.dispose(); },
   };

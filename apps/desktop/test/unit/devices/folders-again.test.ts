@@ -41,7 +41,7 @@ test('apart while both sides changed and deleted, and the list was tidied as aft
   for (const device of [a, b]) {
     assert.deepEqual(device.conflicts().sort(), ['both.md', 'gone but changed.md']);
     assert.deepEqual(['theirs.md', 'mine.md', 'new.md', 'gone.md', 'stays.md'].map((rel) => device.read(rel)), ['a, week 1', 'b, week 3', 'made on b', undefined, 's']);
-    assert.deepEqual(device.folders.list()[0].members.map((one) => one.name).sort(), ['a', 'b'], 'the one that left does not come back');
+    assert.deepEqual((await device.folders.list())[0].members.map((one) => one.name).sort(), ['a', 'b'], 'the one that left does not come back');
   }
   assert.deepEqual([a.read('both.md'), b.read('both.md'), b.read('gone but changed.md')], ['a, week 2', 'b, week 4', 'b, week 5']);
   assert.deepEqual([c.engines.length, c.read('gone.md'), c.read('theirs.md')], [0, 'one', 'one']);
@@ -66,7 +66,7 @@ test('the rows went with an update (149) while the folder stayed set up: it goes
     await calm(a, b);
     for (const device of [a, b]) {
       assert.deepEqual([device.read('same.md'), device.read('sub/also.md'), device.read('b.md')], ['same', 'also', 'one']);
-      assert.deepEqual(device.folders.list().map((folder) => folder.members.map((one) => [one.name, one.waiting, one.hold])), [[['a', 0, undefined], ['b', 0, undefined]]]);
+      assert.deepEqual((await device.folders.list()).map((folder) => folder.members.map((one) => [one.name, one.waiting, one.hold])), [[['a', 0, undefined], ['b', 0, undefined]]]);
     }
     if (!both) { assert.deepEqual([a.conflicts(), a.tree(), pieces(net).length], [[], b.tree(), 0]); continue; }
     assert.deepEqual([a.read('only-b.md'), a.read('a.md'), b.read('a.md')], ['new on b', 'changed on a', 'one']);

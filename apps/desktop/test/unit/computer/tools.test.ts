@@ -39,6 +39,8 @@ test('every device tool exists with the right category, remote flag and visibili
     'phone.shortcuts', // what the phone can open in one step (14.1.7)
     'phone.record_input', 'phone.enter_input', // input secrets (owner 06.12.2026)
     'phone.screen_dark', 'phone.authenticator_code', 'phone.push_media', 'phone.ask_use', // 8-1.2, 5A2, 6A1, 4A13
+    'phone.script', // an agent's own code in the Autark app (24.12.2026)
+    'browser.moonwalk', // uses only the local agent's tab and company
     'browser.save_totp', // X05: stores a 2FA key on this PC only
     'browser.save_secret', // B-044: stores a value of this PC's page as the agent's secret (local only)
     'folders.sync', 'folders.list', 'folders.settle', 'folders.end', // synced folders (devices/folders/tools.ts)
@@ -49,12 +51,13 @@ test('every device tool exists with the right category, remote flag and visibili
     assert.equal(tool.inputSchema.type, 'object', tool.name);
     assert.ok(tool.description.length > 20 && tool.description.length < (tool.name === 'computer.act' || tool.name === 'phone.act' ? 900 : 650), tool.name); // the two act tools say what took several tools before
     if (tool.name.startsWith('computer.') || tool.name.startsWith('phone.')) assert.equal(tool.category, 'device', tool.name);
-    if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret') assert.equal(tool.remote, true, tool.name);
+    if ((tool.name.startsWith('computer.') || tool.name.startsWith('browser.') || tool.name.startsWith('phone.')) && tool.name !== 'browser.save_totp' && tool.name !== 'browser.save_secret' && tool.name !== 'browser.moonwalk') assert.equal(tool.remote, true, tool.name);
   }
   // files.send is offered in every mode (no tool.modes, tools/registry.ts).
   assert.equal(byName.get('files.send')!.modes, undefined);
   for (const name of ['browser.open', 'browser.snapshot', 'browser.screenshot', 'browser.tabs', 'browser.console', 'browser.network', 'browser.wait']) assert.equal(byName.get(name)!.category, 'read');
-  for (const name of ['browser.act', 'browser.eval']) assert.equal(byName.get(name)!.category, 'device', name);
+  assert.equal(byName.get('browser.moonwalk')!.remote, undefined);
+  for (const name of ['browser.act', 'browser.eval', 'browser.moonwalk']) assert.equal(byName.get(name)!.category, 'device', name);
   assert.equal(byName.get('browser.save_secret')!.category, 'write_local');
   assert.equal(byName.get('browser.save_secret')!.remote, undefined, 'it reads the browser of this PC only');
   assert.equal(byName.get('devices.list')!.category, 'read');

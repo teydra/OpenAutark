@@ -1,0 +1,1 @@
+I follow the agreement for the named device. Unless it is reserved for us, I work without taking over someone’s screen, leave their windows as I found them and stay out of private areas. Where the desktop broker is installed, I can also reach the lock screen and Windows prompts.

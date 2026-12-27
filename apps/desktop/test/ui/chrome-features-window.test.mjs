@@ -341,12 +341,17 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   assert.equal(await page.locator('.browser-strip-tab', { hasText: /^Media$/ }).count(), 1, 'the library stays');
 
   // ---- Video, opened through side-tabs.json: Comment at
-  await until('layout in the file', async () => (await file('side-tabs.json')).spaces.global.tabs.some((tab) => tab.panel === 'media' && tab.id === 'media'));
+  // The clip's own tab is in it too, shown and already marked as a video: the window saves its layout a second time once the clip is read,
+  // and a save at the same moment as the edit below would take the Video tab out again.
+  await until('layout in the file', async () => { const { tabs, shown } = (await file('side-tabs.json')).spaces.global; return tabs.some((tab) => tab.panel === 'media' && tab.id === 'media') && tabs.some((tab) => tab.id === shown && tab.id !== 'media' && tab.video === true); });
   const tabs = await file('side-tabs.json');
   tabs.spaces.global.tabs.push({ id: `video:${chat.id}`, panel: 'video', conversationId: chat.id });
   tabs.spaces.global.shown = `video:${chat.id}`;
   await writeFile(path.join(profile, 'side-tabs.json'), `${JSON.stringify(tabs, null, 1)}\n`);
-  await page.locator('.pane-video-player').waitFor({ timeout: 20_000 });
+  await page.locator('.pane-video-player').waitFor({ timeout: 20_000 }).catch(async (error) => {
+    t.diagnostic(`no video player: ${JSON.stringify((await file('side-tabs.json')).spaces.global)} | shown: ${(await page.locator('.pane-view').allInnerTexts()).join(' | ')}`);
+    throw error;
+  });
   await page.getByRole('button', { name: /Comment at 0:00\.0/ }).waitFor();
   await page.waitForFunction(() => document.querySelector('.pane-video-player').readyState >= 1, undefined, { timeout: 20_000 });
   await page.evaluate(() => { document.querySelector('.pane-video-player').currentTime = 0.5; });

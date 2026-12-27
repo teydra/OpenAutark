@@ -123,9 +123,15 @@ test('a waiting company that quits never takes it over', { skip: noLock }, async
   const first = lock(address, () => firstOwned++);
   await until(() => firstOwned === 1);
   const second = lock(address, () => secondOwned++);
-  await pause(300);
-  second.dispose();
-  first.dispose();
+  try {
+    await pause(300);
+    assert.equal(first.waited, !mac);
+    second.dispose();
+    await until(() => !first.waited, 5000, 'the holder hearing that nobody waits any more');
+  } finally { // a lock left open would keep this file from ever ending
+    second.dispose();
+    first.dispose();
+  }
   await pause(600);
   assert.equal(secondOwned, 0);
   assert.equal(second.owned, false);
@@ -166,6 +172,7 @@ test('a click in a waiting company takes the bubble over (CEO 15.12.2026: the ic
     await pause(300);
     assert.equal(b.owned, false, 'b waits');
     assert.deepEqual([a.held, b.held], [false, true], 'b knows that another company has it');
+    assert.deepEqual([a.waited, b.waited], [!mac, false], 'and a that one waits for it (macOS: a file lock never tells its holder)');
     assert.equal(a.take(), false, 'the holder has nothing to take');
     assert.equal(b.take(), true);
     await until(() => b.owned, 5000, 'b taking it over');

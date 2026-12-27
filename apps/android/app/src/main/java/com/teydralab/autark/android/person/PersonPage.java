@@ -1,0 +1,345 @@
+// Owns: what the app's own page asks of My ID and what it hears back (the page's side: ui/shell/my-id/door.ts).
+// Page → app {t:'myId', id, call, params?}. App → page {t:'myId', id, result} or {t:'myId', id, error}; {t:'myId.updated'} when there is
+// something new; {t:'myId.show'} once after a tap on the notice that a new device asks.
+// - Every call gets one answer, in time, and only the page that asked gets it. A page that is loaded again asks anew.
+// - What signs with the person's key, or asks to join, needs the person's own press (OwnPress). A call that is not one, or brings something
+//   else than it may, does nothing and uses no press.
+// - Digits stand in the answers alone, and only on the phone's own screen. No text in here goes into a log.
+// Never: a rule of My ID (MyIdService), Android (Here). On the page's thread, except where it says otherwise.
+package com.teydralab.autark.android.person;
+
+import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+public final class PersonPage {
+    /** The phone around the page. */
+    public interface Here {
+        /** Milliseconds since the phone started. */
+        long now();
+        /** Only what the person just entered on this phone's own pad. */
+        boolean matches(String name, Map<String, Object> params);
+        /** When an agent last did something on this phone, on the same clock; 0: never. */
+        long acted();
+        /** The page stands on another screen than the phone's own. */
+        boolean aside();
+        /** A screen reader is on: Android gives its touches, not the person's. */
+        boolean reader();
+        /** Opens the camera over the page. Null: it is open. Otherwise why not. */
+        String camera(Scan scan);
+        void cameraOff();
+        /** Whether this code belongs to a company. */
+        boolean ofCompany(String code);
+        /** The QR code of `text` as data:image/…; on My ID's thread. */
+        String picture(String text);
+        /** Whether two digits stand on the page, for somebody who types them elsewhere. */
+        void digits(boolean shown);
+    }
+
+    /** The page waits 30 seconds, and ten minutes for the camera (door.ts). */
+    static final long ANSWER_MS = 25_000, SCAN_MS = 10 * 60_000 - 5_000;
+
+    static final String WRONG = "That did not work. Please try again.";
+    static final String LATE = "That took too long. Please try again.";
+    static final String CHECKS = "Still checking. This can take a few minutes.";
+    static final String OFF = "My ID is not available right now. Please try again in a moment.";
+    static final String AGENT = "An agent is using this phone right now. Stop it, then press again.";
+    static final String NOT_YOU = "Autark could not tell that this was you. Tap the screen with your finger, then try again.";
+    static final String READER = "A screen reader is on, so Autark can't tell that it is you. Turn it off for a moment, then try again.";
+    static final String CAMERA_OPEN = "The camera is open already.";
+    static final String COMPANY_CODE = "This code belongs to a company. Open My ID on your other device and scan the code there.";
+    static final String OTHER_CODE = "This is not the QR code of a My ID.";
+
+    private static final Map<String, List<String>> TAKES = new HashMap<>();
+    static {
+        TAKES.put("get", Collections.emptyList());
+        TAKES.put("first", Collections.singletonList("instead"));
+        TAKES.put("connect", Arrays.asList("number", "instead")); // what a code says comes from this phone's camera only
+        TAKES.put("again", Collections.emptyList());
+        TAKES.put("cancel", Collections.singletonList("waiting"));
+        TAKES.put("qr", Collections.singletonList("size"));
+        TAKES.put("qrClosed", Collections.emptyList());
+        TAKES.put("falls", Collections.singletonList("key"));
+        TAKES.put("remove", Arrays.asList("key", "asked", "mine"));
+        TAKES.put("enter", Arrays.asList("digits", "group"));
+        TAKES.put("decline", Collections.emptyList());
+        TAKES.put("scan", Collections.singletonList("instead"));
+    }
+    private static final Set<String> MAY_MISS = new HashSet<>(Arrays.asList("instead", "waiting"));
+    private static final Set<String> PRESSED = new HashSet<>(Arrays.asList("first", "connect", "again", "remove", "enter", "decline", "scan"));
+
+    /** The person's presses; whoever sees the touches tells it. */
+    public final OwnPress press = new OwnPress();
+
+    private final Here here;
+    private final Predicate<Consumer<MyIdService>> door;
+    private final Executor screen;
+    private final Timers timers;
+    private final AtomicBoolean news = new AtomicBoolean();
+    private Open open;
+    private Scan scan;
+    /** The notice was tapped, and no page has heard of it yet. */
+    private boolean shows;
+
+    private static final class Open {
+        final Consumer<String> send;
+        final Map<String, Call> calls = new HashMap<>();
+        /** The page shows the QR code. */
+        boolean code;
+        Open(Consumer<String> send) { this.send = send; }
+        void send(Map<String, Object> message) { send.accept(Json.write(message)); }
+    }
+
+    /** `door`: Start::with. `screen` and `timers` run on the page's thread. */
+    public PersonPage(Here here, Predicate<Consumer<MyIdService>> door, Executor screen, Timers timers) {
+        this.here = here;
+        this.door = door;
+        this.screen = screen;
+        this.timers = timers;
+    }
+
+    /** Whether My ID runs on this phone: only then does the page show it. */
+    public boolean runs() { return door.test(service -> {}); }
+
+    /** The app's own page stands and hears `send`; the one before it hears nothing more. */
+    public void opened(Consumer<String> send) {
+        closed();
+        open = new Open(send);
+        shown();
+    }
+
+    /** The page is gone. This phone's request to join goes on: the next page shows the same digits. */
+    public void closed() {
+        press.away();
+        Open was = open;
+        open = null;
+        if (was == null) return;
+        for (Call call : new ArrayList<>(was.calls.values())) call.end(null, null);
+        cameraEnds();
+        if (was.code) door.test(MyIdService::codeClosed);
+        here.digits(false);
+    }
+
+    /** From any thread. Many at once are one for the page. */
+    public void updated() {
+        if (!news.getAndSet(true)) screen.execute(() -> {
+            news.set(false);
+            if (open != null) open.send(Json.map("t", "myId.updated"));
+        });
+    }
+
+    /** The person tapped the notice that a new device asks: the page opens it once, also one that is still loading. */
+    public void show() {
+        shows = true;
+        shown();
+    }
+
+    private void shown() {
+        if (!shows || open == null) return;
+        shows = false;
+        open.send(Json.map("t", "myId.show"));
+    }
+
+    /** One message of the page that is open: {t:'myId', …}. */
+    public void heard(String text) {
+        Map<String, Object> in;
+        try { in = Json.object(text); } catch (IllegalArgumentException none) { return; }
+        String id = Json.str(in, "id"), name = Json.str(in, "call");
+        if (open == null || id == null || id.isEmpty() || id.length() > 64 || open.calls.containsKey(id)) return;
+        Call call = new Call(open, id, "scan".equals(name) ? SCAN_MS : ANSWER_MS, "enter".equals(name) ? CHECKS : LATE);
+        Map<String, Object> params = params(name, in.get("params"));
+        String no = params == null ? WRONG : "scan".equals(name) && scan != null ? CAMERA_OPEN : refusal(name, params);
+        if (no != null) call.end("error", no); else run(name, params, call);
+    }
+
+    /** Null: this is no call, or not what it may bring. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> params(String call, Object given) {
+        List<String> takes = call == null ? null : TAKES.get(call);
+        if (takes == null || given != null && !(given instanceof Map)) return null;
+        Map<String, Object> params = given == null ? Collections.emptyMap() : (Map<String, Object>) given;
+        for (Map.Entry<String, Object> one : params.entrySet()) if (!takes.contains(one.getKey()) || !fits(one.getKey(), one.getValue())) return null;
+        for (String name : takes) if (!params.containsKey(name) && !MAY_MISS.contains(name)) return null;
+        return params;
+    }
+
+    /** As the PC takes them (desktop runtime/rpc/handlers/my-id.ts). */
+    private static boolean fits(String name, Object value) {
+        switch (name) {
+            case "instead": return value instanceof Boolean;
+            case "size": return "small".equals(value) || "large".equals(value);
+            case "number": return text(value, 40);
+            case "digits": return text(value, 10);
+            case "group": case "waiting": return text(value, 64);
+            case "key": return text(value, 100);
+            default:
+                if (!(value instanceof List) || ((List<?>) value).size() > 512) return false;
+                for (Object key : (List<?>) value) if (!text(key, 100)) return false;
+                return true;
+        }
+    }
+
+    private static boolean text(Object value, int most) { return value instanceof String && !((String) value).isEmpty() && ((String) value).length() <= most; }
+
+    /** Why this may not be done now; null: it may. "Cancel" the page also says by itself, so it needs no press; it lets nobody in. */
+    private String refusal(String call, Map<String, Object> params) {
+        long now = here.now(), acted = here.acted();
+        if ("cancel".equals(call)) return OwnPress.agent(now, acted, here.aside()) ? AGENT : null;
+        if (!PRESSED.contains(call)) return null;
+        OwnPress.Is is = press.take(now, acted, here.aside());
+        if (!here.matches(call, params) && is == OwnPress.Is.OWN) return NOT_YOU;
+        return is == OwnPress.Is.OWN ? null : is == OwnPress.Is.AGENT ? AGENT : here.reader() ? READER : NOT_YOU;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void run(String name, Map<String, Object> params, Call call) {
+        boolean digits = !here.aside(), instead = Boolean.TRUE.equals(params.get("instead"));
+        String key = Json.str(params, "key");
+        switch (name) {
+            case "get": ask(call, my -> my.get(digits, call)); break;
+            case "first": ask(call, my -> my.first(instead, call)); break;
+            case "connect": ask(call, my -> my.join(Json.str(params, "number"), null, instead, then(my, digits, call))); break;
+            case "again": ask(call, my -> my.joinAgain(then(my, digits, call))); break;
+            case "cancel": ask(call, my -> {
+                String waiting = Json.str(params, "waiting");
+                if (waiting == null) my.joinCancel(); else my.cancelEntry(waiting);
+                my.get(digits, call);
+            }); break;
+            case "enter": ask(call, my -> my.enter(Json.str(params, "digits"), Json.str(params, "group"), true, call)); break;
+            case "decline": ask(call, my -> { my.decline(); call.is(Json.map("ok", true)); }); break;
+            case "falls": ask(call, my -> call.is(Json.map("falls", my.falls(key)))); break;
+            case "remove": ask(call, my -> my.remove(key, (List<String>) params.get("mine"), (List<String>) params.get("asked"), call)); break;
+            case "qr":
+                open.code = digits;
+                ask(call, my -> call.is(digits ? code(my) : null));
+                break;
+            case "qrClosed":
+                open.code = false;
+                ask(call, my -> { my.codeClosed(); call.is(Json.map("ok", true)); });
+                break;
+            default: // scan
+                scan = new Scan(call, instead);
+                String no = here.camera(scan);
+                if (no == null) break;
+                scan = null;
+                call.end("error", no);
+        }
+    }
+
+    private Map<String, Object> code(MyIdService my) {
+        String url = my.openCode();
+        return url == null ? null : Json.map("number", ScanCode.read(url).number, "url", url, "qrDataUrl", here.picture(url));
+    }
+
+    private void ask(Call call, Consumer<MyIdService> work) {
+        boolean runs = door.test(my -> {
+            try { work.accept(my); }
+            catch (PersonError no) { call.no(no); }
+            catch (RuntimeException failed) { call.no(new PersonError("unavailable", WRONG)); }
+        });
+        if (!runs) call.end("error", OFF);
+    }
+
+    /** The page shows what stands after the step. */
+    private static MyIdService.Answer then(MyIdService my, boolean digits, Call call) {
+        return new MyIdService.Answer() {
+            @Override public void is(Map<String, Object> done) { my.get(digits, call); }
+            @Override public void no(PersonError why) { call.no(why); }
+        };
+    }
+
+    private void cameraEnds() {
+        if (scan == null) return;
+        scan = null;
+        here.cameraOff();
+    }
+
+    /** One call of one page. My ID answers on its own thread. */
+    private final class Call implements MyIdService.Answer {
+        private final Open page;
+        private final String id;
+        private final String late;
+        private Object timer;
+        private boolean over;
+
+        Call(Open page, String id, long ms, String late) {
+            this.page = page;
+            this.id = id;
+            this.late = late;
+            page.calls.put(id, this);
+            within(ms);
+        }
+
+        void within(long ms) {
+            if (timer != null) timers.clear(timer);
+            timer = timers.set(() -> {
+                if (over) return;
+                if (scan != null && scan.call == this) cameraEnds();
+                end("error", late);
+            }, ms);
+        }
+
+        @Override public void is(Map<String, Object> answer) { screen.execute(() -> end("result", answer)); }
+        @Override public void no(PersonError why) { screen.execute(() -> end("error", why.getMessage())); }
+
+        /** `what` null: nobody hears it any more. */
+        void end(String what, Object answer) {
+            if (over) return;
+            over = true;
+            timers.clear(timer);
+            page.calls.remove(id);
+            if (what == null) return;
+            page.send(Json.map("t", "myId", "id", id, what, answer));
+            if (answer instanceof Map && ((Map<?, ?>) answer).containsKey("is")) {
+                Object joining = ((Map<?, ?>) answer).get("joining");
+                here.digits(joining instanceof Map && ((Map<?, ?>) joining).get("digits") != null);
+            }
+        }
+    }
+
+    /** The open camera. It asks to join by itself: what it read never goes to the page. */
+    public final class Scan {
+        private final Call call;
+        private final boolean instead;
+        private final long since = here.now();
+        private String last;
+
+        private Scan(Call call, boolean instead) {
+            this.call = call;
+            this.instead = instead;
+        }
+
+        /** Each time the camera reads a code. True: the camera closes. `says` hears a sentence about a code that does not belong here, once each. */
+        public boolean read(String code, Consumer<String> says) {
+            if (scan != this) return true;
+            if (ScanCode.read(code) == null) {
+                if (!code.equals(last)) says.accept(here.ofCompany(code) ? COMPANY_CODE : OTHER_CODE);
+                last = code;
+                return false;
+            }
+            scan = null;
+            long acted = here.acted();
+            if (here.aside() || acted != 0 && acted >= since) { call.end("error", AGENT); return true; }
+            call.within(ANSWER_MS);
+            ask(call, my -> my.join(null, code, instead, then(my, true, call)));
+            return true;
+        }
+
+        /** The person closed the camera. */
+        public void closed() {
+            if (scan != this) return;
+            scan = null;
+            call.end("result", null);
+        }
+    }
+}

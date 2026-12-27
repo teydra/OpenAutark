@@ -9,6 +9,8 @@
 // only what the owner wrote; nobody changes what a person wrote but that person) and messages.stop (in a chat the caller
 // reads). A person's messages.send follows its own rules at nearly every step and stays a variant
 // (people/rpc-chats.ts).
+// A plugin's send, edit and delete stand under its own name and touch only its own lines (rpc/plugin-writes.ts), in chats the
+// person of this PC may write in.
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
 // service, dispatcher and wake queue.
@@ -17,11 +19,15 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Attachment, Message, SendMessageInput } from '../../../shared/model/chat.ts';
+import { pluginOf } from '../../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
+import { messageIdFor } from '../../chat/message-repo.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, readerDevice, type Actor } from '../actor.ts';
+import { checkChatTarget, screenAuthor } from '../chat-target.ts';
+import { asPlugin, lineKey, ownLine, pluginIn, placeOf, without, type PluginWriter } from '../plugin-writes.ts';
 import { membership } from '../../people/access.ts';
 import { rememberConversation } from './system.ts';
 import { attachedSecrets } from '../../secrets/chat-capture.ts';
@@ -30,7 +36,8 @@ import { addKeysSaved } from '../../secrets/text-capture.ts';
 import { stayIn } from '../../calls/stay.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { callDevice } from './calls.ts';
-import { drivenBy } from '../../chat/driven-input.ts';
+import { wentOld } from '../../chat/old-lines.ts';
+import { saidHere } from '../../person/said.ts';
 import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { takeUpHeld } from '../../agents/held-turns.ts';
@@ -42,7 +49,7 @@ const MAX_ATTACHMENTS = 20;
 const SEND_PARAMS = {
   type: 'object', description: "A line carries no model choice (the agent's own model decides); secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
   properties: {
-    conversationId: { type: 'string', maxLength: 128 }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
+    conversationId: { type: 'string', maxLength: 128 }, chatRef: { type: 'string' }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
     attachments: { type: ['array', 'null'], maxItems: MAX_ATTACHMENTS }, mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
     priority: { enum: ['normal', 'important', null] }, silent: { type: ['boolean', 'null'] }, replyTo: { type: ['string', 'null'], maxLength: 128 },
     clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {}, via: { enum: ['phone', null] },
@@ -67,6 +74,7 @@ function mayChange(ctx: HandlerContext, who: Actor, messageId: string): void {
     return;
   }
   if (!message) notFound('Message', { messageId });
+  who.mayAct(message.conversationId);
   if (message.authorKind === 'human' && isPersonId(message.authorId)) {
     throw new WorkforceError('forbidden', 'Only the person who wrote this message can change it.', { details: { messageId } });
   }
@@ -107,7 +115,7 @@ export function levelOf(o: Obj): { priority?: 'normal' | 'important'; silent?: b
 }
 
 /** What only the person's lines carry: an agent's own wf sends text, attachments, mentions, a level and replyTo. */
-const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks'] as const;
+const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks', 'chatRef'] as const;
 
 /**
  * B-085: messages.send from an agent's own wf (owner scope with agentId, http/ws.ts) posts as that agent – its member
@@ -134,11 +142,33 @@ function sendAsAgent(ctx: HandlerContext, agentId: string, conversationId: strin
   return repair.length ? { ...message, repair } as Message : message;
 }
 
+/** messages.send of a plugin's own code: its line, under its name (rpc/plugin-writes.ts). It joins no chat, and its ask blocks become no to-dos. */
+function sendAsPlugin(ctx: HandlerContext, plugin: PluginWriter, conversationId: string, o: Obj): Message {
+  without(o, [...PERSON_ONLY, 'via'], 'line (text, attachments, mentions, priority or silent, replyTo)');
+  const body = text(o, 'body', { max: 60_000, allowEmpty: true, multiline: true });
+  if (!body.trim()) bad('body', 'text'); // files go with text
+  const attachments = attachmentsOf(ctx.services, o.attachments);
+  const mentions = optMemberIds(o, 'mentions', 20);
+  const replyTo = optId(o, 'replyTo');
+  const clientId = optText(o, 'clientId', { max: 100 });
+  const place = placeOf(ctx.services, plugin, conversationId);
+  actorOf(ctx).mayAct(place.conversationId);
+  chatOrThrow(ctx.services, place.conversationId);
+  const key = clientId ? lineKey(ctx.services, plugin, clientId) : undefined;
+  const sent = key ? ctx.services.chats.message(messageIdFor(place.conversationId, key, 0)) : undefined;
+  if (sent && pluginOf(sent.authorId) === plugin.id) return sent; // the same line given again, also when the plugin's title was another one then
+  return ctx.services.chats.send({
+    ...place, body, authorId: plugin.author, authorKind: 'external', ...levelOf(o), ...(attachments.length ? { attachments } : {}),
+    ...(mentions?.length ? { mentions } : {}), ...(replyTo ? { replyTo } : {}), ...(key ? { clientId: key } : {}),
+  });
+}
+
 export function registerMessages(table: HandlerTable): void {
   table.add('messages.list', { agent: 'open', person: 'member', params: {
     type: 'object',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
       beforeSeq: { type: ['integer', 'null'], minimum: 0 },
       before: { type: ['string', 'null'], maxLength: 128 },
       limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 },
@@ -147,9 +177,11 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const { chat, from } = who.reads(id(o, 'conversationId'));
+    checkChatTarget(ctx.services, chat.id, params.chatRef);
     // phone-local 02.12.2026: a phone that reads its local store names its oldest line by id (its seqs are its own) – this PC's seq of it
     const before = optId(o, 'before');
     const at = before === undefined ? undefined : ctx.services.chats.message(before);
+    if (before !== undefined && !at && wentOld(ctx.services.db, before)) return []; // its oldest line went as an old one: nothing older is left
     if (before !== undefined && at?.conversationId !== chat.id) notFound('Line');
     return ctx.services.chats.messages(chat.id, { beforeSeq: at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), limit: optNum(o, 'limit', { min: 1, max: 200 }) ?? 60 })
       .filter((message) => message.createdAt >= from).map(who.message);
@@ -157,8 +189,12 @@ export function registerMessages(table: HandlerTable): void {
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
+    checkChatTarget(ctx.services, conversationId, params.chatRef); // also after queued key capture
+    const own = asPlugin(ctx, (plugin) => sendAsPlugin(ctx, plugin, conversationId, o));
+    if (own) return own;
     const chat = chatOrThrow(ctx.services, conversationId);
     if (ctx.scope.kind === 'owner' && ctx.scope.agentId) return sendAsAgent(ctx, ctx.scope.agentId, conversationId, o); // B-085: an agent's own wf
+    actorOf(ctx).mayAct(conversationId);
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);
@@ -173,23 +209,24 @@ export function registerMessages(table: HandlerTable): void {
     const device = speech?.live === true && isPersonScope(ctx.scope) ? { ...callDevice(ctx), ...stayIn(speech.stay) } : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     // Audit 20.12.2026: a line an agent just typed into this window or the phone app (computer.* / phone.*) is that agent's, never the person's (chat/driven-input.ts).
-    const driver = drivenBy(ctx.scope.kind === 'device' ? { phone: ctx.scope.deviceId } : 'pc', Date.now());
+    const driver = screenAuthor(ctx, params.chatRef, o.clientId);
     const typist = driver ? ctx.services.org.get(driver) : undefined;
     if (typist && typist.archivedAt === undefined) {
       if (!ctx.services.chats.members(conversationId).some((m) => m.memberId === typist.id && m.leftAt === undefined)) throw new WorkforceError('forbidden', `${typist.name} is typing on this screen and is no member of this chat: the line is not sent in the person's name.`, { details: { agentId: typist.id } });
-      const typed = ctx.services.chats.send({ conversationId, body, attachments, authorId: typist.id, authorKind: 'agent', clientId: optText(o, 'clientId', { max: 100 }), meta: { typedBy: typist.id } });
+      const typed = ctx.services.chats.send({ conversationId, chatRef: params.chatRef, body, attachments, authorId: typist.id, authorKind: 'agent', clientId: optText(o, 'clientId', { max: 100 }), meta: { typedBy: typist.id } });
       rememberConversation(ctx, conversationId);
       return typed;
     }
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
     const message = ctx.services.chats.send({
-      conversationId, body, attachments, mentions, ...level,
+      conversationId, chatRef: params.chatRef, body, attachments, mentions, ...level,
       replyTo: optId(o, 'replyTo'),
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where he read
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
       meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name } } : {}) },
     });
+    saidHere(ctx.services, ctx.scope, message);
     // Writing joins the room (chat service); a room an agent hid moves to the main list too (C1).
     if (chat.settings.hiddenFromList && !chat.settings.system) ctx.services.chats.update(conversationId, { settings: { hiddenFromList: undefined } }, HUMAN_ID);
     rememberConversation(ctx, conversationId);
@@ -203,14 +240,17 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const messageId = id(o);
     const body = text(o, 'body', { max: MAX_BODY, multiline: true });
+    const plugin = pluginIn(ctx.scope);
+    if (plugin !== undefined) return ctx.services.chats.edit(messageId, body, ownLine(ctx, plugin, messageId).authorId);
     mayChange(ctx, who, messageId);
     return who.message(ctx.services.chats.edit(messageId, body, who.id));
   }, { person: 'member' });
   table.add('messages.delete', { agent: 'open', person: 'member', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const who = actorOf(ctx);
     const messageId = id(input(params));
-    mayChange(ctx, who, messageId);
-    ctx.services.chats.removeMessage(messageId, who.id);
+    const plugin = pluginIn(ctx.scope);
+    if (plugin === undefined) mayChange(ctx, who, messageId);
+    ctx.services.chats.removeMessage(messageId, plugin === undefined ? who.id : ownLine(ctx, plugin, messageId).authorId);
     return { ok: true };
   });
   table.add('messages.stop', { agent: 'open', person: 'member', params: {
@@ -220,6 +260,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
+    who.mayAct(conversationId);
     await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
     return { ok: true };
   });
@@ -227,6 +268,7 @@ export function registerMessages(table: HandlerTable): void {
     const messageId = id(input(params), 'messageId');
     const { chats, org, wakes } = ctx.services;
     const message = chats.message(messageId) ?? notFound('Message', { messageId });
+    actorOf(ctx).mayAct(message.conversationId);
     const by = ctx.services.settings.get().profile.name.trim() || 'The person';
     if (takeUpHeld(ctx.services, message, by)) return { ok: true }; // 3.1.37: the line about a turn that no longer starts by itself
     if (message.authorKind !== 'agent') bad('messageId', 'an answer written by an agent');

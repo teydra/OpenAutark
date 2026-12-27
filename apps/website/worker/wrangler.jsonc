@@ -8,7 +8,8 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/get/*", "/model-priors.json"]
+    // Only these paths call the Worker. /get/<id> itself stays out: dist/_redirects sends it to GitHub without a call.
+    "run_worker_first": ["/get/*/v*", "/model-priors.json"]
   },
   "routes": [
     { "pattern": "openautark.com", "custom_domain": true },

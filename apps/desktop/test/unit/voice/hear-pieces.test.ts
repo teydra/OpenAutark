@@ -106,6 +106,20 @@ test('all or nothing: a piece that was not heard ends it, a recording over the l
   } finally { temp.cleanup(); }
 });
 
+test('over half an hour in a format the app window decodes nothing is heard: its later part would be refused after the first pieces', async () => {
+  const heard = async () => { throw new Error('a piece is heard'); };
+  for (const [minutes, name, mime, said] of [[30, 'talk.ogg', 'audio/ogg', 'a piece is heard'], [31, 'talk.ogg', 'audio/ogg', TOO_LONG], [31, 'talk.mp3', 'audio/mpeg', TOO_LONG], [31, 'talk.m4a', 'audio/mp4', TOO_LONG], [31, 'talk.wav', 'audio/wav', 'a piece is heard']] as const) {
+    const { services, temp, left } = stored(tone(2), mime, name);
+    try {
+      if (mime === 'audio/wav') writeFileSync(path.join(temp.dir, name), encodeWav(new Float32Array(minutes * 60 * 1_000).fill(0.3), 1_000)); // read here, any part of it
+      const { audio } = services.host.media as unknown as { audio: (span: { startMs: number; maxMs: number }) => Promise<object> };
+      const long = { ...services, host: { media: { audio: async (span: { startMs: number; maxMs: number }) => ({ ...await audio(span), durationMs: minutes * 60_000 }) } } } as unknown as typeof services;
+      await assert.rejects(inPieces(long, 'f1', heard, { spanMs: 10_000 }), (error: Error) => error.message === said, `${minutes} minutes, ${name}`);
+      assert.deepEqual(left(), []);
+    } finally { temp.cleanup(); }
+  }
+});
+
 test('the phone\'s cut of a WAV and the ask of a later piece', () => {
   const pieces = wavPieces(encodeWav(tone(25, [9]), RATE), 10_000)!;
   assert.equal(pieces.length, 3);

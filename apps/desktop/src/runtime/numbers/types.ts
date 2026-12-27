@@ -114,8 +114,9 @@ export interface Numbers {
    * P5: this device joined a company through the pairing flow (runtime/remote) – the accepting device's lists come in and
    * this device is device `me.device` of user `me.user` there: its own person record (the profile) names that user from now
    * on (entries.ts), and every stamp it made before is re-stamped onto it. Then as `take`, in the same transaction.
+   * `along`: what else changes with it, in that transaction too (company/joined.ts).
    */
-  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered;
+  join(theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, along?: () => void): Renumbered;
   /** Agents off (true) or on for device `n` – its switch "Agents may work on this device" (runtime/company setCommOnly). */
   setCommOnly(n: number, on: boolean): void;
   /** 2.1.83: device `n`'s security as the list carries it (runtime/security/pc-security.ts); `at`: when a CEO set it (devices.setSecurity). */
@@ -135,11 +136,4 @@ export interface Numbers {
    */
   hold?(devices: ReadonlyMap<string, { ref?: string }>): void;
   held?(device: Pick<DeviceEntry, 'key' | 'kind' | 'ref'>): boolean;
-}
-
-declare module '../../shared/api/events.ts' {
-  interface EventMap {
-    /** identity-sync P4/P6: a user or device entry changed on this device (made, renamed, removed …) or arrived by sync. Topic: system. */
-    'numbers.changed': { list: 'users' | 'devices'; n: number };
-  }
 }

@@ -1,6 +1,6 @@
 // 16.12.2026 "Listen for 'Hey Autark'": the page's side of the Android app's switch (src/ui/lib/hotword.ts) – the row's
 // state comes only from a well-formed app message, a flip goes to the app as {t:'hotword', on}, nothing goes without a
-// port, and the nav search finds the row. The wake word itself is tested in apps/android test/phoneuse/WakeWordTest.java.
+// port, and the nav search does not lead here: only an app from before the switches moved into the bubble has rows. The wake word itself is tested in apps/android test/phoneuse/WakeWordTest.java.
 // Owns: these assertions. Never: a real app or microphone.
 
 import { afterEach, test } from 'node:test';
@@ -47,10 +47,7 @@ test('gap b1 G2: the second switch, listening without the words, only from an ap
 });
 
 test('the third switch, also while the phone is locked, only from an app that knows it, and its whole text fits', async () => {
-  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java', import.meta.url), 'utf8');
-  const said = java.slice(java.indexOf('String lockedText()'), java.indexOf('public static void setLocked('));
-  const text = [...said.matchAll(/"([^"]*)"/g)].map((part) => part[1]).join('');
-  assert.ok(text.endsWith('day and night.'), 'the app\'s own text');
+  const text = `Anybody near the phone can use it then. ${'It listens day and night. '.repeat(12)}`; // as long as the older app's
   const state = readHotword({ t: 'hotword', on: true, available: true, locked: false, lockedTitle: 'Also while the phone is locked', lockedText: text });
   assert.deepEqual(state?.locked, { on: false, title: 'Also while the phone is locked', text }, 'nothing of it is cut off');
   assert.equal(readHotword({ t: 'hotword', on: true, available: true })?.locked, undefined, 'an older app: no row');
@@ -63,19 +60,12 @@ test('the third switch, also while the phone is locked, only from an app that kn
   assert.deepEqual(await got, { t: 'hotword', locked: true });
 });
 
-test('the end word people are told on the phone is the one the PC hears, and the row that tells them fits', () => {
-  const java = (name: string) => readFileSync(new URL(`../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/${name}.java`, import.meta.url), 'utf8');
-  const word = /String END_WORD = "([^"]+)"/.exec(java('SpokenTurn'))?.[1] ?? '';
+test('the end word people are told on the phone is the one the PC hears', () => {
+  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenTurn.java', import.meta.url), 'utf8');
+  const word = /String END_WORD = "([^"]+)"/.exec(java)?.[1] ?? '';
   assert.equal(word.toLowerCase(), END_WORD);
-  const row = java('Hotword');
-  const said = row.slice(row.indexOf('public static String text('), row.indexOf('public static void set('));
-  const where = [.../String where = ([\s\S]*?);/.exec(said)![1].matchAll(/"([^"]*)"/g)].map((part) => part[1]).sort((a, b) => b.length - a.length)[0];
-  const text = where + [...said.slice(said.lastIndexOf('return')).matchAll(/"([^"]*)"|(SpokenTurn\.END_WORD)/g)].map((part) => part[1] ?? word).join('');
-  assert.ok(text.includes(`end with “${word}”`), text);
-  assert.equal(readHotword({ t: 'hotword', on: true, available: true, text })?.text, text, 'nothing of it is cut off');
 });
 
-test('Settings search finds the switch under General', () => {
-  const general = SECTIONS.find((section) => section.id === 'general');
-  assert.ok(general?.keywords.includes('hey autark') && general.keywords.includes('wake word'));
+test('Settings search does not lead to General for it: the bubble on the phone has the switches', () => {
+  assert.deepEqual(SECTIONS.filter((section) => section.keywords.some((word) => /hey autark|wake word/.test(word))), []);
 });

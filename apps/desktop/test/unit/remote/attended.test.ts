@@ -9,7 +9,7 @@ import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, whyOf, type Atte
 import type { HeadlessJoinResult } from '../../../src/runtime/remote/headless-join.ts';
 import { insideOf } from '../../../src/runtime/devices/list-tool.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
-import { insideGoes, insideHint, removeBody } from '../../../src/ui/settings/connect-text.ts';
+import { comesBack, insideGoes, insideHint, removeBody, stillIn } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -137,6 +137,22 @@ test('the phone line of a company of its own: an answer for each, in their order
   assert.deepEqual([joined.said, joined.logs], [[], []]);
 });
 
+test("the phone's networks: handed on as they came, before the reconnect of the same line; old and new partners pass over what they do not know", async () => {
+  const order: unknown[] = [];
+  const phone = app(undefined, { nets: (value, moved) => { order.push([value, moved]); }, reconnect: () => { order.push('reconnect'); } });
+  const wifi = [{ name: 'wlan0', kind: 'wifi', addresses: ['192.0.2.23/24'] }];
+  await phone.send({ nets: wifi });
+  await phone.send({ reconnect: true, nets: [] });
+  await phone.send({ reconnect: true }); // an app from before the list
+  await phone.send({ nets: null }); // not a list: whoever keeps it decides (devices/phone-nets.ts)
+  assert.deepEqual(order, [[wifi, false], [[], true], 'reconnect', 'reconnect', [null, false]]);
+  assert.deepEqual([phone.said, phone.logs], [[], []], 'no answer, and no address in the log');
+  const without = app(); // a runtime that keeps no list still redials by the same line
+  await without.send({ nets: wifi });
+  await without.send({ reconnect: true, nets: wifi });
+  assert.deepEqual([without.did, without.said, without.logs], [['reconnect'], [], []]);
+});
+
 test('the key is the first line; what came with it waits in the same reader', async () => {
   const key = Buffer.alloc(32, 7).toString('base64');
   async function* lines(...all: string[]) { yield* all; }
@@ -205,8 +221,25 @@ test('the PC inside a phone says which phone, to agents and in Settings › Devi
 
 test('the question before Remove: for the PC this page is connected to it says what stops there and that nothing on it is deleted', () => {
   const pc = { id: 'dev_desk', kind: 'pc' as const, user: 1, self: false };
-  assert.equal(removeBody(pc, [], true), 'It leaves the company on every device at once. It comes back only after Accept on a device of the company.');
-  const window = 'It leaves the company on every device at once. Its agents stop. Nothing on it is deleted. It comes back only after Accept on a device of the company.';
+  assert.equal(removeBody(pc, [], true), 'It leaves the company on every device at once.');
+  const window = 'It leaves the company on every device at once. Its agents stop. Nothing on it is deleted.';
   assert.equal(removeBody({ ...pc, self: true }, [], false), window);
-  assert.equal(removeBody({ ...pc, self: true }, [], true), window.replace('It comes back', 'This phone goes on with another PC. It comes back'));
+  assert.equal(removeBody({ ...pc, self: true }, [], true), `${window} This phone goes on with another PC.`);
+});
+
+test('the question before Remove says how the device comes back: with one tap from another company that has it, or let in again', () => {
+  const [phone, pc] = [{ kind: 'phone' as const, self: false }, { kind: 'pc' as const, self: false }];
+  const at = (companies: string[], maybe: string[] = []) => ({ companies: companies.map((name) => ({ folder: name, name })), maybe });
+  assert.equal(comesBack(phone, undefined, false), 'Checking your other companies');
+  assert.equal(comesBack(phone, null, false), 'To come back, it has to be let in again on a device of the company.', 'a device of another person');
+  assert.equal(comesBack({ ...pc, self: true }, undefined, false), 'To come back, it may have to be let in again on a device of the company.', 'the PC this page is connected to');
+  assert.equal(comesBack(phone, 'unknown', false), 'To come back, it may have to be let in again on a device of the company.', 'the other companies could not be asked');
+  assert.equal(comesBack(phone, at([]), false), 'It comes back with one tap only from another company of yours that still has it. Otherwise it has to be let in again.');
+  assert.equal(comesBack(phone, at(['North Star']), false), 'This phone is still in North Star. From there it can come back with one tap.');
+  assert.equal(comesBack(pc, at(['North Star', 'Old Mill', 'Winery']), false), 'This PC is still in North Star, Old Mill and Winery. From there it can come back with one tap.');
+  const elsewhere = 'A company you have only on another PC keeps it until you remove it there.';
+  assert.equal(comesBack(phone, at(['North Star']), true), elsewhere, 'with the box ticked it leaves that one too, and the question says what the box does not reach');
+  assert.equal(comesBack(phone, at(['North Star'], ['Winery']), true), `It may be in Winery too. Look there: from there it could come back with one tap. ${elsewhere}`);
+  assert.equal(comesBack(phone, at([], ['Old Mill', 'Winery']), false), 'It may be in Old Mill and Winery too. Look there: from there it could come back with one tap.', 'no company here can say it for sure');
+  assert.deepEqual(stillIn('Pixel', ['North Star', 'Winery']), { title: 'Pixel is still in North Star and Winery', body: 'It could not be removed there. Open that company and remove it there.' });
 });

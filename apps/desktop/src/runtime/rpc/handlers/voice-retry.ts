@@ -8,6 +8,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { dictationOf } from '../../media/dictation.ts';
 import { id, input, notFound } from '../params.ts';
+import { actorOf } from '../actor.ts';
 import type { HandlerTable } from '../table.ts';
 
 
@@ -21,6 +22,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const messageId = id(o, 'messageId');
     const message = ctx.services.chats.message(messageId) ?? notFound('Message', { messageId });
+    actorOf(ctx).mayAct(message.conversationId);
     if (message.authorKind !== 'human' || message.authorId !== HUMAN_ID) throw new WorkforceError('forbidden', 'Only your own recordings can be heard again.', { details: { messageId } });
     if (!(message.meta?.dictation as { failed?: unknown } | undefined)?.failed) throw new WorkforceError('conflict', 'This message has no failed recording to hear again.', { details: { messageId } });
     const dictation = dictationOf(ctx.services);

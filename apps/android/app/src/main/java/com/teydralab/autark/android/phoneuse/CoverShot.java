@@ -33,14 +33,14 @@ final class CoverShot {
 
     /** The whole display, or null when no window gave a picture with anything on it (a step's thread). */
     @TargetApi(34)
-    static Bitmap take(AccessibilityService service, int width, int height) throws InterruptedException {
+    static Bitmap take(AccessibilityService service, int width, int height, boolean edited) throws InterruptedException {
         Bitmap page = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(page);
         canvas.drawColor(Color.BLACK);
         List<AccessibilityWindowInfo> windows = service.getWindows(); // the highest first
         for (int i = windows.size() - 1; i >= 0; i--) {
             AccessibilityWindowInfo window = windows.get(i);
-            if (window.getDisplayId() != Display.DEFAULT_DISPLAY || own(service, window)) continue;
+            if (window.getDisplayId() != Display.DEFAULT_DISPLAY || own(service, window, edited)) continue;
             Bitmap picture = window(service, window.getId());
             if (picture == null) continue;
             Rect bounds = new Rect();
@@ -68,10 +68,17 @@ final class CoverShot {
         return null;
     }
 
-    private static boolean own(AccessibilityService service, AccessibilityWindowInfo window) {
-        if (window.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return false;
+    private static boolean own(AccessibilityService service, AccessibilityWindowInfo window, boolean edited) {
+        int type = window.getType();
+        // On leaving the editor its picture stands in the old window for one more frame. Its keyboard can
+        // still show predictions too. The dark-screen route must not photograph either after the handoff.
+        if (edited && type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+        boolean overlay = type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY;
+        if (!overlay && !(edited && type == AccessibilityWindowInfo.TYPE_APPLICATION)) return false;
         AccessibilityNodeInfo root = window.getRoot();
-        return root == null || service.getPackageName().contentEquals(root.getPackageName() == null ? "" : root.getPackageName());
+        if (root == null || root.getPackageName() == null) return true;
+        return service.getPackageName().contentEquals(root.getPackageName())
+                && (overlay || root.getClassName() == null || BubbleTyping.class.getName().contentEquals(root.getClassName()));
     }
 
     @TargetApi(34)

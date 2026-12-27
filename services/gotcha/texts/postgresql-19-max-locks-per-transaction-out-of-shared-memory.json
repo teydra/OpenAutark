@@ -1,0 +1,31 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19 after an upgrade: out of shared memory, You might need to increase \"max_locks_per_transaction\"",
+  "short": "Double your own max_locks_per_transaction and restart: in PostgreSQL 19 the same number gives fewer locks than in 18. The default went from 64 to 128 for that reason.",
+  "way": "double your own value in postgresql.conf and restart",
+  "expected": "A setting taken over from PostgreSQL 18 gives as many locks as before.",
+  "got": "ERROR:  out of shared memory\nHINT:  You might need to increase \"max_locks_per_transaction\".\nIt can come when a job touches many tables or partitions, although the number is the same as before.",
+  "why": "The release notes: \"Lock size allocation has changed, so effectively settings must now be doubled to match their capacity in previous releases.\" We counted how many locks one session gets: with 64 it was 14864 on 18.7 and 8704 on 19.0; with 128 it was 17408 on 19.0. If you never set the number, the new default of 128 covers you. If your old postgresql.conf has its own number, that number counts and the new default does not help.",
+  "fix": "Double the number in postgresql.conf and restart the server. If you had 256, write 512. A reload is not enough: the old number stays and pg_settings shows pending_restart = true. A standby server needs the same number or a higher one.",
+  "check": "select setting, boot_val, source from pg_settings where name = 'max_locks_per_transaction';   boot_val is 128 on 19. If source is not \"default\", your own number counts.",
+  "applies": "PostgreSQL 19.0, when the value was set by hand. Counted on 19.0 and 18.7 with 64, 128, 256 and 512.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/docs/19/release-19.html",
+    "https://www.postgresql.org/docs/19/runtime-config-locks.html",
+    "https://dbfiddle.uk/dswWMLBI",
+    "https://dbfiddle.uk/XAaQduOn",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J"
+  ],
+  "missing": "We counted on small test servers with max_connections 100 and nothing else running. The sentence about a standby server is from the manual, not tried.",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "locks",
+    "upgrade",
+    "since:2026-11"
+  ]
+}

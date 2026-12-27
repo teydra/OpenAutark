@@ -10,6 +10,7 @@ import { localSubs, ownKey, pushTo } from '../../pwa/held.ts';
 import { pushTarget, type PushFetch } from '../../pwa/push.ts';
 import '../../contracts/people.ts'; // services.people (module augmentation)
 import { chatWakeKey } from '../../chat/delivery.ts';
+import { NO_CALLS_HERE, whileHere } from '../../devices/removed-here.ts';
 import { busyNote, type Rings } from '../ring.ts';
 import { mayJoin } from './calls-chat.ts';
 import { callHub } from './hub-of.ts';
@@ -22,6 +23,8 @@ export interface RingPersonRequest {
   why: string;
   say?: string;
   person?: string;
+  /** With `person` human: another CEO than this PC's, by user number. The ring goes to their devices. */
+  ceo?: number;
   devices: 'all' | 'auto' | string[];
   alert: RingAlert;
   /** chat.call volume (0–100) and vibrate; not a decision of RingPolicy – passed on to the ring. */
@@ -54,6 +57,7 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const known = quiet(() => services.people?.nameOf(member.memberId), undefined);
   const isIn = (person: CallPersonState): boolean => person.state === 'in' && (person.id === member.memberId || person.name === known); // on a leg they go by their name (call-people.ts)
   if (call.people.some(isIn)) return { why: 'already in the call' };
+  const here = whileHere(services.db);
   const own = await ownKey(services).catch(() => undefined);
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];
   const alert = options.alert ?? 'sound';
@@ -61,8 +65,9 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const { url } = pushTarget({ kind: 'important', conversationId: call.conversationId });
   if (subs.length) {
     const payload = { kind: 'important', title: `${agent} calls you into a call`, body: ringBody(why), url, tag: `call:${call.callId}:${member.memberId}`, id: call.callId, conversationId: call.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : {}) };
-    await pushTo(services, subs, payload, { urgent: true, ttl: RING_MS / 1000, ...(options.fetch ? { fetch: options.fetch } : {}) }).catch(() => 0);
+    await pushTo(services, subs, payload, { urgent: true, ttl: RING_MS / 1000, signal: here, ...(options.fetch ? { fetch: options.fetch } : {}) }).catch(() => 0);
   }
+  if (here.aborted) return { why: NO_CALLS_HERE }; // the removal came in one of the waits
   const devices = subs.map((one) => one.deviceId ?? 'browser');
   const hub = callHub(services);
   const rung: CallPersonState = { id: member.memberId, name: known ?? 'A colleague', state: 'ringing', devices };
@@ -81,8 +86,9 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
 /** My ring waits for the one running now. When it is then refused, I hear it – my turn that asked is long over. */
 function queueRing(services: RuntimeServices, rings: Rings, request: RingPersonRequest, callId: string, base: Pick<ChatCallResult, 'ringing' | 'skipped'>, note: string): ChatCallResult {
   rings.queue(async () => {
+    const here = whileHere(services.db);
     const later = await ringPerson(services, rings, request);
-    if (later.state !== 'refused') return;
+    if (later.state !== 'refused' || here.aborted) return;
     const about = request.why.replace(/"/g, "'");
     services.wakes.wake({ agentId: request.agentId, reason: 'message', conversationId: request.conversationId, coalesceKey: chatWakeKey(request.conversationId), note: `My queued call about "${about}" did not ring: ${later.note}` });
   });
@@ -91,8 +97,10 @@ function queueRing(services: RuntimeServices, rings: Rings, request: RingPersonR
 
 /** Rings the person as RingPolicy decides; the result says what happened. */
 export async function ringPerson(services: RuntimeServices, rings: Rings, request: RingPersonRequest, targets?: RingTarget[]): Promise<ChatCallResult> {
+  const here = whileHere(services.db);
   // A direct call never joins another chat's ring or knocks in a group (which would expose its reason).
-  const world = request.person ? { targets: targets ?? await ringTargets(services, request.person) } : await ringWorld(services, rings, targets);
+  const world = request.person ? { targets: targets ?? await ringTargets(services, request.person, request.ceo) } : await ringWorld(services, rings, targets);
+  if (here.aborted) return { callId: '', state: 'refused', ringing: [], skipped: [], note: NO_CALLS_HERE }; // the removal came in the wait
   const plan = planRing({ agentId: request.agentId, devices: request.devices, alert: request.alert }, world);
   const base = { ringing: plan.devices, skipped: plan.skipped };
   switch (plan.outcome) {
@@ -121,7 +129,7 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
     case 'ring': {
       const rung = await rings.ring({
         conversationId: request.conversationId, agentId: request.agentId, why: request.why, ...(request.say ? { say: request.say } : {}),
-        devices: plan.devices, colleague: Boolean(request.person && request.person !== HUMAN_ID), alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), everyPhone: request.devices === 'auto' || (request.devices === 'all' && request.person === HUMAN_ID),
+        devices: plan.devices, colleague: request.ceo !== undefined || Boolean(request.person && request.person !== HUMAN_ID), ...(request.ceo !== undefined ? { user: request.ceo } : {}), alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), everyPhone: request.devices === 'auto' || (request.devices === 'all' && request.person === HUMAN_ID),
       });
       return { callId: rung.callId, state: 'ringing', ...base, until: rung.until, note: '' };
     }

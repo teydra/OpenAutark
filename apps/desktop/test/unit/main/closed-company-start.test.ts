@@ -11,9 +11,11 @@ import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { companiesDir } from '../../../src/main/companies.ts';
+import { companiesDir, startingCompany } from '../../../src/main/companies.ts';
 import { beginLaunch, writeRunState } from '../../../src/main/launcher.ts';
-import { helpClosedCompanies, launchWindowsCompanies } from '../../../src/main/launcher-companies.ts';
+import { launchFlags } from '../../../src/main/app-paths.ts';
+import { helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from '../../../src/main/launcher-companies.ts';
+import { linuxAutostartEntry } from '../../../src/main/launcher-tasks.ts';
 import { WAKE_FILE, sleeperAtLaunch, startSleeper } from '../../../src/main/sleeper.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { RunState } from '../../../src/shared/model/launch.ts';
@@ -160,6 +162,18 @@ test('"Keep agents running" on: a company this PC was taken out of stays closed,
   assert.deepEqual(spawned, []);
 });
 
+test('the sign-in entry on Linux doesn\'t open a company this PC was taken out of; the person, and the entry of any other company, do', () => {
+  const run = ENDS['the PC restarted'], entry = linuxAutostartEntry({ name: 'Autark company-2', executable: '/opt/a', company: 'company-2' });
+  const signIn = launchFlags(/^Exec="[^"]+" (.+)$/m.exec(entry)![1]!.split(' ')), byHand = launchFlags(['--company=company-2']);
+  assert.equal(signIn.launcher, false, 'so companyLaunchMode is not asked');
+  const out = company(path.join(tmp, 'entry-out'), { openAtLogin: true, run, work: { open: false, next: null, removed: true } });
+  assert.equal(ordinaryLaunchMode(out, signIn.signIn), 'off');
+  assert.equal(ordinaryLaunchMode(out, byHand.signIn), 'login');
+  const member = company(path.join(tmp, 'entry-in'), { openAtLogin: true, run });
+  assert.equal(ordinaryLaunchMode(member, signIn.signIn), 'login');
+  assert.equal(ordinaryLaunchMode(path.join(tmp, 'entry-new'), signIn.signIn), 'login', 'nothing written yet');
+});
+
 test('a company with a mark from this session is left to its own quit or crash; one last seen before the sign-in is looked after (Fast Startup)', () => {
   const first = company(path.join(tmp, 'session', 'Autark'), {}), dir = companiesDir(first);
   company(path.join(dir, 'company-2'), { run: ENDS['the person quit an hour ago, same session'], work: NEEDS.open });
@@ -182,4 +196,20 @@ test('beside a running company: the helper of each closed one with the switch on
   const helped: string[] = [];
   helpClosedCompanies({ first, dir }, 'company-4', BOOT, (folder) => { helped.push(path.basename(folder)); });
   assert.deepEqual(helped, ['Autark', 'company-3', 'company-5']);
+});
+
+test('the Windows task and its siblings keep only file starts conditional, never agent work', () => {
+  const run = { state: 'quit', by: 'rest', at: BOOT - MIN } as const;
+  const files = { open: false, next: null, filesAt: NOW - MIN };
+  const first = company(path.join(tmp, 'file-wake', 'Autark'), { run, work: files }), dir = companiesDir(first);
+  company(path.join(dir, 'company-2'), { run, work: files });
+  company(path.join(dir, 'company-3'), { run, work: NEEDS.passed });
+  const started: string[][] = [];
+  const mode = launchWindowsCompanies({ companies: { first, dir }, current: null, dataDir: first, bootAt: BOOT, now: NOW, start: args => { started.push(args); } });
+  assert.deepEqual(started, [['--background', '--rest-only', '--company=company-2'], ['--background', '--company=company-3']]);
+  const input = { dataDir: first, source: 'task', mode, now: NOW, bootAt: BOOT, pid: 1 } as const;
+  assert.deepEqual(beginLaunch(input), { start: true, reason: 'needed', handoff: true, restOnly: true });
+  writeFileSync(path.join(first, REMOVED_FILE), '');
+  assert.equal(startingCompany(null, { first, dir }, true), undefined, 'no redirect to the next company');
+  assert.equal(beginLaunch({ ...input, source: 'person', restOnly: true }).start, false);
 });

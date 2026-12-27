@@ -8,10 +8,10 @@
 import type { NavigateRequest } from '../shared/api/desktop.ts';
 import type { FloatRpc } from './float-bar-types.ts';
 
-/** The panel's words; `to`, `show` and `hide` the phone says too – its list has no headings, no "Loading …" and no
+/** The panel's words; `to`, `show` and `hide` the phone says too – its list has no headings, no loading row and no
  *  "Tasks" link since 20.12.2026 (pinned by test/unit/main/float-quick.test.ts). */
 export const QUICK_WORDS = {
-  important: 'Important', tasks: 'Tasks', none: 'Nothing important unread.', loading: 'Loading …',
+  important: 'Important', tasks: 'Tasks', none: 'Nothing important unread.', loading: 'Loading',
   failed: 'Not available right now.', to: 'To: Your tasks', show: 'Show details', hide: 'Hide details',
 } as const;
 export const quickMore = (count: number): string => `… and ${count} more in the chats`;
@@ -20,8 +20,9 @@ const PAGE = 40; // BubbleQuick.PAGE
 const WAIT_MS = 8_000; // each question; the chats are asked at once, so all lines come within the page's wait (float-bar-page.ts)
 const LINE_MAX = 140; // BubbleQuick.LINE_MAX
 
-/** One line of the area: a heading, a line to tap (go: 'chat:<id>', 'chats' or 'tasks') or a plain one. */
-export interface QuickLine { text: string; kind: 'head' | 'row' | 'link'; go?: string }
+/** One line of the area: a heading, a line to tap (go: 'chat:<id>', 'chats' or 'tasks'), a plain one or the
+ *  loader while the others come (its text is what a screen reader says). */
+export interface QuickLine { text: string; kind: 'head' | 'row' | 'link' | 'wait'; go?: string }
 
 type Raw = Record<string, unknown>;
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);

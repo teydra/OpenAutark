@@ -29,7 +29,7 @@ export interface WorkStopRpc {
 }
 
 /** What the tray shows: nothing (runtime down), Stop (with the shortcut while it is registered), or stopped (Resume). */
-export type TrayWorkStop = { kind: 'ready'; shortcut: boolean } | { kind: 'stopped'; from?: string } | null;
+export type TrayWorkStop = { kind: 'ready'; shortcut: boolean } | { kind: 'stopped'; from?: string; why?: WorkStopState['why'] } | null;
 
 export interface WorkStopControlDeps {
   rpc: WorkStopRpc;
@@ -113,7 +113,7 @@ export class WorkStopControl {
   private render(): void {
     const state = this.state;
     this.setShortcut(Boolean(state && !state.stopped && state.working));
-    this.deps.tray.setWorkStop(!state ? null : state.stopped ? { kind: 'stopped', ...(state.stoppedFrom ? { from: state.stoppedFrom } : {}) } : { kind: 'ready', shortcut: this.registered });
+    this.deps.tray.setWorkStop(!state ? null : state.stopped ? { kind: 'stopped', ...(state.stoppedFrom ? { from: state.stoppedFrom } : {}), ...(state.why ? { why: state.why } : {}) } : { kind: 'ready', shortcut: this.registered });
   }
 
   private setShortcut(on: boolean): void {

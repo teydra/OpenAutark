@@ -4,7 +4,7 @@
 //   hear-speech  the chosen local speech model on this PC (only while the local engine loads here); else the
 //                speech-to-text model; else a model that hears audio; else the recommended local model is one
 //                download away ('setup'); else a free Groq key
-//   hear-sounds  a model that hears audio; else the local sound tagger (downloads itself on first use, 48 MB;
+//   hear-sounds  a model that hears audio; else the local sound tagger (downloads itself on first use, 10 MB;
 //                Download fetches it now); else a Gemini key
 //   see-images   a connected model that sees images (plans first); else connect an AI
 //   see-video    keyframes in the desktop app + that model (the soundtrack's speech when hear-speech works)
@@ -83,7 +83,7 @@ function hearSounds(f: AbilityFacts): Ability {
   const id: AbilityId = 'hear-sounds';
   if (f.listener) return { id, state: 'ready', source: named(f.listener) };
   if (f.engine) {
-    const where = f.tagger ? 'CED Mini on this PC' : 'CED Mini on this PC (downloads on first use, 48 MB)';
+    const where = f.tagger ? 'CED Mini on this PC' : 'CED Mini on this PC (downloads on first use, 10 MB)';
     return { id, state: 'ready', source: where, ...(f.tagger ? {} : { action: download(AUDIO_TAGGER.id) }), ...(f.hostDecodes ? {} : { note: WAV_ONLY }) };
   }
   return { id, state: 'off', action: ai('google'), note: 'Needs a model that hears audio – a Gemini key' };

@@ -15,7 +15,7 @@ import { platform } from '../lib/platform.ts';
 import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { Row, useBusy } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
 import { acceptDeviceLine, existingPersonHint, incomingWords, OWN_PHONE_HINT, replaceable, replaceText, waitsForNameLine } from './connect-text.ts';
@@ -92,7 +92,7 @@ function ProfileAccept({ busy, accept }: { busy: boolean; accept: (who: { folder
   const profile = entries.find((entry) => entry.current)?.profile;
   const others = entries.filter((entry) => !entry.current && profile && entry.profile?.id === profile.id);
   const opens = others.some((entry) => !entry.running);
-  if (!companyList.loaded.value && !companyList.error.value) return <span>Checking this profile…</span>;
+  if (!companyList.loaded.value && !companyList.error.value) return <span><Spinner inline label="" /> Checking this profile</span>;
   return <div class="remote-accounts">
     {others.length > 0 && <p>{opens ? 'Also open and link' : 'Also link'}: {others.map((entry) => entry.label).join(', ')}</p>}
     {others.length > 0 && <Button type="button" variant="primary" busy={busy}

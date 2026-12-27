@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
+import { SCRIPT_SINCE } from '../../../src/runtime/phone/old-app.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -27,6 +28,7 @@ const DEVICES: Device[] = [
   pc('dev_tower', 'Tower', { n: 2, caps: { computerUse: true, appPhones: ['dev_pixel'], adbPhones: ['R58N123'], version: '0.3.70' } as never }),
   pc('dev_attic', 'Attic', { n: 3, caps: { computerUse: true, appPhones: ['dev_galaxy'], version: '0.3.69' } as never }),
   handset('dev_pixel', 'Pixel', 4), handset('dev_galaxy', 'Galaxy', 5), handset('dev_lost', 'Lost', 6), handset('dev_mine', 'Mine', 7),
+  pc('dev_inside', 'Pixel Linux', { n: 8, caps: { computerUse: false, onPhone: 'dev_pixel' } as never }),
 ];
 const MODE = { key: 'computer', name: 'Computer', workspace: 'computer', tools: ['phone.*'] } as unknown as ModeInfo;
 
@@ -117,4 +119,21 @@ test('phone.act on another PC: one action goes in the words of its own tool, ste
   assert.deepEqual(old.forwarded, []);
   const now = await call('phone.act', { steps, device: 4 });
   assert.deepEqual(now.forwarded, [{ deviceId: 'dev_tower', name: 'phone.act', args: { steps, serial: 'dev_pixel' } }], now.text);
+});
+
+test('phone.script refuses a PC\'s number in its own words: a PC\'s terminal, or the phone around a Linux PC; an older PC gets no call', async () => {
+  const { call } = rig();
+  for (const [args, why] of [
+    [{ device: 2 }, /2 Tower is a PC, and phone\.script runs only inside the Autark app on an Android phone\. A PC runs such code in its terminal: shell\.exec with device 2\. Nothing ran\./],
+    [{ device: 1 }, /shell\.exec with device 1\./],
+    [{ device: 8 }, /8 Pixel Linux is the Linux PC inside the phone 4 Pixel; I pass device 4 instead/],
+    [{ device: 5 }, new RegExp(`Attic runs Autark 0\\.3\\.69, and this needs ${SCRIPT_SINCE.replaceAll('.', '\\.')} there`)],
+  ] as Array<[Args, RegExp]>) {
+    const seen = await call('phone.script', { ...args, code: 'return 1;' });
+    assert.equal(seen.out.isError, true, JSON.stringify(args));
+    assert.match(seen.text, why);
+    assert.deepEqual(seen.forwarded, [], JSON.stringify(args));
+  }
+  const peeked = await call('phone.peek', { device: 2 });
+  assert.equal(peeked.forwarded[0]?.deviceId, 'dev_tower', 'for every other phone tool a PC\'s number still picks the PC');
 });

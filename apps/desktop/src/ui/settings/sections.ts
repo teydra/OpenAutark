@@ -42,7 +42,7 @@ const APPEARANCE_WORDS = ['appearance', 'text size', 'labels'];
 const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywords'>> = [
   // This phone or browser
   // General needs no right (review of PR 834): away from the PC it holds only what the screen keeps for itself, so a colleague's or a plain-LAN phone sets its own text size too.
-  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', 'hey autark', 'wake word'] },
+  { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio'] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
     'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
@@ -53,13 +53,13 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'security', 'trust ai', 'trust', 'secure', 'secure mode', 'mode', 'access', 'full access', 'careful', 'permissions', 'sandbox',
     'folders', 'files', 'commands', 'computer use', 'apps', 'phone', 'money', 'spending', 'publish', 'messages', 'accounts',
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'calls', 'other pcs',
-    'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', 'agents may work on this device', 'your pc', 'agents off', // 02.12.2026: pcUse row, Changes group
+    'who uses which devices', 'device use', 'your devices', 'for you', 'for the whole company', 'company note', 'rules for everyone', 'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', 'agents may work on this device', 'your pc', 'agents off', // 02.12.2026: pcUse row, Changes group
   ] },
   // This phone, browser or PC
   { id: 'devices', icon: 'monitor', requires: [], keywords: [
     'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
     'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'agents off', 'wake',
-    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'use its screen and apps', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
+    'device name', 'add a colleague', 'agents may work on this phone', 'phone use', 'whole version', 'full version', 'lite', 'use its screen and apps', 'code from agents', 'run agents on this phone', 'cloud machine', 'cloud', 'linux', 'vm', 'server',
   ] },
   // This user
   { id: 'profile', icon: 'user', requires: ['settings.update'], keywords: [
@@ -95,6 +95,9 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   ] },
   { id: 'apps', icon: 'squares-four', requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
+  ] },
+  { id: 'plugins', icon: 'plus', requires: ['plugins.list'], keywords: [
+    'plugins', 'plugin', 'dashboard', 'dashboards', 'extension', 'extensions', 'add-on', 'widget', 'discover', 'store', 'install', 'download', 'find', 'stars', 'new version', 'own page', 'import', 'pause', 'plus icon', 'tools for agents', 'code',
   ] },
   { id: 'about', icon: 'info', requires: [], keywords: ['beta',
     'version', 'update', 'download', 'restart', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',

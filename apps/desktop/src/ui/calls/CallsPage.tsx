@@ -1,29 +1,33 @@
 // Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
-// A room opens its meeting, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
+// Meetings: company meetings first, invite-only ones below, then Create meeting. A meeting opens its screen, or the outside link it has. A history entry opens its chat at the newest call. 1.1.33: Edit above
 // the history takes entries out of it (calls-list-delete.ts); a right click or a long press on an entry does the same.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 import type { HeaderProps } from '../lib/header.tsx';
 import { navigate } from '../lib/router.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { AgentAvatar, Avatar, Icon, IconButton } from '../lib/ui.tsx';
+import { AgentAvatar, Avatar, Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { ChatFace, chatSubtitle, chatTitle } from '../lib/chat-face.tsx';
 import { conversationMap, conversations, isMobile, route } from '../lib/store.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
+import { callLost } from '../chat/call/call-away.ts';
 import { callLinkLost } from '../chat/call/call-link.ts';
 import { liveCalls, offeredCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
 import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
 import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
+import { MeetingLink } from '../meeting/MeetingGuests.tsx';
 import { OutsideLink } from '../meeting/OutsideLink.tsx';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
@@ -61,8 +65,8 @@ function openEntry(conversationId: string, itemId: string | undefined): void {
 
 /** Calls the chat again – the call sheet's main button's path (this device talks in that chat's call). */
 function callAgain(conversationId: string): void {
-  if (isRoom(conversationId)) { openMeeting(conversationId, { join: true }); return; } // 3.1.184: a room meets on its own screen
-  void startScoped({ conversationId }).catch((error: unknown) => toastError(error, 'Call not started'));
+  if (isRoom(conversationId)) { openMeeting(conversationId, { join: true }); return; } // 3.1.184: a meeting has its own screen
+  void startOnce(conversationId, () => startScoped({ conversationId }).then(() => undefined)).catch((error: unknown) => toastError(error, 'Call not started'));
 }
 
 /** The entry's face: a 1:1 its partner, a bar two of its members overlapping, a chat this device does not hold its name. */
@@ -92,7 +96,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
     return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
   }
   if (trail === 'join') {
-    const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
+    const join = () => { void startOnce(id, () => joinRoom(id, live?.callId ?? entry.last.callId)); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
   if (trail === 'delete') {
@@ -114,7 +118,7 @@ function Entry(props: { entry: CallEntry; selected: boolean; editing: boolean })
   const chat = conversationMap.value.get(entry.conversationId);
   const title = chat ? chatTitle(chat) : entry.last.title || 'Call';
   const live = liveCalls.value.find((call) => call.conversationId === entry.conversationId);
-  const lost = entry.state === 'running' && callLinkLost.value; // its line says Connection lost: no live dot, no device
+  const lost = entry.state === 'running' && entry.lost; // its line says Connection lost: no live dot, no device
   const devices = !isMobile.value && entry.state === 'running' && !lost ? entry.last.devices ?? live?.device : undefined;
   const menu = useContextMenu(() => entryMenu(entry, title));
   const tone = entry.state === 'missed' ? ' missed' : (entry.state === 'running' && !lost) || entry.state === 'ringing' ? ' live' : '';
@@ -180,6 +184,7 @@ function Room(props: { chat: ConversationSummary }) {
         {canInvite() && chat.settings.guests !== 'off' && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
         <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
       </span>
+      <MeetingLink chat={chat} />
     </li>
   );
 }
@@ -195,7 +200,7 @@ function EditList(props: { editing: boolean; filtered: boolean; onEdit: (on: boo
   );
 }
 
-/** The list beside this empty pane already has New meeting. */
+/** The list beside this empty pane already has Create meeting. */
 export function MeetingsEmpty() {
   return (
     <div class="main-empty meetings-empty">
@@ -221,17 +226,28 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
-  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: callLinkLost.value });
+  const groups = [
+    { title: 'Company', list: rooms.filter((chat) => !isRestricted(chat.settings)), none: 'No company meetings yet' },
+    { title: 'Only invited', list: rooms.filter((chat) => isRestricted(chat.settings)), none: 'No invite-only meetings yet' },
+  ];
+  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms, lost: (callId, record) => (demo ? callLinkLost.value : callLost(callId, record, now)) }); // the demo's call is in no list
   const deletable = sections.some((section) => section.entries.some(canDelete));
   useEffect(() => { if (!deletable) setEditing(false); }, [deletable]); // nothing left to delete: the next call meets no open Edit
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;
   return (
     <div class="calls-page">
       <div class="calls-scroll">
-        {calls === null ? <p class="muted calls-note">Loading…</p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
+        {calls === null ? <p class="muted calls-note"><Spinner inline label="Loading calls" /></p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
-          <h3 class="calls-day">Meetings <button type="button" class="meeting-new" onClick={() => { newMeeting.value = true; }}>+ New meeting</button></h3>
-          <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>
+          {groups.map((group) => (!query.trim() || group.list.length > 0) && ( // a search shows only where it found one
+            <div key={group.title} class="meeting-group">
+              <h3 class="calls-day">{group.title}</h3>
+              {group.list.length
+                ? <ul class="calls-list" aria-label={group.title}>{group.list.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>
+                : <p class="muted calls-note">{group.none}</p>}
+            </div>
+          ))}
+          <button type="button" class="button secondary meeting-new" onClick={() => { newMeeting.value = true; }}>Create meeting</button>
         </section>
         {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
           <div class="calls-empty">

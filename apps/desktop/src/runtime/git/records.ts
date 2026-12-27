@@ -110,3 +110,23 @@ export function turnCwd(s: Pick<RuntimeServices, 'paths' | 'agentCore'>, _task?:
   return s.paths.workspace;
 }
 
+/** Folders a part could have used (split-worktree.ts samePlace), even after closing its worktree.
+ * Never follow what may have replaced a closed folder or take an old absolute path outside this workspace. */
+export function splitSessionFolders(db: Db, workspace: string): string[] {
+  const records = splitRecords(db);
+  if (!records.length) return [];
+  const root = path.join(realDir(workspace), '.worktrees');
+  const groups = new Map(db.all<{ id: string; cwd: string }>('SELECT id, cwd FROM split_groups WHERE cwd IS NOT NULL').map((g) => [g.id, g.cwd]));
+  const names = new Set<string>();
+  for (const rec of records) {
+    if (!rec.split || !path.isAbsolute(rec.path)) continue;
+    const inside = path.relative(root, rec.path);
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) continue;
+    names.add(path.resolve(rec.path));
+    const cwd = groups.get(rec.split.groupId);
+    if (!cwd || !path.isAbsolute(cwd) || typeof rec.split.into !== 'string' || !path.isAbsolute(rec.split.into)) continue;
+    const sub = path.relative(rec.split.into, cwd);
+    if (sub && !sub.startsWith('..') && !path.isAbsolute(sub)) names.add(path.join(rec.path, sub));
+  }
+  return [...names];
+}

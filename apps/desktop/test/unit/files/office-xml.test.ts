@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { officeText } from '../../../src/runtime/files/office.ts';
-import { relationshipId, xmlTokens } from '../../../src/runtime/files/xml-scan.ts';
+import { relationshipId, xmlTokens } from '../../../src/shared/files/xml-scan.ts';
 import { zip } from './office-fixture.ts';
 
 const rels = '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="x/worksheet" Target="worksheets/sheet2.xml"/></Relationships>';

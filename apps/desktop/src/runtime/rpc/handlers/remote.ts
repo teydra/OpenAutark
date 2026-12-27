@@ -11,18 +11,28 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
+import { heldBy, WITH_ANOTHER_USER } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { joinStateFor, refuseBlindAccept } from '../join-codes.ts';
 import { ownWord } from '../own-word.ts';
 import { companyWithCode } from '../../root/companies.ts';
+import { sameUser } from '../../root/local-users.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { input, optText, pairCode, text } from '../params.ts';
-import type { HandlerTable, MethodSpec } from '../table.ts';
+import type { HandlerContext, HandlerTable, MethodSpec } from '../table.ts';
 
 const NAME = { type: ['string', 'null'], maxLength: 200 };
 /** How long remote.find waits for each company running here to say its codes. */
 const CODES_MS = 3_000;
+
+/** The folder a refusal of remote.find names to this caller: one of this company's own user to everyone, another user's only
+ * to the person at this PC, whose picker asks here. Undefined: the refusal leaves the field out (null is the first folder). */
+function folderFor({ scope, services }: Pick<HandlerContext, 'scope' | 'services'>, id: string | null | undefined): string | null | undefined {
+  if (id === undefined || sameUser(services.host.app, id)) return id;
+  return scope.kind === 'owner' && isPersonScope(scope) ? id : undefined;
+}
 
 export function register(table: HandlerTable): void {
   table.add('remote.state', { agent: 'open', secure: true, params: {
@@ -38,13 +48,18 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { remote } = ctx.extras;
+    const { app } = ctx.services.host;
     const code = pairCode(input(params), 'code');
     await remote.keyReady();
     const { companyId, myId } = remote.ids();
-    if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.');
-    const here = await companyWithCode(ctx.services.host.app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
-    if (here) throw new WorkforceError('conflict', `${here.label} is on this PC already. Open it from the menu at the company name.`);
-    await remote.find(code);
+    // each refusal names the folder that holds the company (HeldHere, folderFor): the picker of this PC's users says whose it is by it
+    if (code === companyId || code === myId) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
+    const here = await companyWithCode(app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
+    if (here) {
+      const folder = folderFor(ctx, here.id);
+      throw new WorkforceError('conflict', sameUser(app, here.id) ? `${here.label} is on this PC already. Open it from the menu at the company name.` : WITH_ANOTHER_USER, folder === undefined ? {} : { details: { heldBy: folder } });
+    }
+    await remote.find(code, (company) => folderFor(ctx, heldBy(app, company)));
     return { ok: true as const };
   });
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
@@ -107,8 +122,7 @@ export function register(table: HandlerTable): void {
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
     return ctx.extras.remote.linkPc(await approvedPc(ctx.services.host.app, ticket, folder));
   });
-  // asked before this company is offered to a device of the person (remote/company-offers.ts): it admits nothing, that takes a link's ticket
-  table.add('profiles.standing', { agent: 'open', secure: true, params: {
+  const asked: MethodSpec = { agent: 'open', secure: true, params: {
     type: 'object',
     properties: {
       folder: { type: 'string', maxLength: 100 },
@@ -120,10 +134,29 @@ export function register(table: HandlerTable): void {
       },
     },
     required: ['folder', 'person', 'device'], additionalProperties: false,
-  } }, async ({ folder, person, device }, ctx) => {
+  } };
+  // asked before this company is offered to a device of the person (remote/company-offers.ts): it admits nothing, that takes a link's ticket
+  table.add('profiles.standing', asked, async ({ folder, person, device }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company cannot link the device.');
-    return (await ctx.extras.remote.keyReady() && ctx.extras.remote.standing(person, device)) || {};
+    return (await ctx.extras.remote.keyReady() && ctx.extras.remote.standing(person, device, { vouched: true })) || {};
+  });
+  // a device its person removes in a sibling company leaves this one too (remote/remove-elsewhere.ts): asked first, then with that company's ticket
+  table.add('profiles.holds', asked, async ({ folder, person, device }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    if (!isSibling(ctx.services.host.app, folder)) throw new WorkforceError('forbidden', 'This company does not say that.');
+    if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
+    return { live: ctx.extras.elsewhere.holds(person, device) };
+  });
+  table.add('profiles.takeRemoval', internal, ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    return ctx.extras.elsewhere.take(ticket, folder);
+  });
+  table.add('profiles.removeDevice', internal, async ({ ticket, folder }, ctx) => {
+    if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
+    if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
+    await ctx.extras.elsewhere.removeHere(ticket, folder);
+    return { ok: true as const };
   });
   table.add('profiles.takeFollow', { agent: 'open', secure: true, params: {
     type: 'object', properties: { ticket: { type: 'string', maxLength: 64 }, folder: { type: 'string', maxLength: 100 }, device: { type: 'object' } },
@@ -159,7 +192,7 @@ export function register(table: HandlerTable): void {
     const app = ctx.services.host.app;
     // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
     return { ok: true as const };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only

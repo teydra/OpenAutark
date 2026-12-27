@@ -12,7 +12,7 @@ import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BLENDED, buildTable, chooseAnswers, costColumns, currentRows, effortNotes, effortSteps, firstsText, fitLine, guideText, main, notedSteps, readLast, shortText, tableText, taskCostsOf } from '../../../../../scripts/model-priors/table.mts';
 import type { Got, Row, Used } from '../../../../../scripts/model-priors/table.mts';
-import { AA_LIST_LICENCE, AA_VIA, FETCH, fetchText, FIRSTS, keyOf, matchModels, RETRY, readAaVia, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
+import { AA_LIST_LICENCE, AA_VIA, FETCH, fetchText, FIRSTS, keyOf, LISTED_CREDIT, matchModels, RETRY, readAaVia, readArena, readDeepswe, readEpoch, readLlmbenchmark, readSwerebench, readVotes, SOURCE_IDS, SOURCES, statedEffort, unzipped, versionOf } from '../../../../../scripts/model-priors/sources.mts';
 import { compare, main as check } from '../../../../../scripts/model-priors/check.mts';
 import { CREDITS } from '../../../src/runtime/routing/model-facts.ts';
 import type { Answer, Answers, First, Figure, Get, Matched, SourceId } from '../../../../../scripts/model-priors/sources.mts';
@@ -67,10 +67,11 @@ test('one command builds the table from recorded answers without network', () =>
     const all = readFileSync(path.join(dir, 'table-all.md'), 'utf8');
     assert.match(all, /^\| Claude Opus 4\.8 \| \d+ \| \d+ \| 2 \(AA, Epoch\) \| – \| – \| – \| – \| – \| – \| none \|  \|$/m, 'what nobody measured stays empty; first on no Arena board: "none"');
 
-    const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as Record<string, unknown> & { $source: string; rows: Row[]; sources: object; usualStep: object };
+    const built = JSON.parse(readFileSync(path.join(dir, 'table.json'), 'utf8')) as Record<string, unknown> & { $source: string; rows: Row[]; sources: object; usualStep: object; notes: Record<string, string>; listed: { models: unknown[] } };
     assert.equal('aa' in built.sources, false, "AA's answer is not kept: it has no last good one");
     assert.deepEqual(Object.keys(built).filter((key) => /^aa/i.test(key)), ['aaDigest'], 'of AA only a digest of the answer the table was built from');
     assert.equal('aa' in built.usualStep, false);
+    assert.ok(built.listed.models.length > 20 && built.notes.claudeopus56, "OpenRouter's public list is kept for a run that cannot read it, and the texts made with it stand beside the rows");
     assert.ok(built.rows.some((entry) => entry.scaled?.arena !== undefined) && built.rows.every((entry) => !entry.scaled || !('aa' in entry.scaled)), "each open source on AA's scale, AA's own figure not");
     assert.ok(built.rows.some((entry) => entry.sources.includes('aa')), 'AA counts inside the averages');
     assert.ok(built.rows.every((entry) => entry.sources.some((id) => id !== 'aa')), 'no row rests on AA alone');
@@ -86,7 +87,7 @@ test('one command builds the table from recorded answers without network', () =>
     assert.ok(text.includes('it says nothing about coding; there the nearest figure is its cost per solved task in SWE-rebench or DeepSWE'), 'lead 1 in the header');
     assert.match(text, /^\| Claude Fable 5\.2 \| .* \| agent; agent capability \(overall and all 3 categories\); .*; text with style control: french \| /m, 'where Arena ranks it first');
     assert.ok(text.includes(`\n- AA: ${SOURCES.aa.credit}, 2026-12-19 – licence: ${SOURCES.aa.licence}\n`), 'AA credited with the licence of the route it came by');
-    assert.match(text, /^- Arena rank 1: Arena \(lmarena-ai\), first places \(field rank\) .*, 2026-12-18, licence: CC BY 4\.0$/m);
+    assert.match(text, /^- Arena rank 1: Arena \(lmarena-ai\), the first places \(field rank\) .*, 2026-12-18, licence: CC BY 4\.0$/m);
     assert.match(readFileSync(path.join(dir, 'lines.md'), 'utf8'), /usual for twice the cost: \d+ points in Arena/);
     const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
     assert.match(report, /^- Only in Arena: DeepSeek-V4\.1-Flash-20261214, MiMo-V2\.6-Flash$/m);
@@ -225,6 +226,18 @@ test('the check: each stored raw figure beside the source now, with its link; an
     assert.match(text, /^ {2}✔ Artificial Analysis ".*": .* – https:\/\/openrouter\.ai\/api\/v1\/models$/m);
     assert.match(text, /✔ Every raw value matches the sources now\.$/);
 
+    // without --model: every model the table has, so a new one is checked by itself (26.12.2026)
+    const { rows: built } = JSON.parse(readFileSync(table, 'utf8')) as { rows: Row[] };
+    const every: string[] = [];
+    assert.equal(await check(['--table', table, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => every.push(line)), 0, every.join('\n'));
+    assert.ok(built.some((entry) => entry.sources.length === 1) && built.some((entry) => !entry.taskCosts.length), 'the fixture has a model of one source and one without a cost');
+    assert.deepEqual(every.filter((_, index) => every[index - 1] === '').slice(0, -1), built.map((entry) => entry.name), 'each row of the table');
+    const empty = path.join(dir, 'empty.json');
+    writeFileSync(empty, JSON.stringify({ ...JSON.parse(readFileSync(table, 'utf8')), rows: [] }));
+    const none: string[] = [];
+    assert.equal(await check(['--table', empty, '--aa', aa, '--live', FIXTURE], NO_KEY, (line) => none.push(line)), 1, 'a table without rows never passes');
+    assert.match(none.join('\n'), /✖ no model to check/);
+
     // the log of a workflow run is public: there AA's lines say the same or differs, never a figure (21.12.2026)
     const aaLines = async (table: string, env: Record<string, string>) => {
       const lines: string[] = [];
@@ -271,6 +284,23 @@ test('the check: each stored raw figure beside the source now, with its link; an
   const dropped = compare({ arena: answer(1, 2) }, { arena: answer(1, 2) }, ['Claude Opus 5.5'], rows, []);
   assert.ok(dropped.lines.includes('  ✖ no source lists it: a name that changed, or a model the sources dropped'), 'every source read and none lists it');
   assert.equal(dropped.differ, 2, 'not in the table, and no source lists it');
+
+  // DeepSWE names the effort beside the model, not in its name, and a list may name one model twice (27.12.2026)
+  const opus = [{ key: keyOf('claude-opus-5.6'), name: 'Claude Opus 5.6' }] as Row[];
+  const deepswe = (high: number): Answers => ({ deepswe: { date: '2026-12-22', figures: [{ name: 'claude-opus-5.6', effort: 'high', score: high }, { name: 'claude-opus-5.6', effort: 'max', score: 70 }] } });
+  const step = compare(deepswe(60), deepswe(61), ['Claude Opus 5.6'], opus, []);
+  assert.equal(step.differ, 1, 'one effort of several changed');
+  assert.ok(step.lines.some((line) => line.startsWith('  ✖ DeepSWE "claude-opus-5.6 (high)": 60 → now 61 – ')) && step.lines.some((line) => line.startsWith('  ✔ DeepSWE "claude-opus-5.6 (max)": 70 – ')), step.lines.join('\n'));
+  const twice = (...scores: number[]): Answers => ({ votes: { date: '2026-12-22', figures: scores.map((score) => ({ name: 'claude-opus-5.6', score })) } });
+  assert.equal(compare(twice(1400, 1420), twice(1420, 1400), ['Claude Opus 5.6'], opus, []).differ, 0, 'the order of two rows of one name is no change');
+  for (const now of [[1410, 1420], [1420], [1420, 1420]]) assert.equal(compare(twice(1400, 1420), twice(...now), ['Claude Opus 5.6'], opus, []).differ, 1, `1400 and 1420 → ${now.join(' and ')}`);
+
+  // two snapshots of one model share a name in the table, not a key: each row is compared with its own figures
+  const nova = (snapshot: number): Answers => ({ arena: { date: '2026-12-22', figures: [{ name: 'Nova 5 (High)', effort: 'high', score: 1 }, { name: 'Nova 5 (20261101, High)', effort: 'high', score: snapshot }] } });
+  const novas = matchModels(nova(2)).models as unknown as Row[];
+  assert.deepEqual(novas.map((entry) => entry.name), ['Nova 5', 'Nova 5']);
+  assert.equal(compare(nova(2), nova(2), novas, novas, []).differ, 0);
+  assert.equal(compare(nova(2), nova(9), novas, novas, []).differ, 1, 'the snapshot changed');
 
   // a name without its maker meets its row as in the table: Arena's "Hy4 (High)" is AA's "Tencent Hy4"
   const hy: Answers = { aa: { date: '2026-12-19', figures: [{ name: 'Tencent Hy4', score: 40 }] }, arena: { date: '2026-12-18', figures: [{ name: 'Hy4 (High)', org: 'tencent', effort: 'high', score: 0.5 }] } };
@@ -587,6 +617,12 @@ test("each cost column holds one test's own figures at its own efforts; a gap st
   assert.deepEqual([row(table.rows, 'Nova 19').taskCosts, row(table.rows, 'Nova 19').solved], [[{ test: 'arena', dollars: 4 }], []], 'a gap stays a gap');
   assert.match(tableText(table.rows, usedOf({})), /^\| Nova 20 \| [^|]+ \| [^|]+ \| [^|]+ \| – \| \$6\.00 \| \$9\.00 \|/m, 'columns Arena, DeepSWE, solved in DeepSWE: SWE-rebench and LLMBenchmark measured none');
 
+  input.swerebench = { date: '2026-12-10', figures: novas((index) => 30 + 5 * index).slice(0, 12).map((figure) => ({ ...figure, cost: 2, solved: 200 / figure.score! })) };
+  const { rows } = buildTable(input), nova19 = row(rows, 'Nova 19');
+  assert.equal(row(rows, 'Nova 1').estimated, undefined, 'measured');
+  assert.deepEqual([nova19.taskCosts, nova19.solved], [[{ test: 'arena', dollars: 4 }], []], 'nor does our estimate stand in it');
+  assert.equal(nova19.estimated?.taskCosts[0].dollars, 2, 'it stands apart: $4 in Arena, as Nova 12 before it, which cost $2 in SWE-rebench');
+
   const apart: Matched = { key: 'a', name: 'a', figures: { arena: [{ name: 'a (high)', effort: 'high', score: 1, cost: 1 }], deepswe: [{ name: 'a (max)', effort: 'max', score: 1, cost: 9 }] } };
   assert.deepEqual(taskCostsOf(apart), [{ test: 'arena', effort: 'high', dollars: 1 }, { test: 'deepswe', effort: 'max', dollars: 9 }], 'each test at the effort it ran');
 });
@@ -640,7 +676,31 @@ test('an effort step earns a note only when clearly better or worse than usual, 
   assert.deepEqual(noted, ['Claude Opus 5.5'], 'AA via OpenRouter names no effort: only the tests with a cost per effort give steps');
   assert.equal(row(buildTable(input).rows, 'Claude Opus 5.5').note, 'high → max: +6 points for 3.2× the cost in Arena, better value than usual (DeepSWE: usual)');
   input.arena.figures.find((figure) => figure.name === 'GPT-6.1 Sol (Max)')!.cost = 60;
-  assert.match(row(buildTable(input).rows, 'GPT-6.1 Sol').note ?? '', /^medium → max: \+2 points for 140\.5× the cost in Arena \(one test\), worse value than usual/, 'Arena prices the step at its own cost');
+  assert.match(row(buildTable(input).rows, 'GPT-6.1 Sol').note ?? '', /^medium → max: \+2 points for 140\.5× the cost in Arena, worse value than usual \(DeepSWE: usual\)$/, 'Arena prices the step at its own cost; the climb another test found usual is named');
+});
+
+test('a climb to the top effort that is clear only as a whole earns a note; it holds no step that is clear by itself', () => {
+  const at = (name: string, scores: number[], half = 0.02): Matched => ({ key: name, name, figures: { arena: scores.map((score, index) => ({
+    name, effort: (['low', 'medium', 'high', 'max'] as const)[index], score, low: score - half, high: score + half, cost: 2 ** index,
+  })) } });
+  const usual = ['a', 'b', 'c'].map((name, index) => at(name, [0.1, 0.13 + index / 1000, 0.16 + index / 1000, 0.19 + index / 1000]));
+  const { steps } = effortSteps([...usual, at('flat', [0.1, 0.105, 0.11, 0.115])], 'arena', 100);
+  assert.deepEqual(notedSteps(steps).map((step) => [step.name, step.from, step.to, step.verdict]), [['flat', 'low', 'max', 'worse']], 'each step alone within its bounds');
+  assert.deepEqual(effortNotes(steps, 'flat'), ['low → max: +2 points for 8.0× the cost in Arena (one test), worse value than usual']);
+  const jump = effortSteps([...usual, at('jump', [0.1, 0.25, 0.26, 0.27])], 'arena', 100).steps;
+  assert.deepEqual(notedSteps(jump).map((step) => [step.name, step.from, step.to, step.verdict]), [['jump', 'low', 'medium', 'better'], ['jump', 'medium', 'max', 'worse']], 'the clear first step alone, then the climb above it: never low → max over both');
+});
+
+test("a new version shows its predecessor's effort note by name until a test has measured a step of its own", () => {
+  const input = answers();
+  const arena = input.arena.figures, old = arena.filter((figure) => figure.name.startsWith('Claude Opus 5.5 ('));
+  const note = 'high → max: +6 points for 3.2× the cost in Arena, better value than usual (DeepSWE: usual)';
+  arena.push({ ...old.find((figure) => figure.effort === 'high')!, name: 'Claude Opus 5.6 (High)' });
+  const rows = buildTable(input).rows;
+  assert.equal(row(rows, 'Claude Opus 5.6').note, `Claude Opus 5.5 before it: ${note}`);
+  assert.equal(row(rows, 'Claude Opus 5.5').note, note);
+  arena.push({ ...old.find((figure) => figure.effort === 'max')!, name: 'Claude Opus 5.6 (Max)' });
+  assert.doesNotMatch(row(buildTable(input).rows, 'Claude Opus 5.6').note ?? '', /before it/);
 });
 
 test("Arena's figures per effort give the scores at the model's other efforts; AA's one figure counts at the rated effort", () => {
@@ -669,7 +729,7 @@ test("Arena's figures per effort give the scores at the model's other efforts; A
 });
 
 test('the prompt names every source of the table with its link', () => {
-  for (const id of SOURCE_IDS) {
-    for (const link of SOURCES[id].credit.match(/https:\/\/[^\s,)]+/g) ?? []) assert.ok(CREDITS.includes(link), `${id}: ${link}`);
+  for (const credit of [...SOURCE_IDS.map((id) => SOURCES[id].credit), LISTED_CREDIT]) {
+    for (const link of credit.match(/https:\/\/[^\s,)]+/g) ?? []) assert.ok(CREDITS.includes(link), `${credit}: ${link}`);
   }
 });

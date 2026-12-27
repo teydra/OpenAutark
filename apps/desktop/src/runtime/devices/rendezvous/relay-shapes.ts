@@ -8,13 +8,22 @@ import type { Timers } from '../mesh.ts';
 import type { RelayAddressFile } from './relay-dial.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import type { Cert } from '../../../shared/company/index.ts';
+import type { PersonLink } from '../../../shared/person/index.ts';
+import type { Talk } from './talk.ts';
 
 export interface RelayPeer { fp: string; pub: string }
 /** A device found by a code: its key, box key (signed by it), and – protocol 2 – its certificate and the user `as` whose Personal ID it is. */
 export interface RelayEntry { fp: string; pub: string; box: string; cert?: unknown; as?: number }
+/** The devices online under a person's number (My ID): `root` is that person's key, which gives the digits, and each device brings the
+ * signatures from it down to its own key. All of it checked (relay-wire.ts personIn). `whole`: the server left nobody out for want of
+ * room, so a device that is not named was not online. */
+export interface RelayPerson { root: string; whole?: true; devices: Array<{ fp: string; pub: string; box: string; links: PersonLink[] }> }
 /** P5: what protocol 2 registers besides the pins (runtime/company relay()). */
 export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
 export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
+
+/** My ID: a request of a new device, still sealed to this device's box. `scanned`: it says it read the code; nothing about it is proved. */
+export interface Knock { talk: Talk; scanned: boolean; e: string; c: string }
 
 export interface RelayEvents {
   changed(): void;
@@ -24,6 +33,10 @@ export interface RelayEvents {
   incoming(tunnel: Tunnel): void;
   /** A sealed pairing message from the key `from` (opened; the reply is sealed back); `source`: the relay's tag of its network source. */
   pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
+  /** My ID: a new device asks to join. Absent: every such request is refused. */
+  ask?(knock: Knock): void;
+  /** My ID: the server refused a request because this device holds as many as it may; said every time. */
+  full?(): void;
 }
 
 export interface RelayClientDeps {
@@ -36,4 +49,9 @@ export interface RelayClientDeps {
   /** Where the server's last addresses are kept, for a name lookup that fails (relay-dial.ts). Absent: the lookup only. */
   addresses?: RelayAddressFile;
   now?: () => number;
+  /** My ID: the connection of a person. To a server that gives out no numbers it says nothing at all. */
+  numbersOnly?: boolean;
 }
+
+/** What the server said to `take` or `have`. */
+export type NumberReply = { yes: boolean } | { yes?: undefined; code: string; wait?: number };

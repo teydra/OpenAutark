@@ -3,20 +3,28 @@
 // has (CEO 18.12.2026). A web search runs in a request of its own; that one is not the agent's context. After a session's first
 // request Claude Code sends only what is new and names the answer it goes on from (previous_message_id, seen live 19.12.2026
 // with 2.1.352): the whole is then the request before, that answer as the CLI wrote it down, and the new messages.
+// In what it writes down Claude Code puts "<REDACTED>" for the text of a thought and keeps the thought's signature (seen live
+// 25.12.2026 with 2.1.358). The summary it hands out for the same thought carries that signature too, in the stream and in the
+// session's transcript: so the view shows it there, under a name that says it is a summary (thinking_summary).
 // Owns: the turn's body folder, which body is the agent's and, at a start, the folders a crash left (Codex's recordings too). Never: leaves a body on disk
 // after the turn (nothing in it is masked), or makes one up – a CLI that writes none leaves the app's own record, under its own
-// name ('engine').
+// name ('engine'), and a thought whose signature no summary has stays as the CLI wrote it.
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as path from 'node:path';
 import { parseRuntimeFile, RUNTIME_FILE } from '../../../shared/model/companies.ts';
-import type { EngineTurnInput } from '../types.ts';
+import type { EngineEvent, EngineTurnInput } from '../types.ts';
 import { isRecord } from '../shared.ts';
 import type { FileOps } from './files.ts';
 import { CORE_TOOLS } from './lean.ts';
 
 /** The CLI writes a body while it sends it: it is whole some 20 ms later (measured 18.12.2026), so a look waits for it, a second at most. */
 const WRITE_WAIT_MS = 25, WRITE_WAITS = 40;
+
+/** A thought in a body as Claude Code writes it down: its text is not there, its signature is. */
+const isHidden = (block: unknown): block is Record<string, unknown> & { signature: string } =>
+  isRecord(block) && block.type === 'thinking' && block.thinking === '<REDACTED>' && typeof block.signature === 'string' && block.signature !== '';
+const contentOf = (message: unknown): unknown[] => (isRecord(message) && Array.isArray(message.content) ? message.content : []);
 
 /** A request with everything in it, but the account's ids and the mark of the answer it goes on from. */
 interface Whole extends Record<string, unknown> { messages: unknown[] }
@@ -32,12 +40,27 @@ export class RequestBodies {
   /** The same with its answer `id`: what the next request goes on from, also when that one is sent again. */
   private answered?: { id: string; body: Whole };
   private looking: Promise<void> = Promise.resolve();
+  /** The thoughts' summaries by signature, and the text so far of those still streaming, by the stream's id. */
+  private readonly summaries = new Map<string, string>();
+  private readonly streaming = new Map<string, string>();
+  /** Finds the transcript of the session this turn goes on from; gone once it was read, as that happens once a turn at most. */
+  private transcript?: () => Promise<string | undefined>;
 
-  constructor(files: FileOps, dir: string, agentTurn: boolean, onRequest: NonNullable<EngineTurnInput['onRequest']>) {
+  constructor(files: FileOps, dir: string, agentTurn: boolean, onRequest: NonNullable<EngineTurnInput['onRequest']>, transcript?: () => Promise<string | undefined>) {
+    this.transcript = transcript;
     this.files = files;
     this.dir = dir;
     this.agentTurn = agentTurn;
     this.onRequest = onRequest;
+  }
+
+  /** A thought of this turn, as the stream brings it: the next request holds it only by its signature. */
+  heard(event: EngineEvent): void {
+    if (event.type === 'reasoning') this.streaming.set(event.id ?? '', (this.streaming.get(event.id ?? '') ?? '') + event.delta);
+    if (event.type !== 'reasoning_end') return;
+    const summary = this.streaming.get(event.id ?? '');
+    this.streaming.delete(event.id ?? '');
+    if (event.signature && summary?.trim()) this.summaries.set(event.signature, summary);
   }
 
   /**
@@ -48,7 +71,7 @@ export class RequestBodies {
     this.looking = this.looking.then(async () => {
       for (let waits = own ? WRITE_WAITS : 0; ; waits--) {
         const { body, unfinished } = await this.newest();
-        if (body) { this.recorded = true; this.onRequest('http', body); }
+        if (body) { this.recorded = true; this.onRequest('http', await this.withSummaries(body)); }
         if (!unfinished || waits <= 0) break;
         await new Promise((resolve) => setTimeout(resolve, WRITE_WAIT_MS));
       }
@@ -57,6 +80,41 @@ export class RequestBodies {
       own();
     }).catch(() => undefined); // the view's record never ends a turn
     return this.looking;
+  }
+
+  /** The request with the summary of each thought in it whose signature is known. */
+  private async withSummaries(body: Whole): Promise<Whole> {
+    const find = this.transcript;
+    if (find && body.messages.some((message) => contentOf(message).some((block) => isHidden(block) && !this.summaries.has(block.signature)))) {
+      this.transcript = undefined;
+      await this.readSummaries(find).catch(() => undefined); // the thoughts stay as they are then
+    }
+    const told = (block: unknown): unknown => {
+      const summary = isHidden(block) ? this.summaries.get(block.signature) : undefined;
+      return summary === undefined ? block : Object.fromEntries(Object.entries(block as object).map(([key, value]) => (key === 'thinking' ? ['thinking_summary', summary] : [key, value])));
+    };
+    return { ...body, messages: body.messages.map((message) => (contentOf(message).some(isHidden) ? { ...message as object, content: contentOf(message).map(told) } : message)) };
+  }
+
+  /** The summaries of the turns before, from the session's transcript. It can be tens of MB: only the lines with a thought are read as text. */
+  private async readSummaries(find: () => Promise<string | undefined>): Promise<void> {
+    const file = await find();
+    if (!file) return;
+    const bytes = await this.files.readFile(file);
+    const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength); // the same memory, no copy
+    for (let start = 0, end = 0, rested = 0; start < data.length; start = end + 1) {
+      if (start - rested > 4 * 1024 * 1024) { rested = start; await new Promise((resolve) => setImmediate(resolve)); } // some 30 ms of work: the app goes on in between
+      end = data.indexOf(10, start);
+      if (end < 0) end = data.length;
+      const line = data.subarray(start, end);
+      if (!line.includes('"signature"')) continue;
+      let entry: unknown;
+      try { entry = JSON.parse(line.toString('utf8')); } catch { continue; } // still being written
+      for (const block of contentOf(isRecord(entry) ? entry.message : undefined)) {
+        if (!isRecord(block) || block.type !== 'thinking' || typeof block.signature !== 'string' || typeof block.thinking !== 'string') continue;
+        if (block.signature && block.thinking.trim()) this.summaries.set(block.signature, block.thinking);
+      }
+    }
   }
 
   /** The agent's newest request since the last look, whole. The oldest is read first, as a later one may go on from it; read files are deleted. */

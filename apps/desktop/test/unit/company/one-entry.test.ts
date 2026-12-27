@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MARKS_METHOD } from '../../../src/runtime/devices/marks.ts';
 import { SETTLE_MS } from '../../../src/runtime/devices/twins.ts';
 import { MARKS_NS } from '../../../src/runtime/numbers/merged.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -264,6 +265,19 @@ test('a member\'s PC ends the old entry of the member\'s own phone, never the CE
   for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [fresh, gone, live], `${pc.dev.name}: only ${old} went`);
 });
 
+test('every PC of the company can tell a phone that said what it is from another one; only the PC it said it to has the words', async () => {
+  const { a, b } = await company();
+  const [mark, other] = [await phone('one'), await phone('two')];
+  const n = await pair(a);
+  await level(a, b);
+  const key = keyOf(a, n);
+  const told = ({ entries }: typeof a) => { const { marks } = entries!; return [marks.marked(key), marks.isDevice(key, mark), marks.isDevice(key, other), marks.saidBy(key)]; };
+  assert.deepEqual([told(a), told(b)], [[false, false, false, undefined], [false, false, false, undefined]], 'it said nothing yet, so nobody can tell');
+  await link(a, n, mark);
+  await level(a, b);
+  assert.deepEqual([told(a), told(b)], [[true, true, false, mark], [true, true, false, undefined]]);
+});
+
 test('a PC from before learns that the old entry went', async () => {
   const { a, b } = await company({ b: { old: true } });
   const mark = await phone('one');
@@ -338,6 +352,22 @@ test('a PC set up again is one entry, and its agents are at home on the new one'
   const pcs = a.dev.numbers.devices().filter((device) => device.kind === 'pc').map((device) => device.ref);
   assert.deepEqual(pcs, [a.dev.identity.deviceId, id], 'the laptop stands there once');
   assert.deepEqual([a.org.get('agt_1')?.deviceId, a.org.get('agt_1')?.homes], [id, [a.dev.identity.deviceId, id]]);
+});
+
+test('another link to a PC that never went offline gets every mark again: what went into the old one last may be lost', async () => {
+  const { a, b } = await company();
+  await pair(a, { about: { mark: await phone('one') } });
+  await level(a, b);
+  const id = b.dev.identity.deviceId, { mesh } = a.dev, call = mesh.call.bind(mesh), sent: number[] = [];
+  mesh.call = ((...args: Parameters<typeof call>) => { if (args[0] === id && args[1] === MARKS_METHOD) sent.push((args[2] as { marks: unknown[] }).marks.length); return call(...args); }) as typeof mesh.call;
+  const upserted = async () => { a.s.bus.emit('device.upserted', mesh.list().find((device) => device.id === id)!); await level(a, b); };
+  await upserted();
+  assert.deepEqual(sent, [], 'the same link: nothing new to say');
+  a.s.bus.emit('link.up', { deviceId: id });
+  await upserted();
+  await upserted();
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0]! >= 1, 'with the mark of the phone');
 });
 
 test('a sibling company ends the entry its phone never used, by its keys; one that only looks alike stays', async (t) => {

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { IPC } from '../../../src/shared/api/desktop.ts';
 import { unchanged } from '../../unit/db/replacement-refusal.ts';
 
-export const refusal = 'Replacement disabled until exclusive access by all clients is verified.';
+// A test profile has no folder for other companies (main/index.ts), so opening the backup as one is refused there.
+export const refusal = 'A backup opens as a new company only in the Autark desktop app.';
 
 // Both Settings fixtures have rendered a new chat. RuntimeHost.receive hands over queued
 // ports and publishes 'up' in the same main turn, so this later main turn follows the send.
@@ -59,8 +60,9 @@ export async function checkSettingsRestore(app, page, profile, folder) {
   await input.fill(folder);
   await restore.click();
   // The row asks in its own place (controls.tsx useInline): its hint holds the question, its controls Cancel and the yes.
-  await row.locator('.set-asking', { hasText: 'Restore from backup?' }).waitFor({ timeout: 10_000 });
-  await row.locator('.set-row-control .danger-fill', { hasText: 'Restore' }).click();
+  await row.locator('.set-row-hint', { hasText: 'Open this backup? The backup opens as a new company. This company stays as it is.' }).waitFor({ timeout: 10_000 });
+  assert.equal(await row.locator('.set-asking, .danger-fill').count(), 0, 'nothing is destroyed, so nothing is red');
+  await row.getByRole('button', { name: 'Open', exact: true }).click();
   await row.locator('.set-note.error', { hasText: refusal }).waitFor({ timeout: 20_000 });
   assert.equal(await input.inputValue(), folder);
   assert.equal(await restore.isEnabled(), true);

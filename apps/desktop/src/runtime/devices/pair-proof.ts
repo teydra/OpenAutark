@@ -36,11 +36,17 @@ export const DEVICE_ID = /^dev_[0-9a-z]{10,40}$/;
 const addressList = (value: unknown): string[] =>
   (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && validAddress(item)).slice(0, 8) : []);
 
+/** The longest device name another device takes. */
+export const DEVICE_NAME_MAX = 60;
+/** A name as it is stored and sent: at most DEVICE_NAME_MAX, no space at either end – the other side refuses a longer one, and
+ *  trims before both hash the same info – and no half of a two-part character where it was cut. */
+export const deviceName = (name: string): string => name.trim().slice(0, DEVICE_NAME_MAX).replace(/[\uD800-\uDBFF]$/, '').trim();
+
 /** A device info from the wire, strictly: a `dev_` id, a name (≤ 60), a kind, a 32-byte key, http(s) addresses. */
 export function parseJoiner(value: unknown): JoinerInfo | undefined {
   const info = value as Partial<JoinerInfo>;
   if (!info || typeof info !== 'object' || typeof info.id !== 'string' || !DEVICE_ID.test(info.id)) return undefined;
-  if (typeof info.name !== 'string' || !info.name.trim() || info.name.length > 60) return undefined;
+  if (typeof info.name !== 'string' || !info.name.trim() || info.name.length > DEVICE_NAME_MAX) return undefined;
   if (info.kind !== 'pc' && info.kind !== 'phone' && info.kind !== 'web') return undefined;
   if (typeof info.pub !== 'string' || info.pub.length > 64 || fromB64url(info.pub).length !== 32) return undefined;
   return { id: info.id, name: info.name.trim(), kind: info.kind, pub: info.pub, addresses: info.kind === 'pc' ? addressList(info.addresses) : [] };

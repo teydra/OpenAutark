@@ -36,9 +36,11 @@ import type { AppShell, ShellOpened } from './app-shell.ts';
 import { phoneAway } from './late.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance, overLink } from './app-maintenance.ts';
-import { entryMemory, readBoth } from './entries.ts';
+import { entryMemory, PhoneRouteRefused } from './entries.ts';
+import { isIphone, NO_ADB_ON_IPHONE } from './iphone-entries.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
 import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
+import { ADB_ONLY, neverRuns, runOnApp, type ScriptPhone } from './script.ts';
 
 /** `adbOf`: the ADB serial of an app phone (its device id), when exactly one ADB phone here is certainly that phone. `adbLink` opens the
  *  one through its app only with `open`; `openShell` opens nothing else. */
@@ -72,7 +74,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program' | 'known' | 'repairing' | 'trouble'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor' | 'entries' | 'adbTrouble'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'entries' | 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program' | 'known' | 'repairing' | 'trouble'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor' | 'entries' | 'adbTrouble'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels' | 'offline'> & Partial<Pick<AppPhones, 'appFor' | 'entries' | 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep' | 'codeStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & Required<ScriptPhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
   const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
@@ -82,16 +84,16 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     // A paired phone with agents off whose app is not attached may be this one too (its model unknown: any).
     for (const model of app.offModels()) if (mayMatch(modelKey(model), key)) throw new WorkforceError('forbidden', AGENTS_OFF);
     if (!app.serials().length) return [];
-    if (!key) throw new WorkforceError('unavailable', UNMATCHED);
+    if (!key) throw new PhoneRouteRefused(UNMATCHED);
     // The reported hardware model, never the linked device's name, which the person can change.
     const known = (await app.devices()).map((phone) => ({ phone, key: modelKey(app.hardwareModel?.(phone.serial)) }));
     const attached = app.serials();
     if (!known.length || known.length !== attached.length || attached.some((id) => !known.some(({ phone }) => phone.serial === id))) {
-      throw new WorkforceError('unavailable', UNMATCHED);
+      throw new PhoneRouteRefused(UNMATCHED);
     }
     const may = known.filter((item) => mayMatch(item.key, key));
     if (may.some(({ phone }) => phone.state === 'agents off')) throw new WorkforceError('forbidden', AGENTS_OFF);
-    if (may.some(({ phone }) => phone.state !== 'device')) throw new WorkforceError('unavailable', useOff(may.filter(({ phone }) => phone.state === 'device').map(({ phone }) => phone.serial)));
+    if (may.some(({ phone }) => phone.state !== 'device')) throw new PhoneRouteRefused(useOff(may.filter(({ phone }) => phone.state === 'device').map(({ phone }) => phone.serial)));
     return may;
   };
   /** The app phone a step on this ADB serial goes to: only one it certainly is (one app phone and one ADB phone of that model). */
@@ -146,13 +148,25 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     if (shown === undefined) return {}; // several: the step itself asks for the serial
     const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
     if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
-    if (state !== 'device') throw new WorkforceError('unavailable', useOff([]));
+    // An iPhone never reports phone use as on (its app acts on no other app), and what its app does open needs no ADB.
+    if (isIphone(app.hardwareModel?.(shown))) return { shown, why: NO_ADB_ON_IPHONE };
+    if (state !== 'device') throw new PhoneRouteRefused(useOff([]));
     const { serial: own, why } = await ownAdb(shown, open);
     if (own !== undefined) return { shown, adb: own, ...(shell!.relayed(shown) ? { relay: true } : {}) };
     const twin = await adbOf(shown);
     return { shown, ...(twin === undefined ? {} : { adb: twin }), ...(why === undefined ? {} : { why }) };
   };
   const entriesOnce = entryMemory();
+  // Recheck the same phone after both answers, without opening a new link. A list is not a reason to ignore a changed switch.
+  const checkList = async (shown: string | undefined, open: string | undefined) => {
+    if (shown !== undefined) {
+      const state = (await app.devices()).find((phone) => phone.serial === shown)?.state;
+      if (state === 'agents off') throw new WorkforceError('forbidden', AGENTS_OFF);
+      if (!state || (state !== 'device' && !isIphone(app.hardwareModel?.(shown)))) throw new PhoneRouteRefused(useOff([]));
+    } else if (open === undefined || (await adbLink(open)).adb !== open) {
+      throw new PhoneRouteRefused(UNMATCHED);
+    }
+  };
   // 23.12.2026: phone.status named a phone as "Autark app" alone while its ADB link through the app was open – this list leaves that
   // link's serial out, because the phone is there already –, and an agent waited hours for a line that could not come. So every phone
   // says whether adb reaches it, and that its link is being repaired; the status itself does not wait for that repair.
@@ -209,7 +223,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     adbOf: async (appSerial) => shell?.serialOf(appSerial) ?? adbOf(appSerial),
     adbLink,
     openShell: shell ? async (deviceId) => {
-      await adbLink(deviceId); // refuses where a step would be refused
+      const { why } = await adbLink(deviceId); // refuses where a step would be refused
+      if (why !== undefined) throw new WorkforceError('unavailable', why);
       const [opened, program] = await Promise.all([shell.open(deviceId), adb.program?.()]);
       return { ...opened, ...(program ? { program } : {}) };
     } : undefined,
@@ -275,10 +290,16 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     entries: async (serial, step, fresh) => {
       const { shown, adb: open } = await adbLink(serial); // throws where phone use or agents are off, also for a list read before
       if (shown === undefined && open === undefined) await app.state(serial, step, true); // several phones: it asks which one
-      return entriesOnce(shown ?? open ?? '', () => readBoth(shown !== undefined && app.entries ? () => app.entries!(shown, step) : undefined, async () => {
-        const over = open ?? (await adbLink(serial, true)).adb;
-        return over === undefined ? undefined : adb.entries?.(over, step);
-      }), fresh);
+      const key = shown !== undefined ? `app:${shown}` : `adb:${open}`;
+      const readApp = shown !== undefined && app.entries ? () => app.entries!(shown, step) : undefined;
+      const list = await entriesOnce(key, readApp, fresh, async () => {
+        if (open !== undefined) return adb.entries?.(open, step);
+        if (shown === undefined) return undefined;
+        // The default phone can change while opening a link. Ask for the same phone by name.
+        const link = await adbLink(shown, true);
+        return link.shown === shown && link.adb !== undefined ? adb.entries?.(link.adb, step) : undefined;
+      }, step?.signal, () => checkList(shown, open));
+      return { ...list, serial: shown ?? open };
     },
     say: async (serial, value, buttons, step) => { const to = await route(serial); return to.driver.say(to.serial, value, buttons, step); },
     // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
@@ -294,6 +315,13 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       const to = await route(serial);
       if (to.driver !== app || !app.notifyStep) throw new WorkforceError('unavailable', NEEDS_APP_NOTICES);
       return appNoticeAction({ notifyStep: app.notifyStep.bind(app) }, to.serial, action, step);
+    },
+    // An agent's own code (24.12.2026): it runs inside the Autark app only; nothing falls back to a shell over ADB.
+    noScript: (serial) => neverRuns(app, serial),
+    script: async (serial, args, step) => {
+      const to = await route(serial);
+      if (to.driver !== app) throw new WorkforceError('unavailable', ADB_ONLY);
+      return runOnApp(app, to.serial, args, step);
     },
     pair: (address, code) => adb.pair(address, code),
     connect: (address) => adb.connect(address),

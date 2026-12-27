@@ -12,6 +12,7 @@ import type { MediaRelayAnswer, MediaRelayLogin } from '../../../shared/model/me
 import type { RuntimeServices } from '../../contracts.ts';
 import { watchNetwork } from '../../devices/net-change.ts';
 import { EVERY_LINK } from '../../devices/mesh-methods.ts';
+import { removedHere } from '../../devices/removed-here.ts';
 import { links } from '../../devices/sync/home.ts';
 import { Pinhole } from '../../http/pinhole.ts';
 import { PortMap, unreachableIp } from '../../http/portmap.ts';
@@ -28,6 +29,8 @@ import type { Word } from './turn.ts';
 const METHOD = 'calls.relay';
 /** The PC that holds the call may have to open a relay first. */
 const LOGIN_MS = 25_000;
+/** So long after the start the firewall's rules are read ahead of the first meeting. */
+export const READ_AHEAD_MS = 20_000;
 /** After a no of the meeting server it is not asked again for so long. */
 const REFUSED_MS = 5 * 60_000;
 
@@ -36,8 +39,13 @@ const wired = new WeakMap<object, Parts>();
 
 /** The address a test profile relays at; without one it never relays, so that no test opens a port or asks a router. */
 const testAddress = (): string | undefined => (process.env.WORKFORCE_TEST_DATA ? process.env.WORKFORCE_TEST_RELAY || undefined : undefined);
+/** Runtimes whose process opens no port to others, whatever the setting says (the headless CLI's `--peer off` or `self`). */
+const shut = new WeakSet<object>();
+export const keepRelayShut = (services: object): void => { shut.add(services); };
 const mayRelay = (s: RuntimeServices): boolean => {
+  if (shut.has(s)) return false;
   if (process.env.WORKFORCE_TEST_DATA && !testAddress()) return false;
+  if (removedHere(s.db)) return false; // it carries no meeting of a company it is not in
   const { peer, meetingRelay } = s.settings.get().devices;
   return peer === 'lan' && meetingRelay !== false && relayProgram() !== undefined;
 };
@@ -48,14 +56,13 @@ const mapped = (s: RuntimeServices): boolean => quiet(() => (s.devices.self().ad
   return /^\d+(?:\.\d+){3}$/.test(hostname) && !unreachableIp(hostname);
 }), false);
 
-function relayHost(s: RuntimeServices): RelayHost {
+function relayHost(s: RuntimeServices, firewall?: () => Promise<boolean>): RelayHost {
   const kv = new KvRepo(s.db);
   const address = testAddress();
-  const asks = firewallAsksNobody();
   return new RelayHost({
     log: () => s.log,
     enabled: () => mayRelay(s),
-    firewall: () => (address ? Promise.resolve(true) : asks()),
+    firewall: firewall ?? (address ? () => Promise.resolve(true) : firewallAsksNobody()),
     start: (events) => new RelayProcess(events),
     portmap: (protocol) => new PortMap({ log: () => s.log, lease: RELAY_LEASE_S, protocol, title: 'Autark meeting', spare: 4 }),
     pinhole: (protocol) => new Pinhole({ log: () => s.log, lease: RELAY_LEASE_S, protocol }),
@@ -94,17 +101,27 @@ async function serve(s: RuntimeServices, { host, desk }: Parts, params: unknown,
   return await desk.login({ conversationId: o.conversationId, callId: o.callId, leg: o.leg, ...(guests ? { guests } : {}) }) ?? { none: true };
 }
 
-export function wireMeetingRelay(s: RuntimeServices, { log, rings }: { log: CallLog; rings: Rings }): void {
-  const host = relayHost(s);
+/** `firewall`: a test's own answer for firewall.ts. */
+export function wireMeetingRelay(s: RuntimeServices, { log, rings, firewall }: { log: CallLog; rings: Rings; firewall?: () => Promise<boolean> }): void {
+  const host = relayHost(s, firewall);
   const ask = (pc: string, op: RelayOp, params: object, ms: number) => Promise.resolve().then(() => s.devices.call(pc, METHOD, { op, ...params }, undefined, ms));
   const desk = new RelayDesk({ log: () => s.log, now: () => s.clock.now(), pcs: () => pcsNow(s), ask, legs: (conversationId, callId) => legsHere(s, conversationId, callId) });
   const offEnd = log.onEnd((_conversationId, callId) => { void desk.end(callId); });
   const offNet = watchNetwork(() => { void host.networkChanged(); });
-  const parts: Parts = { host, desk, log, rings, stop: () => { offEnd(); offNet(); desk.stop(); void host.stop(); } };
+  // Reading the firewall's rules took up to 17 seconds on a busy PC (25.12.2026). Asked for the first time by a guest who
+  // needs the relay, that guest sat there without a sound for so long; read before, the answer is there. It opens nothing.
+  const ahead = () => { void host.offer().catch(() => undefined); };
+  const early = setTimeout(ahead, READ_AHEAD_MS);
+  early.unref?.();
+  const offStart = log.onStart(ahead); // a no is read again after a while (firewall.ts)
+  const parts: Parts = { host, desk, log, rings, stop: () => { clearTimeout(early); offStart(); offEnd(); offNet(); desk.stop(); void host.stop(); } };
   wired.set(s, parts);
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register === 'function') mesh.register(METHOD, (params, from) => serve(s, parts, params, from), EVERY_LINK);
 }
+
+/** This PC passes the sound of a meeting on, also one that another PC holds. */
+export const relaysMeeting = (services: object): boolean => (wired.get(services)?.host.running ?? 0) > 0;
 
 export function stopMeetingRelay(services: object): void { wired.get(services)?.stop(); wired.delete(services); }
 

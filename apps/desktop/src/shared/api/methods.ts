@@ -15,6 +15,7 @@ import type { CreateTaskInput, Task, TaskFilter, TaskView } from '../model/tasks
 import type { KnowledgeItem, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FileRef, ResourceState, Settings, SettingsPatch, SystemInfo } from '../model/system.ts';
+import type { OpenWork } from './events.ts';
 import type { Topic } from './protocol.ts';
 import type { RestoreStatus } from '../model/restore.ts';
 
@@ -41,7 +42,8 @@ export interface Methods {
   // ----------------------------------------------------------------- system
   'system.info': { params: void; result: SystemInfo };
   'system.resources': { params: void; result: ResourceState };
-  'events.subscribe': { params: { topics: Topic[] }; result: { ok: true } };
+  /** A phone on its link also hears what the PC has of it (rpc/server.ts): the ids of its calls in work and how many events were sent to it. */
+  'events.subscribe': { params: { topics: Topic[] }; result: { ok: true; open?: number[]; sent?: number } };
   'events.unsubscribe': { params: { topics: Topic[] }; result: { ok: true } };
   /** The Android To-do Bubble only needs the owner's preferred speech language. */
   'todos.speechLanguage': { params: void; result: { language: string | null } };
@@ -51,10 +53,12 @@ export interface Methods {
   'settings.securityLog': { params: void; result: import('../model/security-log.ts').SecurityChange[] };
   /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
   'ui.opened': { params: void; result: { ok: true } };
-  'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
-  'ui.saveDraft': { params: { conversationId: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
+  'ui.state': { params: void | { boundDrafts?: boolean }; result: { drafts: Record<string, string>; draftRefs?: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
+  'ui.saveDraft': { params: { conversationId: string; chatRef?: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
   'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
+  /** Main only: what keeps this company awake (runtime/compose/rest-readiness.ts); `awake`: "Keep this PC awake" is on. */
+  'system.restReadiness': { params: { still?: boolean } | void; result: { busy: readonly string[]; next: number | null; mark: string; awake: boolean } };
   /**
    * Added for the desktop updater (package B): pause new wakes, checkpoint runs, flush WAL before
    * quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the
@@ -72,10 +76,10 @@ export interface Methods {
   'system.update': { params: { device?: string }; result: import('../model/devices.ts').UpdateAnswer }; // 19.11.2026: this PC's Update button, or (device) a linked own PC's – what its updater said (E4). Owner scope.
   /** Added by R4 contracts: consistent copy of the database + blobs into `dir` (default chosen by the runtime). Owner scope. */
   'system.backup': { params: { dir?: string } | void; result: { path: string; bytes: number } };
-  /** Added by R4 contracts: stages a backup; it replaces the data on the next start (applyPendingRestore). Owner scope. */
-  'system.restore': { params: { path: string }; result: { ok: true; restartRequired: true } };
-  'system.restoreStatus': { params: void; result: RestoreStatus }; // MM7: staged/last restore, canRestart. Owner scope.
-  'system.restartRuntime': { params: void; result: { ok: true } }; // MM7: the host restarts the runtime (applies a staged restore); 'unavailable' headless. Owner scope.
+  /** Opens a backup as a new company beside this one, which stays as it is (portability/new-company.ts); its id. Owner scope. */
+  'system.restore': { params: { path: string }; result: { ok: true; id: string } };
+  'system.restoreStatus': { params: void; result: RestoreStatus }; // MM7: the backup it was opened from, canRestart. Owner scope.
+  'system.restartRuntime': { params: void; result: { ok: true } }; // MM7: the host restarts the runtime; 'unavailable' headless. Owner scope.
 
   // ----------------------------------------------------------------- org
   'spaces.list': { params: void; result: Space[] };
@@ -97,6 +101,9 @@ export interface Methods {
   /** 3.4.24: the voices this company's calls can speak (shared/model/voice-catalog.ts), each with the names of the agents that have it now. */
   'agents.voices': { params: void; result: Array<{ id: string; label: string; tone: 'low' | 'high'; provider: 'openai' | 'google'; takenBy: string[] }> };
   'agents.activity': { params: void; result: AgentActivity[] };
+  /** 24.12.2026: this connection follows the running work – the whole list (`active`, `open`) and its number, then activity.changed
+   *  with the next ones; {on: false} while nobody sees the page. `keep` renews it: only the last number comes back while it still runs. */
+  'agents.follow': { params: { on: boolean; keep?: boolean }; result: { n: number; active?: AgentActivity[]; open?: OpenWork[] } };
   'agents.runs': { params: { id: string; limit?: number }; result: Run[] };
   'runs.items': { params: { runId: string }; result: RunItem[] };
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
@@ -105,17 +112,17 @@ export interface Methods {
   'chats.list': { params: { includeHidden?: boolean; search?: string } | void; result: ConversationSummary[] };
   'chats.get': { params: { id: string }; result: ConversationSummary };
   'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; outsideLink?: string }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link
-  'chats.update': { params: { id: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
+  'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }; result: Conversation };
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };
   'chats.archive': { params: { id: string }; result: { ok: true } };
   'chats.delete': { params: { id: string }; result: { ok: true } };
   /** Up to `seq` – or, from a phone that reads its local store (its seqs are its own), up to the line `messageId` (phone-local 02.12.2026). */
-  'chats.markRead': { params: { id: string; seq?: number; messageId?: string }; result: { ok: true } };
+  'chats.markRead': { params: { id: string; chatRef?: string; seq?: number; messageId?: string }; result: { ok: true } };
   'chats.search': { params: { text: string; conversationId?: string; limit?: number }; result: Array<{ message: Message; conversationTitle: string; snippet: string }> };
   'chats.direct': { params: { memberId: string }; result: ConversationSummary }; // B-050 K1: the caller's default 1:1 with memberId (agent, person or the owner), created on first open
   'chats.export': { params: { conversationIds: string[]; dir?: string }; result: { dir: string; chats: number; messages: number; files: number } }; // B-050 K8 (b): chat folders and their files
   /** The newest page, or the one before `beforeSeq` – or, from a phone that reads its local store, before the line `before` (its id). */
-  'messages.list': { params: { conversationId: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
+  'messages.list': { params: { conversationId: string; chatRef?: string; beforeSeq?: number; before?: string; limit?: number }; result: Message[] };
   'messages.send': { params: SendMessageInput; result: Message };
   'messages.edit': { params: { id: string; body: string }; result: Message };
   'messages.delete': { params: { id: string }; result: { ok: true } };
@@ -186,8 +193,8 @@ export interface Methods {
    * Chunks of one `uploadId` (prefix 'up') arrive in `index` order; the call with `final: true`
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
    */
-  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
-  'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
+  'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string; chatRef?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
+  'files.uploadPath': { params: { path: string; device?: string; conversationId?: string; chatRef?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
   /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */

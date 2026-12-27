@@ -25,7 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
-import { launchFlags, shouldFailStart } from './app-paths.ts';
+import { launchFlags, secondStart, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, isRemoved, newCompanyFolder, spawnApp, startingCompany, wakeCompanies, wakeWhenUp } from './companies.ts';
 import { returnedCompanies } from './company-remove.ts';
@@ -36,14 +36,16 @@ import { awaitMacKeyringCopy, deniedBox, guideOrigin, keychainDenied, prepareMac
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
+import { adoptScreen, screenOfStart, takeScreen } from './linux-service.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
-import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
-import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies } from './launcher-companies.ts';
+import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, REST_ONLY_FLAG, beginLaunch, clearFails, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
+import { LAUNCHER_PEER_FLAG, companyLaunchMode, helpClosedCompanies, launchWindowsCompanies, ordinaryLaunchMode } from './launcher-companies.ts';
 import { sessionStart } from '../host/session-start.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { CRASH_WINDOW_MS } from '../shared/model/company-need.ts';
-import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
+import { WAKE_FILE, closedGetHelpers, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
+adoptScreen(); // Linux: every start below hands the screen on
 const brokerRun = elevatedBrokerRequest(process.argv);
 if (brokerRun) app.exit(runElevatedBrokerSetup(brokerRun, { platform: process.platform, packaged: app.isPackaged, root: app.getAppPath(), exe: process.execPath, env: process.env }));
 
@@ -56,14 +58,14 @@ const firstData = app.getPath('userData');
 // The broker's elevated start picks no company either: it takes no lock and ends (above).
 const here = { first: firstData, dir: companiesDir(firstData) };
 if (!brokerRun && !testData) returnedCompanies(here);
-let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here);
+let picked = brokerRun ? undefined : testData ? null : startingCompany(companyFlag(process.argv), here, flags.restOnly);
 // The company folder must be openable before anything starts (D2 20.12.2026: data this version cannot open is no longer set
 // aside here as a whole folder – the runtime keeps the tables it cannot carry in quarantine, runtime/db/quarantine.ts).
 let profileFailed = false;
 if (picked !== undefined) {
   try {
     // 22.12.2026: every company of this PC was removed: the person's start opens a new one, a launcher's nothing
-    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher ? undefined : newCompanyFolder(here.dir);
+    if (picked === null && !testData && isRemoved(firstData)) picked = flags.launcher || flags.restOnly ? undefined : newCompanyFolder(here.dir);
     if (picked) app.setPath('userData', companyDir(firstData, picked));
     startupOwnership(app.getPath('userData')).close();
   } catch (error) {
@@ -84,7 +86,7 @@ const windowsTask = flags.launcher && process.platform === 'win32' && app.isPack
 const session = windowsTask ? sessionStart(bootAt) : bootAt; // the task: a quit before the last sign-in is no quit of this session
 /** The wake helper of a company on this PC; nothing happens without its wake.json. */
 const startHelper = (dataDir: string, args: readonly string[]) =>
-  startSleeper({ exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
+  startSleeper({ testMode: !!testData, exe: process.execPath, script: sleeperScript(path.join(app.getAppPath(), 'app')), helper: wakeHelperExe(app.getAppPath()), dataDir, args });
 let notice: Notification | null = null; // kept until the next one: a collected Notification loses its click handler
 
 /** One quiet system notice of the launcher (no sound; a click opens the window when there is one). */
@@ -97,10 +99,10 @@ function launchNotice(kind: LaunchNotice, onClick?: () => void): void {
 }
 
 /** The Windows task's start goes on as a detached ordinary background start (it decides again and writes the state). */
-function handOff(kind: LaunchNotice | undefined): void {
+function handOff(kind: LaunchNotice | undefined, restOnly = false): void {
   app.releaseSingleInstanceLock(); // the detached start takes it (a start by the person in between wins)
   try {
-    spawnApp([...companyArgs(company), BACKGROUND_FLAG, ...(kind === 'restarted' ? [RESTARTED_FLAG] : [])]);
+    spawnApp([...companyArgs(company), BACKGROUND_FLAG, ...(restOnly ? [REST_ONLY_FLAG] : []), ...(kind === 'restarted' ? [RESTARTED_FLAG] : [])]);
   } catch {
     // nothing to report to before the app runs; the next sign-in or crash event tries again
   }
@@ -114,23 +116,23 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
   readRunState(app.getPath('userData'))?.by === 'update';
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
-const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
-const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? 'login' : windowsTask
+const holdOff = (flags.launcher || flags.restOnly) && installHoldOff(installLockTime(), now);
+const mode = profileFailed || holdOff ? 'off' : !flags.launcher ? ordinaryLaunchMode(app.getPath('userData'), flags.signIn) : windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt: session, peer: process.argv.includes(LAUNCHER_PEER_FLAG), now, helper: startHelper })
   : testData ? 'off' : companyLaunchMode(here.dir, app.getPath('userData'));
-const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock()
-  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, byHand: !flags.background && !flags.launcher })
+const launch = mode !== 'off' && picked !== undefined && app.requestSingleInstanceLock({ screen: screenOfStart() })
+  ? beginLaunch({ dataDir: app.getPath('userData'), source: launchSource(process.platform, flags.launcher), mode, now, bootAt: session, pid: process.pid, restOnly: !!flags.restOnly, byHand: !flags.background && !flags.launcher })
   : null;
 
 if (!launch) {
   if (!profileFailed && !brokerRun) app.quit(); // the app is running: a second launch shows it (unless --background), see 'second-instance'
 } else if (launch.handoff) {
-  handOff(launch.notice);
+  handOff(launch.notice, launch.restOnly);
 } else if (!launch.start) {
   // A launcher start with nothing to do quits at once; the crash-loop cap says so once first. The lock
   // goes now: a start by the person while this one ends (or the notice shows) goes on as usual.
   app.releaseSingleInstanceLock();
-  // 19.11.2026: it stays closed – the wake helper waits at the meeting server so an own PC or phone can start it (main/sleeper.ts)
+  // 19.11.2026: it stays closed – the wake helper starts it for open or due work, or when an own PC or phone asks (main/sleeper.ts)
   if (sleeperAtLaunch(launch, launchSource(process.platform, flags.launcher), existsSync(path.join(app.getPath('userData'), WAKE_FILE)))) startHelper(app.getPath('userData'), companyArgs(company));
   if (launch.notice) {
     void app.whenReady().then(() => {
@@ -234,12 +236,12 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
   const linuxApp = process.platform === 'linux' && app.isPackaged && !testData;
   const settleMenu = () => { if (linuxApp) settleMenuEntry(linuxPackageDeps(app.getVersion())); };
 
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, _folder, start) => {
     // The menu click after a .deb install still starts the old AppImage and arrives here, in the one already running.
     settleMenu();
     const appImage = process.env.APPIMAGE;
     if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
-    if (!launchFlags(argv).background) show();
+    secondStart(argv, desktop, show, () => takeScreen((start as { screen?: unknown } | null)?.screen));
   });
   app.on('activate', show);
 
@@ -249,12 +251,13 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (updated && companies) {
-        // the others once this one is up – or when the person quits it before (never while an update installs: the lock)
-        const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installHoldOff(installLockTime(), Date.now())) listener(); }); };
-        wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
-      }
-      if (companies && app.isPackaged) setTimeout(() => { if (!installHoldOff(installLockTime(), Date.now())) helpClosedCompanies(companies, company, bootAt, startHelper); }, 60_000).unref();
+      // the others once this one is up – or when it quits before (never while an update installs: the lock)
+      const installing = () => installHoldOff(installLockTime(), Date.now());
+      const onQuit = (listener: () => void) => { app.once('will-quit', () => { if (!installing()) listener(); }); };
+      if (updated && companies) wakeWhenUp(desktop.runtimeUp, () => wakeCompanies(companies, company), { onQuit });
+      // a minute later, or when it quits before, the closed ones get their wake helpers – at a sign-out or an update nothing starts any more
+      const help = () => { if (companies && !installing() && closedGetHelpers(readRunState(app.getPath('userData'))?.by)) helpClosedCompanies(companies, company, bootAt, startHelper); };
+      if (companies && app.isPackaged) wakeWhenUp(new Promise(() => {}), help, { limitMs: 60_000, onQuit });
       if (showWhenStarted) desktop.show();
       setTimeout(() => clearFails(app.getPath('userData'), process.pid), CRASH_WINDOW_MS).unref(); // it runs: earlier crashes are over
       if (restarted && restarted !== 'failing') launchNotice(restarted, show);

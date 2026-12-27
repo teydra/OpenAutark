@@ -24,13 +24,14 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
+import { modelHash } from '../../src/runtime/voice/local/store.ts';
 import { localSpeechModel } from '../../src/shared/model/local-speech-models.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'Profile', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'About'];
+const PAGES = ['General', 'Security', 'Devices', 'Profile', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'About'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -40,7 +41,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const fc = localSpeechModel('fastconformer-de-int8');
   const fcDir = path.join(profile, 'models', 'speech', fc.id);
   await mkdir(fcDir, { recursive: true });
-  await writeFile(path.join(fcDir, '.installed.json'), JSON.stringify({ id: fc.id, sha256: fc.download.sha256 }));
+  await writeFile(path.join(fcDir, '.installed.json'), JSON.stringify({ id: fc.id, sha256: modelHash(fc) }));
   for (const file of fc.files) await writeFile(path.join(fcDir, file), 'x');
 
   const app = await electron.launch({
@@ -381,7 +382,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);
-    for (const section of ['secrets', 'apps', 'devices', 'about']) {
+    for (const section of ['secrets', 'apps', 'plugins', 'devices', 'about']) {
       await open(section);
       await shot(`settings-${section}-${width}`);
       if (section === 'about') {

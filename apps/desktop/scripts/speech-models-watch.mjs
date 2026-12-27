@@ -1,88 +1,76 @@
-// Watches for a speech model file replaced at its source – the daily run of .github/workflows/speech-models-watch.yml.
-// Every download pinned in src/shared/model/local-speech-models.ts is held against what GitHub's release lists for that
-// asset: its size and, where GitHub has one, its SHA-256. A replaced file fails every new install of the model, as
-// Parakeet's did from 14.12.2026.
-// Owns: reading the pins and GitHub's asset lists, and the verdict. A Hugging Face address of one commit cannot be
-// replaced and is not asked for; any other kind of address is red until it has a check here.
-// Never: downloads a model, changes a pin or any file, or prints the token.
+// Daily watch for every speech model file in src/shared/model/local-speech-models.ts.
+// Owns: refusing movable pins and checking public availability, size and (for LFS) SHA-256 from Hugging Face's
+// file list at each exact revision. Never: fetches a model file, sends a token or changes the pins.
 //
-//   node scripts/speech-models-watch.mjs             red when a pin differs, or when GitHub could not be read
-//   node scripts/speech-models-watch.mjs --lenient   (pull requests) GitHub slow or limiting us: a warning, not red
+//   node scripts/speech-models-watch.mjs             red for a bad pin or an unreadable source
+//   node scripts/speech-models-watch.mjs --lenient   (pull requests) warn instead for an unreadable source
 
 import { fileURLToPath } from 'node:url';
 import * as catalog from '../src/shared/model/local-speech-models.ts';
 
-const RELEASE = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/releases\/download\/([\w.-]+)\/([\w.-]+)$/;
-const COMMIT = /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\//;
-const MAX_PAGES = 30; // 100 assets each
-
-class Unreadable extends Error {}
+const PIN = /^https:\/\/huggingface\.co\/([\w-][\w.-]*\/[\w-][\w.-]*)\/resolve\/([0-9a-f]{40})\/([\w-][\w.-]*)$/;
 
 /** Every model of the catalog that is downloaded, whatever list or constant it stands in. */
 export const pinnedModels = () => [...new Set(Object.values(catalog).flat().filter((entry) => entry?.download))];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** One GitHub API answer; null for 404. No answer or a server error is asked for three times, a limit only once. */
-async function read(url, { fetcher, headers, pause }) {
-  let why = 'gave no answer';
+/** One metadata request per revision. Retry network and server errors, not limits or a missing revision. */
+async function listing(repository, revision, fetcher, pause) {
+  const url = `https://huggingface.co/api/models/${repository}/revision/${revision}?blobs=true`;
+  let unread;
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await pause(attempt * 10_000);
+    if (attempt) await pause(attempt * 5_000);
     try {
-      const response = await fetcher(url, { headers, signal: AbortSignal.timeout(30_000) });
-      if (response.status === 404) return null;
-      if (response.ok) return await response.json();
-      why = `answered ${response.status}`;
-      if (response.status < 500) break;
+      const response = await fetcher(url, { signal: AbortSignal.timeout(20_000) });
+      if ([401, 404, 410].includes(response.status)) return { wrong: `not publicly available (HTTP ${response.status})` };
+      if (!response.ok) {
+        unread = `Hugging Face answered ${response.status}`;
+        if (response.status < 500) break;
+        continue;
+      }
+      const info = await response.json();
+      if (info.private || info.gated || info.disabled) return { wrong: 'not publicly downloadable' };
+      if (!info.sha || !Array.isArray(info.siblings)) return { unread: 'no revision or file list' };
+      if (info.sha !== revision) return { wrong: `Hugging Face returned a different revision: ${info.sha}` };
+      return { files: new Map(info.siblings.map((file) => [file.rfilename, file])) };
     } catch (error) {
-      why = `gave no answer (${error?.cause?.code ?? error?.name ?? 'unknown'})`;
+      unread = `Hugging Face gave no answer (${error?.cause?.code ?? error?.name ?? 'unknown'})`;
     }
   }
-  throw new Unreadable(`GitHub ${why}`);
+  return { unread };
 }
 
-/** The assets of one release by name; none when the release is gone. */
-async function assetsOf(repository, tag, api, http) {
-  const release = await read(`${api}/repos/${repository}/releases/tags/${tag}`, http);
-  const assets = new Map();
-  if (release === null) return assets;
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const list = await read(`${api}/repos/${repository}/releases/${release.id}/assets?per_page=100&page=${page}`, http);
-    if (!Array.isArray(list)) throw new Unreadable('GitHub gave no asset list');
-    for (const asset of list) assets.set(asset.name, asset);
-    if (list.length < 100) return assets;
-  }
-  throw new Unreadable(`the release ${tag} has more than ${MAX_PAGES * 100} assets`);
-}
-
-/** `wrong`: pins the source no longer serves. `unread`: pins nobody could check this time. */
-export async function compare({ models = pinnedModels(), token, api = 'https://api.github.com', fetcher = fetch, log = console.log, pause = sleep } = {}) {
-  const headers = {
-    accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'speech-models-watch',
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
-  };
-  const releases = new Map();
+/** `wrong`: bad or unavailable pins. `unread`: pins nobody could check this time. */
+export async function compare({ models = pinnedModels(), fetcher = fetch, log = console.log, pause = sleep } = {}) {
+  const revisions = new Map();
   const wrong = [];
   const unread = [];
-  for (const { id, download: { url, sha256, bytes } } of models) {
-    if (COMMIT.test(url)) { log(`${id}: pinned to one commit on Hugging Face, it cannot be replaced.`); continue; }
-    const found = RELEASE.exec(url);
-    if (!found) { wrong.push(`${id}: no check for this kind of address yet: ${url}`); continue; }
-    const [, repository, tag, name] = found;
-    const key = `${repository}@${tag}`;
-    if (!releases.has(key)) {
-      releases.set(key, await assetsOf(repository, tag, api, { fetcher, headers, pause }).catch((error) => {
-        if (error instanceof Unreadable) return error;
-        throw error;
-      }));
+  for (const { id, download: { parts } } of models) {
+    if (!parts.length) wrong.push(`${id}: no pinned files`);
+    for (const { file, url, bytes, sha256 } of parts) {
+      const label = `${id}: ${file}`;
+      const pin = PIN.exec(url);
+      if (!pin || pin[3] !== file) {
+        wrong.push(`${label} needs a Hugging Face URL pinned to a full commit and this filename`);
+        continue;
+      }
+      if (!Number.isSafeInteger(bytes) || bytes <= 0 || !/^[0-9a-f]{64}$/.test(sha256)) {
+        wrong.push(`${label} needs a byte count and SHA-256`);
+        continue;
+      }
+      const [, repository, revision] = pin;
+      const key = `${repository}@${revision}`;
+      if (!revisions.has(key)) revisions.set(key, await listing(repository, revision, fetcher, pause));
+      const source = revisions.get(key);
+      if (source.unread) { unread.push(`${label} at ${key}: ${source.unread}`); continue; }
+      if (source.wrong) { wrong.push(`${label} at ${key}: ${source.wrong}`); continue; }
+      const asset = source.files.get(file);
+      if (!asset) wrong.push(`${label} is missing at ${key}`);
+      else if (asset.size !== bytes || (asset.lfs && asset.lfs.sha256 !== sha256)) {
+        wrong.push(`${label} differs at ${key}. Pinned: ${bytes} bytes, sha256:${sha256}. Listed: ${asset.size} bytes, ${asset.lfs?.sha256 ?? 'no SHA-256'}.`);
+      } else log(`${label} matches (${asset.lfs ? 'size and SHA-256' : 'size; no SHA-256 listed'}).`);
     }
-    const assets = releases.get(key);
-    if (assets instanceof Unreadable) { unread.push(`${id}: ${assets.message}`); continue; }
-    const asset = assets.get(name);
-    if (!asset) wrong.push(`${id}: ${name} is no longer in the release ${tag} of ${repository}`);
-    else if (asset.size !== bytes || (asset.digest && asset.digest !== `sha256:${sha256}`)) {
-      wrong.push(`${id}: ${name} was replaced. Pinned: ${bytes} bytes, sha256:${sha256}. Served: ${asset.size} bytes, ${asset.digest || 'no SHA-256 listed'} (${asset.updated_at}).`);
-    } else log(`${id}: matches (${asset.digest ? 'size and SHA-256' : 'size; GitHub lists no SHA-256 for this file'}).`);
   }
   return { wrong, unread };
 }
@@ -92,17 +80,12 @@ export async function watch({ lenient = false, log = console.log, ...options } =
   const { wrong, unread } = await compare({ ...options, log });
   for (const line of wrong) log(`::error::${line}`);
   for (const line of unread) log(`::${lenient ? 'warning' : 'error'}::not checked – ${line}`);
-  if (wrong.length) log('A replaced file fails every new install. Look into the new one, pin its size and SHA-256 in src/shared/model/local-speech-models.ts and keep the old SHA-256 in `earlier` if installed copies are still good.');
   return wrong.length || (unread.length && !lenient) ? 1 : 0;
 }
 
 async function main() {
   try {
-    process.exitCode = await watch({
-      token: process.env.GITHUB_TOKEN,
-      api: process.env.GITHUB_API_URL || undefined,
-      lenient: process.argv.includes('--lenient'),
-    });
+    process.exitCode = await watch({ lenient: process.argv.includes('--lenient') });
   } catch (error) {
     console.error(`speech-models-watch: ${error.message}`);
     process.exitCode = 1;

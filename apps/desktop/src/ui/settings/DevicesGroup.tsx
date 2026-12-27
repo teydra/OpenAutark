@@ -1,7 +1,7 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
 // "Agents on this phone" (the full Android app only): the phone's own switch for agents (PhoneAgentsGroup.tsx).
 // "This phone" (a phone or browser only): install, notifications, delete from this phone; where the app has no such switch also shared files and
-// "Run agents on this phone" (PhonePcRow.tsx).
+// "Run agents on this phone" (PhonePcRow.tsx); first, in the website's Lite app only, "Whole version" (FullVersionRow, 24.12.2026).
 // "Devices" (2.1.163): each person with their picture, the one using this page first, and below them their devices
 // (device-people.ts), this one first and marked; a PC inside a phone's app stands under its phone. The company's other users with their
 // devices stand in one closed list below the person's own (OtherUsers, 23.12.2026): every user removes any device there, a CEO's too. A row says whether the device
@@ -16,7 +16,6 @@
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
-// "Companies" last (CompaniesField.tsx, 23.12.2026), folded: the person's companies on their other devices, each with "Add to this device".
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can start one.
 // Owns: these groups and rows. Never: shows keys or a link's secret as text.
@@ -40,12 +39,12 @@ import { can, session } from '../lib/session.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { forgetThisPhone, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
+import { phoneStatus } from '../pwa/phone-companies.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
-import { CompaniesField } from './CompaniesField.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, heldHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint, removeBody } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, IDS_HELP, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, OWN_CODES_HINT, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -57,6 +56,7 @@ import { phoneSwitchHint, switchedOnPhone, usePhoneAgents } from '../lib/agents-
 import { PhoneAgentsGroup, SharedFilesRow } from './PhoneAgentsGroup.tsx';
 import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
+import { removeQuestion } from './remove-question.tsx';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
 
@@ -85,12 +85,8 @@ export function useDevices() {
 
 export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 
-/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may, and its question. */
+/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may; its question is remove-question.tsx. */
 export const canRemove = (device: Device): boolean => device.status !== 'revoked' && can('devices.revoke'); // every user, any device, also the PC that answers this page (company/remove-self.ts)
-export const removeQuestion = (device: Device) => ({
-  title: `Remove ${device.name}?`, body: removeBody(device, deviceList.items.value, inNativeApp()), yes: 'Remove',
-  run: async () => { await rpc.call('devices.revoke', { id: device.id }); deviceList.reload(); }, // a colleague's phone hears no device events
-});
 
 /** Keep, for a device on hold: it lets it in, so it asks first; nothing is lost by it. */
 const keepQuestion = (device: Device) => ({
@@ -212,6 +208,21 @@ function OtherUsers(props: { persons: DevicePerson[]; ceo: boolean }) {
   );
 }
 
+/** The website's Lite app becomes the whole version by itself; the app alone says whether it can (never the one from Google Play). */
+function FullVersionRow() {
+  const inline = useInline();
+  if (phoneStatus.value === null || !nativeCan('fullVersion')) return null;
+  const get = () => void inline.run(() => {
+    if (!sendNative({ t: 'fullVersion' })) throw new Error('The app did not answer. Close Autark and open it again.');
+    return Promise.resolve();
+  });
+  return (
+    <Row label="Whole version" hint={FULL_VERSION_HINT} inline={inline}>
+      <button type="button" class="button small" disabled={inline.busy} onClick={get}>Get</button>
+    </Row>
+  );
+}
+
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
 function BrowserRows() {
   const inline = useInline();
@@ -229,6 +240,7 @@ function BrowserRows() {
   const hint = pushHint(current, { person: isPersonSession(), chat: can('messages.send'), iosTab, androidApp, nativeApp });
   return (
     <Group title={hereTitle()} id="settings-this-phone">
+      <FullVersionRow />
       {!isStandalone() && !isPhoneApp() && (
         <Row label="Install app" hint={installAvailable.value ? undefined : 'Use “Add to Home Screen” in the browser menu'}>
           {installAvailable.value && <button type="button" class="button ghost small" onClick={() => void promptInstall()}>Install</button>}
@@ -290,7 +302,6 @@ export function DevicesGroup() {
       {!asking && add}
       {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
-      <CompaniesField />
     </>
   );
 }

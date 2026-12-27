@@ -4,6 +4,8 @@
 // Owns: these gates. Never: reads settings, a clock or a device itself (all injected).
 
 export interface AdmitInput {
+  /** This PC was removed from the company: it answers for nobody there. */
+  removed?: boolean;
   answer: unknown;
   hours: unknown;
   /** Minutes since local midnight on the answering PC (0..1439). */
@@ -17,7 +19,7 @@ export interface AdmitInput {
 }
 
 export type Admission = { ok: true; agentId: string } | { ok: false; reason: AdmitReason };
-export type AdmitReason = 'off' | 'closed-hours' | 'bad-hours' | 'no-agent' | 'no-voice' | 'provider';
+export type AdmitReason = 'removed' | 'off' | 'closed-hours' | 'bad-hours' | 'no-agent' | 'no-voice' | 'provider';
 
 const minuteOf = (text: unknown): number => (typeof text === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? Number(text.slice(0, 2)) * 60 + Number(text.slice(3)) : NaN);
 
@@ -34,6 +36,7 @@ export function hoursAllow(hours: unknown, minute: number): boolean | 'bad' {
 }
 
 export function admit(input: AdmitInput): Admission {
+  if (input.removed) return { ok: false, reason: 'removed' };
   if (input.answer !== true) return { ok: false, reason: 'off' };
   const open = hoursAllow(input.hours, input.localMinute);
   if (open === 'bad') return { ok: false, reason: 'bad-hours' };
@@ -47,6 +50,7 @@ export function admit(input: AdmitInput): Admission {
 
 /** What each reason means, for the agent's status (never the caller). */
 export const ADMIT_REASON: Record<AdmitReason, string> = {
+  removed: 'this PC was removed from the company',
   off: 'answering is off',
   'closed-hours': 'outside the answering hours',
   'bad-hours': 'the answering hours cannot be read – set both from and to (HH:MM), not equal',

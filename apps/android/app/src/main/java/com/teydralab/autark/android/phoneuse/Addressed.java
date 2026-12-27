@@ -1,9 +1,10 @@
 // Owns: whether a line heard without "Hey Autark" was meant for me (gap b1 G2, owner: "always listening, no keyword – it
-// decides by itself when it is spoken to"). Hotword's second switch, "Without the words", lets VoiceStart begin a take at
-// any voice; the take's first seconds go to the same hearing as for the words (WakeCheck), and this says from their text
-// whether to keep it: my name ("Autark" in the spellings recognizers write, or a name the person gave) anywhere in them, or
-// a line that opens as a request or a question to someone present ("Kannst du …", "Erinnere mich …", "Can you …", "Remind
-// me …", "Wie spät …"). Talk about others, a story, a filler or a line to another person by name stays the people's own.
+// decides by itself when it is spoken to"). No switch starts such a take any more (Hotword.always; "Without the words" is gone
+// since 24.12.2026). Where VoiceStart begins one at any voice, its first seconds go to the same hearing as for the words
+// (WakeCheck), and this says from their text whether to keep it: my name ("Autark" in the spellings recognizers write, or a
+// name the person gave) anywhere in them, or a line that opens as a request or a question to someone present ("Kannst du
+// …", "Erinnere mich …", "Can you …", "Remind me …", "Wie spät …"). Talk about others, a story, a filler or a line to
+// another person by name stays the people's own.
 // Strict by intent: a take that was not meant for me folds away, a missed one costs a "Hey Autark".
 // Never: Android, audio, or the switch (Hotword).
 package com.teydralab.autark.android.phoneuse;

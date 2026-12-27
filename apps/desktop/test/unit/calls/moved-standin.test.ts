@@ -64,6 +64,7 @@ async function moving(begin?: (w: Awaited<ReturnType<typeof world>>) => string) 
     call, prepare: () => null, discard: () => undefined, engine: async () => ({ engine: 'codex-live' }), realtimeOn: () => false,
     live: ((chat, onEnd, output, id, there) => startLive(chat, onEnd, output, id, media, there)) as TalkDeps['live'],
     voice: (async (chat, id) => { try { await standIn.start(chat, id); return true; } catch { return false; } }) as TalkDeps['voice'],
+    microphone: async () => ({ close: () => undefined }),
     miss: ((_chat, miss) => { told.push(miss.why); }) as TalkDeps['miss'], error: (error: unknown) => { told.push((error as Error).message); }, pause: async () => undefined, move: async () => false,
   } as unknown as TalkDeps;
   return {

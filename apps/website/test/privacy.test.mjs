@@ -47,6 +47,13 @@ test('usage counting: no switch on a computer since 0.3.71 (D6), the Android app
   assert.ok(!html.includes('Linux, Android or iPhone'));
 });
 
+test('this website: Cloudflare delivers the pages, the app files come from GitHub as a controller of its own (24.12.2026)', () => {
+  const html = privacy(release.fallback);
+  const section = html.slice(html.indexOf('<h2 id="website">'), html.indexOf('<h2 id="rights">'));
+  for (const phrase of ['this site sends your browser on to GitHub', 'GitHub, Inc.', 'GitHub B.V.', 'as a controller in their own right', 'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement', 'the installer the Microsoft Store takes from us', 'for up to 31 days']) assert.ok(section.includes(phrase), phrase);
+  assert.ok(!section.includes('the download files are kept in our Cloudflare storage'));
+});
+
 test('quick dictation discloses native-app scope and the recording path to the linked computer', () => {
   const html = privacy(release.fallback);
   assert.match(html, /href="#quick-dictation"/);

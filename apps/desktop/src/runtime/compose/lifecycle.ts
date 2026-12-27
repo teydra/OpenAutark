@@ -10,8 +10,10 @@
 import { startupOwnership } from '../../host/company-ownership.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Host } from '../host.ts';
+import { newCompanyPending, openAsNewCompany } from '../portability/new-company.ts';
 import { applyPendingRestore, restorePending } from '../portability/restore.ts';
 import type { Network } from './network.ts';
+import { filesAt } from '../devices/sync/lane.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
 import { stopCloud } from './cloud.ts';
@@ -20,8 +22,8 @@ import { clearBrowserTmp } from '../secrets/browser-copy.ts';
 import type { Core } from './services.ts';
 
 /**
- * Applies a restore staged by system.restore (before createCore opens the database); true when
- * applied (applyPendingRestore logs the outcome with its details). Ownership conflicts stop startup with the marker intact.
+ * Puts a staged backup into this new company (portability/new-company.ts), before createCore opens the database; true when
+ * it did. A restore staged over an existing company stays refused (applyPendingRestore). Ownership conflicts stop startup with the marker intact.
  */
 export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, log: Logger, host: Pick<Host, 'extendBoot'>): Promise<boolean> {
   startupOwnership(paths.data).close();
@@ -29,6 +31,7 @@ export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, l
   if (restorePending(paths.data)) await host.extendBoot?.('restore').catch(() => undefined);
 
   try {
+    if (newCompanyPending(paths.data)) return openAsNewCompany(paths.data, log, { workspace: paths.workspace });
     return applyPendingRestore(paths.data, log, { workspace: paths.workspace });
   } catch (error) {
     log.error('staged restore failed', { error: String(error) });
@@ -45,13 +48,13 @@ export interface StopStep {
 /**
  * Stop order: the work state's last word, the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
  * watchers, the PC's cleaning, the client-facing servers with the device connections (meeting server, LAN
- * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
- * folder before its watcher, and the database last.
+ * answers) before the peer listener, the mesh, the work state again (nothing from outside can arrive after these), engines and
+ * child processes, the file owners of the data folder before its watcher, and the database last.
  */
 export function stopSteps(core: Core, network: Network): StopStep[] {
   const s = core.services;
   return [
-    { name: 'work state', run: () => core.workState.stop() }, // 12.1.3: the word before a turn is cut, for the next start
+    { name: 'work state', run: () => core.workState.stop(filesAt(s)) }, // 12.1.3: the word before a turn is cut, for the next start
     { name: 'restart pause', run: () => network.restartPause?.close() }, // 16.11.2026: its timer ends; nothing starts the dispatcher again
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close
@@ -67,12 +70,14 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'PC cleanup', run: () => network.cleanup?.stop() }, // before the computer service its closing runs through
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },
+    { name: 'plugin code', run: () => network.pluginCode?.stop() }, // before rpc and the processes: each is told to stop and awaited, so its folder is free
     { name: 'rpc', run: () => network.rpc.close() },
     { name: 'browser copies', run: () => clearBrowserTmp(s.paths.temp) }, // after rpc: no import can start anymore
     { name: 'devices', run: () => network.devices?.stop() }, // the meeting server connection, connect requests and LAN answers
     { name: 'peer', run: () => network.peer.close() },
     { name: 'http', run: () => network.http.close() },
     { name: 'mesh', run: () => core.mesh.close() },
+    { name: 'work state, last word', run: () => core.workState.last(core.scheduler.earliest(), filesAt(s)) }, // 24.12.2026: a line that came in since the first one
     { name: 'engines', run: () => core.engines.dispose() },
     { name: 'processes', run: () => core.supervisor.killAll() },
     { name: 'data lifecycle', run: () => s.dataLifecycle?.stop() }, // no retention pass after this
@@ -81,6 +86,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'memory budget', run: () => s.pcMemory?.stop() }, // the ledger of all companies here; this one's entry counts no longer once its process ended
     { name: 'system status', run: () => s.status?.stop() }, // Einfach-Runde 29.11.2026: STATUS.md follows the bus no longer
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
+    { name: 'plugins', run: () => { s.pluginStore?.stop(); return s.plugins?.stop(); } }, // <data>/plugins leaves the data folder watcher, no list is told any more
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher
     { name: 'settings file', run: () => s.settings?.close?.() }, // B-044: settings.json leaves the data folder watcher
     { name: 'agent core', run: () => s.agentCore?.stop() }, // wave 3: the agent folders (SYSTEM.md, Main Skills) leave the data folder watcher

@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, normalizeCodexResets, parseClaudeRateLimitEvent,
+  joinReading, mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, normalizeCodexResets, parseClaudeRateLimitEvent,
 } from '../../../src/runtime/accounts/limits.ts';
+import type { AccountLimits } from '../../../src/shared/model/providers.ts';
 import { longWindow, weeklyWindow, windowApplies, windowScope } from '../../../src/shared/model/plan-quota.ts';
 
 const NOW = Date.UTC(2026, 9, 21, 9, 0, 0);
@@ -170,6 +171,38 @@ test('21.11.2026 mergeLimits: a whole reading without a 5-hour window drops the 
   assert.equal(Object.hasOwn(mergeLimits(undefined, event), 'partial'), false);
   const codexWeeklyOnly = normalizeCodexLimits({ rateLimits: { primary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: SEC + 9 }, secondary: null } }, NOW + 3)!;
   assert.deepEqual(mergeLimits(previous, codexWeeklyOnly).windows.map((w) => w.name).sort(), ['weekly', 'weekly-opus']);
+});
+
+test('3.1.81 joinReading: a reading older than the limits takes back nothing reported since; a newer one is merged as ever', () => {
+  const five = (usedPercent: number) => ({ name: '5h', windowMinutes: 300, usedPercent, resetsAt: NOW + 9000 });
+  const week = (usedPercent: number) => ({ name: 'weekly', windowMinutes: 10080, usedPercent, resetsAt: NOW + 90_000 });
+  const opus = (usedPercent: number, resetsAt = NOW + 90_000) => ({ name: 'weekly-opus', windowMinutes: 10080, usedPercent, resetsAt });
+  const read = (readAt: number, ...windows: Array<ReturnType<typeof week>>): AccountLimits => ({ windows, readAt, accountWideReadAt: Object.fromEntries(windows.map((w) => [w.name, readAt])) });
+  const used = (limits: AccountLimits) => Object.fromEntries(limits.windows.map((w) => [w.name, w.usedPercent]));
+  const reading = read(NOW, week(40));
+
+  assert.deepEqual(joinReading(undefined, reading), reading);
+  const stored: AccountLimits = { windows: [five(100), week(20)], readAt: NOW + 20, accountWideReadAt: { '5h': NOW + 20, weekly: NOW - 600_000 }, overageUntil: NOW + 9000 };
+  const joined = joinReading(stored, reading);
+  assert.deepEqual(used(joined), { weekly: 40, '5h': 100 }, 'the week as the reading has it, the five hours as reported since');
+  assert.deepEqual([joined.readAt, joined.overageUntil, joined.accountWideReadAt], [NOW + 20, NOW + 9000, { weekly: NOW, '5h': NOW + 20 }]);
+  assert.equal(Object.hasOwn(joined, 'partial'), false, 'never stored');
+  assert.deepEqual(joinReading(joined, reading), joined, 'the same reading again changes nothing');
+  assert.equal(joinReading({ ...stored, readAt: NOW }, reading).overageUntil, NOW + 9000, 'as old as the reading: not taken back');
+  const newer = read(NOW + 21, week(41));
+  assert.deepEqual(joinReading(stored, newer), mergeLimits(stored, newer), 'a newer reading stands');
+
+  // a window without a time of its own (a model's, or one another device read) counts while it is used up
+  const untimed = (...windows: Array<ReturnType<typeof week>>) => used(joinReading({ windows, readAt: NOW + 20 }, reading));
+  assert.deepEqual(untimed(week(100)), { weekly: 100 });
+  assert.deepEqual(untimed(week(30)), { weekly: 40 });
+  const both = { ...reading, windows: [week(40), opus(10)] };
+  assert.equal(used(joinReading({ windows: [opus(100)], readAt: NOW + 20 }, both))['weekly-opus'], 100);
+  assert.equal(used(joinReading({ windows: [opus(100, NOW + 10)], readAt: NOW + 20 }, both))['weekly-opus'], 10, 'its reset has passed');
+
+  // limits from before the clock was set back would hold every reading off
+  const ahead = { ...stored, readAt: NOW + 11 * 60_000 };
+  assert.deepEqual(joinReading(ahead, reading), mergeLimits(ahead, reading));
 });
 
 test('2.1.118 longWindow: the week, on a plan that counts by the month alone the month; a passed reset is unknown', () => {

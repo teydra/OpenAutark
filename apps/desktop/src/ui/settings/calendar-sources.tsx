@@ -18,7 +18,7 @@ import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Button, Icon, Spinner } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, hoursProblem, linkValid, microsoftHint, microsoftIdValid, READ_ONLY_HINT, removeNote, showReadOnlyTag, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
 import { act, CLEAR, FormFoot, Group, InlineForm, Note, Row, TextField, Toggle, useAsync, useBusy, useInline, useLive, useSubmit } from './controls.tsx';
@@ -114,7 +114,7 @@ function AddRow(props: { label: string; hint: string; fields: Input[]; ready: (v
           <input key={key} class="set-input" type="text" autoComplete="off" spellcheck={false} {...field} value={values[key] ?? ''} disabled={busy}
             onInput={(event) => setValues((now) => ({ ...now, [key]: valueOf(event) }))} onKeyDown={(event) => { if (event.key === 'Enter') add(); }} />
         ))}
-        <button type="button" class="button small" disabled={!ready} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
+        <Button class="small" busy={busy} disabled={!ready} onClick={add}>Add</Button>
       </div>
     </Row>
   );
@@ -278,13 +278,13 @@ export function CalendarsGroup() {
   return (
     <Group title="Calendars"
       actions={can('calendar.sync') && sources.length > 0 && (
-        <button type="button" class="button ghost small" disabled={busy || syncing} onClick={() => void run(async () => { for (const source of await rpc.call('calendar.sync', {})) calendarSourceList.put(source); })}>
-          {syncing ? 'Syncing…' : 'Sync now'}
-        </button>
+        <Button variant="ghost" class="small" busy={busy || syncing} onClick={() => void run(async () => { for (const source of await rpc.call('calendar.sync', {})) calendarSourceList.put(source); })}>
+          Sync now
+        </Button>
       )}>
       {list.error && <Row label="Unavailable" hint={list.error} />}
       {/* the loading and empty rows reserve a hint line like a calendar's row: adding the first one moves nothing below */}
-      {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
+      {list.loading && !list.data && !list.error && <Row label={<Note><Spinner inline /></Note>} reserve />}
       {list.data && !sources.length && <Row label={<Note>No calendar connected</Note>} reserve />}
       {sources.map((source) => <SourceRow key={source.id} source={source} onChanged={reload} onConnect={connect} />)}
       {can('calendar.addIcs') && <AddLink onAdded={reload} />}

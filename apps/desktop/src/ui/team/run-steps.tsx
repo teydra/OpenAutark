@@ -2,7 +2,7 @@
 // a 24 px line – a fixed 16 px icon slot (a spinner while a call runs), the verb, the target with
 // an ellipsis –, red when it failed, a click opens its details below (input and output, the reasoning
 // summary, the answer's text). Lines per kind: tool calls (step-view.ts callStep),
-// "Thought · <headline>" (muted, shimmering while written), plans ("Plan · 2 of 5 done"), errors, the final answer's branch ("Answer · Kept
+// "Thought · <headline>" (muted, the loader while written), plans ("Plan · 2 of 5 done"), errors, the final answer's branch ("Answer · Kept
 // internal / Posted quietly / Posted"); an agent's update stays its text; the runtime's own notes (a switched model, a
 // compacted session …) read as their line (shared/text/run-notes.ts).
 // Owns: this markup. Never: shows more than the runtime journaled (outputs are already truncated and
@@ -76,13 +76,13 @@ function ToolEntry(props: { call: RunItem; result?: RunItem; live?: boolean }) {
   );
 }
 
-/** "Thought · <headline>", muted, shimmering while it is still written; opens to the summary. */
+/** "Thought · <headline>", muted, the loader in its icon's place while it is still written; opens to the summary. */
 function ThoughtEntry(props: { item: RunItem; live: boolean }) {
   const [open, setOpen] = useState(false);
   const line = thoughtLine(props.item, props.live);
   return (
-    <li class={`run-item reasoning${line.live ? ' live' : ''}`}>
-      <StepHead icon="brain" verb={line.verb} target={line.headline ? `· ${line.headline}` : undefined} open={open} onToggle={() => setOpen(!open)} />
+    <li class="run-item reasoning">
+      <StepHead icon="brain" running={line.live} verb={line.verb} target={line.headline ? `· ${line.headline}` : undefined} open={open} onToggle={() => setOpen(!open)} />
       {open && (
         <div class="run-item-body run-thought">
           {thoughtParts(line.text).map((part, index) => (part.heading ? <strong key={index}>{part.text}</strong> : <p key={index}>{part.text}</p>))}

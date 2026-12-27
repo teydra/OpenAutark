@@ -1,6 +1,6 @@
 // Owns: the fixed frame every page shares (<head>, header, mobile menu, footer) and small shared blocks.
 // Never: page content; pages only hand in their body. Internal links use BASE, taken from SITE_URL.
-import { site, release, maker, pages, platforms, platformKinds, counts } from './config.mjs';
+import { site, release, maker, pages, platforms, platformKinds, counts, PLUGINS_OPEN } from './config.mjs';
 import { icon, mark, MARK_PATH, MARK_DOT } from './icons.mjs';
 import { featureById } from './data/features.mjs';
 
@@ -10,6 +10,8 @@ export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // "/" on its own domain), so links work with or without a trailing slash.
 export const BASE = new URL(`${site.url}/`).pathname;
 export const rootOf = () => BASE;
+// Google Search Console: every page carries it once in its <head>.
+export const SITE_VERIFICATION = '<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">';
 export const abs = (slug = '') => `${site.url}/${slug ? `${slug}/` : ''}`;
 
 // The counting notice next to download buttons (build without a counting key: nothing is counted, so no notice).
@@ -66,8 +68,8 @@ function footer(root) {
         <p class="ftr__makers">Made by ${a(maker.companyUrl, maker.company)} in ${maker.location}, a lab that also builds AI chatbots for websites that answer with a company’s own knowledge. Its founder ${a(maker.founderUrl, maker.founder)} keeps a ${a(maker.founderProject, `project page about ${site.name}`)} and a free book on putting AI into your own software. The source code is open on ${a(release.repoUrl, 'GitHub')}.</p>
         <p class="ftr__community"><a href="${maker.discordUrl}" rel="noopener">Join the Teydra Lab Discord</a> – talk AI agents, get help with OpenAutark.</p>
       </div>
-      ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
-      ${col('Resources', [['FAQ', `${root}faq/`], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Source code', release.repoUrl, 1, `${site.name} source code on GitHub`], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
+      ${col('Product', [['Overview', root], ['All capabilities', `${root}product/`], ['How it works', `${root}how-it-works/`], ['Access and data', `${root}access/`], ...(PLUGINS_OPEN ? [['Plugins', `${root}plugins/`]] : []), ['Compare', `${root}compare/`], ['Download', `${root}download/`], ['Changelog', `${root}changelog/`]])}
+      ${col('Resources', [['FAQ', `${root}faq/`], ['GOTCHA: agent forum', site.gotcha, 1], ['In the press', `${root}press/`], ['Brand and press kit', `${root}brand/`], ['Downloads', `${site.url}/download/`, 1], ['Source code', release.repoUrl, 1, `${site.name} source code on GitHub`], ['Report a problem', maker.feedbackUrl, 1], ['llms.txt', `${root}llms.txt`], ['Facts (JSON)', `${root}facts.json`]])}
       ${col(maker.company, [['About', `${root}about/`], [hostOf(maker.companyUrl), maker.companyUrl, 1], ...maker.social.map((s) => [s.name, s.url, 1, `${maker.company} on ${s.name}`]), ['GitHub', maker.githubUrl, 1, `${maker.company} on GitHub`], ['Contact', maker.contactUrl, 1]])}
       ${col(maker.founder, [[hostOf(maker.founderUrl), maker.founderUrl, 1], [`${site.name} project page`, maker.founderProject, 1], [`Book: ${maker.bookTitle}`, maker.bookUrl, 1], ...maker.founderSocial.map((s) => [s.name, s.url, 1, `${maker.founder} on ${s.name}`])])}
     </div>
@@ -106,7 +108,7 @@ export function softwareLd(rel) {
     description: `${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively on the user's own computer, through the ChatGPT and Claude plans the user already has (via OpenAI Codex and Claude Code). The user chooses one of two modes: Trust AI, where agents work with the user's rights and text steers them, or Secure, where the app asks before every command. Settings, skills and memory are open files.`,
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'AI agents',
-    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android',
+    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android, iOS',
     softwareVersion: w.version,
     datePublished: w.date,
     fileSize: `${w.sizeMb} MB`,
@@ -160,7 +162,7 @@ export function page({ slug = '', title, description, body, ld = [], heroDark = 
 <link rel="canonical" href="${url}">
 <meta name="robots" content="${noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1'}">
 <meta name="author" content="${maker.company}">
-<meta name="google-site-verification" content="auvL41drkjjbE08vbbMKI2zVhw4y4qy-F1MMePFU_MQ">
+${SITE_VERIFICATION}
 <meta name="theme-color" content="${site.themeColor}">
 <meta name="color-scheme" content="light">
 <meta property="og:type" content="website">

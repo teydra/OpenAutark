@@ -8,6 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { createHash } from 'node:crypto';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { actorOf } from '../rpc/actor.ts';
 import { bad, id, ids, input, optText, text } from '../rpc/params.ts';
 import type { HandlerTable } from '../rpc/table.ts';
 import { registerTextCapture } from './text-capture.ts';
@@ -44,6 +45,7 @@ export function registerChatCapture(table: HandlerTable): void {
     const o = input(params);
     const request = { conversationId: id(o, 'conversationId'), clientId: id(o, 'clientId'), value: text(o, 'value', { max: 16_384, multiline: true }),
       description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }) };
+    actorOf(ctx).mayAct(request.conversationId);
     let calls = pending.get(ctx.services);
     if (!calls) { calls = new Map(); pending.set(ctx.services, calls); }
     const key = request.clientId;

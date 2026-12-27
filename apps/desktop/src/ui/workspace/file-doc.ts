@@ -78,6 +78,8 @@ export class FileDoc {
   /** The stamp last seen on disk. */
   private seen: string | undefined;
   private looking = false;
+  /** The stamp last seen on disk; changes only together with the state. */
+  get stamp(): string { return this.seen ?? ''; }
   /** Counts the edits: a Reload whose read crossed one keeps the newer text. */
   private typed = 0;
   /** A save was asked while one was outstanding: it follows on the stamp that one returns. */

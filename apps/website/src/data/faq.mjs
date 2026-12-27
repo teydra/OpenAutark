@@ -2,6 +2,7 @@
 // (shown on the home page until 26.11.2026; the short home page links to /faq/ instead).
 // Never: markup; answers are plain text so they work in HTML, JSON-LD and llms.txt alike.
 import { release } from '../config.mjs';
+import { iphoneCodeNote } from './install.mjs';
 
 const { app } = release;
 
@@ -43,9 +44,9 @@ export const faq = [
   { q: 'How do updates work?',
     a: `The app checks GitHub Releases every minute while the window is open and every 15 minutes from the tray. On Windows and Linux a small icon appears when an update exists; one click downloads it, verifies it against the SHA-512 in the update manifest, installs it and restarts. ${release.renamed ? 'On macOS the app replaces itself where macOS allows it, and otherwise the icon leads to the download. A Mac with a version from before the rename gets this one once by hand.' : 'On macOS the icon leads to the download for now, and you replace the app by hand.'}` },
   { q: 'Can I use it from my phone?',
-    a: 'Yes. On Android, install the app (an APK from the download page), choose Enter a code and type your My ID (Settings › Devices on any of your devices), compare the 4 digits and accept on that device; the phone then works in any network and belongs to your whole company, not one device. On an iPhone the app comes through TestFlight (not in the App Store yet) and pairs the same way, over the meeting server, in any network. Agents and data stay on your own computers either way.' },
+    a: 'Yes. On Android, start with Lite on the download page. Tap Enter ID and type your My ID from Settings › Devices on your computer. Tap Connect. If the 4 digits match, accept on your computer. The whole version lets agents use the phone’s screen if you allow it. On an iPhone, install the app from the App Store and connect it with your My ID the same way, over the meeting server, in any network. Agents and data stay on your own computers either way.' },
   { q: 'Can colleagues join my company?',
-    a: 'Yes. A colleague enters your Company ID (Settings › Devices) on their own device, and you accept them as a new person. They work in the chats and tasks they belong to, next to your agents, and the data stays on your company’s devices. This is early: it is built for one person first.' },
+    a: 'Yes. A colleague enters your Company ID (Settings › Devices) on their own device, and you accept them as a new person.' + (iphoneCodeNote && ` ${iphoneCodeNote}`) + ' They work in the chats and tasks they belong to, next to your agents, and the data stays on your company’s devices. This is early: it is built for one person first.' },
   { q: 'What hardware do I need?',
     a: 'Autark is built and tested against an ordinary 8 GB RAM laptop. The heavy AI work happens at your AI provider, unless you choose a local model.' },
   { q: 'Is Autark open source?',

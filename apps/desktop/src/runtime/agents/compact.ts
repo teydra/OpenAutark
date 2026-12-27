@@ -77,7 +77,7 @@ Then call compact again with what should change, any of (an id is as the list be
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
 - done: ids of the person's lines that are finished – they no longer stay; their chat keeps them.
 - replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
-The changes apply from my next turn. Nothing is lost: context.restore {id} reads any original, chat.read with query finds older lines.`;
+The changes apply from my next turn. Nothing is lost by it: context.restore {id} reads any original, chat.read with query finds older lines, both as long as the chat keeps them.`;
 
 export interface Fold {
   /** When it last changed; a turn starts fresh until a session has taken it (applied). */
@@ -103,6 +103,12 @@ export function readFold(db: Db, agentId: string, thread: string): Fold | undefi
 }
 
 export const foldPending = (fold: Fold | undefined): boolean => Boolean(fold && fold.at > (fold.applied ?? 0));
+
+/** Did the turn that began at `since` compact already? Its handover does not know what it reads after that, and the next turn starts from the handover. */
+export function foldedSince(db: Db, agentId: string, thread: string, since: number): boolean {
+  const fold = readFold(db, agentId, thread);
+  return fold !== undefined && foldPending(fold) && fold.at >= since;
+}
 
 /** A session took the fold as it stood at `at`. A newer change stays pending. */
 export function markApplied(db: Db, agentId: string, thread: string, at: number): void {

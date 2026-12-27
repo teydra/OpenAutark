@@ -127,6 +127,10 @@ public final class DraftSyncTest {
         boolean held, again;
         int gone;
         final List<String> tooBig = new ArrayList<>();
+        /** The unsent entries: each one's words and the names of its files. */
+        final List<String> apart = new ArrayList<>();
+        boolean full;
+        String diskAtEntry;
         final DraftSync sync = new DraftSync(this, Runnable::run);
 
         /** The app starts (again) with what `disk` and the recordings of before hold. */
@@ -136,12 +140,17 @@ public final class DraftSyncTest {
             phone.text = disk == null ? "" : Json.str(draft, "text");
             @SuppressWarnings("unchecked") Map<String, Object> state = (Map<String, Object>) draft.get("sync");
             phone.files.addAll(phone.sync.restore(state));
+            phone.comes(sounds);
+            return phone;
+        }
+
+        /** The recordings of before are in the line again: in the app a moment after its start (TodoButton.recoverTakes). */
+        void comes(TodoPost.Item... sounds) {
             for (TodoPost.Item sound : sounds) {
                 TodoPost.Item item = new TodoPost.Item(sound.kind, sound.path, sound.name, sound.mime, sound.bytes, sound.durationMs);
-                item.pc = phone.sync.known(new File(item.path).getName());
-                phone.files.add(item);
+                item.pc = sync.known(new File(item.path).getName());
+                files.add(item);
             }
-            return phone;
         }
 
         static Phone start() throws Exception { Phone phone = start(null); phone.sync.back(); return phone; }
@@ -162,6 +171,15 @@ public final class DraftSyncTest {
         }
         @Override public void gone(int count) { gone += count; }
         @Override public void tooBig(boolean files) { tooBig.add(files ? "files" : "words"); }
+
+        @Override public boolean apart(String place, String words, List<TodoPost.Item> own) {
+            if (full) return false;
+            diskAtEntry = disk;
+            List<String> names = new ArrayList<>();
+            for (TodoPost.Item item : own) names.add(item.name);
+            apart.add(words + " " + names);
+            return true;
+        }
 
         void hears(Pc pc) { if (sync.news(pc.event())) again = true; }
 
@@ -188,9 +206,21 @@ public final class DraftSyncTest {
             words();
             eventDuringRead();
             bothOffline();
+            noRoom();
+            stores();
+            agreedState();
+            took();
+            deletedThere();
+            recordingBeside();
+            deletedHere();
+            writtenAnew();
+            foundWords();
+            heardLater();
+            deletedRecording();
             lostAnswer();
             sent();
             recordings();
+            picks();
             restart();
             longRecording();
             missing();
@@ -256,10 +286,350 @@ public final class DraftSyncTest {
         equal("shared\nfrom the phone", phone.text, "and the line stays as it is");
         pc.up = true;
         phone.meet(pc, A);
-        equal("shared\nfrom the PC\nfrom the phone", phone.text, "both sides' words stand on the phone");
-        equal(phone.text, pc.text, "and on the PC");
-        equal(new HashSet<>(Arrays.asList("fi_page", "fi_" + voice.name)), new HashSet<>(ids(pc.files)), "both recordings stand on the PC");
-        equal(2, phone.files.size(), "and on the phone");
+        equal("shared\nfrom the PC", phone.text, "both wrote at the same place: the line is the page's");
+        equal(phone.text, pc.text, "on both sides");
+        equal(Arrays.asList("from the phone [" + voice.name + "]"), phone.apart, "the phone's words and recording are an unsent task of their own");
+        equal(Arrays.asList("fi_page"), ids(pc.files), "the recording is no part of the line");
+        equal(1, phone.files.size(), "on the phone, too");
+        check(String.valueOf(phone.diskAtEntry).contains("from the phone") && !phone.disk.contains("from the phone"), "first the entry is written, then the line without it");
+    }
+
+    /** There is no room for an entry: the words stand under the line as before. */
+    private static void noRoom() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "shared";
+        phone.meet(pc, A);
+        phone.text = "shared\nfrom the phone";
+        TodoPost.Item voice = phone.record(3);
+        pc.write("shared\nfrom the PC");
+        phone.full = true;
+        phone.hears(pc);
+        phone.meet(pc, A);
+        equal("shared\nfrom the PC\nfrom the phone", phone.text, "nothing is lost");
+        equal(phone.text, pc.text, "on both sides");
+        equal(Arrays.asList("fi_" + voice.name), ids(pc.files), "with its recording");
+    }
+
+    /** What he deleted or sent stays gone when another PC of the company answers. */
+    private static void stores() throws Exception {
+        Pc one = new Pc(), two = new Pc();
+        two.store = "store_two";
+        two.rev = 4;
+        Phone phone = Phone.start();
+        phone.text = "water the plants";
+        TodoPost.Item voice = phone.record(3);
+        phone.meet(one, A);
+        phone.sync.news(null);
+        two.has.add("fi_" + voice.name);
+        phone.meet(two, A); // the other PC of the same company has it now, too
+        check(two.text.equals("water the plants") && two.files.size() == 1, "both PCs have the line");
+        phone.text = ""; // deleted
+        phone.files.clear();
+        phone.meet(two, A);
+        phone.text = "buy paint";
+        phone.meet(two, A);
+        Phone again = Phone.start(phone.disk);
+        again.sync.back();
+        again.sync.news(null);
+        again.meet(one, A); // the first PC still has the old line
+        check(again.text.equals("buy paint") && again.files.isEmpty() && again.apart.isEmpty(), "deleted words and recordings do not come back from the other PC: " + again.text + again.files.size());
+        check(one.text.equals("buy paint") && one.files.isEmpty(), "they leave it as well: " + one.text);
+        for (int i = 0; i < 6; i++) { // only the newest few are remembered
+            Pc more = new Pc();
+            more.store = "store_more_" + i;
+            again.sync.news(null);
+            again.text = "words " + i;
+            again.meet(more, A);
+        }
+        @SuppressWarnings("unchecked") Map<String, Object> side = (Map<String, Object>) ((Map<String, Object>) again.sync.state().get("sides")).get(A);
+        equal(DraftSync.STORES - 1, ((List<?>) side.get("others")).size(), "besides the current one");
+        side.remove("others"); // a file of an app from before
+        Phone old = Phone.start(Json.write(Json.map("text", "words 5", "sync", again.sync.state())));
+        old.sync.back();
+        check(old.text.equals("words 5") && !old.sync.dirty(), "an older file reads as before");
+        Pc left = new Pc(), right = new Pc();
+        right.store = "store_right";
+        Phone short1 = Phone.start();
+        short1.text = "rake the leaves behind the shed";
+        short1.meet(left, A);
+        short1.sync.news(null);
+        short1.meet(right, A);
+        short1.text = "rake"; // shortened while the other PC is linked
+        short1.meet(right, A);
+        short1.sync.news(null);
+        short1.meet(left, A);
+        check(short1.text.equals("rake") && left.text.equals("rake") && short1.apart.isEmpty(), "shortened words stay short on the first PC, too: " + short1.text);
+    }
+
+    /** Sent exactly as agreed: the state names the send, once. */
+    private static void agreedState() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        check(phone.sync.agreed(A) == null, "nothing agreed");
+        phone.text = "buy milk";
+        TodoPost.Item voice = phone.record(3);
+        check(phone.sync.agreed(A) == null, "the PC has not seen it");
+        phone.meet(pc, A);
+        Map<String, Object> state = phone.sync.agreed(A);
+        check("store_1".equals(state.get("store")) && state.get("rev").equals(pc.rev), "the agreed state: " + state);
+        check(phone.sync.agreed(B) == null, "never for another company");
+        phone.text = "buy milk ";
+        check(phone.sync.agreed(A) == null, "other words are another send");
+        phone.text = "buy milk";
+        TodoPost.Item more = phone.record(3);
+        check(phone.sync.agreed(A) == null, "a recording the PC does not have, too");
+        phone.files.remove(more);
+        phone.files.remove(voice);
+        check(phone.sync.agreed(A) == null, "and one that was removed");
+        phone.files.add(voice);
+        phone.sync.sent(phone.sync.agreed(A));
+        phone.keep();
+        check(phone.sync.agreed(A) == null, "written once more it is another task");
+        phone.text = "";
+        phone.files.clear();
+        phone.keep();
+        Phone again = Phone.start(phone.disk);
+        again.sync.back();
+        again.text = "buy milk";
+        again.files.add(voice);
+        check(again.sync.agreed(A) == null, "after a restart, too");
+        again.text = "";
+        again.files.clear();
+        again.meet(pc, A);
+        again.text = "buy milk";
+        again.meet(pc, A);
+        check(((Long) again.sync.agreed(A).get("rev")) > (Long) state.get("rev"), "a later state has its own id");
+    }
+
+    /** The page sends the shared line: it leaves the phone's without a PC. */
+    private static void took() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item voice = phone.record(3);
+        phone.meet(pc, A);
+        pc.up = false;
+        phone.sync.took("store_1", pc.rev + 1);
+        phone.sync.took("store_2", pc.rev);
+        equal("buy milk", phone.text, "another state is not this one");
+        phone.text = "buy milk\ncall Ben";
+        phone.held = true;
+        phone.sync.took("store_1", pc.rev);
+        equal("buy milk\ncall Ben", phone.text, "nothing changes while it is held");
+        Phone again = Phone.start(phone.disk, voice); // Android ended the app
+        again.sync.back();
+        again.sync.leave();
+        for (Phone each : new Phone[] { phone, again }) {
+            each.held = false;
+            each.sync.leave();
+            equal("call Ben", each.text, "what the page took leaves the line, what came since stays");
+            check(each.files.isEmpty(), "with its recording");
+        }
+        phone.text = "buy milk";
+        phone.sync.took("store_1", pc.rev);
+        equal("buy milk", phone.text, "said twice, it takes nothing written since");
+        phone.text = "";
+        pc.up = true;
+        phone.meet(pc, A);
+        check(pc.text.isEmpty() && pc.files.isEmpty(), "and the PC hears it");
+    }
+
+    /** Deleted on the Tasks page while the PC is away: gone here at once, and nothing else. */
+    private static void deletedThere() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        phone.meet(pc, A);
+        pc.up = false;
+        long rev = pc.rev;
+        phone.sync.gone("store_1", rev + 1, true, List.of());
+        phone.sync.gone("store_2", rev, true, List.of());
+        equal("buy milk", phone.text, "another state is not this one");
+        phone.sync.gone("store_1", rev, false, List.of("fi_" + one.name, "fi_unknown"));
+        check(phone.files.equals(List.of(two)) && phone.text.equals("buy milk"), "one recording goes, the other and the words stay");
+        phone.text = "buy milk\ncall Ben";
+        TodoPost.Item later = phone.record(3);
+        phone.held = true;
+        phone.sync.gone("store_1", rev, true, List.of("fi_" + one.name, "fi_" + two.name));
+        equal("buy milk\ncall Ben", phone.text, "nothing changes while it is held");
+        Phone again = Phone.start(phone.disk, two, later); // Android ended the app
+        again.sync.back();
+        again.sync.leave();
+        for (Phone each : new Phone[] { phone, again }) {
+            each.held = false;
+            each.sync.leave();
+            equal("call Ben", each.text, "the deleted words leave, what was written since stays");
+            check(each.files.size() == 1 && each.files.get(0).name.equals(later.name), "and so does a recording made since");
+        }
+        phone.text = "buy milk";
+        phone.sync.gone("store_1", rev, true, List.of());
+        equal("buy milk", phone.text, "said twice, it takes nothing written since");
+        check(phone.sync.agreed(A) == null, "and that is no agreed line to send");
+        phone.text = "call Ben";
+        pc.up = true;
+        phone.meet(pc, A);
+        check(pc.text.equals("call Ben") && ids(pc.files).equals(List.of("fi_" + later.name)), "the PC hears it: nothing comes back");
+        equal("call Ben", phone.text, "nor here");
+        check(!phone.sync.dirty() && phone.sync.gone(A) == null, "both agree again");
+    }
+
+    /** The bubble just started again when the page deletes a recording that stands beside words: it goes, the words stay. */
+    private static void recordingBeside() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        phone.meet(pc, A);
+        pc.up = false;
+        long rev = pc.rev;
+        Phone again = Phone.start(phone.disk);
+        again.sync.gone("store_1", rev, false, List.of("fi_" + one.name)); // before its recordings are back in the line
+        Phone later = Phone.start(again.disk == null ? phone.disk : again.disk); // and Android ended the app once more
+        for (Phone each : new Phone[] { again, later }) {
+            each.comes(one, two);
+            each.sync.back();
+            each.sync.leave();
+            check(each.files.size() == 1 && each.files.get(0).name.equals(two.name), "only that recording is gone");
+            equal("buy milk", each.text, "the words beside it stay");
+            check(!DraftSync.silent(each.files, each.went), "one recording is still back");
+            each.sync.gone("store_1", rev, false, List.of("fi_" + one.name, "fi_" + two.name));
+            check(each.files.isEmpty() && each.text.equals("buy milk"), "the last recording goes, the words still stay");
+            check(DraftSync.silent(each.files, each.went), "nothing says any more that a recording is back");
+        }
+        pc.up = true;
+        later.meet(pc, A);
+        check(pc.files.isEmpty() && later.files.isEmpty(), "with the PC back it stays gone");
+        check(pc.text.equals("buy milk") && later.text.equals("buy milk"), "and the words are on both");
+    }
+
+    /** Deleted here while the PC is away: the page is told, by what the two last agreed on. */
+    private static void deletedHere() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "buy milk";
+        TodoPost.Item one = phone.record(3), two = phone.record(3);
+        check(phone.sync.gone(A) == null, "nothing agreed: nothing to tell");
+        phone.meet(pc, A);
+        check(phone.sync.gone(A) == null, "nothing deleted");
+        pc.up = false;
+        phone.files.remove(one);
+        equal(Json.map("store", "store_1", "rev", pc.rev, "files", List.of("fi_" + one.name)), phone.sync.gone(A), "one of two recordings");
+        check(phone.sync.gone(B) == null, "never to another company's page");
+        phone.text = "buy bread";
+        phone.sync.rest();
+        check(!phone.sync.gone(A).containsKey("text"), "changed words are not deleted ones");
+        phone.text = "";
+        check(!phone.sync.gone(A).containsKey("text"), "an empty field may be about to be written anew");
+        phone.held = true;
+        phone.sync.rest();
+        check(phone.sync.gone(A) == null, "a held line says nothing");
+        phone.held = false;
+        phone.sync.rest();
+        Map<String, Object> all = Json.map("store", "store_1", "rev", pc.rev, "text", true, "files", List.of("fi_" + one.name));
+        equal(all, phone.sync.gone(A), "it stayed empty: the words are deleted");
+        Phone again = Phone.start(phone.disk, two);
+        check(again.sync.gone(A) == null, "not before the recordings are back");
+        again.sync.back();
+        equal(all, again.sync.gone(A), "after a restart, too");
+        again.text = "call Ben";
+        equal(all, again.sync.gone(A), "new words change nothing about the old ones");
+        pc.up = true;
+        again.meet(pc, A);
+        check(pc.text.equals("call Ben") && ids(pc.files).equals(List.of("fi_" + two.name)), "the PC has what is left");
+        check(again.sync.gone(A) == null, "and nothing is left to tell");
+    }
+
+    /** After the words were deleted on both sides, the same ones written again are new: they stay, whoever meets the PC first. */
+    private static void writtenAnew() throws Exception {
+        for (String words : new String[] { "buy milk", "buy milk tomorrow", "" }) for (int other = 0; other < 5; other++) {
+            Pc pc = new Pc();
+            Phone phone = Phone.start();
+            phone.text = "buy milk";
+            phone.meet(pc, A);
+            pc.up = false;
+            phone.sync.gone("store_1", pc.rev, true, List.of());
+            equal("", phone.text, "deleted on the page");
+            phone.text = words;
+            phone.keep();
+            if (other == 1) pc.write(""); // the page met the PC first
+            if (other == 2) pc.write("buy milk", "fi_photo"); // a window that never heard of it added a file
+            if (other == 3) pc.write("buy milk\ncall Ben"); // or wrote on
+            if (other == 4) pc.write("buy milk and bread");
+            long before = pc.rev;
+            pc.up = true;
+            Phone again = Phone.start(phone.disk);
+            again.sync.back();
+            again.hears(pc);
+            again.meet(pc, A);
+            String at = "'" + words + "' " + other;
+            equal(again.text, pc.text, "both sides agree: " + at);
+            if (other < 3) equal(words, pc.text, "deleted stays deleted, written anew stays: " + at);
+            else {
+                equal(other == 3 ? "call Ben" : "and bread", pc.text, "what that window wrote stays, the deleted words do not: " + at);
+                equal(words.isEmpty() ? List.of() : List.of(words + " []"), again.apart, "written anew here, too, it is a task of its own: " + at);
+            }
+            if (other == 0) equal(before + (words.isEmpty() ? 1 : 2), pc.rev, "first a line without words, so nobody takes the new ones for the old: " + at);
+            equal(other == 2 ? List.of("fi_photo") : List.of(), ids(pc.files), "the added file stays: " + at);
+        }
+    }
+
+    /** A recording the phone turned into words is not a deleted one, and the page's deletion takes no words whose recording it kept. */
+    private static void foundWords() throws Exception {
+        for (boolean both : new boolean[] { false, true }) {
+            Pc pc = new Pc();
+            Phone phone = Phone.start();
+            phone.text = "today";
+            TodoPost.Item voice = phone.record(3);
+            phone.meet(pc, A);
+            pc.up = false;
+            phone.sync.heard(voice.pc, "today", "today\nbuy milk");
+            phone.text = "today\nbuy milk";
+            phone.files.clear();
+            phone.keep();
+            check(phone.sync.gone(A) == null, "its words stand here: the page keeps the recording");
+            phone.sync.gone("store_1", pc.rev, true, both ? List.of("fi_" + voice.name) : List.of());
+            equal(both ? "" : "buy milk", phone.text, both ? "the whole line is deleted, better words and all" : "only the words of the page's line go");
+            pc.up = true;
+            phone.meet(pc, A);
+            equal(phone.text, pc.text, "the PC has the same");
+        }
+    }
+
+    /** Words the phone found later in a recording are no change of his. */
+    private static void heardLater() throws Exception {
+        for (boolean kept : new boolean[] { false, true }) {
+            Pc pc = new Pc();
+            Phone phone = Phone.start();
+            phone.text = "today";
+            TodoPost.Item voice = phone.record(3);
+            phone.meet(pc, A);
+            phone.sync.heard(voice.pc, "today", "today\nbuy milk");
+            phone.text = "today\nbuy milk";
+            phone.files.clear();
+            phone.keep();
+            if (kept) pc.write("", "fi_" + voice.name); else pc.write(""); // the page deleted the line meanwhile
+            Phone again = Phone.start(phone.disk);
+            again.sync.back();
+            again.hears(pc);
+            again.meet(pc, A);
+            equal(kept ? "buy milk" : "", again.text, kept ? "a recording the page kept is not lost with its words" : "a deleted line does not come back with better words");
+        }
+    }
+
+    /** He deleted a recording and Android ended the app before draft.json was written. */
+    private static void deletedRecording() throws Exception {
+        Pc pc = new Pc();
+        Phone phone = Phone.start();
+        phone.text = "kept";
+        TodoPost.Item voice = phone.record(3);
+        phone.meet(pc, A);
+        Phone again = Phone.start(phone.disk);
+        again.sync.known(new File(voice.path).getName()); // BubbleSound.gone says so
+        again.sync.back();
+        again.meet(pc, A);
+        check(again.files.isEmpty() && pc.files.isEmpty() && pc.text.equals("kept"), "it comes back from nowhere, and leaves the PC");
     }
 
     private static void lostAnswer() throws Exception {
@@ -318,6 +688,69 @@ public final class DraftSyncTest {
         equal("and Dora", phone.text, "sent there, written on here: only the new words are unsent");
         equal("and Dora", pc.text, "on both sides");
         check(phone.files.isEmpty() && phone.went.contains(next), "the recording the PC sent leaves the phone");
+    }
+
+    private static void picks() throws Exception {
+        File folder = new File(root, "outbox");
+        Outbox box = new Outbox(folder);
+        File cached = new File(root, "copy");
+        Files.write(cached.toPath(), new byte[] { 1, 2, 3 });
+        File file = box.pick(cached);
+        Phone phone = Phone.start();
+        check(phone.sync.bindPick(A), "a pick pins the company before a connection");
+        phone.files.add(new TodoPost.Item(TodoPost.Item.FILE, file.getPath(), "image.png", "image/png", 3, 0, "private", true, "Review", null));
+        check(!phone.sync.bindPick(B), "a pick cannot switch companies");
+        box.keepDraft(new Outbox.Draft("", 0, null, null, phone.sync.state()));
+        check(!cached.exists() && file.isFile() && box.isEmpty(), "a pick leaves the cache, not a Send");
+        check(box.picked("../copy", 3) == null && box.picked(file.getName(), 2) == null, "paths and incomplete files cannot return");
+        Outbox restarted = new Outbox(folder);
+        Map<String, Object> state = restarted.draft().sync;
+        Phone next = Phone.start();
+        next.sync.restore(state);
+        check(next.sync.destination(B, false) == null && next.sync.destination(A, true) == null, "no target on lock or in B");
+        check(next.sync.offers(A, false) && !next.sync.offers(A, true) && !next.sync.offers(B, false),
+                "files behind Return to draft hold back only the words typed beside that button");
+        BubbleNow.Row row = next.sync.destination(A, false);
+        check(row.task && row.id.equals("private") && row.title.equals("Review") && row.people, "safe offline recipient");
+        check(next.sync.picks(restarted, B, row, false).isEmpty()
+                && next.sync.picks(restarted, A, row, true).isEmpty()
+                && next.sync.picks(restarted, A, null, false).isEmpty()
+                && next.sync.picks(restarted, A, BubbleNow.Row.chat("private", "other", "", 0), false).isEmpty(),
+                "another company, a lock, a new task and a chat with the same id cannot show it");
+        check(!next.sync.bindPick(B) && next.sync.parked(), "a hidden pick keeps its company");
+        next.meet(new Pc(), B);
+        restarted.keepDraft(new Outbox.Draft("", 0, null, null, next.sync.state()));
+        check(restarted.draft().sync.containsKey("picks") && file.isFile(), "other destinations preserve the copy");
+        next.files.addAll(next.sync.picks(restarted, A, row, false));
+        TodoPost.Item back = next.files.get(0);
+        check(back.name.equals("image.png") && back.pickChat.equals("private") && back.path.equals(file.getPath()), "a pick alone survives a restart");
+        Pc other = new Pc();
+        next.meet(other, B);
+        check(other.calls.isEmpty(), "nothing goes to another company");
+        Pc pc = new Pc();
+        pc.up = false;
+        check(next.meet(pc, A) && file.isFile(), "offline keeps the file for retry");
+        pc.up = true;
+        next.sync.round((method, params) -> {
+            if (method.equals("files.uploadChunk")) equal("private", params.get("conversationId"), "staged in its chat");
+            return pc.call(method, params);
+        }, A);
+        check(back.pc != null && pc.files.isEmpty(), "staged for Send only, never on the shared Tasks line");
+        restarted.keepDraft(new Outbox.Draft("", 0, null, null, next.sync.state()));
+        Map<String, Object> saved = restarted.draft().sync;
+        Phone again = Phone.start();
+        again.sync.restore(saved);
+        TodoPost.Item uploaded = again.sync.picks(restarted, A, row, false).get(0);
+        check(uploaded.fits("private", true, false, null) && !uploaded.fits("private", true, true, null)
+                && !uploaded.fits("other", true, false, null), "the same scope applies at Send");
+        Object session = new Object();
+        TodoPost.Item photo = new TodoPost.Item(TodoPost.Item.PHOTO, "path", "new", "image/jpeg", 2, 0, "", false, "", session);
+        check(photo.fits("", false, true, session) && !photo.fits("", false, true, new Object())
+                && !new TodoPost.Item(TodoPost.Item.PHOTO, "path", "old", "image/jpeg", 2, 0, "").fits("", false, true, session),
+                "only this lock session's new camera shot can go from the lock screen");
+        equal(DraftMerge.id(back.pc), DraftMerge.id(uploaded.pc), "no second upload after restart");
+        restarted.forget(A);
+        check(!file.exists() && restarted.draft() == null, "Forget also clears private copies");
     }
 
     private static void recordings() throws Exception {
@@ -430,6 +863,11 @@ public final class DraftSyncTest {
         phone.meet(pc, A);
         check(pc.calls.isEmpty() && phone.text.equals("typed on the lock screen"), "locked or sending: nothing is shown or saved");
         phone.held = false;
+        TodoPost.Item first = phone.record(3);
+        phone.meet(pc, A);
+        check(pc.files.isEmpty() && pc.text.equals("from the PC") && phone.text.equals(pc.text), "unlocked: the page's line: " + pc.text);
+        equal(Arrays.asList("typed on the lock screen [" + first.name + "]"), phone.apart, "and what was typed here on its own, its recording goes up with it");
+        equal(0, pc.count("files.uploadChunk"), "not with the line");
         TodoPost.Item voice = phone.record(TodoPost.CHUNK * 2);
         pc.during = method -> { if (method.equals("files.uploadChunk")) phone.held = true; };
         phone.meet(pc, A);
@@ -437,7 +875,7 @@ public final class DraftSyncTest {
         pc.during = method -> {};
         phone.held = false;
         phone.meet(pc, A);
-        check(pc.files.size() == 1 && pc.text.equals("from the PC\ntyped on the lock screen"), "unlocked: both stand: " + pc.text);
+        check(pc.files.size() == 1 && pc.text.equals("from the PC"), "unlocked: it stands there");
         equal(2, pc.count("files.uploadChunk"), "without a second upload");
     }
 
@@ -591,7 +1029,7 @@ public final class DraftSyncTest {
         check(start.contains("UseLink.onDraft(event -> main.post(() -> { if (shared.news(event)) syncDraft(); }));"), "an event starts a round");
         check(start.contains("for (TodoPost.Item item : shared.restore(before.sync)) post.keep(item);"), "the agreement and the PC's files come back with the words");
         check(close.contains("UseLink.onDraft(null);") && close.contains("syncWork.shutdownNow();") && close.contains("main.removeCallbacks(draftRound);"), "closing ends the rounds");
-        check(button.contains("shared.news(null); // and the line meets the PC's\n            syncDraft();"), "a link starts a round");
+        check(between(button, "private void sync()", "\n    }").contains("shared.news(null); // and the line meets the PC's\n") && between(button, "private void sync()", "\n    }").contains("syncDraft();"), "a link starts a round");
         check(between(button, "private void open()", "private void collapse()").contains("shared.news(null);\n        syncDraft();"), "opening the bubble reads the PC's line");
         check(between(button, "private void setBusy(", "\n    }").contains("if (!on) { joinLater(); syncDraft(); }"), "what waited for a send meets after it (the camera's shots too)");
         check(button.contains("return closed || busy || !BubbleLock.readable(locked());"), "a locked phone shows and sends nothing of it");
@@ -605,12 +1043,21 @@ public final class DraftSyncTest {
         check(recover.indexOf("attach(sound.list())") > 0 && recover.indexOf("attach(sound.list())") < recover.indexOf("shared.back();"), "the recordings are back before anything is compared");
         check(between(button, "private boolean attach(List", "private void dropFile").contains("item.pc = shared.known(one.file.getName());"), "a recording that was up stays the same one");
         String drop = between(button, "private void dropFile(", "\n    }");
-        check(drop.contains("if (item.here()) new File(item.path).delete();"), "a file of the PC has nothing to delete here");
+        check(drop.contains("if (!item.here()) return;"), "a file of the PC has nothing to delete here");
+        check(drop.indexOf("sound.drop(file);") > 0 && drop.indexOf("sound.drop(file);") < drop.indexOf("keepDraft();") && drop.indexOf("keepDraft();") < drop.indexOf("afterDraft(() -> sound.forgotten(name));"), "a deleted recording stays marked until the draft without it is written");
+        check(recover.indexOf("shared.known(name)") > 0 && recover.indexOf("shared.known(name)") < recover.indexOf("shared.back();"), "the PC's copy of a deleted recording does not bring it back");
         String forget = between(button, "void forgetDraft(String origin)", "private void draftSent()");
         check(forget.contains("shared.forget();") && forget.indexOf("shared.forget();") < forget.indexOf("draftSent();"), "Forget ends the agreement before it clears the line");
         check(button.contains("if (!item.here() && !shares) throw new Failed("), "a file of another company's PC is never sent to this one");
-        check(between(button, "private void recoverHold(", "\n    }").contains("setText(SpokenAudio.join(currentText(), text));"), "a hold's words join the draft");
-        check(between(button, "private void roundEnded(", "\n    }").contains("recoverTakes();"), "a refused task's recordings come back with its words");
+        check(between(button, "private void recoverHold(", "\n    }").contains("waitAlone(company(), text, voice, said,") && !between(button, "private void recoverHold(", "\n    }").contains("setText("), "a hold that did not go out is an entry of its own, never a part of the draft");
+        check(!between(button, "private void holdCut(", "\n    }").contains("attach(") && between(button, "private void holdCut(", "\n    }").contains("waitAlone(company(), words, voice, said,"), "nor is one that was cut off");
+        String round = between(button, "private void roundEnded(", "\n    }");
+        check(!round.contains("recoverTakes()") && !round.contains("setText(") && !round.contains("attach("), "nothing of a refused task flows back into the draft");
+        String alone = between(button, "private void waitAlone(String company,", "\n    }");
+        check(alone.indexOf("put(company, text, said, null, voice,") > 0 && alone.indexOf("put(company, text, said, null, voice,") < alone.indexOf("if (done && taken != null) taken.run();") && alone.indexOf("putWords(text)") > alone.indexOf("if (stands) waitsChanged();"), "its take goes once the entry stands, and the draft has the words only when it does not");
+        String send = between(button, "private void submit(String text,", "private Outbox.Entry put(");
+        check(send.contains("boolean line = to == null && at <= 0 && text.equals(currentText().trim());") && send.contains("line ? shared.agreed(company()) : null, true);") && !send.contains("picture.omitted() &&") && send.indexOf("shared.sent(state);") > send.indexOf("entry = put(") && send.indexOf("shared.sent(state);") < send.indexOf("draftSent();"), "the line as agreed leaves the page too, with a screenshot as well");
+        check(between(button, "private Outbox.Entry put(", "\n    }").contains("boolean exact = same && body.equals(text) && parts.size() == from.files().size();"), "only with nothing added it goes under its one id");
         check(button.contains("new Outbox.Refused(refused.getMessage(), refused.code)"), "the outbox hears why");
     }
 

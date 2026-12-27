@@ -23,13 +23,13 @@
 // {t:'removed'} (23.12.2026): a linked phone's rights here ended – removed, its person's access ended, or given to somebody this
 // PC does not serve. Its channels hear it before they close (phones/link.ts); the app lets the company's plan login go. Only
 // with gone:true did the company let the phone go: then the app says so and offers adding it again (2.1.199).
-// The bytes per phone and path are counted (phone-traffic.ts) for Settings › Devices, the daily log line and one
-// STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
+// The bytes per phone and path are counted (phone-traffic.ts; what they were: phone-kinds.ts) for Settings › Devices, the
+// daily log line and one STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
 // token, a PC's sync, or serves anything but frames.
 
 import type { Logger } from '../../contracts.ts';
-import { REFUSED_CLOSE, acceptSecure, type SecureChannel, type SocketLike } from '../channel.ts';
+import { REFUSED_CLOSE, acceptSecure, type CloseWhy, type SecureChannel, type SocketLike } from '../channel.ts';
 import { FRAMES_PROTOCOL, type Signer } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
 import { isMark, type Leave } from '../../../shared/company/index.ts';
@@ -67,6 +67,8 @@ export interface PhoneBridgeDeps {
 
 /** How long a live phone has to answer that it heard the leave (an older app does not answer). */
 const HEARD_MS = 3_000;
+
+const keyOf = (pub: Uint8Array): string => Buffer.from(pub).toString('base64url');
 
 /** The device id behind a key, when it is a phone that may link here. */
 type Trust = (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>;
@@ -110,9 +112,12 @@ export class PhoneBridge {
     await this.serve(tunnel, 'relay', (pub) => (Buffer.compare(pub, expected) === 0 && (this.deps.links.may?.(record.id) !== false || this.deps.left?.(record.publicKey!) !== undefined) ? record.id : undefined));
   }
 
-  /** F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id. */
-  async acceptDirect(socket: SocketLike): Promise<string> {
-    return (await this.serve(socket, 'direct', (pub, id, rows) => this.acceptedOrRow(pub, id, rows))).peerId;
+  /**
+   * F29: a phone's own socket to the peer listener – a channel only for the key of an accepted phone (P5: or one its row admits); its device id.
+   * `only` (a door, http/door.ts) refuses every other key in the handshake itself: afterwards the channel would serve already.
+   */
+  async acceptDirect(socket: SocketLike, only?: (key: string) => boolean): Promise<string> {
+    return (await this.serve(socket, 'direct', (pub, id, rows) => (only && !only(keyOf(pub)) ? undefined : this.acceptedOrRow(pub, id, rows)), only)).peerId;
   }
 
   /** P5: a tunnel of a phone unknown here – its row signed by a device of my list admits it, then the same channel. */
@@ -174,24 +179,27 @@ export class PhoneBridge {
     return this.deps.left?.(record.publicKey) ? record.id : undefined;
   }
 
-  private async serve(socket: SocketLike, path: PhonePath, trust: Trust): Promise<SecureChannel> {
+  private async serve(socket: SocketLike, path: PhonePath, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     let done: (() => void) | undefined;
     const known: Trust = async (pub, id, rows) => {
       const deviceId = await trust(pub, id, rows);
       if (deviceId !== undefined) done ??= this.deps.links.expect?.(deviceId);
       return deviceId;
     };
-    try { return await this.proven(socket, path, known, trust); } finally { done?.(); }
+    try { return await this.proven(socket, path, known, trust, only); } finally { done?.(); }
   }
 
-  private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust): Promise<SecureChannel> {
+  private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
+    let cut = false; // the wire ended by itself; heard before the channel does, whose own close says 1000 too
+    socket.onClose(() => { cut = true; });
     const channel = await acceptSecure(measured, this.deps.identity, known);
-    // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only
-    if ((this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
+    // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only –,
+    // and so is one whose door closed meanwhile
+    if (only?.(keyOf(channel.peerPub)) === false || (this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
-      throw new Error('The phone was removed during the handshake');
+      throw new Error('The phone was removed, or its door closed, during the handshake');
     }
     if (channel.peerVersion.p < FRAMES_PROTOCOL) { // a phone app older than this PC links with: it hears why, then updates
       this.deps.log.info('phone app too old for this PC: it has to update', { deviceId: channel.peerId, protocol: channel.peerVersion.p, ...(channel.peerVersion.app ? { app: channel.peerVersion.app } : {}) });
@@ -209,13 +217,16 @@ export class PhoneBridge {
     }
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);
+    channel.onFrame = (message, bytes, way) => this.traffic.frame(channel.peerId, message, bytes, way);
     const closed = this.traffic.opened(channel.peerId, path);
     const started = (this.deps.now ?? Date.now)();
-    const end = () => {
+    const end = (code?: number, why?: CloseWhy) => {
       this.channels.delete(channel);
       closed();
-      // F25 p13 (29.11.2026): how long each phone channel lived – a storm shows as many short ones on one path
-      this.deps.log.info('phone channel ended', { deviceId: channel.peerId, path, ms: (this.deps.now ?? Date.now)() - started });
+      // F25 p13 (29.11.2026): how long each phone channel lived – a storm shows as many short ones on one path. 25.12.2026: and
+      // how it ended, as the mesh logs its links: the close code (4008: cut for silence, SILENT_CLOSE; a tunnel has none), a
+      // socket error's cause, `here` when this PC closed it. Never the text a close frame may carry: the other side writes it.
+      this.deps.log.info('phone channel ended', { deviceId: channel.peerId, path, ms: (this.deps.now ?? Date.now)() - started, code, ...(cut ? {} : { here: true }), ...why });
       this.changed();
     };
     this.channels.add(channel);

@@ -32,6 +32,8 @@ export interface DeviceCaps {
   onPhone?: string;
   /** 22.12.2026 (2.1.101): phones that say themselves whether agents may work on them (device ids), as that PC last heard: their switch is on the phone. */
   switchPhones?: string[];
+  /** 23.12.2026: that PC's version starts a resting PC of mine when it has something for it (runtime/devices/rest-wake.ts); without it this PC does not rest. */
+  restWakes?: boolean;
 }
 
 /**
@@ -47,8 +49,12 @@ export const LINK_STALE_MS = 5 * 60_000;
 
 /** Why a linked PC is away: the person closed its app, it installs an update, or its Windows session ended. */
 export type AwayReason = 'quit' | 'update' | 'session-end';
-/** What a linked PC said with `device.bye` right before a deliberate stop (cleared when its link is back). */
-export interface DeviceAway { reason: AwayReason; at: number }
+/**
+ * What a linked PC said with `device.bye` right before a deliberate stop (cleared when its link is back). `rests`: nobody quit it –
+ * its company stood still and ended itself, and starts again when something is due or for it (shared/model/company-rest.ts); it
+ * comes with 'quit', which is all an older version reads.
+ */
+export interface DeviceAway { reason: AwayReason; at: number; rests?: true }
 
 /**
  * system.update's answer (E4): what the PC's own updater says right after its fresh check – 'downloading' / 'downloaded' /
@@ -106,6 +112,8 @@ export interface Device {
   security?: PcSecurity;
   /** 2.1.83: the device's user is a member, not a CEO – read when the row goes out (devices/mesh.ts view), never stored. */
   member?: true;
+  /** This PC is a member's and nothing but their seat: its company note is a CEO's word – read when the row goes out, never stored. */
+  seat?: true;
   name: string; // "Laptop Küche"
   kind: DeviceKind;
   role: DeviceRole;
@@ -144,7 +152,16 @@ export interface Device {
   via?: 'direct' | 'rtc' | 'tunnel';
   /** It is on hold here (company/held-view.ts). Read with the view, never stored. */
   held?: DeviceHold;
+  /** 16.1.4: with `via` tunnel, the files still to come from it and what is left of them (runtime/devices/sync/lane.ts). Read with the view, never stored. */
+  waiting?: { files: number; bytes: number };
 }
+
+/**
+ * Where else a device is (devices.elsewhere, runtime/remote/remove-elsewhere.ts): the person's other companies on this PC that
+ * have it now, by folder and name, and the names of those that may have it: closed here, only on another device, or unable to
+ * tell whether one of their devices is this one.
+ */
+export interface DeviceElsewhere { companies: { folder: string; name: string }[]; maybe: string[] }
 
 export interface PwaState {
   enabled: boolean;

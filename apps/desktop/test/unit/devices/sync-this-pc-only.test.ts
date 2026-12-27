@@ -49,7 +49,7 @@ test('a plan not shared with others stays with its user\'s own PCs; shared it re
   assert.equal(at(b), undefined, 'not shared: the employee never gets the row');
   assert.equal(at(c)?.thisPcOnly, true, 'the person\'s own second PC has it, with the choice');
 
-  save(a, login()); // "Share with team"
+  save(a, login()); // "Everyone"
   await settle();
   assert.equal(at(b)?.provider, 'codex');
 

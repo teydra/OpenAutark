@@ -3,7 +3,7 @@
 // Owns: loading and showing the text. Never: writes a skill or opens a file on the host PC.
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { DialogActions } from '../lib/dialog.tsx';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { InlineForm, useAsync } from './controls.tsx';
 
@@ -14,7 +14,7 @@ export function SkillView(props: { skill: SkillInfo; onClose: () => void }) {
     <p class="dialog-text">{props.skill.description}</p>
     <label class="field-label" for="skill-body">Skill text</label>
     <textarea id="skill-body" class="input skill-editor-body" value={body ?? ''} readOnly disabled={body === undefined} spellcheck={false} />
-    <DialogActions message={error || (body === undefined ? 'Loading…' : 'Read-only here')} tone={error ? 'error' : 'muted'}>
+    <DialogActions message={error || (body === undefined ? <Spinner inline /> : 'Read-only here')} tone={error ? 'error' : 'muted'}>
       <Button variant="secondary" onClick={props.onClose}>Close</Button>
     </DialogActions>
   </InlineForm>;

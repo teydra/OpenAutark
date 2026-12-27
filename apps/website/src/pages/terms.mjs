@@ -1,8 +1,9 @@
 import { page } from '../layout.mjs';
+import { legalPlain } from '../legal-plain.mjs';
 import { legalOperator } from './privacy.mjs';
 
-export default function terms(rel) {
-  return page({ slug: 'terms', rel, title: 'Terms', description: "The short terms for using Autark: open source under Apache 2.0, your accounts, agents acting for you, no warranty, the disclaimer for Microsoft, your legal rights.", body: () => `
+// What the page is made of: /terms/ in the site's frame, /legal/terms/ without it (src/legal-plain.mjs).
+const doc = { title: 'Terms', description: "The short terms for using Autark: open source under Apache 2.0, your accounts, agents acting for you, no warranty, the disclaimer for Microsoft, your legal rights.", body: () => `
 
 <section class="phero"><div class="wrap">
   <nav class="phero__crumbs" aria-label="Breadcrumb"><a href="/">Autark</a><span>/</span><span>Terms</span></nav>
@@ -59,5 +60,9 @@ export default function terms(rel) {
     </div>
   </div>
 </section>
-` });
+` };
+
+export default function terms(rel) {
+  return page({ slug: 'terms', rel, ...doc });
 }
+export const extra = () => legalPlain('terms', doc);

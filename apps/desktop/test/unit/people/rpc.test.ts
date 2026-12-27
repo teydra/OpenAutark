@@ -117,7 +117,7 @@ test('events: a person hears only their chats and tasks, seen from their side', 
   assert.ok(!tasks.some((task) => task.title === 'Hidden task'));
   const forAnna = tasks.find((task) => task.title === 'For Anna');
   assert.ok(forAnna && forAnna.assigneeId === undefined, 'her own to-do reads as hers');
-  assert.equal(anna.client.events('settings.updated').length, 0, 'nothing of the owner\'s system topic');
+  assert.equal(anna.client.events('settings.updated').length, 0, 'nothing of the owner\'s system topic: their name is not in her settings view');
 });
 
 test('a person edits and deletes only their own messages', async (t) => {

@@ -1,29 +1,28 @@
 // B-047 D14 model downloads (src/runtime/voice/local/download.ts): SHA-256 checked, resumed with a Range
 // request after a stop, started over when the server ignores the range, a damaged or oversized download
 // leaves no part behind, too little disk is refused before anything is fetched, a plain-http hop is refused,
-// a tar.bz2 is unpacked by the system tar and the manifest is written last (only then is it installed).
+// only a fully checked set with its manifest is installed.
 // Owns: these assertions only. Never: the network (a fake fetch serves the bytes).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { localSpeechModel, type LocalSpeechModel } from '../../../src/shared/model/local-speech-models.ts';
-import { installModel, systemTar, type DownloadFetch } from '../../../src/runtime/voice/local/download.ts';
-import { isInstalled, modelDir, partFile, speechRoot } from '../../../src/runtime/voice/local/store.ts';
+import { installModel, type DownloadFetch } from '../../../src/runtime/voice/local/download.ts';
+import { isInstalled, modelDir, partFile, pendingDir, speechRoot } from '../../../src/runtime/voice/local/store.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { installFake, tempData } from './local-fixture.ts';
 
 const BYTES = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz'.repeat(1000));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-function fileModel(bytes: Uint8Array = BYTES, patch: Partial<LocalSpeechModel['download']> = {}): LocalSpeechModel {
+function fileModel(bytes: Uint8Array = BYTES, patch: Pick<LocalSpeechModel['download'], 'earlier'> & { sha256?: string } = {}): LocalSpeechModel {
   return {
     id: 'test-vad', purpose: 'vad', tier: 'tiny', kind: 'silero-vad', label: 'Test VAD', publisher: 'Test', languages: [], licence: 'MIT', licenceUrl: 'https://example.com',
     files: ['model.onnx'], sizeMb: 1, ramMb: 10, note: '',
-    download: { url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/model.onnx', sha256: sha(bytes), bytes: bytes.byteLength, format: 'file', file: 'model.onnx', ...patch },
+    download: { parts: [{ url: 'https://example.com/model.onnx', file: 'model.onnx', bytes: bytes.byteLength, sha256: patch.sha256 ?? sha(bytes) }], bytes: bytes.byteLength, earlier: patch.earlier },
   };
 }
 
@@ -58,7 +57,7 @@ test('a file download is hashed, checked and installed with its manifest; progre
     await installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => 10e9, progress: (state, done, total) => progress.push([state, done, total]) });
     assert.ok(isInstalled(data.dir, model));
     assert.deepEqual(readFileSync(path.join(modelDir(data.dir, model), 'model.onnx')), BYTES);
-    assert.ok(!existsSync(partFile(data.dir, model)), 'the part became the model file');
+    assert.ok(!existsSync(path.join(pendingDir(data.dir, model), 'model.onnx')), 'the part became the model file');
     assert.deepEqual(progress.at(-1), ['unpacking', BYTES.byteLength, BYTES.byteLength]);
     assert.ok(progress.some(([state, done]) => state === 'downloading' && done === BYTES.byteLength));
     await installModel(model, { dataDir: data.dir, fetch: async () => { throw new Error('no second download'); } });
@@ -71,7 +70,7 @@ test('a stopped download resumes with a Range request and hashes the bytes it al
     const model = fileModel();
     const first = server(BYTES, { stopAfter: 10_000 });
     await assert.rejects(installModel(model, { dataDir: data.dir, fetch: first.fetch, freeDisk: async () => undefined }), (error: unknown) => error instanceof WorkforceError && /continues where it stopped/.test(error.message));
-    assert.equal(readFileSync(partFile(data.dir, model)).byteLength, 10_000, 'the part stays for the next try');
+    assert.equal(readFileSync(path.join(pendingDir(data.dir, model), 'model.onnx')).byteLength, 10_000, 'the part stays for the next try');
     const second = server(BYTES);
     await installModel(model, { dataDir: data.dir, fetch: second.fetch, freeDisk: async () => undefined });
     assert.equal(second.requests[0].Range, 'bytes=10000-');
@@ -83,8 +82,8 @@ test('a server that ignores the range starts the download over (200 instead of 2
   const data = tempData();
   try {
     const model = fileModel();
-    mkdirSync(speechRoot(data.dir), { recursive: true });
-    writeFileSync(partFile(data.dir, model), BYTES.subarray(0, 5_000));
+    mkdirSync(pendingDir(data.dir, model), { recursive: true });
+    writeFileSync(path.join(pendingDir(data.dir, model), 'model.onnx'), BYTES.subarray(0, 5_000));
     const { fetch, requests } = server(BYTES, { ignoreRange: true });
     await installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => undefined });
     assert.equal(requests[0].Range, 'bytes=5000-');
@@ -97,11 +96,11 @@ test('a damaged download fails with a clear message and leaves no part; so does 
   try {
     const model = fileModel(BYTES, { sha256: 'f'.repeat(64) });
     await assert.rejects(installModel(model, { dataDir: data.dir, fetch: server(BYTES).fetch, freeDisk: async () => undefined }), /damaged \(its checksum does not match\)/);
-    assert.ok(!existsSync(partFile(data.dir, model)));
+    assert.ok(!existsSync(path.join(pendingDir(data.dir, model), 'model.onnx')));
     assert.ok(!isInstalled(data.dir, model));
     const small = fileModel(BYTES.subarray(0, 1_000));
     await assert.rejects(installModel(small, { dataDir: data.dir, fetch: server(BYTES).fetch, freeDisk: async () => undefined }), /larger than expected/);
-    assert.ok(!existsSync(partFile(data.dir, small)));
+    assert.ok(!existsSync(path.join(pendingDir(data.dir, small), 'model.onnx')));
   } finally { data.done(); }
 });
 
@@ -117,25 +116,45 @@ test('too little disk is refused before any request; a plain-http hop and a serv
   } finally { data.done(); }
 });
 
-const hasTar = (() => { try { execFileSync(systemTar(), ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+function pair() {
+  const model = fileModel();
+  const tokens = Buffer.from('0123456789');
+  model.files = [...model.files, 'tokens.txt'];
+  model.download = { bytes: BYTES.length + tokens.length, parts: [
+    ...model.download.parts,
+    { file: 'tokens.txt', url: 'https://example.com/tokens.txt', bytes: tokens.length, sha256: sha(tokens) },
+  ] };
+  return { model, tokens };
+}
 
-test('a tar.bz2 is unpacked by the system tar, its files are checked, and the folder moves in place', { skip: !hasTar && 'no system tar' }, async () => {
+test('resume the second file, reuse the first, report progress over both, publish only the whole set', async () => {
   const data = tempData();
   try {
-    const source = path.join(data.dir, 'src');
-    mkdirSync(path.join(source, 'pack-1'), { recursive: true });
-    writeFileSync(path.join(source, 'pack-1', 'a.onnx'), 'model a');
-    writeFileSync(path.join(source, 'pack-1', 'tokens.txt'), 'tokens');
-    const archive = path.join(data.dir, 'pack-1.tar.bz2');
-    execFileSync(systemTar(), ['-cjf', archive, '-C', source, 'pack-1']);
-    const bytes = readFileSync(archive);
-    const model: LocalSpeechModel = { ...fileModel(bytes), id: 'test-pack', files: ['a.onnx', 'tokens.txt'], download: { url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/pack-1.tar.bz2', sha256: sha(bytes), bytes: bytes.byteLength, format: 'tar.bz2', folder: 'pack-1' } };
-    await installModel(model, { dataDir: data.dir, fetch: server(bytes).fetch, freeDisk: async () => undefined });
+    const { model, tokens } = pair();
+    mkdirSync(speechRoot(data.dir), { recursive: true });
+    writeFileSync(partFile(data.dir, model), 'obsolete archive');
+    const first = server(BYTES);
+    const second = server(tokens, { stopAfter: 3 });
+    const progress: number[] = [];
+    const deps = {
+      dataDir: data.dir,
+      fetch: ((url, init) => (url.endsWith('tokens.txt') ? second : first).fetch(url, init)) as DownloadFetch,
+      progress: (_: string, done: number, total: number) => { assert.equal(total, model.download.bytes); progress.push(done); },
+    };
+    await assert.rejects(installModel(model, deps), /continues where it stopped/);
+    assert.ok(!existsSync(modelDir(data.dir, model)));
+    assert.ok(!isInstalled(data.dir, model));
+    await installModel(model, { ...deps, freeDisk: async () => 50_000_007 });
+    assert.equal(first.requests.length, 1);
+    assert.equal(first.requests[0].Range, undefined);
+    assert.equal(second.requests[1].Range, 'bytes=3-');
+    assert.ok(progress.includes(BYTES.length + 3));
+    assert.equal(progress.at(-1), model.download.bytes);
+    assert.ok(progress.every((n, i) => !i || n >= progress[i - 1]));
     assert.ok(isInstalled(data.dir, model));
-    assert.equal(readFileSync(path.join(modelDir(data.dir, model), 'a.onnx'), 'utf8'), 'model a');
-    const incomplete: LocalSpeechModel = { ...model, id: 'test-pack-2', files: ['a.onnx', 'missing.onnx'] };
-    await assert.rejects(installModel(incomplete, { dataDir: data.dir, fetch: server(bytes).fetch, freeDisk: async () => undefined }), /missing missing\.onnx/);
-    assert.ok(!isInstalled(data.dir, incomplete));
+    assert.deepEqual(readFileSync(path.join(modelDir(data.dir, model), 'tokens.txt')), tokens);
+    assert.ok(!existsSync(partFile(data.dir, model)));
+    assert.ok(!isInstalled(data.dir, { ...model, download: { ...model.download, parts: model.download.parts.map((f, i) => i ? { ...f, sha256: 'f'.repeat(64) } : f) } }));
   } finally { data.done(); }
 });
 
@@ -153,16 +172,21 @@ test('B-058: two installs of one model at once download it once (the voice pull,
   } finally { data.done(); }
 });
 
-test('an unpack failure is a clear error and the next try starts from the kept part', async () => {
+test('a bad second file is discarded; even a complete first file is rechecked on retry', async () => {
   const data = tempData();
   try {
-    const model: LocalSpeechModel = { ...fileModel(), id: 'test-broken', download: { ...fileModel().download, format: 'tar.bz2', folder: 'x' } };
-    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: server(BYTES).fetch, freeDisk: async () => undefined, unpack: async () => { throw new Error('tar: unrecognized archive'); } }), /could not be unpacked on this PC/);
+    const { model, tokens } = pair();
+    const wrong = server(Buffer.from(tokens).reverse());
+    const first = server(BYTES);
+    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: (url, init) => (url.endsWith('tokens.txt') ? wrong : first).fetch(url, init) }), /checksum/);
     assert.ok(!isInstalled(data.dir, model));
-    assert.ok(existsSync(partFile(data.dir, model)), 'the verified part stays');
-    const again = server(BYTES);
-    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: again.fetch, freeDisk: async () => undefined, unpack: async () => { throw new Error('still broken'); } }));
-    assert.equal(again.requests.length, 0, 'a complete part is not fetched again');
+    const stage = pendingDir(data.dir, model);
+    assert.ok(!existsSync(path.join(stage, 'tokens.txt')));
+    assert.deepEqual(readFileSync(path.join(stage, 'model.onnx')), BYTES);
+    writeFileSync(path.join(stage, 'model.onnx'), Buffer.from(BYTES).reverse());
+    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: first.fetch }), /checksum/);
+    assert.equal(first.requests.length, 1);
+    assert.ok(!existsSync(path.join(stage, 'model.onnx')));
   } finally { data.done(); }
 });
 
@@ -185,7 +209,7 @@ test('a signal ends a running download at once: "cancelled", the part stays for 
     await new Promise((resolve) => setTimeout(resolve, 50));
     abort.abort();
     await assert.rejects(running, (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled');
-    assert.equal(readFileSync(partFile(data.dir, model)).byteLength, 4096, 'the part stays');
+    assert.equal(readFileSync(path.join(pendingDir(data.dir, model), 'model.onnx')).byteLength, 4096, 'the part stays');
     assert.ok(!isInstalled(data.dir, model));
     let asked = 0;
     await assert.rejects(installModel(model, { dataDir: data.dir, fetch: async () => { asked++; throw new Error('no'); }, freeDisk: async () => undefined, signal: abort.signal }), (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled');
@@ -197,7 +221,7 @@ test('keepFree: the disk must hold the model and the margin to keep; the refusal
   const data = tempData();
   try {
     const model = fileModel();
-    const enough = BYTES.byteLength + model.sizeMb * 1_000_000 + 50_000_000;
+    const enough = BYTES.byteLength + 50_000_000;
     const { fetch, requests } = server(BYTES);
     await assert.rejects(
       installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => enough + 1_999_999_999, keepFree: 2_000_000_000 }),
@@ -217,6 +241,8 @@ test('a copy installed from the replaced Parakeet archive stays installed and is
     installFake(data.dir, parakeet, '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf');
     assert.ok(isInstalled(data.dir, parakeet));
     await installModel(parakeet, { dataDir: data.dir, fetch: async () => { throw new Error('nothing is fetched'); }, freeDisk: async () => 10e9 });
+    installFake(data.dir, parakeet, 'a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1');
+    assert.ok(isInstalled(data.dir, parakeet));
     installFake(data.dir, parakeet, '0'.repeat(64));
     assert.ok(!isInstalled(data.dir, parakeet));
   } finally { data.done(); }
@@ -229,6 +255,6 @@ test('an earlier archive counts for a copy already there only: a download that s
     const model = fileModel(BYTES, { earlier: [sha(before)] });
     await assert.rejects(installModel(model, { dataDir: data.dir, fetch: server(before).fetch, freeDisk: async () => 10e9 }), /checksum does not match/);
     assert.ok(!isInstalled(data.dir, model));
-    assert.ok(!existsSync(partFile(data.dir, model)), 'the next try starts clean');
+    assert.ok(!existsSync(path.join(pendingDir(data.dir, model), 'model.onnx')), 'the next try starts clean');
   } finally { data.done(); }
 });

@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
 import type { Strength } from '../contracts.ts';
-import { normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { effortRank, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
 export interface PriorEntry {
@@ -59,6 +59,8 @@ export interface PriorsData {
   models: PriorEntry[];
   /** 20.12.2026: the model table's row per model base (scripts/model-priors/table.mts, written into the feed by generate.mts); only the feed carries it. */
   scores?: Record<string, ModelScores>;
+  /** 24.12.2026: what each model is good for per model base, written by a rule from others' measurements (scripts/model-priors/about.mts); only the feed carries it. */
+  notes?: Record<string, string>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -160,6 +162,16 @@ export class Priors {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
+  /** What the feed says a model is good for (its id as for scoresOf); undefined when it has no text for it. */
+  noteOf(model: string): string | undefined {
+    return this.data.notes?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
+  /** Is an entry's note one of the feed's texts? Those speak of the hosted model; the entries carry them for apps from before 24.12.2026. */
+  wrote(note: string | undefined): boolean {
+    return note !== undefined && Object.values(this.data.notes ?? {}).includes(note);
+  }
+
   /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
   strengthOf(model: string): Strength {
     const smarts = (this.forModel(model) ?? this.forNewer(model))?.smarts;
@@ -216,7 +228,7 @@ export class Priors {
         efforts: Array.isArray(value.efforts) ? normalizeEfforts(value.efforts) : undefined,
         defaultEffort: normalizeEffort(value.defaultEffort),
         strengths,
-        note: typeof value.note === 'string' ? value.note : undefined,
+        note: typeof value.note === 'string' ? withoutInputs(value.note) : undefined, // '' stays: adopt then drops an app's old hand-written text
         ...prices,
         ...(smarts !== undefined ? { smarts } : {}),
       });
@@ -227,11 +239,17 @@ export class Priors {
       const clean = /^[a-z0-9]{1,80}$/.test(base) ? scoresRow(row) : undefined;
       if (clean) scores[base] = clean;
     }
+    const notes: Record<string, string> = Object.create(null);
+    for (const [base, value] of Object.entries(raw.notes && typeof raw.notes === 'object' ? raw.notes : {})) {
+      const clean = /^[a-z0-9]{1,80}$/.test(base) ? noteText(typeof value === 'string' ? withoutInputs(value) : value) : undefined;
+      if (clean) notes[base] = clean;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
       ...(Object.keys(scores).length ? { scores } : {}),
+      ...(Object.keys(notes).length ? { notes } : {}),
     });
   }
 
@@ -254,13 +272,36 @@ export class Priors {
   }
 }
 
+/**
+ * What a model tested only below its top effort counts for more in the order, never in a figure shown (24.12.2026, Stanislaus:
+ * Fable 5.2, tested at max, stood above the newer Opus 5.6, tested only at high). High to max brought the 11 models of the
+ * table with an overall at both a median of 3.5 points and a mean of 4.4; xhigh to max only 1.5 (8 models), so a model
+ * tested at xhigh gets nothing.
+ */
+const HIGH_TO_MAX = 4;
+/** The overall the prompt's table is ordered by, and the models' texts go by (scripts/model-priors/about.mts): the best one measured at an effort the route takes, from its rated one up; undefined without one. `untested` 0: the measured score alone. */
+export function orderScore(scores: Pick<ModelScores, 'overall' | 'effort' | 'efforts'> | undefined, efforts: readonly Effort[], untested = HIGH_TO_MAX): number | undefined {
+  if (scores?.overall === undefined) return undefined;
+  const { effort, overall } = scores;
+  if (!effort) return overall;
+  const higher = efforts.filter((other) => effortRank(other) > effortRank(effort));
+  const measured = (scores.efforts ?? []).filter((entry) => higher.includes(entry.effort)).map((entry) => entry.overall);
+  if (measured.length) return Math.max(overall, ...measured);
+  return overall + (higher.includes('max') && effortRank(effort) <= effortRank('high') ? untested : 0);
+}
+
 /** A score on the model table's 0–100 scale: at most 100, below 0 allowed (under the end of the scale), rounded to a tenth. */
 function scoreValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= -100 && value <= 100 ? Math.round(value * 10) / 10 : undefined;
 }
 
-/** Longest effort note taken from the feed: it stands in one cell of the table the AI reads. */
-const NOTE_MAX = 300;
+/** Longest note taken from the feed: it stands in one cell of the table the AI reads. */
+export const NOTE_MAX = 300;
+
+/** A feed text without what the maker's API takes (feeds up to 27.12.2026): what reaches the model on its route here can differ, and models/hears.ts says it. */
+function withoutInputs(note: string): string {
+  return note.split('; ').filter((part) => part.trim() && !/^(?:multimodal \([^)]*\)|text only)$/.test(part)).join('; ');
+}
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
  *  last whole part that fits (steps apart by " · ", the tests of a step or the boards of a firsts cell by "; "), else
@@ -287,21 +328,21 @@ function scoresRow(value: unknown): ModelScores | undefined {
     if (score !== undefined) by[id] = score;
   }
   const list = (items: unknown) => (Array.isArray(items) ? items : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+  const costsOf = <Test extends string>(items: unknown, tests: readonly Test[]) => list(items).flatMap((item) => {
+    const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = tests.find((id) => id === item.test);
+    return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
+  });
   // each test's own dollars; a row from before 21.12.2026 has only `costs`, Arena's – its items marked derived were worked
   // out from DeepSWE and are another scheme, so they are dropped (one column, one scheme)
   const taskCosts = Array.isArray(row.taskCosts)
-    ? list(row.taskCosts).flatMap((item): ModelScores['taskCosts'] => {
-      const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = COST_TESTS.find((id) => id === item.test);
-      return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
-    })
+    ? costsOf(row.taskCosts, COST_TESTS)
     : list(row.costs).flatMap((item): ModelScores['taskCosts'] => {
       const dollars = price(item.dollars), at = normalizeEffort(item.effort);
       return dollars === undefined || item.derived === true ? [] : [{ test: 'arena', ...(at ? { effort: at } : {}), dollars }];
     });
-  const solved = list(row.solved).flatMap((item): ModelScores['solved'] => {
-    const dollars = price(item.dollars), at = normalizeEffort(item.effort), test = SCORE_SOURCES.find((id) => id === item.test);
-    return dollars === undefined || !test ? [] : [{ test, ...(at ? { effort: at } : {}), dollars }];
-  });
+  const solved = costsOf(row.solved, SCORE_SOURCES);
+  const guess = (row.estimated ?? {}) as Record<string, unknown>;
+  const estimated = { taskCosts: costsOf(guess.taskCosts, COST_TESTS), solved: costsOf(guess.solved, SCORE_SOURCES) };
   const votes = typeof row.votes === 'number' && Number.isFinite(row.votes) && row.votes > 0 && row.votes < 10_000 ? Math.round(row.votes) : undefined;
   const efforts = list(row.efforts).flatMap((item): NonNullable<ModelScores['efforts']> => {
     const at = normalizeEffort(item.effort), score = scoreValue(item.overall), smart = scoreValue(item.intelligence);
@@ -310,7 +351,7 @@ function scoresRow(value: unknown): ModelScores | undefined {
   const note = noteText(row.note), firsts = noteText(row.firsts);
   return {
     overall, ...(intelligence !== undefined ? { intelligence } : {}), ...(effort ? { effort } : {}), ...(efforts.length ? { efforts } : {}), ...(note ? { note } : {}),
-    by, taskCosts, solved, ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
+    by, taskCosts, solved, ...(estimated.taskCosts.length || estimated.solved.length ? { estimated } : {}), ...(votes !== undefined ? { votes } : {}), ...(firsts ? { firsts } : {}),
   };
 }
 

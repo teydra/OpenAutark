@@ -109,7 +109,7 @@ export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
  *   are stored (offline, as `take` does);
  * - every stamp made here under a moved user or PC number is re-stamped (restamp.ts) – this device's own onto me.user.me.device.
  */
-export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, ownerN: number, now: number): Renumbered {
+export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, ownerN: number, now: number, along?: () => void): Renumbered {
   return db.tx(() => {
     const before = selfNumbers(db);
     const selfId = db.get<{ id: string }>('SELECT id FROM devices WHERE self = 1 LIMIT 1')?.id;
@@ -162,6 +162,7 @@ export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     }
     const pcs = new Map([...devices].filter(([from]) => mine.find((entry) => entry.n === from)?.kind === 'pc'));
     const restamped = restamp(db, person, pcs);
+    along?.();
     return { users: [...users], devices: [...devices], added: { users: addedUsers, devices: addedDevices }, restamped: restamped.changed, ids: [...restamped.moved] };
   });
 }

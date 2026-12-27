@@ -9,7 +9,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { certOk, companyIdOf, personalIdOf, type Cert } from '../../shared/company/index.ts';
-import type { JoinKind } from '../../shared/model/remote.ts';
+import type { HeldHere, JoinKind } from '../../shared/model/remote.ts';
 
 /** A device found for a code: where to send the request (http(s) base URLs or the meeting server's `relay:<fp>`) and what it showed. */
 export interface Found {
@@ -64,15 +64,24 @@ async function provenAll(list: readonly Found[], code: string, self: string): Pr
   return out.sort((a, b) => Number(a.kind === 'personal' && a.proof.user !== a.user) - Number(b.kind === 'personal' && b.proof.user !== b.user));
 }
 
+/** The refusal of a code that names the very company it was typed in. */
+export const OWN_COMPANY = 'You already have this company on this PC.';
+
+/** What the look before a new folder adds (service.ts find): this folder's own company, and the folder that holds one (already-here.ts heldBy). */
+export interface HeldLook { own?: string; by?(company?: string): string | null | undefined }
+
 /**
  * CEO 21.12.2026, a company once per PC: the devices found prove their company key, and one another company folder here
- * holds already (`held`, remote/already-here.ts) is refused with its line – each key looked at once.
+ * holds already (`held`, remote/already-here.ts) is refused with its line – each key looked at once. `own`: so is the company
+ * of this very folder. `by`: the refusal says which folder it is, as an id in its details and never in its line.
  */
-export function refuseHeld(found: readonly Proven[], held: ((company: string) => string | undefined) | undefined): void {
-  if (!held) return;
+export function refuseHeld(found: readonly Proven[], held: ((company: string) => string | undefined) | undefined, { own, by }: HeldLook = {}): void {
   for (const company of new Set(found.map((candidate) => candidate.proof.company))) {
-    const there = held(company);
-    if (there) throw new WorkforceError('conflict', there);
+    const mine = company === own;
+    const there = mine ? OWN_COMPANY : held?.(company);
+    if (!there) continue;
+    const heldBy = by?.(mine ? undefined : company);
+    throw new WorkforceError('conflict', there, heldBy === undefined ? {} : { details: { heldBy } satisfies HeldHere });
   }
 }
 

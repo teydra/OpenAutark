@@ -1,9 +1,5 @@
-# Owns: once a day (and by hand) holding every speech model download pinned in
-# apps/desktop/src/shared/model/local-speech-models.ts against what its source serves, so that a file replaced there is
-# seen by a red run and not by a person whose download fails (apps/desktop/scripts/speech-models-watch.mjs). A pull
-# request that touches the pins or the check runs it too; there, a GitHub API that is slow or limits the run is only a
-# warning.
-# Never: downloads a model, changes a file, or uses a secret beyond the run's own read-only GITHUB_TOKEN.
+# Compare every speech model pin with Hugging Face's public file list at that commit, without downloading models.
+# A missing or changed file always fails; rate limits and connection failures only warn on pull requests.
 name: Speech model files watch
 
 on:
@@ -34,6 +30,5 @@ jobs:
       - name: Compare the pinned models with their sources
         working-directory: apps/desktop
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           LENIENT: ${{ github.event_name == 'pull_request' && '--lenient' || '' }}
         run: node scripts/speech-models-watch.mjs $LENIENT

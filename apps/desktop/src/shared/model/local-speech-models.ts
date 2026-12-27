@@ -1,7 +1,6 @@
 // B-047 D14: the local speech models this PC can download and run itself (sherpa-onnx in the runtime,
-// runtime/voice/local/*) – speech to text, size-tiered, with the download (one
-// archive or file, its SHA-256 and size as GitHub's k2-fsa/sherpa-onnx release lists it), the disk and
-// memory it takes, its languages and licence – and how well each fits this PC (fitLocalSpeech: memory and
+// runtime/voice/local/*) – speech to text, size-tiered, with the pinned files (size and SHA-256 each),
+// the disk and memory it takes, its languages and licence – and how well each fits this PC (fitLocalSpeech: memory and
 // CPU cores; int8 models run on the CPU, so the graphics card does not matter) with one recommended model
 // per purpose. Checked on 28.10.2026 against the release assets (asr-models):
 //   stt tiny   NVIDIA stt_de FastConformer hybrid large int8, transducer (B-058 G2: German only, punctuation
@@ -9,9 +8,9 @@
 //   stt tiny   NVIDIA Canary-180M-Flash int8 (en/de/es/fr, punctuation and capitals; CC-BY-4.0) – English,
 //              Spanish, French
 //   stt small  NVIDIA Parakeet-TDT-0.6B-v3 int8 (25 European languages, token timestamps; CC-BY-4.0)
-// 23.12.2026: Parakeet's archive was replaced under the same name on 14.12.2026, so no download passed its check. The new
-// one (same folder and model files, plus bpe.vocab) is pinned and the old one stays valid for copies installed from it
-// (`earlier`). scripts/speech-models-watch.mjs compares every pin with what its source serves, once a day.
+// Parakeet's release archive was replaced twice under the same name (14 and 24 Dec 2026). Download only the files
+// the engine uses, from fixed revisions. Earlier archive hashes apply only to already installed copies.
+// scripts/speech-models-watch.mjs checks the pins daily.
 // B-058 G2, measured on the 8 GB reference PC (i3-1215U, 4 threads, 29.10.2026, the app's engine, synthetic
 // German speech 41 s clean / echo + 20 dB / echo + 12 dB, the 16.8 s "Hallo." + run-on take; WER):
 // FastConformer 0 / 0 / 5.6 / 2.9 %, RTF 0.10–0.20, process peak 460–520 MB; Canary (de) 2–9 %, RTF 0.45–0.65,
@@ -21,7 +20,7 @@
 //   turn       Smart Turn v3.2 (BSD-2-Clause, B-082) – fetched with Silero VAD; both run in the conversation page
 //   tagging    CED Mini (B-058, sound events; Apache-2.0) – AUDIO_TAGGER, outside the fit rule and the voice settings
 // 17.12.2026: the local reading voice (text to speech) is cut – the model providers' voices and the device's own voice speak.
-// `ramMb` is the estimate while loaded (weights plus the ONNX runtime), `sizeMb` the unpacked files.
+// `ramMb` is the estimate while loaded (weights plus the ONNX runtime), `sizeMb` the files on disk.
 // The same memory rule (memoryFit) rates the local embedding model and – by the usual size of a 4-bit build (localChatRamMb) –
 // a local server's chat models; the graphics card is not read (a standard estimate, no benchmark).
 // Owns: these ids, figures, files, the fit rule and the turn detector's fixed file names. Never: I/O.
@@ -31,16 +30,18 @@ export type LocalSpeechTier = 'tiny' | 'small' | 'medium';
 /** How the runtime builds the model (runtime/voice/local/addon.ts configs); B-058 'ced': sherpa-onnx AudioTagging `{ model: { ced } }`. */
 export type LocalSpeechKind = 'canary' | 'nemo-transducer' | 'silero-vad' | 'ced' | 'smart-turn';
 
-export interface LocalSpeechDownload {
+export interface SpeechFile {
+  file: string;
   url: string;
   sha256: string;
   bytes: number;
-  /** SHA-256 of files served at this address before: a copy installed from one stays installed, nobody fetches it again. */
+}
+
+export interface LocalSpeechDownload {
+  parts: readonly SpeechFile[];
+  bytes: number;
+  /** SHA-256 of earlier archives: installed copies stay valid. Never accepted for a new download. */
   earlier?: readonly string[];
-  /** 'tar.bz2': unpacked, `folder` is its top folder; 'file': stored as `file`. */
-  format: 'tar.bz2' | 'file';
-  folder?: string;
-  file?: string;
 }
 
 export interface LocalSpeechModel {
@@ -67,34 +68,48 @@ export interface LocalSpeechModel {
   note: string;
 }
 
-const ASR = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/';
 const CC_BY = 'https://creativecommons.org/licenses/by/4.0/';
 const PARAKEET_LANGUAGES = ['bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'hr', 'hu', 'it', 'lt', 'lv', 'mt', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'uk'];
-const archive = (base: string, folder: string, sha256: string, bytes: number): LocalSpeechDownload =>
-  ({ url: `${base}${folder}.tar.bz2`, sha256, bytes, format: 'tar.bz2', folder });
+/** One revision per model. Keep the names, the download and the size shown in Settings together. */
+function pinned(repository: string, revision: string, files: readonly [string, number, string][], earlier?: readonly string[]) {
+  const base = `https://huggingface.co/${repository}/resolve/${revision}/`;
+  const parts = files.map(([file, bytes, sha256]) => ({ file, bytes, sha256, url: base + file }));
+  return { files: parts.map((part) => part.file), download: { parts, bytes: parts.reduce((sum, part) => sum + part.bytes, 0), earlier } };
+}
 
 /** The listed models (speech to text, smallest first – the order never changes with the fit). */
 export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModel[] = [
   {
     id: 'fastconformer-de-int8', purpose: 'stt', tier: 'tiny', kind: 'nemo-transducer', label: 'FastConformer German', publisher: 'NVIDIA',
     languages: ['de'], licence: 'CC-BY-4.0', licenceUrl: CC_BY,
-    files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'],
-    download: archive(ASR, 'sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8', '73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677', 108_124_747),
-    sizeMb: 140, ramMb: 450, timestamps: true, prefer: ['de'], note: 'German only, with punctuation and capitals; small, quick and the most accurate for German.',
+    ...pinned('csukuangfj/sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8', 'df32693bc4328136c455af24035a5ee1ec708df0', [
+      ['encoder.int8.onnx', 131_114_014, '10fbb959c36c461afb02ea87c109119eb001f30e91a130663bd6d5bbcba74ba9'],
+      ['decoder.int8.onnx', 3_955_863, '4633a4b0a3f21f7ace4df02e772f5b5e63d45f84a71ee1e2660998fc4beb46ad'],
+      ['joiner.int8.onnx', 1_408_183, '80f493f2885f6ccbd9cf9c20f4b6c616c2eb6dae48df6a5d4a0653354f7fe66b'],
+      ['tokens.txt', 10_686, 'abb1136142604d6d1766ad5060bd4f4b1048d7a096cd094b2d40eec3e666be9f'],
+    ], ['73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677']),
+    sizeMb: 136, ramMb: 450, timestamps: true, prefer: ['de'], note: 'German only, with punctuation and capitals; small, quick and the most accurate for German.',
   },
   {
     id: 'canary-180m-flash-int8', purpose: 'stt', tier: 'tiny', kind: 'canary', label: 'Canary 180M Flash', publisher: 'NVIDIA',
     languages: ['en', 'de', 'es', 'fr'], licence: 'CC-BY-4.0', licenceUrl: CC_BY,
-    files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'tokens.txt'],
-    download: archive(ASR, 'sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8', '7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9', 153_692_328),
-    sizeMb: 200, ramMb: 500, prefer: ['en'], note: 'English, German, Spanish and French with punctuation; small and quick.',
+    ...pinned('csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8', '9077164e0d3dd1d5353743e89ceaa1d3a770838c', [
+      ['encoder.int8.onnx', 132_678_643, '7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f'],
+      ['decoder.int8.onnx', 74_437_848, 'e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2'],
+      ['tokens.txt', 53_555, '2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77'],
+    ], ['7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9']),
+    sizeMb: 207, ramMb: 500, prefer: ['en'], note: 'English, German, Spanish and French with punctuation; small and quick.',
   },
   {
     id: 'parakeet-tdt-0.6b-v3-int8', purpose: 'stt', tier: 'small', kind: 'nemo-transducer', label: 'Parakeet TDT 0.6B v3', publisher: 'NVIDIA',
     languages: PARAKEET_LANGUAGES, licence: 'CC-BY-4.0', licenceUrl: CC_BY,
-    files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'],
-    download: { ...archive(ASR, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', 'a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', 488_251_891), earlier: ['5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf'] },
-    sizeMb: 670, ramMb: 1_100, timestamps: true, note: '25 European languages with word timing; more accurate, needs more memory.',
+    ...pinned('csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', '47ae16ffe8296c615b38407145d645adf5f9e8c0', [
+      ['encoder.int8.onnx', 653_312_901, '269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8'],
+      ['decoder.int8.onnx', 11_845_274, '0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5'],
+      ['joiner.int8.onnx', 6_355_277, 'cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98'],
+      ['tokens.txt', 93_939, 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d'],
+    ], ['a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf']),
+    sizeMb: 672, ramMb: 1_100, timestamps: true, note: '25 European languages with word timing; more accurate, needs more memory.',
   },
 ];
 
@@ -102,8 +117,10 @@ export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModel[] = [
 export const SILERO_VAD: LocalSpeechModel = {
   id: 'silero-vad', purpose: 'vad', tier: 'tiny', kind: 'silero-vad', label: 'Silero VAD', publisher: 'Silero',
   languages: [], licence: 'MIT', licenceUrl: 'https://github.com/snakers4/silero-vad/blob/master/LICENSE',
-  files: ['silero_vad.onnx'],
-  download: { url: `${ASR}silero_vad.onnx`, sha256: '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6', bytes: 643_854, format: 'file', file: 'silero_vad.onnx' },
+  // Mirror of the sherpa-onnx export, checked byte for byte against its original pin.
+  ...pinned('LlamaPal/silero-vad', '62381436898075d797f59ab2054a1a8caf5cd52b', [
+    ['silero_vad.onnx', 643_854, '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'],
+  ]),
   sizeMb: 1, ramMb: 30, note: 'Voice activity detection.',
 };
 
@@ -115,11 +132,9 @@ export const SILERO_VAD: LocalSpeechModel = {
 export const SMART_TURN: LocalSpeechModel = {
   id: 'smart-turn-v3.2-cpu', purpose: 'vad', tier: 'tiny', kind: 'smart-turn', label: 'Smart Turn v3.2', publisher: 'Pipecat',
   languages: [], licence: 'BSD-2-Clause', licenceUrl: 'https://huggingface.co/pipecat-ai/smart-turn-v3',
-  files: ['smart-turn-v3.2-cpu.onnx'],
-  download: {
-    url: 'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx',
-    sha256: '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f', bytes: 8_679_182, format: 'file', file: 'smart-turn-v3.2-cpu.onnx',
-  },
+  ...pinned('pipecat-ai/smart-turn-v3', 'f766f81d3cfdf7737ac64aad813d91bbfd56bf93', [
+    ['smart-turn-v3.2-cpu.onnx', 8_679_182, '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f'],
+  ]),
   sizeMb: 9, ramMb: 40, note: 'End of turn: whether a spoken line is finished.',
 };
 
@@ -137,17 +152,18 @@ export function turnFile(name: string): { ort: string } | { model: LocalSpeechMo
 
 /**
  * B-058 G9: CED-mini audio tagging (sherpa-onnx AudioTagging, 527 AudioSet sound classes with scores; 9.6M
- * parameters, AudioSet mAP 49.0). Checked on 29.10.2026: release audio-tagging-models, archive downloaded once,
- * SHA-256 computed locally (GitHub lists no digest for it), top folder and files as below; the archive also holds
- * model.onnx (fp32, 39 MB) and test_wavs/. Weights Apache-2.0 on Hugging Face (mispeech/ced-mini; the training code
+ * parameters, AudioSet mAP 49.0). Only the int8 model and labels are needed, not the fp32 model or test files.
+ * Weights Apache-2.0 on Hugging Face (mispeech/ced-mini; the training code
  * repo RicherMans/CED is GPL-3.0). `ramMb` is an estimate, not measured. Not in LOCAL_SPEECH_MODELS (no fit, no setting).
  */
 export const AUDIO_TAGGER: LocalSpeechModel = {
   id: 'ced-mini', purpose: 'tagging', tier: 'tiny', kind: 'ced', label: 'CED Mini', publisher: 'Xiaomi (mispeech)',
   languages: [], licence: 'Apache-2.0', licenceUrl: 'https://huggingface.co/mispeech/ced-mini',
-  files: ['model.int8.onnx', 'class_labels_indices.csv'],
-  download: archive('https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/', 'sherpa-onnx-ced-mini-audio-tagging-2024-04-19', 'bec8bfa0af2c20ec3a9e7c6dd6c92d0fb6e96d6b25370ebe7a48e7283a60a02c', 47_658_399),
-  sizeMb: 53, ramMb: 80, note: 'Recognises sounds (music, voices, animals, alarms, traffic …) and when they occur.',
+  ...pinned('k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19', '4da6df50dc47b25f91074b5ef7df4c1cc0dd7d4d', [
+    ['model.int8.onnx', 10_451_715, 'ff29f39f9fbe637f72535160e9d006d61d872fdab0fce838672265b9b38cf946'],
+    ['class_labels_indices.csv', 14_675, 'cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429'],
+  ], ['bec8bfa0af2c20ec3a9e7c6dd6c92d0fb6e96d6b25370ebe7a48e7283a60a02c']),
+  sizeMb: 10, ramMb: 80, note: 'Recognises sounds (music, voices, animals, alarms, traffic …) and when they occur.',
 };
 
 /** B-058: the local audio taggers (one today); kept apart from the speech lists the fit rule ranks. */

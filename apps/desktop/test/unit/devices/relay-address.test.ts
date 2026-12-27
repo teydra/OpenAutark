@@ -55,8 +55,22 @@ test('the lookup fails: the kept addresses at once, in both shapes a caller asks
   assert.equal(all.got, '192.0.2.7/4 2001:db8::7/6');
   const one = look(HOST.toUpperCase(), false);
   s.asked[1]!(fails, '');
-  assert.equal(one.got, '192.0.2.7/4');
+  assert.equal(one.got, '2001:db8::7/6', 'the second attempt begins with the next address');
   assert.deepEqual(s.lines, ['the name lookup of the meeting server gave nothing: connecting to its last address']);
+});
+
+test('a kept address that answers but is refused does not block the others: each attempt begins with the next, after a good connection with the first', (t) => {
+  const { s, look, pass, addresses } = rig(t, file(['192.0.2.7', '192.0.2.8', '2001:db8::7']));
+  const attempt = (all: boolean) => { const one = look(HOST, all); s.asked.at(-1)!(fails, ''); return one.got; };
+  assert.deepEqual([attempt(true), attempt(true), attempt(true), attempt(true)], [
+    '192.0.2.7/4 192.0.2.8/4 2001:db8::7/6', '192.0.2.8/4 2001:db8::7/6 192.0.2.7/4', '2001:db8::7/6 192.0.2.7/4 192.0.2.8/4', '192.0.2.7/4 192.0.2.8/4 2001:db8::7/6',
+  ]);
+  assert.equal(attempt(false), '192.0.2.8/4', 'the same for a caller that asks for one');
+  addresses.worked(URL_, '192.0.2.8');
+  assert.equal(attempt(false), '192.0.2.7/4');
+  const hangs = look(HOST, false);
+  pass(LOOKUP_WAIT_MS);
+  assert.equal(hangs.got, '192.0.2.8/4', 'a lookup that hangs counts the same');
 });
 
 test('the lookup hangs: the kept addresses after 2 s, its late answer changes nothing; the next attempt waits 8 s, because the server may have moved', (t) => {

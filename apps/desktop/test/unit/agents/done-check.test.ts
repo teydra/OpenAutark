@@ -9,6 +9,7 @@ import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { isPaused } from '../../../src/shared/model/tasks.ts';
 import type { WakeReason } from '../../../src/shared/model/runs.ts';
 import { BRAKE_SAME, BRAKE_TURNS, NUDGES, QUIET_MS } from '../../../src/runtime/tasks/ownership.ts';
+import { beginStay, dropStay, stayIn } from '../../../src/runtime/splits/stays.ts';
 import { setup } from './fixture.ts';
 
 function world() {
@@ -142,4 +143,29 @@ test('2#91 + 2#13 the quiet pass: an open task quiet for QUIET_MS with nothing t
   assert.equal(h.ownership.quietPass(), 0, 'a wake just claimed: its turn may still run');
   h.clock.advance(QUIET_MS);
   assert.equal(h.ownership.quietPass(), 1, 'a claim long ago is a lost turn: the next quiet stretch nudges again');
+});
+
+test('a part of the owner stays with the task: neither check wakes the main turn there; once the stay is over both do again', async () => {
+  const h = world();
+  const stay = () => beginStay(h.services, { splitId: 'sp_1', agentId: h.tom.id, conversationId: h.task.id, taskId: h.task.id, read: 0 });
+  h.wakes.claim(h.tom.id);
+  h.state.script = async () => { stay(); return { text: 'A part of me looks after it.', stop: 'done' }; };
+  await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_hand_over', taskId: h.task.id, reason: 'task' }));
+  assert.equal(h.nudges().length, 0, 'the turn that gave the task to the part');
+  h.clock.advance(QUIET_MS + 1);
+  assert.equal(h.ownership.quietPass(), 0, 'nor is a quiet day in it a reason');
+  assert.equal(h.ownership.quietAhead(() => true), false, 'nothing here keeps the company running');
+  assert.equal(h.tasks.get(h.task.id)!.status, 'open', 'and it does not wait on the person as stuck');
+
+  dropStay(h.db, stayIn(h.db, h.tom.id, h.task.id)!);
+  assert.equal(h.ownership.quietPass(), 1, 'the quiet pass reminds the owner again');
+  await h.turn('task', 'I will look at it later.');
+  assert.equal(h.nudges().length, 1, 'and so does the done check');
+
+  const other = h.tasks.create({ title: 'Another one', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
+  h.wakes.claim(h.tom.id);
+  stay();
+  h.clock.advance(QUIET_MS + 1);
+  h.ownership.quietPass();
+  assert.ok(h.wakes.list(h.tom.id).some((wake) => wake.taskId === other.id && wake.reason === 'retry'), 'a task without a part is reminded of as ever');
 });

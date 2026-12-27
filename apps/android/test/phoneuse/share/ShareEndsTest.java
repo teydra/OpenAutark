@@ -1,8 +1,10 @@
 // Owns: what ends a shared phone screen and what does not, played through with the production classes (run.py; 19.12.2026): the
 // page's link and voice, the notice's buttons, the screen going off, Android's stop and its refusals, and a dictation take with the
-// phone's sound beside the share. Also that "Hey Autark" is told of every voice's start and end. Every case runs, the failed ones are named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
+// phone's sound beside the share. Also that "Hey Autark" is told of every voice's start and end, and that a call takes the phone's
+// sound when its voice opens, not at its tap (7.1.13). Every case runs, the failed ones are named. Never: a device test – Android itself is a stand-in here, so what it really refuses shows only on a phone.
 package com.teydralab.autark.android;
 
+import android.app.Notification;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -14,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.PowerManager;
 import android.util.Log;
+import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.UseService;
@@ -57,6 +60,7 @@ public final class ShareEndsTest {
             PowerManager.refusesLit = false;
             MainActivity.voiceStops = 0;
             Log.lines.clear();
+            CallSound.did.clear();
             service.onCreate();
             service.onStartCommand(null, 0, 1);
             connection.up();
@@ -105,6 +109,13 @@ public final class ShareEndsTest {
         check(phone.told("screen.stopped id " + id), "the page heard it " + when);
     }
 
+    /** What the service did with the phone's sound since the last look. */
+    private static List<String> sound() {
+        List<String> did = new ArrayList<>(CallSound.did);
+        CallSound.did.clear();
+        return did;
+    }
+
     private static Object heldEnd() throws Exception {
         Field field = KeepAlive.class.getDeclaredField("screenEnd");
         field.setAccessible(true);
@@ -112,6 +123,30 @@ public final class ShareEndsTest {
     }
 
     public static void main(String[] args) {
+        in("private windows stop sharing before they draw, until the person shares again", (phone) -> {
+            Object first = new Object(), second = new Object();
+            try {
+                MediaProjection share = phone.share("before");
+                ScreenShare.privateWindow(first, true);
+                over(phone, share, "before", "when the editor opens");
+                check(KeepAlive.holdsMicrophone() && MainActivity.voiceStops == 0, "the audio call continues");
+                ScreenShare.privateWindow(second, true);
+                ScreenShare.privateWindow(first, false);
+                phone.port.screen().start("during");
+                check(phone.told("screen.failed id during problem Close the private window before sharing the screen."), "another window still covers it");
+            } finally {
+                ScreenShare.privateWindow(first, false);
+                ScreenShare.privateWindow(second, false);
+            }
+            check(!phone.share("again").stopped, "a new share with a fresh permission");
+        });
+        in("a private window also ends a pending share", (phone) -> {
+            phone.port.screen().start("before");
+            ScreenShare.privateWindow(phone, true);
+            ScreenShare.privateWindow(phone, false);
+            PhoneAudioAsk.answer(true);
+            check(!phone.told("screen.started id before") && phone.told("screen.stopped id before"), "a late permission starts nothing");
+        });
         in("a 20 s stall of the link keeps the share", (phone) -> {
             MediaProjection share = phone.share("s");
             phone.connection.down();
@@ -301,6 +336,70 @@ public final class ShareEndsTest {
             Handler.pass(0);
             phone.port.live(true);
             check(UseService.voices.equals(List.of(false, true, false, true, false, true)), "a take that outlived the service, then a call: " + UseService.voices);
+        });
+        in("a call that starts has its notice, its End and the microphone from the tap on, and its sound once, when the voice opens", (phone) -> {
+            check(sound().equals(List.of("focus", "mode", "connected", "connected")), "a call that begins with its voice takes the sound at once");
+            phone.port.live(false);
+            check(sound().equals(List.of("stop", "reset")), "and its end gives it back");
+            phone.port.says("call", true);
+            Notification tapped = Service.notice;
+            check(Service.types == (PLAIN | MIC) && KeepAlive.holdsMicrophone() && "Call running".equals(tapped.title) && tapped.actions.contains("End"), "the call is held from its tap on");
+            phone.tap("VOICE_END");
+            check(MainActivity.voiceStops == 1, "an End before the voice reaches the page");
+            phone.port.says("call", true); // the page shows again
+            check(sound().isEmpty(), "the phone's sound is left alone until the voice opens");
+            phone.port.says("call", false);
+            phone.port.says("call", false);
+            check(sound().equals(List.of("focus", "mode")), "the voice opened: taken once");
+            phone.port.live(true);
+            check(sound().equals(List.of("connected")) && Service.notice == tapped, "one notice from the tap to the voice");
+            phone.port.live(false);
+            check(sound().equals(List.of("stop", "reset")) && Service.types == PLAIN, "the call's end gives everything back");
+        });
+        in("a call whose start failed never had the sound", (phone) -> {
+            phone.port.live(false);
+            sound();
+            phone.port.says("call", true);
+            phone.port.says(null, false);
+            List<String> did = sound();
+            check(!did.contains("focus") && !did.contains("mode") && Service.types == PLAIN && !KeepAlive.holdsMicrophone(), "nothing is left of it: " + did);
+            phone.port.says("call", false);
+            check(sound().equals(List.of("focus", "mode")), "the next call, of a page that does not know the word, takes it at once");
+        });
+        in("a call started during a dictation takes the sound when its voice opens", (phone) -> {
+            phone.port.says("dictation", false);
+            sound();
+            phone.port.says("call", true);
+            check(sound().isEmpty() && "Call running".equals(Service.notice.title), "a call for the notice, not for the sound");
+            phone.port.says("dictation", false); // the start failed, the take goes on
+            check(!sound().contains("focus") && "Recording".equals(Service.notice.title) && KeepAlive.holdsMicrophone(), "the take keeps the microphone");
+            phone.port.says("call", true);
+            phone.port.says("call", false);
+            check(sound().equals(List.of("focus", "mode")), "taken with the voice");
+        });
+        in("an accepted ring has its sound from Accept on, whatever the page says of its start", (phone) -> {
+            phone.port.live(false);
+            sound();
+            KeepAlive.nativeCall(phone.service, true);
+            check(sound().equals(List.of("focus", "mode")), "taken at Accept");
+            phone.port.says("call", true);
+            phone.port.says("call", false);
+            check(sound().isEmpty(), "and kept while the page starts its voice");
+            phone.port.says(null, false);
+            KeepAlive.nativeCall(phone.service, false);
+            check(sound().equals(List.of("stop", "reset")), "given back once, at its end");
+        });
+        in("a call that gives way to the start of another gives the sound back until that one's voice opens; one that shares its screen keeps it", (phone) -> {
+            sound();
+            phone.port.says("call", true);
+            check(sound().equals(List.of("stop", "reset")), "no voice is there any more");
+            phone.port.says("call", false);
+            check(sound().equals(List.of("focus", "mode")), "the other one's is");
+            phone.share("s");
+            phone.port.says(null, false);
+            phone.port.says("call", true);
+            phone.port.says("call", false);
+            check(sound().isEmpty(), "the shared screen's call goes on while its voice changes");
         });
         for (String line : failed) System.out.println("FAILED " + line);
         if (!failed.isEmpty()) { System.out.println("ShareEndsTest: " + failed.size() + " of " + cases + " cases failed"); System.exit(1); }

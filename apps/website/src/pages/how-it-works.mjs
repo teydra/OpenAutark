@@ -104,7 +104,7 @@ ${pageHero({
         ${h2('work')}
         <p>Work reaches your company in three places.</p>
         <h3>Chats${st('chats')}</h3>
-        <p>Talk to an agent one-to-one or in a group, like in a messenger. Every agent has a direct chat, and you can open as many more as you like. You can keep typing while an agent works. If something changes halfway, mark your message as important: it steers the work that is already running. Messages can be normal, important or quiet${st('rooms')}, in both directions, and every reply shows which model wrote it. The message box can also send later or on a schedule${st('schedule')}.</p>
+        <p>Talk to an agent one-to-one or in a group, like in a messenger. Every agent has a direct chat, and you can open as many more as you like. You can keep typing while an agent works. If something changes halfway, mark your message as important: it steers the work that is already running. Messages can be normal, important or quiet${st('rooms')}, in both directions, and every reply shows which model wrote it. Tell an agent when, and it starts later, or does the job again and again${st('schedule')}.</p>
         <h3>Tasks${st('work-inbox')}</h3>
         <p>One inbox for every task. Type or dictate. With Auto your manager takes it and decides who does it; or pick an agent yourself, or Me for your own list. The manager can split a dictated list: “research the three closest competitors, draft Friday’s newsletter, call the printer” can become one task for research, one for marketing and one on your own list. That is its judgement, not a fixed step.</p>
         <h3>Team${st('team-view')}</h3>
@@ -169,7 +169,7 @@ ${pageHero({
         <p>An agent that cannot touch your tools is only a consultant. These ones can act:</p>
         <ul>
           <li><strong>Computer use</strong>${st('computer')}: on Windows agents prefer UI Automation over raw clicks, and your own mouse and keyboard win. On Linux it runs over AT-SPI, with input on X11 only. Basic for now.</li>
-          <li><strong>Your Android phone</strong>${st('android')} over ADB.</li>
+          <li><strong>Your Android phone</strong>${st('android')}, once you allow it there.</li>
           <li><strong>Connected apps</strong>${st('apps')} through the <a href="https://modelcontextprotocol.io/" rel="noopener">Model Context Protocol</a>: one file, <code>connectors/mcp.json</code>, in the format other agent tools use. Agents find a server and write the entry. Settings › Apps${st('apps-page')} adds a catalog of 17 services such as Notion, Linear, GitHub and Zapier.</li>
           <li><strong>Any REST API</strong>${st('rest')}: no connector needed. An agent calls it with the key as an ID in the header, or writes a small script.</li>
           <li><strong>Email</strong>${st('email')}: your own mailbox over IMAP and SMTP with an app password (Gmail, GMX, iCloud and others; not Outlook or Microsoft 365 yet). Not yet tried on a real mailbox.</li>

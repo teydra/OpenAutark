@@ -5,7 +5,7 @@
 // Owns: these method shapes and their result types (SessionInfo – re-exported by methods.ts).
 // Never: behaviour.
 
-import type { AwayReason, Device, PushConfig, PwaState } from '../model/devices.ts';
+import type { AwayReason, Device, DeviceElsewhere, PushConfig, PwaState } from '../model/devices.ts';
 import type { FolderView } from '../model/folders.ts';
 import type { PcSecurity } from '../model/security-settings.ts';
 import type { Settings } from '../model/system.ts';
@@ -23,10 +23,13 @@ declare module '../api/methods.ts' {
     'devices.list': { params: void; result: Device[] };
     'devices.rename': { params: { id: string; name: string }; result: Device };
     /**
-     * Removes a device from the company everywhere (identity-sync P5: on a CEO's device only – signed, it reaches every
-     * linked device and the meeting server; its links end at once). A browser without a key: its token ends here.
+     * Removes a device from the company everywhere (identity-sync P5: signed, it reaches every linked device and the meeting
+     * server; its links end at once). A browser without a key: its token ends here. `companies` (24.12.2026): the folders of
+     * the person's other companies on this PC it leaves too – only its own person says that; `failed` names those that did not.
      */
-    'devices.revoke': { params: { id: string }; result: { ok: true } };
+    'devices.revoke': { params: { id: string; companies?: string[] }; result: { ok: true; failed?: string[] } };
+    /** Asked before that (24.12.2026): where else the person's own device is; null: it is not theirs, or it is the PC that answers. */
+    'devices.elsewhere': { params: { id: string }; result: DeviceElsewhere | null };
     /** A person lets a device go that is on hold here (Device.held). */
     'devices.keep': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
@@ -45,9 +48,12 @@ declare module '../api/methods.ts' {
      * Sicher-Runde 19.11.2026: main's own link only, right before a deliberate stop – this PC tells its linked PCs why it goes
      * (device.bye) and, on the person's quit, writes the wake helper's file; `sleeper`: main starts the helper after the stop.
      */
-    'devices.bye': { params: { reason: AwayReason }; result: { ok: true; sleeper: boolean } };
-    /** Wakes my own linked PC whose app is closed: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts). */
-    'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true } };
+    'devices.bye': { params: { reason: AwayReason; /** with 'quit': the company stood still and ends itself (main/company-rest.ts) */ rests?: true }; result: { ok: true; sleeper: boolean } };
+    /**
+     * Starts my own linked PC: a signed wake through the meeting server to its wake helper (runtime/devices/wake.ts) – `helper`: it took it –, else a
+     * wake-up packet (`packet`) from my PCs that are on, `by` their names (sync/wake-near.ts). `there` false: none of them is in that PC's network.
+     */
+    'devices.wake': { params: { id: string }; result: { ok: true; packet?: true; helper?: true; by?: string[]; there?: false } };
     /** Is my own linked PC on, with only its Autark closed? True while its wake helper waits; it starts nothing, and rejects when nobody can tell. */
     'devices.waiting': { params: { id: string }; result: { waiting: boolean } };
     /** The synced folders (19.12.2026, runtime/devices/folders/): their devices, state and conflicts. The AI sets one up (folders.sync). */
@@ -93,6 +99,8 @@ export interface SessionInfo {
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;
+  /** This runtime checks chatRef on sends, draft saves and upload chunks. */
+  chatRefs?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

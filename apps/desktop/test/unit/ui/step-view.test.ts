@@ -31,7 +31,7 @@ test('a call uses the journaled step; otherwise it is derived from its preview a
 test('thoughts: "Thought · <headline>", "Thinking" only while written in a live run; titles become headings', () => {
   const live = item('reasoning', { summary: '**Planning**\n\nRead the brief first.', live: true });
   assert.deepEqual(thoughtLine(live, true), { verb: 'Thinking', headline: 'Planning', text: '**Planning**\n\nRead the brief first.', live: true });
-  assert.equal(thoughtLine(live, false).verb, 'Thought', 'a run that ended (or crashed) never shimmers');
+  assert.equal(thoughtLine(live, false).verb, 'Thought', 'a run that ended (or crashed) shows no loader');
   assert.deepEqual(thoughtParts('**Planning**\n\nRead **the** brief.\n\n'), [{ heading: true, text: 'Planning' }, { heading: false, text: 'Read the brief.' }]);
   assert.equal(shownEntry({ kind: 'item', item: item('reasoning', { summary: '  ' }) }), false);
   assert.equal(shownEntry({ kind: 'item', item: live }), true);

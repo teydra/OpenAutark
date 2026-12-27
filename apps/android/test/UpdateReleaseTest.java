@@ -179,7 +179,7 @@ public final class UpdateReleaseTest {
         check(play > 0);
         String playBranch = start.substring(play, start.indexOf("return;", play));
         check(playBranch.contains("remove(\"release\")"));                                  // forget what the feed said before
-        check(playBranch.contains("UpdateRelease.PLAY_LINE") && playBranch.contains("UpdateRelease.PLAY_ACTION") && playBranch.contains("openPlay(activity)"));
+        check(playBranch.contains("UpdateRelease.PLAY_LINE") && playBranch.contains("UpdateRelease.PLAY_ACTION") && playBranch.contains("OutsideLink.openPlay(activity)"));
         for (String feedOnly : new String[] {"offer(", "look(", "SelfUpdate.", "getString(", "versionName", "Json."}) check(!playBranch.contains(feedOnly));
         for (String later : new String[] {"present(", "look(", "SelfUpdate.attach(", "getString(\"release\""}) check(start.indexOf(later) > play + playBranch.length());
         check(playBranch.contains("UpdateRelease.due("));                                   // not on every return to the app
@@ -198,8 +198,9 @@ public final class UpdateReleaseTest {
         String resumed = body(phoneUi, "static void resumed(");
         check(resumed.indexOf("UpdateCheck.releaseTag(app)") > 0 && resumed.indexOf("UpdateCheck.releaseTag(app)") < resumed.indexOf("UpdateRelease.read(tag, name, PhoneUi::open)"));
         check(count(phoneUi, "UiUpdate.BASE") == 1);                                       // the header's word only: no second address
-        check(count(updateCheck, "openPlay(") == 2 && !updateCheck.contains("in Google Play\""));
-        String playOpen = body(updateCheck, "private static void openPlay(");
+        check(count(updateCheck, "openPlay(") == 1 && !updateCheck.contains("in Google Play\""));
+        String outside = read(root, "app/src/main/java/com/teydralab/autark/android/OutsideLink.java");
+        String playOpen = body(outside, "static Intent play(");
         check(playOpen.contains("market://details?id=") && playOpen.contains("InstallSource.PLAY_STORE") && playOpen.contains("https://play.google.com/store/apps/details?id="));
         check(!UpdateRelease.PLAY_LINE.contains("available") && !UpdateRelease.PLAY_ACTION.contains("Update") && !UpdateRelease.PLAY_LINE.matches(".*\\d.*"));
         // The background answer goes to the screen shown when it arrives, not to the activity that asked.

@@ -6,6 +6,7 @@
 // Owns: these assertions. Never: a real runtime (rpc.call and rpc.onOpen are fakes).
 
 import { test } from 'node:test';
+import { refs, showChats, summary } from './bound-draft-chats.ts';
 import assert from 'node:assert/strict';
 import { effect } from '@preact/signals';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
@@ -15,11 +16,15 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 (rpc as unknown as { onOpen: unknown }).onOpen = () => () => undefined;
 const saved: string[] = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: { text?: string }) => { if (method === 'ui.saveDraft') saved.push(params.text ?? ''); return { ok: true }; };
+const { loadSession } = await import('../../../src/ui/lib/session.ts');
+rpc.status.value = 'open';
+await loadSession(async () => ({ kind: 'owner', secure: true, chatRefs: true, allowedMethods: [] }));
+await showChats('ch_copy', 'ch_mine', 'ch_new', 'ch_preview');
 const { draftFor, draftText, flushDraft, seedDrafts, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { rowPreview } = await import('../../../src/ui/chat/row-preview.ts');
 const { agentMap, agents, allAgents, knownAgentMap, upsertById } = await import('../../../src/ui/lib/store.ts');
 
-const chat = (id: string, draft?: string) => ({ id, title: 'Launch', members: [{ memberId: 'human', kind: 'human' }], ...(draft ? { draft } : {}) }) as unknown as ConversationSummary;
+const chat = (id: string, draft?: string) => ({ ...summary(id), members: [{ memberId: 'human', kind: 'human' }], ...(draft ? { draft } : {}) }) as unknown as ConversationSummary;
 
 test('the preview follows the field: every keystroke, at once – also for a chat that had no draft yet', () => {
   const seen: string[] = [];
@@ -38,15 +43,15 @@ test('the preview follows the field: every keystroke, at once – also for a cha
 });
 
 test('saved drafts fill the fields nobody changed here; a newer save replaces them, a draft changed here stays', () => {
-  seedDrafts({ drafts: { ch_copy: 'from the copy', ch_mine: 'old save' } }); // this device's copy at start
+  seedDrafts({ draftScope: 'owner', draftRefs: refs('ch_copy', 'ch_mine'), drafts: { ch_copy: 'from the copy', ch_mine: 'old save' } }); // this device's copy at start
   assert.equal(draftText('ch_copy'), 'from the copy');
   updateDraft('ch_mine', { text: 'typed here' });
   flushDraft('ch_mine');
-  seedDrafts({ drafts: { ch_copy: 'newer on the PC', ch_mine: 'old save', ch_new: 'from the phone' } }); // the PC's ui.state
+  seedDrafts({ draftRefs: refs('ch_copy', 'ch_mine', 'ch_new'), drafts: { ch_copy: 'newer on the PC', ch_mine: 'old save', ch_new: 'from the phone' } }); // the PC's ui.state
   assert.equal(draftText('ch_copy'), 'newer on the PC', 'the PC is newer than the copy');
   assert.equal(draftText('ch_new'), 'from the phone');
   assert.equal(draftText('ch_mine'), 'typed here', 'changed on this page: never overwritten');
-  seedDrafts({ drafts: { ch_mine: 'old save' } }); // a reconnect: the copy's draft was sent from another device meanwhile
+  seedDrafts({ draftRefs: refs('ch_mine'), drafts: { ch_mine: 'old save' } }); // a reconnect: the copy's draft was sent from another device meanwhile
   assert.equal(draftText('ch_copy'), '', 'a draft the save leaves out is empty again');
   assert.equal(draftFor('ch_copy').peek().text, '', 'the field and the preview are one');
 });

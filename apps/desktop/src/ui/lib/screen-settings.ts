@@ -4,7 +4,6 @@
 
 import type { Signal } from '@preact/signals';
 import { SCREEN_PROBLEM_CHARS, SCREEN_SETTINGS, type ScreenAnswer, type ScreenValues } from '../../shared/model/screen-settings.ts';
-import { hotword, setHotword, useHotword } from './hotword.ts';
 import { phoneAudio, setPhoneAudio, usePhoneAudio } from './phone-audio.ts';
 import { rpc } from './rpc.ts';
 import { LABELS, TEXT, labelPx, setSize, textPx } from './text-size.ts';
@@ -24,7 +23,7 @@ function settled<T>(state: Signal<T | null>, ready: (value: T | null) => boolean
 }
 
 /** One switch of the Android app: sets it when asked; undefined where this page has none. */
-async function appSwitch<T extends AppSwitch>(key: 'phoneAudio' | 'hotword', state: Signal<T | null>, read: () => T | null, set: (on: boolean) => boolean, wanted: boolean | undefined, problems: string[]): Promise<boolean | undefined> {
+async function appSwitch<T extends AppSwitch>(key: 'phoneAudio', state: Signal<T | null>, read: () => T | null, set: (on: boolean) => boolean, wanted: boolean | undefined, problems: string[]): Promise<boolean | undefined> {
   const title = SCREEN_SETTINGS[key].title;
   const hasApp = read() !== null || (await settled(state, (value) => value !== null), state.peek() !== null);
   if (!hasApp) {
@@ -45,13 +44,9 @@ export async function answerFor(set: ScreenValues | null, inApp: boolean): Promi
   if (set?.textPx !== undefined) setSize(TEXT, set.textPx);
   if (set?.labelPx !== undefined) setSize(LABELS, set.labelPx);
   const values: ScreenValues = { textPx: textPx.peek(), labelPx: labelPx.peek() };
-  if (inApp || set?.phoneAudio !== undefined || set?.hotword !== undefined) {
-    const [audio, word] = await Promise.all([
-      appSwitch('phoneAudio', phoneAudio, usePhoneAudio, setPhoneAudio, set?.phoneAudio, problems),
-      appSwitch('hotword', hotword, useHotword, setHotword, set?.hotword, problems),
-    ]);
+  if (inApp || set?.phoneAudio !== undefined) {
+    const audio = await appSwitch('phoneAudio', phoneAudio, usePhoneAudio, setPhoneAudio, set?.phoneAudio, problems);
     if (audio !== undefined) values.phoneAudio = audio;
-    if (word !== undefined) values.hotword = word;
   }
   return { values, ...(problems.length ? { problems } : {}) };
 }

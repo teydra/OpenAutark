@@ -1,0 +1,24 @@
+/* Book reader, type sample and a comic’s strip of pages.
+   Owns: their space and reading controls. Never: styles the contents of a chapter outside its frame. */
+.book-reader {
+  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0;
+  background: var(--surface); color: var(--text); font-size: calc(14px * var(--ui-text, 1));
+}
+.book-title { flex: none; overflow: hidden; padding: 10px 12px 0; white-space: nowrap; text-overflow: ellipsis; }
+.book-controls { display: flex; flex: none; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.book-controls select {
+  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: var(--r-md); color: var(--text); background: var(--surface); font: inherit; text-overflow: ellipsis;
+}
+.book-controls .button { min-height: 44px; min-width: 44px; }
+.book-reader .pane-html { flex: 1 1 0; min-height: 0; color-scheme: inherit; background: var(--surface); }
+.book-reader > .spinner, .book-reader > .pane-note { margin: auto; padding: 14px; }
+
+.book-specimen { color: var(--text); font-size: calc(26px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.book-specimen > div { max-width: 24em; margin: auto; }
+.book-initials { font-size: 3em; line-height: 1.4; }
+
+.archive-note { margin: 0; padding: 8px 12px; text-align: center; }
+.archive-comic.file-view-page { padding: 0; }
+.archive-panel { display: grid; width: min(100%, 900px); aspect-ratio: 2 / 3; margin: auto; place-items: center; }
+.archive-panel img { display: block; width: 100%; height: 100%; object-fit: contain; }

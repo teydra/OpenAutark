@@ -208,5 +208,5 @@ test('the band\'s right-click menu shows every export path whole and copies the 
 test('restore lines', () => {
   const when = () => 'then';
   assert.equal(lastRestoreText({ ok: false, at: 1, from: 'x', error: 'no' }, when), 'Last restore was not applied (then): no');
-  assert.equal(lastRestoreText({ ok: true, at: 1, from: 'x', reentry: { accounts: 2, secrets: 0, devices: 1, homes: 0 } }, when), 'Restored then from x · to set up again: 2 sign-ins, 1 link to pair');
+  assert.equal(lastRestoreText({ ok: true, at: 1, from: 'x', reentry: { accounts: 2, secrets: 0, devices: 1, homes: 0 } }, when), 'Opened then from the backup x · to set up again: 2 sign-ins, 1 link to pair');
 });

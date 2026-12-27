@@ -3,7 +3,8 @@
 // capture (16.11.2026, F23: "Take photo", "Record video") opens the camera app – after asking for the camera when the
 // app does not have it yet (a declared but missing CAMERA makes the camera intent fail) – with its result in a file of
 // CaptureFiles; without a camera app or the camera permission the picker opens instead. Files shared to Autark answer
-// the next chooser instead of a picker (ShareIn). Never: grants arbitrary web resources, or hands the page a file:// path.
+// the next chooser instead of a picker (ShareIn). Picked and shared files reach the page as the app's own copy (PickedFiles).
+// Never: grants arbitrary web resources, or hands the page a file:// path.
 package com.teydralab.autark.android;
 
 import android.Manifest;
@@ -22,6 +23,8 @@ import android.webkit.WebView;
 import android.widget.Toast;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
@@ -36,6 +39,8 @@ final class PhoneChrome extends WebChromeClient {
     private PermissionRequest media;
     private String[] resources = new String[0];
     private ValueCallback<Uri[]> files;
+    /** What was chosen for `files` and is being copied now. */
+    private Uri[] copying;
     /** The capture waiting for the camera app (its file), and whether it is a video. */
     private Uri captured;
     private boolean captureVideo;
@@ -82,7 +87,7 @@ final class PhoneChrome extends WebChromeClient {
             String permission = PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource) ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA;
             granted &= activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
         }
-        if (granted && java.util.Arrays.asList(resources).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) com.teydralab.autark.android.phoneuse.UseService.microphone();
+        if (granted && Arrays.asList(resources).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) com.teydralab.autark.android.phoneuse.UseService.microphone();
         if (granted) request.grant(resources); else request.deny();
         resources = new String[0];
     }
@@ -101,12 +106,12 @@ final class PhoneChrome extends WebChromeClient {
 
     @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
         if (origin.get() == null || !ConnectionAddress.sameOrigin(origin.get(), view.getUrl())) return false;
-        cancelFiles();
+        cancelFiles(); // a choice still being copied goes to the page as it is
         boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
         // Files shared to Autark from another app answer the page's next chooser (decision 10).
         Uri[] shared = ShareIn.takePending(multiple ? Integer.MAX_VALUE : 1);
-        if (shared != null) { callback.onReceiveValue(shared); return true; }
         files = callback;
+        if (shared != null) { answer(Arrays.asList(shared)); return true; }
         ArrayList<String> types = new ArrayList<>();
         boolean any = true, images = false, videos = false;
         for (String type : params.getAcceptTypes()) {
@@ -186,9 +191,20 @@ final class PhoneChrome extends WebChromeClient {
             if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) addReadable(readable, clip.getItemAt(i).getUri());
             addReadable(readable, data.getData());
         }
+        answer(readable);
+    }
+
+    /** The page gets the chosen files, each as the app's own copy where one could be made; none chosen: null. */
+    private void answer(List<Uri> chosen) {
         ValueCallback<Uri[]> callback = files;
-        files = null;
-        callback.onReceiveValue(readable.isEmpty() ? null : readable.toArray(new Uri[0]));
+        if (chosen.isEmpty()) { cancelFiles(); return; }
+        copying = chosen.toArray(new Uri[0]);
+        PickedFiles.keep(activity, chosen, (kept) -> {
+            if (files != callback) return; // answered meanwhile (cancelFiles)
+            files = null;
+            copying = null;
+            callback.onReceiveValue(kept);
+        });
     }
 
     /** The camera app is back: its file when it wrote one, else the address it returned (some video apps ignore
@@ -199,12 +215,15 @@ final class PhoneChrome extends WebChromeClient {
         if (files == null) return;
         ArrayList<Uri> readable = new ArrayList<>();
         if (resultCode == Activity.RESULT_OK) {
-            if (out != null && CaptureFiles.size(activity, out) > 0) readable.add(out);
-            else if (data != null) addReadable(readable, data.getData());
+            if (out != null && CaptureFiles.size(activity, out) > 0) { // already the app's own file
+                ValueCallback<Uri[]> callback = files;
+                files = null;
+                callback.onReceiveValue(new Uri[] { out });
+                return;
+            }
+            if (data != null) addReadable(readable, data.getData());
         }
-        ValueCallback<Uri[]> callback = files;
-        files = null;
-        callback.onReceiveValue(readable.isEmpty() ? null : readable.toArray(new Uri[0]));
+        answer(readable);
     }
 
     private static void addReadable(ArrayList<Uri> into, Uri uri) {
@@ -212,7 +231,8 @@ final class PhoneChrome extends WebChromeClient {
     }
 
     private void cancelFiles() {
-        if (files != null) { files.onReceiveValue(null); files = null; }
+        if (files != null) { files.onReceiveValue(copying); files = null; }
+        copying = null;
         picker = null;
     }
 

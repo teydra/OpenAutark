@@ -8,6 +8,7 @@ import { positionOf, tabPositions } from '../../devices/sync/positions.ts';
 import { paneTabs, setPaneTabs } from '../../devices/sync/tabs.ts';
 import { bad, capJson, input, obj, optStrings } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
+import { personsTabs } from './side-view.ts';
 
 /** A phone's spaces in one call (side-tabs.json holds a few dozen tabs per space). */
 const SPACES_MAX = 400_000;
@@ -19,6 +20,7 @@ export function register(table: HandlerTable): void {
     properties: { spaces: { type: ['object', 'null'] }, closed: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 } },
     additionalProperties: false,
   } }, (params, ctx) => {
+    personsTabs(ctx); // the whole call: a space that leaves out a linked PC's tab closes it there, as `closed` does here
     const o = input(params);
     const spaces = obj(o, 'spaces');
     capJson('spaces', spaces, SPACES_MAX);

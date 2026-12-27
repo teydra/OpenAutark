@@ -1,6 +1,7 @@
 // Which pushed events a client may see. Method access is decided by the handler table
 // (table.ts: each method's statement); this file decides the event side for subscriptions.
-//   owner   – every topic.
+//   owner   – every topic. A plugin's own code (`plugin`) only what security/plugin-calls.ts lists, over events.subscribe
+//             and over autark.on (plugins/host/events.ts) alike.
 //   device  – a paired phone/browser of the owner (one tier, Einfach-Runde 2: the rules apply to everyone): over a
 //             secure transport every topic and event the owner hears; over plain LAN http 'org', 'chats', 'chat:<id>',
 //             'tasks' and 'runs:<agentId>' whole, and from 'providers' and 'system' only PLAIN_EVENTS (usage, models,
@@ -12,7 +13,8 @@
 //   peer / agent – nothing (they never use the client RPC surface).
 // The same rules serve every transport: /ws and POST /rpc (http/ws.ts, http/rpc.ts).
 // Bus-only events reach no client at all, whatever the scope (BUS_ONLY): 'task.changed' (ids, states and who
-// changed it – runtime listeners only; task.upserted carries every change to the lists), phone use's own
+// changed it – runtime listeners only; task.upserted carries every change to the lists), 'link.up' (a PC's link changed
+// under listeners that catch up; clients have device.upserted), phone use's own
 // 'phoneUse.request' / 'phoneUse.reply' / 'phoneUse.attached'. identity-sync P8: 'phoneUse.request' is a call on the phone's own link (devices/phones), never an event – not even
 // the owner's window hears it (it can carry text to type).
 // Owns: topic syntax and the per-scope topic/event filter.
@@ -20,6 +22,7 @@
 
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
+import { pluginHears, pluginTopic } from '../security/plugin-calls.ts';
 import { bad, input, isIdLike } from './params.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
@@ -30,7 +33,7 @@ const PLAIN_EVENTS: ReadonlySet<string> = new Set([
   'computer.activity', 'work.state', 'tabs.changed', 'tabs.position', 'sync.seen', 'task.draft', 'screen.ask',
 ]);
 /** Events for runtime listeners only: never sent to any client (see the header). */
-const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);
+const BUS_ONLY: ReadonlySet<string> = new Set(['task.changed', 'link.up', 'phoneUse.request', 'phoneUse.reply', 'phoneUse.attached']);
 
 /** True for a syntactically valid topic ('chats' … or 'chat:<id>' / 'runs:<agentId>' / 'browser:<agentId>'). */
 export function isTopic(value: unknown): value is Topic {
@@ -62,15 +65,15 @@ function deviceEvent(scope: DeviceScope, topic: Topic, event: EventName): boolea
 
 /** May this scope hold a subscription to `topic` at all? (Subscriptions it can never use are dropped.) */
 export function maySubscribe(scope: ClientScope, topic: Topic): boolean {
-  if (scope.kind === 'owner') return true;
+  if (scope.kind === 'owner') return scope.plugin === undefined || pluginTopic(topic);
   if (scope.kind !== 'device') return false;
   return deviceTopic(scope, topic);
 }
 
 /** May this scope receive `event` (payload `data`) that travels on `topic`? */
-export function mayReceive(scope: ClientScope, topic: Topic, event: EventName): boolean {
+export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, data?: unknown): boolean {
   if (BUS_ONLY.has(event) || event === 'calls.signal') return false; // exact endpoint only, handled by RpcServer
-  if (scope.kind === 'owner') return true;
+  if (scope.kind === 'owner') return scope.plugin === undefined || pluginHears(event, data);
   if (scope.kind !== 'device') return false;
   return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);
 }

@@ -80,6 +80,10 @@ export interface WakeQueue {
   /** Optional as cancelKey: what was said under a coalesce key no longer holds. A wake no turn took goes; a turn that took it, once
    *  cut and started again, reads `now` in its place (none: only that it was cut). */
   outdateKey?(agentId: string, coalesceKey: string, now?: string): void;
+  /** Optional as cancelKey: what the unclaimed wake under a coalesce key has to say, without the line of a cut turn. */
+  noteKey?(agentId: string, coalesceKey: string): string | undefined;
+  /** Optional as cancelKey: the agent has read `note` under a coalesce key; its unclaimed wake goes, unless a newer word stands there. */
+  readKey?(agentId: string, coalesceKey: string, note: string): void;
   /** Optional as cancelKey: hands the unclaimed wake under a coalesce key to another agent, its note and due time kept. */
   moveKey?(agentId: string, coalesceKey: string, to: string): void;
   /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */

@@ -3,6 +3,7 @@
 // tasks.update (fields, its time, its quest, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
 // runtime-written).
+// A plugin's create, update, give and finish stand under its own name and touch only its own tasks (rpc/plugin-writes.ts).
 // Owns: param checks and scope rules. Never: business logic – it delegates to the task service. The owner's
 // phones reach these methods too (`who` 'device').
 
@@ -22,6 +23,7 @@ import { answered } from '../../security/answer-relay.ts';
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { readerDevice } from '../actor.ts';
+import { asPlugin, createAsPlugin, finishAsPlugin, giveAsPlugin, updateAsPlugin } from '../plugin-writes.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
@@ -68,6 +70,8 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   const note = optText(o, 'note', { max: 2000, multiline: true });
   const clientId = optText(o, 'clientId', { max: 100 });
   const { tasks } = ctx.services;
+  const own = asPlugin(ctx, (plugin) => finishAsPlugin(ctx, plugin, taskId, { status, note, answer: o.answer }));
+  if (own) return own;
   const task = taskOrThrow(ctx.services, taskId);
   capJson('answer', o.answer, 256 * 1024);
   if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
@@ -110,7 +114,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.tasks.createTo({
+    return asPlugin(ctx, (plugin) => createAsPlugin(ctx, plugin, o)) ?? ctx.services.tasks.createTo({
       ...newTaskFields(o), conversationId: optId(o, 'conversationId'), widget: widgetOf(o), clientId: optText(o, 'clientId', { max: 100 }), createdBy: HUMAN_ID,
     }, optText(o, 'to', { max: 120 }) ?? 'me');
   });
@@ -124,7 +128,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, taskFields(input(o.patch)), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
+    return asPlugin(ctx, (plugin) => updateAsPlugin(ctx, plugin, id(o), input(o.patch), optNum(o, 'rev', { min: 0 }))) ?? ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, taskFields(input(o.patch)), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
   });
   table.add('tasks.give', { agent: 'open', params: {
     type: 'object',
@@ -137,6 +141,8 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
+    const own = asPlugin(ctx, (plugin) => giveAsPlugin(ctx, plugin, id(o), o));
+    if (own) return own;
     const task = taskOrThrow(ctx.services, id(o));
     return ctx.services.tasks.give(task.id, text(o, 'to', { max: 120 }), HUMAN_ID, { note: optText(o, 'note', { max: 4000, multiline: true }) });
   });

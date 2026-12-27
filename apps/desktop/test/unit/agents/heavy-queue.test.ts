@@ -1,6 +1,7 @@
 // Heavy commands start one after another while memory is low (agents/heavy-queue.ts, 2.1.131, Stanislaus: "die App muss sich
 // selbst begrenzen") – on the whole PC, so two companies share one ledger folder here:
 // - with memory to spare none waits; low: one at a time, whichever company; critical: none, but not for ever;
+// - a background command keeps its place however long memory is short, at critical pressure at most one every 10 min (6.1.35);
 // - a command that runs very long holds nobody, one a person waits on goes ahead, nothing at work is stopped;
 // - shell.exec: the wait has its own answer, its time limit begins at the start, a stop or the end of the turn takes it back.
 // Owns: these assertions only. Never: starts a real shell.
@@ -35,7 +36,7 @@ function pc(t: TestContext) {
       schedule: (check) => { checks.add(check); return () => { checks.delete(check); }; },
     });
     memory.open();
-    const run = async (name: string, options: { person?: boolean; signal?: AbortSignal } = {}) => {
+    const run = async (name: string, options: { person?: boolean; alone?: () => boolean; signal?: AbortSignal } = {}) => {
       const place = queue.enter({ signal: new AbortController().signal, ...options });
       const release = place.release ?? await place.wait;
       if (release) started.push(name);
@@ -119,6 +120,76 @@ test('critical memory: none starts, a person\'s does; after 10 min one a minute 
   assert.deepEqual(a.started, ['person', '1']);
   await pass(1000);
   assert.deepEqual(a.started, ['person', '1', '2']);
+});
+
+test('6.1.35: critical memory spaces overdue starts by a minute even across a change of kind', async (t) => {
+  for (const first of [true, false]) {
+    const { state, company, pass } = pc(t);
+    const a = company('a');
+    state.commit = 0.5 * GIB;
+    void a.run('1', { alone: () => first }); void a.run('2', { alone: () => !first });
+    await pass(HEAVY_MAX_MS);
+    await pass(59_999);
+    assert.deepEqual(a.started, ['1']);
+    await pass(1);
+    assert.deepEqual(a.started, ['1', '2']);
+  }
+});
+
+test('6.1.35: twenty background commands under critical memory start one by one, 10 min apart, in their order; memory back, all go', async (t) => {
+  const { state, company, pass } = pc(t);
+  const a = company('a');
+  const alone = () => true;
+  state.commit = 0.5 * GIB;
+  for (let i = 1; i <= 20; i++) void a.run(`b${i}`, { alone });
+  await pass(HEAVY_MAX_MS - 1);
+  assert.deepEqual(a.started, []);
+  await pass(1);
+  assert.deepEqual(a.started, ['b1'], 'the first after 10 min, the others not a minute later');
+  await pass(HEAVY_MAX_MS - 1);
+  assert.deepEqual(a.started, ['b1']);
+  await pass(1);
+  assert.deepEqual(a.started, ['b1', 'b2']);
+  assert.equal(a.queue.waiting, 18);
+  state.commit = 40 * GIB; state.free = 40 * GIB;
+  await pass(3000);
+  assert.deepEqual(a.started, Array.from({ length: 20 }, (_, i) => `b${i + 1}`));
+});
+
+test('6.1.35: a command a turn waits for still starts after 10 min, past the background ones before it', async (t) => {
+  const { state, company, pass } = pc(t);
+  const a = company('a');
+  state.commit = 0.5 * GIB;
+  let moved = false;
+  void a.run('b1', { alone: () => true }); void a.run('b2', { alone: () => true });
+  await pass(60_000);
+  void a.run('turn'); void a.run('moves', { alone: () => moved });
+  await pass(HEAVY_MAX_MS - 60_000);
+  assert.deepEqual(a.started, ['b1']);
+  moved = true; // it went to the background while it waited: from now on it keeps its place instead
+  await pass(60_000);
+  assert.deepEqual(a.started, ['b1', 'turn']);
+  await pass(60_000);
+  assert.deepEqual(a.started, ['b1', 'turn']);
+  await pass(HEAVY_MAX_MS - 120_000);
+  assert.deepEqual(a.started, ['b1', 'turn', 'b2']);
+  await pass(HEAVY_MAX_MS);
+  assert.deepEqual(a.started, ['b1', 'turn', 'b2', 'moves']);
+});
+
+test('6.1.35: a waiting one knows how many wait before it, also after one of them was taken back', async (t) => {
+  const { state, company } = pc(t);
+  const a = company('a');
+  state.free = 1.5 * GIB;
+  const release = await a.run('1');
+  const gone = new AbortController(), signal = new AbortController().signal, alone = () => true;
+  void a.run('2', { alone, signal: gone.signal }); void a.run('3', { alone });
+  const last = a.queue.enter({ alone, signal });
+  assert.equal(last.ahead!(), 2);
+  gone.abort();
+  assert.equal(last.ahead!(), 1);
+  release!(); await flush();
+  assert.deepEqual([a.started, last.ahead!()], [['1', '3'], 0]);
 });
 
 test('one that runs longer than 10 min (a server, a hanging test) holds nobody', async (t) => {
@@ -248,6 +319,36 @@ test('shell.exec: the end of the turn takes a waiting command back;a background 
   f.children[1].close(1); await flush();
   assert.equal(f.wakes.length, 2);
   assert.match(f.wakes[1], /"npm test" \(bg_\w+\) ended – exit 1/);
+});
+
+test('6.1.35: shell.exec: a background command waits longer than 10 min without a process and says how many wait before it', async (t) => {
+  const f = shell(t);
+  await f.run({ command: BUILD, background: true });
+  const second = textOf(await f.run({ command: 'npm test', background: true })), third = textOf(await f.run({ command: 'npm ci', background: true }));
+  assert.match(second, /until it is back\. It starts by itself/);
+  assert.match(third, /until it is back\. 1 waits before it\. It starts by itself/);
+  const inTurn = f.run({ command: 'cargo test' }); await flush(); // moved to the background, it keeps its place too
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const asked = textOf(await inTurn);
+  assert.match(asked, /its time limit begins then\. 2 wait before it\./);
+  await f.run({ wait: /wait: "(run_\w+)"/.exec(asked)![1], background: true });
+  f.state.free = 0.4 * GIB; // critical from here on
+  await f.pass(HEAVY_MAX_MS - SOFT_SECONDS.build * 1000 - 1);
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD]);
+  await f.pass(3001);
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD, 'npm test'], 'one, although three waited 10 min');
+  await f.pass(HEAVY_MAX_MS - 60_000);
+  assert.equal(f.children.length, 2);
+  const id = /as (bg_\w+);/.exec(third)![1];
+  const looked = f.run({ wait: id, seconds: 10 }); await flush();
+  await f.pass(10_000);
+  assert.match(textOf(await looked), /^bg_\w+ has not started yet: it has waited 11\d\d s for memory and starts by itself\. I need not wait/);
+  f.state.free = 8 * GIB;
+  await f.pass(3000);
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD, 'npm test', 'npm ci', 'cargo test']);
+  for (const child of f.children) child.close(0);
+  await flush();
+  assert.equal(f.wakes.length, 4);
 });
 
 test('shell.exec: how long a background command runs counts from its start, not from when it was given', async (t) => {

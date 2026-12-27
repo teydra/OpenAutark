@@ -18,9 +18,6 @@
 .guest-card .input { height: 48px; border-radius: 12px; font-size: 16px; } /* under 16 px an iPhone zooms the page in */
 .guest-card > .button { align-self: flex-start; min-height: 44px; border-radius: 22px; padding: 0 20px; }
 .guest-card > .guest-problem { color: var(--call-held); }
-.guest-pulse { width: 10px; height: 10px; margin: 4px; border-radius: 50%; background: var(--meeting-speaking); animation: guest-pulse 1.6s ease-in-out infinite; }
-@keyframes guest-pulse { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .guest-pulse { animation: none; } }
 
 /* what a guest must read is never cut off */
 .meeting-notice { white-space: normal; }

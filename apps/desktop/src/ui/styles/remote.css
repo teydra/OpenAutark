@@ -15,7 +15,7 @@
   display: grid; place-items: center; box-sizing: border-box; width: 112px; height: 112px; flex: none;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
 }
-.remote-qr.loading { background: var(--hover); }
+.remote-qr.empty { background: var(--hover); }
 .remote-qr-code { display: block; width: 96px; height: 96px; padding: 4px; box-sizing: content-box; border-radius: 4px; background: var(--qr-bg); image-rendering: pixelated; }
 /* the code needs its light quiet zone in both themes; the box keeps its edge in both, so it reads the same */
 .remote-qr:has(> .remote-qr-code) { background: var(--qr-bg); }

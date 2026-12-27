@@ -12,12 +12,15 @@ import WebSocket from 'ws';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin). */
+/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin), nodeArgs (for node itself, e.g. lib/heap.mjs INSPECT). */
 export async function startRuntime(options = {}) {
   const appRoot = options.appRoot ? path.resolve(options.appRoot) : root;
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-'));
-  const args = [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
+  const args = [...(options.nodeArgs ?? []), path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
+  // A real provider's run gets its workspace named: only --fake falls back to <data>/workspace, without it the agents' files
+  // went to the person's own ~/Workforce (25.12.2026: a real model kept its notes there).
   if (options.fake !== false) args.push('--fake');
+  else args.push('--workspace', options.env?.WORKFORCE_WORKSPACE ?? path.join(dataDir, 'workspace'));
   const child = spawn(process.execPath, args, { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(dataDir, options.env, { discovery: options.env?.WORKFORCE_DISCOVERY_TARGETS }) }); // an isolated test profile
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });

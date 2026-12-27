@@ -12,21 +12,26 @@
 // may have counted long ago, at any PC that held the call.
 // Owns: that memory of one open call; it goes with the call (OpenCall.notes). Never: whose word counts, or the call's row.
 
-import { callDevices, callHolder, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { grantAudio, soundLeg } from '../../shared/model/call-audio.ts';
+import { callDevices, callHolder, callMember, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { DROP_GRACE_MS } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { samePhone } from '../../shared/model/same-phone.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { noteCounts, takesPart, type notedHere } from './call-peer.ts';
 import { applyNote, callNotes, notedDevice } from './call-row.ts';
+import { leaveChat, leaveEnds, notedLeave, type Leave } from './leave-rule.ts';
 import { phoneLegs } from './phone-legs.ts';
-import { hungUp, legStay, sameStay } from './stay.ts';
+import { quietWith, withoutQuiet } from './quiet-out.ts';
+import { hungUp, isOver, legStay, movedOn, sameStay } from './stay.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
-type Noted = NonNullable<ReturnType<typeof notedHere>>;
+export type Noted = NonNullable<ReturnType<typeof notedHere>>;
 type Made = Pick<Message, 'id' | 'createdAt'>;
-/** A note as the call remembers it; `stay`: the one it is of, `over`: the one it ends, `next`: the one its device goes on by there. */
-type Heard = Made & { left?: true; stay?: string; over?: string; next?: string };
+/** A note as the call remembers it; `stay`: the one it is of, `over`: the one it ends, `next`: the one its device goes on by there, `asks`: a press of Join, which asks for the person's sound. */
+type Heard = Made & { left?: true; stay?: string; over?: string; next?: string; asks?: true };
 
 /** One PC made both, so its counter says which came first, whatever its clock said. */
 function oneMaker(a: Made, b: Made): boolean {
@@ -35,7 +40,7 @@ function oneMaker(a: Made, b: Made): boolean {
 }
 /** Whether `a` was made after `b`: by the counter of the PC that made both, else by the time. */
 const after = (a: Made, b: Made): boolean => (oneMaker(a, b) ? parseStamp(a.id)!.counter > parseStamp(b.id)!.counter : a.createdAt > b.createdAt);
-const heardOf = ({ id, createdAt }: Message, { device: { stay, next }, left, hungUp: ended, recording }: Noted): Heard => ({ id, createdAt, ...(left ? { left } : {}),
+const heardOf = ({ id, createdAt }: Message, { device: { stay, next }, left, hungUp: ended, recording, handoff }: Noted): Heard => ({ id, createdAt, ...(left ? { left } : handoff ? { asks: true as const } : {}),
   ...(stay && !recording ? { stay, ...(left ? { over: stay, ...(next && ended ? { next } : {}) } : {}) } : {}) });
 /** Whether the note `older` of a leg – a join or a lost link – says nothing any more once `newer` was heard. */
 function undoes(newer: Heard, older: Heard): boolean {
@@ -49,10 +54,18 @@ const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device
 
 /**
  * The row after a note that did not count. A hang-up can come here before the join of its stay, which another PC of the person
- * tells: that stay is over all the same (stay.ts), so the join that comes late joins nobody. Nobody leaves and no call ends by it.
+ * tells: that stay is over all the same (stay.ts), so the join that comes late joins nobody. Whether the call ends by it: call-leave.ts uncounted.
  */
 export function overtook(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, record: CallRecord, { device, left, recording }: Noted): CallRecord {
   return left && !recording && device.stay && takesPart(s, conversationId, device.pc) ? hungUp(record, [], device.stay).record : record;
+}
+
+/** The row `after` a phone only moved: the sound it had by the stay that is over (`before`, on it or one of its `legs`) goes along to its leg of the `next` stay, not to a quiet device of its person. */
+function soundAlong(after: CallRecord, before: CallRecord, device: CallJoin, legs: readonly CallJoin[]): CallRecord {
+  const had = device.personId ? soundLeg(before, device.personId) : undefined;
+  if (!had || ![device, ...legs].some((leg) => callHolder(leg) === had && sameStay(device.stay, legStay(before, leg)))) return after;
+  const now = callDevices(after).find((leg) => samePhone(leg, device) && legStay(after, leg) === device.next);
+  return now ? grantAudio(after, callHolder(now)) : after;
 }
 
 /** Whether the row still has the noted device in by the very stay the note ends. */
@@ -64,8 +77,8 @@ function stillIn(s: RuntimeServices, record: CallRecord | undefined, { device, l
 export class HeardNotes {
   /** The notes of each leg. */
   private readonly heard = new Map<string, Heard[]>();
-  /** The stays by which devices that were in go on at another PC ('<participant> <stay>'), until that PC tells of them. */
-  private readonly awaited = new Set<string>();
+  /** The stays by which devices that were in go on at another PC ('<participant> <stay>'), with the person of each. A late hang-up counts even after the wait is over. */
+  private readonly awaited = new Map<string, { personId?: string; until: number }>();
 
   /** The memory of the call `call` as it opens on this PC. */
   constructor(s: RuntimeServices, call: { id: string; conversationId: string }) {
@@ -91,10 +104,13 @@ export class HeardNotes {
     // a phone hung up on one PC leaves with every leg of it, also where the call names it on another PC only (phone-legs.ts)
     const phone = record !== undefined && noted.left && noted.hungUp && phoneLegs(s, record, noted.device).length > 0;
     const { participant, stay, next, pc } = noted.device, ended = noted.left && noted.hungUp;
-    const came = ended && this.awaits(noted.device, stay) && takesPart(s, message.conversationId, pc); // its leg went before its join came here: the person hangs up all the same
+    // A hang-up or another move can reach the holder before the join by that stay.
+    const came = noted.left && (ended || next !== undefined) && this.awaits(noted.device, stay) && takesPart(s, message.conversationId, pc);
     const counts = phone || came || noteCounts(s, message.conversationId, record, noted);
     if (counts && !noted.recording) for (const told of [stay, ended ? next : undefined]) this.awaited.delete(`${participant} ${told}`);
-    if (counts && noted.left && !ended && next && ![...this.heard.values()].flat().some((other) => other.stay === next)) this.awaited.add(`${participant} ${next}`);
+    if (counts && noted.left && !ended && next && !this.awaits(noted.device, next) && !isOver(record, next) && ![...this.heard.values()].flat().some((other) => other.stay === next)) {
+      this.awaited.set(`${participant} ${next}`, { personId: noted.device.personId, until: s.clock.now() + DROP_GRACE_MS });
+    }
     if (counts || noted.left) this.keep(message, noted);
     return counts;
   }
@@ -102,10 +118,52 @@ export class HeardNotes {
   /** Whether `device` is on its way into the call by `stay`: the PC it left said so, the one it is on did not yet. */
   awaits({ participant }: Pick<CallJoin, 'participant'>, stay: string | undefined): boolean { return stay !== undefined && this.awaited.has(`${participant} ${stay}`); }
 
-  /** The row after the note `message` that counted. The stay its device goes on by is in first, unless it is over or its link was lost since. */
+  /** Last deadline of the devices still to come. Hearing the same move again never buys another wait. */
+  waitingUntil(): number {
+    let last = 0;
+    for (const { until } of this.awaited.values()) last = Math.max(last, until);
+    return last;
+  }
+
+  /** For one grace only, count a moving device as still in – also when its person hangs up on another one: a link that moves by itself keeps its stay (phone-legs.ts), a `next` stay comes from a start or Join on that device (stay.ts), so it is no quiet device left behind. A leg without a person in an older note may be the one who hung up. */
+  withComing(leave: Leave, now: number): Leave {
+    const coming = [...this.awaited.values()].filter(({ until }) => until > now).map(({ personId }) => ({ personId: personId ?? leave.hungUp }));
+    return coming.length ? { ...leave, stillIn: [...leave.stillIn, ...coming] } : leave;
+  }
+
+  /** Whether a note that did not count is its person's hang-up all the same: its device is out already, by a connection that closed for good. Once of each stay: the row `record` does not know yet that it is over. */
+  late(s: RuntimeServices, conversationId: string, record: CallRecord, { device, left, hungUp: ended, recording }: Noted): boolean {
+    return left && ended && !recording && device.stay !== undefined && !device.next && !isOver(record, device.stay) && takesPart(s, conversationId, device.pc);
+  }
+
+  /** Whether such a late hang-up ends a call of two people for both. */
+  lateEnds(s: RuntimeServices, conversationId: string, record: CallRecord, device: CallJoin): boolean {
+    const leave = notedLeave(record, { device, hungUp: true });
+    return leaveEnds(this.withComing(leave, s.clock.now()), leaveChat(s, conversationId));
+  }
+
+  /**
+   * The note with its handoff as of now. Two presses of Join on two devices of one person can cross on their way: both saw the sound
+   * where it was before either, so the later one would ask for nothing and stay silent. The later press counts, wherever the
+   * earlier one brought the sound (7.1.19) – not between the legs of one phone, and only against a press a note told of.
+   */
+  private pressed(record: CallRecord, noted: Noted, message: Message): Noted {
+    const { device, handoff } = noted, had = device.personId ? soundLeg(record, device.personId) : undefined, me = callHolder(device);
+    if (!handoff || had === undefined || had === me || handoff.from === had || handoff.from === me) return noted;
+    const loud = callDevices(record).find((leg) => callHolder(leg) === had);
+    const presses = loud && !samePhone(loud, device) ? (this.heard.get(placeOf({ ...noted, device: loud })) ?? []).filter((one) => one.asks) : [];
+    return presses.length && presses.every((one) => after(message, one)) ? { ...noted, handoff: { from: had } } : noted;
+  }
+
+  /** The row after the note `message` that counted. The stay its device goes on by is in first, unless it is over or its link was lost since. A person who hung up on the device with their sound is out with their quiet ones too (quiet-out.ts). */
   row(s: RuntimeServices, conversationId: string, record: CallRecord, noted: Noted, message: Message): CallRecord {
     const { next, ...leg } = noted.device, device = { ...leg, ...(next ? { stay: next } : {}) };
     const goesOn = noted.hungUp && next !== undefined && legStay(record, leg) !== next && takesPart(s, conversationId, leg.pc) && !this.undone({ id: message.id, createdAt: message.createdAt, stay: next }, noted);
-    return applyNote(goesOn ? applyNote(record, { device, left: false }) : record, noted, noted.left && noted.hungUp ? phoneLegs(s, record, noted.device) : []);
+    const ended = noted.left && noted.hungUp, legs = ended ? phoneLegs(s, record, noted.device) : [];
+    const after = applyNote(goesOn ? applyNote(record, { device, left: false }) : record, this.pressed(record, noted, message), legs);
+    if (ended && movedOn(after, noted.device)) return soundAlong(after, record, noted.device, legs);
+    if (!ended || leaveChat(s, conversationId).room) return after;
+    const loud = [noted.device, ...legs].map(callHolder).find((who) => !callMember(after, who) && quietWith(record, who).length > 0);
+    return loud === undefined ? after : withoutQuiet(after, record, loud);
   }
 }

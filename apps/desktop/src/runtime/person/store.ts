@@ -1,7 +1,6 @@
 // This device in its person's My ID (23.12.2026): one key and one list per local profile and PC, beside `.profiles/<id>.json`
 // at the root, for all companies of that person here (record.ts). Any company's process may look; only the one that holds the
 // lock (lock.ts) speaks for the key and changes the list, and it does both through the Speaker (speaker.ts).
-// Nothing uses this store yet: the screens and the connections come with the next steps.
 // Owns: where the record lies, and who may speak. Never: the rule itself (shared/person), any connection.
 
 import path from 'node:path';
@@ -43,6 +42,9 @@ export class PersonStore {
     this.#record = new PersonRecord(this.#base, verify);
   }
 
+  /** What the devices tell each other beside the signed list, and who holds the lock (notes.ts). */
+  get notes(): string { return this.#base + '.notes'; }
+
   /** What this device is now. Needs neither the lock nor the key. Throws when the record cannot be read at the moment. */
   look(): Look { return lookOf(this.#record.look()); }
 
@@ -50,9 +52,11 @@ export class PersonStore {
    * Speaks for this device until `release`, or until the process ends. 'busy': another process does; ask again later. 'sealed':
    * the key cannot be opened, now or ever, for example after somebody else reset the Windows password. 'copied': it was made
    * on another machine. With `anew` a key that is sealed or copied does not stand in the way: it stays silent, and this
-   * device can begin anew or join with a new key. That is the person's decision, so it is never the default.
+   * device can begin anew or join with a new key. That is the person's decision, so it is never the default. With `waits` a
+   * sealed key for a join under way counts as sealed too: a device may have let it in already, and a new one would leave it in
+   * the list for good.
    */
-  async speak({ anew = false } = {}): Promise<Speaker | 'busy' | 'sealed' | 'copied'> {
+  async speak({ anew = false, waits = false } = {}): Promise<Speaker | 'busy' | 'sealed' | 'copied'> {
     const lock = holdLock(this.#base + '.lock');
     if (!lock) return 'busy';
     try {
@@ -61,11 +65,12 @@ export class PersonStore {
       const { now, next } = looked.is === 'here' ? looked.snapshot : {};
       const mark = await this.#deps.mark?.();
       const own = now && await openedKey(now, seal, mark);
-      const silent = typeof own === 'string';
-      if (silent && !anew) { lock.release(); return own; }
+      const silent = typeof own === 'string' ? own : undefined;
+      if (silent && !anew) { lock.release(); return silent; }
       const other = next && await openedKey(next, seal, mark);
+      if (other === 'sealed' && waits) { lock.release(); return other; }
       return new Speaker({ record: this.#record, lock, seal, clock, mark }, {
-        now: silent ? undefined : own,
+        now: typeof own === 'string' ? undefined : own,
         next: typeof other === 'string' ? undefined : other, // one that does not open here is as good as none: the next join makes a new one
         silent,
       });

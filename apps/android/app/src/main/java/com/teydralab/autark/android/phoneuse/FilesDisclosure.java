@@ -2,7 +2,6 @@
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -11,9 +10,8 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.widget.*;
-import android.view.WindowManager;
 
-public final class FilesDisclosure extends Activity {
+public final class FilesDisclosure extends ApprovalPage {
     private String device;
     private CancellationSignal auth;
     private TextView status;
@@ -22,7 +20,6 @@ public final class FilesDisclosure extends Activity {
         super.onCreate(saved);
         device = getIntent().getStringExtra("device");
         if (!SharedFiles.available(this) || !current()) { finish(); return; }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         SharedFiles.cancel(this);
     }
 
@@ -60,12 +57,12 @@ public final class FilesDisclosure extends Activity {
         boolean on = SharedFiles.approved(this, what, device), allowed = SharedFiles.permission(this);
         Switch toggle = new Switch(this);
         toggle.setText(name + " " + (on && allowed ? "on" : "off")); toggle.setChecked(on);
-        toggle.setOnClickListener(v -> {
-            if (!toggle.isChecked()) {
-                boolean saved = SharedFiles.set(this, what, device, false);
-                render();
-                if (!saved) status.setText("Could not save Off. Turn off All files access in Android Settings.");
-            } else { toggle.setChecked(false); approve(what); }
+        // The change, not the click: when its thumb is pulled, Android's switch changes without a click.
+        toggle.setOnCheckedChangeListener((view, now) -> {
+            if (now) { toggle.setChecked(false); approve(what); return; }
+            boolean saved = SharedFiles.set(this, what, device, false);
+            render();
+            if (!saved) status.setText("Could not save Off. Turn off All files access in Android Settings.");
         });
         form.addView(toggle);
         if (!on || !allowed) {

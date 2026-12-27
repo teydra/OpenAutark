@@ -23,6 +23,7 @@ import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
 import type { MacRight } from '../model/mac-rights.ts'; // 22.12.2026
+import type { LookAsk, LookTell } from '../model/plugin-look.ts'; // 25.12.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -44,6 +45,8 @@ export interface HostOps {
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
   notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string }; result: { clicked: boolean } };
+  /** 24.12.2026: takes back what still stands of the notifications with this tag, because their matter is over. */
+  'notify.close': { args: { tag: string }; result: { ok: true } };
   openExternal: { args: { url: string }; result: { ok: true } };
   openPath: { args: { path: string; reveal?: boolean }; result: { ok: true } };
   screenshot: {
@@ -64,9 +67,9 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** Brings Autark's window to the front (restored, focused) – after a guided export, when the browser covers it. */
   'window.show': { args: Record<string, never>; result: { ok: true } };
-  /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
+  /** MM7: main answers, then stops this runtime and starts it again at once. Answered by RuntimeHost. */
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
-  /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
+  /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
   'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
@@ -122,6 +125,8 @@ export interface HostOps {
   picture: { args: PictureAsk; result: PictureTell };
   /** 22.12.2026, macOS: an agent's step needs a right macOS has not given – Autark's own window for them (main/mac-rights/rights.ts). */
   'mac.rights': { args: { need: MacRight }; result: { ok: true } };
+  /** 25.12.2026: a plugin's dashboard drawn out of sight, as pictures (main/plugin-look.ts). */
+  'plugin.look': { args: LookAsk; result: LookTell };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
@@ -139,8 +144,9 @@ export interface Keyframes { durationMs: number; width: number; height: number; 
 /**
  * B-058 G6: limits of `media.audio` – output rate, the longest span decoded per call (longer: partial), one job's
  * time, decodes waiting behind the analyzer's running job (more: conflict; T2), the most bytes of a file read whole.
+ * `wholeMs`: the most sound one job decodes from a file's start, so a later part of a longer file is refused.
  */
-export const AUDIO_DECODE_LIMITS = { rate: 16_000, maxMs: 20 * 60_000, jobMs: 120_000, waiting: 3, inputBytes: 512 * 1024 * 1024 } as const;
+export const AUDIO_DECODE_LIMITS = { rate: 16_000, maxMs: 20 * 60_000, wholeMs: 30 * 60_000, jobMs: 120_000, waiting: 3, inputBytes: 512 * 1024 * 1024 } as const;
 
 /**
  * B-058 G6: decoded sound of one stored file – `pcm` holds 16-bit signed little-endian mono samples at 16 kHz
@@ -183,6 +189,8 @@ export const HOST_OPS: readonly HostOp[] = [
   'meeting', // 19.12.2026
   'picture', // 22.12.2026
   'mac.rights', // 22.12.2026
+  'notify.close', // 24.12.2026
+  'plugin.look', // 25.12.2026
 ];
 
 export interface AppInfo {

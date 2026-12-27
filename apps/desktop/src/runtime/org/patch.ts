@@ -10,7 +10,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Agent, AgentStatus } from '../../shared/model/org.ts';
 import { defaultAvatar } from './avatar.ts';
 import { checkAvatar } from './avatar-files.ts';
-import { cleanAvatar, cleanMode, cleanName, cleanObject, cleanSkills, cleanText, cleanVoice } from './validate.ts';
+import { cleanAvatar, cleanMode, cleanName, cleanObject, cleanSkills, cleanText, cleanVoice, ROLE_MAX } from './validate.ts';
 
 /** More PCs than a person links: agents.update takes 20 names and adds the PC the agent runs on. */
 const MAX_HOMES = 32;
@@ -50,7 +50,7 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
       next.avatar = agent.avatar.color === undefined ? letters : { ...letters, color: agent.avatar.color };
     }
   }
-  if (has('role')) next.role = cleanText(patch.role ?? '', 'role', 80).trim();
+  if (has('role')) next.role = cleanText(patch.role ?? '', 'role', ROLE_MAX).trim();
   if (has('avatar')) next.avatar = checkAvatar(cleanAvatar(patch.avatar));
   if (has('mode')) next.mode = cleanMode(patch.mode);
   if (has('skills')) next.skills = cleanSkills(patch.skills ?? []);

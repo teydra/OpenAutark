@@ -138,6 +138,7 @@ test('6.1.22: the mark that a stop was told cannot be kept: it is told once, as 
     });
     try { a.jobs().stopAll('the person had stopped all agent work'); } catch { /* the stop itself is kept either way */ }
     assert.deepEqual([states(a, waits.id), tried], [['stopped'], 1]);
+    assert.equal(toldOf(a, waits.id).length, 0, 'telling and marking are one: while the mark fails, nobody has been told');
     if (over === 'a restart') { a.restart('jobs first'); assert.ok(tried > 1, 'the start tries it'); }
     fails = false;
     if (over === 'a restart') a.restart('jobs first');

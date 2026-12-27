@@ -9,7 +9,7 @@
 //   * after another to-do's chat, another view, at phone width and after a reload the to-do offers
 //     "Resume unsent recording", which brings the take back; "Discard" in the dialog drops it for good;
 //   * leaving the view while still recording keeps the part recorded so far (offered with its
-//     duration, resumable); Retake drops the stored copy.
+//     duration, resumable); Retake and then Cancel keeps it too: only a new recording takes its place.
 // Screenshots light, dark and phone width; no renderer errors.
 // Chromium runs the fake cameras in its "Video Capture" utility process, which crashes now and then
 // on a busy PC (0xC0000005, seen in about one run in three, also between takes). The open camera
@@ -247,8 +247,8 @@ async function recorderCheck(run) {
   await go('#/team');
   await item.waitFor({ state: 'detached', timeout: 10_000 });
   await open(recording);
-  await item.getByRole('button', { name: 'Start camera' }).waitFor({ timeout: 10_000 });
-  assert.equal(await resume.count(), 0, 'Retake dropped the stored take');
+  await resume.waitFor({ timeout: 10_000 }); // a cancelled Retake erases nothing (recorder.ts, retake)
+  assert.equal((await item.locator('.w-record-resume').textContent()).trim(), unsent, 'the same recording is offered again');
 
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));
   assert.deepEqual(relevant, [], 'no renderer errors');

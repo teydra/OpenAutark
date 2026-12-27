@@ -3,7 +3,8 @@
 //   kept while the link is down, gone once it is back;
 // - the wake (wake.ts, wake-sign.ts, sleeper.ts): a PC announces its wake key, its helper's file pins only my own PCs, and
 //   a Wake from a linked own PC reaches the helper through a played meeting server, is checked (signer, freshness, once)
-//   and starts the app; anything else is refused, and 4009 ends the helper.
+//   and starts the app; anything else is refused, and 4009 ends the helper. A wake a PC sends by itself is marked in its signed
+//   text and starts only a company that rests, asked at that wake; one a person closed answers so and stays closed.
 // Owns: these assertions only. Never: network, Electron, real timers for the helper.
 
 import { test } from 'node:test';
@@ -18,7 +19,7 @@ import { b64url, fromB64url, generateEd25519, rawPublic, signEd25519, verifyEd25
 import { PAIR_INFO, helloText, openJson, sealJson, toBox } from '../../../src/shared/link/index.ts';
 import { Sleeper, type SleeperSocket } from '../../../src/runtime/devices/sleeper.ts';
 import { helperWaits, sendWake, wakeFileFor, wakeKey, writeWakeFile, type Waker } from '../../../src/runtime/devices/wake.ts';
-import { checkWake, parseWakeFile, signWake, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
+import { checkWake, parseWakeFile, signWake, wakeable, WAKE_FILE, WAKE_FRESH_MS, wakeFpOf, type WakeFile } from '../../../src/runtime/devices/wake-sign.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { idOf, linkedPair, settle, statusOf } from './mesh-nodes.ts';
 
@@ -62,13 +63,17 @@ test('the wake key: made once, announced in the caps at start, sent to linked PC
   assert.equal(b.mesh.list().find((device) => device.id === idOf(a))?.caps.wakeKey, key.pub);
 });
 
-test('the helper\'s file: only my own linked PCs are pinned; none or no meeting server – no file', async () => {
+test('the helper\'s file: only my own linked PCs are pinned; none or no meeting server – a file nobody could wake this PC by', async () => {
   const { a, b } = await linkedPair({ personOfTower: 'pe_1' }); // Tower is an employee's PC on Laptop
   const key = wakeKey(a.db);
-  assert.equal(wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(a.db).list() }), undefined, 'an employee\'s PC does not wake mine');
+  const nobody = wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(a.db).list() });
+  assert.deepEqual([nobody.pins, wakeable(nobody)], [[], false], 'an employee\'s PC does not wake mine');
   const own = wakeFileFor({ relay: 'wss://meet.example', key, devices: new DevicesRepo(b.db).list() });
   assert.deepEqual(own?.pins, [{ fp: a.identity.fingerprint, pub: b64url(a.identity.publicKey) }]);
-  assert.equal(wakeFileFor({ relay: undefined, key, devices: new DevicesRepo(b.db).list() }), undefined);
+  const noServer = wakeFileFor({ relay: undefined, key, devices: new DevicesRepo(b.db).list() });
+  assert.deepEqual(['relay' in noServer, noServer.pins.length, wakeable(noServer), wakeable(own)], [false, own.pins.length, false, true]);
+  for (const file of [nobody, noServer]) assert.deepEqual(parseWakeFile(JSON.stringify(file)), file, 'a file nobody could wake it by still counts');
+  for (const relay of [null, '', 'https://meet.example', 7]) assert.equal(parseWakeFile(JSON.stringify({ ...own, relay })), undefined, 'a broken address is no missing one');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wake-'));
   try {
     assert.equal(writeWakeFile(dir, own), true);
@@ -96,8 +101,26 @@ test('checkWake: the pinned signer, this session, fresh and once', () => {
   assert.equal(checkWake(body, fp, pins, session, 1_000_000, seen), false, 'once');
 });
 
+test('checkWake: that a PC asks by itself is signed – nobody on the way adds or takes the mark', () => {
+  const signer = generateEd25519();
+  const pub = b64url(rawPublic(signer.publicKey));
+  const fp = fingerprintOf(rawPublic(signer.publicKey));
+  const session = { wakeFp: 'f'.repeat(64), box: b64url(randomBytes(32)) };
+  const signed = (auto: boolean) => signWake((data) => signEd25519(signer.privateKey, data), session.wakeFp, session.box, 1_000_000, b64url(randomBytes(18)), auto);
+  const check = (body: unknown) => checkWake(body, fp, [{ fp, pub }], session, 1_000_000, new Set());
+  const marked = signed(true);
+  const plain = signed(false);
+  assert.equal(marked.auto, true);
+  assert.equal('auto' in plain, false, 'a person\'s start goes out as every version knows it');
+  assert.equal(check(marked), true);
+  assert.equal(check(plain), true);
+  const { auto: _mark, ...stripped } = marked;
+  assert.equal(check(stripped), false, 'taken off – also what a helper from before the mark makes of it: it starts nothing');
+  assert.equal(check({ ...plain, auto: true }), false, 'put on');
+});
+
 /** A helper on a played meeting server: hello, ready, and the requests the waker sends as sealed 'pair' frames. */
-async function playedHelper(file: WakeFile, now: () => number, gone?: () => boolean) {
+async function playedHelper(file: WakeFile, now: () => number, gone?: () => boolean, rests?: () => boolean) {
   const sent: Array<Record<string, unknown>> = [];
   let sockets = 0;
   const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -111,7 +134,7 @@ async function playedHelper(file: WakeFile, now: () => number, gone?: () => bool
   const started: number[] = [];
   let exited = 0;
   const sleeper = new Sleeper({
-    file, socket: () => { sockets++; return socket; }, startApp: () => started.push(now()), exit: () => { exited++; }, now, gone,
+    file, socket: () => { sockets++; return socket; }, startApp: () => started.push(now()), exit: () => { exited++; }, now, gone, rests,
     timers: { set: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clear: () => undefined },
   });
   sleeper.start();
@@ -164,6 +187,36 @@ test('Wake from a linked own PC: found under the helper\'s key, checked, the app
   assert.equal(helper.exited(), 0, 'the answer goes out first');
   helper.timers.find((timer) => timer.ms === 1_000)!.fn();
   assert.equal(helper.exited(), 1);
+});
+
+test('a start another PC asks for by itself: only a resting company takes it, one a person closed answers so and waits on for a person', async () => {
+  const { a, b } = await linkedPair();
+  a.mesh.start();
+  await settle();
+  const file = wakeFileFor({ relay: 'wss://meet.example', key: wakeKey(a.db), devices: new DevicesRepo(a.db).list() })!;
+  (await b.mesh.connect(idOf(a))).channel.close();
+  await settle();
+  let rests = true;
+  const helper = await playedHelper(file, () => b.clock.now(), undefined, () => rests);
+  b.mesh.setWaker({
+    find: async () => [{ fp: wakeFpOf(file.key.pub), pub: file.key.pub, box: helper.hello.box as string }],
+    request: async (_fp, _box, body) => helper.request(b.identity.fingerprint, body),
+  });
+  rests = false; // the rest turned into the person's quit while the helper already waited
+  assert.equal(await b.mesh.startResting(idOf(a)), 'left');
+  assert.equal(helper.started.length, 0, 'it stays closed');
+  assert.ok(!helper.timers.some((timer) => timer.ms === 1_000), 'and its helper waits on');
+  await b.mesh.wake(idOf(a));
+  assert.equal(helper.started.length, 1, 'a person\'s start right after it counts');
+
+  rests = true;
+  const resting = await playedHelper(file, () => b.clock.now(), undefined, () => rests);
+  b.mesh.setWaker({
+    find: async () => [{ fp: wakeFpOf(file.key.pub), pub: file.key.pub, box: resting.hello.box as string }],
+    request: async (_fp, _box, body) => resting.request(b.identity.fingerprint, body),
+  });
+  assert.equal(await b.mesh.startResting(idOf(a)), 'taken');
+  assert.equal(resting.started.length, 1);
 });
 
 test('the helper refuses a stranger, a stale or replayed wake; 4009 ends it; another close reconnects', async () => {
@@ -232,7 +285,9 @@ test('sendWake: only my own linked PC with a wake key, through a meeting server,
   const nobody: Waker = { find: async () => [], request: async () => ({ ok: true }) };
   await assert.rejects(sendWake(nobody, withKey, sign, 1), (error: unknown) => unavailable(error) && /does not answer/.test((error as Error).message));
   const refusing: Waker = { find: async () => [{ fp: wakeFpOf(withKey.caps.wakeKey), pub: withKey.caps.wakeKey, box: b64url(randomBytes(32)) }], request: async () => ({ ok: false }) };
-  await assert.rejects(sendWake(refusing, withKey, sign, 1), (error: unknown) => unavailable(error) && /did not accept/.test((error as Error).message));
+  await assert.rejects(sendWake(refusing, withKey, sign, 1), (error: unknown) => unavailable(error) && /did not accept/.test((error as Error).message) && !(error as WorkforceError).details?.closed);
+  const closed: Waker = { ...refusing, request: async () => ({ ok: false, error: { code: 'closed' } }) };
+  await assert.rejects(sendWake(closed, withKey, sign, 1, true), (error: unknown) => unavailable(error) && (error as WorkforceError).details?.closed === true, 'a person closed it there');
 });
 
 test('helperWaits: the same PCs as a wake; true or false from the meeting server, an error when nobody can tell, never a request', async () => {

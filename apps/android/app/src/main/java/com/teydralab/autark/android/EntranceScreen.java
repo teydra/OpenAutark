@@ -1,5 +1,5 @@
 // Owns: the app's one own screen besides pairing – "Autark can't open its page" when the company's local entrance
-// could not open its port (another app holds it), with the reason and the plain fact that the app keeps trying by
+// could not open its port (another app holds it), with the loader, the reason and the plain fact that the app keeps trying by
 // itself (owner 27.11.2026: no Try again; the page itself is in the app and always loads, and shows its PCs' state
 // itself); light or dark text like the system. While it shows, it runs the caller's retry every RETRY_MS; once its view
 // is gone (the page opened, pairing, another company), that ends.
@@ -28,6 +28,9 @@ final class EntranceScreen {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(Math.round(24 * dp), Math.round(32 * dp), Math.round(24 * dp), Math.round(24 * dp));
         content.addView(form, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams mark = new LinearLayout.LayoutParams(Math.round(56 * dp), Math.round(56 * dp));
+        mark.bottomMargin = Math.round(20 * dp);
+        form.addView(new AutarkLoader(activity, dark ? Color.WHITE : Color.BLACK), mark);
         form.addView(text(activity, "Autark can't open its page", 20, dark, dp));
         form.addView(text(activity, reason, 15, dark, dp));
         TextView trying = text(activity, "Autark keeps trying by itself and opens the page as soon as the port is free.", 13, dark, dp);

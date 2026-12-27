@@ -11,5 +11,5 @@ export function lastRestoreText(last: NonNullable<RestoreStatus['last']>, when: 
   const { accounts = 0, secrets = 0, devices = 0, homes = 0 } = last.reentry ?? {};
   const again = [accounts && plural(accounts, 'sign-in'), secrets && plural(secrets, 'secret'),
     devices && `${plural(devices, 'link')} to pair`, homes && plural(homes, 'home project')].filter(Boolean);
-  return `Restored ${when(last.at)} from ${last.from}${again.length ? ` · to set up again: ${again.join(', ')}` : ''}`;
+  return `Opened ${when(last.at)} from the backup ${last.from}${again.length ? ` · to set up again: ${again.join(', ')}` : ''}`;
 }

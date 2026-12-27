@@ -7,9 +7,8 @@
 // signatures where it is passed on (state.ts RemovalWord), and what counts is who signed it: a device my list allows that was
 // not out itself by then (state.ts takeOwn). An older app would take the text for a broken
 // handshake and dial again every half minute, so it gets the plain close.
-// On the removed PC: running turns and commands stop, no agent starts, its links end and none is made (devices/removed-here.ts).
-// Not told: a row that ended as another entry of the same device (devices/marks.ts), a goodbye, a PC never known here, one that is
-// only held (held-links.ts).
+// On the removed PC: running turns, commands and calls stop, no agent and no call starts, its links end and none is made (devices/removed-here.ts).
+// Not told: a row that ended as another entry of the same device (devices/marks.ts), a goodbye, a PC never known here, one only held (held-links.ts).
 // Owns: these texts, the pins and what a believed removal of this device does. Never: deletes anything here, or signs.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -31,7 +30,7 @@ export interface RemovedDeps {
   s: Pick<RuntimeServices, 'db' | 'numbers' | 'log' | 'clock' | 'bus'>;
   company: Company;
   mesh: Pick<DeviceMesh, 'unlink'>;
-  /** Everything that works for this company here ends (agents/work-stop.ts endWork). */
+  /** Everything that works for this company here ends (agents/work-stop.ts endWork), and every call (calls/end-here.ts). */
   endWork(reason: string): void;
   /** Whether that row went because another entry of the same device took its place (devices/marks.ts). */
   mergedAway?(key: string): boolean;

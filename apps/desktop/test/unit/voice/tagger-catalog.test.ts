@@ -14,13 +14,10 @@ test('the tagger is found by id with purpose tagging, and stays out of the speec
   assert.ok(!fitLocalSpeech({ totalRamMb: 16_384, freeRamMb: 8_000, cpuCores: 8 }).some((row) => row.id === 'ced-mini'));
 });
 
-test('the tagger download is one checked archive with the files the sherpa-onnx AudioTagging config needs', () => {
+test('the tagger download pins only the files the sherpa-onnx AudioTagging config needs', () => {
   const download = AUDIO_TAGGER.download;
   assert.equal(AUDIO_TAGGER.kind, 'ced');
-  assert.equal(download.format, 'tar.bz2');
-  assert.equal(download.folder, 'sherpa-onnx-ced-mini-audio-tagging-2024-04-19');
-  assert.equal(download.url, 'https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/sherpa-onnx-ced-mini-audio-tagging-2024-04-19.tar.bz2');
-  assert.match(download.sha256, /^[0-9a-f]{64}$/);
-  assert.equal(download.bytes, 47_658_399);
+  assert.equal(download.bytes, 10_466_390);
+  assert.deepEqual(download.parts.map((part) => part.file), AUDIO_TAGGER.files);
   assert.deepEqual(AUDIO_TAGGER.files, ['model.int8.onnx', 'class_labels_indices.csv']);
 });

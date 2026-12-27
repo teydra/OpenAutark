@@ -8,23 +8,28 @@
 // app keeps it running (boot/voice-live.ts tells it); a browser page without the app cannot record
 // in the background, so there every conversation ends when the page is hidden (app switched, screen locked). It ends as well
 // when the PC cannot be reached any more (call/lost-pc.ts), also while nobody says a word; a line said into a short break goes
-// out once the link is back.
+// out once the link is back, and so does what a start asks (7.1.13).
 // B-081: start with a callId takes that call (an agent's ring or a call on another device); agents' names for the
 // reading voice come from the org store. Each call turn's times go out once as calls.turn (ui/chat/call/turn-meter.ts).
 // Owns: the page side (capture, speaking, wake lock, hide, the chat topics it holds). Never: audio processing beyond
 // the capture, API keys (the runtime transcribes), or messages the loop did not send.
 
+import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { Topic } from '../../../shared/api/protocol.ts';
-import { CALL_LOST, VoiceSessions } from '../../../shared/voice/conversation.ts';
+import { CALL_LOST, VoiceSessions, VoiceTargetChanged, type VoiceSource } from '../../../shared/voice/conversation.ts';
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
+import { chatTarget, checkChatTarget, waitForChatTarget, type ChatTarget } from '../../lib/chat-target.ts';
+import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
+import { startLeft } from '../call/start-turn.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
 import { hasNativePort } from '../../pwa/native-port.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { connectionFailure } from '../../lib/rpc-error.ts';
+import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
-import { leaveCall, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveCall, linkedAgain, START_LOST, startError, startThroughBreak, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { leaveLost } from '../call/realtime-call.ts';
 import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
@@ -32,10 +37,13 @@ import type { CaptureDeps } from './conversation-audio.ts';
 import { browserSpeech, type SpeechOutput } from './device-speech.ts';
 import { peerVoiced } from '../call/voice-out.ts';
 import { shownWith } from '../call/call-view.ts';
+import type { ResultOf } from '../../../shared/api/methods.ts';
 import type { Attachment } from '../../../shared/model/chat.ts';
 
 /** What the page conversation needs (browser defaults: createBrowserConversation). */
 export interface PageConversationDeps {
+  /** Browser: capture a unique chat identity inside the tap, before any asynchronous work. */
+  target?(conversationId: string): ChatTarget | undefined;
   rpc: Pick<ConversationRpc, 'call' | 'on'> & {
     /** Calls `listener` after every (re)connect to the PC. */
     onOpen?(listener: () => void): () => void;
@@ -57,7 +65,7 @@ export interface PageConversationDeps {
   /** Meetings v2: the chat call's live voice arrives here from another person's PC (call/voice-out.ts). */
   voicedElsewhere?(conversationId: string): boolean;
   /** Owner 19.11.2026: the picture this device shows on the chat's call (call/call-view.ts shownWith). */
-  shown?(conversationId: string): Promise<Attachment[]>;
+  shown?(conversationId: string, chatRef?: string): Promise<Attachment[]>;
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   after(ms: number, fn: () => void): () => void;
   newId(): string;
@@ -68,16 +76,21 @@ export class ConversationCancelled extends Error {
   constructor() { super('Voice conversation was cancelled.'); this.name = 'ConversationCancelled'; }
 }
 
-/** A start on its way; `over`: its chat was ended meanwhile. */
-interface Start { conversationId: string; over: boolean }
+/** A start on its way; `over`: the person hung its chat up meanwhile (`ended`), its microphone went (`dropped`: a dictation took it, the page hid), or the PC stayed away (`lost`) – nobody ended it then, so the person reads that it did not start. */
+interface Start { conversationId: string; chatRef?: string; over?: 'ended' | 'dropped' | 'lost' }
 
 export class PageConversation {
   private readonly deps: PageConversationDeps;
+  private readonly call: typeof rpc.call; // with the page's stay in a call (call/stay.ts)
   private readonly sessions: VoiceSessions;
   private readonly meter: TurnMeter;
   private capture: ConversationCapture | null = null;
+  private author = ''; // one microphone, one author, even across a break
   private opening: Promise<void> | null = null; // the microphone opening (a second tap meanwhile waits for it)
   private readonly starts = new Set<Start>(); // on their way: a start that a stop of its chat overtook gives up quietly
+  private hangingUp = false; // the person's End runs now: every other end leaves the call as one nobody hung up (7.1.19)
+  private readonly hungUp = new Set<string>(); // calls whose start the person hung up before the PC had named them
+  private readonly callless = new Set<Start>(); // given up while their chat talks on: its call is asked for once the link is back
   private releases: Array<() => void> = [];
 
   constructor(deps: PageConversationDeps) {
@@ -86,14 +99,20 @@ export class PageConversation {
     this.meter = meter;
     deps.rpc.on('message.created', (message) => meter.seen(message));
     deps.rpc.on('message.updated', (message) => meter.seen(message));
-    const call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+    this.call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call);
     this.sessions = new VoiceSessions({
       rpc: {
-        call: (async (method: string, params?: unknown, timeoutMs?: number) => {
-          const send = () => call(method, params, timeoutMs);
-          const result = await (method === 'calls.end' ? leaveCall(call as typeof rpc.call, (params as { callId: string }).callId)
-            : method === 'voice.transcribe' ? throughBreak(send, this.overSince())
-              : method === 'messages.send' ? throughBreak(send, this.overSince((params as { conversationId: string }).conversationId)) : send());
+        call: (async (method: string, params?: unknown, timeoutMs?: number, source?: VoiceSource) => {
+          const over = this.overSince(source?.id);
+          const starting = method === 'chats.get' || method === 'calls.start';
+          const send = () => this.bound(source, over, (target) => {
+            const call = this.checked(target) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+            return call(method, params, timeoutMs);
+          }, starting ? startLeft() : undefined);
+          const result = await (method === 'calls.end' ? this.leaves((params as { callId: string }).callId)
+            : method === 'voice.transcribe' || method === 'messages.send' ? throughBreak(send, over)
+              : method === 'chats.get' ? startThroughBreak(send, over)
+                : method === 'calls.start' ? this.opened(send, params as Start & { callId?: string }, over) : send());
           meter.answered(method, params, result);
           return result;
         }) as ConversationRpc['call'],
@@ -107,10 +126,74 @@ export class PageConversation {
       after: deps.after,
       language: () => deps.language?.(),
       nameOf: (agentId) => deps.nameOf?.(agentId),
-      shown: (conversationId) => deps.shown?.(conversationId) ?? Promise.resolve([]),
+      shown: (id, ref) => {
+        if (ref !== undefined) { checkAuthor(this.author); checkChatTarget({ conversationId: id, chatRef: ref }); }
+        return deps.shown?.(id, ref) ?? Promise.resolve([]);
+      },
       voicedElsewhere: (conversationId) => deps.voicedElsewhere?.(conversationId) ?? false,
     });
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
+  }
+
+  /** staying may repeat a request without a stay. Check again at the actual dispatch, inside that retry too. */
+  private checked(target?: { beforeCall(): void }): typeof rpc.call {
+    if (!target) return this.call;
+    return staying((method, params, timeoutMs?: number) => {
+      target.beforeCall();
+      return this.deps.rpc.call(method, params, timeoutMs);
+    });
+  }
+
+  /** Every attempt, including the first after a break. Keep the same check for the bytes read before each upload chunk. */
+  private async bound<T>(source: { conversationId: string; chatRef?: string } | undefined, over: () => boolean,
+    send: (target?: ChatTarget & { beforeCall(): void }) => Promise<T>, timeoutMs = DROP_GRACE_MS): Promise<T> {
+    if (source?.chatRef === undefined) {
+      if (source && this.deps.target) throw new VoiceTargetChanged();
+      return send();
+    }
+    const target = { conversationId: source.conversationId, chatRef: source.chatRef };
+    const author = this.author;
+    const beforeCall = () => {
+      if (over()) throw new VoiceTargetChanged();
+      try { checkAuthor(author); checkChatTarget(target); } catch { throw new VoiceTargetChanged(); }
+    };
+    try { await waitForChatTarget(target, timeoutMs); } catch { throw new VoiceTargetChanged(); }
+    beforeCall();
+    return send({ ...target, beforeCall });
+  }
+
+  /** The call of a start: with a call's id the start fails when the link stays away (start()). Without one a page talks without a call too, so it goes on (calledLate). */
+  private async opened(send: () => Promise<unknown>, { conversationId, callId, chatRef }: Start & { callId?: string }, over: () => boolean): Promise<unknown> {
+    const start = [...this.starts].find((one) => one.conversationId === conversationId && one.chatRef === chatRef && !one.over);
+    try {
+      const call = await startThroughBreak(send, over) as ResultOf<'calls.start'>;
+      if (start?.over === 'ended' && !this.sessions.sessions().some((chat) => chat.conversationId === conversationId)) this.hungUp.add(call.callId);
+      return call;
+    } catch (error) {
+      // A server-side target refusal isn't permission to carry on without a call.
+      if (chatRef && error instanceof RpcError && error.code === 'unavailable' && !connectionFailure(error)) throw new VoiceTargetChanged();
+      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, start ?? { conversationId, chatRef }, over);
+      throw error;
+    }
+  }
+
+  /** Leaves a call: as a hang-up only when the person ended this chat; a call of two is over for both then (lost-pc.ts leaveCall). */
+  private leaves(callId: string): Promise<unknown> {
+    const asked = this.hungUp.delete(callId);
+    return leaveCall(this.call, callId, !this.hangingUp && !asked);
+  }
+
+  /** 7.1.19: once the link is back, a chat that talks since such a start asks for its call again – the PC gives the one it opened –, so that its End is one there too. Another device of the person may be in it by now: it keeps the sound (`handoff`). When the chat is over by then, that call is left. */
+  private async calledLate(error: unknown, start: Start, over: () => boolean): Promise<void> {
+    const { conversationId, chatRef } = start;
+    const session = this.sessions.sessions().find((chat) => chat.conversationId === conversationId)?.id;
+    this.callless.add(start);
+    try {
+      if (!over()) await linkedAgain(error);
+      const send = () => this.bound(start, over, (target) => this.checked(target)('calls.start', { conversationId, ...(chatRef ? { chatRef } : {}), handoff: false }));
+      const call = over() ? undefined : await throughBreak(send, over).catch(() => undefined);
+      if (!call || !this.sessions.called(session, call)) void leaveLost(this.call, conversationId, call?.callId, start.over === 'ended', chatRef);
+    } finally { this.callless.delete(start); }
   }
 
   get active(): boolean { return this.capture !== null || this.sessions.active; }
@@ -119,16 +202,24 @@ export class PageConversation {
   chats(): VoiceSessionEntry[] { return this.sessions.sessions(); }
 
   /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
-    const start: Start = { conversationId, over: false };
+  async start(conversationId: string, callId?: string, chatRef?: string): Promise<VoiceSessionView> {
+    chatRef ??= this.deps.target?.(conversationId)?.chatRef;
+    if (this.deps.target && !chatRef) throw new VoiceTargetChanged();
+    if (chatRef !== undefined) {
+      if (!this.capture) this.author = localAuthor();
+      try { checkAuthor(this.author); checkChatTarget({ conversationId, chatRef }); } catch { throw new VoiceTargetChanged(); }
+    }
+    const start: Start = { conversationId, chatRef };
     this.starts.add(start);
     try {
       if (!this.capture) this.opening = this.openCapture().finally(() => { this.opening = null; });
       if (this.opening) await this.opening;
       if (start.over) throw new ConversationCancelled();
-      return await this.sessions.start(conversationId, callId);
+      return await this.sessions.start(conversationId, callId, chatRef);
     } catch (error) {
-      throw start.over ? new ConversationCancelled() : error;
+      // The link stayed away: the start this one took over from may have a call on the PC that no voice is in (call-start.ts free)
+      if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId, start.over === 'ended', chatRef);
+      throw start.over === 'lost' ? new Error(START_LOST) : start.over ? new ConversationCancelled() : startError(error);
     } finally {
       this.starts.delete(start);
       if (this.capture) this.rest();
@@ -136,25 +227,37 @@ export class PageConversation {
   }
 
   /** B-081: a pin as a line of the call in `conversationId`; false when that chat does not talk here. */
-  add(conversationId: string, text: string): boolean { return this.sessions.add(conversationId, text); }
+  add(conversationId: string, text: string, chatRef?: string): boolean {
+    if (this.deps.target && !chatRef) return false;
+    if (chatRef !== undefined) {
+      try { checkAuthor(this.author); checkChatTarget({ conversationId, chatRef }); } catch { return false; }
+    }
+    return this.sessions.add(conversationId, text, chatRef);
+  }
 
-  /** Ends the chat's conversation (without one: the listening chat's). */
-  stop(conversationId?: string): void {
-    this.overtake(conversationId);
-    this.sessions.stop(conversationId);
+  /** The person hangs up the chat's conversation (without one: the listening chat's). */
+  stop(conversationId?: string, chatRef?: string): void {
+    if (conversationId !== undefined) {
+      chatRef ??= this.deps.target?.(conversationId)?.chatRef;
+      if (this.deps.target && !chatRef) return;
+      this.overtake(conversationId, 'ended', chatRef);
+      if (!this.chats().some((chat) => chat.conversationId === conversationId && chat.chatRef === chatRef)) { this.rest(); return; }
+    } else this.overtake();
+    this.hangingUp = true;
+    try { this.sessions.stop(conversationId); } finally { this.hangingUp = false; }
     this.rest();
   }
 
-  /** Ends every conversation (a dictation takes the microphone, the page hid, the microphone failed). */
-  stopAll(error?: string): void {
-    this.overtake();
+  /** Ends every conversation without a hang-up (a dictation takes the microphone, the page hid, the microphone failed; `lost`: the PC stays away). */
+  stopAll(error?: string, why: Start['over'] = 'dropped'): void {
+    this.overtake(undefined, why);
     this.sessions.stopAll(error);
     this.teardown();
   }
 
   /** The starts still on their way in this chat (without one: in every chat) are over. */
-  private overtake(conversationId?: string): void {
-    for (const start of this.starts) if (conversationId === undefined || start.conversationId === conversationId) start.over = true;
+  private overtake(conversationId?: string, why: Start['over'] = 'ended', chatRef?: string): void {
+    for (const start of [...this.starts, ...this.callless]) if (conversationId === undefined || (start.conversationId === conversationId && start.chatRef === chatRef)) start.over ??= why;
   }
 
   /** Closes the microphone once no chat talks and none is about to: ending one chat never takes it from another's start. */
@@ -168,7 +271,12 @@ export class PageConversation {
     const capture = new ConversationCapture(
       { utterance: (micId, fileId, session) => this.sessions.utterance(micId, fileId, session), listening: () => this.sessions.sessions()[0]?.id, bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
       (error, session) => { if (this.capture === capture) this.takeLost(error instanceof Error ? error.message : 'The utterance could not be sent.', session); },
-      { ...this.deps.capture, upload: (blob, name) => throughBreak(() => this.deps.capture.upload(blob, name), this.overSince()) },
+      { ...this.deps.capture, upload: (blob, name) => {
+        const chat = this.chats()[0]; // the same synchronous cut as listening() above, not the listener at retry
+        if (!chat) return Promise.reject(new VoiceTargetChanged());
+        const over = this.overSince(chat.id);
+        return throughBreak(() => this.bound(chat, over, (target) => this.deps.capture.upload(blob, name, target)), over);
+      } },
     );
     this.capture = capture;
     try {
@@ -179,7 +287,8 @@ export class PageConversation {
     }
     if (this.capture !== capture) throw new ConversationCancelled(); // ended while the microphone opened
     this.releases.push(this.deps.onHide(() => { if (this.capture === capture) this.stopAll(); }));
-    this.releases.push(watchLostPc(() => { if (this.capture === capture) this.stopAll(CALL_LOST); }));
+    const talks = () => this.sessions.sessions().some((chat) => chat.status !== 'starting'); // one that only starts says it itself (start())
+    this.releases.push(watchLostPc(() => { if (this.capture === capture) this.stopAll(talks() ? CALL_LOST : undefined, 'lost'); }));
     this.keepAwake(capture);
   }
 
@@ -191,9 +300,8 @@ export class PageConversation {
   }
 
   /** Tells later whether the talk of now is over: this microphone closed or, with a chat, that chat's conversation ended. */
-  private overSince(conversationId?: string): () => boolean {
+  private overSince(chat?: string): () => boolean {
     const capture = this.capture;
-    const chat = this.sessions.sessions().find((entry) => entry.conversationId === conversationId)?.id;
     return () => this.capture !== capture || (chat !== undefined && !this.sessions.sessions().some((entry) => entry.id === chat));
   }
 
@@ -267,6 +375,7 @@ function onPageHidden(listener: () => void): () => void {
 export function createBrowserConversation(publish: PageConversationDeps['publish']): PageConversation {
   return new PageConversation({
     rpc,
+    target: chatTarget,
     holdTopic: holdChatTopic,
     capture: browserCapture,
     speech: browserSpeech(),
@@ -279,6 +388,6 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     voicedElsewhere: (conversationId) => peerVoiced.peek().has(conversationId),
     publish,
     after: (ms, fn) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
-    newId: () => newId('req'),
+    newId: () => newId('msg'),
   });
 }

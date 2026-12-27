@@ -199,7 +199,7 @@ export function isProviderChoice(value: string): boolean {
 const NEVER = -0.95;
 const REALTIME_NAME = /(^|[-_.:/])realtime([-_.]|$)|^(models\/)?gemini[\w.-]*([-_.]live([-_.]|$)|native-audio)/i;
 
-/** The real-time model a key of these providers talks with when its server lists none (runtime/calls/realtime/adapters.ts). */
+/** The real-time model our code was tried with: a key talks with it when its server lists none, or opens none newer (runtime/calls/realtime/newest.ts). */
 export const VOICE_DEFAULTS = { openai: 'gpt-realtime-2.1', google: 'gemini-4-live' } as const; // calls rebuilt, DESIGN 07.12.2026 §5.2
 
 export function voiceDefault(provider: string): string | undefined {

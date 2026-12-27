@@ -1,6 +1,6 @@
 // Desktop-only glue between the window and Electron main (window.workforce, see
 // shared/api/desktop.ts): update state, notification-click navigation, the pre-restart draft
-// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks).
+// flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks, or a stopped take has no words yet).
 // Owner 19.11.2026: the page's "voice live" (voice-live.ts) goes to main (voiceLive: a hidden window keeps full speed) and,
 // on the phone, to the Android app (native port {t:'voice.live', on, kind, connected}; the app's {t:'voice.stop'} – its "End" in the
 // notification – ends every call, conversation and dictation here: stopAllVoice); the call the page holds goes to the
@@ -17,12 +17,13 @@ import { rpc } from '../lib/rpc.ts';
 import { callLink, callRequest, navigate, route } from '../lib/router.ts';
 import { callVoiceHere, focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
-import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
+import { draftFor, flushAllDrafts, hasRestartDraft, saveDraftNow } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { fieldTake, keepOf } from '../chat/composer/field-words.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
+import { goesOnIn, startingChat } from '../chat/call/start-turn.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 import { watchBetaVersions } from '../lib/beta.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
@@ -32,15 +33,18 @@ import { openTask } from '../tasks/jump.ts';
 import { saveLineNow } from '../tasks/line-sync.ts';
 import { fetchTask } from '../tasks/task-cache.ts';
 import { startSignInBack } from '../settings/sign-in-back.ts';
+import { showMyIdRequest, startMyIdRequests } from '../shell/my-id/state.ts';
 import { stopFieldTake } from '../tasks/use-dictation.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 
 /**
  * Opens what a notification click points at: a chat; a task (its notice tag) by the one door every surface uses – its chat,
- * an ask at its line (tasks/jump.ts openTask, which has to know the task first: a notice comes before the window read it); a chat with a task's message there (the floating bar's request).
+ * an ask at its line (tasks/jump.ts openTask, which has to know the task first: a notice comes before the window read it); a chat with a task's message there (the floating bar's request);
+ * a new device that asks to join My ID: the profile menu with that request.
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
+  if (request.view === 'my-id') { showMyIdRequest(); return; }
   if (request.taskId && !request.conversationId) {
     await fetchTask(request.taskId).catch(() => undefined);
     openTask(request.taskId);
@@ -72,11 +76,8 @@ export async function saveDraftsNow(): Promise<void> {
   await saveLineNow();
   const id = shownConversationId.value;
   if (!id) return;
-  const draft = draftFor(id).value;
-  if (!draft.text && !draft.attachments.length) return;
-  // A queued call would only resolve after a reconnect; fail fast instead of hitting main's timeout.
-  if (rpc.status.value !== 'open') throw new Error('The runtime is not connected; the draft is not saved.');
-  await rpc.call('ui.saveDraft', { conversationId: id, text: draft.text, attachments: draft.attachments });
+  // Use the composer's captured chat, author and picked files, also while restarting.
+  if (!await saveDraftNow(id)) throw new Error('The draft is not saved.');
 }
 
 function watchRestartReadiness(setReady: (ready: boolean) => void): void {
@@ -88,7 +89,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
       view: route.value.view,
       overlayOpen: panelOpen.value,
       composerDirty: !!draft && (draft.text.trim().length > 0 || draft.attachments.length > 0),
-      listening: dictating.value !== null || voiceSession.value !== null || realtimeChat.value !== null,
+      listening: dictating.value !== null || transcribing.value.size > 0 || voiceSession.value !== null || realtimeChat.value !== null,
     }));
   });
 }
@@ -117,10 +118,10 @@ export function stopAllVoice(): void {
   stopRecordings();
 }
 
-/** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop) and the phone's plan sign-ins. */
+/** Wires the desktop bridge listeners; in the PWA "voice live" for the Android app (and its voice.stop), the phone's plan sign-ins and its My ID notice. */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
-    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, // a take: dictated or recorded
+    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, starting: startingChat, goesOn: goesOnIn, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
   follow(voice.kind, (kind) => { callVoiceHere.value = kind === 'call'; });
@@ -130,9 +131,10 @@ export function startDesktopBridge(): void {
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.held, voice.starting);
     onNative('voice.stop', stopAllVoice);
     startSignInBack(); // 2.1.110: a plan sign-in confirmed in the phone's browser, and one still open after a reload
+    startMyIdRequests(); // a tap on the phone's notice that a new device wants to join My ID
     // 21.12.2026: nothing follows the Android app's "Count my use anonymously" any more – it covers only the phone's own
     // signal and the PC never tells it a value (Settings › General shows the phone's row, lib/phone-usage.ts).
     watchBetaVersions(); // the Android app's copy of "Beta versions"
@@ -153,7 +155,8 @@ export function startDesktopBridge(): void {
   }
   if (platform !== 'desktop' || !bridge) return;
   const desktop = bridge;
-  follow(voice.live, (on) => desktop.voiceLive?.(on));
+  // A stopped take counts until its words are there: a hidden window goes on at full speed, and a close waits for them.
+  follow(computed(() => voice.live.value || transcribing.value.size > 0), (on) => desktop.voiceLive?.(on));
   follow(voice.call, (call) => desktop.bubbleCall?.(JSON.parse(call) as BubbleCall | null));
   desktop.onEndCall?.(endCallHere);
   const { updates } = bridge;

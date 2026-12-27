@@ -1,11 +1,26 @@
 // Owns: syncing replacement files first, then directory entries from the leaves up.
 // Only visit explicitly changed trees. Never follow links into unrelated data.
-import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+// Windows flushes only a handle that may write (fsync on one opened 'r' fails with EPERM, for files and folders alike), so
+// there both are opened 'r+'; nothing is written through it.
+import { chmodSync, closeSync, fsyncSync, lstatSync, openSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-function sync(target: string): void {
-  const fd = openSync(target, 'r');
+const FLAGS = process.platform === 'win32' ? 'r+' : 'r';
+
+function flush(target: string): void {
+  const fd = openSync(target, FLAGS);
   try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+function sync(target: string): void {
+  try { flush(target); } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    const stat = lstatSync(target);
+    // A file copied with its read-only mark cannot be opened for writing on Windows: the mark is off for the flush alone.
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES') || !stat.isFile() || stat.mode & 0o200) throw error;
+    chmodSync(target, 0o666);
+    try { flush(target); } finally { chmodSync(target, stat.mode); }
+  }
 }
 
 export function persistChanges(trees: string[], directories: string[] = []): void {

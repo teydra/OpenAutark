@@ -9,6 +9,7 @@
 // it, they trust each other") – over a secure transport alone; until then the list was a CEO's and removing was the PC's own user's.
 // 23.12.2026 (2.1.199): a member's phone may end itself: its "Delete from this phone" and "Remove me" reached no PC of a CEO, so
 // it stayed in the company's list. Both name only the caller's own row and person (rpc/handlers/phone-use.ts ownPhoneOf).
+// 24.12.2026 (16.1.9): a person's device follows the running work (agents.follow) – the runs agents.activity shows them, as changes.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -19,9 +20,9 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 /** A person of the organisation (member), on plain LAN http or a secure transport alike. */
 const MEMBER = [
-   'agents.activity', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
+   'agents.activity', 'agents.follow', 'agents.list', 'appCalls.list', 'appCalls.set', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
-   'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
+   'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.oldRemoved', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
    'notes.meta', 'notes.save', 'people.list', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
@@ -36,8 +37,12 @@ const CEO = [
    'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
-/** Everyone of the company, on a secure transport alone: its devices, removing one (devices/remove.ts), and the end of their own phone. */
-const SECURE = ['devices.list', 'devices.revoke', 'phone.forget', 'phone.leave'];
+/** Everyone of the company, on a secure transport alone: its devices, removing one (devices/remove.ts), the end of their own phone, and
+ *  (24.12.2026) a way of its own for a phone on its tunnel, asked of a runtime on a phone. Whoever else asks gets an empty list
+ *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
+ *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
+ *  appCalls.list and .set are a person's own switches per app. */
+const SECURE = ['appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
@@ -45,7 +50,7 @@ const reach = (scope: ClientScope): string[] => {
   return table.methods().filter((method) => scopeDenial(table.get(method)!.rule, scope) === undefined);
 };
 
-test('a person of the organisation reaches exactly the member methods on any transport, the company\'s devices and the end of their own phone only on a secure one', () => {
+test('a person of the organisation reaches exactly the member methods on any transport, the company\'s devices, a way of their phone and its end only on a secure one', () => {
   assert.deepEqual(reach(person('member', false)), MEMBER);
   assert.deepEqual(reach(person('member', true)), [...MEMBER, ...SECURE].sort());
 });

@@ -36,8 +36,8 @@ const BOARD = (word, api) => `<!doctype html>
     document.getElementById('fetched').textContent = await fetch('${api}').then((response) => response.text(), (error) => String(error));
     const agents = await wf.rpc('agents.list');
     document.getElementById('agents').textContent = String(agents.length);
-    try { await wf.rpc('chats.get', { id: 'ch_nothing' }); } catch (error) { document.getElementById('error').textContent = error.message; }
-    await wf.listen('settings.updated', () => { document.getElementById('heard').textContent = 'settings'; });
+    try { await wf.rpc('tasks.get', { id: '9.9.99999' }); } catch (error) { document.getElementById('error').textContent = error.message; }
+    await wf.listen('task.upserted', () => { document.getElementById('heard').textContent = 'a task'; });
     const before = await wf.state.get();
     document.getElementById('state').textContent = JSON.stringify(before ?? null);
     await wf.state.set({ seen: (before?.seen ?? 0) + 1 });
@@ -51,7 +51,7 @@ test('pages: a file in <data>/pages is a tab that reaches the app', { timeout: 4
   await mkdir(out, { recursive: true });
   let launchedAt = 0; // a restart reads the runtime.json of its own start (lib/runtime-info.mjs)
   const launch = () => { launchedAt = Date.now(); return electron.launch({
-    executablePath: path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
     args: [root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
   }); };
@@ -130,8 +130,8 @@ test('pages: a file in <data>/pages is a tab that reaches the app', { timeout: 4
   assert.match(await frame().locator('#error').textContent(), /not found/i);
   assert.equal(await frame().locator('#state').textContent(), 'null');
   assert.equal(await frame().locator('#fetched').textContent(), 'from outside', 'it fetches what it likes');
-  await rpc.call('settings.update', { profile: { name: 'Ada' } });
-  await frame().locator('#heard', { hasText: 'settings' }).waitFor({ timeout: 10_000 });
+  await rpc.call('tasks.create', { title: 'Call the printer' });
+  await frame().locator('#heard', { hasText: 'a task' }).waitFor({ timeout: 10_000 });
   await shot('02-page-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForTimeout(400);
@@ -141,6 +141,28 @@ test('pages: a file in <data>/pages is a tab that reaches the app', { timeout: 4
   await page.waitForTimeout(300);
   const lightBackground = await frame().locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
   assert.notEqual(darkBackground, lightBackground, 'the page follows the look');
+
+  // ---- it calls over its own connection and has the calls of its list (runtime/security/page-calls.ts), whatever the mode
+  const calls = (method, value) => frame().locator('body').evaluate(async (_body, [name, given]) => {
+    try { await wf.rpc(name, given ?? undefined); return 'answered'; } catch (error) { return error.message; }
+  }, [method, value ?? null]);
+  const securityMode = async () => (await rpc.call('settings.get')).security?.mode ?? 'secure';
+  const modeBefore = await securityMode();
+  const own = /not one of the calls a page has/;
+  assert.match(await calls('settings.update', { security: { mode: modeBefore === 'trust' ? 'secure' : 'trust' } }), own);
+  assert.equal(await securityMode(), modeBefore, 'the mode is the person\'s');
+  assert.match(await calls('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x' }), own);
+  assert.match(await calls('security.answer', { id: 'apr_1', answer: 'once' }), own);
+  assert.match(await calls('secrets.export', { ids: ['sec_1'] }), own);
+  assert.match(await calls('companies.remove', { id: 'co_1' }), own);
+  assert.match(await calls('settings.get'), own);
+  assert.match(await calls('messages.send', { conversationId: '9.9.99999', body: 'From a page' }), own);
+  const tasksBefore = (await rpc.call('tasks.list')).length;
+  assert.match(await calls('tasks.create', { title: 'From a page' }), own);
+  assert.equal((await rpc.call('tasks.list')).length, tasksBefore, 'no task under the person\'s name');
+  assert.equal(await calls('tasks.list'), 'answered');
+  assert.equal(await calls('agents.list'), 'answered');
+  assert.equal(await calls('chats.list'), 'answered', 'its rows go without their settings: test/unit/rpc/page-calls.test.ts');
 
   // ---- a frame has no way into the window: its origin is opaque
   const origin = await frame().locator('body').evaluate(() => window.origin);
@@ -189,6 +211,47 @@ await wf.ready; line.textContent = 'tock ' + (await wf.rpc('system.info')).versi
   await page.waitForFunction(() => !document.querySelector('iframe.pane-page-frame'), null, { timeout: 15_000 });
   await page.waitForFunction((host) => document.querySelector('.browser-address-form .browser-address-view')?.title.includes(host), new URL(api).host, { timeout: 15_000 });
   await shot('04d-wf-open');
+
+  // ---- a page's button leads to a chat or a task in the main window, out of full view too; what is not there says so
+  const [first] = await rpc.call('agents.list');
+  const talk = await rpc.call('chats.create', { title: 'Where I answer', agentIds: [first.id] });
+  await strip().locator('.browser-strip-tab', { hasText: 'example' }).click();
+  await frame().locator('#list li').first().waitFor();
+  // a chat the window does not show: the page hears its messages once it subscribes to it itself
+  await frame().locator('body').evaluate(async (_body, id) => {
+    window.lines = [];
+    await wf.listen('message.created', (message) => { window.lines.push(message.conversationId); });
+    await wf.rpc('events.subscribe', { topics: [`chat:${id}`] });
+  }, talk.id);
+  await rpc.call('messages.send', { conversationId: talk.id, body: 'A line for the page' });
+  const heardChat = async () => frame().locator('body').evaluate(() => window.lines);
+  for (let tries = 0; tries < 50 && !(await heardChat()).includes(talk.id); tries++) await page.waitForTimeout(100);
+  assert.ok((await heardChat()).includes(talk.id), 'its own subscription brings the chat');
+  assert.match(await calls('messages.send', { conversationId: talk.id, body: 'A line of the page' }), own);
+  const lines = await rpc.call('messages.list', { conversationId: talk.id });
+  assert.equal(lines.some(({ body }) => body === 'A line of the page'), false, 'no line under the person\'s name');
+  const press =(call, id) => frame().locator('body').evaluate(async (_body, [name, value]) => {
+    try { await wf[name](value); return 'opened'; } catch (error) { return error.message; }
+  }, [call, id]);
+  const address = () => page.evaluate(() => location.hash);
+  assert.equal(await press('openChat', talk.id), 'opened');
+  assert.equal(await address(), `#/chat/${talk.id}`);
+  await page.locator('.main-slot', { hasText: 'Where I answer' }).waitFor();
+  await shot('04c2-page-opens-chat');
+  await page.locator('.app-frame.with-pane').waitFor(); // the page stays open beside it
+  await page.locator('.global-pane').getByRole('button', { name: 'Browser menu' }).click();
+  await page.getByRole('menuitem', { name: 'Full view' }).click();
+  await page.locator('.app-frame.pane-full').waitFor();
+  assert.match(await press('openChat', 'ch_nothing'), /There is no chat ch_nothing/);
+  await page.locator('.app-frame.pane-full').waitFor(); // nothing to show, nothing moves
+  assert.equal(await press('openTask', copy.id), 'opened');
+  await page.waitForFunction(() => !document.querySelector('.app-frame.pane-full'));
+  assert.equal(await address(), `#/tasks/${copy.id}`);
+  assert.match(await press('openTask', '9.9.99999'), /There is no task 9\.9\.99999/);
+  assert.match(await press('open', '#/nowhere'), /no address in Autark/);
+  assert.match(await press('open', '#/calls/ch_nothing'), /There is no chat ch_nothing/);
+  assert.match(await press('openTask', 'abc'), /abc is no task id/);
+  assert.equal(await address(), `#/tasks/${copy.id}`, 'a refused address leaves the window where it was');
 
   // ---- a right click on its row opens the file in a file tab
   await newTab();

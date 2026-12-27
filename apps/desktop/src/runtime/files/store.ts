@@ -69,6 +69,7 @@ export class Blobs implements FileStore, Reclaimer {
   private readonly writing = new Map<string, number>(); // id → puts storing these bytes right now
   private readonly removing = new Map<string, Promise<void>>(); // id → running removal
   private readonly stored = new Map<string, number>(); // id → last put/putPath in this process
+  private readonly loans = new Map<string, { users: number; fresh: Promise<boolean> }>(); // id → borrow() of these bytes now; fresh: they were not here before
 
   constructor(deps: FileStoreDeps) {
     this.deps = deps;
@@ -101,7 +102,7 @@ export class Blobs implements FileStore, Reclaimer {
   }
 
   async putTemporary(data: Uint8Array, name: string, mime: string, holdMs: number) {
-    const ref = await this.putBytes(data, name, mime, holdMs);
+    const ref = await this.putBytes(data, name, mime, { holdMs });
     // The normal removal guard also protects overlapping recognizers of the same bytes.
     this.hold(ref.id);
     let held = true;
@@ -115,7 +116,39 @@ export class Blobs implements FileStore, Reclaimer {
     return { ref, release };
   }
 
-  private async putBytes(data: Uint8Array, name: string, mime?: string, holdMs?: number): Promise<FileRef> {
+  /**
+   * Bytes another PC sent for one use (voice/linked-hearing.ts): release() takes them away again, unless they were here
+   * before, were stored to stay meanwhile, or someone still uses them. Their row stays: a message of that PC may name it, and
+   * its removal here would travel there (devices/sync). Who needs the bytes later fetches them (deps.missing).
+   */
+  async borrow(data: Uint8Array, name: string, mime: string) {
+    const id = createHash('sha256').update(data).digest('hex');
+    this.hold(id);
+    // Counted in the same step as held: a release() running now sees this user, or has begun to take the bytes away.
+    const loan = this.loans.get(id) ?? { users: 0, fresh: Promise.resolve(this.removing.get(id)).then(() => exists(this.path(id))).then((here) => !here) };
+    this.loans.set(id, loan);
+    loan.users++;
+    let held = true;
+    const release = async (): Promise<void> => {
+      if (!held) return;
+      held = false;
+      const fresh = await loan.fresh;
+      this.release(id);
+      if (--loan.users > 0 || this.loans.get(id) !== loan) return;
+      this.loans.delete(id);
+      if (fresh) await this.dropBytes(id);
+    };
+    try {
+      await loan.fresh; // looked at before these bytes are written
+      return { ref: await this.putBytes(data, name, mime, {}), release };
+    } catch (error) {
+      await release();
+      throw error;
+    }
+  }
+
+  /** `temporary`: a stored row stays untouched; with `holdMs` a new file is queued for the clean-up. */
+  private async putBytes(data: Uint8Array, name: string, mime?: string, temporary?: { holdMs?: number }): Promise<FileRef> {
     const limit = this.deps.maxPutBytes ?? MAX_PUT_BYTES;
     if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new WorkforceError('bad_request', 'The file is empty.');
     if (data.byteLength > limit) throw new WorkforceError('bad_request', `Choose a file smaller than ${Math.floor(limit / 1024 / 1024)} MB.`);
@@ -134,9 +167,9 @@ export class Blobs implements FileStore, Reclaimer {
           await rm(temp, { force: true });
         }
       }
-      const register = () => this.register(id, cleanFileName(name), data.byteLength, data.subarray(0, SNIFF_BYTES), mime, holdMs);
+      const register = () => this.register(id, cleanFileName(name), data.byteLength, data.subarray(0, SNIFF_BYTES), mime, temporary);
       // Decide ownership and persist the temporary cleanup entry in the same transaction.
-      return holdMs === undefined ? register() : this.deps.db.tx(register);
+      return temporary ? this.deps.db.tx(register) : register();
     } finally {
       this.release(id);
     }
@@ -269,14 +302,15 @@ export class Blobs implements FileStore, Reclaimer {
     return text.trim() ? text : '';
   }
 
-  private register(id: string, name: string, size: number, head: Uint8Array, hint?: string, holdMs?: number): FileRef {
+  private register(id: string, name: string, size: number, head: Uint8Array, hint?: string, temporary?: { holdMs?: number }): FileRef {
     const mime = detectMime(head, name, hint);
     const dims = mime.startsWith('image/') ? imageSize(head, mime) : undefined;
     const existing = this.repo.get(id);
-    if (holdMs !== undefined && existing) return existing;
+    if (temporary && existing) return existing;
+    if (!temporary) this.loans.delete(id); // stored to stay: no borrow() takes these bytes away
     // insert keeps a stored row (a later Office name still refines a .zip's type); only a temporary put leaves it untouched.
     const ref = this.repo.insert({ id, name, mime, size, createdAt: this.deps.clock.now(), ...(dims ?? {}) });
-    if (holdMs !== undefined) this.cleanup.trackTemporary(id, ref.createdAt + holdMs);
+    if (temporary?.holdMs !== undefined) this.cleanup.trackTemporary(id, ref.createdAt + temporary.holdMs);
     else if (existing) this.cleanup.finishTemporary(id);
     this.noteStored(id);
     return ref;
@@ -298,6 +332,22 @@ export class Blobs implements FileStore, Reclaimer {
   private release(id: string): void {
     const left = (this.writing.get(id) ?? 1) - 1;
     if (left > 0) this.writing.set(id, left); else this.writing.delete(id);
+  }
+
+  /** The bytes alone, under the guards of remove(). */
+  private async dropBytes(id: string): Promise<void> {
+    if (this.writing.has(id) || this.removing.has(id)) return;
+    let finish: () => void = () => undefined;
+    this.removing.set(id, new Promise<void>((resolve) => { finish = resolve; }));
+    try {
+      await rm(this.path(id), { force: true });
+      this.stored.delete(id);
+    } catch (error) {
+      this.deps.log.warn('borrowed file not removed', { id, error: String(error) });
+    } finally {
+      this.removing.delete(id);
+      finish();
+    }
   }
 
   private async tempPath(): Promise<string> {

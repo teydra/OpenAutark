@@ -11,10 +11,9 @@
 import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { privateFile, SIDECARS } from '../../host/company-ownership.ts';
+import { privateFile, SIDECARS, sqliteCode } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { entryOk, idOf, isJoin, isKey, restored, type Entries, type Entry, type Verify } from '../../shared/person/index.ts';
-import { sqliteCode } from './lock.ts';
 
 const VERSION = 1;
 const SCHEMA = `

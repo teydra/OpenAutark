@@ -19,7 +19,7 @@
 // name; devices are the owner's) with their `text` – agents/model-ask.ts – and stays the agent's own until it switches. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
-// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
+// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` with `ceos` (who gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
 // in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
 // 22.12.2026 (2.1.112): a key runs agents without paid use on only when the person entered it: their own accounts.add, new key or
@@ -35,8 +35,9 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
+import { isPageOrPlugin } from '../../security/page-calls.ts';
 import { inTrustMode, isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
-import { asCaller, callingAgent, offersFor, offersOnly, registerPlanPcs } from './provider-caller.ts';
+import { asCaller, callingAgent, offersFor, offersOnly, plansOwner, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
 import { nextTurnRoute } from '../../agents/route-ask.ts';
@@ -45,6 +46,7 @@ import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { paidAllowed } from '../../accounts/paid-lock.ts';
+import { anothersPlan } from '../../accounts/switches.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
 import { modelUses } from '../../models/uses.ts';
@@ -154,12 +156,13 @@ function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): bool
 
 /**
  * The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none
- * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company), as in security/rpc-guard.ts.
+ * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company, a page, a plugin), as in security/rpc-guard.ts.
  */
 function personOnly(ctx: HandlerContext, what: string): void {
   const guest = ctx.scope.kind === 'owner' && ctx.scope.guest === true;
+  const who = ctx.scope.kind !== 'owner' ? '' : ctx.scope.plugin !== undefined ? 'a plugin' : ctx.scope.page ? 'a page' : 'an agent of another PC or company';
   if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && !guest && inTrustMode(ctx))) return;
-  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; an agent of another PC or company cannot do it for them here.`);
+  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; ${who} cannot do it for them here.`);
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
@@ -171,9 +174,9 @@ function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolea
   throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
 }
 
-/** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
-function mayRefresh(params: unknown): boolean {
-  return optBool(input(params), 'refresh') ?? false;
+/** A refresh asks providers / the catalog again: the owner and their phones may, a page and a plugin's code (security/page-calls.ts) read what is known. */
+function mayRefresh(params: unknown, { scope }: HandlerContext): boolean {
+  return !isPageOrPlugin(scope) && (optBool(input(params), 'refresh') ?? false);
 }
 
 export function register(table: HandlerTable): void {
@@ -230,13 +233,14 @@ export function register(table: HandlerTable): void {
       credits: { type: ['boolean', 'null'] },
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
+      ceos: { type: ['boolean', 'null'], description: 'with thisPcOnly: all CEOs keep the plan, not this person alone' },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; ceos?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -250,7 +254,7 @@ export function register(table: HandlerTable): void {
     if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
-    if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
+    if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     const saved = ctx.services.accounts.update(id(o), patch);
     if (!isPersonClick(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
@@ -260,15 +264,16 @@ export function register(table: HandlerTable): void {
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; the person (a window, the phone) – in Trust AI mode an agent or a script too.',
-    properties: { key: { type: ['string', 'null'], maxLength: 300 } },
+    properties: { key: { type: ['string', 'null'], maxLength: 300 }, everyone: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     offersOnly(ctx);
-    const key = text(input(params), 'key', { max: 300 });
+    const o = input(params);
+    const key = text(o, 'key', { max: 300 });
     // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
-    if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
-    return ctx.services.accounts.useFound?.(key) ?? notFound('Found sign-ins');
+    if (key.startsWith('device:') && !isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    return ctx.services.accounts.useFound?.(key, optBool(o, 'everyone') === true) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -283,13 +288,18 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
   registerPlanPcs(table); // accounts.planPc (provider-caller.ts)
-  registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin (sign-ins.ts)
+  registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin, cancelLogin (sign-ins.ts)
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };
   });
-  table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
-    await ctx.services.accounts.remove(id(input(params)));
+  table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, everywhere: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
+    const o = input(params);
+    // 23.12.2026: a plan is its person's – only their own click takes it from all their companies and PCs, an agent's Remove from this one
+    const everywhere = optBool(o, 'everywhere') === true && plansOwner(ctx);
+    const account = ctx.services.accounts.get(id(o));
+    if (account && anothersPlan(account, ctx.services.numbers)) throw new WorkforceError('forbidden', 'Only the person who signed in to this plan can remove it. To stop using it in this company, switch it off.');
+    await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});
     return { ok: true };
   });
   table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
@@ -347,11 +357,11 @@ export function register(table: HandlerTable): void {
     return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
-  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));
+  table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params, ctx)));
 
   // ---------------------------------------------------------------- models & routing
   table.add('models.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
-    if (mayRefresh(params)) await ctx.extras.catalogRefresh();
+    if (mayRefresh(params, ctx)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
   });
   // 3.4.60: what the router could run now (routing/pool.ts runnableNow) – the "too small" card lists only these

@@ -1,27 +1,32 @@
 // Composition of the cloud machines (2.1.107): the records and jobs (runtime/cloud) on RuntimeServices, with the Claude Code
 // channel, their files and the wake of a job's agent. createCloud(s) picks up what was open when Autark last ended; with no
-// open job nothing runs. stopCloud(s) ends every wait – a job goes on on its machine and is asked for after the next start.
-// Every change of a machine lets the line look again (cloud/line.ts), and with it which machine has no work (cloud/further.ts).
-// Owns: this wiring, which plan a new machine runs on and what of a job's output is kept. Never: behaviour.
+// open job nothing runs but the clearing of what earlier looks left on this PC (cloud/claude/left.ts). stopCloud(s) ends every wait – a job goes on on its machine and is asked for after the next start.
+// Every change of a machine lets the line look again (cloud/line.ts), and with it which machine has no work (cloud/further.ts)
+// and which one out of reach is asked again (cloud/look-again.ts).
+// Owns: this wiring, which plan a new machine runs on, which homes may hold left copies and what of a job's output is kept. Never: behaviour.
 
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
+import { jobWakeKey, OPEN_JOB, type CloudJob } from '../../shared/model/cloud-machine.ts';
 import { switchedOff } from '../../shared/model/providers.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
 import { cleanText } from '../../shared/text/clean.ts';
 import { jobHeldNote, jobNote, jobStoppedNote } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
+import { loginDir, storedHomes } from '../accounts/cli-homes.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { ALL_STOPPED, stopWords, workStopSignal } from '../agents/work-stop.ts';
 import type { MachineChannel } from '../cloud/channel.ts';
 import { ClaudeChannel } from '../cloud/claude/channel.ts';
+import { clearLeftCopies, cloudCwd } from '../cloud/claude/left.ts';
 import { CloudFiles } from '../cloud/files.ts';
 import { FurtherMachines } from '../cloud/further.ts';
 import { makeJobBundle } from '../cloud/job-bundle.ts';
 import { CloudJobs } from '../cloud/jobs.ts';
+import { LookAgain } from '../cloud/look-again.ts';
 import { CloudMachines, type CloudClock } from '../cloud/machines.ts';
 import { clockText, dateText, profileZone, stampText } from '../context/time.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -29,6 +34,7 @@ import '../contracts/cloud.ts';
 import { REMOVED_REASON, removedHere } from '../devices/removed-here.ts';
 import { gitOf } from '../git/exec.ts';
 import { KvRepo } from '../store/kv.ts';
+import { homeRoots, loginStores } from '../system/paths.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { tellStopped } from '../tasks/stop-notices.ts';
 
@@ -43,6 +49,19 @@ export function cloudAccount(s: Pick<RuntimeServices, 'accounts' | 'clock'>): st
     .sort((a, b) => Number(Boolean(holdOf(a, now))) - Number(Boolean(holdOf(b, now))) || a.priority - b.priority)[0]?.id;
 }
 
+/** Every Claude Code home on this PC: the plans', those that plans removed since left here, and the CLI's own, where a sign-in found
+ *  on this PC runs. Other companies' plans lie in the same logins folders, an old one in its company's own folder (homeRoots). */
+function claudeHomes({ accounts, paths, host }: Pick<RuntimeServices, 'accounts' | 'paths' | 'host'>): string[] {
+  const companies = host.app?.companies;
+  const others = companies ? [companies.first] : [];
+  try { if (companies) others.push(...readdirSync(companies.dir).map((name) => path.join(companies.dir, name))); } catch { /* only the first company was ever here */ }
+  return [
+    ...[{ provider: 'claude' as const }, ...accounts.list().filter((one) => one.provider === 'claude')].flatMap((one) => loginDir(one) ?? []),
+    ...[...loginStores(paths.accounts), ...homeRoots(paths), ...others.map((data) => path.join(data, 'accounts'))]
+      .flatMap((root) => storedHomes(root, 'claude').map(({ home }) => home)),
+  ];
+}
+
 /** What a job printed, as it may be kept and shown: no stored secret, no key by its shape, no colours or hidden characters. */
 export function cleanOutput(text: string, redact: (text: string) => string): string {
   const masked = KEY_PATTERNS.reduce((out, { pattern, mark }) => out.replace(pattern, mark), redact(text.replace(COLOURS, '')));
@@ -54,9 +73,10 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   const dir = path.join(s.paths.data, 'cloud');
   const kv = new KvRepo(s.db);
   const clock: CloudClock = time ?? { now: () => s.clock.now(), sleep: async (ms, signal) => { await sleep(ms, undefined, { ref: false, ...(signal ? { signal } : {}) }); } };
-  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); s.cloud?.further.look(); };
+  let again: LookAgain | undefined;
+  const changed = (id: string) => { s.bus.emit('cloud.changed', { id }); s.cloud?.further.look(); again?.plan(); };
   const files = new CloudFiles({ data: dir, workspace: s.paths.workspace });
-  const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
+  const channel = given ?? new ClaudeChannel({ ...deps, cwd: cloudCwd(s.paths.data), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
     kv, channel, clock, log: s.log, account: () => cloudAccount(s),
     off: (id) => { const plan = s.accounts.get(id); return plan !== undefined && switchedOff(plan); },
@@ -71,7 +91,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     },
   });
   // 'schedule': automatic, as a background command's wake – it counts against the task's brake
-  const keyOf = (job: CloudJob) => `cloud:${job.id}`;
+  const keyOf = (job: CloudJob) => jobWakeKey(job.id);
   /** Its end takes the place of the word that it stands still, also for a turn that took that word and is cut. */
   const wakeAgent = (job: CloudJob, note: string) => {
     s.wakes.outdateKey?.(job.agentId, keyOf(job), note);
@@ -95,8 +115,10 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   });
   const further = new FurtherMachines({ kv, machines, jobs, clock, time: (at) => stampText(at, profileZone(s), clock.now()), log: s.log, account: (id) => s.accounts.get(id), stopSignal: () => workStopSignal(s), ...(idleMs === undefined ? {} : { idleMs }) });
   s.cloud = { machines, jobs, further, files };
+  again = new LookAgain({ machines, jobs, clock });
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
-  offs.set(s, () => { off(); further.close(); jobs.close(); machines.close(); });
+  const left = given ? undefined : clearLeftCopies({ clock, data: s.paths.data, companies: s.host.app?.companies, homes: () => claudeHomes(s), log: s.log });
+  offs.set(s, () => { off(); left?.(); again?.close(); further.close(); jobs.close(); machines.close(); });
   machines.recover();
   // From before the start: the person's "Stop all", or this PC's removal from the company, which Autark ended in the middle of. A job
   // it had not reached yet begins no more. When that fails, Autark starts all the same.
@@ -105,7 +127,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
     else if (removedHere(s.db)) jobs.stopAll(stopWords(REMOVED_REASON));
   } catch (error) { s.log.warn('cloud jobs not stopped at the start', { error: String(error) }); }
   jobs.recover();
-  further.look();
+  further.look(); again.plan();
   s.splits?.settleCommands?.();
 }
 

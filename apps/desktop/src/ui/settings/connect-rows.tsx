@@ -16,8 +16,9 @@ import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { act, Row, useAsync, useBusy, useSubmit } from './controls.tsx';
+import { useNumberShown } from '../shell/my-id/state.ts';
 import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, readCode, typedCode } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
@@ -112,17 +113,18 @@ function JoinAs(props: { out: RemoteOutgoing }) {
 /** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them. */
 export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
   const self = props.self;
+  const inMenu = useNumberShown(); // the new My ID stands in the profile menu: two of them here would only be mixed up
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>
-      {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} />}
-      {self?.myId && props.only !== 'company' && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} />}
+      {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} loading={qr.loading && !qr.data} />}
+      {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
     </>
   );
 }
 
-/** One code: its digits in groups of three, Copy, and its QR in a fixed box (empty while it loads). */
-function IdRow(props: { label: string; id: string; hint: string; url?: string }) {
+/** One code: its digits in groups of three, Copy, and its QR in a fixed box (the loader in it until it is here). */
+function IdRow(props: { label: string; id: string; hint: string; url?: string; loading: boolean }) {
   const copy = () => {
     navigator.clipboard.writeText(groupDigits(props.id)).then(() => pushToast({ title: `${props.label} copied` }), (cause: unknown) => toastError(cause, 'Could not copy'));
   };
@@ -131,8 +133,9 @@ function IdRow(props: { label: string; id: string; hint: string; url?: string })
       <span class="remote-id">{groupDigits(props.id)}</span>
       <button type="button" class="button ghost small" onClick={copy}>Copy</button>
       {can('remote.qr') && (
-        <div class={`remote-qr${props.url ? '' : ' loading'}`}>
+        <div class={`remote-qr${props.url ? '' : ' empty'}`}>
           {props.url && <img class="remote-qr-code" src={props.url} alt={`QR code of the ${props.label}`} width={96} height={96} />}
+          {!props.url && props.loading && <Spinner size={20} label="Loading the QR code" />}
         </div>
       )}
     </Row>

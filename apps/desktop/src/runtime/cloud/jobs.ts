@@ -27,7 +27,7 @@ import type { Transcript } from './claude/transcript.ts';
 import type { JobFiles } from './files.ts';
 import { handOver, type Way } from './hand-over.ts';
 import { Standstill } from './held.ts';
-import { Closed, Halted, ignoreSilence, JobOver, Moved, Silent } from './job-faults.ts';
+import { Closed, Halted, ignoreSilence, JobOver, Moved, Silent, Unkept } from './job-faults.ts';
 import { CloudLine, type LineDeps } from './line.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 import { bytesOf, type Marker } from './marker.ts';
@@ -150,12 +150,22 @@ export class CloudJobs {
       this.calls.nap(`${OWED} ${id}`, againIn(tries, OWED_PACE)).then(() => { this.say(id, tries + 1); }).catch(() => {}); // closed: it is told after the next start
       return;
     }
-    this.deps.changed(job.machine);
+    this.changed(job.machine);
+  }
+
+  /** Whether a job stands still until a person frees its plan, and whoever waits for it was told. Its mark alone may be of an earlier wait. */
+  stands(job: CloudJob): boolean { return this.still.holds(job); }
+
+  /** Rest would delay a stop while the script may still run there. A job that never left here needs no machine. */
+  needsStop(now: number): boolean {
+    return this.open().some((job) => job.state !== 'queued' && !job.unsent && now < overAt(job)
+      && (job.stopping || this.owed.has(job)) && !this.stands(job)
+      && this.deps.machines.get(job.machine)?.state !== 'signed_out'); // once stopping, no new held notice goes out (held.ts)
   }
 
   /** Whether a job will still wake this agent on that task (the task's turn-end check). One that waits for a person, who
    *  signs the plan in or switches it on, does not: the task is reminded like any other. */
-  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.still.holds(job) && (this.deps.comesBack?.(job) ?? true)); }
+  openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping && !this.stands(job) && (this.deps.comesBack?.(job) ?? true)); }
 
   /** The person stopped the task, or it was dropped: its jobs end and wake nobody; a part that waits for one reads `why`.
    *  `drop`: the drop it stands under; a job given after that one goes on. */
@@ -163,6 +173,7 @@ export class CloudJobs {
 
   /** The person removed the machine: its open jobs have no place any more. The line goes on while there is another one. */
   drop(machine: string): void {
+    this.retryStops(); // a stop that is still owed comes first: it is why the job ended, not the machine that is gone
     for (const job of this.open()) if (this.line.endsWith(job, machine)) this.finish(job, { state: 'failed', why: job.stopping ? 'not_stopped' : 'gone' });
     this.poke(machine);
   }
@@ -206,9 +217,23 @@ export class CloudJobs {
 
   private go(machine: string): void {
     if (this.closed || this.loops.has(machine) || !this.line.next(machine, this.open())) return; // no loop without a job: it counts as work
-    void this.alone(machine, async () => {
-      for (let job = this.next(machine); job; job = this.next(machine)) await (this.stays(job) ? this.calls.nap(machine, () => (this.other(machine) ? 0 : this.owed.pause())) : this.one(job));
-    }).catch((error) => { if (!(error instanceof Closed)) this.deps.log.warn('cloud jobs stopped', { error: String(error) }); });
+    void this.alone(machine, () => this.inTurn(machine)).catch((error) => { if (!(error instanceof Closed)) this.deps.log.warn('cloud jobs stopped', { error: String(error) }); });
+  }
+
+  /** One job after the other. A step that fails on this PC, as a row that cannot be kept, ends nothing: it is taken up again a while later. */
+  private async inTurn(machine: string): Promise<void> {
+    for (let failed = 0; ;) {
+      try {
+        const job = this.next(machine);
+        if (!job) return;
+        await (this.stays(job) ? this.calls.nap(machine, () => (this.other(machine) ? 0 : this.owed.pause())) : this.one(job));
+        failed = 0;
+      } catch (error) {
+        if (error instanceof Closed) throw error;
+        this.deps.log.warn('cloud jobs held up', { error: String(error) });
+        await this.calls.nap(machine, againIn(failed += 1, OWED_PACE));
+      }
+    }
   }
 
   /** One thing at a time per machine; what was added meanwhile starts after it. */
@@ -244,6 +269,7 @@ export class CloudJobs {
       });
     } catch (error) {
       if (error instanceof Closed || this.closed) throw new Closed();
+      if (error instanceof Unkept) throw error; // nothing is known against the job (inTurn)
       if (error instanceof Moved) { this.spread(); return; }
       if (error instanceof Halted && this.stays(this.get(job.id) ?? job)) return;
       this.retryStops(); // a stop that can be kept only now is still what ended it
@@ -368,7 +394,8 @@ export class CloudJobs {
     this.save(ended);
     this.unfile(job);
     if (!ended.told) this.tell(ended);
-    for (const old of this.list().filter((one) => one.told && !one.notice).slice(0, -KEEP_JOBS)) this.deps.kv.delete(NS, old.id);
+    try { for (const old of this.list().filter((one) => one.told && !one.notice).slice(0, -KEEP_JOBS)) this.deps.kv.delete(NS, old.id); }
+    catch (error) { this.deps.log.warn('old cloud jobs not removed', { error: String(error) }); } // the next end removes them
   }
 
   private unfile(job: CloudJob): void { void this.deps.files.drop(job.id).catch((error) => this.deps.log.warn('cloud job files not removed', { error: String(error) })); }
@@ -381,7 +408,11 @@ export class CloudJobs {
 
   private save(job: CloudJob): void {
     if (this.closed) return;
-    this.deps.kv.set(NS, job.id, job, this.deps.clock.now());
-    this.deps.changed(job.machine);
+    try { this.deps.kv.set(NS, job.id, job, this.deps.clock.now()); } catch (error) { throw new Unkept(error instanceof Error ? error.message : String(error), { cause: error }); }
+    this.changed(job.machine);
+  }
+  /** Whoever shows or plans by the jobs looks again. The row is kept by then, so what fails there undoes nothing. */
+  private changed(machine: string): void {
+    try { this.deps.changed(machine); } catch (error) { this.deps.log.warn('cloud jobs change not passed on', { error: String(error) }); }
   }
 }

@@ -29,6 +29,8 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 export const LOGINS_FOLDER = 'logins';
 /** The folder beside the companies that keeps the person's notes PC-wide (runtime/knowledge/pc-memory.ts): never a company. */
 export const PC_MEMORY_FOLDER = 'person-memory';
+/** In it, one folder per user added on this PC, by their id, made with the user (runtime/root/local-users.ts). A dot name: nobody's walk over the notes goes in, an earlier version's neither. */
+export const USER_NOTES_FOLDER = '.users';
 /** The folder beside the companies that holds this PC's own copies of the plan CLIs, shared by all of them (runtime/accounts/programs.ts): never a company. */
 export const PROGRAMS_FOLDER = 'programs';
 /**
@@ -92,6 +94,9 @@ export interface LocalProfile {
 export interface CompanyEntry {
   /** Only the local desktop receives personal profiles. */
   profile?: LocalProfile;
+  /** Beside `profile`, where this PC tells its users apart: that profile is a user added here, so another person than everybody
+   *  else in the list. No company joins one of these or leaves it for another profile (root/profiles.ts joinProfile). */
+  userAdded?: true;
   id: string | null;
   label: string;
   /** 16.11.2026: its folder (folderOf) – tells two companies of the same name apart. */
@@ -255,7 +260,8 @@ export function parseRuntimeFile(text: string): { port: number; token: string; p
 }
 
 /** B-075: one agent tool call another company on this PC sends here (its registry checked it there; `from` is its name;
- *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here). */
+ *  `callId`, Einfach-Runde 2 point 24: its call id there – a resend gets its result here; `folder` and `proof`, on a PC with
+ *  several users: which company sends it, signed – runtime/root/company-caller.ts). */
 export interface CompanyToolCall {
   name: string;
   args?: Record<string, unknown>;
@@ -265,11 +271,22 @@ export interface CompanyToolCall {
   callId?: string;
   mode?: string;
   from?: string;
+  folder?: string;
+  proof?: string;
 }
 
-/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card). */
+/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card).
+ * `own`: for the user of the company this is asked in, never a new one – a profileId or name then only says how they are known. */
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
-  & { profileId?: string; name?: string; photo?: string };
+  & { profileId?: string; name?: string; photo?: string; own?: boolean };
+
+/** Main's local picker. No store, company folder, picture source or current-company state. */
+export type LocalUserCard = Pick<LocalProfile, 'id' | 'name' | 'photo'>;
+export interface LocalUserHome {
+  profile: LocalUserCard;
+  companies: Pick<CompanyEntry, 'id' | 'label' | 'created'>[];
+}
+export type LocalUserStart = { profileId: string; company: string } | { profileId: string; start: 'join'; code: string };
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -284,9 +301,15 @@ declare module '../api/methods.ts' {
     /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
+    /** Main's own port only. Each action names the selection again; no global current user. */
+    'localUsers.list': { params: Record<string, never>; result: { users: LocalUserCard[] } };
+    'localUsers.create': { params: { name: string; photo?: string }; result: LocalUserHome };
+    'localUsers.home': { params: { profileId: string }; result: LocalUserHome };
+    'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
+    'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
-     * 23.12.2026: the companies the person has on their other devices and not on this PC (Settings › Devices, "Companies", and the profile menu's tiles).
+     * 23.12.2026: the companies the person has on their other devices and not on this PC (the profile menu's tiles).
      * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
      */
     'companies.offers': { params: void; result: { offers: Offer[] } };
@@ -308,7 +331,7 @@ declare module '../api/methods.ts' {
      */
     'companies.leave': { params: { id: string | null }; result: { ok: true } };
     /**
-     * 16.11.2026: exports a company (none = this one; another one exports itself while it runs) into a new folder inside
+     * 16.11.2026: exports a company (none = this one; another one exports itself while it runs or rests) into a new folder inside
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */

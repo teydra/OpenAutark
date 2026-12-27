@@ -18,6 +18,8 @@ enum ShellWhy {
     SETUP,
     /** From Android 17 on no app reads whether debugging is on, and no search found it. */
     SILENT,
+    /** Android starts the helper, and it does not come, twice in a row. */
+    LOST,
     /** The app may not switch wireless debugging on, because Android lets no app (ShellState.byHand) or it has no right to: the person does, then taps Connect. */
     HAND;
 

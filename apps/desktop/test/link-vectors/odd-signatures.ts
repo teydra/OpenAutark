@@ -26,6 +26,8 @@ export function withOrder(sig: string): string {
   const raw = Buffer.from(sig, 'base64url');
   return Buffer.concat([raw.subarray(0, 32), bytesOf(numberIn(raw.subarray(32)) + ORDER)]).toString('base64url');
 }
+/** The same signature with exactly the group order as its second half: the smallest number that is too big. */
+export const atOrder = (sig: string): string => Buffer.concat([Buffer.from(sig, 'base64url').subarray(0, 32), bytesOf(ORDER)]).toString('base64url');
 /** What the owner of `by` can make with the random number 0: the point 1, then hash * private number. */
 export const fromPointOne = (by: Key, text: string): string => signature(by, by.pub, text, 0n, bytesOf(1n));
 
@@ -66,22 +68,45 @@ const BASE = pointAt(mod(4n * inverse(5n)));
 /** A point of order 8. */
 const SMALL = pointAt(numberIn(Buffer.from('26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05', 'hex')));
 
-export type Small = 2 | 4 | 8;
-/** A point of that order. */
-const small = (order: Small): Point => times(8n / BigInt(order), SMALL);
+/** The seven points of small order beside the neutral one: so many times SMALL. The first three are of order 2, 4 and 8. */
+export const SMALL_ONES = [4, 2, 1, 3, 5, 6, 7] as const;
+export type Small = (typeof SMALL_ONES)[number];
+export const orderOf = (one: Small): 2 | 4 | 8 => (one === 4 ? 2 : one % 2 ? 8 : 4);
+const small = (one: Small): Point => times(BigInt(one), SMALL);
 
 /** A signature of `by` whose point has a small one added: the two sides differ by it, and only times 8 they are the same. */
-export const besideThePoint = (by: Key, text: string, order: Small = 8): string => signature(by, by.pub, text, 7n, written(plus(times(7n, BASE), small(order))));
+export const besideThePoint = (by: Key, text: string, one: Small = 1): string => signature(by, by.pub, text, 7n, written(plus(times(7n, BASE), small(one))));
 
 /**
  * The key of `by` with a point of small order added, and a signature of it over `text`. It fits exactly when the hash divides
  * by that order (`fits`), for then the small point falls out; otherwise the two sides again are the same only times 8.
  */
-export function mixedKey(by: Key, textFor: (pub: string) => string, fits: boolean, order: Small = 8): { key: string; text: string; sig: string } {
-  const key = written(plus(times(secretOf(by) % ORDER, BASE), small(order))).toString('base64url');
+export function mixedKey(by: Key, textFor: (pub: string) => string, fits: boolean, one: Small = 1): { key: string; text: string; sig: string } {
+  const key = written(plus(times(secretOf(by) % ORDER, BASE), small(one))).toString('base64url');
   const text = textFor(key);
   for (let random = 1n; ; random++) {
     const point = written(times(random, BASE));
-    if ((hashOf(point, key, text) % BigInt(order) === 0n) === fits) return { key, text, sig: signature(by, key, text, random, point) };
+    if ((hashOf(point, key, text) % BigInt(orderOf(one)) === 0n) === fits) return { key, text, sig: signature(by, key, text, random, point) };
   }
+}
+
+/**
+ * Points, and bytes that are none, for the question whether they lie in the main group (person.ts, `points`): `wants` is known
+ * from how they are made; where it is not, the rule says it and another library is held against it.
+ */
+export function pointCases(): Array<{ why: string; wants?: boolean; points: Buffer[] }> {
+  const ordinary = Array.from({ length: 24 }, (_, i) => times(i < 12 ? BigInt(i + 1) : numberIn(sha512(Buffer.from(`point ${i}`))) % ORDER, BASE));
+  const both = (y: bigint): Buffer[] => [bytesOf(y), bytesOf(y + 2n ** 255n)];
+  const one = written(ordinary[3]);
+  return [
+    { why: 'ordinary ones', wants: true, points: ordinary.map(written) },
+    { why: 'each of them with each of the seven small ones added', wants: false, points: ordinary.flatMap((point) => SMALL_ONES.map((which) => written(plus(point, small(which))))) },
+    { why: 'the seven small ones', wants: false, points: SMALL_ONES.map((which) => written(small(which))) },
+    { why: 'the neutral one, with both signs: it lies in the main group, and that it is no key is another rule', wants: true, points: both(1n) },
+    { why: 'y of 0 and of -1, with both signs', wants: false, points: [...both(0n), ...both(P - 1n)] },
+    { why: 'y of 2 to 20, with both signs', points: Array.from({ length: 19 }, (_, i) => both(BigInt(i + 2))).flat() },
+    { why: 'y from 2^255-19 on: a second spelling of a small y', wants: false, points: Array.from({ length: 19 }, (_, i) => both(P + BigInt(i))).flat() },
+    { why: 'every fourth power of two, with both signs', points: Array.from({ length: 63 }, (_, i) => both(2n ** BigInt(4 * i + 3))).flat() },
+    { why: 'an ordinary one in a wrong length', wants: false, points: [Buffer.alloc(0), one.subarray(0, 31), one.subarray(1), Buffer.concat([one, Buffer.alloc(1)]), Buffer.concat([Buffer.alloc(1), one]), Buffer.concat([one, one])] },
+  ];
 }

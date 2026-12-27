@@ -51,7 +51,7 @@ test('a person sees and works in the tabs of their chats\' areas, nothing else',
 
   await anna.client.call('events.subscribe', { topics: ['system'] });
   announcePane(r.services);
-  r.services.settings.update({ profile: { name: 'Mara' } });
+  r.services.settings.update({ profile: { name: 'Mara' } }); // the owner's own name: not in Anna's settings view
   await settle();
   const heard = anna.client.events('tabs.changed').map((event) => event.data as PaneTabs);
   assert.equal(heard.length, 1);

@@ -104,7 +104,7 @@ test('spaces: a tab lives in one, panels and the shown tab go in the file, MAX_T
   tabs.save(new Map([['web-a', 'https://a.example/'], ['web-b', 'https://b.example/x?token=1']]));
   assert.deepEqual(JSON.parse(files.text!), { version: 2, spaces: {
     global: { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }, { id: 'web-a', url: 'https://a.example/' }] },
-    'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, { id: 'web-b', url: 'https://b.example/x', by: 'ag_ada' }] },
+    'chat:ch_1': { tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, { id: 'web-b', url: 'https://b.example/x', by: 'ag_ada', used: false }] },
   } }, 'a website the window does not list yet stays, at its space\'s end');
   assert.equal(tabs.shownOf('global'), 'tasks');
 
@@ -133,7 +133,7 @@ test("an agent's area is a space of its own (agent:<id>): the file keeps it, the
   tabs.setLayout({ ...tabs.layout(), 'agent:ag_bo': { tabs: [{ id: 'screen', panel: 'screen' }] } });
   tabs.save(new Map([['web-r', 'https://report.example/'], ['web-s', 'https://second.example/']]));
   assert.deepEqual(JSON.parse(files.text!).spaces, {
-    'agent:ag_ada': { shown: 'notes:ch_1', tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, { id: 'web-r', url: 'https://report.example/', by: 'ag_ada' }, { id: 'web-s', url: 'https://second.example/', by: 'ag_ada' }] },
+    'agent:ag_ada': { shown: 'notes:ch_1', tabs: [{ id: 'notes:ch_1', panel: 'notes', conversationId: 'ch_1' }, { id: 'web-r', url: 'https://report.example/', by: 'ag_ada', used: true }, { id: 'web-s', url: 'https://second.example/', by: 'ag_ada', used: false }] },
     'agent:ag_bo': { tabs: [{ id: 'screen', panel: 'screen' }] },
   });
   assert.equal(browserCommand({ action: 'open', id: 'web-t', url: 'https://t.example/', space: 'agent:ag_ada' }).action, 'open');
@@ -217,4 +217,32 @@ test('a read-only profile: saving fails quietly', () => {
   const tabs = new PersonalTabs({ file: 'tabs.json', files });
   tabs.shown('web-1');
   assert.doesNotThrow(() => tabs.save(new Map([['web-1', 'https://one.example/']])));
+});
+
+test('a tab the person took over stays theirs across a restart; one no agent opened needs no mark', () => {
+  const files = memoryFiles();
+  const tabs = new PersonalTabs({ file: 'side-tabs.json', files });
+  tabs.shown('web-a', 'global', 'ag_ada');
+  tabs.shown('web-b', 'global');
+  assert.equal(tabs.use('web-b'), false);
+  assert.equal(tabs.use('web-a'), true);
+  assert.equal(tabs.use('web-a'), false);
+  tabs.save(new Map([['web-a', 'https://a.example/'], ['web-b', 'https://b.example/']]));
+  const back = new PersonalTabs({ file: 'side-tabs.json', files });
+  assert.equal(back.usedOf('web-a'), true);
+  assert.equal(back.usedOf('web-b'), false);
+  assert.equal(back.byOf('web-a'), 'ag_ada');
+});
+
+test('a tab an agent opened counts as the person\'s when the file does not say used: false, and a writer cannot take the mark away', () => {
+  const entry = (extra: object) => ({ id: 'web-r', url: 'https://report.example/', by: 'ag_ada', ...extra });
+  const file = (extra: object) => JSON.stringify({ version: 2, spaces: { global: { tabs: [entry(extra)] } } });
+  assert.equal(new PersonalTabs({ file: 'side-tabs.json', files: memoryFiles(file({})) }).usedOf('web-r'), true, 'from before the mark');
+  const files = memoryFiles(file({ used: false }));
+  const tabs = new PersonalTabs({ file: 'side-tabs.json', files });
+  assert.equal(tabs.usedOf('web-r'), false);
+  assert.equal(tabs.use('web-r'), true);
+  files.text = file({ used: false });
+  tabs.reload();
+  assert.equal(tabs.usedOf('web-r'), true);
 });

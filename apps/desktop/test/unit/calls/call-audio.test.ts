@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { audioEpoch, audioLegs, grantAudio, pinAudio, settleAudio, soundLeg, type AudioRow } from '../../../src/shared/model/call-audio.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
+import { outOf, type TalkingChat } from '../../../src/shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, servePeer } from '../../../src/runtime/calls/call-peer.ts';
@@ -194,6 +195,49 @@ test('non-holder person: Ben\'s first leg has the sound, a second leg and a late
   for (const step of [afterFirst, moved]) assert.ok(step <= audioEpoch(h.record(callId)), 'the epoch only grows');
 });
 
+for (const [where, from] of [['before he was in', null], ['while his laptop had the sound', 'dev_ben/device:pc']] as const) {
+  test(`7.1.19: Ben presses Join on his handset and then on his tablet, both ${where}: the later press has the sound, the handset goes quiet`, () => {
+    const h = setup(), tablet = { ...BEN_MOBILE, participant: 'device:tablet', name: 'tablet' };
+    const callId = h.log.start(h.chat.id, AVA), legs = () => (h.record(callId).joined ?? []).filter((one) => one.quiet).map((one) => one.participant);
+    if (from) h.ben(callId, BEN_PC);
+    h.clock.set(h.clock.now() + 1000);
+    h.ben(callId, BEN_MOBILE, { from });
+    assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile']);
+    const page: TalkingChat = { holder: 'dev_ben/device:mobile', joined: true } as TalkingChat;
+    assert.equal(outOf(page, h.record(callId)), false, 'the handset talks');
+    h.clock.set(h.clock.now() + 1000);
+    h.ben(callId, tablet, { from }); // it had not heard of the handset's press
+    assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:tablet']);
+    assert.deepEqual(legs(), [...(from ? ['device:pc'] : []), 'device:mobile']);
+    assert.equal(outOf(page, h.record(callId)), true, 'the handset\'s page ends its voice');
+  });
+}
+
+test('7.1.19: the earlier of two such presses comes here last: it takes nothing from the later one, and neither does a plain join', () => {
+  const h = setup(), callId = h.log.start(h.chat.id, AVA), start = h.clock.now();
+  h.ben(callId, BEN_PC);
+  h.clock.set(start + 2000);
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' });
+  h.clock.set(start + 1000);
+  h.ben(callId, { ...BEN_MOBILE, participant: 'device:tablet', name: 'tablet' }, { from: 'dev_ben/device:pc' });
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'made a second before the handset\'s');
+  h.clock.set(start + 3000);
+  h.ben(callId, BEN_PC);
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile']);
+});
+
+test('7.1.19: Ben\'s phone is in the call by two PCs and he presses Join on his laptop: the phone is quiet on both, so its page goes quiet wherever it sits', () => {
+  const h = setup(), callId = h.log.start(h.chat.id, AVA);
+  h.log.joinDevice(h.chat.id, callId, { key: 'mobile', name: 'mobile', personId: 'user:2' }); // through this PC
+  h.ben(callId, BEN_MOBILE); // and through his own
+  const page = { holder: 'dev_ben/device:mobile', joined: true, sounds: true } as TalkingChat;
+  assert.equal(outOf(page, h.record(callId)), false);
+  h.ben(callId, BEN_PC, { from: 'dev_ava/device:mobile' });
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc']);
+  assert.deepEqual((h.record(callId).joined ?? []).map((one) => [one.participant, one.quiet]), [['device:mobile', true], ['device:mobile', true], ['device:pc', undefined]]);
+  assert.equal(outOf(page, h.record(callId)), true);
+});
+
 test('MUST 2: a note carries no person – a PC\'s note naming the holder\'s personId joins as that PC\'s person and leaves the holder\'s sound where it is', () => {
   const h = setup();
   const callId = h.log.start(h.chat.id, AVA);
@@ -239,6 +283,59 @@ test('leaving: a quiet device leaves without moving the sound; the sound leg lea
   assert.ok(audioEpoch(h.record(callId)) > sound, 'and the epoch moved when his sound moved');
   h.ben(callId, BEN_PC, { from: 'dev_ben/device:tablet' });
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'his handoff moves it on');
+});
+
+test('7.1.16 model: a quiet leg that gets the sound because its person\'s sound leg is gone is quiet no more; every other quiet leg stays quiet', () => {
+  const quiet = { quiet: true as const }, cleo = { personId: 'user:3', pc: 'dev_ben' };
+  const before = { ...ROW, audioSeq: 4, sound: { 'user:2': 'dev_ben/device:a', 'user:3': 'dev_ben/device:x' }, joined: [leg('a', BEN), leg('b', { ...BEN, ...quiet }), leg('c', { ...BEN, ...quiet }), leg('x', cleo), leg('y', { ...cleo, ...quiet })] };
+  const after = settleAudio(before, { ...before, joined: before.joined.slice(1) });
+  assert.deepEqual(after.sound, { 'user:2': 'dev_ben/device:c', 'user:3': 'dev_ben/device:x' });
+  assert.deepEqual(after.joined.map((one) => [one.participant, 'quiet' in one]), [['device:b', true], ['device:c', false], ['device:x', false], ['device:y', true]]);
+  assert.equal(audioEpoch(after), 5);
+});
+
+test('7.1.16: a joined device with its person\'s sound whose start failed (dropStart) is out exactly as one whose connection closed: the sound goes to their quiet device, and with the last one it is free', () => {
+  const benPhone = { key: 'bphone', name: 'handset', personId: 'user:2' }, benTablet = { key: 'btablet', name: 'tablet', personId: 'user:2' };
+  const gone = (how: 'dropStart' | 'closed') => {
+    const h = setup();
+    h.log.stop(); // one log on this PC: the one with the played time
+    const waits: Array<() => void> = [];
+    const log = new CallLog(() => h.s, { set: (fn: () => void) => waits.push(fn), clear: () => undefined });
+    const phone = new AbortController(), tablet = new AbortController();
+    const leave = (key: string, link: AbortController) => { if (how === 'dropStart') log.dropStart(callId, key); else { link.abort(); for (const over of waits.splice(0)) over(); } };
+    const callId = log.start(h.chat.id, AVA);
+    log.attach(h.chat.id, callId, benPhone, { handoff: true, signal: phone.signal });
+    log.attach(h.chat.id, callId, benTablet, { handoff: true, signal: tablet.signal });
+    log.attach(h.chat.id, callId, benPhone, { handoff: true, signal: phone.signal });
+    const legs = () => (h.record(callId).joined ?? []).map((one) => `${one.participant}${one.quiet ? ' quiet' : ''}`);
+    const seen = [[h.sound(callId), legs()]];
+    leave('bphone', phone);
+    seen.push([h.sound(callId), legs()]);
+    leave('btablet', tablet);
+    seen.push([h.sound(callId), legs(), Object.keys(h.record(callId).sound ?? {}).filter((person) => person !== 'user:1')]);
+    assert.equal(h.record(callId).endedAt, undefined, 'the other person talks on');
+    log.stop();
+    return seen;
+  };
+  const dropped = gone('dropStart');
+  assert.deepEqual(dropped, [
+    [['dev_ava/device:bphone', 'dev_ava/device:pc'], ['device:bphone', 'device:btablet quiet']],
+    [['dev_ava/device:btablet', 'dev_ava/device:pc'], ['device:btablet']],
+    [['dev_ava/device:pc'], [], []],
+  ]);
+  assert.deepEqual(gone('closed'), dropped);
+});
+
+test('7.1.16: a device on another PC that leaves with its person\'s sound: their quiet device there gets it and is quiet no more', () => {
+  const h = setup();
+  const callId = h.log.start(h.chat.id, AVA);
+  h.ben(callId, BEN_PC);
+  h.ben(callId, BEN_MOBILE);
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' });
+  const quiet = () => (h.record(callId).joined ?? []).filter((one) => one.quiet).map((one) => one.participant);
+  assert.deepEqual(quiet(), ['device:pc']);
+  h.ben(callId, BEN_MOBILE, { left: true });
+  assert.deepEqual([h.sound(callId), quiet()], [['dev_ava/device:pc', 'dev_ben/device:pc'], []]);
 });
 
 test('room: the holder with the sound leaves and its one quiet device has it; a quiet holder\'s leave keeps the sound leg', () => {

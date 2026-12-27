@@ -1,10 +1,8 @@
-// B-047 D14: where the local speech models live – <data>/models/speech/<id>/ with the model's files and a
-// manifest (.installed.json: id and the archive's SHA-256) written last by the download (download.ts), so
-// a folder counts as installed only when the manifest names the catalog's archive (the current one, or an
-// `earlier` one of the same address) and every file the model needs is there and not empty. Partial downloads and unpack folders sit next to it as
-// .<id>.part and .<id>.unpack (download.ts removes or resumes them).
-// Owns: the paths and the installed check. Never: downloads, deletes or loads a model.
+// B-047 D14: a speech model lives in <data>/models/speech/<id>. Its manifest names either the
+// current set of pinned files or a supported earlier archive. Every required file must also exist.
+// Owns: paths, manifest identity and installed check. Never: downloads, deletes or loads a model.
 
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
@@ -17,20 +15,29 @@ export const speechRoot = (dataDir: string) => path.join(dataDir, 'models', 'spe
 /** The folder of one model. */
 export const modelDir = (dataDir: string, model: Pick<LocalSpeechModel, 'id'>) => path.join(speechRoot(dataDir), model.id);
 
-/** The partial download and the unpack folder of one model. */
+/** Resumable downloads (.part was a file before fixed revisions) and the old unpack path. */
 export const partFile = (dataDir: string, model: Pick<LocalSpeechModel, 'id'>) => path.join(speechRoot(dataDir), `.${model.id}.part`);
 export const unpackDir = (dataDir: string, model: Pick<LocalSpeechModel, 'id'>) => path.join(speechRoot(dataDir), `.${model.id}.unpack`);
 
 const nonEmpty = (file: string): boolean => {
-  try { return statSync(file).size > 0; } catch { return false; }
+  try { const info = statSync(file); return info.isFile() && info.size > 0; } catch { return false; }
 };
 
-/** The model is downloaded (from the current archive or an earlier one that stays valid) and complete. */
+// Single-file manifests keep their original SHA-256. For a set, bind every name to its expected content.
+export function modelHash(model: LocalSpeechModel): string {
+  const { parts } = model.download;
+  if (parts.length === 1) return parts[0].sha256;
+  return createHash('sha256').update(JSON.stringify(parts.map(({ file, sha256 }) => [file, sha256]))).digest('hex');
+}
+
+export const pendingDir = (dataDir: string, model: LocalSpeechModel) => path.join(partFile(dataDir, model), modelHash(model));
+
+/** Only an installed copy may match an earlier archive. */
 export function isInstalled(dataDir: string, model: LocalSpeechModel): boolean {
   const dir = modelDir(dataDir, model);
   try {
     const manifest = JSON.parse(readFileSync(path.join(dir, MANIFEST), 'utf8')) as { id?: unknown; sha256?: unknown };
-    const valid: readonly unknown[] = [model.download.sha256, ...(model.download.earlier ?? [])];
+    const valid: readonly unknown[] = [modelHash(model), ...(model.download.earlier ?? [])];
     if (manifest.id !== model.id || !valid.includes(manifest.sha256)) return false;
   } catch { return false; }
   return model.files.every((file) => nonEmpty(path.join(dir, file)));

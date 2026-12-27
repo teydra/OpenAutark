@@ -35,7 +35,7 @@ export function whoseKey(provider: ProviderId, email: string, who?: string): str
 }
 
 /** Whether `key` names this login: the same address, and the same workspace where both say one (cli-homes.ts oneLogin). */
-function namesLogin(key: string, provider: ProviderId, email: string, who?: string): boolean {
+export function namesLogin(key: string, provider: ProviderId, email: string, who?: string): boolean {
   const address = addressKey(provider, email);
   return key === address || (who ? key === whoseKey(provider, email, who) : key.startsWith(`${address}:`));
 }

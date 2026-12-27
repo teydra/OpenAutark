@@ -8,7 +8,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { row } from '../accounts/harness.ts';
 import { agent } from '../chat/harness.ts';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { Stamp } from '../../../src/shared/stamp.ts';
@@ -73,6 +75,7 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   assert.equal(ceoOnly.id, own.id, `before: two different chats under one stamp (${own.id}) – why stamps waited`);
   assert.deepEqual(e.numbers.self(), { user: 1, device: 1 }, 'before: a company of its own');
   assert.equal(e.core.peer('dev_orenda'), undefined, 'the employer\'s PC has no number here yet');
+  new AccountRepo(e.h.db).save(row('acc_mine', { provider: 'codex', auth: 'cli', thisPcOnly: true, onlyFor: { ref: 'human', at: 5 } }));
   const tables = ['conversations', 'messages', 'members', 'agents', 'people', 'tasks'];
   const kept = new Map(tables.map((table) => [table, rowsOf(e.h.db, table)]));
 
@@ -83,6 +86,7 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   const alex = c.numbers.userOf(ALEX)!.n;
   const mine = c.numbers.deviceByKey('key_alex')!.n;
   assert.deepEqual(e.numbers.self(), { user: alex, device: mine }, 'the person\'s user and the number the company gave this PC');
+  assert.deepEqual(new AccountRepo(e.h.db).get('acc_mine')?.onlyFor, { ref: ALEX, at: 5 }, 'their plan login is theirs in the company, not its founder\'s (company/joined.ts)');
   for (const user of c.numbers.users().filter((entry) => entry.status !== 'removed')) assert.equal(e.numbers.user(user.n)?.ref, user.ref, `user ${user.n} is the same on both`);
   const top = Math.max(...[ALEX, 'ag_olga', 'human'].map((ref) => c.numbers.userOf(ref)!.n));
   for (const ref of ['ag_martin', 'ag_lena', 'per_phone0001']) assert.ok(e.numbers.userOf(ref)!.n > top, `${ref} moved above the company's numbers`);

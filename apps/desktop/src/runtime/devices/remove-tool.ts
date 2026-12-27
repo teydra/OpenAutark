@@ -17,7 +17,7 @@ export function devicesRemove(ways: RemovalWays): ToolDef {
   const find = (n: number): Device | undefined => ways.list().find((device) => ofCompany(device) && device.n === n && device.status !== 'revoked');
   return defineTool<{ n: number }>({
     name: 'devices.remove',
-    description: "Removes a device from this company: a PC, phone or browser of any person here, by its number in devices.list. It leaves every device's list, its links end, and it comes back only after Accept on a device of the company. With a phone goes the Linux inside its Autark app. The people of a company trust each other, so each of them may have any device removed; I remove the one the person named, and ask when two could be meant.",
+    description: "Removes a device from this company: a PC, phone or browser of any person here, by its number in devices.list. It leaves every device's list and its links end. When other people are in the company, it comes back only after Accept on a device of the company; in a company its person has alone, one tap from another company of theirs brings it back. With a phone goes the Linux inside its Autark app. The people of a company trust each other, so each of them may have any device removed; I remove the one the person named, and ask when two could be meant.",
     inputSchema: {
       type: 'object',
       properties: { n: { type: 'integer', minimum: 1, description: "The device's number (n in devices.list)." } },
@@ -39,7 +39,7 @@ export function devicesRemove(ways: RemovalWays): ToolDef {
       const gone = await removeDevice(device, ways);
       return json({
         removed: gone.map(named),
-        next: 'The devices that are online drop it now, the others when they connect next. It comes back only after Accept on a device of the company.',
+        next: 'The devices that are online drop it now, the others when they connect next. When other people are in this company, it comes back only after Accept on a device of the company.',
       });
     },
   });

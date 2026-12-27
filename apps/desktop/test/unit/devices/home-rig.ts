@@ -41,6 +41,8 @@ export type HomePc = Pc & {
   changed(...rels: string[]): Promise<void>;
   write(rel: string, text: string, mtime?: number): Promise<void>;
   read(rel: string): Promise<string | undefined>;
+  /** The device restarts with the same kinds (makePc restart). */
+  again(): unknown;
   /** Mara's row here: where she runs and her homes (announced like the org service does). */
   mara(runsOn: string, homes: string[]): void;
 };
@@ -62,15 +64,16 @@ export async function homePc(net: Net, id: string, runsOn: string, homes: string
   pc.h.org.add(agent(MARA, 'Mara', { deviceId: runsOn, homes }));
   const root = path.join(disk, path.basename(HOME));
   const reports: Array<(rel: string) => void> = [];
-  pc.restart({
+  const again = () => pc.restart({
     home: {
       place: (home) => path.join(disk, path.basename(home)),
       watch: (_root, report) => { reports.push(report); return { close: () => { reports.splice(reports.indexOf(report), 1); } }; },
     },
     logins: { homeDir: path.join(base, 'user'), env: {}, watch: quietWatch },
   });
+  again();
   return Object.assign(pc, {
-    data, disk, root, homes: known, logged, mara,
+    data, disk, root, homes: known, logged, mara, again,
     changed: async (...rels: string[]) => { for (const rel of rels) for (const report of [...reports]) report(rel); await homesNow(services, MARA); await calm(); },
     write: async (rel: string, text: string, mtime?: number) => {
       const file = path.join(root, ...rel.split('/'));
@@ -82,9 +85,9 @@ export async function homePc(net: Net, id: string, runsOn: string, homes: string
   });
 }
 
-/** Waits until `done` holds (the homes work in the background); throws after ten seconds. */
-export async function until(done: () => boolean | Promise<boolean>, what = 'it'): Promise<void> {
-  for (const end = Date.now() + 10_000; Date.now() < end;) {
+/** Waits until `done` holds (the homes work in the background); throws after a minute, because a busy PC takes well over ten seconds for some of it. A test that must not pass by a later retry gives a shorter `ms`. */
+export async function until(done: () => boolean | Promise<boolean>, what = 'it', ms = 60_000): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (await done()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }

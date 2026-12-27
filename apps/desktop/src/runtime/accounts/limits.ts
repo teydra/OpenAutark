@@ -299,11 +299,21 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   return { windows: [...byName.values()], readAt: next.readAt, ...(observed.size ? { accountWideReadAt: Object.fromEntries(observed) } : {}), ...(next.stale ? { stale: true } : {}), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }
 
-/** What may hold now of an account whose stored limits and a separate reading (a probe's, up to a minute old when it was cached)
- *  are both at hand. An older reading takes back nothing a turn reported since; a turn's report names one window only, so the
- *  other windows of the stored limits can be older than the reading. Then both views count: free of cost is what is free on each. */
-export function limitViews(stored: AccountLimits | undefined, reading: AccountLimits | undefined): Array<AccountLimits | undefined> {
-  if (!reading) return [stored];
+/** Stored limits further ahead of a new reading than this are from before this device's clock was set back: the reading stands. A probe's cache is a minute old at most, a synced reading a minute ahead at most. */
+const CLOCK_BACK_MS = 2 * 60_000;
+
+/**
+ * An account's limits with a reading that may be older than they are (a probe's: cached for up to a minute).
+ * 24.12.2026 (3.1.81): it was merged as if it were the newest, so the extra usage or the used-up window a turn had
+ * just reported was gone until the next real read, and the cost lock let calls through. Now it takes back nothing reported since:
+ * extra usage stays, and so does every window seen at the reading's time or later. A window without a time of its own (a model's,
+ * or one another device read) may be older than the reading and stays only while it is used up. A newer reading is merged as ever.
+ */
+export function joinReading(stored: AccountLimits | undefined, reading: AccountLimits): AccountLimits {
   const joined = mergeLimits(stored, reading);
-  return stored && stored.readAt >= reading.readAt ? [stored, joined] : [joined];
+  if (!stored || stored.readAt < reading.readAt || stored.readAt - reading.readAt > CLOCK_BACK_MS) return joined;
+  const seen = stored.accountWideReadAt ?? {};
+  const since = stored.windows.filter((w) => (seen[w.name] !== undefined ? seen[w.name] >= reading.readAt : w.usedPercent >= 100 && (w.resetsAt === undefined || w.resetsAt > stored.readAt)));
+  const times = Object.fromEntries(since.flatMap((w) => (seen[w.name] !== undefined ? [[w.name, seen[w.name]] as const] : [])));
+  return mergeLimits(joined, { windows: since, readAt: stored.readAt, partial: true, accountWideReadAt: times, ...(stored.overageUntil !== undefined ? { overageUntil: stored.overageUntil } : {}) });
 }

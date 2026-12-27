@@ -50,6 +50,12 @@ public final class OnThisPhone {
         return now != null && now.port > 0 && now.fingerprint.equals(fp);
     }
 
+    /** True when `fp` belongs on this phone, also while it cannot be dialed. */
+    static boolean belongs(String fp) {
+        Here now = here;
+        return now != null && now.fingerprint.equals(fp);
+    }
+
     /** Why the one of `fps` that belongs on this phone cannot be dialed now, or null when it can or none does. */
     static String waiting(List<String> fps) {
         Here now = here;

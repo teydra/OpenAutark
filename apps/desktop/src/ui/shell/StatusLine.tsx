@@ -1,5 +1,6 @@
-// The status line: a few small lines that lie over the top of the main zone (desktop) or under the phone's
-// top row – never a reserved band, so nothing moves when one comes or goes. Shown: the connection, the
+// The status line: a few small lines that lie over the top of the main zone (desktop) or stand above the phone's
+// tabs, where the list gets shorter and no row moves; only a phone screen without tabs has them above its body,
+// which they push down (styles/mobile.css). Never a reserved band. Shown: the connection, the
 // emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join –
 // chat/call/call-notices.ts), running voice conversations (Open/Talk, End) and realtime voice (Open, End) – B-085: a call
 // in the open chat shows on its call card (chat/call/CallCard.tsx) instead, a voice line stays only while it needs Talk –,
@@ -19,10 +20,10 @@ import { can } from '../lib/session.ts';
 import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
-import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
+import { focusVoice } from '../chat/composer/voice.ts';
 import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
-import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
 import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
@@ -49,8 +50,9 @@ const chatName = (id: string): string => {
 function workStopNotice(): Notice | null {
   const state = workStop.value;
   if (!state?.stopped) return null;
-  const actions: NoticeAction[] = can('work.resume') ? [{ label: 'Resume', run: () => resumeAllWork() }] : [];
-  return { id: 'work-stop', tone: 'warn', text: state.stoppedFrom ? `Agent work stopped from ${state.stoppedFrom}` : 'Agent work stopped', actions, priority: NOTICE_PRIORITY.workStop };
+  const restored = state.why === 'restored';
+  const actions: NoticeAction[] = can('work.resume') ? [{ label: restored ? 'Start' : 'Resume', run: () => resumeAllWork() }] : [];
+  return { id: 'work-stop', tone: 'warn', text: restored ? 'Opened from a backup. Agents wait until you press Start.' : state.stoppedFrom ? `Agent work stopped from ${state.stoppedFrom}` : 'Agent work stopped', actions, priority: NOTICE_PRIORITY.workStop };
 }
 
 function voiceNotices(): Notice[] {
@@ -64,7 +66,7 @@ function voiceNotices(): Notice[] {
     const actions: NoticeAction[] = [];
     if (open !== id) actions.push({ label: 'Open', run: () => navigate({ view: 'chat', id }) });
     else if (session.listening === false) actions.push({ label: 'Talk', run: () => focusVoice(id) });
-    actions.push({ label: 'End', run: () => stopVoice(id) });
+    actions.push({ label: 'End', run: () => hangUp(id) });
     return { id: `voice:${id}`, tone: 'info', text: phase ? `${chatName(id)} · ${phase}` : chatName(id), actions, priority: NOTICE_PRIORITY.voice };
   });
 }

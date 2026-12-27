@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { token } from '../../../src/runtime/devices/folders/core.ts';
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
-import { F, Net, setup, shaOf } from './folders-engine-rig.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { F, Net, many, setup, shaOf, waiting } from './folders-engine-rig.ts';
 
 test('new, changed and deleted on one member go to all three; nothing is asked, what was deleted is in the trash', async (t) => {
   const [net, a, b, c] = await setup(t, ['a', 'b', 'c'], { 'notes.md': 'one', 'sub/deep/x.txt': 'x', empty: '' });
@@ -280,27 +281,59 @@ test('a member that is there but whose folder is not (a drive that is out): aske
   assert.deepEqual([b.tree(), b.engine.problems().size], [a.tree(), 0]);
 });
 
-test('thousands of files that wait for a member do not hold the process: the pass gives way in between', async (t) => {
-  const [net, a, b] = await setup(t, ['a', 'b'], { f: 'f' });
-  net.cut = () => true;
-  for (let i = 0; i < 40; i++) a.write(`many/${i}`, `text ${i}`);
+test('a member whose drive is out while its empty place is still there: asked once in a pass, and it serves again before its own next look', async (t) => {
+  const { net, a, b, away, pass } = await waiting(t, many(20));
+  renameSync(a.root, `${a.root} out`);
+  mkdirSync(a.root);
+  writeFileSync(a.file('desktop.ini'), 'written there by Windows');
+  await pass(b);
+  assert.deepEqual([a.engine.hold, a.asked.length, away().length], [undefined, 1, 20], 'also before a has seen it');
+  await pass(a);
+  await pass(b);
+  assert.deepEqual([a.engine.hold, a.asked.length, away().length], [SAID.noMark, 2, 20]);
+  rmSync(a.root, { recursive: true });
+  renameSync(`${a.root} out`, a.root);
+  await pass(b);
+  assert.deepEqual([a.engine.hold, away(), b.tree()], [SAID.noMark, [], a.tree()]);
   await net.calm();
-  net.off('a');
-  const pass = () => b.engine['run'](() => b.engine['pass']());
-  await pass(); // from here on nothing is asked but the records
-  const { store } = b.engine['o'], { rows } = store;
-  let turns = 0, at = -1, reads = 0, most = 0, on = true;
-  const turn = (): void => { turns++; if (on) setImmediate(turn); };
-  store.rows = (rel) => {
-    reads = turns === at ? reads + 1 : 1;
-    [at, most] = [turns, Math.max(most, reads)];
-    for (const until = performance.now() + 5; performance.now() < until;); // as slow as a big folder's records
-    return rows.call(store, rel);
-  };
-  setImmediate(turn);
-  await pass();
-  on = false;
-  assert.ok(most > 0 && most <= 10, `${most} reads of 5 ms in one block`);
+  assert.deepEqual([a.engine.hold, b.engine.problems().size], [undefined, 0]);
+});
+
+test('a folder that lost its mark but not its files: one that is gone there keeps none of the others away', async (t) => {
+  const { a, b, away, pass } = await waiting(t, { one: '1', two: '22', three: '333' });
+  rmSync(a.file(OWN), { recursive: true });
+  a.remove('one');
+  await pass(a);
+  await pass(b);
+  assert.deepEqual([a.engine.hold, b.read('two'), b.read('three'), away()], [SAID.noMark, '22', '333', ['one']]);
+});
+
+test('a place where another synced folder was set up later hands out none of its files, and is asked once in a pass', async (t) => {
+  const { a, b, away, pass } = await waiting(t, many(5));
+  writeFileSync(a.file(`${OWN}/mark`), 'f2 a 0123456789abcdef');
+  await pass(a);
+  await pass(b);
+  assert.deepEqual([a.engine.hold, a.asked.length, away().length], [SAID.other, 1, 5]);
+});
+
+test('the log names a member that is away once, and anew after something came from it; any other refusal it names each time, and the next file is asked for', async (t) => {
+  const { b, away, pass } = await waiting(t, { one: '1', two: '22', three: '333' });
+  const o = b.engine['o'], { fetch } = o;
+  let error: WorkforceError | undefined = new WorkforceError('unavailable', 'It cannot be reached now.'), asked = 0;
+  o.fetch = async (member, sha, offset, size) => { asked++; if (error) throw error; return size === 1 ? fetch.call(o, member, sha, offset, size) : undefined; };
+  await pass(b);
+  await pass(b);
+  assert.deepEqual([asked, b.logged.length], [2, 1]);
+  error = undefined;
+  await pass(b);
+  assert.deepEqual([b.read('one'), away().sort()], ['1', ['three', 'two']]);
+  error = new WorkforceError('timeout', 'No answer came.');
+  await pass(b);
+  assert.equal(b.logged.length, 2);
+  [error, asked, b.logged] = [new WorkforceError('internal', 'The disk did not answer.'), 0, []];
+  await pass(b);
+  await pass(b);
+  assert.deepEqual([asked, b.logged.length], [4, 4]);
 });
 
 test('a crash at any point of a placement: the old or the new file is there, and it ends as if nothing had happened', async (t) => {

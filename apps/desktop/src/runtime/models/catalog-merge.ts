@@ -12,7 +12,7 @@
 // Never: I/O, network or clock access (callers pass everything in).
 
 import { DECISION_PROVIDER, MODEL_FUNCTIONS, NO_TRANSCRIPTION, PROVIDER_NAMES, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
-import { speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
+import { isRealtimeModel, speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
 import { connectService } from '../../shared/model/providers-connect.ts';
 import type { EngineModel } from '../engines/types.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
@@ -20,6 +20,7 @@ import { json, toJson } from '../db/database.ts';
 import { CATEGORIES, TIERS, relCostOfPrices, type PriorEntry, type Priors } from './priors.ts';
 import { feedKey, type FeedPrices } from './price-feed.ts';
 import { clampEffort, normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { oneLineName, unclearId } from './one-line-name.ts';
 import { staticMediaModel } from '../media/providers/models.ts';
 
 // B-058 G7: a listing says whether the model hears audio input (Codex model/list inputModalities 'audio'); undefined = not reported.
@@ -37,7 +38,10 @@ export interface Listing {
 const SPECIALTIES: ReadonlySet<string> = new Set(['decision', 'embeddings', ...MODEL_FUNCTIONS]);
 /** Decision ("System One") model families local servers may list; they answer typed questions, never chat (bare, lower case names). */
 export const DECISION_NAME = /^(nimble|tev1|jev|pplx-decider|strands-decider|clef|clef-flash|laya|kev|d1|elephant|mammoth|julia|lev|openjev)([:\-_.]|$)/;
-const EMBEDDING_NAME = /(embed|rerank|^bge-|^e5-|^gte-)/;
+/** The kind of a call model (gpt-realtime, Gemini Live): it only streams a conversation, a written turn sent to it is refused. */
+const REALTIME = 'realtime';
+/** Embedding and reranking models by name; all-minilm, all-mpnet, paraphrase-multilingual and multilingual-e5 do not say "embed" (8.1.39). */
+const EMBEDDING_NAME = /(embed|rerank|minilm|mpnet|^paraphrase-|^bge-|(^|-)e5-|^gte-)/;
 /** Media function model names (bare, lower case) as OpenAI-compatible /models listings report them.
  *  B-058: Nano Banana and Z-Image images, Gemini Omni / Grok Imagine and other video families, ElevenLabs
  *  (eleven_* speech, scribe_* transcription), Groq's Orpheus speech (never chat; listings drop it, UNUSABLE_NAME), Stable Audio
@@ -107,7 +111,7 @@ export function priorFor(priors: Priors, model: string, id: string): PriorEntry 
 }
 
 /**
- * Specialist categories (decision, embeddings, media functions) a model is limited to; empty for
+ * Specialist categories (decision, embeddings, media functions, calls) a model is limited to; empty for
  * general models. A prior with positive strengths only in specialties sets them (e.g. { stt: 0.8 }
  * for a transcription model with an unusual name) and then alone decides the media functions.
  * Otherwise a media name match counts unless the prior names that function itself: { tts: -1 }
@@ -127,6 +131,7 @@ export function specialties(model: string, prior?: PriorEntry, provider?: Provid
   const name = bare(model);
   if (DECISION_NAME.test(name)) out.add('decision');
   if (EMBEDDING_NAME.test(name)) out.add('embeddings');
+  if (isRealtimeModel({ model })) out.add(REALTIME);
   const curatedFunctions = curated && positive.some((category) => isFunction(category));
   if (!curatedFunctions) for (const [fn, pattern] of FUNCTION_NAMES) if (pattern.test(name) && strengths[fn] === undefined) out.add(fn);
   return [...out];
@@ -161,9 +166,9 @@ function fillNever(strengths: Record<string, number>, special: readonly string[]
   return strengths;
 }
 
-/** Media function models: -1 for every known and every stored category outside their specialty, whatever a (family) prior or an old stored row says. */
+/** Media function and call models: -1 for every known and every stored category outside their specialty, whatever a (family) prior or an old stored row says. */
 function neverOutside(strengths: Record<string, number>, special: readonly string[]): Record<string, number> {
-  if (!special.some(isFunction)) return strengths;
+  if (!special.some((kind) => isFunction(kind) || kind === REALTIME)) return strengths;
   for (const category of new Set<string>([...CATEGORIES, ...Object.keys(strengths)])) if (!special.includes(category)) strengths[category] = -1;
   return strengths;
 }
@@ -190,12 +195,10 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
 }
 
 const UNTRIED = 'New, not tried by us yet.', LISTING_SAYS = 'OpenRouter says:';
-/** Is this note our own practice, not a listing's words or a predecessor's? */
-export const ownNote = (note: string): boolean => !note.startsWith(UNTRIED) && !note.startsWith(LISTING_SAYS);
 
 /**
- * What a model suits, for the agents' table: our own practice line; for a version newer than every one we rated, what the
- * public list says of it (price-feed.ts `about`), then our line on its predecessor; for a model we never rated, the list's
+ * What a model suits where the feed has no text for it (Priors.noteOf): the entry's own note; for a version newer than every one we rated, what the
+ * public list says of it (price-feed.ts `about`), then the note on its predecessor; for a model we never rated, the list's
  * sentence alone (23.12.2026, 13.1.5: every model has a description from the day it appears, without anyone writing one).
  * `hosted`: it runs at a provider, where a note on a model of this PC ("free, offline") would be false.
  */
@@ -205,14 +208,15 @@ export function noteFor(prior: PriorEntry | undefined, about: string | undefined
   return prior?.newer && (said || prior.note) ? [UNTRIED, said, prior.note].filter(Boolean).join(' ') : said;
 }
 
-/** smarts, the model table's scores, release day, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+/** smarts, the model table's scores, release day, note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
 function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'scores' | 'released' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const scores = input.priors.scoresOf(input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
   const listed = local || media ? undefined : input.feed?.get(feedKey(input.model));
-  const note = noteFor(input.prior, listed?.about, !local);
+  const note = local && input.priors.wrote(input.prior?.note) ? undefined // measured on the hosted model, not on the small copy on this PC
+    : (local || media ? undefined : input.priors.noteOf(input.model)) ?? noteFor(input.prior, listed?.about, !local);
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),
@@ -324,10 +328,10 @@ export function sanitizeListing(models: readonly EngineModel[]): EngineModel[] {
   const out: EngineModel[] = [];
   for (const model of models) {
     if (!model || typeof model.model !== 'string' || !model.model.trim() || model.model.length > 200 || model.hidden || seen.has(model.model)) continue;
-    if (UNUSABLE_NAME.test(bare(model.model))) continue;
+    if (UNUSABLE_NAME.test(bare(model.model)) || unclearId(model.model)) continue;
     seen.add(model.model);
     out.push({
-      model: model.model, name: typeof model.name === 'string' ? model.name.slice(0, 200) : model.model,
+      model: model.model, name: oneLineName(model.name, 200) || model.model,
       efforts: normalizeEfforts(Array.isArray(model.efforts) ? model.efforts : []),
       defaultEffort: normalizeEffort(model.defaultEffort),
       vision: typeof model.vision === 'boolean' ? model.vision : undefined,

@@ -160,8 +160,8 @@ public final class UseLinkThreadTest {
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
         check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
-        check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));
-        check(link.contains("\"This app build (from Google Play) carries no phone use and cannot add it by itself.\""));
+        check(link.contains("\"In Autark Lite the person can tap 'Let the AI use this phone' \""));
+        check(link.contains("\"Phone use is unavailable in the Google Play edition of Autark.\""));
     }
 
     /** 23.12.2026 (2.1.145): the phone's switches end what agents of every company left running, also with no company linked. Only a

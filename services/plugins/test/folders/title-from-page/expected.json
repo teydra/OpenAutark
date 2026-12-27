@@ -1,0 +1,14 @@
+{
+  "shows": "Without a title in plugin.json the title of the page counts, with its signs written out.",
+  "name": "garden",
+  "read": {
+    "title": "Garden & more",
+    "about": "What grows.",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 107,
+  "hash": "0c04296407155342f969ef35cfe336f6982c63a7e220836c32e4f8c41e3f0a09"
+}

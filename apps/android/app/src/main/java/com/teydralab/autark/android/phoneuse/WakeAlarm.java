@@ -1,6 +1,6 @@
-// Owns: the one alarm of "Hey Autark" (task 2.1.171): on the locked phone whose PC stays away no microphone is open, so the
-// processor sleeps, and with it every timer of the app. Only Android's alarm clock still wakes it, a few times an hour, for one try to
-// reach the PC (TodoButton.wakeTry). WakePace says when; at() is asked at every look and speaks to Android only when that changed.
+// Owns: the one alarm of "Hey Autark" (task 2.1.171): on the locked phone whose PC stays away and whose microphone is not open – it
+// went, or another app has it – the processor sleeps, and with it every timer of the app. Only Android's alarm clock still wakes it, a
+// few times an hour, for one try to reach the PC and to get the microphone back (TodoButton.wakeTry). WakePace says when; at() is asked at every look and speaks to Android only when that changed.
 // Never: decides when, holds the processor (Android does until rang returned, then followWake), or rings for anybody to hear.
 package com.teydralab.autark.android.phoneuse;
 
@@ -14,7 +14,7 @@ import android.content.IntentFilter;
 import android.os.Build;
 
 final class WakeAlarm {
-    private static final String RINGS = "com.teydralab.autark.android.HEY_AUTARK_TRY";
+    private static final String TRY = "com.teydralab.autark.android.HEY_AUTARK_TRY";
 
     private final Context context;
     private final BroadcastReceiver receiver;
@@ -45,10 +45,10 @@ final class WakeAlarm {
             return;
         }
         if (ring == null) {
-            IntentFilter filter = new IntentFilter(RINGS);
+            IntentFilter filter = new IntentFilter(TRY);
             if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
             else context.registerReceiver(receiver, filter);
-            ring = PendingIntent.getBroadcast(context, 0, new Intent(RINGS).setPackage(context.getPackageName()),
+            ring = PendingIntent.getBroadcast(context, 0, new Intent(TRY).setPackage(context.getPackageName()),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }
         alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, time, ring); // the same ring: it takes the place of the one before

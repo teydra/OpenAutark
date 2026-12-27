@@ -162,7 +162,8 @@ public final class BubbleTargetTest {
         check(!button.contains("\"callFailure\".equals(round."), "the outbox round no longer looks for a kind no entry has");
         check(button.contains("if (!\"task\".equals(round.sent.get(i).kind)) { taken.add(null); continue; }")
                 && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
-                && button.contains("if (!round.refused.get(i).written()) continue;"), "only task entries get the task's toast, only what the person wrote comes back as refused");
+                && button.contains("if (!\"line\".equals(round.refused.get(i).kind)) continue;")
+                && source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java").contains("if (entry.written()) {\n                    Entry held = rejected(entry, refused.getMessage());"), "only task entries get the task's toast, only what the person wrote stays for him when refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("answer(link, \"chats.get\", Json.map(\"id\", to))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
@@ -174,7 +175,7 @@ public final class BubbleTargetTest {
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("startCall(link, headId, headTitle, route,") && method(button, "private void startCall(").contains("MainActivity.callBehind(route)") && method(button, "private void callInApp()").contains("putExtra(PhoneRoutes.EXTRA, callRoute)"), "the call opens the page call in the head's chat, behind the panel or in the app");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
-        check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");
+        check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, guarded() ? null : headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack, and on the lock screen only that it calls; no line under it (20.12.2026)");
         check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
         check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");

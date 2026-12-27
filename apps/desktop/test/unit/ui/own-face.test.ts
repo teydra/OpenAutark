@@ -19,13 +19,13 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 const STUBS: Record<string, string> = {
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const settings = signal(null); export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
-  'lib/people.ts': `import { signal } from '@preact/signals'; export const peopleMap = signal(new Map());`,
+  'lib/people.ts': `import { signal } from '@preact/signals'; export const peopleMap = signal(new Map()); export const personName = () => undefined;`,
   'lib/chat-naming.ts': 'export const personLabel = (id) => id;',
   'lib/files.ts': `import { signal } from '@preact/signals'; lab.urls = signal({});
     const loaded = new Map(); export const fileBlob = (id) => loaded.get(id);
     export const usePictureUrl = (id) => (id && lab.urls.value[id]) || null; export const fileUrlReady = async (id) => { loaded.set(id, { of: id }); return 'blob:' + id; };`,
   'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.calls.push([method, params]); return {}; } }; export class RpcError extends Error {}',
-  'lib/ui.tsx': `export { HumanAvatar, paletteIndex } from './avatar.tsx';`,
+  'lib/ui.tsx': `export { HumanAvatar, paletteIndex } from './avatar.tsx'; export const Spinner = () => null;`,
   'lib/dialog.tsx': 'export const Dialog = () => null; export const DialogActions = () => null;',
   'lib/field/pick-files.ts': 'export const pickFiles = async () => [];',
   'lib/toasts.ts': 'export const toastError = () => {};',

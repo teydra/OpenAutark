@@ -125,7 +125,7 @@ function AgentIdentity({ agent }: { agent: Agent }) {
   return (
     <>
       <Inline class="profile-name" label="Name" required maxLength={80} value={agent.name} save={(name) => patchAgent(agent.id, { name })} />
-      <Inline class="profile-role" label="Role" maxLength={120} value={agent.role} save={(role) => patchAgent(agent.id, { role })} />
+      <Inline class="profile-role" label="Role" maxLength={80} value={agent.role} save={(role) => patchAgent(agent.id, { role })} />
     </>
   );
 }

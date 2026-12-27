@@ -8,6 +8,7 @@ import { signal } from '@preact/signals';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { DEFAULT_RELAY } from '../../shared/model/relay.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { navigate } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -15,17 +16,19 @@ import { conversationMap, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { startOnce } from '../chat/call/start-turn.ts';
 import { demo, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
 
-/** Whether the chat is a room: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
+/** Whether the chat is a meeting: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
 export function isRoom(conversationId: string): boolean {
-  return conversationMap.value.get(conversationId)?.settings.room === true;
+  const chat = conversationMap.value.get(conversationId);
+  return !!chat && isMeeting(chat.settings);
 }
 
 /** A meeting's name: the room's own title (a chat's title would put a lone agent's name before it: "Ben · Standup"). */
 export function meetingName(chat: ConversationSummary): string {
-  return (chat.settings.room && chat.title?.trim()) || chatTitle(chat);
+  return (isMeeting(chat.settings) && chat.title?.trim()) || chatTitle(chat);
 }
 
 // The screen, room list and Join all read the same running call, including on a PC without its live state.
@@ -38,7 +41,7 @@ export function runningMeeting(conversationId: string): { callId?: string; membe
   return call ? { callId: call.callId, members: call.members ?? [] } : { members: [] };
 }
 
-/** Joins the running meeting, or starts it when nobody is there. Call from the tap. */
+/** Joins the running meeting, or starts it when nobody is there. Call from the tap; a second one while the first is on its way does nothing. */
 export async function joinMeeting(conversationId: string): Promise<void> {
   if (inCallHere(conversationId)) return;
   if (demo) {
@@ -47,7 +50,7 @@ export async function joinMeeting(conversationId: string): Promise<void> {
     else await startScoped({ conversationId });
     return;
   }
-  await joinRoom(conversationId, runningMeeting(conversationId).callId);
+  await startOnce(conversationId, () => joinRoom(conversationId, runningMeeting(conversationId).callId));
 }
 
 /** Guests come through Autark's own relay, the only one their page may reach: with another one set there is no guest link. */

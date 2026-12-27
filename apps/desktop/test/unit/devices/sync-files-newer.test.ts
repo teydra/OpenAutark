@@ -10,7 +10,7 @@ import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { readPiece } from '../../../src/runtime/devices/files/index.ts';
 import { applyLines } from '../../../src/runtime/devices/sync/apply.ts';
-import { filesKind, type WatcherTap } from '../../../src/runtime/devices/sync/kinds/files.ts';
+import { filesKind, type FileOptions, type WatcherTap } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { makePc, Net, OWNER, settle } from './sync-net.ts';
 import { until, withFolders, withSettings } from './sync-kinds-rig.ts';
 
@@ -19,11 +19,11 @@ const KEY = 'data:theme.css';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** One receiving PC with the data files' kind; `peer` is the other CEO PC whose lines it is handed. */
-async function receiver(t: TestContext) {
+async function receiver(t: TestContext, files: FileOptions = {}) {
   const pc = makePc(new Net(), 'dev_a');
   const folders = withFolders(pc);
   withSettings(pc, { profile: { name: 'Owner' } });
-  pc.restart({ files: {}, logins: { homeDir: path.join(folders.root, 'user'), env: {} } });
+  pc.restart({ files, logins: { homeDir: path.join(folders.root, 'user'), env: {} } });
   t.after(() => { pc.detach(); folders.done(); pc.h.db.close(); });
   await settle();
   const core = pc.sync.core;
@@ -34,7 +34,7 @@ async function receiver(t: TestContext) {
   const peer = { id: 'dev_b', device: { ...pc.device, n: 2, key: 'key_b' }, user: OWNER };
   const arrive = (state: { sha: string; size: number } | null, l: number) => applyLines(core, [{ k: 'file', id: KEY, l, at: AT, by: peer.id, s: state }], peer, false);
   const text = () => (existsSync(file) ? readFileSync(file, 'utf8') : null);
-  return { pc, core, kind, data: folders.data, root: folders.root, file, save, scan, arrive, text };
+  return { pc, peer, core, kind, data: folders.data, root: folders.root, file, save, scan, arrive, text };
 }
 
 /** Writes other bytes of the same size and puts the old mtime back; only the change time moves (a clock tick later). */
@@ -106,4 +106,141 @@ test('a file changed under the same size and mtime while its pull runs stays', a
   });
   assert.deepEqual(await arrive({ sha: sha('gold'), size: 4 }, 100), []);
   assert.equal(text(), 'teal', 'the save during the pull stays');
+});
+
+/** Two runs write the same file here: every piece asked for is read on the other PC at once and arrives when its `fetches` entry is called. */
+async function twoRuns(t: TestContext, before: string | null = 'blue', files: FileOptions = {}) {
+  const rig = await receiver(t, files);
+  if (before !== null) { rig.save(before, AT - 2000); await rig.scan(); }
+  const there = path.join(rig.root, 'there.css');
+  const fetches: Array<() => void> = [];
+  Object.assign(rig.pc.h.services.devices, {
+    online: () => true,
+    call: async (_peer: string, _method: string, params: { offset: number }) => {
+      const piece = await readPiece(there, params.offset);
+      await new Promise<void>((arrives) => { fetches.push(arrives); });
+      return piece;
+    },
+  });
+  /** Until `n` fetches are under way; a write that waits its turn asks for none, so this gives up soon. */
+  const fetching = async (n: number) => { for (let i = 0; i < 30 && fetches.length < n; i++) await new Promise((resolve) => setTimeout(resolve, 10)); };
+  const version = () => { const line = rig.core.feed.get('file', KEY); return { l: line?.l, gone: Boolean(line?.gone) }; };
+  const on = (value: string) => { writeFileSync(there, value); return { sha: sha(value), size: value.length }; };
+  return { ...rig, fetches, fetching, version, on };
+}
+
+test('a run left behind puts the version before in place: the newest one still wins, and nothing older goes back', async (t) => {
+  const { arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const left = arrive(on('gold'), 100); // read on the other PC before it saved the next version
+  await fetching(1);
+  const next = arrive(on('teal'), 101); // the run after the link moved
+  await fetching(2);
+  fetches[0]();
+  assert.deepEqual(await left, []);
+  await fetching(2);
+  fetches[1]();
+  assert.deepEqual(await next, []);
+  assert.equal(text(), 'teal');
+  assert.deepEqual(version(), { l: 101, gone: false }, 'the version it came with: no change of this PC');
+});
+
+test('an older version that waited for the newest one does not replace it', async (t) => {
+  const { arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const newest = arrive(on('teal'), 101);
+  await fetching(1);
+  const older = arrive({ sha: sha('gold'), size: 4 }, 100); // its line was looked at before the newest one was noted
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  on('gold'); // another PC that still has it
+  fetches[0]();
+  assert.deepEqual(await newest, []);
+  await fetching(2);
+  fetches[1]?.();
+  await older;
+  assert.equal(text(), 'teal');
+  assert.deepEqual(version(), { l: 101, gone: false });
+});
+
+test('a removal and a version under way: the newer of the two stands', async (t) => {
+  await t.test('an older removal takes nothing', async (sub) => {
+    const { arrive, text, fetches, fetching, version, on } = await twoRuns(sub);
+    const newest = arrive(on('teal'), 101);
+    await fetching(1);
+    const removal = arrive(null, 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fetches[0]();
+    assert.deepEqual([await newest, await removal], [[], []]);
+    assert.equal(text(), 'teal');
+    assert.deepEqual(version(), { l: 101, gone: false });
+  });
+  for (const before of ['blue', null]) await t.test(before ? 'a newer removal stands, of a file known here' : 'a newer removal stands, of a file new here', async (sub) => {
+    const { arrive, text, fetches, fetching, version, on } = await twoRuns(sub, before);
+    const older = arrive(on('gold'), 100);
+    await fetching(1);
+    const removal = arrive(null, 101);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fetches[0]();
+    assert.deepEqual([await older, await removal], [[], []]);
+    assert.equal(text(), null);
+    assert.deepEqual(version(), { l: 101, gone: true });
+  });
+});
+
+test('an older version with the same bytes as the newest one does not set its version back', async (t) => {
+  const { core, arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const newest = arrive(on('teal'), 102);
+  await fetching(1);
+  const older = arrive({ sha: sha('teal'), size: 4 }, 100); // another PC still has the save before the last two
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  fetches[0]();
+  assert.deepEqual([await newest, await older], [[], []]);
+  assert.deepEqual([text(), version()], ['teal', { l: 102, gone: false }]);
+  const between = arrive(on('gold'), 101); // the save between them, from a third PC
+  await fetching(2);
+  fetches[1]?.();
+  assert.deepEqual(await between, []);
+  assert.equal(text(), 'teal', 'an older save does not replace the newest');
+  assert.equal(core.feed.get('file', KEY)!.l, 102);
+});
+
+test('a text saved here while the same one is on its way from another PC stays the latest', async (t) => {
+  const { pc, core, peer, save, arrive, text, fetches, fetching, version, on } = await twoRuns(t);
+  const later = applyLines(core, [{ k: 'file', id: 'data:memory/plan.md', l: 150, at: AT, by: peer.id, s: on('plan') }], peer, false);
+  await fetching(1);
+  fetches[0]();
+  assert.deepEqual(await later, [], 'a later change of that PC is here already');
+  const coming = arrive(on('gold'), 100);
+  await fetching(2);
+  save('gold', AT + 1000);
+  pc.h.services.bus.emit('theme.updated', { css: 'gold' });
+  await until(() => version().l === 151); // the save is noted, as the latest change
+  fetches[1]();
+  assert.deepEqual(await coming, []);
+  const between = arrive(on('teal'), 120); // saved on a third PC, before the save here
+  await fetching(3);
+  fetches[2]?.();
+  assert.deepEqual(await between, []);
+  assert.equal(text(), 'gold', 'the save made here last stays');
+  assert.equal(version().l, 151);
+});
+
+test('a write that hangs on a dead link holds back its own file only', async (t) => {
+  const { core, peer, data, arrive, text, fetches, fetching, version, on } = await twoRuns(t, 'blue', { turnMs: 100 });
+  const left = arrive(on('gold'), 100); // its link died: the piece comes only at the end
+  await fetching(1);
+  const teal = on('teal');
+  const row = (id: string, l: number) => ({ k: 'file', id, l, at: AT, by: peer.id, s: teal });
+  const next = applyLines(core, [row(KEY, 101), row('data:memory/behind.md', 102)], peer, false);
+  await fetching(2);
+  assert.equal(fetches.length, 2, 'the line behind it goes on');
+  fetches[1]();
+  assert.deepEqual(await next, [['file', KEY]], 'only the busy one is asked for again');
+  assert.equal(readFileSync(path.join(data, 'memory', 'behind.md'), 'utf8'), 'teal');
+  fetches[0]();
+  assert.deepEqual(await left, []);
+  const again = arrive(teal, 101);
+  await fetching(3);
+  assert.equal(fetches.length, 3, 'the turn it gave up was not written late');
+  fetches[2]();
+  assert.deepEqual(await again, []);
+  assert.deepEqual([text(), version()], ['teal', { l: 101, gone: false }]);
 });

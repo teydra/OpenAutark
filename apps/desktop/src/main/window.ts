@@ -32,11 +32,14 @@ export interface MainWindowDeps {
   title: string;
   platform: string;
   noBubble?: boolean; // no floating bubble to show a call of a closed window (window-voice.ts)
+  localUsers?: boolean; // offer the private picker in this window's gear menu
   devTools: boolean; // F12 / Ctrl+Shift+I in development builds
   renderer: RendererLink;
   state: WindowState;
   saveState(state: WindowState): void;
   closing(): boolean;
+  /** The person wants the window: true while the app is ending, when none may open any more (shutdown.ts startAgain). */
+  ending(): boolean;
   onClosed(): void;
   onFocus(): void;
   log(line: string): void;
@@ -70,6 +73,10 @@ export class MainWindow {
 
   get contentsId(): number | null { return this.browserWindow?.webContents.id ?? null; }
   get mainFrame(): unknown { return this.browserWindow?.webContents.mainFrame ?? null; }
+  get keeps(): boolean {
+    const window = this.browserWindow;
+    return !!window && (window.isVisible() || window.isMinimized());
+  }
   get focused(): boolean {
     const window = this.browserWindow;
     return Boolean(window && window.isVisible() && !window.isMinimized() && window.isFocused());
@@ -77,6 +84,7 @@ export class MainWindow {
 
   /** Shows the window, creating it when it was closed. */
   show(): void {
+    if (this.deps.ending()) return;
     const window = this.browserWindow;
     if (!window) { this.create(true); return; }
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.
@@ -168,7 +176,10 @@ export class MainWindow {
         safeDialogs: true,
         spellcheck: true,
         devTools: deps.devTools,
-        ...(deps.devTools ? { additionalArguments: ['--autark-development'] } : {}), // the preload tells the UI: a development or test run
+        additionalArguments: [
+          ...(deps.devTools ? ['--autark-development'] : []),
+          ...(deps.localUsers ? ['--autark-local-users'] : []),
+        ],
       },
     });
     this.window = window;

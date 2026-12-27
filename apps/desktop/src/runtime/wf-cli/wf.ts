@@ -27,6 +27,16 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+let ending = false;
+/** Ends with the first code given. Whoever started wf (a shell, git) waits for its end, and process.exit() can hang for ever in Node 24
+ *  (src/host/process-end.ts tells why; this bundle may not import it): so wf ends by itself, and only what still holds it open is cut off. */
+function end(code: number): void {
+  if (ending) return;
+  ending = true;
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), 500).unref();
+}
+
 const interrupt = new AbortController();
 let interrupts = 0;
 process.on('SIGINT', () => {
@@ -34,11 +44,16 @@ process.on('SIGINT', () => {
   interrupt.abort();
 });
 // `wf events … | head -1`: a closed pipe ends the client quietly.
-process.stdout.on('error', (error: NodeJS.ErrnoException) => { if (error.code === 'EPIPE') process.exit(0); });
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') return;
+  end(0); // before abort: an interrupted command would otherwise report 130
+  interrupt.abort(); // stop live subscriptions and call audio now, not at the fallback
+  process.stdin.destroy();
+});
 
 const code = await runCli(process.argv.slice(2), {
   stdout: (text) => { process.stdout.write(text); },
-  stderr: (text) => { process.stderr.write(text); },
+  stderr: (text) => { if (!ending) process.stderr.write(text); },
   stdin: readStdin,
   env: nodeDiscoverEnv(),
   interrupt: interrupt.signal,
@@ -47,5 +62,5 @@ const code = await runCli(process.argv.slice(2), {
   // A person at a terminal; a script or scheduled task (piped or captured) is none.
   interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
 });
-// Exit once both streams are flushed (pipes may be asynchronous).
-process.stdout.write('', () => process.stderr.write('', () => process.exit(code)));
+// End once both streams are flushed (pipes may be asynchronous); a stdin nobody closed would hold wf open alone.
+process.stdout.write('', () => process.stderr.write('', () => { end(code); process.stdin.destroy(); }));

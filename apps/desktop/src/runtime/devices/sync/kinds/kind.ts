@@ -24,6 +24,8 @@ export interface Wire {
   o?: string;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
+  /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */
+  who?: string;
 }
 
 /** A linked device as the sync sees it: its mesh id, its number and its user – one company's, whoever they are. */
@@ -31,9 +33,10 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
 /**
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
- * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here).
+ * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
+ * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number } }
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; by?: string; local?: { at: number }; overtaken?: () => boolean }
 
 export interface Kind {
   name: string;
@@ -66,14 +69,17 @@ export interface Kind {
   /** Whether a change from that device holds nothing for this one (another person's own settings, a deleted chat's message): the line here stays as it is. */
   skips?(key: string, ctx: Ctx, state: State | null): boolean;
   /**
-   * What stands whatever the versions say (a deleted chat stays deleted): 'here' – what this device has, and it goes out
-   * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here.
+   * What stands whatever the versions say (a deleted chat stays deleted, a plan removed here stays removed): 'here' – what this device has, and it goes out
+   * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here; `me`: this PC's person, by their users ref.
    */
-  stands?(key: string, state: State | null, gone: boolean): 'here' | 'came' | undefined;
+  stands?(key: string, state: State | null, gone: boolean, me?: string): 'here' | 'came' | undefined;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
-  drop(key: string, ctx: Ctx): void | 'kept' | Promise<void | 'kept'>;
+  drop(key: string, ctx: Ctx): void | 'kept' | 'overtaken' | Promise<void | 'kept' | 'overtaken'>;
+  /** The sha256 of the bytes a thing noted here still waits for (sync/lane.ts), and what puts them in place now that they are here. */
+  waits?(key: string): string | undefined;
+  arrived?(key: string): Promise<void>;
   /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
   /** The service event after a write. */
@@ -94,9 +100,9 @@ export type Changed = (kind: string, key: string, gone?: boolean, quiet?: boolea
 /**
  * What a write says (Kind.write). `left`: the state exactly as this write left it, for a thing something else writes too
  * (a CLI renews its login file): the line notes that state instead of a later look, so a change right after the write
- * still counts as one of this device.
+ * still counts as one of this device. 'overtaken': nothing was written, the newer line here stands (Ctx.overtaken).
  */
-export type Written = boolean | void | 'kept' | { left: State };
+export type Written = boolean | void | 'kept' | 'overtaken' | { left: State };
 
 /** A kind's write throws this when the state as it is can never be applied here; the message names no value. */
 export class Refused extends Error {}

@@ -10,8 +10,10 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -21,8 +23,9 @@ public final class SavedFiles extends ContentProvider {
         return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".saved").appendPath(name).build();
     }
 
-    /** The saved file behind an address, or null for anything else. */
+    /** The saved file behind an address, or null for anything else. The app's other process runs an agent's code and gets none. */
     private File file(Uri uri) {
+        if (Binder.getCallingUid() == Process.myUid() && Binder.getCallingPid() != Process.myPid()) return null;
         Context context = getContext();
         File folder = context == null ? null : context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
         String name = uri.getLastPathSegment();

@@ -7,14 +7,17 @@
 
 import { newId } from '../../shared/ids.ts';
 import { pickText, type PagePick } from '../../shared/model/page-pick.ts';
-import { realtimeChat } from '../chat/call/realtime-call.ts';
+import { realtimeChat, realtimeTarget } from '../chat/call/realtime-call.ts';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { addToCall } from '../chat/composer/voice.ts';
+import { chatTarget, checkChatTarget, type ChatTarget } from '../lib/chat-target.ts';
+import { localAuthor } from '../lib/draft-author.ts';
 import { rpc } from '../lib/rpc.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { browserPages } from './pages.ts';
+import { sameArea } from './pin-area.ts';
 import { withLine } from './send-page.ts';
 
 /** What talks on this device and which chat is open. */
@@ -30,17 +33,60 @@ export function pinTarget(tab: { space?: string }, state: PinState): PinRoute | 
   return { chatId, via: state.realtime === chatId ? 'realtime' : state.talking.includes(chatId) ? 'call' : 'draft' };
 }
 
-/** A pin from tab `tabId` into its chat (see the header). */
-export function pinToChat(tabId: string, pick: PagePick): void {
-  const space = browserPages.peek().find((page) => page.id === tabId)?.space;
-  const route = pinTarget({ space }, { open: shownConversationId.peek(), talking: voiceSessions.peek().map((chat) => chat.conversationId), realtime: realtimeChat.peek() });
-  if (!route) { pushToast({ title: 'Open a chat to pin into', tone: 'info' }); return; }
-  const text = pickText(pick);
-  if (route.via === 'call' && addToCall(route.chatId, text)) return;
+interface Destination { target: ChatTarget; author: string; space: string; via: PinRoute['via'] }
+const armed = new Map<string, Destination>();
+const changed = () => new Error('Open the page again in the chat you want to pin into.');
+
+function destination(tabId: string): Destination | undefined {
+  const page = browserPages.peek().find((tab) => tab.id === tabId);
+  if (!page) throw changed();
+  const voices = voiceSessions.peek();
+  const route = pinTarget(page, { open: shownConversationId.peek(), talking: voices.map((chat) => chat.conversationId), realtime: realtimeChat.peek() });
+  if (!route) return;
+  const author = localAuthor();
+  const target = chatTarget(route.chatId);
+  if (!author || !target || !sameArea(tabId, page.space, author, target.chatRef)) throw changed();
   if (route.via === 'realtime') {
-    void rpc.call('messages.send', { conversationId: route.chatId, body: text, clientId: newId('req') }).catch((error: unknown) => toastError(error, 'Pin not sent'));
-    return;
+    const live = realtimeTarget();
+    if (live?.author !== author || live.chatRef !== target.chatRef || live.conversationId !== route.chatId) throw changed();
   }
-  const draft = draftFor(route.chatId).peek();
-  updateDraft(route.chatId, { text: withLine(draft.text.replace(/[ \t]+$/, ''), text) }); // every pin on a line of its own
+  if (route.via === 'call' && voices.find((voice) => voice.conversationId === route.chatId)?.chatRef !== target.chatRef) throw changed();
+  return { target, author, space: page.space, via: route.via };
+}
+
+/** Bind at the button, before main enables the picker. It can return several pins. */
+export function armPin(tabId: string, on: boolean): boolean {
+  armed.delete(tabId);
+  for (const id of armed.keys()) if (!browserPages.peek().some((page) => page.id === id)) armed.delete(id);
+  if (!on) return true;
+  try {
+    const to = destination(tabId);
+    if (!to) { pushToast({ title: 'Open a chat to pin into', tone: 'info' }); return false; }
+    armed.set(tabId, to);
+    return true;
+  } catch (error) { toastError(error, 'Pin unavailable'); return false; }
+}
+
+/** A late event must not follow a change of tab, chat, call or author. */
+export function pinToChat(tabId: string, pick: PagePick): void {
+  try {
+    if (!browserPages.peek().some((tab) => tab.id === tabId && tab.picking)) throw changed();
+    const to = armed.get(tabId);
+    const now = destination(tabId);
+    if (!to || !now || pick.tab !== tabId || now.author !== to.author || now.space !== to.space || now.via !== to.via
+      || now.target.chatRef !== to.target.chatRef || now.target.conversationId !== to.target.conversationId) throw changed();
+    const text = pickText(pick);
+    const { conversationId, chatRef } = to.target;
+    if (to.via === 'draft') {
+      const draft = draftFor(conversationId).peek();
+      updateDraft(conversationId, { text: withLine(draft.text.replace(/[ \t]+$/, ''), text) });
+      return;
+    }
+    checkChatTarget(to.target);
+    if (to.via === 'call') {
+      if (!addToCall(conversationId, text, chatRef)) throw changed();
+      return;
+    }
+    void rpc.call('messages.send', { conversationId, chatRef, body: text, clientId: newId('msg') }).catch((error: unknown) => toastError(error, 'Pin not sent'));
+  } catch (error) { armed.delete(tabId); toastError(error, 'Pin not sent'); }
 }

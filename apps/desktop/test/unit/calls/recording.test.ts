@@ -14,6 +14,8 @@ import { OUTSIDE_LEG, type CallJoin } from '../../../src/shared/model/call.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { AttachmentTexts, OWN_TRACK } from '../../../src/runtime/context/attachments.ts';
+import { voiceRecordings } from '../../../src/runtime/context/voice-input.ts';
 import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
 import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
@@ -26,6 +28,10 @@ import { MediaService } from '../../../src/runtime/media/service.ts';
 import { mayReadFile } from '../../../src/runtime/people/access.ts';
 import { storedForAgent } from '../../../src/runtime/voice/hear-file.ts';
 import { VoiceRetake } from '../../../src/runtime/voice/retake.ts';
+import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { leaveCall } from '../../../src/ui/chat/call/lost-pc.ts';
+import { recordingEnd } from '../../../src/ui/meeting/recording-end.ts';
+import { recordingPieces } from '../../../src/ui/meeting/recording-pieces.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -72,7 +78,8 @@ function setup() {
   h.org.add(agent('ag_jonas', 'Jonas'));
   h.org.add(agent('ag_lin', 'Lin'));
   const heard: string[] = [];
-  const hearings: unknown[] = [];
+  type Options = Parameters<RuntimeServices['stt']['hearFile']>[1];
+  const hearings: Options[] = [];
   const asked: Array<{ system: string; input: string }> = [];
   const state = { free: ROOM_MIN * 4, hear: (): string => `words ${heard.length}`, summary: async () => 'Anna sends the offer by Friday.' };
   Object.assign(h.services, {
@@ -80,7 +87,7 @@ function setup() {
     paths: { data: temp.dir }, log: logger,
     settings: { get: () => ({ profile: { name: 'Dominik' } }) },
     devices: { online: () => false, call: async () => ({ ok: true }) },
-    stt: { hearFile: async (fileId: string, options: unknown) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
+    stt: { hearFile: async (fileId: string, options: Options) => { assert.ok(existsSync(blobs.path(fileId))); heard.push(fileId); hearings.push(options); return { text: state.hear() }; } },
   });
   const s = h.services as RuntimeServices;
   new DevicesRepo(h.db).upsert({ id: 'dev_ceo', name: 'ceo', kind: 'pc', role: 'home', fingerprint: 'fp', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
@@ -120,6 +127,112 @@ async function recorded(h: Setup, wish?: string) {
   return { callId, id };
 }
 
+test('7.1.36: the phone loses one request and one answer on its way to the same PC: the whole sound and the whole turn arrive once', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const sent: number[] = [];
+  const call = async (method: string, input: { id: string; piece: number; data?: string; done?: boolean }) => {
+    assert.equal(input.id, id);
+    const repeat = sent.includes(input.piece);
+    sent.push(input.piece);
+    if (input.piece === 1 && !repeat) throw new Error(LOST_TEXT); // not written
+    const data = new Uint8Array(Buffer.from(input.data ?? '', 'base64'));
+    if (method === 'calls.recordAudio') await h.recordings.audio(id, 'pc', data, input.piece);
+    else {
+      assert.equal(method, 'calls.recordSpeech');
+      await h.recordings.speech(id, 'pc', part(1, 'Anna', 2000, !!input.done, data), input.piece);
+    }
+    if (input.piece === 2 && !repeat) throw new Error(LOST_TEXT); // written, but no answer
+    return { ok: true };
+  };
+  const page = recordingPieces(call as unknown as Parameters<typeof recordingPieces>[0], id, true);
+  const sound = Buffer.from(webm());
+  await page.audio(sound.subarray(0, 40).toString('base64'));
+  await page.speech({ turn: 1, name: 'Anna', at: 2000, data: Buffer.from(SPEECH).toString('base64') });
+  await page.audio(sound.subarray(40).toString('base64'));
+  assert.deepEqual(readFileSync(path.join(h.folder, id, 'sound.webm')), sound);
+  assert.deepEqual(readFileSync(path.join(h.folder, id, '1.pcm')), Buffer.from(SPEECH));
+  h.clock.advance(5000);
+  await page.speech({ turn: 1, name: 'Anna', at: 2000, done: true });
+  assert.deepEqual(sent, [1, 1, 2, 2, 3, 4]);
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.heard.length, 1);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1/);
+}));
+
+test('7.1.36: hang up at 4 s with a lost answer: stop capture now, send the tail before leaving, put only 4 s in the WebM', (t) => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const sound = webm();
+  const order: Array<number | string> = [];
+  const errors: unknown[] = [];
+  let written = () => {};
+  const first = new Promise<void>((resolve) => { written = resolve; });
+  const call = async (method: string, input: { id: string; callId: string; piece: number; data: string; durationMs?: number }) => {
+    if (method === 'calls.end') {
+      order.push('leave');
+      h.log.end(input.callId, 'pc');
+    } else if (method === 'calls.recordStop') {
+      order.push('stop');
+      await h.recordings.stop(input.id, 'pc', input.durationMs);
+    } else {
+      assert.equal(method, 'calls.recordAudio');
+      order.push(input.piece);
+      await h.recordings.audio(input.id, 'pc', Buffer.from(input.data, 'base64'), input.piece);
+      if (order.length === 1) { written(); return new Promise<void>(() => {}); } // written, answer lost
+    }
+    return { ok: true };
+  };
+  const ask = call as unknown as Parameters<typeof leaveCall>[0];
+  const { feed } = recordingEnd(callId, id, true, {
+    call: ask, ended: () => { order.push('ended'); }, close: () => assert.fail('unexpected close'),
+    tellEnd: (error) => { errors.push(error); },
+    end: async () => {
+      order.push('capture stopped');
+      await Promise.resolve(); // like the last dataavailable before onstop
+      feed.sound(async () => sound.subarray(40));
+      return 4000;
+    },
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  feed.sound(async () => sound.subarray(0, 40));
+  await first;
+  h.clock.advance(4000);
+  t.mock.timers.tick(4000);
+  const left = leaveCall(ask, callId);
+  assert.deepEqual(order, [1, 'ended', 'capture stopped']);
+  h.clock.advance(1000);
+  t.mock.timers.tick(1000);
+  await left;
+  t.mock.timers.reset();
+  await h.recordings.settled();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(order, [1, 'ended', 'capture stopped', 1, 2, 'stop', 'leave']);
+  assert.equal(h.posted().length, 1);
+  const message = h.posted()[0]!;
+  assert.equal(message.attachments[0]!.durationMs, 4000);
+  assert.deepEqual(h.read(message, /\.webm$/), Buffer.from(headWithDuration(sound, 4000)!));
+}));
+
+test('7.1.36: two copies in flight, a gap and a much later copy: only consecutive pieces count, only once', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const send = () => h.recordings.audio(id, 'pc', webm(), 1);
+  await Promise.all([send(), send()]);
+  await assert.rejects(h.recordings.speech(id, 'pc', part(1, 'Anna', 100), 3), /out of order/);
+  await assert.rejects(h.recordings.audio(id, 'pc', webm()), /out of order/);
+  await h.recordings.speech(id, 'pc', part(1, 'Anna', 100), 2);
+  await send();
+  assert.deepEqual(readFileSync(path.join(h.folder, id, 'sound.webm')), Buffer.from(webm()));
+  h.clock.advance(5000);
+  await h.recordings.stop(id, 'pc', 60_000);
+  await h.recordings.settled();
+  assert.equal(h.posted()[0]!.attachments[0]!.durationMs, 5000, 'capture cannot exceed the time since Start');
+  assert.equal(h.heard.length, 1);
+}));
+
 test('a stopped recording comes into the chat once: sound with its length, transcript with who said what and when, and the summary', () => within(async (h) => {
   const wakes = h.dueRows().length;
   const { callId, id } = await recorded(h, 'only the dates');
@@ -135,7 +248,9 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.equal(more.length, 0);
   assert.equal(message!.authorId, HUMAN_ID);
   assert.deepEqual(message!.meta.recording, { id }, 'marked as a recording, also after the summary came: nobody takes it for the person\'s own words');
-  assert.deepEqual(h.hearings[0], { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
+  const { signal, ...request } = h.hearings[0]!;
+  assert.equal(signal?.aborted, false, 'ending a meeting lets its last turn finish');
+  assert.deepEqual(request, { purpose: 'dictation', chatId: h.chat.id, wordsOnly: true }, 'the transcript asks for the words only');
   assert.match(message!.body, /\*\*Recording of this meeting\*\* · .*2026.* · 1 min\n\nSpoke: Anna, Jonas, Ben Jonas\n\nAnna sends the offer by Friday\.$/);
   assert.equal(message!.attachments.length, 2, 'the summary\'s edit kept both files');
   assert.equal(message!.attachments[0]!.durationMs, 70_000);
@@ -153,6 +268,149 @@ test('a stopped recording comes into the chat once: sound with its length, trans
   assert.equal(h.files(), 2, 'the single turns are not kept');
 }));
 
+test('14.1.39: each speaker\'s own file comes beside the mix, named with its place on the timeline, also after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await h.recordings.audio(id, 'pc', webm(), undefined, { n: 1, name: 'Anna', at: 0 });
+  // Each file has bytes of its own, as real sound has: equal bytes are one file in the store.
+  await h.recordings.audio(id, 'pc', Uint8Array.from([9]), undefined, { n: 1, name: 'Anna', at: 0 });
+  await h.recordings.audio(id, 'pc', webm(), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  await h.recordings.audio(id, 'pc', Uint8Array.from([1, 2, 3]), undefined, { n: 2, name: 'Ben / @Jonas', at: 62_000 });
+  h.recordings.close(); // the runtime stops; the next one finishes it from the disk
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const [message] = h.posted();
+  const names = message!.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, ''));
+  assert.deepEqual(names, ['.webm', ' transcript.md', ' - track 1 Anna from 00m00s.webm', ' - track 2 Ben Jonas from 01m02s.webm']);
+  const [mix, , anna, ben] = message!.attachments;
+  assert.equal(anna!.mime, 'audio/webm');
+  assert.equal(anna!.durationMs, mix!.durationMs);
+  assert.equal(ben!.durationMs, mix!.durationMs! - 62_000);
+  assert.deepEqual([...h.read(message!, /track 1 /).subarray(-1)], [9], 'its own bytes');
+  assert.deepEqual([...h.read(message!, /track 2 /).subarray(-3)], [1, 2, 3], 'its own bytes, in order');
+  assert.deepEqual(message!.meta?.recording?.tracks, [anna!.fileId, ben!.fileId]);
+  assert.equal(storedForAgent(h.db, anna!.fileId), undefined);
+  assert.deepEqual(h.left(), []);
+}));
+
+/** Bytes of one speaker's own file, under its number; unlike the mix and the others, as real sound is. */
+const own = (h: Setup, id: string, n: number, bytes: Uint8Array = Uint8Array.from([...webm(), n]), piece?: number) =>
+  h.recordings.audio(id, 'pc', bytes, piece, { n, name: n === 1 ? 'Anna' : 'Ben', at: 0 });
+const ends = async (h: Setup, id: string, short?: number[]) => {
+  await h.recordings.stop(id, 'pc', undefined, short);
+  await h.recordings.settled();
+  return h.posted()[0]!;
+};
+
+test('14.1.39: a speaker who left early has a file as long as their sound came', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  h.clock.advance(60_000);
+  await own(h, id, 1);
+  const [mix, , anna, ben] = (await ends(h, id)).attachments;
+  assert.equal(anna!.durationMs, mix!.durationMs);
+  assert.equal(ben!.durationMs, mix!.durationMs! - 60_000);
+}));
+
+test('14.1.39: a speaker\'s file that cannot be stored is named; sound, transcript and the other file still come', () => within(async (h) => {
+  const put = h.s.files.putPath.bind(h.s.files);
+  h.s.files.putPath = async (file, mime) => { if (/ - track 1 /.test(file)) throw new Error('no'); return put(file, mime); };
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track could not be stored\./);
+  assert.deepEqual(message.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, '')), ['.webm', ' transcript.md', ' - track 2 Ben from 00m00s.webm']);
+}));
+
+test('14.1.39: on a filling disk a speaker\'s file gives way first: it ends early and says so, the meeting goes on', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.state.free = ROOM_MIN + 5000;
+  await own(h, id, 1, new Uint8Array(1000));
+  await own(h, id, 1, new Uint8Array(1000));
+  await h.recordings.audio(id, 'pc', webm()); // the mix still takes sound
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track ends early: the disk was almost full\./);
+  assert.doesNotMatch(message.body, /recording ended early/);
+  assert.equal(h.read(message, /track 1 /).length, 1000);
+}));
+
+test('14.1.39: each speaker\'s file counts its own pieces, so it may arrive beside the mix\'s, and twice', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm(), 1);
+  await h.recordings.audio(id, 'pc', webm(), 2);
+  await own(h, id, 1, webm(), 1); // behind the mix
+  await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2);
+  await own(h, id, 1, Uint8Array.from([1, 2, 3]), 2); // a repeat
+  await h.recordings.audio(id, 'pc', Uint8Array.from([4]), 3);
+  // No time passed, so the head says a length of zero.
+  assert.deepEqual(h.read(await ends(h, id), /track 1 /), Buffer.concat([headWithDuration(webm(), 0)!, Buffer.from([1, 2, 3])]));
+}));
+
+test('14.1.39: a disk that filled up before the message: the speakers\' files are left out, sound and transcript still come', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = 50 * 1024 * 1024;
+  const message = await ends(h, id);
+  assert.match(message.body, /Anna's own track could not be stored: the disk is almost full\./);
+  assert.deepEqual(message.attachments.map((file) => file.name.replace(/^.* \d\d\.\d\d/, '')), ['.webm', ' transcript.md']);
+}));
+
+test('14.1.39: a cut file is still named after a restart', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  h.state.free = ROOM_MIN + 3 * webm().length; // room for the mix, not for more of a speaker file
+  await own(h, id, 1);
+  h.recordings.close();
+  h.state.free = ROOM_MIN * 4;
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  const { body } = h.posted()[0]!;
+  assert.match(body, /Anna's own track ends early: the disk was almost full\./);
+  assert.match(body, /The speakers' own tracks may end earlier than the recording\./);
+  next.close();
+}));
+
+test('14.1.39: a file whose first line could not be logged takes no later piece and says so', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const file = path.join(h.folder, id, 'log.jsonl'), kept = readFileSync(file);
+  rmSync(file);
+  mkdirSync(file);
+  await own(h, id, 1);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, kept);
+  await own(h, id, 1);
+  assert.equal(existsSync(path.join(h.folder, id, 'track-1.webm')), false);
+  assert.match((await ends(h, id)).body, /Anna's own track ends early: the disk was almost full\./);
+}));
+
+test('14.1.39: the message says which speakers\' files the window could not send whole', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  const { body } = await ends(h, id, [1, 5]);
+  assert.match(body, /Anna's own track ends early: not all of it arrived here\./);
+  assert.match(body, /At least one speaker's own track never arrived\./);
+  assert.doesNotMatch(body, /may end earlier/);
+}));
+
+test('14.1.39: an agent reading the meeting hears the mix only: the speakers\' files are never transcribed again', () => within(async (h) => {
+  Object.assign(h.s.stt, { state: () => 'ready' });
+  const { id } = await recorded(h);
+  await own(h, id, 1);
+  await own(h, id, 2);
+  const message = await ends(h, id);
+  const [mix, , anna, ben] = message.attachments;
+  const texts = new AttachmentTexts(() => h.s);
+  const before = h.heard.length;
+  await texts.prepare(message.attachments);
+  for (const file of [anna!, ben!]) assert.deepEqual(texts.text(file), { pending: false, note: OWN_TRACK });
+  assert.equal(h.heard.length, before);
+  assert.deepEqual(voiceRecordings([message]).map((one) => one.fileId), [mix!.fileId]);
+}));
+
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
 const heardLine = (h: Setup, callId: string, text: string, speaker: string, said?: { from: number; to: number }) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker, ...(said ? { said } : {}) } } as never });
 
@@ -164,6 +422,7 @@ test('2.1.114: a model that hears writes each turn\'s words again; the better on
   const retake = new VoiceRetake(() => h.s);
   retake.best = async (fileId, ask) => {
     assert.ok(existsSync(h.blobs.path(fileId)), 'the turn\'s sound is still there');
+    assert.ok(ask.signal && ask.signal === h.hearings[0]?.signal, 'the second hearing stops with the recorder too');
     asked.push({ fast: ask.fast, what: ask.what });
     await new Promise((done) => { setTimeout(done, 20); });
     answers++;
@@ -389,6 +648,75 @@ test('a stop of the app between message and summary posts no second message; the
   await h.recordings.settled();
   assert.equal(h.posted().length, 1);
   assert.match(h.posted()[0]!.body, /Written later\.$/);
+}));
+
+test('5.1.22: a recorder that stops while a turn\'s sound is being stored sends it to no model; its sound stays and the next start hears it', () => within(async (h) => {
+  const put = h.s.files.put.bind(h.s.files);
+  let go = (): void => undefined;
+  const stopping = new Promise<void>((resolve) => { go = resolve; });
+  h.s.files.put = (async (...given: Parameters<typeof put>) => { h.s.files.put = put; await stopping; h.recordings.close(); return put(...given); }) as typeof put;
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  go();
+  await h.recordings.settled();
+  assert.deepEqual([h.heard, h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [[], 0, true]);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.heard.length, 1, 'heard once, now');
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
+test('5.1.22: a turn whose hearing is refused after the recorder stopped is not marked as heard; its sound stays and the next start hears it', () => within(async (h) => {
+  const hearFile = h.s.stt.hearFile;
+  let refuse = (): void => undefined;
+  let begun = (): void => undefined;
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+  const inFlight = new Promise<void>((resolve) => { begun = resolve; });
+  h.s.stt.hearFile = async (_fileId, options) => {
+    h.hearings.push(options);
+    begun();
+    await refused;
+    throw new WorkforceError('forbidden', 'the key is refused');
+  };
+  const { id } = await recorded(h);
+  await h.recordings.stop(id, 'pc');
+  await inFlight;
+  const signal = h.hearings[0]?.signal;
+  assert.equal(signal?.aborted, false);
+  h.recordings.close();
+  refuse();
+  assert.equal(signal?.aborted, true, 'the stop reached the hearing already in flight');
+  await h.recordings.settled();
+  const kept = readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8');
+  assert.deepEqual([/"heard"/.test(kept), h.posted().length, existsSync(path.join(h.folder, id, '1.pcm'))], [false, 0, true]);
+  h.s.stt.hearFile = hearFile;
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.match(h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8'), /Anna: words 1\n/);
+}));
+
+test('5.1.22: a recorder that stops while a long meeting is summed up asks for no further part; the next start writes the summary', () => within(async (h) => {
+  h.state.hear = () => 'word '.repeat(3500);
+  const { id } = await recorded(h);
+  for (const turn of [2, 3]) await h.recordings.speech(id, 'pc', part(turn, 'Ben', turn * 10_000));
+  let go = (): void => undefined;
+  const summary = h.state.summary;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('Notes of a part.'); });
+  await h.recordings.stop(id, 'pc');
+  while (!h.asked.length) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.match(h.asked[0]!.input, /Part 1 of 2/);
+  h.recordings.close();
+  h.state.summary = summary;
+  go();
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 1);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.asked.length, 4, 'both parts and the whole');
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
 }));
 
 test('a step that fails once is tried again a minute later, in the same run: one message, its summary, and nothing left', () => within(async (h) => {

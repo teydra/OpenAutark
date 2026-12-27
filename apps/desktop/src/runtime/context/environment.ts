@@ -1,9 +1,13 @@
 // "# Where I am" (live, prompt-volatile.ts): this device, this company and the others here, the devices by kind, the people
 // and agents, the folders, what a person sets in the app, what needs a look, and the security mode's line
 // (security/agreements.ts). Facts only, each once, in the first person: how a tool is used stands at the tool.
-// Two sections, so that a change of free memory or disk brings back its own paragraph and not the whole area:
-// - whereSection: the device with its state, the company, the other companies on this PC;
-// - aroundSection: everything else.
+// Three sections. A change of free memory or disk brings back its own paragraph and not the whole area, and what can hold
+// words others wrote stands apart from what is Autark's own (agents/volatile-delta.ts OWN_SECTIONS: that part goes to the
+// model as a system message, so a line in it speaks with the app's voice):
+// - whereSection: the device with its state, the company, the other companies of the same user on this PC (root/local-users.ts);
+// - aroundSection: how ids work, settings and the security mode – no labels or other free text;
+// - companySection ("# Who and what is here"): people and agents with the roles written for them, the first problem with the
+//   reason a provider gave, devices, folders, sign-ins and the connected apps by the names they came with.
 // A source that fails or is not wired leaves its line out.
 // Owns: these lines, their wording and caps. Never: e-mails, CLI homes, tokens or secret ids, or how to use a tool.
 
@@ -16,10 +20,11 @@ import type { EngineId } from '../../shared/model/providers.ts';
 import type { DeviceEntry, UserEntry } from '../numbers/types.ts';
 import { companyLabel, companyNames } from '../../shared/model/companies.ts';
 import { securityOf } from '../../shared/model/system.ts';
+import { deviceUseText } from '../../shared/model/device-use.ts';
 import { pcUseOf } from '../../shared/model/security-settings.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import { listCompanies } from '../root/companies.ts';
 import { ROOT_README } from '../root/layout.ts';
+import { companiesOfUser } from '../root/local-users.ts';
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
 import { securityLine } from '../security/agreements.ts';
 import { inFullAutark } from '../security/full-autark.ts';
@@ -80,7 +85,7 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
   const name = (self && safe(() => services.numbers?.device(self.device)?.name, undefined)) || system.hostname;
   const state = [osName(system), reading && deviceState(reading)].filter(Boolean).join('; ');
   // CEO 21.12.2026: by name, never by folder (company-3); two of the same name by the day each was made (companyNames).
-  const companies = safe(() => listCompanies(services.host.app), []);
+  const companies = safe(() => companiesOfUser(services.host.app), []);
   const names = companyNames(companies.map((company) => ({ ...company, label: cleanLabel(company.label) })));
   const at = companies.findIndex((company) => company.current);
   const own = at >= 0 ? cleanLabel(companies[at].label) : cleanLabel(safe(() => companyLabel(services.settings.get().profile), companyLabel(undefined)));
@@ -90,7 +95,10 @@ export function whereSection(services: RuntimeServices, system: SystemFacts = sy
     '# Where I am',
     [
       `I am working on the PC ${cleanLabel(name)} (${state}), in the company ${label}.`,
-      safe(() => pcUseOf(securityOf(services.settings.get())), 'shared') === 'team' ? "This PC is the team's own machine, ours to set up and clean as the work needs." : '',
+      safe(() => {
+        const settings = services.settings.get();
+        return !deviceUseText(settings) && pcUseOf(securityOf(settings)) === 'team';
+      }, false) ? "This PC is the team's own machine, ours to set up and clean as the work needs." : '',
       others.length ? `This Autark system holds ${others.length + 1} companies on this PC; the ${others.length > 1 ? 'others are' : 'other is'} ${listed(others, MAX.companies)}.` : '',
       reading ? deviceHint(reading) : '',
     ].filter(Boolean).join(' '),
@@ -113,23 +121,30 @@ export interface AroundInput {
   split?: boolean;
 }
 
-/** The rest of "# Where I am", one line per subject. */
-export function aroundSection(services: RuntimeServices, input: AroundInput): string {
-  const { agent, mode } = input;
-  const offered = mode ? offeredTools(services, agent, mode) : new Set<string>();
+/** The rest of "# Where I am", one line per subject: nothing here quotes a text somebody else wrote. */
+export function aroundSection(services: RuntimeServices, input: AroundInput, selected: string[] = []): string {
+  const { agent } = input;
   const security = safe(() => securityOf(services.settings.get()), securityOf(undefined));
   const full = !input.split && safe(() => inFullAutark(services, agent.id), false);
   return [
-    safe(() => devicesLine(services), ''),
-    safe(() => peopleLine(services, agent), ''),
     safe(() => numbersLine(services, agent), ''),
-    safe(() => foldersLine(services, agent), ''),
     `Whatever a person sets in the app is a file in the data folder, which I can read ${security.mode === 'trust' ? 'and change there as well' : 'there as well'}.`,
-    safe(() => problemLine(services), ''),
-    signInLine(services, offered),
-    appsLine(services, agent, offered),
-    securityLine({ security, full }),
+    securityLine({ security, full }, selected),
   ].filter(Boolean).join('\n');
+}
+
+/** "# Who and what is here": people and agents, what needs a look, the connected apps; '' when there is none of it. */
+export function companySection(services: RuntimeServices, { agent, mode }: Omit<AroundInput, 'split'>): string {
+  const offered = mode ? offeredTools(services, agent, mode) : new Set<string>();
+  const lines = [
+    safe(() => peopleLine(services, agent), ''),
+    safe(() => devicesLine(services), ''),
+    safe(() => foldersLine(services, agent), ''),
+    signInLine(services, offered),
+    safe(() => problemLine(services), ''),
+    appsLine(services, agent, offered),
+  ].filter(Boolean);
+  return lines.length ? ['# Who and what is here', ...lines].join('\n') : '';
 }
 
 const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = { on: 'phone use on', off: 'phone use off', away: 'not connected' };

@@ -31,6 +31,8 @@ export type HearPurpose = 'dictation' | 'file';
 
 export interface HearOptions {
   purpose: HearPurpose;
+  /** Stop this hearing, including retries and the remaining pieces of a recording. */
+  signal?: AbortSignal;
   /** The language the speaker most likely uses (a hint, never a translation). */
   language?: string;
   /** Dictation: text heard earlier in the same take (context for a listening model). */
@@ -59,7 +61,7 @@ export type Hearing = Heard & {
   fallback?: true;
 };
 
-export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'local';
+export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'linked' | 'local';
 
 /**
  * The ways in the order the person's choice (routing.stt) makes:
@@ -71,17 +73,19 @@ export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'local';
  *     listening model when only a pay-per-use key listens (`paidListener`; a free endpoint then comes first too);
  *   "antigravity" – that login first (the ChatGPT plan is not asked), then the rest;
  *   a model id – that transcription endpoint first (no plan is asked), then a listening model, then the local model.
+ * Before the local model, as the last way there is (7.1.15), another online PC of the same person hears it with its own
+ * ways ('linked', linked-hearing.ts) – never when the person chose "local" or "off".
  */
 export function hearingOrder(choice: string, paidService = false, paidListener = false): HearingWay[] {
   if (choice === USE_OFF) return [];
   if (choice === USE_LOCAL) return ['local'];
   if (choice === USE_AUTO || choice === PLAN_DICTATION) {
     // the four orders (the login goes before what bills per use; a free listener or endpoint goes before the login)
-    if (paidListener) return paidService ? ['plan', 'login', 'listener', 'service', 'local'] : ['plan', 'service', 'login', 'listener', 'local'];
-    return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
+    if (paidListener) return paidService ? ['plan', 'login', 'listener', 'service', 'linked', 'local'] : ['plan', 'service', 'login', 'listener', 'linked', 'local'];
+    return paidService ? ['plan', 'listener', 'login', 'service', 'linked', 'local'] : ['plan', 'listener', 'service', 'login', 'linked', 'local'];
   }
-  if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'local'];
-  return ['service', 'listener', 'local'];
+  if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'linked', 'local'];
+  return ['service', 'listener', 'linked', 'local'];
 }
 
 type Hears = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'agy'>>;
@@ -123,11 +127,11 @@ export const doubtedHearing = (misses: readonly Miss[]): string | undefined =>
   misses.map((miss) => doubtedWords(miss.error)).find((words) => words !== undefined);
 
 /**
- * The reason a chain whose every way failed gives: the last way's (the plan's is told by the log) – but an answer about the
- * recording yields to another way's failure that may pass (a limit, busy), so that the hearing is tried again later.
+ * The reason a chain whose every way failed gives: the last way's (the plan's and another PC's are told by the log: neither
+ * is something to set up here) – but an answer about the recording yields to another way's failure that may pass (a limit, busy), so that the hearing is tried again later.
  */
 export function chainReason(misses: readonly Miss[]): unknown {
-  const failed = [...misses].reverse().filter((miss) => miss.error !== undefined && miss.way !== 'plan');
+  const failed = [...misses].reverse().filter((miss) => miss.error !== undefined && miss.way !== 'plan' && miss.way !== 'linked');
   const last = failed[0]?.error;
   return isNotTranscript(last) ? failed.find((miss) => mayPass(miss.error))?.error ?? last : last;
 }

@@ -143,15 +143,15 @@ public final class PageLink {
 
     // MARK: the app
 
-    /// One call of the app over the page's channel; `answer` (nil: none awaited) hears its result or refusal once.
-    public func appCall(_ method: String, _ params: JSONObject, _ answer: ((Result<Any?, LinkRefusal>) -> Void)?) {
+    /// One call of the app over the page's channel, or over `given` (Door); `answer` (nil: none awaited) hears its result or refusal once.
+    public func appCall(_ method: String, _ params: JSONObject, on given: PeerChannel? = nil, _ answer: ((Result<Any?, LinkRefusal>) -> Void)?) {
         guard allows(method) else { answer?(.failure(LinkRefusal(AiConsent.refused, code: "conflict"))); return }
         lock.lock(); nextApp -= 1; let id = nextApp; lock.unlock()
         guard let call = topics(["id": id, "method": method, "params": params], method: method, mine: \.appTopics, others: \.pageTopics) else {
             answer?(.success(["ok": true] as JSONObject))
             return
         }
-        guard let channel = channels(), !channel.isClosed else { answer?(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))); return }
+        guard let channel = given ?? channels(), !channel.isClosed else { answer?(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))); return }
         if let answer = answer { lock.lock(); appCalls[id] = answer; callChannel[id] = channel; lock.unlock() }
         send(channel, call)
     }

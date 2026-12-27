@@ -1,5 +1,5 @@
 /* Phone layout (MobileShell: PWA on touch devices, windows < 720 px wide): the desktop frame as a
-   stack – one top row, the body (the status line lies over its top), the bottom tabs –,
+   stack – one top row, the body, the status line, the bottom tabs –,
    full-width composer, bottom sheets instead of popovers and centred dialogs, ≥ 44 px touch
    targets and safe-area insets. Same components and meanings as the desktop shell – only
    geometry changes here.
@@ -19,6 +19,8 @@
 }
 /* a pushed screen's own row names it in the phone title style, as the settings sections' rows do */
 .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; line-height: max(26px, calc(26px * var(--ui-text, 1))); letter-spacing: -.3px; }
+/* an open dashboard's name is a button (plugins/DashboardView.tsx): the size of the other tabs' titles, a finger's height */
+.mobile-shell > .mobile-top .title-menu { height: 36px; margin: -2px 0 -2px -6px; font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; letter-spacing: -.3px; }
 /* the update item takes no room while it shows nothing; it is the row's first cell (MobileShell.tsx), so an
    update that comes shortens only the title track – search and the profile stay at the caption controls */
 .mobile-shell > .mobile-top [data-cell=update]:empty { display: none; }
@@ -65,14 +67,21 @@
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-line { padding-left: 4px; }
   .mobile-shell .frame-header.zone-phone .frame-header-text,
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(16px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .mobile-shell > .mobile-top .title-menu { gap: 4px; margin-left: 0; padding: 0 2px; font-size: calc(16px * var(--ui-text, 1)); }
 }
-/* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
-   height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */
+/* the status line: in the flow, on a pushed screen above the body – it takes its own height and covers nothing; its text
+   wraps instead of being cut (owner 28.11.2026, Juri's run) */
 .mobile-shell > .status-host, .mobile-shell > .phone-pane > .status-host { position: static; flex: none; width: auto; align-items: stretch; gap: 6px; padding: 6px 12px 0; }
 .mobile-shell > .status-host:empty, .mobile-shell > .phone-pane > .status-host:empty { display: none; }
 .mobile-shell:has(> .phone-pane) > .status-host { display: none; } /* the pushed browser sheet carries its own line (MobileShell.tsx PhonePane) */
 .mobile-shell > .status-host > .status-note, .mobile-shell > .phone-pane > .status-host > .status-note { box-shadow: none; padding-block: 6px; }
 .mobile-shell > .status-host .status-text, .mobile-shell > .phone-pane > .status-host .status-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+/* 16.1.20 (24.12.2026: "PC not reachable" came two seconds after the start and pushed every chat down by a row, so a tap
+   met the wrong one): on a screen with tabs the lines stand between the body and the tab bar. The body gets shorter at its
+   foot, its rows and the tabs keep their place, and still nothing is covered. The most important line stays at the tabs,
+   a further one joins above it. Only the picture changes: a screen reader still meets the line before the body. */
+.mobile-shell:not(.pushed) > :is(.status-host, .tab-bar) { order: 1; }
+.mobile-shell:not(.pushed) > .status-host { flex-direction: column-reverse; padding-bottom: 6px; }
 /* task_3dasz6cc (S9 at 270 px, 01.12.2026: one long notice took most of the screen – the chat column shrank below the call
    card, which then lay over the chat's header with End voice while the notice covered its Hang up): a note's text still
    wraps whole, but past about a fifth of the screen it scrolls inside the note (its Open and ✕ stay in view), and the
@@ -99,15 +108,25 @@
 .mobile-main > .chat-view { flex: 1 1 0; min-height: 0; height: auto; }
 .mobile-shell.pushed .mobile-main:not(:has(> .chat-view)) { padding-bottom: env(safe-area-inset-bottom); }
 
-/* bottom tabs: Tasks · Chats · Team – one column per shown tab (MobileShell sets --tabs) */
+/* bottom tabs: the plugins' dashboards, then Tasks · Chats · Calls – all equally wide while they fit. With more, the
+   dashboards swipe in their own stretch (plugins/BarIcon.tsx), each --entry wide so that a part of the next one shows at the
+   edge, and the app's own tabs stay where they are */
 .tab-bar {
-  --tabs: 5;
-  display: grid; grid-template-columns: repeat(var(--tabs), minmax(0, 1fr)); flex: none;
+  display: flex; flex: none;
   padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--line); background: var(--sidebar);
 }
-.tab-bar > .tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
-.tab-bar > .tab.active { color: var(--text); }
-.tab-bar > .tab:active { background: var(--hover); }
+.tab-bar .tab { position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 60px; min-height: 56px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.tab-bar .tab.active { color: var(--text); }
+.tab-bar .tab:active { background: var(--hover); }
+.tab-dashboards {
+  display: flex; flex: var(--dashboards) 1 0; min-width: 0;
+  overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain;
+}
+.tab-bar .tab-dashboards > .tab { flex: 1 0 var(--entry, 0px); padding: 0 2px; }
+.tab-dashboards + .tab::before { content: ''; position: absolute; top: 12px; bottom: 12px; left: 0; width: 1px; background: var(--line); } /* as on the rail */
+.tab-dashboards.more-below { mask-image: var(--mask-fade-row-after); }
+.tab-dashboards.more-above { mask-image: var(--mask-fade-row-before); }
+.tab-dashboards.more-above.more-below { mask-image: var(--mask-fade-row-both); }
 .tab-icon { position: relative; display: grid; }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-badge {
@@ -184,6 +203,8 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 /* ---------------------------------------------------------------- 44 px touch targets */
 .mobile-shell .icon-button:not(.small) { width: 40px; height: 40px; }
 .mobile-shell :is(.chip:not(.small), .button) { min-height: 40px; }
+.mobile-shell .pane-foot:has(.button) { height: 48px; } /* else the button is taller than its line and loses its lower edge */
+.mobile-shell .pane-file .pane-foot-action { height: 40px; } /* the Reload button's box (file-tab.css), as high as the button is here */
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }
 .mobile-shell .w-checklist li > button { min-height: 44px; }
 /* small controls keep their look; an invisible ring grows the hit area to 44 × 44 */
@@ -199,6 +220,7 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 @media (max-height: 500px) {
   /* one gap for every tab, badge or not: the count lies over the icon's top-right corner and the room it
      reaches into is reserved in the gap, so a badge that comes or goes never moves the icon or the label */
-  .tab-bar > .tab { min-height: 48px; flex-direction: row; gap: 12px; }
-  .tab-bar > .tab .tab-badge { left: auto; right: -9px; }
+  .tab-bar .tab { min-height: 48px; flex-direction: row; gap: 12px; }
+  .tab-bar .tab-dashboards > .tab { min-width: 112px; }
+  .tab-bar .tab .tab-badge { left: auto; right: -9px; }
 }

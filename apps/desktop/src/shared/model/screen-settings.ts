@@ -8,7 +8,6 @@ export interface ScreenValues {
   textPx?: number;
   labelPx?: number;
   phoneAudio?: boolean;
-  hotword?: boolean;
 }
 export type ScreenKey = keyof ScreenValues;
 
@@ -28,7 +27,6 @@ export const SCREEN_SETTINGS = {
   textPx: { title: 'Text size', about: 'Size in pixels of chats and long texts', type: 'integer', min: 10, max: 24, default: 14 },
   labelPx: { title: 'Labels size', about: 'Size in pixels of headings, names and buttons', type: 'integer', min: 10, max: 17, default: 13 },
   phoneAudio: { title: 'Include phone audio', about: 'Dictation also hears the sound of other apps on the phone', type: 'boolean', androidApp: true },
-  hotword: { title: 'Hey Autark', about: 'The phone listens for "Hey Autark"', type: 'boolean', androidApp: true },
 } as const satisfies Record<ScreenKey, ScreenSettingDef>;
 
 export const SCREEN_KEYS = Object.keys(SCREEN_SETTINGS) as ScreenKey[];

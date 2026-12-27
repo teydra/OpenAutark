@@ -66,6 +66,55 @@ test('put: content-addressed path, dedupe, metadata row', async () => {
   } finally { cleanup(); }
 });
 
+test('borrow (7.1.15): the bytes go with the last user, the entry and its text stay, and a read fetches them again', async () => {
+  const temp = tempDir();
+  const data = new TextEncoder().encode('a spoken line');
+  const store: Blobs = new Blobs({
+    db: memoryDb(), blobs: path.join(temp.dir, 'blobs'), clock: clock(), log: nullLogger,
+    missing: async (id) => { writeFileSync(store.path(id), data); return true; },
+  });
+  try {
+    const [one, two] = await Promise.all([store.borrow(data, 'one.txt', 'text/plain'), store.borrow(data, 'two.txt', 'text/plain')]);
+    const { id } = one.ref;
+    assert.equal(two.ref.id, id);
+    assert.equal(await store.text(id), 'a spoken line');
+    assert.equal(await store.remove(id), false, 'in use');
+    await one.release();
+    await one.release();
+    assert.ok(existsSync(store.path(id)), 'the other still uses it');
+    await two.release();
+    assert.equal(existsSync(store.path(id)), false);
+    assert.deepEqual([store.get(id)?.size, await store.text(id), store.cleanup.queued()], [data.length, 'a spoken line', 0]);
+    assert.deepEqual(await store.read(id), data);
+
+    const third = await store.borrow(data, 'three.txt', 'text/plain');
+    await third.release();
+    assert.ok(existsSync(store.path(id)), 'here before: they stay');
+  } finally { temp.cleanup(); }
+});
+
+test('borrow: bytes stored to stay meanwhile stay, a new loan during the removal has its bytes, an empty one is refused', async () => {
+  const { store, cleanup } = setup();
+  try {
+    const data = new TextEncoder().encode('a spoken line');
+    const loan = await store.borrow(data, 'one.txt', 'text/plain');
+    const { id } = loan.ref;
+    const leaving = loan.release();
+    const next = await store.borrow(data, 'two.txt', 'text/plain');
+    await leaving;
+    assert.ok(existsSync(store.path(id)));
+    await next.release();
+    assert.equal(existsSync(store.path(id)), false, 'and takes them away: they were only lent before, too');
+
+    const last = await store.borrow(data, 'three.txt', 'text/plain');
+    await store.put(data, 'mine.txt');
+    await last.release();
+    assert.ok(existsSync(store.path(id)), 'a message brought it');
+    await assert.rejects(store.borrow(new Uint8Array(0), 'empty', 'audio/wav'), WorkforceError);
+    assert.equal(await store.remove(id), true, 'nothing holds it any more');
+  } finally { cleanup(); }
+});
+
 test('mime by magic bytes, not by name; image dimensions parsed', async () => {
   const { store, cleanup } = setup();
   try {

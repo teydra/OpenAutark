@@ -11,14 +11,17 @@
 // sleeps moves few bytes on any way. So each phone's time is counted too: the milliseconds today its channel ran direct
 // (any direct channel open) or only through the tunnel, and only the day's line names them (`directMs`, `relayMs`) with the
 // day's `directShare` of all phones' connected time, in percent – Autark's real direct share instead of a guess.
-// Owns: these counters (in memory, from this start or from midnight on). Never: reads, keeps or logs any content.
+// 24.12.2026 (task 16.1.9): the day's line also names what each phone's bytes were, its largest `kinds`, and how long its app
+// was in front (`frontMs`) – counted in phone-kinds.ts.
+// Owns: these counters (in memory, from this start or from midnight on). Never: keeps or logs any content.
 
 import type { Logger } from '../../contracts.ts';
+import { PhoneKinds, type FrameWay } from './phone-kinds.ts';
 
 export type PhonePath = 'direct' | 'relay';
 
 /** The meeting server's tunnel budget per device key and UTC day (services/remote-relay limits.ts tunnelBytesPerDay, its
- *  default; a tunnel past it closes until the next day). This PC's sends to all its tunnels count against its key. */
+ *  default; past it its tunnels go on slowly until the next day). This PC's sends to all its tunnels count against its key. */
 export const RELAY_DAY_BUDGET = 256 * 1024 * 1024;
 /** One phone's share of that budget per day (both ways) before STATUS.md says so: phones move only data now. */
 export const PHONE_RELAY_SHARE = 0.25;
@@ -47,6 +50,7 @@ export class PhoneTraffic {
   private readonly time = new Map<string, Ways>();
   /** Since when each connected phone runs on its way now. */
   private readonly running = new Map<string, { path: PhonePath; at: number }>();
+  private readonly kinds: PhoneKinds;
   private day: number;
   private next: number;
   private since: number;
@@ -56,6 +60,7 @@ export class PhoneTraffic {
     this.log = log;
     this.now = now;
     this.over = over;
+    this.kinds = new PhoneKinds(now);
     this.since = now();
     this.day = midnight(this.since);
     this.next = midnight(this.since, 1);
@@ -72,6 +77,12 @@ export class PhoneTraffic {
     if (was <= OVER_BYTES && row.relay > OVER_BYTES) this.tell();
   }
 
+  /** One of those frames, read: `bytes` of what kind (phone-kinds.ts). */
+  frame(deviceId: string, message: unknown, bytes: number, way: FrameWay): void {
+    this.roll();
+    this.kinds.frame(deviceId, message, bytes, way);
+  }
+
   /** A channel of `deviceId` on `path` opened; the returned function marks its close (once). */
   opened(deviceId: string, path: PhonePath): () => void {
     this.roll();
@@ -85,7 +96,10 @@ export class PhoneTraffic {
       done = true;
       this.roll();
       row[path]--;
-      if (!row.direct && !row.relay && this.open.get(deviceId) === row) this.open.delete(deviceId);
+      if (!row.direct && !row.relay && this.open.get(deviceId) === row) {
+        this.open.delete(deviceId);
+        this.kinds.gone(deviceId);
+      }
       this.retime(deviceId);
     };
   }
@@ -119,7 +133,7 @@ export class PhoneTraffic {
   flush(): void {
     this.roll();
     for (const deviceId of [...this.running.keys()]) this.retime(deviceId);
-    this.report();
+    this.report(this.now());
   }
 
   private roll(): void {
@@ -127,8 +141,10 @@ export class PhoneTraffic {
     if (now >= this.day && now < this.next) return; // the same day (a clock set back starts a new one too)
     const forward = now >= this.next;
     // a channel open across midnight: its time up to the day's end belongs to the day before
-    for (const deviceId of [...this.running.keys()]) this.retime(deviceId, forward ? this.next : now);
-    this.report();
+    const end = forward ? this.next : now;
+    for (const deviceId of [...this.running.keys()]) this.retime(deviceId, end);
+    this.report(end);
+    this.kinds.clear(end);
     const hadOver = [...this.bytes.values()].some((row) => row.relay > OVER_BYTES);
     this.bytes.clear();
     this.time.clear();
@@ -145,7 +161,8 @@ export class PhoneTraffic {
     });
   }
 
-  private report(): void {
+  /** The day's line, as of its end `at`. */
+  private report(at: number): void {
     if (!this.bytes.size && !this.time.size) return;
     const day = new Date(this.day);
     const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
@@ -156,7 +173,7 @@ export class PhoneTraffic {
       const ms = this.time.get(deviceId);
       const timed = ms && ms.direct + ms.relay > 0;
       if (timed) { direct += ms.direct; all += ms.direct + ms.relay; }
-      return { deviceId, direct: row.direct, relay: row.relay, ...(timed ? { directMs: ms.direct, relayMs: ms.relay } : {}), ...(row.relay > OVER_BYTES ? { overShare: true } : {}) };
+      return { deviceId, direct: row.direct, relay: row.relay, ...(timed ? { directMs: ms.direct, relayMs: ms.relay } : {}), ...(row.relay > OVER_BYTES ? { overShare: true } : {}), ...this.kinds.top(deviceId, at) };
     });
     this.log.info('phone traffic', { day: date, since: new Date(this.since).toISOString(), phones, ...(all ? { directShare: Math.round((direct / all) * 100) } : {}) });
   }

@@ -38,6 +38,8 @@ export interface Pc {
   reachable: boolean;
   /** Its peer listener port as told to the server. */
   port?: number;
+  /** The port its router opened for that listener, as told to the server. */
+  outsidePort?: number;
   /** Addresses this PC dialed directly. */
   dialed: string[];
   handled: Array<{ body: unknown; address?: string }>;
@@ -72,6 +74,7 @@ export async function makePc(name: string, relayUrl?: string, more: Partial<Meet
     relayUrl: () => pc.relayUrl,
     findable: () => pc.findable,
     port: () => pc.port,
+    outsidePort: () => pc.outsidePort,
     ...more,
   });
   pcs.set(pc.address, pc);

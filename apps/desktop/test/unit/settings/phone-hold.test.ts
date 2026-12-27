@@ -74,3 +74,21 @@ test('a reply that does not push still reaches the phone app later (bus), with n
   assert.deepEqual(f.events(), ['r:pc', 'r:phone']);
   assert.deepEqual([f.here, f.phones], [[], []]);
 });
+
+test('a notice may name its way (11.1.30): the phones at once, web push to this PC\'s phones only, or no web push', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup(true, new Set());
+  f.service.notify({ kind: 'important', title: 'all', body: '', tag: 'task:1' }, { now: true });
+  f.service.notify({ kind: 'important', title: 'own', body: '', tag: 'task:2' }, { now: true, push: 'own' });
+  f.service.notify({ kind: 'important', title: 'none', body: '', tag: 'task:3' }, { now: true, push: 'none' });
+  await settle();
+  assert.deepEqual(f.events(), ['all:undefined', 'own:undefined', 'none:undefined'], 'one event for windows and phones alike, nothing held');
+  assert.deepEqual([f.here, f.phones, f.relayed], [['all', 'own', 'none'], ['all', 'own'], ['all']]);
+  t.mock.timers.tick(PHONE_HOLD_MS);
+  assert.equal(f.events().length, 3, 'and no second copy later');
+  f.service.notify({ kind: 'important', title: 'held', body: '', tag: 'task:4' }, { push: 'own' });
+  await settle();
+  assert.deepEqual(f.phones, ['all', 'own'], 'without `now` the hold stays');
+  t.mock.timers.tick(PHONE_HOLD_MS);
+  assert.deepEqual([f.phones, f.relayed], [['all', 'own', 'held'], ['all']]);
+});

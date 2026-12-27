@@ -62,6 +62,13 @@ function setup(options: { login?: object | null; signedIn?: boolean; state?: str
   return { services, fetch, calls, ref, requests, refreshes, done: () => rmSync(home, { recursive: true, force: true }) };
 }
 
+test('the login name the dictation writes for a pause goes off the words', async () => {
+  const t = setup({ account: { email: 'lernraummuster@example.com' }, answers: [{ status: 200, body: { text: 'Muster Lernraum. Hallo Welt.' } }] });
+  try {
+    assert.deepEqual(await planTranscribe(t.services, t.ref, 'de', t.fetch), { text: 'Hallo Welt.' });
+  } finally { t.done(); }
+});
+
 test('one request: the take and a language go up with the login in the headers, no model fields; the trimmed text comes back', async () => {
   const t = setup();
   try {
@@ -109,6 +116,20 @@ test('a rejected login is refreshed by the account\'s own Codex server and read 
     assert.deepEqual(t.requests, ['account/read']);
     assert.deepEqual(t.refreshes, [{ refreshToken: true }]);
     assert.deepEqual(t.calls.map((call) => call.headers.Authorization), ['Bearer tok-first', 'Bearer tok-second']);
+  } finally { t.done(); }
+});
+
+test('5.1.32: a stopped hearing does not refresh or try the recording again after rejection', async () => {
+  const t = setup({ answers: [{ status: 401 }] });
+  const stop = new AbortController();
+  try {
+    await assert.rejects(planTranscribe(t.services, t.ref, 'de', async (...args) => {
+      const response = await t.fetch(...args);
+      stop.abort();
+      return response;
+    }, stop.signal), (error: unknown) => error === stop.signal.reason);
+    assert.equal(t.calls.length, 1);
+    assert.deepEqual(t.requests, []);
   } finally { t.done(); }
 });
 

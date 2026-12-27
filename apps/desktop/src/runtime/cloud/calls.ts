@@ -10,7 +10,7 @@ import { limitUntil, type CloudMachine } from '../../shared/model/cloud-machine.
 import { CloudError, type MachineChannel } from './channel.ts';
 import type { Transcript } from './claude/transcript.ts';
 import { NEVER } from './held.ts';
-import { Closed, Silent } from './job-faults.ts';
+import { Closed, Silent, Unkept } from './job-faults.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 import { Naps } from './naps.ts';
 
@@ -122,6 +122,7 @@ export class Calls {
       if (wait !== undefined) { await this.nap(machine.id, wait); continue; }
       try { return await run(now); } catch (error) {
         if (this.closed) throw new Closed();
+        if (error instanceof Unkept) throw error; // what has to be written with a send could not be: no fault of the machine
         const known = error instanceof CloudError ? error : new CloudError('other', error instanceof Error ? error.message : String(error));
         if (known.fault === 'signed_out' || known.fault === 'limit') { this.deps.machines.fault(now, known); continue; }
         if (known.fault === 'gone') this.deps.machines.fault(now, known);

@@ -5,19 +5,20 @@ import { computed } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
 import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts';
 import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
-import { answerIncoming, hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
+import { answerIncoming, callable, hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { answerRequest, callLink, callRequest, navigate, route, type AnswerRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
-import { appOpenedCall, takeRing, mayAnswer } from './accepted-call.ts';
+import { mayAnswer, openedCallLeft, settled, takeRing } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
@@ -82,13 +83,23 @@ export function takeAnswer(ask: AnswerRequest): void {
   });
 }
 
-/** The address ?call=1 (lib/router.ts) opened this chat. Its call starts when the Android app opened it itself, and only while the chat is still the one shown and nothing ended it (callLink is cleared then). */
+/**
+ * The address ?call=1 (lib/router.ts) opened this chat. Its call starts when the Android app opened it itself, and only while the
+ * chat is still the one shown and nothing ended it (callLink is cleared then). A page that has only just started waits for the chat
+ * and for what this phone may do: the chat's call cell drops a call that may not start (7.1.28). Nothing starts once the bubble gave up.
+ */
 export async function takeCallLink(chatId: string): Promise<void> {
-  const opened = await appOpenedCall(chatId);
+  const left = await openedCallLeft(chatId);
+  const ready = () => {
+    const at = route.value;
+    if (callLink.value !== chatId || at.view !== 'chat' || at.id !== chatId) return false;
+    const chat = conversationMap.value.get(chatId);
+    return (!!chat && callable(chat)) || undefined;
+  };
+  const start = left > 0 && await settled(ready, left);
   if (callLink.peek() !== chatId) return;
   callLink.value = null;
-  const at = route.peek();
-  if (opened && at.view === 'chat' && at.id === chatId) callRequest.value = chatId;
+  if (start) callRequest.value = chatId;
 }
 
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
@@ -102,7 +113,7 @@ function CallPill(props: { state: CallLiveState }) {
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
   const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
-  const meeting = !!chat?.settings.room;
+  const meeting = !!chat && isMeeting(chat.settings);
   const open = () => {
     if (meeting) openMeeting(props.state.conversationId);
     else inCallOpen.value = props.state.callId;
@@ -112,7 +123,7 @@ function CallPill(props: { state: CallLiveState }) {
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
-      {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
+      {meeting && !!chat?.unread && <span>{chat.unread} unread</span>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
     <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>

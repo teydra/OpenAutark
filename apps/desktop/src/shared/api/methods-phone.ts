@@ -58,6 +58,10 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * it. 'read' `{stream, seq, waitMs}` answers `{data}` as soon as there is some, `{data: ''}` after waitMs, `{end: true}` when the stream is
  * over; several wait at once and are filled strictly in the order of their seq, whichever arrives first. 'close' `{stream}` answers `{}`.
  * A call that fails ends the stream; nothing is sent twice. An older app answers "Unknown step shell.".
+ * 'code' (args `{code, seconds}`, 24.12.2026): the agent's own JavaScript inside the app, one at a time. It ran: `{ok: true, result, log, ms}`; it
+ * failed by its own mistake: `{ok: false, error: {message, line?}, log, ms}`; `cut: true` when the phone shortened the answer to 256 KB.
+ * 'off' while the person has the app's own switch for it off, 'unavailable' in an edition without it, 'conflict' while another code
+ * runs. The person's time at a permission (75 s at most) does not count. Never sent to an iPhone. An older app: "Unknown step code.".
  * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
  * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
  * What the phone can open (phone.shortcuts; read-only, no bubble): 'shortcuts' (args `{actions}`, the settings pages the PC knows) answers
@@ -67,8 +71,13 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * older app answers "Unknown step shortcuts.". 'open' takes one of them as `{shortcut}` with nothing beside it: `{kind: 'app', package,
  * activity}`, `{kind: 'settings', action, package?}` or `{kind: 'shortcut', package, id}`, and answers `front` too when the page led on to
  * another app; an older app answers bad_request and opens nothing.
+ * An iPhone (its app reports a model such as iPhone16,1 and `ready: false`) answers only 'say', 'done', 'shortcuts' and 'open': 'shortcuts'
+ * `{platform: 'ios', entries: [{id, kind: 'app' | 'settings', title, package, words?}]}` – known apps and the settings pages Apple opens
+ * to apps –, and 'open' takes `{shortcut: {id}}`, `{package}`, `{app}` or a web `{url}` and answers `{opened, away: true}`: Autark is
+ * behind what opened. `unsure: true` beside it: Autark went behind, but iOS has not said that this opened. While Autark is not in front it
+ * answers unavailable, because iOS opens nothing for an app behind.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
@@ -138,6 +147,13 @@ declare module '../api/methods.ts' {
      * without it a flag set here before stays, and `on` in the answer is what holds then – the phone takes an off over.
      */
     'phoneUse.agents': { params: { on: boolean; news: boolean }; result: { on: boolean } };
+    /**
+     * 24.12.2026: a phone app on a tunnel of the meeting server asks this runtime, itself on a phone, to open a port for it for
+     * `forMs` (runtime/http/door.ts). `nets`: the IPv4 networks the asking phone is in ("192.168.1.0/24"). The answer: where to dial
+     * `/peer/phone` ("http://192.168.1.23:41234"), or an empty list – a PC, no network in common, asked too often, any other
+     * refusal; only `nets` that cannot be read are a bad_request. An older runtime knows no such method.
+     */
+    'direct.open': { params: { nets: string[] }; result: { addresses: string[]; forMs?: number } };
     /**
      * 3.4.13: the person's line from the use bubble, for the ONE run that holds this phone (`job` = the run id the bubble was
      * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It goes to that run's

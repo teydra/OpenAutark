@@ -7,15 +7,10 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { privateFile, SIDECARS } from '../../host/company-ownership.ts';
+import { privateFile, SIDECARS, sqliteCode } from '../../host/company-ownership.ts';
 
 export interface Lock { release(): void }
 
-/** SQLite's own number for what went wrong, without its finer half; undefined: another kind of error. */
-export const sqliteCode = (error: unknown): number | undefined => {
-  const code = (error as { errcode?: unknown } | null)?.errcode;
-  return typeof code === 'number' ? code & 0xff : undefined;
-};
 const BUSY = 5;
 
 /** The lock in `file`; undefined: another process, or another holder in this one, has it. */

@@ -16,6 +16,10 @@ export interface Profile {
   timezone: string; // IANA, default OS zone
   /** B-078 (D17): the AI's own note on how the person wants to be spoken to (≤ 600 characters; it stands on the company page). */
   notes?: string;
+  /** Which devices are shared and what stays private. Trust AI guidance only, never permissions. */
+  deviceUse?: string;
+  /** What holds for everyone in the company, on every PC of it, a member's too (devices/company-card.ts). Trust AI guidance only. */
+  companyNote?: string;
 }
 
 /** B-078 (D13): the public skill library (runtime/knowledge, track T3). */
@@ -44,6 +48,8 @@ export interface Preferences {
   betaVersions?: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
   navOrder?: string[];
+  /** The person has read what the plus above Tasks is for (ui/plugins); it never comes back, on none of their devices. Absent = not yet. */
+  pluginsIntroSeen?: boolean;
   /**
    * The plan logins the person said "Not here" to (accounts.declineFound), as the offer's keys such as "codex:default": one
    * list for the whole company – the settings sync carries it between their PCs, so none of them offers the login again.
@@ -80,6 +86,8 @@ export interface VoiceSettings {
    * never. A pay-per-use key is never billed for it. An older stored 'on' reads as 'auto'.
    */
   retake?: 'auto' | 'off';
+  /** "Hey Autark" on this PC (main/float-hey.ts): the bubble listens for the words. Off unless switched on. */
+  hey?: boolean;
 }
 
 /**
@@ -123,7 +131,7 @@ export interface Settings {
    * `step`: the first-run layer's card – 'done' once it is through (installs finished before it existed read
    * 'done', migration 69); `completed`: the Manager finished the setup interview.
    */
-  onboarding: { completed: boolean; step: OnboardingStep };
+  onboarding: { completed: boolean; step: OnboardingStep; deviceSetup?: boolean };
   /**
    * Where reports go is the team's receiver shipped with the build (resources/feedback/receiver.json, B-055), never a
    * setting: the old repo/privateRepo/endpoint values were removed (migration 55, 23.10.2026).
@@ -146,10 +154,23 @@ export interface Settings {
   apps?: { resultProjection: boolean };
   /** Opt in to matching and ranking partial queries of the agent's chat.read with a query (chat.search before 19.12.2026). */
   chat?: { rankedSearch: boolean };
+  /**
+   * The plugins of <data>/plugins, by their folder's name: which are paused, and what the person changed in each device's
+   * bar, by its row in devices.list ('self' = this PC's own window). Read a bar with barDashboards (shared/model/plugins.ts).
+   */
+  plugins?: { paused: string[]; bars?: Record<string, PluginBar> };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
+}
+
+/** One device's bar. A dashboard that neither list names shows there, after the arranged ones. */
+export interface PluginBar {
+  /** The dashboards the person unticked there. */
+  off?: string[];
+  /** The person's order; an unticked dashboard keeps its place in it. */
+  order?: string[];
 }
 
 // CEO 14.12.2026: English only – the team-language choice (ai.language) is gone. 19.12.2026: no text tells an agent which language to use.
@@ -245,6 +266,8 @@ export interface SystemInfo {
   deviceName: string;
   packaged: boolean;
   startedAt: number;
+  /** This PC takes its name and logo from the company the person joined, rather than editing them here. */
+  seat?: true;
   /** Whether linked PCs can reach this PC right now (Settings › Devices shows it). */
   peer?: PeerListenerState;
   /** RC1: what this start did after an update or a crash ("Updated to X · N tasks continued"), shown once. F25: `failed` – an

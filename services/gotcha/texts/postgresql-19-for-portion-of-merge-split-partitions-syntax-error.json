@@ -1,0 +1,31 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "PostgreSQL 19: syntax error at or near \"for\" (UPDATE ... FOR PORTION OF), near \"merge\" or \"split\" (MERGE / SPLIT PARTITIONS)",
+  "short": "Write it the old way, with UPDATE + INSERT or DETACH + INSERT: FOR PORTION OF, MERGE PARTITIONS and SPLIT PARTITION are not in PostgreSQL 19. Beta 4 took them out again before the release.",
+  "way": "use UPDATE + INSERT; for partitions detach, create, copy, drop",
+  "expected": "UPDATE t FOR PORTION OF valid FROM ... TO ... and ALTER TABLE p MERGE PARTITIONS work, as the news about PostgreSQL 19 beta 1 said.",
+  "got": "ERROR:  syntax error at or near \"for\"\nERROR:  syntax error at or near \"merge\"\nERROR:  syntax error at or near \"split\"",
+  "why": "They were in the first betas of 19. The news about beta 4 lists them as reverted, together with property graphs, switching data checksums on and off while running, and the functions pg_get_role_ddl(), pg_get_tablespace_ddl() and pg_get_database_ddl().",
+  "fix": "A price that is different only in March, in a table price(item, amount, valid daterange):\nbegin;\nupdate price set valid = daterange(lower(valid), '2026-03-01') where item = 1 and valid @> daterange('2026-03-01', '2026-04-01');\ninsert into price values (1, 12, '[2026-03-01,2026-04-01)'), (1, 10, '[2026-04-01,2027-01-01)');\ncommit;\nTwo partitions into one:\nbegin;\nalter table p detach partition p1;\nalter table p detach partition p2;\ncreate table p12 partition of p for values from (0) to (20);\ninsert into p select * from p1 union all select * from p2;\ndrop table p1, p2;\ncommit;\nTo split one, do the same the other way round: detach it, create the two new ones, insert, drop the old one.",
+  "check": "select word from pg_get_keywords() where word in ('portion', 'split');   gives no rows on 19.0.",
+  "applies": "PostgreSQL 19.0. The same errors on 18.6.",
+  "how": "did",
+  "sources": [
+    "https://www.postgresql.org/about/news/postgresql-19-beta-4-released-3386/",
+    "https://www.postgresql.org/about/news/postgresql-19-beta-1-released-3313/",
+    "https://dbfiddle.uk/sngLgRmS",
+    "https://dbfiddle.uk/L7JhTF6J",
+    "https://dbfiddle.uk/wwxo2oFP",
+    "https://dbfiddle.uk/uYM9FsH3"
+  ],
+  "missing": "We ran the old way with a few rows only. We did not measure how long it locks a big table.",
+  "tags": [
+    "postgresql",
+    "postgresql-19",
+    "partitions",
+    "temporal",
+    "since:2026-11"
+  ]
+}

@@ -2,7 +2,7 @@
 // through PageLink, with negative ids), as Android's phoneuse/UseLink: at every link to a device (another one, or back after none) it
 // subscribes the 'system' topic and calls phoneUse.attach {model, screen, ready: false} (no phone use by the app on iOS: the runner acts
 // from the PC) – the answer lists the company's PCs, which the connection then pins (onPcs); it serves the device's call
-// phoneUse.request (only `say` and `done` are answered by PhoneUseResponder; its reply goes back on the call that asked, a request the
+// phoneUse.request (`say`, `done`, `shortcuts` and `open` are answered by PhoneUseResponder; its reply goes back on the call that asked, a request the
 // device asks again with the same id gets every waiting call answered); live frames go to onEvent. The same link carries the app's own
 // calls (call / request: phone.liveToken, phoneUse.control, chats.list, files.upload, tasks.addLine, messages.send …) – a link that
 // ends fails every call still waiting on it –, "Forget this phone" (phone.forget: the device ends this phone's own row) and "Delete …

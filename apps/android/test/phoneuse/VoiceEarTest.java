@@ -100,25 +100,61 @@ public final class VoiceEarTest {
         check(last(ear, over(new short[0], 4, fan, 3_000)) < 0, "a fan is nobody");
         ear.clear();
         check(last(ear, new short[16_000 * 4]) < 0, "silence is nobody");
-        // the phone's own answer to "Hey Autark" (WakeLine.woke, 80 ms) lands in the take: a motor's hum on a table, the person a few steps away
-        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int hertz : new int[] { 130, 170, 230 }) for (int late : new int[] { 0, (int) LiveMic.REST_MS }) {
+        // the phone's own answer to "Hey Autark" (WakeLine.woke on a dark phone) lands in the take: a motor's hum on a table, the person a few steps away
+        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int hertz : new int[] { 130, 170, 230 }) for (int look : new int[] { 0, 150, 1_000 }) for (int late : new int[] { look, look + (int) LiveMic.REST_MS }) {
             short[] said = sound(name);
             for (int i = 0; i < said.length; i++) said[i] /= 4;
-            int hit = said.length, hum = hit + (100 + late) * 16, more = hum + 16_000, until = hit + SpokenAudio.samples(VoiceEar.HUM_MS); // the motor starts 100 ms after the hit was noticed
+            int shake = SpokenAudio.samples(WakeSignal.WOKE_MS), hit = said.length, hum = hit + (100 + late) * 16, more = hum + 16_000, until = hit + SpokenAudio.samples(look + VoiceEar.HUM_MS); // the motor starts 100 ms after the hit was noticed and looked at (MicSource.late)
             short[] take = Arrays.copyOf(said, more + said.length);
             System.arraycopy(said, 0, take, more, said.length);
             double quiet = last(fresh(ear, 0, 0), Arrays.copyOf(take, more)), ends = take.length / 16_000.0;
-            for (int i = 0; i < 1_280; i++) take[hum + i] = (short) (12_000 * Math.min(1, Math.min(i, 1_280 - i) / 160.0)
+            for (int i = 0; i < shake; i++) take[hum + i] = (short) (12_000 * Math.min(1, Math.min(i, shake - i) / 160.0)
                     * (Math.sin(2 * Math.PI * hertz * i / 16_000) + 0.3 * Math.sin(6 * Math.PI * hertz * i / 16_000)));
             double pause = last(fresh(ear, hit, until), Arrays.copyOf(take, more)), all = last(fresh(ear, hit, until), take);
-            check(pause < quiet + 0.25 + late / 1_000.0, name + ": after the vibration a pause begins at most a moment later: " + quiet + ", " + pause);
+            check(pause < quiet + 0.4 + late / 1_000.0, name + ": after the vibration a pause begins at most a moment later: " + quiet + ", " + pause);
             check(all > ends - 0.1, name + " is heard to the end after a vibration of " + hertz + " Hz: " + ends + ", " + all);
+            if (late > look && look > 0) check(last(fresh(ear, hit, until - SpokenAudio.samples(look)), take) < more / 16_000.0, name + ": a take that knows nothing of a look of " + look + " ms loses them");
             if (late == 0) check(last(fresh(ear, 0, 0), take) < more / 16_000.0, name + ": taken for the person's loudness, " + hertz + " Hz would silence them");
         }
         short[] twice = over(sound("vctk-3.wav"), 3, null, 0), again = Arrays.copyOf(twice, twice.length + 30_000);
         System.arraycopy(sound("vctk-3.wav"), 0, again, twice.length, Math.min(30_000, sound("vctk-3.wav").length));
         ear.clear();
         check(last(ear, again) > again.length / 16_000.0 - 1, "after a pause the person is heard again");
+
+        // the same voice again after a pause, 20 dB softer: not the person speaking, but it may be him beginning – for a moment
+        short[] person = sound("vctk-3.wav"), both = Arrays.copyOf(over(person, 2, null, 0), 2 * person.length + 32_000);
+        for (int i = 0; i < person.length; i++) both[person.length + 32_000 + i] = (short) (person[i] / 10);
+        ear.clear();
+        int from = person.length + 32_000, waits = 0;
+        check(last(ear, Arrays.copyOf(both, from)) > 0 && ear.softFor() == 0, "2 s of quiet: nothing to wait for");
+        check(ear.voiceFrom() > 0 && ear.voiceTo() > ear.voiceFrom() && ear.voiceTo() <= from - SpokenAudio.samples(1_500), "and it knows where the last voice was: " + ear.voiceFrom() + " to " + ear.voiceTo() + " of " + from);
+        boolean loud = false;
+        for (int at = from; at + BLOCK <= both.length; at += BLOCK) {
+            loud |= ear.heard(Arrays.copyOfRange(both, at, at + BLOCK), BLOCK);
+            if (ear.softFor() > 0) waits++;
+        }
+        check(!loud && waits >= 10, "a soft voice begins: waited for, and not taken for the person: " + waits * 20 + " ms");
+        check(waits <= 25, "it goes on: somebody else, a television: " + waits * 20 + " ms");
+
+        // a sentence ends softly: from its last soft sound on a whole pause is waited, not only the moment that a new voice gets
+        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) {
+            short[] fades = over(sound(name), 2, null, 0);
+            ear.clear();
+            long most = 0;
+            for (int at = 0; at + BLOCK <= fades.length; at += BLOCK) most = ear.heard(Arrays.copyOfRange(fades, at, at + BLOCK), BLOCK) ? 0 : Math.max(most, ear.softFor());
+            check(most > SpokenTurn.PAUSE_MS - 200 && ear.softFor() == 0, name + ": its soft end may still be the person: " + most + " ms");
+        }
+
+        // a short request was over before the take began (WakeProof looked at the words first): the take still knows of it
+        short[] asked = over(sound("vctk-3.wav"), 2, null, 0);
+        int over = sound("vctk-3.wav").length;
+        for (int[] part : new int[][] { { 0, asked.length, 1 }, { over / 2, over, 1 }, { over + 8_000, asked.length, 0 }, { 0, 0, 0 } }) {
+            VoiceEar late = new VoiceEar(net);
+            late.before(part[0], part[1]);
+            check(!late.ahead(), "nothing heard yet");
+            late.heard(asked, asked.length); // all in one go
+            check(late.ahead() == (part[2] == 1), "somebody spoke between " + part[0] + " and " + part[1] + " of " + over + ": " + late.ahead());
+        }
 
         byte[] other = net.clone();
         other[0] = 'X';

@@ -37,17 +37,19 @@
 .task-input-row { display: flex; align-items: flex-start; gap: 2px; }
 .task-input-plus { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: var(--muted); }
 .task-input-box { position: relative; flex: 1 1 auto; min-width: 0; }
-/* the mirror draws the text with its marks; the field above it keeps the caret and the selection (same box, same wrap) */
+/* the field shows the one text; the mirror behind it has the same words, box and wrap only to tint its phrases, letters unseen */
 .task-input-mirror, .task-input-field {
   margin: 0; padding: 6px 0; border: 0; font: inherit; font-size: calc(14px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); letter-spacing: normal;
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
 }
-.task-input-mirror { position: absolute; inset: 0; overflow: hidden; color: var(--text); pointer-events: none; }
-.task-input-mirror mark { border-radius: 4px; background: color-mix(in srgb, var(--badge-bg) 12%, transparent); color: var(--badge-bg); }
+.task-input-mirror { position: absolute; inset: 0; overflow: hidden; color: transparent; pointer-events: none; }
+.task-input-mirror mark { border-radius: 4px; background: color-mix(in srgb, var(--badge-bg) 12%, transparent); color: transparent; }
 .task-input-mirror mark.used { background: color-mix(in srgb, var(--badge-bg) 22%, transparent); }
-.task-input-field { position: relative; display: block; width: 100%; min-height: 32px; resize: none; outline: none; background: transparent; color: transparent; caret-color: var(--text); scrollbar-width: none; }
+.task-input-field { position: relative; display: block; width: 100%; min-height: 32px; resize: none; outline: none; background: transparent; color: var(--text); caret-color: var(--text); scrollbar-width: none; }
+/* base.css gives every scroll bar 10 px, also where scrollbar-width says none (measured, WebView 133): past its cap the field wrapped narrower than the mirror */
+.task-input-field::-webkit-scrollbar, .todo-entry::-webkit-scrollbar { display: none; width: 0; }
 .task-input-field::placeholder { color: var(--muted); }
-.task-input-field::selection { background: color-mix(in srgb, var(--badge-bg) 28%, transparent); color: transparent; }
+.task-input-field::selection { background: color-mix(in srgb, var(--badge-bg) 28%, transparent); color: var(--text); }
 .task-input-go { flex: none; margin-top: 2px; }
 .task-input-go:not(:disabled) { background: var(--text); color: var(--surface); }
 .task-input-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; padding-left: 32px; overflow: hidden; white-space: nowrap; }
@@ -74,12 +76,20 @@
 .todo-check:hover:not(:disabled) { border-color: var(--secondary); color: var(--muted); }
 .todo-check:disabled { opacity: 1; cursor: default; }
 .todo-row.done .todo-check { border-color: var(--success); background: var(--success); color: var(--badge-fg); }
+.todo-wait { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; color: var(--muted); }
+.todo-row.waiting:hover { background: none; } /* nothing to open or tick yet */
+.todo-row.waiting .todo-open { grid-column: 2 / -1; }
+.todo-entry {
+  display: block; width: 100%; margin: 0; padding: 0; border: 0; resize: none; outline: none; background: transparent; color: var(--text); font: inherit;
+  font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; scrollbar-width: none;
+}
+.todo-entry:focus-visible { box-shadow: 0 1px 0 var(--line); }
 .todo-open { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; color: var(--text); text-align: left; }
 .todo-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
 .todo-overview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
 .todo-meta .late, .todo-line-when.late { color: var(--warn); }
-.todo-only { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.todo-only { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .todo-news { display: inline-block; width: 7px; height: 7px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--badge-bg); vertical-align: middle; }
 
 /* ---------------------------------------------------------------- calendar */
@@ -147,10 +157,11 @@
 
 @media (pointer: coarse) {
   .todo-row { padding-block: 12px; }
-  .todo-check { width: 24px; height: 24px; }
+  .todo-check, .todo-wait { width: 24px; height: 24px; }
   .tasks-switch button, .cal-modes button { min-height: 40px; }
   .cal-today, .cal-chip { min-height: 36px; }
 }
+.mobile-shell .todo-entry { font-size: calc(16px * var(--ui-text, 1)); }
 .mobile-shell .task-input-mirror, .mobile-shell .task-input-field { font-size: calc(16px * var(--ui-text, 1)); line-height: max(22px, calc(22px * var(--ui-text, 1))); } /* 16 px: no iOS zoom on focus */
 .mobile-shell .tasks-list { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .mobile-shell .tasks-switch { margin-top: var(--stack-body-top); } /* the stack's one top inset (mobile.css) */

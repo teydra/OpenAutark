@@ -31,6 +31,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.teydralab.autark.android.AutarkLoader;
 import com.teydralab.autark.android.pair.PairLook;
 import java.io.ByteArrayOutputStream;
 
@@ -47,6 +48,7 @@ public final class FeedbackForm {
     private final Dialog dialog;
     private final EditText field;
     private final TextView status, send;
+    private final AutarkLoader busy;
     private final LinearLayout shot;
     private String image;
     private boolean sending, fitting;
@@ -87,6 +89,8 @@ public final class FeedbackForm {
         send = look.primary("Send", this::send);
         status = line("", 15);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        busy = new AutarkLoader(activity, look.ink);
+        busy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the line beside it says "Sending…"
         shot = new LinearLayout(activity);
         shot.setGravity(Gravity.CENTER_VERTICAL);
         fillField();
@@ -107,7 +111,13 @@ public final class FeedbackForm {
         title.setGravity(Gravity.START);
         page.addView(title, look.spaced(4, 0));
         page.addView(scroll, rest);
-        page.addView(status, look.spaced(8, 0));
+        LinearLayout state = new LinearLayout(activity);
+        state.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mark = new LinearLayout.LayoutParams(look.dp(28), look.dp(28));
+        mark.setMarginEnd(look.dp(10));
+        state.addView(busy, mark);
+        state.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        page.addView(state, look.spaced(8, 0));
         page.addView(send, look.spaced(8, 56));
 
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -176,7 +186,10 @@ public final class FeedbackForm {
         if (!look.dark) decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    private void changed() { PairLook.enable(send, !sending && !fitting && !field.getText().toString().trim().isEmpty()); }
+    private void changed() {
+        busy.setVisibility(sending ? View.VISIBLE : View.GONE);
+        PairLook.enable(send, !sending && !fitting && !field.getText().toString().trim().isEmpty());
+    }
 
     private void send() {
         sending = true;

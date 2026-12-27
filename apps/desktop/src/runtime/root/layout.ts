@@ -36,12 +36,14 @@ export const ROOT_BROWSER_ZOOM = 'workspace-zoom.json';
 export const ROOT_THEME = 'theme.css';
 /** <name>.html|js: views anyone adds, custom tabs of the side pane (root/pages.ts). */
 export const ROOT_PAGES = 'pages';
+/** <name>/: what anyone adds to the app, one folder each: a dashboard, code, or both (runtime/plugins). */
+export const ROOT_PLUGINS = 'plugins';
 
 /** The connectors (apps/connectors.ts): mcp.json, mail.json and the app's status.json. */
 export const ROOT_CONNECTORS = 'connectors';
 
 /** Every documented entry, in the order the README map lists them. */
-export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_PICTURE, ROOT_SETTINGS, ROOT_AGENTS, ROOT_PROMPTS, ROOT_MODES, ROOT_SECRETS, ROOT_SECURITY, ROOT_CONNECTORS, ROOT_THEME, ROOT_PAGES, ROOT_SIDE_TABS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM];
+export const ROOT_ENTRIES: readonly string[] = [ROOT_README, ROOT_STATUS, ROOT_PICTURE, ROOT_SETTINGS, ROOT_AGENTS, ROOT_PROMPTS, ROOT_MODES, ROOT_SECRETS, ROOT_SECURITY, ROOT_CONNECTORS, ROOT_THEME, ROOT_PLUGINS, ROOT_PAGES, ROOT_SIDE_TABS, ROOT_BROWSER_HISTORY, ROOT_BROWSER_ZOOM];
 
 /** App-managed entries: never reported, never registered ('db' = workforce.db and its journal files). */
 export const EXCLUDED: ReadonlySet<string> = new Set([

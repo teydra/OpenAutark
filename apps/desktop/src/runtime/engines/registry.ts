@@ -77,7 +77,7 @@ export const PHONE_IDLE_MS = 2 * 60_000;
 /** Default wiring used by the composition root. */
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
-  apiKey: (account: Account) => Promise<string | undefined>;
+  apiKey: (account: Account, running?: boolean) => Promise<string | undefined>;
   onLimits?: (accountId: string, limits: AccountLimits) => void;
   /** A warning for the runtime log (Codex: why a connection closed; HTTP: a model list that was cut). */
   warn?: (message: string, data: Record<string, unknown>) => void;
@@ -113,7 +113,7 @@ export function createEngineRegistry(deps: {
     compatible: () => new CompatibleEngine(http),
     acp: () => new AcpEngine({ supervisor: deps.supervisor, launch: deps.acp ?? (async () => undefined), cwd: processCwd, version: deps.version, env: env(), security: deps.security, idleMs }),
   };
-  if (deps.fake) factories.fake = () => new FakeEngine();
+  if (deps.fake) factories.fake = () => new FakeEngine({ record: false });
   // Every model call's input passes the vault's redactor (below), reached through the security service.
   return new EngineRegistry(factories, () => { const security = deps.security?.(); return security?.redact ? (text) => security.redact!(text) : undefined; });
 }
@@ -155,8 +155,10 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
     content: out.content.map((part) => (part.type === 'text' ? { ...part, text: clean(part.text) } : part)),
     ...(out.structured === undefined ? {} : { structured: deep(out.structured) }),
   });
-  const system = (prompt: { stable: string; volatile: string; standing?: string }) => ({
-    stable: clean(prompt.stable), volatile: clean(prompt.volatile), ...(prompt.standing ? { standing: clean(prompt.standing) } : {}),
+  const system = (prompt: EngineTurnInput['system']) => ({
+    stable: clean(prompt.stable), volatile: clean(prompt.volatile),
+    ...(prompt.live ? { live: { own: clean(prompt.live.own), quoted: clean(prompt.live.quoted) } } : {}),
+    ...(prompt.standing ? { standing: clean(prompt.standing) } : {}),
   });
   const run = (input: EngineTurnInput) => engine.run({
     ...input,

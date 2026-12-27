@@ -1,7 +1,7 @@
 // FCMX3SKZ (30.11.2026, SM-S918B: "wenn ich auf das Profilicon klicke … unten nochmal dieses Ding … wenn ich das
-// versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet; a plan's details
-// open by a tap on its badge alone; closing them leaves the profile sheet, so Settings stays reachable.
-// The real ProfileMenu.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
+// versuche wegzuklicken … geht's alles wieder weg"): one tap on the profile button opens one sheet, and a tap beside it closes
+// only that. A plan's details open by a click on its badge alone (the rail of the PC).
+// The real ProfileMenu.tsx, AccountView.tsx, QuotaRail.tsx and popover.tsx run here (bundled with esbuild, in node:vm over a small DOM
 // stand-in); what they only read from – store, rpc, the app's port – is stubbed.
 // Owns: these assertions. Never: lays anything out, or knows what a phone's WebView sends on a tap.
 
@@ -17,25 +17,31 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact'; export { Popover, Menu } from './popover.tsx';
-    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;`,
+    export const HumanAvatar = () => null; export const IconButton = (props) => h('button', { class: 'icon-button', 'aria-label': props.label, onClick: props.onClick }); export const paletteIndex = () => 0;
+    export const Button = () => null; export const Spinner = () => null;`, // both for My ID's views, which show nothing while it is off
   'lib/icons.tsx': 'export const Icon = () => null;',
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
   'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
-  'lib/platform.ts': `export const platform = 'pwa'; export const bridge = undefined; export const isMobile = { value: true };`,
-  'lib/rpc.ts': 'export const rpc = { call: () => new Promise(() => {}) }; export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }',
-  'lib/toasts.ts': 'export const toastError = () => {}; export const pushToast = () => {};',
-  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
-  'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
+  'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
+  'lib/rpc.ts': `import { signal } from '@preact/signals';
+    export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
+    export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
+  'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
+  'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);
+    export const negotiated = signal(null); export const sessionConfirmed = () => false; export const sessionConnection = () => 0;`,
+  'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none; export const NO_RESET = ''; export const planReset = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
-  'settings/controls.tsx': 'export const act = async () => undefined;',
-  'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
-    export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
+  'settings/controls.tsx': `export const act = async () => undefined;
+    export const TextField = () => null; export const useInline = () => ({});
+    export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
+  'settings/ProfilePage.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
     export const offersHere = () => false; export const useOffers = () => {};`,
@@ -43,7 +49,7 @@ const STUBS: Record<string, string> = {
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });
     export const removeHereQuestion = () => ({ title: '', body: '', yes: '' });`,
-  'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
+  'pwa/native.ts': 'export const inNativeApp = () => !!host.native; export const isAndroidApp = inNativeApp; export const isPhoneApp = inNativeApp;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
     export const asked = []; export const addCompany = () => asked.push('add'); export const switchCompany = (id) => asked.push(id);`,
@@ -55,6 +61,7 @@ const bundle = await build({
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
       export { JoinProfileForm, otherProfiles, ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
+      export { myIdOn } from './shell/my-id/door.ts'; export { myId } from './shell/my-id/state.ts'; export { notices } from './lib/toasts.ts';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
       export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts'; export { asked, phoneCompanies } from './pwa/phone-companies.ts';`,
   },
@@ -132,7 +139,7 @@ for (const type of ['submit', 'change', 'input', 'click', 'mouseenter', 'mousele
 const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A fresh page with the bundle in it. */
-function open(mobile: boolean) {
+function open(mobile: boolean, host: { native?: boolean; bridge?: { showLocalUsers?: () => Promise<void> } } = { native: true }) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), {
     body, activeElement: body, visibilityState: 'visible',
@@ -140,9 +147,10 @@ function open(mobile: boolean) {
   });
   body.parentNode = document;
   const context: Record<string, any> = {
-    document, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
+    document, host, innerWidth: 384, innerHeight: 742, console, setTimeout, clearTimeout, queueMicrotask,
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     addEventListener() {}, removeEventListener() {},
+    TextEncoder, TextDecoder, crypto, // every browser has them; shared/bytes.ts, which My ID's views bring in, reads them as it loads
   };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
@@ -175,6 +183,47 @@ function open(mobile: boolean) {
   return { page, body, root, document, fire, tap, sheets, sheet, badge, mount };
 }
 
+const usersLabel = 'Users on this device';
+
+function accountOn(host: Parameters<typeof open>[1], myId: boolean) {
+  const { page, mount, tap, root, body, sheet, sheets } = open(!!host?.native, host);
+  page.myIdOn.value = myId;
+  if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
+  mount(page.ProfileButton);
+  tap(root.byClass('profile-button')[0]!);
+  assert.doesNotMatch(sheet('Profile').textContent, /Users on this device/);
+  tap(body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!);
+  const rows = sheet('Your account').byClass('menu-item');
+  return { page, tap, sheets, rows: rows.map((row) => row.textContent), users: rows.find((row) => row.textContent === usersLabel) };
+}
+
+for (const myId of [false, true]) {
+  test(`PC gear, My ID ${myId ? 'on' : 'off'}: the user list opens separately, without waiting for company data`, async () => {
+    const calls: unknown[][] = [];
+    const { tap, sheets, rows, users } = accountOn({ bridge: { showLocalUsers: async (...args) => { calls.push(args); } } }, myId);
+    assert.deepEqual(rows.slice(0, 2), ['Back', usersLabel]);
+    assert.equal(rows.includes('Use another My ID'), myId, 'the independent My ID view still renders');
+    assert.equal(calls.length, 0);
+    tap(users!);
+    await settle();
+    assert.deepEqual(calls, [[]], 'opens once, without the host company or a user');
+    assert.deepEqual(sheets(), []);
+  });
+}
+
+test('no local users entry on the web, on the phone or without the PC capability (old bridge, test root, switch off)', () => {
+  assert.equal(accountOn({}, false).users, undefined);
+  assert.equal(accountOn({ native: true, bridge: { showLocalUsers: async () => {} } }, false).users, undefined);
+  assert.equal(accountOn({ bridge: {} }, true).users, undefined);
+});
+
+test('a refused users window shows only a neutral message in the company window', async () => {
+  const { page, tap, users } = accountOn({ bridge: { showLocalUsers: async () => { throw new Error('private detail'); } } }, false);
+  tap(users!);
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.notices)), [{ tone: 'error', title: 'Could not open the list of users' }]);
+});
+
 /** The phone with the profile sheet open. */
 function profileOpen() {
   const phone = open(true);
@@ -183,16 +232,14 @@ function profileOpen() {
   return phone;
 }
 
-test('phone: one tap on the profile button opens one sheet – a pointer or the focus on a badge opens no second one', async () => {
-  const { sheets, badge, fire } = profileOpen();
+// Stanislaus 26.12.2026: on the phone the plans and Settings stand in the top row (PlanRings.tsx, MobileShell.tsx), not in this sheet.
+test('phone: one tap on the profile button opens one sheet, with neither plan badges nor a Settings row in it', async () => {
+  const { sheets, sheet, body } = profileOpen();
   await settle(5);
   assert.deepEqual(sheets(), ['Profile']);
-  fire(badge('fritz1'), 'mouseenter');
-  assert.deepEqual(sheets(), ['Profile'], 'a mouse event without a tap');
-  fire(badge('fritz1'), 'focusin');
-  assert.deepEqual(sheets(), ['Profile'], 'the focus without a tap');
+  assert.equal(body.byClass('usage-badge').length, 0);
+  assert.equal(sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings')), undefined);
 });
-
 // Stanislaus 23.12.2026: the gear shows the account settings in the place of the companies, in the same sheet.
 for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
   test(`${device}: the gear shows the account view in the place of the companies; Back, Escape and the gear lead back, a press outside closes`, async () => {
@@ -209,7 +256,7 @@ for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
     const list = () => assert.deepEqual([sheets(), rows()], [['Profile'], companies]);
 
     await account();
-    await press(body.byClass('account-back')[0]!);
+    await press(sheet('Your account').byClass('menu-item')[0]!);
     list();
     await account();
     fire(document, 'keydown', { key: 'Escape' });
@@ -244,52 +291,6 @@ test('phone: the "+" in the bar\'s line closes the sheet and opens the app\'s sc
   tap(plus());
   assert.deepEqual([...page.asked], ['add', 'add']);
 });
-test('phone: a badge\'s details open by a tap on it; every way of closing them leaves the profile sheet', async () => {
-  const { page, sheets, sheet, badge, tap, fire, root, document, body } = profileOpen();
-  const behind = body.appendChild(new Node('div'));
-  const details = async () => { tap(badge('fritz1')); await settle(5); assert.deepEqual(sheets(), ['Profile', 'fritz1']); };
-
-  await details();
-  fire(sheet('fritz1').byClass('usage-card')[0]!, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile', 'fritz1'], 'a press on the details keeps both');
-  fire(sheet('Profile').byClass('profile-head-row')[0]!, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile'], 'a press on the profile sheet closes the details');
-  await details();
-  fire(behind, 'pointerdown');
-  assert.deepEqual(sheets(), ['Profile'], 'a press on the dimmed page closes the details alone');
-  await details();
-  page.act(() => page.closeBackLayer());
-  assert.deepEqual(sheets(), ['Profile'], 'Back closes the details alone');
-  await details();
-  fire(document, 'keydown', { key: 'Escape' });
-  assert.deepEqual(sheets(), ['Profile'], 'Escape closes the details alone');
-  await details();
-  tap(badge('fritz1'));
-  assert.deepEqual(sheets(), ['Profile'], 'a second tap on the badge closes them');
-
-  await settle(5);
-  page.act(() => page.closeBackLayer());
-  assert.deepEqual(sheets(), [], 'the next Back closes the profile sheet');
-  assert.equal(page.backLayerOpen(), false);
-  tap(root.byClass('profile-button')[0]!);
-  await settle(5);
-  fire(behind, 'pointerdown');
-  assert.deepEqual(sheets(), [], 'without details a press outside closes it as before');
-});
-
-test('phone: "Settings" opens the settings, also after a badge\'s details were open', async () => {
-  const { page, sheets, sheet, badge, tap, fire, body } = profileOpen();
-  await settle(5);
-  tap(badge('work'));
-  await settle(5);
-  fire(body.appendChild(new Node('div')), 'pointerdown');
-  await settle(5);
-  const settings = sheet('Profile').byClass('menu-item').find((item) => item.textContent.startsWith('Settings'))!;
-  tap(settings);
-  assert.deepEqual([...page.went], ['settings']);
-  assert.deepEqual(sheets(), []);
-});
-
 // task_saz6j2ds: a tap beside an open sheet switched the company or opened the chat beneath it.
 /** A row beneath the sheets that records what reaches it, and a finger's whole tap (press, emulated mouse, click). */
 function beneath(body: Node, fire: ReturnType<typeof open>['fire']) {
@@ -309,22 +310,6 @@ test('phone: a tap beside the open sheet only closes it – the row beneath gets
   assert.deepEqual(row.got, [], 'the tap ended at the sheet');
   row.finger();
   assert.deepEqual(row.got, ['mousedown', 'click'], 'the next tap reaches the row');
-});
-
-test('phone: with the details over the profile sheet each tap beside closes only the top one', async () => {
-  const { sheets, badge, tap, fire, body } = profileOpen();
-  await settle(5);
-  tap(badge('fritz1'));
-  await settle(5);
-  assert.deepEqual(sheets(), ['Profile', 'fritz1']);
-  const row = beneath(body, fire);
-  row.finger();
-  assert.deepEqual([sheets(), row.got], [['Profile'], []], 'first tap: the details go');
-  await settle(5);
-  row.finger();
-  assert.deepEqual([sheets(), row.got], [[], []], 'second tap: the profile sheet goes');
-  row.finger();
-  assert.deepEqual(row.got, ['mousedown', 'click'], 'third tap: the row');
 });
 
 test('phone: a press that never becomes a click (a scroll) leaves no trap – the tap after it works', async () => {
@@ -425,7 +410,8 @@ test('Connect to an existing company: nobody answers the code – the reason sho
 test('Connect to an existing company: what it says is scrolled into view, below however many profiles', async () => {
   const seen: string[] = [];
   const scrolls = Node.prototype as unknown as { scrollIntoView?: () => void };
-  scrolls.scrollIntoView = function (this: Node) { seen.push(this.textContent); };
+  let own: Node | undefined; // the pages share Node: what the test before still scrolls on a slow PC does not count here
+  scrolls.scrollIntoView = function (this: Node) { if (own?.contains(this)) seen.push(this.textContent); };
   try {
     let refuse = () => {};
     const it = connectForm((page) => new Promise((_, reject) => { refuse = () => reject(new page.RpcError('No device with this code is online.')); }));
@@ -435,11 +421,12 @@ test('Connect to an existing company: what it says is scrolled into view, below 
         await settle(5);
       }
     };
+    own = it.form;
     it.type(it.code, '482913076');
     await settle(50);
     assert.deepEqual(seen, [], 'typing moves nothing');
     it.fire(it.form, 'submit');
-    await shown(/^Looking for the company/);
+    await shown(/^\s*Looking for the company/); // the moving mark stands before the words
     refuse();
     await shown(/^No device with this code is online\.$/);
   } finally { delete scrolls.scrollIntoView; }
@@ -473,18 +460,20 @@ test('profiles of one name are told apart by their companies, never by an id', (
 });
 
 test('Join another profile: only the others here are offered, and one is joined by choosing it and saving', async () => {
-  const dialog = (ids: string[]) => {
+  const dialog = (ids: string[], added: string[] = []) => {
     const { page, body, root, fire } = open(false);
     const calls: unknown[] = [];
     let closed = 0;
     page.rpc.call = (...args: unknown[]) => { calls.push(args); return Promise.resolve({}); };
-    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+    const entries = ids.map((id) => ({ current: id === 'own', profile: { id, name: id, username: id }, ...(added.includes(id) ? { userAdded: true } : {}) }));
     page.act(() => page.render(page.h(page.JoinProfileForm, { entries, close: () => { closed++; } }), root));
     return { offered: page.otherProfiles(entries).map((one: { id: string }) => one.id).join(), form: body.byClass('local-profile')[0]!, rows: () => body.byClass('user-pick-row'), fire,
       joined: () => JSON.parse(JSON.stringify(calls)).filter(([method]: [string]) => method === 'profiles.join'), closed: () => closed };
   };
   assert.equal(dialog(['own', 'own']).offered, '', 'with one profile there is no such choice');
   assert.equal(dialog(['stranger']).offered, '', 'nor while this company\'s own is unknown');
+  assert.equal(dialog(['own', 'older', 'kim'], ['kim']).offered, 'older', 'a user added on this PC is another person');
+  assert.equal(dialog(['own', 'older', 'kim'], ['own', 'kim']).offered, '', 'and one who was added is offered nobody');
 
   const two = dialog(['other', 'own', 'other']);
   assert.equal(two.offered, 'other');
@@ -530,10 +519,26 @@ test('New company takes the only named user on this PC even when this company\'s
   one.fire(Object.assign(one.form.byClass('input')[0]!, { value: 'Acme' }), 'input');
   one.fire(one.form, 'submit');
   await settle(5);
-  assert.deepEqual(one.made(), [['profiles.createCompany', { company: 'Acme', profileId: 'sam' }]]);
+  assert.deepEqual(one.made(), [['profiles.createCompany', { company: 'Acme', profileId: 'sam', own: true }]], 'nobody was offered: for the user who is here');
 
   const first = form([{ current: true, profile: { id: 'own', name: '', username: 'own' } }]);
   assert.match(first.form.textContent, /New user/, 'nobody named yet: the first user is asked');
-  const two = form([{ current: true }, { profile: { id: 'a', name: 'Alex', username: 'a' } }, { profile: { id: 'b', name: 'Robin', username: 'b' } }]);
-  assert.equal(two.form.byClass('user-pick-row').length, 2, 'two other people here: the person says which one');
+  const [company, name] = first.form.byClass('input');
+  first.fire(Object.assign(company!, { value: 'Acme' }), 'input');
+  first.fire(Object.assign(name!, { value: 'Robin' }), 'input');
+  first.fire(first.form, 'submit');
+  await settle(5);
+  assert.deepEqual(first.made(), [['profiles.createCompany', { company: 'Acme', name: 'Robin', own: true }]], 'the name is of the person who is here');
+
+  for (const choice of ['b', '']) {
+    const two = form([{ current: true }, { profile: { id: 'a', name: 'Alex', username: 'a' } }, { profile: { id: 'b', name: 'Robin', username: 'b' } }]);
+    assert.equal(two.form.byClass('user-pick-row').length, 2, 'two other people here: the person says which one');
+    const [place, user] = two.form.byClass('input');
+    two.fire(Object.assign(place!, { value: 'Acme' }), 'input');
+    if (choice) two.fire(two.form.byClass('user-pick-row')[1]!, 'click');
+    else two.fire(Object.assign(user!, { value: 'Kim' }), 'input');
+    two.fire(two.form, 'submit');
+    await settle(5);
+    assert.deepEqual(two.made(), [['profiles.createCompany', { company: 'Acme', ...(choice ? { profileId: choice } : { name: 'Kim' }) }]], 'whoever they chose, or one more');
+  }
 });

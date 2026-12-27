@@ -109,10 +109,11 @@ public final class ForgetWipeTest {
         String settle = between(main, "private static void settle(", "private void forgetCurrent(");
         check(settle.contains("company.equals(shown.companies.currentId())) { shown.forgetCurrent(company, gone, revoked, wiped)"), "the screen with the company removes it");
         check(settle.contains("forgetNative(app, shown == null ? null : shown.companies, company, gone, revoked, wiped)"), "else the phone forgets it without a screen (on the open screen's list, else the prefs')");
-        check(settle.contains("if (linked) shown.reopen()"), "a screen whose link was the forgotten company's opens the current one");
+        check(settle.contains("if (linked) { shown.pendingRoute = null; shown.reopen(); }"), "a screen whose link was the forgotten company's opens the current one, at its own start");
         check(settle.contains("shown.forgetNote()"), "what was not confirmed is said on the open screen");
 
         String forget = between(main, "private void forgetCurrent(", "private void reopen()");
+        check(forget.contains("pendingShare = null;") && forget.indexOf("pendingRoute = null;") > 0 && forget.indexOf("pendingRoute = null;") < forget.indexOf("reopen();"), "what waited for its page, a share or a place, is gone before the next company opens");
         check(forget.contains("PhoneWeb.forgetOrigin(web, gone, companies.size() == 0)") && forget.indexOf("leaveWeb()") < forget.indexOf("PhoneWeb.forgetOrigin("), "the origin's IndexedDB still goes natively, after the page left");
         check(forget.contains("boolean kept = forgetKept(this, gone, journal(this), companies, company, true);") && forget.contains("boolean saved = companies.removeNow(company);"), "what it kept and the pairing go");
         check(!forget.contains("companies.remove(company)"), "B2: the pairing goes with removeNow (commit), never remove (apply) – a process ending between would bring the company back");
@@ -123,6 +124,10 @@ public final class ForgetWipeTest {
         String kept = between(main, "private static boolean forgetKept(", "private static void forgetNative(");
         check(kept.contains("UseService.forgetDraft(context, gone)"), "the bubble's draft and its outbox entries for that origin go with the company");
         check(kept.contains("CaptureFiles.clear(context)") && between(capture, "static void clear(", "private static File dir(").contains("file.delete()"), "captures not uploaded yet go");
+        check(kept.contains("PickedFiles.clear(context)") && kept.indexOf("if (front) {") < kept.indexOf("PickedFiles.clear(context)") && between(source("PickedFiles.java"), "static void clear(", "private static void dropOld(").contains("drop(folder)"), "the copies of picked files go too");
+        String clearPicked = between(source("PickedFiles.java"), "static void clear(", "private static void dropOld(");
+        check(clearPicked.indexOf("CLEARED.incrementAndGet();") > 0 && clearPicked.indexOf("CLEARED.incrementAndGet();") < clearPicked.indexOf("listFiles()")
+                && source("PickedFiles.java").contains("if (told.get() || CLEARED.get() != cleared) drop("), "a copy still running during Forget does not stay either");
         check(kept.contains("AppNotices.clear(context)") && kept.contains("if (front) ShareIn.clear();") && kept.indexOf("if (front) {") < kept.indexOf("CaptureFiles.clear(context)"), "its notices and a pending share go – only with the company on screen, else they are another one's (2.1.118)");
         check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "N5: the bubble's recipients of the forgotten company only – another company's target stays");
 

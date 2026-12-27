@@ -263,10 +263,14 @@ public final class LeaveTellerTest {
             LinkedBlockingQueue<Runnable> heard = new LinkedBlockingQueue<>();
             long began = System.currentTimeMillis();
             LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, left), 20_000, 1_000, () -> true, answer -> { heard.offer(answer); answer.run(); }, line -> {});
+            Map<String, Object> marker = left.frames.poll(5, TimeUnit.SECONDS);
+            check(marker != null && marker.size() == 2 && "callRun".equals(marker.get("t"))
+                    && java.util.UUID.fromString(Json.str(marker, "run")).toString().equals(marker.get("run")), "the process UUID comes before even an immediate answer");
             check(heard.size() == 1 && heardBack(left), "a company behind hears its {t:'left'} and the PC hears that");
             check(System.currentTimeMillis() - began < 15_000 && left.calls.isEmpty(), "the look ends soon after, and asks nothing");
             LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, quiet), 20_000, 500, () -> true, heard::offer, line -> {});
-            check(heard.size() == 1 && quiet.channels.get() == 1 && quiet.calls.isEmpty() && quiet.frames.isEmpty(), "a PC with nothing to say: linked once, nothing said, nothing heard");
+            check(marker.equals(quiet.frames.poll(5, TimeUnit.SECONDS)), "another connection in this process sends the same marker");
+            check(heard.size() == 1 && quiet.channels.get() == 1 && quiet.calls.isEmpty() && quiet.frames.isEmpty(), "a PC with nothing to say: linked once, nothing else said, nothing heard");
             began = System.currentTimeMillis();
             LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, off), 1_000, 500, () -> true, heard::offer, line -> {});
             long lasted = System.currentTimeMillis() - began;

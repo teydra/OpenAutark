@@ -262,9 +262,9 @@ export class HttpServer {
     if (hook) return serveHook(req, res, this.deps.services(), hook[1], hook[2]);
     if (path === '/.well-known/workforce') return serveWellKnown(req, res, this.deps.pairing);
     if (path === '/peer/pair') return servePair(req, res, info, { pairing: this.deps.pairing, limiter: this.pairLimiter, log });
-    if (path === '/sandbox/app') {
+    if (path === '/sandbox/app' || path === '/sandbox/plugin') {
       if (method !== 'GET' && method !== 'HEAD') return sendError(res, 405, 'bad_request', 'Method not allowed.', { Allow: 'GET, HEAD' });
-      return this.sandbox.serve(res, info.url, method === 'HEAD');
+      return path === '/sandbox/app' ? this.sandbox.serve(res, info.url, method === 'HEAD') : this.sandbox.servePlugin(res, info.url, method === 'HEAD');
     }
     if (path === '/ws' || path === '/peer') return sendError(res, 426, 'bad_request', 'WebSocket upgrade required.', { Upgrade: 'websocket' });
     return this.files.serve(req, res, path);

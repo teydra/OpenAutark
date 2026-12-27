@@ -11,6 +11,11 @@
 #   Only after both Linux jobs (`pc` and `syntax`) are green.
 #   Simulator-only bootstrap recovery retries transient missing page assets before any input.
 # A push starts it only when its head commit message says [pc] (Linux only) or [e2e-macos] (both jobs).
+# And only when that push changes one of the paths below: a join with main often changes none, and then nothing starts. By hand:
+# gh workflow run ios-e2e.yml --ref <branch>, with -f phone_home=true for the company on a phone.
+# [phone-home] beside it (or the input): there is no PC, the company lives only on an Android phone (its runtime, started as that phone's app
+# starts it: Tools/phone-home.mjs). Then the app's own core joins from Linux first, and the runtime is away for 10 s in the middle: the iPhone
+# must find it again by itself, through the meeting server, and get a second answer.
 name: iOS e2e (real PC, Simulator)
 
 on:
@@ -19,12 +24,20 @@ on:
     paths:
       - 'apps/ios/**'
       - '.github/workflows/ios-e2e.yml'
+      - 'apps/android/tools/phonepc/own-home.mjs'
   workflow_dispatch:
     inputs:
       store:
         description: Test App Store UI and APP_STORE configuration (synthetic photo + text)
         type: boolean
         default: false
+      phone_home:
+        description: The company lives only on an Android phone, no PC
+        type: boolean
+        default: false
+
+env:
+  AUTARK_E2E_HOME: ${{ (inputs.phone_home || contains(github.event.head_commit.message, '[phone-home]')) && 'phone' || 'pc' }}
 
 concurrency:
   group: ios-e2e-${{ github.ref }}
@@ -38,7 +51,7 @@ jobs:
     name: The real PC (headless runtime, fake engine, meeting server) on Linux
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pc]') || contains(github.event.head_commit.message, '[e2e-macos]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,6 +69,24 @@ jobs:
           # The repo and its run logs are public (Konrad 03.12.2026, #403): this workflow uploads no artifact and prints none of
           # the run's files – the log carries fixed status markers and exit codes only.
           if grep -q 'Echo: .*Hallo' "$OUT/pc.log"; then echo "AUTARK-E2E-STATUS echo-answer ok"; else echo "AUTARK-E2E-STATUS echo-answer missing"; exit 1; fi
+      - name: The iPhone app's own core joins the Android phone's company, writes, and finds it again after its runtime started anew
+        if: env.AUTARK_E2E_HOME == 'phone'
+        run: |
+          OUT="$RUNNER_TEMP/pc-out"
+          swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART swift:6.4.3-noble swift "$@"; }
+          # Print only source locations from the build and fixed markers from the test, never error text, codes or IDs.
+          swift build --build-tests > "$RUNNER_TEMP/core-build.log" 2>&1 || { grep -oE '^/ios/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/core-build.log" | head -20 || true; echo "AUTARK-E2E-STATUS core build failed"; exit 1; }
+          pc() { node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))[process.argv[2]]" "$OUT/pc.json" "$1"; }
+          AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_CODE=$(pc code); AUTARK_REAL_LOG="$OUT/pc.log"; AUTARK_REAL_RESTART="$OUT/restart"
+          export AUTARK_REAL_RELAY AUTARK_REAL_CODE AUTARK_REAL_LOG AUTARK_REAL_RESTART
+          STATUS=0
+          swift test --skip-build --filter RealPcInteropTests > "$RUNNER_TEMP/core.log" 2>&1 || STATUS=$?
+          grep -oE '^AUTARK-INTEROP reached [a-z-]+' "$RUNNER_TEMP/core.log" | sed 's/^AUTARK-INTEROP/AUTARK-E2E-STATUS core/' || true
+          grep -oE 'RealPcInteropTests[.]swift:[0-9]+: error' "$RUNNER_TEMP/core.log" | sort -u || true # which check, not what it saw
+          grep -oE '"event":"(home-away|home-back|phone-way|phone-listed|poll-error)"(,"now":"[a-z]+","direct":(true|false),"relay":(true|false),"afterRestart":(true|false))?' "$OUT/pc.log" | uniq || true
+          echo "AUTARK-E2E-STATUS core exit $STATUS"
+          grep -q '^AUTARK-INTEROP reached linked-again-after-restart' "$RUNNER_TEMP/core.log" && exit "$STATUS"
+          exit 1
       - name: Stop the PC
         if: always()
         run: |
@@ -157,6 +188,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$CONDITIONS" \
             > "$RUNNER_TEMP/build.log" 2>&1 || STATUS=$?
+          grep -oE '(Autark|E2E)/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error' "$RUNNER_TEMP/build.log" | sort -u | head -20 || true # which line, never its words
           echo "AUTARK-E2E-STATUS build exit $STATUS"
           exit "$STATUS"
 

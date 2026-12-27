@@ -76,6 +76,8 @@ test('only readings: anything malformed is left out, a clock far ahead counts as
   assert.equal(readingOf({ account: 'acc_cx', limits: { ...limits(150, now * 2), token: 'x' } }, now)?.limits.readAt, now + 60_000);
   assert.deepEqual(Object.keys(readingOf({ account: 'acc_cx', limits: { ...limits(150, 5), token: 'x' } }, now)!.limits).sort(), ['readAt', 'windows'], 'nothing beside the reading is kept');
   assert.equal(readingOf({ account: 'acc_cx', limits: limits(150, 5) }, now)!.limits.windows[0].usedPercent, 100);
+  assert.equal(readingOf({ account: 'acc_cx', limits: { ...limits(20, 5), overageUntil: now + 9 } }, now)?.limits.overageUntil, now + 9, '3.1.81: paid extra usage holds the plan on every device');
+  assert.equal(readingOf({ account: 'acc_cx', limits: { ...limits(20, 5), overageUntil: 'x' } }, now), undefined);
 
   assert.equal(personPlan({ provider: 'codex', auth: 'cli' }), true);
   assert.equal(personPlan({ provider: 'gemini-cli', auth: 'cli' }), false, 'one sign-in per PC: the person\'s own would pass for the company\'s');
@@ -90,6 +92,19 @@ test('only readings: anything malformed is left out, a clock far ahead counts as
   assert.equal(planShared(db, plan('acc_cx', { thisPcOnly: true }), ceo, ceo), true, 'a person\'s own PCs share it, shared with others or not');
   assert.equal(planShared(db, plan('acc_cx', { thisPcOnly: true }), ceo, member), false, 'not shared with others');
   assert.equal(planShared(db, plan('acc_own'), member, ceo), false, 'the person\'s own plan never goes to the company');
+});
+
+test('3.1.81: paid extra usage read on one PC is known on my other PC, and ends there with the next reading without it', async () => {
+  const net = new Net();
+  const now = Date.UTC(2026, 9, 17, 9, 0, 0);
+  const a = withPlans(net, 'dev_a', [plan('acc_cx', { limits: { ...limits(30, now - 1_000), overageUntil: now + 3_600_000 } })]);
+  const b = withPlans(net, 'dev_b', [plan('acc_cx')]);
+  link(a, b);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual([used(b), b.accounts[0].limits?.overageUntil], [30, now + 3_600_000]);
+  a.set({ ...a.accounts[0], limits: limits(5, now + 2_000) });
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual([used(b), b.accounts[0].limits?.overageUntil], [5, undefined]);
 });
 
 test('review 22.11.2026: a clock behind never loses – an arriving reading counts in this device\'s time', async () => {
