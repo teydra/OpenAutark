@@ -8,7 +8,7 @@
 // Never: reads bytes itself (lib/files.ts), or loads a big file nobody asked for.
 
 import type { ComponentChildren, VNode } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { ANY_SIZE, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, loadRuns, LoadStopped, overLimit, PREVIEW_MAX, stopLoad } from '../../lib/files.ts';
 import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
@@ -76,7 +76,6 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   useEffect(() => {
     if (!fileId) return undefined;
     let alive = true;
-    if (loadRuns(fileId)) put(fileId, { asked: true }); // asked for before, here or in the chat: it is on its way
     void heldFileUrl(fileId).then((url) => { if (alive && url) put(fileId, { url }); });
     return () => { alive = false; };
   }, [fileId]);
@@ -91,12 +90,15 @@ export function useLinkFile(fileId: string | null, kind: LinkKind): { url: strin
   }, [fileId, attempt, again]);
   const size = own?.size;
   const most = mostHere();
-  const wanted = size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true);
-  useEffect(() => {
+  // Join a running load immediately, not as a fresh tap when its size arrives: it may have been stopped by then.
+  const joining = phone && !!fileId && loadRuns(fileId);
+  const wanted = joining || (size !== undefined && size <= most && (size <= PREVIEW_MAX || own?.asked === true));
+  // Register before the first visible Stop, just as in PhoneFiles.
+  useLayoutEffect(() => {
     if (!fileId || !wanted) return undefined;
     let alive = true;
     fileUrlReady(fileId, most).then((url) => { if (alive) put(fileId, { url }); },
-      (error: unknown) => { if (alive) put(fileId, error instanceof LoadStopped ? { asked: false } : { error: errorText(error) }); });
+      (error: unknown) => { if (alive) put(fileId, error instanceof LoadStopped ? { asked: false } : { error: errorText(error), ...(joining ? { asked: true } : {}) }); });
     return () => { alive = false; };
   }, [fileId, wanted, attempt, again]);
 
