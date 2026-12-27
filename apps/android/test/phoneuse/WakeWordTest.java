@@ -462,6 +462,10 @@ public final class WakeWordTest {
         check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
         String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
+        String receipt = part(talk, "    @Override public void send(SpokenTurn.Request request) {", "\n    }");
+        check(receipt.contains("if (locked)") && receipt.contains("sending = true;") && receipt.contains("take.deaf(true);")
+                && receipt.indexOf("take.deaf(true);") < receipt.indexOf("host.send(") && talk.contains("!speaking && !sending"),
+                "no more dictation on the locked phone while the receipt is pending, even when the ready tone ends");
         String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
