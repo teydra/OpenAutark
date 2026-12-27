@@ -12,7 +12,7 @@ import { createEngineRunner } from '../decision/engine-runner.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides } from '../engines/lean-codex.ts';
 import type { SpokenPlace } from './spoken-reading.ts';
 import { heardNames, VERY_SURE } from './spoken-whom.ts';
-import { asksToRing, COMMAND_WORDS, FILLER, plain } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, FILLER, pieces, plain } from './spoken-words.ts';
 
 /** send: as it stands. task: to the person's tasks. tell: to a chat. call: that chat is rung, and the text stays. */
 export type ClosingOrder = 'send' | 'task' | 'tell' | 'call';
@@ -86,11 +86,31 @@ const TOWARDS = new Set(['to', 'in', 'into', 'onto', 'on', 'zu', 'zur', 'zum', '
 /** A list is something one sends as well as a place: "send the list to my tasks" names one to be sent, "send it to my list" does not. */
 const list = (word: string): boolean => word.startsWith('list');
 
-/** An order to send to the tasks and nothing to send: "send to task" on its own is no task of those words. */
-export function bareOrder(words: string): boolean {
+/** One such order, as one sentence says it. */
+function oneOrder(words: string): boolean {
   const said = plain(words);
   const towards = said.findIndex((word) => TOWARDS.has(word));
   return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards && !said.slice(0, towards).some(list) : !said.some((word) => word === 'me' || word === 'mir' || list(word))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || FILLER.has(word) || POINTS.has(word));
+}
+
+/** An order to send to the tasks and nothing to send, also when it is said over again: "send to task" on its own is no task of those words. */
+export function bareOrder(words: string): boolean {
+  const sentences = pieces(words).filter((part) => plain(part).length);
+  return oneOrder(words) || (sentences.length > 1 && sentences.every(oneOrder));
+}
+
+/** The text before the orders to the tasks that stand at its end: who says "send to task" three times wants none of them in the task. */
+export function beforeOrders(words: string): string {
+  const parts = pieces(words);
+  let end = parts.length;
+  while (end && oneOrder(parts[end - 1]!)) end--;
+  return end === parts.length ? words : parts.slice(0, end).join('');
+}
+
+/** Words of sending and of the tasks stand at the end: maybe an order to them, and that is no answer to an open question. */
+export function tasksAtEnd(words: string): boolean {
+  const end = plain(words).slice(-COMMAND_WORDS);
+  return end.some(sends) && end.some(tasks);
 }
 
 const PURPOSE = 'spoken closing';

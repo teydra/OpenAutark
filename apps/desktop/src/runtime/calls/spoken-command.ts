@@ -39,7 +39,7 @@ import type { NameDeps } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { bareOrder, closes, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
+import { bareOrder, beforeOrders, closes, tasksAtEnd, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
 import { spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
@@ -184,12 +184,13 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (meant !== 'yes') return input.final ? { kind: 'request', text: plain(own).length ? words : '', meant } : { kind: 'more', meant };
     return { ...await without(own, reading), meant };
   }
-  const answer = input.asked && await answered(input, input.asked, all, running, read);
+  const orderOnly = bareOrder(sent ?? words), over = input.asked && !input.amid && !orderOnly && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question (14.1.2 #194)
+  const answer = input.asked && !orderOnly && over?.order !== 'task' && await answered(input, input.asked, all, running, read);
   if (answer) return answer;
 
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
   const whole = plain(sent ?? words); // an order alone makes nothing; "send to Tasks" over a draft the phone shows means that draft
-  if (!whole.length || bareOrder(sent ?? words)) return whole.length && !whole.some((word) => word === 'i' || word === 'ich' || word === 'sent') && input.draft && input.tasksDestination && !input.locked && !input.amid ? { kind: 'note', text: '', tasks: true, done: true } : rest;
+  if (!whole.length || orderOnly) return whole.length && !whole.some((word) => word === 'i' || word === 'ich' || word === 'sent') && input.draft && input.tasksDestination && !input.locked && !input.amid ? { kind: 'note', text: '', tasks: true, done: true } : rest;
   const short = whole.length <= COMMAND_WORDS;
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** What was dictated around the order and stays. Of a call that was taken back nothing does; what came before that one does, however short it is – only a single word that leads into the order is what was made of our name ("Hey, all, I called Thomas."). */
@@ -279,8 +280,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   /** What the order at the end does with the text before it. No guessed recipient: the phone knows the selected field. */
   async function close(end: Closing, reading?: SpokenReading): Promise<SpokenCommand | undefined> {
     const going = (command: SpokenCommand): SpokenCommand => (command.kind === 'send' && !input.closingOnly ? { ...command, kind: 'note', done: true } : command);
-    const text = words.endsWith(end.words) ? words.slice(0, -end.words.length).trimEnd() : '';
-    if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && words.trim() === end.words && (end.order === 'send' || end.order === 'task'))) return undefined;
+    const cut = words.endsWith(end.words) ? words.slice(0, -end.words.length) : '', text = (end.order === 'task' ? beforeOrders(cut) : cut).trimEnd();
+    if (!plain(text).some((word) => !FILLER.has(word)) && !(draft && (words.trim() === end.words || bareOrder(words)) && (end.order === 'send' || end.order === 'task'))) return undefined;
     // The model can cut after "she said" or "don't". Keep that context even when checking only
     // the last words, and never let the shortcut for a bare name turn a reported call into a call.
     const lead = pieces(text).findLast((part) => plain(part).length > 0) ?? '';
@@ -349,7 +350,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   }
 
   // Side by side, because the person waits.
-  const checking = !input.amid && !input.asked ? checkEnd() : undefined;
+  const checking = over?.order === 'task' ? over : !input.amid && !input.asked ? checkEnd() : undefined;
   const [wholeReading, order] = await Promise.all([read(words, !!input.final), checking]);
   const reading = ordered(wholeReading, words);
   const own = unnamed(reading);

@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { doSpoken, heyOnPc, PcEar, type HeyBar } from '../../../src/main/float-hey.ts';
+import { spokenCommand } from '../../../src/runtime/calls/spoken-command.ts';
 import type { FloatDeps, FloatView } from '../../../src/main/float-bar-types.ts';
 import type { SpokenAsk, SpokenCommand } from '../../../src/shared/model/call-spoken.ts';
 import { clips, net, pcm } from '../voice/hey-clips.ts';
@@ -288,6 +289,18 @@ test('words already said are read although the bubble is in use meanwhile; locke
     assert.equal(ear.feed(new Int16Array(3200)), false);
     read('Hey Autark, call Peter');
     await tick();
-    assert.deepEqual(said, locked ? [] : ['call Peter']);
+    assert.deepEqual(said, locked ? [] : ['Call Peter']); // the ear hands over what followed the wake words, as a sentence
   }
+});
+
+test('"Send to Task" said over again while "Which one?" is open reaches the tasks exactly once, read by the real reader (14.1.2 #194)', async () => {
+  const words = 'The offer is for Sam. Send to Task. Send to Task. Schick das in die Task.';
+  const quiet = { chats: {}, tasks: { list: () => [], todos: () => [] }, clock: { now: () => 0 }, log: { warn: () => {} } } as never;
+  const rig = bar('', true, PANEL), methods: string[] = [];
+  const rpc = { call: async (method: string, input: Parameters<typeof spokenCommand>[1]) => {
+    methods.push(method);
+    return spokenCommand(quiet, input, [], new Set<string>(), async () => undefined, async () => ({ order: 'task' as const, words: 'Schick das in die Task.', sure: 1 }));
+  } } as unknown as FloatDeps['rpc'];
+  await doSpoken(words, { rpc, bar: rig.value, asked: ASKED, call: () => assert.fail('nobody is rung'), allowed: () => true, say: () => {}, log: (line) => assert.fail(line), redraw: () => {} });
+  assert.deepEqual([rig.sent, methods, rig.view.text], [['The offer is for Sam.'], ['calls.said'], '']);
 });
