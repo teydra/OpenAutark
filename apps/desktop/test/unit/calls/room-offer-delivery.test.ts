@@ -70,7 +70,7 @@ async function meeting(t: TestContext, count = 3) {
   }
   const logs: string[] = [];
   const read = () => withAppNotes(runId, { content: [] }, line => logs.push(line)).content;
-  return { s, ids, clock, callId, conversationId, working, discuss, toggle, logs, read };
+  return { s, ids, clock, callId, conversationId, working, discuss, toggle, logs, read, speech };
 }
 
 test('only a taken note counts, never logs meeting IDs, never repeats after pause or decline', async t => {
@@ -110,6 +110,32 @@ test('refused queue and paused unread note back off, then allow a new match', as
   h.clock.advance(360_000);
   await h.discuss(first, second);
   assert.equal(h.read().length, 1);
+});
+
+test('a topic during a match or its rate limit reaches the next window, not a second model or a stale turn', async t => {
+  const { s, callId, clock, speech } = await meeting(t);
+  const sent: string[] = [];
+  const match = async (_s: typeof s, words: string) => { sent.push(words); return []; };
+  const emit = (text: string, signal?: AbortSignal) => roomSpeech(s, { ...speech, text, signal }, match);
+  emit('Planning the next bridge replacement.');
+  const first = flushRoomSpeech(s, callId);
+  emit('The old gate needs a new water sensor.');
+  await first;
+  const stop = new AbortController();
+  emit('No longer for sharing.', stop.signal);
+  stop.abort();
+  clock.advance(30_000);
+  emit('The flood alarm has lost power.');
+  await flushRoomSpeech(s, callId);
+  assert.equal(sent.length, 1);
+  clock.advance(30_000);
+  await flushRoomSpeech(s, callId);
+  assert.deepEqual(sent, ['Planning the next bridge replacement.',
+    'The old gate needs a new water sensor.\nThe flood alarm has lost power.']);
+  emit('Another topic before the PC goes to sleep.');
+  clock.advance(120_000);
+  await flushRoomSpeech(s, callId);
+  assert.equal(sent.length, 2);
 });
 
 test('24 idle agents cannot exhaust an all-day meeting; timeout backs off without a wake', async t => {

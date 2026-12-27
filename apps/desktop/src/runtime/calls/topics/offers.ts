@@ -16,7 +16,7 @@ const SHORTLIST = 64;
 const RETRY = 5 * INTERVAL;
 const REASON = 'The discussion matches your area of work. Would you like to join?';
 interface Batch {
-  lines: RoomSpeech[];
+  lines: Array<RoomSpeech & { expires: number }>;
   seen: Set<string>;
   pending: Map<string, { until: number; cancel: AbortController }>;
   retry: Map<string, number>;
@@ -26,6 +26,7 @@ interface Batch {
   match: typeof matchRoom;
   timer?: ReturnType<typeof setTimeout>;
   active?: AbortController;
+  unwatch?: () => void;
 }
 const batches = new WeakMap<object, Map<string, Batch>>();
 const key = (kind: string, id: string) => kind + ':' + id;
@@ -42,6 +43,7 @@ export function stopOffers(s: object, call: string, ended = true): void {
   for (const { cancel } of batch.pending.values()) cancel.abort();
   clearTimeout(batch.timer);
   batch.active?.abort();
+  batch.unwatch?.();
   batch.lines.length = 0;
   batch.until.clear();
 }
@@ -85,16 +87,36 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
     cursor: { agent: 0, person: 0 },
   };
   const now = s.clock.now();
-  if (batch.active || batch.next > now) return;
   // The clock may have advanced while this PC was asleep, before timers run.
   for (const { cancel, until } of batch.pending.values()) if (until <= now) cancel.abort();
   for (const [k, after] of batch.retry) if (after <= now) batch.retry.delete(k);
   if (full(batch)) return;
   rooms.set(room.call, batch);
   if (!batch.lines.length) batch.match = match;
-  batch.lines.push({ ...line, text });
+  // Do not lose the rest of the discussion during the one-minute rate limit.
+  // Keep at most one prompt, not one prompt's worth of words per speaker.
+  batch.lines.push({ ...line, text, expires: now + INTERVAL + WINDOW });
   if (batch.lines.length > 12) batch.lines.shift();
-  batch.timer ??= setTimeout(() => { void flushRoomSpeech(s, room.call); }, WINDOW);
+  let left = 1800;
+  for (let i = batch.lines.length - 1; i >= 0; i--) {
+    const part = batch.lines[i];
+    if (left <= 0) { batch.lines.splice(0, i + 1); break; }
+    part.text = part.text.slice(-left);
+    left -= part.text.length + 1;
+  }
+  // Withdraw buffered words immediately too, not only before dispatch.
+  batch.unwatch?.();
+  const signals = new Set(batch.lines.flatMap(part => part.signal ? [part.signal] : []));
+  const withdraw = () => { batch.lines = batch.lines.filter(part => !part.signal?.aborted); };
+  for (const signal of signals) signal.addEventListener('abort', withdraw, { once: true });
+  batch.unwatch = () => { for (const signal of signals) signal.removeEventListener('abort', withdraw); };
+  schedule(s, room.call, batch);
+}
+
+function schedule(s: RuntimeServices, call: string, batch: Batch): void {
+  if (batch.timer || batch.active || !batch.lines.length) return;
+  const delay = Math.max(WINDOW, batch.next - s.clock.now());
+  batch.timer = setTimeout(() => { void flushRoomSpeech(s, call); }, delay);
 }
 
 // The roster lists agents first. Rotate each kind independently, giving any
@@ -118,15 +140,19 @@ function shortlist(batch: Batch, eligible: Current['roster']): Current['roster']
 
 export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise<void> {
   const batch = batches.get(s)?.get(call);
-  if (!batch?.lines.length || batch.active) return;
+  if (!batch || batch.active) return;
   clearTimeout(batch.timer);
   delete batch.timer;
+  if (batch.lines.length && batch.next > s.clock.now()) return schedule(s, call, batch);
+  batch.unwatch?.();
+  delete batch.unwatch;
+  if (!batch.lines.length) return;
   const lines = batch.lines.splice(0), chat = lines[0].conversationId;
   const active = batch.active = new AbortController();
   try {
     const room = currentRoom(s, chat, call);
-    if (!room?.matching) return;
-    const valid = lines.filter(line => speaking(room, line));
+    if (!room?.matching || full(batch)) return;
+    const valid = lines.filter(line => line.expires > s.clock.now() && speaking(room, line));
     const words = valid.map(line => line.text).join('\n').slice(-1800);
     if (words.length < 20) return;
     const eligible = room.roster.filter(c => {
@@ -154,7 +180,10 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
       }
     }
   } catch { /* No fallback, no speech in errors. */ }
-  finally { delete batch.active; }
+  finally {
+    delete batch.active;
+    if (batches.get(s)?.get(call) === batch) schedule(s, call, batch);
+  }
 }
 
 export function suggestion(s: RuntimeServices, room: Current, kind: string, id: string): string | undefined {
