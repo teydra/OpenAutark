@@ -5,6 +5,8 @@
 import { callDevices, callHolder, callState, isNobodysLeg } from '../../../shared/model/call.ts';
 import { roomEntry, roomMatching } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { isOwnPc } from '../../devices/sync/home.ts';
+import { isOver, legStay } from '../stay.ts';
 import { callHub } from '../live/hub-of.ts';
 import { callLogOf, ringsOf } from '../wiring.ts';
 import { roomStarter } from './admission.ts';
@@ -18,17 +20,20 @@ export function currentRoom(s: RuntimeServices, chat: string, call: string) {
     || listed?.callId !== call || listed.state !== 'running') return;
   const room = s.chats.get(chat);
   if (!room || room.archivedAt !== undefined) return;
-  const roster = roomRoster(s, chat);
+  const roster = roomRoster(s, chat, undefined, { admission: true });
   if (!roster.length) return;
   const devices = callDevices(row).filter(d => !isNobodysLeg(d));
   const present = new Set(devices.map(d => d.personId));
   const agents = callHub(s)?.state(call)?.agents ?? [];
   const starter = roomStarter(row);
   // They may return on another paired device while the original leg is still out.
-  const host = starter && devices.some(d => d.pc === row.pc && d.personId === starter
-    && d.participant.startsWith('device:') && log.live(chat, call, d.participant.slice('device:'.length))) ? starter : undefined;
+  const hosts = new Set(devices.filter(d => starter && d.personId === starter && d.participant.startsWith('device:')
+    && !isOver(row, legStay(row, d)) && (d.pc === row.pc ? log.live(chat, call, d.participant.slice('device:'.length))
+      : !!d.pc && isOwnPc(s.db, d.pc) && s.devices.online(d.pc))).map(d => d.pc));
+  const host = hosts.size ? starter : undefined;
   return {
-    chat, call, roster, starter, host, entry: roomEntry(room), matching: roomMatching(room),
+    chat, call, roster, starter, host, canApprove: (pc = row.pc) => hosts.has(pc),
+    entry: roomEntry(room), matching: roomMatching(room),
     inside: (kind: 'agent' | 'person', id: string) => kind === 'person' ? present.has(id)
       : agents.some(a => a.agentId === id && (a.role === 'in' || a.role === 'listening')),
     who: (kind: 'agent' | 'person', id: string) => roster.find(c => c.kind === kind && c.id === id),

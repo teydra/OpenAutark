@@ -3,9 +3,11 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { callRowId, ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { callRowId, ownerPersonId, writeCallRow } from '../../../src/runtime/calls/call-row.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { granted, grantRoom } from '../../../src/runtime/calls/topics/admission.ts';
+import { peerReply, peerTopic } from '../../../src/runtime/calls/topics/peer.ts';
+import { requestRoom, topicFor } from '../../../src/runtime/calls/topics/room.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { PeerHandler } from '../../../src/runtime/devices/rpc-peer.ts';
@@ -18,7 +20,7 @@ import { rpcFixture } from '../rpc/s1-helpers.ts';
 const chat = 'ch_transfer', ada = 'ag_ada', ben = 'ag_ben', kim = 'ag_kim';
 const desk = 'dev_desk', laptop = 'dev_laptop';
 
-function pc(t: TestContext, id: string) {
+function pc(t: TestContext, id: string, outsideLink?: string) {
   const f = rpcFixture();
   const { db, clock, services: s } = f;
   t.after(() => { stopCalls(s); f.cleanup(); });
@@ -41,19 +43,19 @@ function pc(t: TestContext, id: string) {
     secrets: { redact: (text: string) => text },
   });
   for (const key of [ada, ben, kim]) new AgentRepo(db).save(f.org.add(agent(key, key, { deviceId: desk })));
-  f.chats.create({ id: chat, settings: { meeting: 'restricted', roomEntry: 'ask' },
+  f.chats.create({ id: chat, settings: { meeting: 'restricted', roomEntry: 'ask', outsideLink },
     createdBy: 'human', agentIds: [ada, ben, kim] });
   const { log } = createCalls(s, { timers: new FakeTimers() });
   const device = { key: 'pc', name: id, personId: ownerPersonId(s) };
   return { s, log, device, clock, handlers, sent, repo, hub: callHub(s)! };
 }
 
-function pair(t: TestContext) {
-  const a = pc(t, desk), b = pc(t, laptop);
+function pair(t: TestContext, outsideLink?: string, seat = true) {
+  const a = pc(t, desk, outsideLink), b = pc(t, laptop, outsideLink);
   b.s.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [a.s.chats.get(chat)!.chatRef!, chat]);
   assert.equal(a.device.personId, b.device.personId);
   const call = a.log.start(chat, a.device);
-  for (const id of [ada, ben, kim]) {
+  if (seat) for (const id of [ada, ben, kim]) {
     grantRoom(a.s, chat, call, 'agent', id);
     a.hub.setRole(call, id, id === ben ? 'listening' : 'in', 'person');
   }
@@ -66,7 +68,7 @@ function pair(t: TestContext) {
     table.emit!(row, ctx, back);
   }
   sync(false);
-  a.hub.setRole(call, kim, 'out', 'agent:ag_kim');
+  if (seat) a.hub.setRole(call, kim, 'out', 'agent:ag_kim');
   const role = (id: string) => b.hub.state(call)?.agents.find(agent => agent.agentId === id)?.role;
   const approved = (id: string) => granted(b.s, chat, call, 'agent', id);
   const take = () => b.log.attach(chat, call, b.device, { handoff: true });
@@ -95,6 +97,52 @@ test('the speaker and listener follow a same-person take; a stale picture never 
   assert.equal(role(ada), 'out');
   b.log.end(call);
   assert.equal(approved(ada), false);
+});
+
+test('a link meeting still has a door and carries approved seats on a take', async t => {
+  const { a, b, call, sync, take, receive, approved } = pair(t, 'https://meet.google.com/abc-defg-hij');
+  assert.equal(topicFor(a.s, chat, call, a.device.personId)?.state, 'inside');
+  assert.equal(take().kind, 'take');
+  sync(true);
+  await receive();
+  assert.equal(approved(ada), true);
+  assert.equal(approved(kim), false);
+  assert.equal(b.log.record(chat, call)?.pc, laptop);
+});
+
+test('returning on the other PC restores host admission only while that PC is inside', async t => {
+  const { a, b, call, sync } = pair(t, undefined, false);
+  const owner = a.device.personId, row = callRowId(a.s, chat, call)!;
+  const read = () => peerTopic(b.s, chat, call);
+  const allow = (requestId: string) => peerReply(b.s, chat, call, { action: 'allow', requestId });
+  const handler = a.handlers.get('calls.roomPeer')!;
+  Object.assign(b.s.devices, {
+    call: (to: string, method: string, params: unknown) =>
+      to === desk && method === 'calls.roomPeer' ? handler(params, laptop, new AbortController().signal) : undefined,
+  });
+  assert.equal(requestRoom(a.s, chat, call, ada), 'pending');
+  const [{ requestId }] = topicFor(a.s, chat, call, owner)!.requests;
+  assert.deepEqual((await read())?.requests, [], 'own PC, not in the meeting');
+  assert.equal(await allow(requestId), 'denied');
+
+  // The desk is holding the row for another participant, not a local seat.
+  const guest = { participant: 'device:pc', pc: 'dev_guest', name: 'Guest', personId: 'user:32' };
+  writeCallRow(a.s, row, r => ({ ...r, holderOut: true, joined: [guest] }));
+  sync(false);
+  assert.equal(requestRoom(a.s, chat, call, ben), 'denied');
+  assert.equal(b.log.attach(chat, call, b.device).kind, 'join');
+  const here = { participant: 'device:pc', pc: laptop, name: 'Laptop', personId: owner };
+  writeCallRow(a.s, row, r => ({ ...r, joined: [guest, here] }));
+  sync(false);
+  assert.equal(requestRoom(a.s, chat, call, ben), 'pending');
+  assert.deepEqual(topicFor(a.s, chat, call, owner)?.requests, [], 'desk is still out');
+  const requests = (await read())!.requests;
+  assert.equal(requests.length, 2);
+  assert.equal(await allow(requestId), 'approved');
+  assert.ok(granted(a.s, chat, call, 'agent', ada));
+  b.log.end(call, b.device.key);
+  assert.equal(await allow(requests[1].requestId), 'denied', 'desk row has not caught up yet');
+  assert.equal(granted(a.s, chat, call, 'agent', ben), false);
 });
 
 test('a change at the new holder takes priority over a delayed transfer', async t => {

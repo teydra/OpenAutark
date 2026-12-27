@@ -82,7 +82,7 @@ function request(s: RuntimeServices, room: Current, kind: Kind, id: string): Roo
   return 'pending';
 }
 
-export function topicFor(s: RuntimeServices, chat: string, call: string, person: string): RoomTopic | undefined {
+export function topicFor(s: RuntimeServices, chat: string, call: string, person: string, pc?: string): RoomTopic | undefined {
   const room = currentRoom(s, chat, call);
   if (!room?.who('person', person)) return;
   const queue = pending(s, room), own = queue.get(key('person', person));
@@ -92,7 +92,7 @@ export function topicFor(s: RuntimeServices, chat: string, call: string, person:
   if (state !== 'ready') dismiss(s, room, 'person', person);
   const offer = state === 'ready' && suggestion(s, room, 'person', person);
   const question = inside && roomQuestion(s, chat, call, person);
-  const requests = person !== room.host || !inside ? [] : [...queue.values()].flatMap(({ kind, id, requestId, denied }) => {
+  const requests = person !== room.host || !room.canApprove(pc) || !inside ? [] : [...queue.values()].flatMap(({ kind, id, requestId, denied }) => {
     const who = room.who(kind, id);
     return !who || denied ? [] : [{ kind, requestId, name: who.name }];
   });
@@ -100,7 +100,7 @@ export function topicFor(s: RuntimeServices, chat: string, call: string, person:
     ...(offer ? { offer } : {}), ...(question ? { question } : {}) };
 }
 
-export function replyFor(s: RuntimeServices, chat: string, call: string, person: string, reply: RoomReply): RoomAnswer {
+export function replyFor(s: RuntimeServices, chat: string, call: string, person: string, reply: RoomReply, pc?: string): RoomAnswer {
   const room = currentRoom(s, chat, call);
   if (!room || !room.who('person', person)) return refused();
   const { action, requestId, text } = reply;
@@ -115,7 +115,7 @@ export function replyFor(s: RuntimeServices, chat: string, call: string, person:
     if (action === 'answer' && (!text?.trim() || text.length > 2000)) return refused();
     return replyQuestion(s, chat, call, person, requestId, action === 'answer' ? text!.trim() : undefined) ? 'approved' : refused();
   }
-  if (room.host !== person || (action !== 'allow' && action !== 'deny')) return refused();
+  if (room.host !== person || !room.canApprove(pc) || (action !== 'allow' && action !== 'deny')) return refused();
   const queue = pending(s, room);
   const item = [...queue.values()].find(k => k.requestId === requestId && !k.denied);
   if (!item) return refused();

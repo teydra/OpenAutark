@@ -62,7 +62,7 @@ export function sendTransfer(s: RuntimeServices, row: Message, next: CallRecord,
     const room = s.chats.get(chat), live = callHub(s)?.state(call);
     if (!room?.chatRef || roomEntry(room) !== 'ask' || live?.conversationId !== chat || live.state !== 'running'
       || live.startedAt !== next.startedAt) return;
-    const roster = roomRoster(s, chat);
+    const roster = roomRoster(s, chat, undefined, { admission: true });
     if (!roster.some(r => r.kind === 'person' && r.id === person)) return;
     const allowed = new Set(roster.filter(r => r.kind === 'agent').map(r => r.id));
     const seats: Seat[] = [];
@@ -97,7 +97,7 @@ export function registerTransferPeer(s: RuntimeServices, log: CallLog): void {
         || !log.live(chat, call, row.participant.slice('device:'.length))
         || !room || room.chatRef !== ref || roomEntry(room) !== 'ask' || !hub
         || live?.conversationId !== chat || live.startedAt !== at || live.state !== 'running') return null;
-      const roster = roomRoster(s, chat);
+      const roster = roomRoster(s, chat, undefined, { admission: true });
       if (!roster.some(r => r.kind === 'person' && r.id === person)) return null;
       const allowed = new Set(roster.filter(r => r.kind === 'agent').map(r => r.id));
       for (const seat of seats) {
