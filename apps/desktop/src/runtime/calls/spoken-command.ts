@@ -41,7 +41,7 @@ import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-mode
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NAME_WORDS, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { byPlaceOrNumber } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -199,14 +199,13 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const named = target ? own.findLastIndex((piece) => heardNames(plain(piece), [target]).length > 0) : 0;
     const ahead = untaken(before || after ? pieces(before) : own.slice(0, Math.max(0, named)), own.length, back);
     const words = plain(ahead).filter((word) => !FILLER.has(word)).length;
-    return words > 1 || (words && ENDS.test(ahead)) ? `${ahead} ${untaken(behind, behind.length, back)}`.trim() : '';
+    return [words > 1 || (words && ENDS.test(ahead)) ? ahead : '', untaken(behind, behind.length, back)].join(' ').trim();
   };
-  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back. All of them, when the order itself says more than to call (saysMore). */
+  /** … beside a question back, which nobody may answer: the phone keeps these words then. "The tiles come tomorrow. Call Thomas. No, klar." lost them (24.12.2026). An older phone could not give them back, so there nothing is asked. All of them, when the order itself says more than to call (saysMore). */
   const keptBy = (text: string, reading: SpokenReading, target?: CallTarget, others: readonly CallTarget[] = []) => {
-    if (!reading.back && !input.places) return '';
-    const own = pieces(text), among = target ? [target] : [];
-    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0);
-    return !reading.back && saysMore(plain(own.slice(Math.max(0, from)).join('')), [...among, ...others]) ? text : keptOf(text, reading, target);
+    const own = pieces(text), among = target ? [target] : [], kept = keptOf(text, reading, target);
+    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0), order = orderForDraft(own, Math.max(0, from), kept);
+    return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : kept;
   };
   /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
   const callOf = (target: CallTarget, reading: SpokenReading, text: string): SpokenCommand => {
@@ -411,8 +410,8 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const byModel = (command: SpokenCommand): SpokenCommand => (command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: they are kept
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
-  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
-  const only = (these: readonly string[], no: boolean) => said.every((word) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word)));
+  /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read, unless who is meant comes behind it ("The second one. No." rang her) – and so is "call Thomas" where a message was asked about: it would be posted. */
+  const only = (these: readonly string[], no: boolean) => said.every((word, n) => these.includes(word) || (FILLER.has(word) && !(action === 'tell' && RINGS.has(word))) || AROUND.has(word) || YES.test(word) || (no && NO.test(word) && said.slice(n + 1).some((next) => these.includes(next))));
   const named = wordsOf(heardNames(said, among)); // "Anna, the second one"
   const picked = byPlaceOrNumber(said, among, all, named, only);
   if (picked && 'pick' in picked) return done(picked.pick);
