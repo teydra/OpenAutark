@@ -295,6 +295,13 @@ test('the check: each stored raw figure beside the source now, with its link; an
   assert.equal(compare(twice(1400, 1420), twice(1420, 1400), ['Claude Opus 5.6'], opus, []).differ, 0, 'the order of two rows of one name is no change');
   for (const now of [[1410, 1420], [1420], [1420, 1420]]) assert.equal(compare(twice(1400, 1420), twice(...now), ['Claude Opus 5.6'], opus, []).differ, 1, `1400 and 1420 → ${now.join(' and ')}`);
 
+  // two snapshots of one model share a name in the table, not a key: each row is compared with its own figures
+  const nova = (snapshot: number): Answers => ({ arena: { date: '2026-12-22', figures: [{ name: 'Nova 5 (High)', effort: 'high', score: 1 }, { name: 'Nova 5 (20261101, High)', effort: 'high', score: snapshot }] } });
+  const novas = matchModels(nova(2)).models as unknown as Row[];
+  assert.deepEqual(novas.map((entry) => entry.name), ['Nova 5', 'Nova 5']);
+  assert.equal(compare(nova(2), nova(2), novas, novas, []).differ, 0);
+  assert.equal(compare(nova(2), nova(9), novas, novas, []).differ, 1, 'the snapshot changed');
+
   // a name without its maker meets its row as in the table: Arena's "Hy4 (High)" is AA's "Tencent Hy4"
   const hy: Answers = { aa: { date: '2026-12-19', figures: [{ name: 'Tencent Hy4', score: 40 }] }, arena: { date: '2026-12-18', figures: [{ name: 'Hy4 (High)', org: 'tencent', effort: 'high', score: 0.5 }] } };
   const { keyFor } = matchModels(hy);

@@ -1,6 +1,5 @@
 // Checks the model table's raw figures against the sources as they stand now (20.12.2026): for every model in the table, or
-// the ones --model names, each
-// source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa (the
+// the ones --model names, each source's figures as the table was built from them – table.json's `sources`; AA's from the answer given with --aa (the
 // openrouter-aa.json a table.mts --save run kept on this PC), as no AA figure is published (21.12.2026) – beside the same
 // source read now, and the table's Arena first places beside Arena's. Each raw value is printed with its link; exit 1 when
 // one differs or a source cannot be read.
@@ -51,11 +50,12 @@ export type Now<T> = T | { error: string };
 const failed = <T,>(now: Now<T>): now is { error: string } => typeof now === 'object' && now !== null && 'error' in now && typeof (now as { error: unknown }).error === 'string';
 
 /**
- * The raw figures of each model in `models`, source by source, as stored and as read now, and Arena's first places as the
- * table names them and as Arena ranks now; `differ` counts each figure that changed, came, went or could not be read. A
+ * The raw figures of each model in `models` (a name, or a row of the table: two snapshots of one model can share a name,
+ * never a key), source by source, as stored and as read now, and Arena's first places as the table names them and as Arena
+ * ranks now; `differ` counts each figure that changed, came, went or could not be read. A
  * source in `unnamed` shows only that its figures are the same or differ, not what they are.
  */
-export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answer>>>, models: readonly string[], rows: readonly Row[], firsts: Now<readonly First[]>, unnamed: readonly SourceId[] = []): { lines: string[]; differ: number } {
+export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answer>>>, models: readonly (string | Row)[], rows: readonly Row[], firsts: Now<readonly First[]>, unnamed: readonly SourceId[] = []): { lines: string[]; differ: number } {
   const lines: string[] = [];
   let differ = 0;
   const mark = (same: boolean) => {
@@ -64,8 +64,8 @@ export function compare(stored: Answers, now: Partial<Record<SourceId, Now<Answe
   };
   // the keys the table gave: a name without its maker meets its row as it did there ("Hy4 (High)" → "tencent hy4")
   const { keyFor } = matchModels(stored);
-  for (const name of models) {
-    const key = keyFor(name);
+  for (const model of models) {
+    const { name, key } = typeof model === 'string' ? { name: model, key: keyFor(model) } : model;
     const row = rows.find((entry) => entry.key === key);
     lines.push('', `${name}${row ? '' : ' – not in the table'}`);
     if (!row) differ += 1;
@@ -141,7 +141,7 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
   }
   const firsts = await reading(async () => FIRSTS.read(recorded ? readFileSync(path.join(recorded, FIRSTS.file), 'utf8') : await FIRSTS.text()), recorded ? 1 : TRIES);
   // no model is named here: a new one is checked from the day the table has it (26.12.2026)
-  const models = values.model?.length ? values.model : rows.map((row) => row.name);
+  const models = values.model?.length ? values.model : rows;
   const compared = compare(stored, now, models, rows, firsts, env.GITHUB_ACTIONS === 'true' ? ['aa'] : []);
   const differ = compared.differ + (notBuiltFrom ? 1 : 0) + (models.length ? 0 : 1);
   const shown = path.relative(process.cwd(), file);
@@ -149,7 +149,7 @@ export async function main(args: readonly string[], env: Env, print: (line: stri
   if (notBuiltFrom) print(`✖ ${SOURCES.aa.name}: ${values.aa} is not the answer the table was built from (${digest ? 'its digest differs' : 'the table names none'}) – ${linkOf('aa')}`);
   if (!models.length) print('✖ no model to check: the table has no row.');
   for (const line of [...compared.lines, '']) print(line);
-  print(differ ? `✖ ${differ} value(s) differ from the sources now: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
+  print(differ ? `✖ ${differ} value(s) differ from the sources now or could not be read: rebuild the table (table.mts) or look into the source.` : '✔ Every raw value matches the sources now.');
   return differ ? 1 : 0;
 }
 
