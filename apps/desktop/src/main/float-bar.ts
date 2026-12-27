@@ -43,7 +43,7 @@ export class FloatBar {
   private note: string | undefined;
   private done = false;
   private clientId = randomUUID();
-  private busy = false;
+  private busy = false; private posting = Promise.resolve();
   private details: QuickLine[] | null = null; private detailsRound = 0; // the quick area: open with its lines, or closed
   private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
   /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
@@ -350,7 +350,7 @@ export class FloatBar {
    */
   private async quick(wav: string): Promise<void> {
     const shot = this.holdShot;
-    this.holdShot = null;
+    this.holdShot = null; await this.posting; // a send still running takes its words off the draft before it is set aside
     const before = { shots: this.shots, text: this.text, clientId: this.clientId, autoShot: this.autoShot };
     this.shots = shot ? [shot] : [];
     this.text = '';
@@ -407,7 +407,7 @@ export class FloatBar {
     if (this.busy) return;
     const words = (this.text = text.slice(0, LINE_TEXT_MAX)).trim(), shots = bare ? [] : [...this.shots]; // what is added while the post runs stays
     if (!words && !shots.length && (bare || !this.held.list.length)) { this.note = 'Type or say what should be done.'; return; }
-    this.busy = true;
+    this.busy = true; let posted = (): void => {}; this.posting = new Promise((done) => { posted = done; });
     const audio = bare ? [] : [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send
     try {
       const attachments: Array<{ fileId: string; name: string }> = [];
@@ -439,7 +439,7 @@ export class FloatBar {
       this.note = 'Not sent: ' + message(error);
       this.deps.log(`float bar post failed: ${message(error)}`);
     } finally {
-      this.busy = false;
+      this.busy = false; posted();
     }
   }
 }

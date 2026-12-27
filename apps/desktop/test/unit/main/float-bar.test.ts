@@ -241,6 +241,16 @@ test('a hold keeps an open draft apart; nothing heard opens the panel with the h
   assert.equal(silent.calls.some((call) => call.method === 'tasks.addLine'), false);
 });
 
+test('a hold during a send waits for it: the sent draft does not come back', async () => {
+  const { bar, calls } = rig();
+  await bar.act({ act: 'open' });
+  const sending = bar.act({ act: 'send', text: 'buy milk', bare: true });
+  await bar.act({ act: 'hold' });
+  await Promise.all([sending, bar.act({ act: 'quick', wav: WAV })]);
+  assert.equal(bar.view().text, '');
+  assert.equal(calls.filter((call) => call.method === 'tasks.addLine').length, 2);
+});
+
 test('a drag keeps the look\'s own size even when the window reports a grown one', async () => {
   const { bar, bounds } = rig();
   await bar.act({ act: 'move', x: 500, y: 300 });

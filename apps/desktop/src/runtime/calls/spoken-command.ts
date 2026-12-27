@@ -410,7 +410,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, all: readonly Call
   const among = asked.among.map((id) => all.find((target) => target.id === id)).filter((target) => target !== undefined);
   const kindOf = (target: CallTarget) => (action !== 'tell' && among.includes(target) ? action : target.room || running.has(target.id) ? 'join' : 'call');
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
-  const byModel = (command: SpokenCommand): SpokenCommand => (about && command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: waiting words keep them
+  const byModel = (command: SpokenCommand): SpokenCommand => (command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: they are kept
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read – and so is "call Thomas" where a message was asked about: it would be posted. */
