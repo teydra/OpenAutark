@@ -48,6 +48,8 @@ declare module '../contracts/models.ts' {
     loginReturn?(id: string, query: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the away sign-in this device started that still waits for the person. */
     pendingLogin?(device: string): ({ id: string; url: string } & AwaySignIn) | undefined;
+    /** 3.1.93 (optional like loginCode): the person closed the sheet; `ended`: the program ended with it. */
+    cancelLogin?(id: string, device?: string): Promise<{ ended: boolean }>;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */
     useReset?(id: string, creditId?: string): Promise<ResetOutcome>;
     /** B-044 (optional like useReset): an API endpoint's models and one tiny chat turn, before it is saved (endpoint-test.ts). */

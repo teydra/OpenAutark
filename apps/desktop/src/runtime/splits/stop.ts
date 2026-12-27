@@ -19,7 +19,7 @@ import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { SELF_STOPPED } from './ended.ts';
 import { cancelSplitWakes, groupEnded, outlivesChat, returned } from './gather.ts';
-import { hush, stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
+import { hush, restForMove, stopFor, stopsAt, toPause, toRest, type StopHow, type StopQuery } from './stay-life.ts';
 import { resting, stayOf, stays, stopStay } from './stays.ts';
 
 export const PERSON_STOPPED = 'Stopped by the person.';
@@ -109,7 +109,7 @@ export function stopParts(core: SplitCore, act: StopActs, q: StopQuery, by: stri
     for (const split of live) {
       const verdict = group.status === 'pending' ? 'end' : stopFor(stayOf(core.deps.db, split.id), q, how);
       const done = verdict === 'cut' ? cutPart(core, act, split, why, { later: how.later === true, closed: q.taskId !== undefined }) : verdict === 'end' ? 'ends' : 'left';
-      if (done === 'ends') { act.end(split, why); over.push(split); } else stay = true;
+      if (done === 'ends') { restForMove(core, split, why); act.end(split, why); over.push(split); } else stay = true;
       if (done === 'left') continue;
       count++;
       changed.add(group.id);

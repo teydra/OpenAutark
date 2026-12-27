@@ -6,6 +6,7 @@
 // Never: duplicates message text anywhere else (tasks reference messages by id) – except a call row's transcript lines
 // (shared/model/call.ts), kept in step by runtime/calls/call-log.ts.
 
+import type { AppCallSource } from './app-calls.ts';
 import type { StepKind } from '../text/step-label.ts';
 import type { TextMarks } from '../voice/marks.ts';
 import type { SpokenFrom } from '../voice/spoken-from.ts';
@@ -30,6 +31,7 @@ export const GUEST_ACCESS: readonly GuestAccess[] = ['ask', 'direct', 'off'];
 
 export interface ConversationSettings {
   room?: true;
+  meeting?: 'restricted'; // a meeting for invited people and agents only: it has no room, membership is the lock (shared/model/meeting.ts)
   guests?: GuestAccess; // a meeting's guests (absent = 'ask'; ui/meeting/guest-host.ts)
   everyone?: boolean; // everyone in the company is a member, people who join later too (runtime/chat/everyone.ts); agents are not
   outsideLink?: string; // this meeting's own https link on Google Meet, Teams or Zoom (shared/model/meeting-addresses.ts outsideLinkOf)
@@ -307,6 +309,10 @@ export interface ConversationSettings {
   keep?: KeepTime;
   /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
   keepSince?: number;
+  /** A meeting made for one call, archived when it ends – runtime only. */
+  temporary?: boolean;
+  /** Where that call comes from – runtime only. */
+  source?: AppCallSource;
 }
 
 /** Older messages go once a day, the last ten always stay. */

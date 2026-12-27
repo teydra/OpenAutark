@@ -1,16 +1,17 @@
 // The runtime's own git calls (split worktrees): one GitRunner per services object (gitOf). It runs the git found on
 // PATH by absolute path – never one from a PATH entry inside the workspace or a relative one (Windows searches the
 // process folder first), and on Windows git itself instead of its wrapper (itself.ts) – without a shell, in the temp
-// folder, below normal priority, non-interactive (no prompt, pager or editor) with -c flags that turn submodule
-// recursion, colour and auto-gc off. Each call has a timeout (killed then, on Windows with its process tree) and an
-// output cap (a timed-out probe throws 'timeout'); at most two git processes run at once and `serial` runs one
-// operation per repository at a time.
+// folder, non-interactive (no prompt, pager or editor) with -c flags that turn submodule recursion, colour and
+// auto-gc off. Each call has a timeout (killed then, on Windows with its process tree) and an output cap (a timed-out
+// probe throws 'timeout'); at most two git processes run at once and `serial` runs one operation per repository at a
+// time.
+// A call keeps normal priority, because a part or a cloud start waits on it. 26.12.2026 (6.1.41): below normal, on a
+// processor core that one ordinary program kept busy, no git rev-parse HEAD ended within 15 s (0 of 4); at normal all did.
 // Owns: spawning git, its flags, caps and queues. Never: runs git through a shell, inherits a GIT_DIR, pushes or
-// fetches.
+// fetches, lowers a call's priority.
 
 import { spawn as nodeSpawn } from '../../host/child-process.ts';
 import { realpathSync, statSync } from 'node:fs';
-import * as nodeOs from 'node:os';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Paths, RuntimeServices } from '../contracts.ts';
@@ -206,7 +207,6 @@ export class GitRunner {
         resolve({ code: null, stdout: '', stderr: String((error as Error).message ?? error), timedOut: false });
         return;
       }
-      if (child.pid) { try { nodeOs.setPriority(child.pid, nodeOs.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ } }
       const out = capped(max);
       const err = capped(max);
       child.stdout?.on('data', out.add);

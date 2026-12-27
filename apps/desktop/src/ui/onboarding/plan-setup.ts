@@ -17,7 +17,7 @@
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { Account, CliDownload, DetectionReport } from '../../shared/model/providers.ts';
-import { appOpens, openAwaySignIn } from '../settings/away-sign-in.ts';
+import { appOpens, cancelledMeanwhile, onAwayCancel, openAwaySignIn } from '../settings/away-sign-in.ts';
 
 export type PlanProvider = 'codex' | 'claude' | 'antigravity';
 
@@ -158,6 +158,8 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     };
     abortWait = () => finish('cancelled');
     waitingFor = id;
+    // 3.1.93: the X on the phone's sheet cancels the sign-in: the line under the tile goes with it
+    stops.push(onAwayCancel((gone) => { if (gone !== id) return; show({ step: 'sign-in', text: '' }); cancelled = true; finish('cancelled'); }));
     stops.push(env.focus(() => { void env.rpc.recheck().catch(() => undefined); }));
     const off = env.accounts.subscribe((list) => {
       const account = list.find((entry) => entry.id === id);
@@ -235,6 +237,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       const id = cancelled ? undefined : waitingFor;
       if (!id) return undefined;
       const started = await env.rpc.login(id).catch(() => undefined);
+      if (cancelledMeanwhile(id) || cancelled) return null; // the X, or the card let go, while this call was out
       const shown = started?.url ? started : returning;
       if (shown && appOpens(shown) && openAwaySignIn(id, shown)) return null;
       return typeof started?.url === 'string' ? started.url : undefined;

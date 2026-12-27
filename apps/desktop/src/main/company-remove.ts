@@ -15,7 +15,8 @@
 // bin, the start registration and the notice), deletes a company's data itself, or moves a company that still runs.
 // 21.12.2026: before the bin its wake helper ends too (unwake, wake-cleanup.ts): a helper still running made the folder
 // again for its log, and the company came back in the list as "Unnamed company".
-// 22.12.2026: the only company on this PC goes like any other; a new empty one, in a folder of its own, takes its place.
+// 22.12.2026: the only company on this PC goes like any other; a new empty one, in a folder of its own, takes its place –
+// for the same user where that one was added on this PC (root/profiles.ts ownUser does so for every other new company).
 // And the bin can be undone: which folder went with which mark is kept beside the companies (BINNED_FILE), so one the
 // person put back is no removal left to do – it loses its mark and is a company again (returnedCompanies, at every start
 // before a company is picked, and before every sweep); the first company's data returns to the app's own folder.
@@ -26,7 +27,8 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
-import { FIRST_FOLDER, folderOf, isCompanyId, REMOVED_FILE } from '../shared/model/companies.ts';
+import { FIRST_FOLDER, folderOf, isCompanyId, LOCAL_PROFILE_FILE, REMOVED_FILE } from '../shared/model/companies.ts';
+import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf } from './companies.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
@@ -42,13 +44,29 @@ export interface RemoveDeps extends TimerHooks {
   quit(): void; // this app; called on the next tick, after the answer went out
   call(dir: string, id: string | null): Promise<boolean>; // asks another running company to remove itself (companies.ts callCompany)
   sweep(): void; // sweepRemoved in the background
+  usersOn?: boolean; // LOCAL_USERS_ON, a test sets it
 }
 
 /** A removal asked for this recently is told when it fails; an older mark's next try only goes into the log. */
 const TOLD_MS = 10 * 60_000;
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 const isDir = (dir: string): boolean => { try { return statSync(dir).isDirectory(); } catch { return false; } };
 const folderFor = (companies: Companies, id: string | null): string => (id === null ? companies.first : path.join(companies.dir, id));
+
+/** The new company in the last one's place, bound to that one's user if they were added here; else it names nobody, as ever. */
+function inItsPlace(dir: string, gone: string, usersOn: boolean): string {
+  const next = newCompanyFolder(dir);
+  if (!usersOn) return next;
+  try {
+    const { id, storeId } = JSON.parse(readFileSync(path.join(gone, LOCAL_PROFILE_FILE), 'utf8')) as { id?: unknown; storeId?: unknown };
+    if (typeof id === 'string' && UUID.test(id) && typeof storeId === 'string' && isDir(path.join(dir, '.profiles', 'local', id))) {
+      writeFileSync(path.join(dir, next, LOCAL_PROFILE_FILE), JSON.stringify({ id, storeId }), { flag: 'wx' });
+    }
+  } catch { /* nobody it can name */ }
+  return next;
+}
 
 /** Host op company.remove: marks the company, then it ends (this one: after the answer) and the sweep moves its folder. */
 export async function removeCompany(args: HostOps['company.remove']['args'], deps: RemoveDeps): Promise<HostOps['company.remove']['result']> {
@@ -66,7 +84,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
     if (visible || !left.length) {
       const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
       try {
-        const next = running.length ? running[0] : left.length ? left[0] : newCompanyFolder(deps.companies.dir); // the first company's id is null: no ?? here
+        const next = running.length ? running[0] : left.length ? left[0] : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
         deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
       } catch { /* the person opens it from the tray; this one still goes */ }
     }

@@ -126,8 +126,8 @@ export interface Held {
   levels?: Level[];
   /** When its device last said that somebody speaks into the microphone (MIC_LOUD). */
   loudAt?: number;
-  /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
-  lastTurn?: { handed: number; at?: number; none?: true };
+  /** Its last turn: when the call ended (`from`), what it handed over, and when the turn began (`at`; absent: none was due). `none`: another call wants the voice, so none begins and one that runs ends soon. */
+  lastTurn?: { from: number; handed: number; at?: number; none?: true };
 }
 
 /** A Held's fields that start empty. */

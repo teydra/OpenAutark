@@ -52,7 +52,7 @@ export interface EventMap {
   /** The owner's unsent task line changed (shared/model/task-draft.ts): ids only, read it with tasks.draft (topic system – the one the phone's app holds; never a person of the organisation). */
   'task.draft': { store: string; rev: number; save: string };
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
-  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
+  'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string; notDevice?: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
@@ -94,6 +94,8 @@ export interface EventMap {
   // system
   'settings.updated': Settings;
   'device.upserted': Device;
+  /** A user or device entry changed here or arrived by sync (runtime/numbers). */
+  'numbers.changed': { list: 'users' | 'devices'; n: number };
   /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
   'link.up': { deviceId: string };
   /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
@@ -131,6 +133,8 @@ export interface EventMap {
     /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts).
      *  With `tag` the windows drop the toast under it too: a request to join that ended, its id as `taskId` (runtime/devices/join-notices.ts). */
     clear?: boolean;
+    /** This device gets no copy (the phone that itself has the call). */
+    notDevice?: string;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;

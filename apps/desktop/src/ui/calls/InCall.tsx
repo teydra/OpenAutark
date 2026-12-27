@@ -65,11 +65,11 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const muted = callMuted.value;
   const conversation = voiceSessions.value.some((session) => session.conversationId === state.conversationId); // the chat's plain voice conversation runs here
   const connecting = legConnecting(state.conversationId) || (!state.voice && !conversation); // nobody hears the person yet: the title says so, not a clock
-  // the word under the title once this device's voice is up: Listening / Speaking (call-card-model.ts has the words); with the link down
+  // the word under the title once this device's voice is up: Listening / Speaking, or that the microphone gives no sound (call-card-model.ts has the words); with the link down
   // it is none (the card says "Connection lost"). Speaking follows the screen's 1 s clock above – the word may lag the voice by a second.
   const phase = callLinkLost.value ? 'lost' : connecting ? 'connecting' : callPhaseOf(state.conversationId, playMeter.playing(performance.now()));
   const unheard = voiceSessions.value.some((session) => session.conversationId === state.conversationId && session.unheard);
-  const word = (phase === 'listening' && !unheard) || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
+  const word = (phase === 'listening' && !unheard) || phase === 'speaking' || phase === 'deaf' ? statusLine(phase, undefined, now) : undefined;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   // 3.4.69: no model can answer because paid use is off – the card's note (runtime/calls/no-lane.ts) with the Allow of the AI notice, until paid use is on

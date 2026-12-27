@@ -78,26 +78,32 @@ function plainName(name: string): string {
 }
 
 /** Gives the finished copy its name; a taken one gets a number. */
-async function settle(coming: string, plugins: string, name: string): Promise<string> {
-  for (let tries = 0; ; tries++) {
+export async function settle(coming: string, plugins: string, name: string): Promise<string> {
+  return whenFree(async () => {
     const taken = new Set((await readdir(plugins)).map((item) => item.toLowerCase()));
     let id = name;
     for (let number = 2; taken.has(id.toLowerCase()); number++) id = `${name}-${number}`;
-    try {
-      await rename(coming, path.join(plugins, id));
-      return id;
-    } catch (error) {
-      // Windows holds a folder for a moment while a virus check reads the new files.
+    await rename(coming, path.join(plugins, id));
+    return id;
+  });
+}
+
+/** Moves a folder, once whatever holds it for a moment has let go of it. */
+export const moveFolder = (from: string, to: string): Promise<void> => whenFree(() => rename(from, to));
+
+/** Windows holds a folder for a moment while a virus check reads the new files. */
+async function whenFree<T>(move: () => Promise<T>): Promise<T> {
+  for (let tries = 0; ; tries++) {
+    try { return await move(); } catch (error) {
       if (tries >= 5 || !['EPERM', 'EACCES', 'EBUSY', 'EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       await new Promise((resolve) => setTimeout(resolve, 100 * (tries + 1)));
     }
   }
 }
 
-/** Takes a listed plugin's folder away: into the Recycle Bin, without one to <plugins>/.removed. */
-export async function binFolder(folder: string, trash: ((path: string) => Promise<void>) | undefined): Promise<void> {
+/** Takes a listed plugin's folder away: into the Recycle Bin, without one to `removed`, which is <plugins>/.removed. */
+export async function binFolder(folder: string, trash: ((path: string) => Promise<void>) | undefined, removed = path.join(path.dirname(folder), '.removed')): Promise<void> {
   if (!trash) {
-    const removed = path.join(path.dirname(folder), '.removed');
     try {
       await mkdir(removed, { recursive: true });
       await settle(folder, removed, path.basename(folder));

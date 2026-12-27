@@ -91,6 +91,7 @@ test('a phone on a secure transport: every control the owner has (Einfach-Runde 
   assert.equal(blockedNote('secrets.list'), undefined, 'B-078: a paired phone holds permissions (secure transport)');
   assert.equal(can('accounts.login'), true);
   assert.equal(can('accounts.loginCode'), true, 'B-091: the Claude page\'s code from the phone');
+  assert.equal(can('accounts.cancelLogin'), true, '3.1.93: the X on the sheet');
   assert.equal(blockedNote('agents.create'), undefined);
   // 12.11.2026 (mobile settings, owner "Einstellungen am Handy vollständig"): a secure owner phone edits and deletes catalog
   // entries; 16.11.2026 it exports them too (the file is written on the PC). Einfach-Runde 2: phone access itself too.

@@ -45,6 +45,7 @@ import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { inspectTools } from './inspect-tools.ts';
 import { snapshotTool } from './snapshot-tool.ts';
+import { moonTool } from './moon-tool.ts';
 import { secretTools } from './secret-tools.ts';
 import { otherPcTabs } from './other-pc-tabs.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -230,7 +231,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1, maxLength: 4000, description: 'A stored link with a token works as secret://<id>.' },
-        newTab: { type: 'boolean', description: 'Else the current tab (in chat or global: my preview tab).' },
+        newTab: { type: 'boolean', description: 'Else my own current tab (in chat or global: my preview tab).' },
         tab: TAB_PROP,
         where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'Default where I last worked here.' },
       },
@@ -253,7 +254,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
         const result = await sideCall(ctx, { action: 'open', url, ...(newTab === undefined ? {} : { newTab }), ...sideOn(ctx, place, on) });
         const page = sidePage(result);
         const head = result.shown === false ? notShown(place) : undefined; // 6A2/8-1.13: never "it is in your pane" when it is not
-        return { ...text(mask(pageText(ctx, place, page, result.text ?? '', head))), structured: { url: mask(page.url), tab: page.tab, ...(result.shown === undefined ? {} : { shown: result.shown }) } };
+        const tidy = result.leftovers?.length ? `\nYou still have ${result.leftovers.length} other tabs of your own open here (${result.leftovers.join(', ')}): close those you no longer need with browser.tabs. Tabs that are not yours stay open.` : '';
+        return { ...text(mask(pageText(ctx, place, page, result.text ?? '', head)) + tidy), structured: { url: mask(page.url), tab: page.tab, ...(result.shown === undefined ? {} : { shown: result.shown }) } };
       }
       const state = await browser.open(ctx.agent.id, { url, newTab: args.newTab, tab: args.tab, use: useOf(ctx) });
       return { ...text(mask(pageText(ctx, place, state, state.snapshot))), structured: { url: mask(state.url), tab: state.tab } };
@@ -310,10 +312,10 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  const tabs = defineTool<{ close?: string; activate?: string; where?: On['where'] }>({
+  const tabs = defineTool<{ close?: string; activate?: string; asked?: boolean; where?: On['where'] }>({
     name: 'browser.tabs',
-    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I also see that area's tabs on the person's other PCs, which is what the people there have open.",
-    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
+    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I close only tabs listed as yours (I opened them and nobody else took them over); another one only when the person asked me to (asked: true). There I also see that area's tabs on the person's other PCs, which is what the people there have open.",
+    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, asked: { type: 'boolean', description: 'The person asked me to close this tab, though it is not mine.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),
@@ -322,8 +324,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       if (place !== 'own') {
         if (args.activate) throw new Error('Pass tab to work in another of these tabs.');
         const { space } = sideOn(ctx, place, {});
-        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space } : { action: 'tabs', space });
-        const lines = (result.tabs ?? []).map((tab) => `- ${tab.id}${tab.active ? ' (the person looks at it)' : ''} · ${tab.url} · "${tab.title}"${tab.by ? ` · opened by ${tab.by}` : ''}`);
+        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space, ...(args.asked ? { asked: true } : {}) } : { action: 'tabs', space });
+        const lines = (result.tabs ?? []).map((tab) => `- ${tab.id}${tab.active ? ' (the person looks at it)' : ''} · ${tab.url} · "${tab.title}"${tab.mine ? ' · yours' : tab.by ? ` · opened by ${tab.by}` : ''}`);
         const others = args.close ? [] : otherPcTabs(ctx.services, space ?? GLOBAL_SPACE);
         return { ...text([lines.length ? lines.join('\n') : 'No open tabs.', ...others].join('\n')), structured: { tabs: result.tabs ?? [] } };
       }
@@ -335,5 +337,5 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  return [open, snapshotTool(browser, places), act, screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
+  return [open, snapshotTool(browser, places), act, moonTool(browser, places), screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
 }

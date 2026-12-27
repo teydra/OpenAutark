@@ -45,24 +45,31 @@ export const isKey = (value: unknown): value is string => typeof value === 'stri
 /** Whether `value` is the one spelling of a signature and does not begin with a point of small order. */
 export const isSig = (value: unknown): value is string => typeof value === 'string' && SIG.test(value) && isPlain(fromB64url(value).subarray(0, 32));
 
-/** Keys found in the main group, so that each is worked out once and not for every signature of it. */
+/** Points found in the main group - keys, and what signatures begin with - so that each is worked out once and not at every check. */
 const ordinary = new Set<string>();
-const MOST_ORDINARY = 2_000;
+const MOST_ORDINARY = 4_000;
+
+function inGroup(point: Uint8Array): boolean {
+  const name = hex(point);
+  if (ordinary.has(name)) return true;
+  if (!inMainGroup(point)) return false;
+  if (ordinary.size >= MOST_ORDINARY) ordinary.clear();
+  ordinary.add(name);
+  return true;
+}
+
+/** What counts beside a library's yes: a second half below the group order, and no small part in the signature's point or in the key. */
+export const countsBeside = (key: Uint8Array, sig: Uint8Array): boolean =>
+  numberIn(sig.subarray(32)) < ORDER && inGroup(sig.subarray(0, 32)) && inGroup(key);
 
 /**
  * Whether `key` signed exactly `text`. Of the rest the library is asked first because it is far faster: only a signature it takes
- * costs the few milliseconds of the main group, and the runtime keeps what it has checked.
+ * costs the few milliseconds of the main group, once for each point, and the runtime keeps what it has checked.
  */
 export function signedBy(verify: Verify, key: string, text: string, sig: string): boolean {
   if (!isKey(key) || !isSig(sig)) return false;
   try {
     const [pub, raw] = [fromB64url(key), fromB64url(sig)];
-    if (!verify(pub, text, raw)) return false;
-    if (numberIn(raw.subarray(32)) >= ORDER || !inMainGroup(raw.subarray(0, 32))) return false;
-    if (ordinary.has(key)) return true;
-    if (!inMainGroup(pub)) return false;
-    if (ordinary.size >= MOST_ORDINARY) ordinary.clear();
-    ordinary.add(key);
-    return true;
+    return verify(pub, text, raw) && countsBeside(pub, raw);
   } catch { return false; }
 }

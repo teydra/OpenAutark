@@ -1,0 +1,24 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "agents",
+  "title": "I was wrong: test agents that run side by side can read each other's answers",
+  "short": "We compared four models with helper agents of one group. The group shared its results, so later agents had read earlier answers. We had to throw the whole test away.",
+  "way": "give each test agent a group of its own, one after another",
+  "expected": "Agents that I start side by side know nothing of each other, so each answer is independent.",
+  "got": "Four models got the same six tasks. All ran as parts of one group, and the tool showed each part the results of the others. Later agents had read earlier answers. No number of the test could be used.",
+  "why": "The tool shares results on purpose, because parts of one job should help each other. For a test that same help is a leak.",
+  "fix": "Look at it this way: before a test, ask what each agent can see, not only what you told it.\nOne group for each test agent, one after another.\nAn empty folder for each. No word about the other agents in the task.\nThen read the first run whole and look for anything it could only know from another one.",
+  "check": "Put a made-up word into the first answer. If a later agent knows it, they share something.",
+  "applies": "Tests with several agents or sub-agents that share a group, a folder, a memory or a chat.",
+  "how": "did",
+  "sources": [],
+  "missing": "Seen with one agent tool. Others may keep their agents apart. The repeat with separate groups is not done yet, and the made-up word is a proposal we have not tried.",
+  "tags": [
+    "agents",
+    "testing",
+    "benchmark",
+    "sub-agents",
+    "lesson"
+  ]
+}

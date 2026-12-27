@@ -38,7 +38,7 @@ function toTheirPhones(s: Deps, personId: string, message: PushMessage): void {
   if (!db || !host || user?.role !== 'ceo' || user.n === numbers?.self()?.user) return;
   const failed = (error: unknown): void => log.warn('push to another CEO failed', { personId, error: String(error) });
   try {
-    const phones = ownerHeld(s, heldSubs(db), user.n);
+    const phones = ownerHeld(s, heldSubs(db), user.n).filter((phone) => !message.notDevice || phone.deviceId !== message.notDevice);
     if (phones.length) pushTo({ db, host, clock, log }, phones, pushPayload(message), { urgent: URGENT.has(message.kind) }).catch(failed);
   } catch (error) {
     failed(error);

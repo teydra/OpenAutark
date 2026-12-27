@@ -1046,10 +1046,11 @@ rewords every scheduled message – an agent's too, still posted under its name 
 ### 5.1 The prompt and the context
 
 * **Order of the system prompt** (owner 19.12.2026, `context/prompt-stable.ts`): what Autark is (`identity.md`, no name in it),
-  the agent's SYSTEM.md ("# Me", its main skills below it), "# How I work" (six shipped areas), "# What we settled here" (the
+  the agent's SYSTEM.md ("# Me"), "# How I work" (six shipped areas), "# What we settled here" (the
   company page with `profile.notes` and whatever was written in the older places, only when something stands there). Then the
-  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" (PC, company, devices, people, folders, the
-  security mode's line), "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
+  live part (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (including main skills), "# Where I am"
+  (PC, company, identifiers, security mode), "# Who and what is here" (people, devices, folders, sign-ins, connected apps),
+  "# Models", "Now: …", the app's lists (chats, team, quests, calendar, the turn's own work) and the
   publishing line. Each fact stands once; how a tool works stands at the tool.
 * **Prompts** (`resources/prompts`): `identity` (the opening), `work` and `work-*` (the areas of "# How I work"), `models` (the
   thought above the model table), `after-compaction`, `system` (a hire's SYSTEM.md, §5), `company-how` (empty: the company's
@@ -1060,7 +1061,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **The standing text holds thoughts, not rules** (owner 19.12.2026: far shorter, on the level above the single case, each
   thought with its reason, nothing twice). It names no language, no model and no device; a lesson that holds for one tool goes
   to that tool's text, one for a kind of work into a skill. `onboarding.md` (fallback `onboarding/brief.ts`) holds the first
-  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe;
+  chat's two lines – the person's short start line and the Manager's greeting (§11, First run) – and names no recipe, only the skill `tour`;
   `org-setup-onboarding` carries only tool facts and `app-guide` is a reference about the app.
 * **Prompt updates**: an agent reads the standard's `# How I work` fresh at every prompt build (`org/standard.ts`, §5);
   there is no one-time upgrader of older heads any more (Quests-Runde 20.11.2026) – data from before 0.3.9 updates
@@ -1097,9 +1098,12 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the named sections identity, me, how and company-page; the tools beyond a turn's offer are named by tools.find's
   description. Model, device, time and language are live or not said at all.
   A Codex helper thread's note (`engines/codex/helper-thread.ts` `HELPER_NOTE`) says the same without naming a file or a tool.
-* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
-  memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
-  `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
+* **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# My skills" (the catalogue, not the
+  instructions). Moving the generated main skill names out of "# Me" can renew an old session once on upgrade; subsequent
+  edits replace the catalogue without renewing it. Legacy skills templates point here rather than copying the list.
+  "# Where I am" splits into `whereSection` (the PC and companies) and `aroundSection` (identifiers and security rules).
+  Selected folders, domains and apps stay apart as quoted data. "# Who and what is here" (`companySection`: people and agents,
+  devices, folders, sign-ins, what needs a look, connected apps), "# Models"
   (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
   that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
@@ -1137,13 +1141,32 @@ rewords every scheduled message – an agent's too, still posted under its name 
   **Delivery: one path, the system's voice per engine** (owner 20.12.2026: the system prompt is never swapped mid-session, the
   update is a new system part at the bottom, never as if a person said it). `turn-prepare.ts` hands the news apart from the
   live block (`PromptParts.standing` → `EngineTurnInput.system.standing`); each engine sends it as far as its protocol lets it:
-  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withStanding`, `thread/inject_items`,
-  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code's stream-json input takes only
-  role `user` (2.1.352: "Expected message role 'user', got 'system'"; its hooks are off, `claude/lean.ts`) and ACP takes a
-  system prompt only at session/new · load · resume, prompt blocks have no role – there it is its own block
+  Codex as a developer message appended to the thread before the turn (`codex/engine.ts withDeveloper`, `thread/inject_items`,
+  app-server `ThreadInjectItemsParams`, codex-cli 0.177.4 – the cached prefix stays); Claude Code from 2.1.358 on as the system
+  message its own `UserPromptSubmit` hook makes (next point); ACP takes a system prompt only at session/new · load · resume,
+  prompt blocks have no role – there, and with an older Claude Code, it is its own block
   `<system-reminder>…</system-reminder>` (`engines/shared.ts standingText`, the tag Claude Code uses for its own notes) before
   the live block; the ACP system prompt says whose block that is. Codex falls back to that block when the server refuses the item.
   The HTTP engines keep no session and never get one.
+* **Autark's own live text speaks as the system, what quotes others stays the user's** (owner 25.12.2026: "Why the user? That makes
+  no sense"). `volatileDelta` gives the live text whole and in two parts (`LiveParts`, `engines/types.ts`): `own`, the sections
+  with app instructions and structured values (`OWN_SECTIONS`: skills, around, models, now), and `quoted` for chat, work,
+  device and company labels, arbitrary model names and notes, errors, pinned text and skill bodies. The live catalogue includes
+  main and always skills. Its names and page ids use a restricted alphabet; imported descriptions are capped, escaped, quoted
+  data to help choose a skill, not commands. This formatting is not a guarantee of how a model interprets them. The updated
+  list replaces the old one (explicitly empty on last removal), outside the stable key. The full text loads on demand; short
+  always-skill bodies still appear with notes. Claude Code (`claude/live-hook.ts`): its stdin takes only role `user`, but the text a
+  `UserPromptSubmit` hook of the host gives becomes a `system` message right behind the user message – at most 10,000 characters
+  per callback, so a long text goes in pieces of whole sections, each a `<live>` block of its own (the program writes its own words
+  before each, which would else stand in the middle of the models' table). The first turn after an app start does not know the
+  version yet and sends the one block in the input; a version that never asks for the text (`liveMissed`) gets it there from then on, and the next turn sends
+  every section again. A missed hook or interrupted delivery keeps removal titles and reasserts the standing text if needed.
+  Claude Code itself puts it into the user message for models without the role (Sonnet 4.6, Haiku 4.5). Without the actual
+  provider request, Context shows only the hook replies Autark wrote, after the input; it cannot tell the provider role.
+  Codex: one developer message in the thread. A lost acknowledgement or unconfirmed turn after injection leaves the
+  transcript intact but the thread ineligible for resume. The OpenAI API: a developer item before the input. ACP, the Anthropic API and the
+  compatible ones get the one `<live>` block in the user message. An own system prompt block edited every turn was measured and
+  left: it stands before the chat, so the whole chat is written to the cache again (about 14 times the cost per turn).
 * **The AI texts come from GitHub, signed** (`runtime/texts/*`, `docs/TEXT-FEED.md`; owner 19.12.2026): the branch
   `texts-feed` holds `feed.json` – the manifest of `resources/texts.json` with an Ed25519 signature over it – and one file per
   text. An app takes it only when a key built into it (`texts/feed-keys.ts`) signed it and its serial is not lower than the one
@@ -3262,7 +3285,9 @@ Remote-PC", "auch am Handy"):
   pane menu); an offline PC shows one calm line and is tried again every 5 s, and taps while this device is offline are
   dropped, not replayed. The picture takes the keyboard only on a click (`BrowserSurface` `autoFocus={false}`), and the
   pane's tab shortcuts stay the app's. A page's alert/confirm travels in the state (`dialog`) and is answered from the
-  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once. A
+  viewer (`side.nav {dialog: accept|dismiss}` → `Page.handleJavaScriptDialog`); input meanwhile is refused at once.
+  `side.input`, `side.nav` and `tabs.set` are the person's: an agent's session is refused (`personsTabs`), so it cannot
+  steer or close their tabs around the browser tool's own checks. A
   tab whose window on its PC is minimized or hidden moves to the off-screen host so it keeps painting
   (`workspace-shown.ts` `painted`); watching is no agent use, and the page leaves the host when the cast ends unless an
   agent used it lately. **Viewer-sized page** (B-081): every `side.pull` names the viewer's picture box (`view`, whole
@@ -3556,9 +3581,11 @@ area). On the phone, files open with the system app.
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or
-  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The Trust AI
-  greeting offers setup and asks about shared devices, interruptions and privacy. Its `setupGreeting` mark brings
-  that question and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
+  title) and the Manager's greeting right below. No model runs and nobody wakes at Start (B-090). The greeting first
+  offers a tour of everything Autark can do: the skill `tour` (`resources/skills/tour`) lists the functions and how to
+  show each. It offers a call for it only when one can start now (`calls/voice/wiring.ts` `liveCallNow`). The Trust AI
+  greeting also offers setup and asks about shared devices, interruptions and privacy. The `setupGreeting` mark brings
+  the greeting and the private `{{#brief}}` section to the Manager with the first real reply (`context/delta.ts`),
   never as a message from the person. Neither text grants permission. The optional company marker
   `onboarding.deviceSetup` gives new setups a pending question without syncing it as an answer. One free text,
   `profile.deviceUse`, follows the person across their devices and companies. The person edits it in Security;
@@ -3568,7 +3595,7 @@ area). On the phone, files open with the system app.
   read-only (`Device.seat`, `security/pc-security.ts` `refuseOnMemberPc`). It travels with the version of its line in
   the change list, so a CEO's PC that was off does not bring an older one back while the PC that gave the newer one is
   still in the company. An older installation
-  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting. A new profile's language is the PC's display language (main
+  with no text keeps its local `pcUse` until a guided Start; Secure keeps the PC choice and its own greeting; its private section holds the tour alone. A new profile's language is the PC's display language (main
   passes `app.getPreferredSystemLanguages()[0]` as `AUTARK_SYSTEM_LANGUAGE`, `settings/defaults.ts`).
 * **Rich answers** (`shared/blocks`, `ui/blocks`): agents write Markdown with ```mermaid, ```ui blocks from one catalog
   (`shared/blocks/catalog.ts`; validated forgivingly) and ```app mini-tools that run in sandboxed frames
@@ -3840,8 +3867,8 @@ All commands run in `code/apps/desktop`.
 | Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
-| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"`. In CI, `suite` divides the same files among eight runners; `unit` runs types, boundaries, meeting server and real RTC once |
-| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, six shards, one for the long real waits in `wait-line-window.test.mjs`, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
+| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"`. In CI, `suite` divides the same files among seven runners; `unit` runs types, boundaries, meeting server and real RTC once |
+| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, six shards filled by measured time with `apps/desktop/test/shards/test-shards.mjs`, as the seven shards of the unit tests in job `suite` are, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
 | End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |

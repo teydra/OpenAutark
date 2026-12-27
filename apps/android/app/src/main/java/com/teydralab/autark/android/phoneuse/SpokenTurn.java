@@ -222,7 +222,7 @@ final class SpokenTurn {
     private Phase phase = Phase.OVER;
     private long since, looked, began;
     private long away; // since when no PC is in reach (0: one is)
-    private boolean looking, last, talked, first;
+    private boolean looking, last, talked, first, ahead;
     private boolean early; // the answer (soon) came before the pause was long enough to act
     private Object soon;
     private long softTo, waitsSince; // until when a soft voice may be his; since when a deed waits for it (0: none does)
@@ -270,6 +270,14 @@ final class SpokenTurn {
         since = looked = now + WORDS_MS;
         began = now;
         first = true;
+    }
+
+    /** Somebody spoke behind the words before the turn began (Dictation.ahead; said again as often as one likes): it is no turn in which
+     *  nobody spoke yet, so words nobody can judge now, or only in doubt, are kept. */
+    void ahead() {
+        if (ahead) return;
+        ahead = true;
+        talked |= phase == Phase.LISTENING;
     }
 
     boolean over() { return phase == Phase.OVER; }

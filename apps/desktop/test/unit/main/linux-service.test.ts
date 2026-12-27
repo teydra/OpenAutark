@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, screenOfStart, serviceArgs, takeScreen } from '../../../src/main/linux-service.ts';
+import { adoptScreen, isServiceCgroup, onOwnScreen, onPassingScreen, ownScope, screenOfStart, serviceArgs, systemdEnds, takeScreen } from '../../../src/main/linux-service.ts';
 
 const LAUNCHER = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/autark-launcher.service\n';
 const DESKTOP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-autark-4711.scope\n';
@@ -20,6 +20,31 @@ test('a service of its own is told from a desktop scope, a terminal and the serv
   assert.equal(isServiceCgroup(DESKTOP), false, 'a desktop scope');
   assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/user@1000.service\n'), false, 'the person\'s own service manager');
   assert.equal(isServiceCgroup('0::/user.slice/user-1000.slice/session-2.scope\n'), false, 'a terminal');
+});
+
+const OWN = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-autark\\x2dbeta-4711.scope\n';
+
+test('the name of this app\'s own scopes comes from the one it is in, never from a scope that only holds it', () => {
+  const name = (cgroup: string, pid = 4711) => ownScope(() => cgroup, pid);
+  assert.equal(name(OWN), 'app-autark\\x2dbeta-', 'as systemd writes it');
+  assert.equal(name(DESKTOP), 'app-gnome-autark-', 'the one the desktop made for this process');
+  assert.equal(name(OWN, 4712), undefined, 'another process is its first: a terminal, whose other programs are not ours');
+  assert.equal(name(LAUNCHER), undefined);
+  assert.equal(name('0::/user.slice/user-1000.slice/session-4711.scope\n'), undefined);
+  assert.equal(ownScope(() => { throw new Error('ENOENT'); }, 4711), undefined, 'no cgroups');
+});
+
+test('systemd ends this app only while its unit is being stopped; without an answer it does not', () => {
+  const asked: string[] = [];
+  const ends = (cgroup: string, answer: string, platform = 'linux') => systemdEnds(platform, () => cgroup, (unit) => { asked.push(unit); return answer; });
+  assert.equal(ends(OWN, 'ActiveState=deactivating\nResult=oom-kill\n'), 'app-autark\\x2dbeta-4711.scope (oom-kill)');
+  assert.equal(ends(LAUNCHER, 'Result=success\nActiveState=deactivating\n'), 'autark-launcher.service (success)');
+  assert.equal(ends(OWN, 'ActiveState=active\nResult=success\n'), undefined, 'the person\'s quit, or a plain kill');
+  assert.equal(ends(OWN, ''), undefined, 'no systemctl, or none that answers in time');
+  assert.equal(asked.length, 4);
+  assert.equal(ends('0::/user.slice/user-1000.slice/session-2.scope\n', 'ActiveState=deactivating\n'), undefined, 'not a unit of the user\'s own systemd');
+  assert.equal(ends(OWN, 'ActiveState=deactivating\n', 'win32'), undefined);
+  assert.equal(asked.length, 4, 'and nobody is asked');
 });
 
 test('the service leaves alone what it started, and its command line names only what the app needs', () => {
