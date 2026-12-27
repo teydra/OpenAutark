@@ -6,6 +6,7 @@
 // Then the goodbye is heard to its end (a WebRTC voice's turn is over about a second after its last sound; a socket voice's sound is
 // counted, for it comes faster than it plays), and whoever speaks into it is let finish: an answer that is not a goodbye keeps the call.
 // Their words are written down 0.7 to 3 s after they begin, so just before the line closes their sound counts too: where the engine passes it on (mic), and where their device says it (loud).
+// In a meeting, a speaker's explicit Leave takes effect after its playback even while the others go on talking.
 // Owns: recognising the two actions and when to signal them. Never: what then ends (voice-calls.ts), the rule text (voice-context.ts).
 
 import type { LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
@@ -169,7 +170,7 @@ function seatOf(held: Held, agentId?: string): symbol | undefined {
 }
 
 /** A goodbye: its timer, whether somebody spoke since, and whether they wanted more with it ("Bis wann ist Ben weg?" – "Bis Freitag.") or only said goodbye back (`bye`; `more`: one of their lines was something else, and the voice has not answered yet). `said`: by the voice itself. `left`: its last agent left, so no answer keeps it; `note`: that one's note may still come after the answer it is in. `listened`: it waited once for the words of somebody who was loud; what the voice says from then on may be an answer to them (`answered`). */
-export interface Goodbye { timer?: unknown; answered?: true; asked?: boolean; bye?: boolean; more?: boolean; agentId?: string; seat?: symbol; said?: true; left?: true; note?: true; listened?: true }
+export interface Goodbye { timer?: unknown; answered?: true; asked?: boolean; bye?: boolean; more?: boolean; agentId?: string; seat?: symbol; said?: true; roomExit?: true; left?: true; note?: true; listened?: true }
 /** When somebody else was last heard, whether they had only begun (no word of it yet), whether they wanted more (wantsMore), and whether all they said was a goodbye back (as in Goodbye). */
 interface Heard { at: number; begins: boolean; asked: boolean; bye: boolean; more: boolean }
 /** The answer a voice is in: when it began, how much sound of it came, who spoke into it, and the open sentence it may go on with. */
@@ -275,9 +276,10 @@ export class HangUps {
       if (!held.closed && !held.leaving) this.deps.go(held, true, 'end', agentId);
       return;
     }
-    const leaves = (words: string, spokenInto: boolean) => hangsUp(words, spokenInto) || (LEAVE_ROOM.test(plain(words)) && this.deps.isRoom?.(held));
+    const leaves = (words: string, spokenInto: boolean) => hangsUp(words, spokenInto) ? 'call'
+      : LEAVE_ROOM.test(plain(words)) && this.deps.isRoom?.(held) ? 'room' : undefined;
     const alone = !goesOn && leaves(text, !!speaking?.heard);
-    const joined = !alone && !!open && (goesOn || !sentenceIn(plain(open.text))) && wholes.some((whole) => leaves(whole, !!between));
+    const joined = !alone && !!open && (goesOn || !sentenceIn(plain(open.text))) && wholes.map(whole => leaves(whole, !!between)).find(Boolean);
     if (speaking) {
       const left = alone || joined ? undefined : unfinished(goesOn ? wholes[0]! : text); // the sentence is said, nothing of it is open: what comes next is an answer
       speaking.over = true;
@@ -288,11 +290,12 @@ export class HangUps {
     // A shared voice can change speaker while the goodbye plays. A follow-up isn't a new decision to leave.
     const speaker = alone || joined ? { agentId, seat } : { agentId: before?.agentId, seat: before?.seat };
     const goodbye: Goodbye = { ...(says ? { said: true as const, ...speaker } : {}), ...(before?.left ? { left: true as const } : {}) };
+    if (!goodbye.left && (alone === 'room' || joined === 'room' || before?.roomExit)) goodbye.roomExit = true;
     const played = PLAYED_MS + Math.max(0, speaking ? speaking.began + speaking.bytes / BYTES_PER_MS - now : 0);
     const heard = joined ? between : speaking?.heard; // somebody spoke into it, or into its first half
     const other = heard ? heard.at + (heard.begins ? TALK_MS : ANSWER_MS) - now : 0;
     if (heard && other > 0) Object.assign(goodbye, { answered: true, asked: heard.asked, bye: heard.bye, more: heard.more });
-    this.wait(held, goodbye, Math.max(played, other, before?.note ? ANSWER_MS : 0));
+    this.wait(held, goodbye, Math.max(played, goodbye.roomExit ? 0 : other, before?.note ? ANSWER_MS : 0));
   }
 
   /** The sentence the last answer left open, for the one that begins now. */
@@ -312,7 +315,7 @@ export class HangUps {
     for (const goodbye of this.pending.get(held)?.values() ?? []) {
       Object.assign(goodbye, { answered: true }, wants(goodbye));
       if (!begins) goodbye.listened = undefined;
-      if (goodbye.timer !== undefined) this.wait(held, goodbye, begins ? TALK_MS : ANSWER_MS);
+      if (!goodbye.roomExit && goodbye.timer !== undefined) this.wait(held, goodbye, begins ? TALK_MS : ANSWER_MS);
     }
   }
 
@@ -326,7 +329,7 @@ export class HangUps {
     goodbye.timer = this.deps.timers.set(() => {
       if (this.current(held, goodbye.agentId) !== goodbye) return;
       if (session !== held.session || held.closed || held.leaving) { this.cancel(held, goodbye); return; }
-      if (goodbye.said && !goodbye.left && !goodbye.listened && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = goodbye.answered = true; this.wait(held, goodbye, WORDS_MS); return; }
+      if (goodbye.said && !goodbye.roomExit && !goodbye.left && !goodbye.listened && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = goodbye.answered = true; this.wait(held, goodbye, WORDS_MS); return; }
       this.cancel(held, goodbye);
       const said = goodbye.said === true && goodbye.seat === seatOf(held, goodbye.agentId);
       if (said || goodbye.left) this.deps.go(held, said, 'leave', goodbye.agentId);

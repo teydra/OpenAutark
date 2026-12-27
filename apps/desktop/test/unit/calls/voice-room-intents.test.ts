@@ -102,6 +102,22 @@ test('only the agent who chose to leave goes, after playback, even if a shared v
   assert.deepEqual(split.actions, [], 'never assemble an action across speakers');
 });
 
+test('the room can keep talking during an explicit Leave without keeping the speaker in it', () => {
+  const v = voice();
+  v.ups.event(v.held, 'answerStarted');
+  v.ups.event(v.held, 'speechStarted');
+  v.ups.sound(v.held, 48_000);
+  v.ups.event(v.held, 'said', LEAVE, 'ava');
+  v.ups.event(v.held, 'answerDone');
+  v.timers.advance(PLAYED_MS + 999);
+  v.ups.loud(v.held);
+  v.ups.event(v.held, 'heardPartial', 'Ben, what');
+  v.ups.event(v.held, 'heard', 'Ben, what is next?');
+  assert.deepEqual(v.actions, []);
+  v.timers.advance(1);
+  assert.deepEqual(v.actions, ['leave:ava']);
+});
+
 test('asking the host cancels a pending self-exit by the same speaker', () => {
   const v = voice();
   v.reply(LEAVE);
