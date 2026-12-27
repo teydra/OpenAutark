@@ -273,3 +273,31 @@ test('leftovers of an earlier run (older than six hours) are swept at the first 
     assert.equal(existsSync(other), true, 'only its own copies');
   } finally { f.t.cleanup(); }
 });
+
+test('a tool clip carries its exact time range from request to page to temp file; never accept an ordinary preview instead', async () => {
+  const clip = { startMs: 40_000, endMs: 43_000 };
+  let report: unknown = clip;
+  let spec: unknown;
+  const f = fixture(async (api) => {
+    spec = (await (await api.get('spec')).json() as { clip?: unknown }).clip;
+    await api.post('out?at=0', mp4(2048));
+    await api.post('done', done(2048, { clip: report, width: 480, durationMs: 3000 }));
+  });
+  const request = { fileId: f.fileId, clip };
+  try {
+    for (const endMs of [40_000, 70_001, 43_000.1, NaN]) {
+      await assert.rejects(f.maker.preview({ ...request, clip: { ...clip, endMs } }), /clip/);
+    }
+    assert.equal(f.windows.length, 0);
+    for (report of [undefined, { startMs: 0, endMs: 3000 }]) {
+      await assert.rejects(f.maker.preview(request));
+      assert.deepEqual(f.files(), []);
+    }
+    report = clip;
+    const result = await f.maker.preview(request);
+    assert.deepEqual(spec, clip);
+    assert.deepEqual(result.clip, clip);
+    assert.equal(result.size, 2048);
+    assert.equal(result.durationMs, 3000);
+  } finally { f.t.cleanup(); }
+});
