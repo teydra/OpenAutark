@@ -109,6 +109,7 @@ export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, l
     else if (owe || opens.has(id)) rung = seq;
   }
   keepStay(s, { ...place, agentId, from, seen, rung: Math.max(seen, rung), ...(came.length ? { came } : {}) });
-  // Its read mark does not travel; left behind `from`, the main part would have a turn beside the part's for lines answered long ago.
+  // Its read mark came just before (agents/move-reads.ts), but not from an older release, nor late; left behind `from`, the
+  // main part would have a turn beside the part's for lines answered long ago.
   if (mark !== undefined) s.chats.markRead(conversationId, agentId, unread ? unread - 1 : from);
 }

@@ -137,7 +137,8 @@ test('its main part does not answer lines once more that were answered on the ol
   two.move(b);
   await two.settle();
   assert.equal(b.w.answers('main'), 0);
-  assert.equal(readMark(b.w, chat), stayOf(b.w.db, part)!.from, 'what came before the part is read here too');
+  assert.equal(readMark(b.w, chat), readMark(a.w, chat), 'what the part has read is read here too');
+  assert.ok(readMark(b.w, chat) >= stayOf(b.w.db, part)!.from, 'and what came before it');
 });
 
 test('the old PC runs an older release: the place does not come, and the main part answers as before', async (t) => {
