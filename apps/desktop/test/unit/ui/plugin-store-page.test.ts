@@ -292,6 +292,11 @@ test('an address opens the page at one plugin, installed or not, takes the focus
   assert.doesNotMatch(there.text(), /Install Tides by/);
   await there.hear([plugin('garden')]);
   assert.equal(there.landed.length, 2, 'only once');
+  await there.hear([fromStore()]);
+  await until(() => there.landed.length >= 4);
+  assert.deepEqual(there.landed.slice(2), ['scroll Tides', 'focus Tides'], 'follow it to Installed');
+  await there.hear([fromStore()]);
+  assert.equal(there.landed.length, 4, 'only once on Installed');
 
   for (const entry of ['tides', 'maria-k.tides']) {
     const installed = await page({ list: [plugin('garden'), fromStore()], store, entry });

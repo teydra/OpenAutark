@@ -176,10 +176,8 @@ function Installed(props: { offline: boolean; entry: PluginEntry }) {
 
 export function PluginsPage() {
   pluginsLoad.use();
-  const entry = usePluginEntry();
-  const list = plugins.value;
-  const missing = entry.id && list && !list.some((plugin) => isEntry(plugin, entry.id));
-  const page = entry.discover || (missing && can('plugins.find')) ? DISCOVER : 'installed';
+  const entry = usePluginEntry(plugins.value, can('plugins.find'));
+  const page = entry.discover ? DISCOVER : 'installed';
   const offline = down.value; // only after the app's grace: a short drop shows nothing
   return (
     <>
