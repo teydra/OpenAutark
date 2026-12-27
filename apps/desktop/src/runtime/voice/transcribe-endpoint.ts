@@ -13,6 +13,7 @@
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { withoutAccountFill } from '../../shared/voice/hint.ts';
 import { NO_TEXT } from '../../shared/voice/not-transcript.ts';
 import { pieceEnds } from '../../shared/voice/pieces.ts';
 import { encodeWav } from '../../shared/voice/wav.ts';
@@ -116,6 +117,8 @@ export async function uploadOf(s: HearServices, ref: Pick<FileRef, 'id' | 'mime'
  */
 export interface EndpointCall {
   url: string; key?: string; model?: string; language?: string; prompt?: string; dictation: boolean;
+  /** The login's account terms: its name, written for a pause, comes off each answer (shared/voice/hint.ts). */
+  names?: readonly string[];
   fetch: FetchFn; timeoutMs: number; headers?: Readonly<Record<string, string>>;
   /** 30.11.2026: asked right before each request (the cost lock, accounts/paid-lock.ts); a throw sends nothing more. */
   before?: () => void;
@@ -126,7 +129,7 @@ export async function endpointHeard(call: EndpointCall, upload: Upload): Promise
   const texts: string[] = [];
   for (let index = 0; index < upload.count; index++) {
     call.before?.();
-    const text = await ask(call, upload.piece(index));
+    const text = withoutAccountFill(await ask(call, upload.piece(index)), call.names);
     if (text) texts.push(text);
   }
   const text = texts.join(' ');

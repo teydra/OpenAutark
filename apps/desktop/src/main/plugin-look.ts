@@ -96,7 +96,7 @@ export class PluginLooks {
             const calls = shot.calls.map((call) => (call.open ? { ...call, ms: Math.round(performance.now() - call.ms) } : { ...call }));
             window.picture(width).then(
               (png) => resolve({ ...seen, width, dark, height: shot.height, png, calls }),
-              () => reject(new WorkforceError('internal', 'The dashboard ran, but no picture of it could be taken.')),
+              (error: Error) => reject(new WorkforceError('internal', `The dashboard ran, but no picture of it could be taken (${error.message}). That does not come from the dashboard: look again.`)),
             );
           },
         };

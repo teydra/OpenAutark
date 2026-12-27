@@ -81,10 +81,12 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
   const policy = effectivePolicy(s, request.agent);
   const listed = s.catalog.list().filter((model) => !model.functions?.length && (!isRealtimeModel(model) || servesUse(model, 'work'))); // a call model refuses a written turn
   const chat = listed.filter((model) => !excludes(policy.excluded, model));
-  if (!chat.some((model) => model.available)) {
-    const none = listed.some((model) => model.available) ? EXCLUDED_MESSAGE : NO_MODEL_MESSAGE;
-    return { waiting: { error: new WorkforceError('unavailable', accountsReason(s, [], s.clock.now()) ?? none), models: [] } };
-  }
+  /** None is left that `can` run this: the company excludes those there are, or none is connected. */
+  const none = (can: (model: ModelInfo) => boolean = () => true): Choice => {
+    const text = listed.some((model) => model.available && can(model)) ? EXCLUDED_MESSAGE : NO_MODEL_MESSAGE;
+    return { waiting: { error: new WorkforceError('unavailable', accountsReason(s, [], s.clock.now()) ?? text), models: [] } };
+  };
+  if (!chat.some((model) => model.available)) return none();
 
   const runtime = request.agent.id === SYSTEM_ID;
   const settings = s.settings.get().routing;
@@ -225,7 +227,10 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
     const own = chosen && seatsOf([chosen])[0];
     if (own) return decide(own, 'pin', 'the Decisions model');
     const small = smallModel(s, able());
-    return small ? decide({ model: small.model, account: small.accounts[0] }, 'rules', 'helper default') : wait(chat.filter(allowed));
+    if (small) return decide({ model: small.model, account: small.accounts[0] }, 'rules', 'helper default');
+    const writes = (model: ModelInfo) => servesUse(model, 'decision');
+    const writers = chat.filter((model) => model.available && writes(model));
+    return writers.length ? wait(writers.filter(allowed)) : none(writes);
   }
 
   const own = request.best ? undefined : request.model ?? policy.pin;

@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { until } from './company.mjs';
-import { adb, run } from './emulator-page.mjs';
+import { adb, run, screenSize } from './emulator-page.mjs';
 import { need } from './own-phone.mjs';
 import { clip, sleep } from './stand-in.mjs';
 
@@ -22,7 +22,7 @@ const key = (name) => mine(`input keyevent ${name}`);
 const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
 /** From one height of the screen to another, as shares of it. */
 const swipes = async (from, to, ms) => {
-  const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+  const [width, height] = await screenSize();
   await mine(`input swipe ${width >> 1} ${Math.round(height * from)} ${width >> 1} ${Math.round(height * to)} ${ms}`);
 };
 const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
@@ -42,10 +42,24 @@ export class Person {
       throw new Error(`${error.message}; there stands: ${clip((await this.words()).replace(/\b\d{3} ?\d{3}\b/g, '……'), 400)}`);
     }
   }
-  async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
+  async taps(what, ms) {
+    let node = await this.sees(what, ms);
+    if (await this.uncovered()) node = await this.sees(what, ms); // the page may have moved a little as the picture went
+    await mine(`input tap ${middle(node)}`);
+  }
+  /** Android's own start picture away from the screen; true: it was still there. On a busy machine it can lie over a page that is already drawn
+   *  and has the focus, and the app's switches ignore a touch under another app's window, as they should: 1 of 61 taps was lost to it
+   *  (27.12.2026). A person sees the picture and waits. One that never goes is said, and the tap tried all the same. */
+  async uncovered() {
+    const over = async () => await mine('dumpsys input | grep -cE "name=.*Splash Screen "') !== '0', from = Date.now();
+    if (!await over()) return false;
+    const went = await until(over, (still) => still === false, 'Android’s start picture to go', 20_000, 300).then(() => true, () => false);
+    this.fact(`Android's start picture lay over the page before a tap; ${went ? `it was gone after ${Date.now() - from} ms` : 'it was still there after 20 s'}`);
+    return true;
+  }
   /** A row the app asked Android's settings to open at. Now and then they open somewhere below it, or at the top of their list: a person scrolls to it then, a little up first, then down. */
   async tapsRow(what) {
-    const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+    const [width, height] = await screenSize();
     const row = async () => (await this.nodes()).find((node) => says(node, what));
     let there = await until(row, (node) => typeof node === 'string', `${what} on the screen`, 5000, 700).catch(() => undefined), swipes = 0;
     for (; !there && swipes < 40; swipes += 1) { // slowly, so that the list stands where the finger left it

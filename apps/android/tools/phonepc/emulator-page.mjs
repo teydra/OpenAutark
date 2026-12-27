@@ -22,6 +22,8 @@ export const adb = async (...args) => String(await run(args)).trim();
 export const shell = (line, ms) => run(['shell', line], ms).then((out) => String(out).replaceAll('\r', '').trim());
 /** The same for a look where finding nothing is an answer (grep and pidof end with 1 then). */
 export const look = (line, ms) => shell(`${line}; true`, ms);
+/** Width and height as the apps see them; a size set over the screen's own stands last. */
+export const screenSize = async () => [...(await shell('wm size')).matchAll(/(\d+)x(\d+)/g)].at(-1).slice(1).map(Number);
 export const quoted = (text) => `'${String(text).replaceAll("'", "'\\''")}'`;
 
 /** The meeting server's way to the phone; `cut` drops every connection and takes no new one. */

@@ -8,7 +8,6 @@
 import { signal } from '@preact/signals';
 import type { Attachment, SpeechMeta } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
-import type { IdMover } from '../../lib/moved-ids.ts';
 
 /** The chats whose draft holds dictated text (until it is sent or emptied). */
 export const dictatedDrafts = signal<ReadonlySet<string>>(new Set());
@@ -32,14 +31,6 @@ export function markDictated(conversationId: string, recording?: string): void {
 /** The draft's text changed (draft.ts updateDraft): no file of it holds these words any more; dictated text it stays. */
 export function forgetRecording(conversationId: string): void {
   recordings.delete(conversationId);
-}
-
-/** The chats took other ids (draft.ts moveDrafts): the same drafts stay dictated, each with its recording. */
-export function moveDraftSpeech(to: IdMover): void {
-  const files = [...recordings];
-  recordings.clear();
-  for (const [chat, file] of files) recordings.set(to(chat), file);
-  if (dictatedDrafts.peek().size) dictatedDrafts.value = new Set([...dictatedDrafts.peek()].map(to));
 }
 
 export function clearDraftSpeech(conversationId: string): void {

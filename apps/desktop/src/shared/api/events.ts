@@ -36,12 +36,6 @@ export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 export interface EventMap {
   // chats / messages
   'conversation.upserted': ConversationSummary;
-  /** Chats that changed together by the sync with another device, in one go; each follows as conversation.upserted too (runtime/devices/sync/chat-hold.ts). */
-  'chats.loaded': { chats: ConversationSummary[] };
-  /** This device is catching up on its chats: the list changes when they are here (topic: chats; the last one goes to every new subscriber). */
-  'chats.loading': { loading: boolean };
-  /** This device's own things took other ids (it joined a company, or another PC held its number): every id `from.n` is `to.n` now, `n` as it was (runtime/numbers; the windows follow, ui/lib/moved-ids.ts). */
-  'ids.moved': { sources: Array<[from: string, to: string]> };
   'conversation.removed': { id: string };
   'message.created': Message;
   'message.updated': Message;
@@ -102,6 +96,8 @@ export interface EventMap {
   'device.upserted': Device;
   /** Runtime only (rpc/scopes.ts): a new link to a PC is in use, also one that took over without an offline between (devices/mesh.ts attach). */
   'link.up': { deviceId: string };
+  /** To a phone itself (devices/phones/link.ts), never on the bus: it has another way to this PC; what went over the way before may be lost. */
+  'link.way': Record<string, never>;
   'pwa.updated': PwaState;
   'update.state': UpdateState; // forwarded from main (updater lives in main)
   /** F03 (16.11.2026): how the desktop broker's setup stands (main/broker-setup.ts, forwarded from main; 'later': the
@@ -163,9 +159,6 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calls.state': // calls rebuilt (P2): a call's live state goes to its chat's readers (shared/model/call-live.ts)
       return `chat:${value.conversationId ?? ''}`;
     case 'conversation.upserted':
-    case 'chats.loaded':
-    case 'chats.loading':
-    case 'ids.moved':
     case 'conversation.removed':
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':

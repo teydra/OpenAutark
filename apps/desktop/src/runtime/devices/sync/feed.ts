@@ -8,18 +8,16 @@
 // Owns: the table and its triggers. Never: sends, applies or decides access.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
-import { READ_WAITS, TABLES } from './tables.ts';
+import { TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
-export interface FeedRow { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
-type Row = FeedRow;
-export const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
+interface Row { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
+const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
 
 /** A stable hash of a JSON value (object keys sorted) – what tells a real change from an event that changed nothing. */
 export function hashOf(value: unknown): string {
@@ -34,6 +32,10 @@ export function hashOf(value: unknown): string {
 /** In a line's `h`, where a hash stands otherwise: its row was removed on this PC as old (`keptOld`). */
 export const OLD = 'old';
 
+// These two kinds describe folders between PCs, never a change on the phone (kinds/folders.ts).
+const OUTSIDE_FOLDERS = "AND kind NOT IN ('folders', 'folder_files')";
+// Device views and notifications use different Feed instances on the same connection.
+const folderRuns = new WeakMap<Db, { after: number; through: number }>();
 const NEXT = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM feed)';
 const CLOCK = '(SELECT COALESCE(MAX(l), 0) + 1 FROM feed)';
 const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
@@ -49,8 +51,6 @@ const hereOnly = (kind: string, key: string) => `UPDATE feed SET gone = 0, l = 0
 export class Feed {
   private readonly db: Db;
   private readonly now: () => number;
-  /** How often ids moved: an answer asked for before that names what has another id here by now (pull.ts). */
-  moves = 0;
 
   constructor(db: Db, now: () => number) {
     this.db = db;
@@ -77,9 +77,10 @@ export class Feed {
     return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
   }
 
-  /** The lines after position `seq`, oldest first. */
-  after(seq: number, limit: number): Entry[] {
-    return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
+  /** The lines after position `seq`, oldest first; with `kinds`, only theirs. */
+  after(seq: number, limit: number, kinds?: ReadonlySet<string>): Entry[] {
+    const only = kinds ? `AND kind IN (${[...kinds].map(() => '?').join(', ')})` : '';
+    return this.db.all<Row>(`SELECT * FROM feed WHERE seq > ? ${only} ORDER BY seq LIMIT ?`, [seq, ...(kinds ?? []), limit]).map(entry);
   }
 
   /** Every line of one kind. */
@@ -94,14 +95,24 @@ export class Feed {
     return kind.keys().filter((key) => !held.has(key));
   }
 
-  /** How many lines follow position `seq`. */
-  count(seq: number): number {
-    return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
+  // A phone can stay at the same place for hours while a folder is indexed. Check only the new part of a
+  // known folder-only stretch. Every change goes to a new seq; nothing can be added in the middle.
+  onlyFolders(after: number, through: number): boolean {
+    const known = folderRuns.get(this.db);
+    const extend = known && known.after <= after && after <= known.through && known.through <= through;
+    const start = extend ? known.through : after;
+    if (start >= through) return true;
+    const other = this.db.get(`SELECT 1 FROM feed WHERE seq > ? AND seq <= ? ${OUTSIDE_FOLDERS} LIMIT 1`, [start, through]);
+    if (other) return false;
+    // A rolled-back folder write can give its sequence number to the next chat.
+    if (!this.db.raw.isTransaction) folderRuns.set(this.db, { after: extend ? known.after : after, through });
+    return true;
   }
 
-  /** Whether more than `n` lines follow position `seq`. */
-  more(seq: number, n: number): boolean {
-    return this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1 OFFSET ?', [seq, n]) !== undefined;
+  /** How many lines follow position `seq`. */
+  count(seq: number, skipFolders = false): number {
+    if (skipFolders && this.onlyFolders(seq, this.latest())) return 0;
+    return Number(this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed WHERE seq > ? ${skipFolders ? OUTSIDE_FOLDERS : ''}`, [seq])?.n ?? 0);
   }
 
   /** Writes the line of (kind, id) as given, at the end of the list. */
@@ -153,18 +164,18 @@ export class Feed {
   }
 
   /**
-   * Sends the lines of a chat's messages again (same version), in their order. Also for a chat that gets a later time (tables.ts):
-   * it stands where a round through the chats (chats-first.ts) may have passed already, and the ordinary run leaves its lines
-   * to that round; at the end of the list they are sent whatever the round has seen.
+   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
+   * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
    */
-  bumpChat(chat: string): void {
-    this.db.run(
-      `UPDATE feed SET seq = n.s FROM (
-         SELECT f.id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY f.seq) AS s
-           FROM messages m JOIN feed f ON f.kind = 'messages' AND f.id = m.id WHERE m.conversation_id = ?
-       ) n WHERE feed.kind = 'messages' AND feed.id = n.id`,
-      [chat],
-    );
+  past(id: string, l: number): void {
+    if (l <= this.passed(id)) return;
+    this.db.run("INSERT INTO feed (kind, id, seq, l, at) VALUES ('clock', ?, (SELECT MIN(COALESCE(MIN(seq), 0), 0) - 1 FROM feed), ?, 0) ON CONFLICT (kind, id) DO UPDATE SET l = excluded.l", [id, l]);
+  }
+
+  /** The largest version of `id` that `past` was told of, 0 without one. */
+  passed(id: string): number {
+    return this.get('clock', id)?.l ?? 0;
   }
 
   /** The id of this list: a device that holds a position in another one starts from zero. */
@@ -175,21 +186,9 @@ export class Feed {
     return epoch;
   }
 
-  /**
-   * Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id, and a read mark that waits
-   * for its message waits on. A chat made at the very time of another one can stand on the other side of it by now, where a
-   * round through the chats (chats-first.ts) has passed already: its lines go out at the end of the list (bumpChat).
-   */
+  /** Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id. */
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
-    this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
-    if (!ids.length) return;
     for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
-    const kv = new KvRepo(this.db), waiting = kv.list(READ_WAITS), now = stampMover(movedSources(ids)); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
-    for (const { key } of waiting) kv.delete(READ_WAITS, key); // all first: an old id can be another chat's new one
-    for (const { key, value, updatedAt } of waiting) kv.set(READ_WAITS, key.split('/').map(now).join('/'), now(String(value)), updatedAt);
-    const arrived = new Set(ids.map(([, to]) => to));
-    const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
-    for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);
   }
 
   /**

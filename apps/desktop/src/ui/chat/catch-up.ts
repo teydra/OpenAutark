@@ -17,24 +17,11 @@ export interface CatchUp {
   count: number;
 }
 
-/** How far the person has read; undefined: they are not in the chat. */
-const readTo = (chat: Pick<ConversationSummary, 'members'>): number | undefined => chat.members.find((member) => member.memberId === HUMAN_ID && !member.leftAt)?.readSeq;
-
-/**
- * The chat holds something the person has not read. While a linked device's chats come in (`loading`: lib/store.ts chatsLoading) its
- * summary is the one from before, but its lines are here: they say it then, so what the person reads meanwhile counts as read –
- * a finished task's quiet line too, which the runtime counts (runtime/chat/task-done-news.ts).
- */
-export function unreadHere(chat: Pick<ConversationSummary, 'members' | 'unread'>, lines: readonly Message[], loading: boolean): boolean {
-  if (chat.unread > 0) return true;
-  const read = loading ? readTo(chat) : undefined;
-  return read !== undefined && lines.some((line) => isNew(line, read) || (line.seq > read && line.meta.status?.type === 'task_done'));
-}
-
-/** The start for a chat summary taken before markRead, or null when there is nothing to catch up on (`unread`: unreadHere). */
-export function captureStart(chat: Pick<ConversationSummary, 'settings' | 'members' | 'unread'>, unread = chat.unread > 0): CatchUpStart | null {
-  const seq = unread && chatSection(chat) === 'main' ? readTo(chat) : undefined;
-  return seq === undefined ? null : { seq };
+/** The start for a chat summary taken before markRead, or null when there is nothing to catch up on. */
+export function captureStart(chat: Pick<ConversationSummary, 'settings' | 'members' | 'unread'>): CatchUpStart | null {
+  if (!(chat.unread > 0) || chatSection(chat) !== 'main') return null;
+  const human = chat.members.find((member) => member.memberId === HUMAN_ID && !member.leftAt);
+  return human ? { seq: human.readSeq } : null;
 }
 
 /** New for the person after `after`: not silent and not written by the person. */
