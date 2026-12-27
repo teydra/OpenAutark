@@ -32,7 +32,7 @@ import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson, pcLeft, sendRingReply } from './call-peer.ts';
-import { ownerPersonId, quiet, thisPc, writeCallRow } from './call-row.ts';
+import { ownerPersonId, quiet, thisPc, unanswered, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat, isVoiceScript } from './voice-text.ts';
 
@@ -297,7 +297,7 @@ export class Rings {
     const pc = thisPc(s);
     const before = this.entries.get(record.id);
     // A snapshot from before the answer can arrive after it, even after the PC that rang was removed.
-    if (before?.record.ring?.answeredAt !== undefined && record.ring && record.ring.answeredAt === undefined && !record.ring.declined && record.endedAt === undefined) return;
+    if (before?.record.ring?.answeredAt !== undefined && unanswered(record)) return;
     if (before && record.ring?.callerPc && record.ring.callerPc !== pc && this.seat()) {
       if (state === 'declined' && before.record.pc === record.ring.callerPc) sendRingReply(s, message.conversationId, record, state);
       if (record.pc === pc && (state === 'ended' || (state === 'running' && !before.record.ring?.answeredAt))) sendRingReply(s, message.conversationId, record, state);

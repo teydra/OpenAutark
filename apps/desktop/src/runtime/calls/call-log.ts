@@ -30,7 +30,7 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
+import { callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unanswered, unsigned, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
 import { noteByPeer, notedHere, pcLeft, recordingToHolder } from './call-peer.ts';
 import { HeardNotes, onAgain } from './heard-notes.ts';
 import { earlierStay, phoneElsewhere, phoneKey } from './phone-legs.ts';
@@ -427,7 +427,7 @@ export class CallLog {
   private left(message: Message): { callId: string; device: CallJoin; handoff?: AudioHandoff } | undefined {
     const record = callRecord(message);
     const call = record ? this.calls.get(record.id) : undefined;
-    if (!record || !call || call.rowId !== message.id || this.holder(call.id) === callHolder(record)) return undefined;
+    if (!record || !call || call.rowId !== message.id || this.holder(call.id) === callHolder(record) || unanswered(record)) return undefined; // a call held here is answered: such a row is a copy from before
     const { device } = call.holder, named = callMember(record, this.who(device.key));
     const lost = !named && device.stay !== undefined && !Object.values(record.stays ?? {}).includes(device.stay) && !isOver(record, device.stay) && !this.over.has(call.id, device.stay) && !this.lost.has(call.id, device.key) && callState(record, this.s.clock.now()) === 'running';
     this.letGo(call, (named && !this.lost.has(call.id, device.key)) || lost); this.tell(call, false); // a place kept for the others (holderOut) is no leg: late() tells the new holder

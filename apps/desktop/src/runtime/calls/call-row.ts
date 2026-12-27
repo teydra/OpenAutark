@@ -272,6 +272,9 @@ export function callStartedAt(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>
   return state === 'running' || state === 'ringing' ? record.startedAt : undefined;
 }
 
+/** A ring nobody answered, declined or ended yet. Once a call is answered, such a row is an old copy of it: an answer is never taken back. */
+export const unanswered = (record: CallRecord): boolean => record.ring !== undefined && record.ring.answeredAt === undefined && !record.ring.declined && record.endedAt === undefined;
+
 /** Changes a call row's record; the row is saved and announced (it syncs) when it changed. False without such a row. */
 export function writeCallRow(s: RuntimeServices, rowId: string, change: (record: CallRecord) => CallRecord): boolean {
   try {
