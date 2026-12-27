@@ -142,6 +142,7 @@ public final class ShellWiringTest {
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
         String web = source("PhoneWeb.java");
         check(web.contains("\" AutarkAndroid/\" + UpdateCheck.installedName(activity) + device()") && web.contains("\" (Android \" + release"), "the user agent names Android and the device");
+        myIdScreen(main);
         String pair = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java")), StandardCharsets.UTF_8);
         // 29.11.2026 (S9 1080x2220, display size large): the usage-count sentence pushed "Scan QR code" and "Enter the code instead"
         // off the first level, which did not scroll. It scrolls now: one ScrollView that fills the viewport (the spacers keep
@@ -149,6 +150,16 @@ public final class ShellWiringTest {
         int startAt = pair.indexOf("private static void start()");
         String start = pair.substring(startAt, pair.indexOf("private static void scan()", startAt));
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
+        String scanner = between(pair, "private static void scan()", "private static void code()");
+        String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
+        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in Settings") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"Company ID or My ID")
+                && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
+        check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
+        String reads = between(pair, "private static boolean scanned(", "private static void picked(");
+        check(reads.contains("ConnectionAddress.scanned(text)") && reads.contains("go(id);")
+                && reads.contains("String why = refusal(text,") && reads.contains("!why.contentEquals(message.getText())) status(why);"), "old codes still proceed and repeated frames say the same sentence once");
+        check(between(pair, "private static void picked(", "private static void typedId(").contains("refusal(text,")
+                && pair.contains("ConnectionAddress.refused(text, null)") && pair.contains("Parts.ON ? \"Use this My ID in your profile menu"), "the scanner and the gallery give the same directions for a personal code");
         int scrollAt = pair.indexOf("private static ScrollView scrolling(");
         check(scrollAt > 0 && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("setFillViewport(true)") && pair.substring(scrollAt, pair.indexOf("\n    }", scrollAt)).contains("scroll.addView(page"), "the scroll view fills the viewport and holds the page");
         check(start.indexOf("look.primary(\"Enter ID\"") > 0 && start.indexOf("look.quiet(\"Scan QR code\"") > start.indexOf("look.primary(\"Enter ID\""), "the ID is the first way, the scan stays below it on the scrolled first level");
@@ -390,6 +401,25 @@ public final class ShellWiringTest {
                 && darkCapture.contains("if (approval != ApprovalPage.captureTicket()) throw"),
                 "an approval page also stops a dark-screen capture");
         check(setup.contains("if (!FullAccess.available(this) || device == null) finish();"), "off and without a link the page stays and says what to do, it does not close without a word");
+    }
+
+    private static void myIdScreen(String main) throws Exception {
+        String screen = source("MyIdScreen.java");
+        String front = between(screen, "void front()", "void away()");
+        check(main.contains("if (myId != null) myId.front();") && screen.contains("returned = () -> send.accept(Json.write(Json.map(\"t\", \"myId.updated\", \"anew\", true)))")
+                && front.contains("returned.run()") && front.indexOf("returned.run()") < front.indexOf("status.run()"), "return asks for the current picture even when status stays the same");
+        check(between(screen, "boolean ready()", "void close()").contains("if (activity.inFront()) main.postDelayed(status,")
+                && between(screen, "void close()", "void front()").contains("main.removeCallbacks(status)")
+                && between(screen, "void away()", "boolean asks()").contains("main.removeCallbacks(status)"), "a quick return rechecks availability only while the page is here");
+
+        String keys = source("MyIdPad.java");
+        check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")
+                && keys.contains("keys.setContentDescription(help)") && keys.contains("pad == keys && keys.isShown() && screen.reader()")
+                && keys.contains("keys.announceForAccessibility(help)") && keys.contains("TalkBack double taps") && keys.contains("enter the two numbers there")
+                && keys.contains("tap with one finger"), "the pad explains direct taps and the other way to answer before any key works");
+        check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
+        check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
+                && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
     }
 
     private static String between(String all, String from, String to) {

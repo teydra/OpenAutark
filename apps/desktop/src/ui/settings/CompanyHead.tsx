@@ -8,29 +8,29 @@ import { useState } from 'preact/hooks';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { platform } from '../lib/platform.ts';
-import { canEditOwnerSettings } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { inNativeApp } from '../pwa/native.ts';
 import { phoneCompanies } from '../pwa/phone-companies.ts';
-import { CompanyPanel } from './CompanyFields.tsx';
+import { CompanyPanel, useCompanyEditor, type Editor } from './CompanyFields.tsx';
 import { companyList } from './settings-lists.ts';
 
 export function CompanyHead() {
-  const [open, setOpen] = useState<'logo' | 'edit' | null>(null);
+  const [open, setOpen] = useState<'logo' | Editor | null>(null);
   const company = settings.value?.profile.company?.trim() ?? '';
   const close = () => setOpen(null);
   companyList.use(platform === 'desktop');
   const inMenu = (inNativeApp() ? phoneCompanies.value : companyList.items.value).some((row) => row.current);
+  const editor = useCompanyEditor(!inMenu);
   return (
     <div class="settings-company">
       <button type="button" class="settings-company-logo" aria-label="Show the company logo" onClick={() => setOpen('logo')}><CompanyLogo size={32} /></button>
       <span class="settings-company-name">{company || 'Company'}</span>
-      {!inMenu && canEditOwnerSettings() && <IconButton icon="pencil-simple" label="Edit the company name and logo" size="small" onClick={() => setOpen('edit')} />}
+      {editor && <IconButton icon="pencil-simple" label="Edit the company name and logo" size="small" onClick={() => setOpen(editor)} />}
       <Panel open={open === 'logo'} onClose={close} title={company || 'Company'}>
         <div class="settings-company-large"><CompanyLogo size={192} /></div>
       </Panel>
-      <CompanyPanel open={open === 'edit'} onClose={close} />
+      {editor && <CompanyPanel editor={editor} open={open === editor} onClose={close} />}
     </div>
   );
 }

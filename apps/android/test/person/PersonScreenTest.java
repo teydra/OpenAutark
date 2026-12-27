@@ -1,0 +1,697 @@
+// Owns: My ID on the phone's screen as the app's page asks for it – which press is the person's own, what a call may bring, one answer each,
+// a page that is loaded again, the camera, the notice that was tapped – with whole phones behind it.
+// Never: the rules of joining (PersonLetsInTest, PersonJoinTest), what an answer to `get` holds (PersonPageTest), Android.
+package com.teydralab.autark.android.person;
+
+import static com.teydralab.autark.android.person.People.check;
+import static com.teydralab.autark.android.person.People.equal;
+
+import com.teydralab.autark.android.person.PersonServiceTest.Home;
+import com.teydralab.autark.android.person.PersonServiceTest.World;
+import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public class PersonScreenTest {
+    private static final long SECOND = 1_000, MINUTE = 60 * SECOND;
+    private static final String COMPANY = "https://openautark.com/pair#company";
+
+    public static void main(String[] args) throws Exception {
+        Map<String, Runnable> tests = new LinkedHashMap<>();
+        tests.put("a press in the pad belongs only to its own numbers and entry", PersonScreenTest::pad);
+        tests.put("a different request before the pad's numbers reach My ID", PersonScreenTest::queued);
+        tests.put("a finger counts once, and not for long", PersonScreenTest::finger);
+        tests.put("what no finger made does not count, and takes the finger before it away", PersonScreenTest::noFinger);
+        tests.put("the keyboard counts after a finger in this window", PersonScreenTest::keyboard);
+        tests.put("what an agent did takes every press before it away", PersonScreenTest::agent);
+        tests.put("typed: the new phone shows two digits, they are typed on the old one, and it is in", PersonScreenTest::typed);
+        tests.put("scanned: the camera reads the code, two digits, and it is in", PersonScreenTest::scanned);
+        tests.put("without the person's press nothing is asked, let in, sent away or removed", PersonScreenTest::noPress);
+        tests.put("an agent that uses the phone gets nothing done, not even right after the person's press", PersonScreenTest::agentWorks);
+        tests.put("with a screen reader the page says why", PersonScreenTest::reader);
+        tests.put("what is no call, or brings something else, does nothing and uses no press", PersonScreenTest::shapes);
+        tests.put("the page that is loaded again shows the same digits, and the one before hears nothing", PersonScreenTest::reloaded);
+        tests.put("one answer to each call, in time", PersonScreenTest::oneAnswer);
+        tests.put("on another screen than the phone's own stand no digits and no code", PersonScreenTest::aside);
+        tests.put("the camera: one at a time, a sentence once for each code, closed by the person or with the page", PersonScreenTest::camera);
+        tests.put("an agent that worked while the camera was open: its code counts for nothing", PersonScreenTest::cameraAgent);
+        tests.put("the code on the page has its number and its picture, and ends with the page", PersonScreenTest::code);
+        tests.put("the notice that was tapped opens the request once, on the page that comes next", PersonScreenTest::notice);
+        tests.put("many changes at once are one word for the page", PersonScreenTest::news);
+        tests.put("sent away, removed, and who would go as well", PersonScreenTest::others);
+        tests.put("while My ID does not run the page hears so", PersonScreenTest::off);
+        Map<String, PersonLineTest.Case> cases = new LinkedHashMap<>();
+        for (Map.Entry<String, Runnable> one : tests.entrySet()) cases.put(one.getKey(), any -> one.getValue().run());
+        List<Map<String, Object>> own = new ArrayList<>();
+        for (String name : tests.keySet()) own.add(new LinkedHashMap<>(Collections.singletonMap("name", name)));
+        PersonLineTest.all("screen", own, one -> cases.get(PersonLineTest.text(one, "name")).run(one));
+        PersonLineTest.ended("person screen");
+    }
+
+    // ------------------------------------------------------------------ the press
+
+    private static final OwnPress.Is OWN = OwnPress.Is.OWN, AGENT = OwnPress.Is.AGENT, NONE = OwnPress.Is.NONE;
+    private static final long NOW = 50 * MINUTE;
+
+    private static OwnPress finger(long at) {
+        OwnPress press = new OwnPress();
+        press.touched(true, at);
+        return press;
+    }
+
+    private static void pad() {
+        OwnInput pad = new OwnInput();
+        Map<String, Object> enter = Json.map("digits", "07", "group", "one");
+        check(!pad.takes("enter", enter), "no numbers on the pad");
+        pad.pressed("enter", "07", "one", false);
+        check(pad.takes("enter", enter), "the person's numbers");
+        check(!pad.takes("enter", enter), "only once");
+        pad.pressed("enter", "07", "two", false);
+        check(!pad.takes("enter", enter), "another entry");
+        pad.pressed("enter", "70", "one", false);
+        check(!pad.takes("enter", enter), "other numbers");
+        pad.pressed("scan", null, null, false);
+        check(!pad.takes("scan", Json.map("instead", true)), "another choice");
+        pad.pressed("scan", null, null, false);
+        check(!pad.takes("again", Json.map()), "another button");
+        pad.pressed("connect", "one", null, false);
+        check(!pad.takes("connect", Json.map("number", "two")), "another My ID");
+        pad.pressed("connect", "one", null, false);
+        check(!pad.takes("remove", Json.map()), "no press left for the page");
+        Screen[] both = asks();
+        Screen office = both[0], phone = both[1];
+        String group = office.group();
+        office.ownKeys = false;
+        office.tap();
+        equal(PersonPage.NOT_YOU, office.refused("enter", "digits", "07", "group", group), "an unrelated touch");
+        office.tap();
+        equal(PersonPage.NOT_YOU, office.refused("scan"), "no press of Scan");
+
+        // A submission still on its way from an earlier entry cannot answer this one.
+        String shown = phone.shownDigits();
+        office.pad.pressed("enter", shown, "earlier", false);
+        office.tap();
+        equal(Json.map("no", "none"), office.gets("enter", "digits", shown, "group", "earlier"), "an earlier entry");
+        equal(group, office.group(), "the new request stays open");
+        office.pad.pressed("enter", shown, group, false);
+        office.tap();
+        String id = office.asks("enter", "digits", shown, "group", group);
+        office.world.later(2 * SECOND);
+        equal(Json.map("ok", true, "device", "Laptop"), office.result(id), "numbers on this entry");
+        together(office, phone);
+    }
+
+    /** The page and the native keys agree. By the time the service sees their call, the old request has
+     *  gone and another device asks. Its group must get neither a proof nor a wrong try. */
+    private static void queued() {
+        Home[] homes = PersonServiceTest.run(PersonServiceTest.together(1)[0], new Phone(), new Phone());
+        for (Home home : homes) home.alone = true;
+        Screen office = new Screen(homes[0]), first = new Screen(homes[1]), second = new Screen(homes[2]);
+        office.world.later(MINUTE);
+        String number = office.number();
+        first.tap();
+        first.gets("connect", "number", number);
+        office.world.later(5 * SECOND);
+        String group = office.group(), digits = first.shownDigits();
+        office.ownKeys = false;
+        office.pad.pressed("enter", digits, group, false);
+        office.tap();
+        office.delay = 12 * SECOND;
+        String id = office.asks("enter", "digits", digits, "group", group);
+        office.delay = 0;
+        equal(null, office.answer(id), "still on its way");
+        first.gets("cancel");
+        office.world.later(2 * SECOND);
+        equal(null, office.asking(), "the first request ended");
+        second.tap();
+        second.gets("connect", "number", number);
+        office.world.later(5 * SECOND);
+        String next = office.group();
+        check(!group.equals(next), "the second request has its own entry");
+        office.world.later(8 * SECOND);
+        equal(Json.map("no", "none"), office.result(id), "the old numbers were not tried");
+        equal(next, office.group(), "the second request is still open");
+        equal(PersonServiceTest.set(office.home.me()), office.home.in(), "the second device is still outside");
+    }
+
+    private static void finger() {
+        equal(NONE, new OwnPress().take(NOW, 0, false), "nobody pressed");
+        OwnPress press = finger(NOW);
+        equal(OWN, press.take(NOW + 300, 0, false), "a finger");
+        equal(NONE, press.take(NOW + 301, 0, false), "the same finger once more");
+        equal(OWN, finger(NOW).take(NOW + OwnPress.PRESS_MS, 0, false), "just in time");
+        equal(NONE, finger(NOW).take(NOW + OwnPress.PRESS_MS + 1, 0, false), "too long ago");
+        press = finger(NOW);
+        press.away();
+        press.typed(NOW + 50);
+        equal(NONE, press.take(NOW + 100, 0, false), "from before the app was left");
+        equal(AGENT, finger(NOW).take(NOW + 100, 0, true), "on another screen");
+    }
+
+    private static void noFinger() {
+        OwnPress press = new OwnPress();
+        press.touched(false, NOW);
+        equal(NONE, press.take(NOW + 10, 0, false), "a touch another program made");
+        press = finger(NOW);
+        press.touched(false, NOW + 20);
+        equal(NONE, press.take(NOW + 30, 0, false), "after a finger");
+        press.typed(NOW + 40);
+        equal(NONE, press.take(NOW + 50, 0, false), "and the keyboard after it");
+    }
+
+    private static void keyboard() {
+        OwnPress press = new OwnPress();
+        press.typed(NOW);
+        equal(NONE, press.take(NOW, 0, false), "a keyboard, and no finger before it");
+        press = finger(NOW);
+        press.typed(NOW + OwnPress.TYPE_MS);
+        equal(OWN, press.take(NOW + OwnPress.TYPE_MS + 10, 0, false), "typed after a finger");
+        press.typed(NOW + OwnPress.TYPE_MS + 1);
+        equal(NONE, press.take(NOW + OwnPress.TYPE_MS + 10, 0, false), "typed long after the finger");
+        press = finger(NOW);
+        equal(OWN, press.take(NOW + 10, 0, false), "the finger itself");
+        press.typed(NOW + 5 * SECOND);
+        equal(OWN, press.take(NOW + 5 * SECOND, 0, false), "then the digits");
+    }
+
+    private static void agent() {
+        equal(AGENT, finger(NOW).take(NOW + 100, NOW + 50, false), "an agent after the finger");
+        equal(AGENT, finger(NOW).take(NOW + 100, NOW - OwnPress.AGENT_MS + 101, false), "a finger right after an agent");
+        equal(OWN, finger(NOW).take(NOW + 100, NOW - OwnPress.AGENT_MS + 100, false), "a finger a moment after an agent");
+        equal(NONE, finger(NOW).take(NOW + 3 * SECOND, NOW + 10, false), "a finger before the agent, once it is done");
+        OwnPress press = finger(NOW);
+        press.typed(NOW + 30 * SECOND);
+        equal(NONE, press.take(NOW + 30 * SECOND, NOW + 10 * SECOND, false), "the keyboard, with an agent between the finger and it");
+        press.typed(NOW + 31 * SECOND);
+        equal(NONE, press.take(NOW + 31 * SECOND, NOW + 10 * SECOND, false), "and again");
+    }
+
+    // ------------------------------------------------------------------ a phone with its page
+
+    private static final class Screen implements PersonPage.Here {
+        // Tests below play a phone with its own keys. pad() tests the handoff itself.
+        final OwnInput pad = new OwnInput();
+        boolean ownKeys = true;
+        @Override public boolean matches(String name, Map<String, Object> params) { return ownKeys || pad.takes(name, params); }
+        final Home home;
+        final World world;
+        final PersonPage page;
+        /** What the page that is open has heard. */
+        List<Map<String, Object>> heard;
+        long acted, delay;
+        boolean aside, reader, digits, runs = true, answers = true;
+        String noCamera;
+        PersonPage.Scan scan;
+        int off, calls;
+
+        Screen(Home home) {
+            this.home = home;
+            this.world = home.world;
+            this.page = new PersonPage(this, work -> {
+                if (runs && answers) {
+                    if (delay == 0) world.time.post(() -> work.accept(home.service));
+                    else world.time.set(() -> work.accept(home.service), delay);
+                }
+                return runs;
+            }, world.time::post, world.time);
+            home.tells = page::updated;
+            load();
+        }
+
+        @Override public long now() { return world.time.at; }
+        @Override public long acted() { return acted; }
+        @Override public boolean aside() { return aside; }
+        @Override public boolean reader() { return reader; }
+        @Override public String camera(PersonPage.Scan scan) {
+            if (noCamera == null) this.scan = scan;
+            return noCamera;
+        }
+        @Override public void cameraOff() { off++; }
+        @Override public boolean ofCompany(String code) { return code.equals(COMPANY); }
+        @Override public String picture(String text) { return "data:image/png;base64," + text.length(); }
+        @Override public void digits(boolean shown) { digits = shown; }
+
+        /** The page is loaded, the first time or again. */
+        List<Map<String, Object>> load() {
+            List<Map<String, Object>> mine = heard = new ArrayList<>();
+            page.opened(text -> mine.add(Json.object(text)));
+            return mine;
+        }
+        void settle() { world.time.until(world.time.at); }
+        void tap() { page.press.touched(true, now()); }
+
+        /** The page asks; its id. */
+        String asks(String call, Object... params) {
+            String id = "page:" + ++calls;
+            Map<String, Object> word = Json.map("t", "myId", "id", id, "call", call);
+            if (params.length > 0) word.put("params", Json.map(params));
+            page.heard(Json.write(word));
+            settle();
+            return id;
+        }
+        /** Null: none came. */
+        Map<String, Object> answer(String id) {
+            Map<String, Object> found = null;
+            for (Map<String, Object> one : heard) if (id.equals(one.get("id"))) {
+                equal(null, found, "a second answer");
+                check(one.containsKey("result") != one.containsKey("error"), "a result or an error");
+                found = one;
+            }
+            return found;
+        }
+        Object result(String id) {
+            Map<String, Object> answer = answer(id);
+            check(answer != null && answer.containsKey("result"), "a result, not " + (answer == null ? "nothing" : answer.get("error")));
+            return answer.get("result");
+        }
+        Map<String, Object> gets(String call, Object... params) { return cast(result(asks(call, params))); }
+        String refused(String call, Object... params) {
+            Map<String, Object> answer = answer(asks(call, params));
+            check(answer != null && answer.get("error") instanceof String, call + " was not refused");
+            return (String) answer.get("error");
+        }
+        int words(String type) {
+            int count = 0;
+            for (Map<String, Object> one : heard) if (type.equals(one.get("t"))) count++;
+            return count;
+        }
+        String number() { return (String) gets("get").get("number"); }
+        Map<String, Object> joining() { return cast(gets("get").get("joining")); }
+        String shownDigits() {
+            Map<String, Object> joining = joining();
+            check(joining != null && joining.get("digits") != null, "two digits");
+            return (String) joining.get("digits");
+        }
+        Map<String, Object> asking() { return cast(gets("get").get("asking")); }
+        String group() { return (String) cast(asking().get("entry")).get("group"); }
+        /** Digits typed as a person does: a finger on the first box, then the keyboard. */
+        Object types(String digits) {
+            String group = group();
+            tap();
+            world.later(6 * SECOND);
+            page.press.typed(now());
+            String id = asks("enter", "digits", digits, "group", group);
+            world.later(2 * SECOND);
+            return result(id);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> cast(Object value) { return (Map<String, Object>) value; }
+
+    /** The office has its number, the phone is new. */
+    private static Screen[] two() {
+        Home[] homes = PersonServiceTest.run(PersonServiceTest.together(1)[0], new Phone());
+        homes[0].world.later(MINUTE);
+        return new Screen[] { new Screen(homes[0]), new Screen(homes[1]) };
+    }
+
+    /** The same, and the phone asks. */
+    private static Screen[] asks() {
+        Screen[] both = two();
+        both[1].tap();
+        both[1].gets("connect", "number", both[0].number());
+        both[1].world.later(5 * SECOND);
+        return both;
+    }
+
+    private static void together(Screen office, Screen phone) {
+        equal("in", phone.home.is(), "the new phone");
+        equal(office.home.root(), phone.home.root(), "one My ID");
+        equal(PersonServiceTest.set(office.home.me(), phone.home.me()), office.home.in(), "whom the office knows");
+    }
+
+    private static void typed() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        equal("ask", phone.gets("get").get("is"), "a new phone");
+        phone.tap();
+        String number = office.number();
+        int before = office.words("myId.updated"); // the request can be there before the answer to `connect` is
+        Map<String, Object> now = phone.gets("connect", "number", number, "instead", false);
+        check(now.get("joining") != null, "the page hears that it asks");
+        phone.world.later(5 * SECOND);
+        check(office.words("myId.updated") > before, "the page of the office hears of it");
+        equal(1.0, office.asking().get("count"), "how many ask");
+        String digits = phone.shownDigits();
+        check(phone.digits && !office.digits, "the screen with the digits stays on, the other one need not");
+        String other = String.format(Locale.ROOT, "%02d", (Integer.parseInt(digits) + 1) % 100);
+        equal(Json.map("no", "no-match"), office.types(other), "other digits");
+        equal("no-match", phone.joining().get("stop"), "what the phone shows");
+        check(!phone.digits, "no digits stand there");
+        phone.tap();
+        phone.gets("again");
+        phone.world.later(5 * SECOND);
+        equal(Json.map("ok", true, "device", "Laptop"), office.types(phone.shownDigits()), "the digits");
+        phone.gets("get");
+        check(!phone.digits, "the digits are gone");
+        together(office, phone);
+    }
+
+    private static void scanned() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        String code = (String) office.gets("qr", "size", "large").get("url");
+        phone.tap();
+        String id = phone.asks("scan");
+        equal(null, phone.answer(id), "an answer while the camera is open");
+        phone.world.later(MINUTE);
+        check(phone.scan.read(code, said -> check(false, said)), "the camera closes");
+        phone.settle();
+        check(cast(phone.result(id)).get("joining") != null, "the page hears that it asks");
+        phone.world.later(5 * SECOND);
+        equal(true, office.asking().get("scanned"), "the office hears that it was scanned");
+        equal(Json.map("ok", true, "device", "Laptop"), office.types(phone.shownDigits()), "the digits");
+        together(office, phone);
+    }
+
+    // ------------------------------------------------------------------ who may
+
+    /** What needs a press, on each side while the phone asks. */
+    private static void nothing(Screen office, Screen phone, String why) {
+        String digits = phone.shownDigits(), number = office.number(), group = office.group();
+        equal(why, office.refused("enter", "digits", digits, "group", group), "enter");
+        equal(PersonPage.WRONG, office.refused("enter", "digits", digits), "no group");
+        equal(why, office.refused("decline"), "decline");
+        equal(why, office.refused("first", "instead", true), "first");
+        equal(why, office.refused("remove", "key", office.home.me(), "asked", new ArrayList<>(), "mine", new ArrayList<>()), "remove");
+        equal(why, phone.refused("connect", "number", number, "instead", true), "connect");
+        equal(why, phone.refused("again"), "again");
+        equal(why, phone.refused("scan"), "scan");
+        equal(null, phone.scan, "a camera");
+        phone.world.later(3 * SECOND);
+        equal(digits, phone.shownDigits(), "the same request");
+        equal(group, office.group(), "it still asks");
+        equal(PersonServiceTest.set(office.home.me()), office.home.in(), "whom the office knows");
+        equal("ask", phone.home.is(), "the phone");
+    }
+
+    private static void noPress() {
+        Screen[] both = asks();
+        nothing(both[0], both[1], PersonPage.NOT_YOU);
+        for (Screen one : both) one.page.press.touched(false, one.now());
+        nothing(both[0], both[1], PersonPage.NOT_YOU);
+        for (Screen one : both) one.page.press.typed(one.now());
+        nothing(both[0], both[1], PersonPage.NOT_YOU);
+        both[0].tap();
+        both[0].asks("decline");
+        both[0].world.later(SECOND);
+        equal("declined", both[1].joining().get("stop"), "after a press");
+        equal(PersonPage.NOT_YOU, both[0].refused("first", "instead", true), "a second step with the same press");
+    }
+
+    private static void agentWorks() {
+        Screen[] both = asks();
+        Screen office = both[0], phone = both[1];
+        String digits = phone.shownDigits();
+        for (int i = 0; i < 3; i++) {
+            office.tap();
+            office.acted = office.now();
+            equal(PersonPage.AGENT, office.refused(i == 0 ? "enter" : i == 1 ? "decline" : "first", i == 0 ? new Object[] { "digits", digits, "group", office.group() } : new Object[0]), "right after the finger");
+        }
+        phone.tap();
+        phone.acted = phone.now();
+        equal(PersonPage.AGENT, phone.refused("cancel"), "it takes no request back");
+        equal(digits, phone.shownDigits(), "the same request");
+        office.world.later(3 * SECOND);
+        equal(PersonPage.NOT_YOU, office.refused("enter", "digits", digits, "group", office.group()), "the finger from before");
+        equal(1.0, office.asking().get("count"), "it still asks");
+        equal(Json.map("ok", true, "device", "Laptop"), office.types(digits), "the person, once the agent is done");
+    }
+
+    private static void reader() {
+        Screen office = two()[0];
+        office.reader = true;
+        equal(PersonPage.READER, office.refused("first", "instead", true), "a screen reader");
+        office.tap();
+        office.gets("decline");
+    }
+
+    // ------------------------------------------------------------------ the talk with the page
+
+    private static void shapes() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        String number = office.number(), code = (String) office.gets("qr", "size", "small").get("url"), me = office.home.me();
+        char[] many = new char[101];
+        Arrays.fill(many, 'k');
+        String longKey = new String(many);
+        List<Object> none = new ArrayList<>();
+        phone.tap();
+        Object[][] wrong = {
+            { "rename" }, { "" }, { "myId.get" }, { "open" }, { "get", "digits", true }, { "first", "instead", "yes" }, { "first", "instead", null },
+            { "connect" }, { "connect", "url", code }, { "connect", "number", number, "url", code }, { "connect", "number", 123456789 },
+            { "connect", "number", number + number + number + number + number }, { "connect", "number", number, "press", true },
+            { "again", "number", number }, { "cancel", "waiting", longKey }, { "cancel", "waiting", "" }, { "qr" }, { "qr", "size", "huge" },
+            { "falls" }, { "falls", "key", "" }, { "falls", "key", longKey }, { "remove", "key", me }, { "remove", "key", me, "asked", none },
+            { "remove", "key", me, "asked", "all", "mine", none }, { "remove", "key", me, "asked", Arrays.asList(1, 2), "mine", none },
+            { "remove", "key", me, "asked", none, "mine", Collections.nCopies(513, "k") }, { "enter" }, { "enter", "digits", 42 },
+            { "enter", "digits", "42424242424" }, { "enter", "digits", "42", "here", true }, { "enter", "digits", "42", "group", longKey },
+            { "scan", "url", code },
+        };
+        for (Object[] one : wrong) equal(PersonPage.WRONG, phone.refused((String) one[0], Arrays.copyOfRange(one, 1, one.length)), "a wrong call: " + one[0]);
+        equal(null, phone.joining(), "it asks nobody");
+        phone.gets("connect", "number", " " + number.substring(0, 3) + " " + number.substring(3, 6) + "-" + number.substring(6));
+        check(phone.joining() != null, "the press was still there");
+        int before = phone.heard.size();
+        for (String text : new String[] { "", "hello", "[]", "{}", "{\"t\":\"myId\",\"call\":\"get\"}", "{\"t\":\"myId\",\"id\":7,\"call\":\"get\"}", "{\"t\":\"myId\",\"id\":\"\",\"call\":\"get\"}" })
+            phone.page.heard(text);
+        phone.page.heard("{\"t\":\"myId\",\"id\":\"" + longKey + "\",\"call\":\"get\"}");
+        phone.settle();
+        equal(before, phone.heard.size(), "answers to what has no name");
+        equal("error", phone.answer(phoneAsksList(phone)).containsKey("error") ? "error" : "result", "params that are a list");
+        phone.tap();
+        check(phone.refused("connect", "number", "12").startsWith("This is no My ID."), "what My ID itself says");
+    }
+
+    private static String phoneAsksList(Screen phone) {
+        phone.page.heard("{\"t\":\"myId\",\"id\":\"list\",\"call\":\"get\",\"params\":[]}");
+        phone.settle();
+        return "list";
+    }
+
+    private static void reloaded() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        String number = office.number();
+        phone.tap();
+        List<Map<String, Object>> first = phone.heard;
+        phone.page.heard(Json.write(Json.map("t", "myId", "id", "old", "call", "connect", "params", Json.map("number", number))));
+        phone.load();
+        phone.world.later(5 * SECOND);
+        equal(0, first.size(), "what the page from before hears");
+        equal(null, phone.answer("old"), "its answer on the next page");
+        String digits = phone.shownDigits();
+        phone.page.closed();
+        check(!phone.digits, "a page that is gone keeps no screen on");
+        phone.page.heard(Json.write(Json.map("t", "myId", "id", "nobody", "call", "get")));
+        phone.world.later(5 * SECOND);
+        phone.load();
+        equal(digits, phone.shownDigits(), "the same digits");
+        equal(Json.map("ok", true, "device", "Laptop"), office.types(digits), "and they count");
+    }
+
+    private static void oneAnswer() {
+        Screen office = two()[0];
+        int timers = office.world.time.waiting();
+        office.gets("get");
+        equal(timers, office.world.time.waiting(), "a timer that is left");
+        office.answers = false;
+        String id = office.asks("get"), enter = asksEnter(office);
+        office.page.heard(Json.write(Json.map("t", "myId", "id", id, "call", "get")));
+        office.world.later(PersonPage.ANSWER_MS - 1);
+        equal(null, office.answer(id), "it has its time");
+        office.world.later(1);
+        equal(PersonPage.LATE, office.answer(id).get("error"), "then the page hears so");
+        equal(PersonPage.CHECKS, office.answer(enter).get("error"), "digits can take longer");
+        check(PersonPage.ANSWER_MS < 30 * SECOND && PersonPage.SCAN_MS < 10 * MINUTE, "before the page gives up");
+        office.answers = true;
+        // My ID answers after the time is up
+        List<Runnable> held = new ArrayList<>();
+        PersonPage slow = new PersonPage(office, work -> held.add(() -> work.accept(office.home.service)), office.world.time::post, office.world.time);
+        List<String> said = new ArrayList<>();
+        slow.opened(said::add);
+        slow.heard(Json.write(Json.map("t", "myId", "id", "slow", "call", "get")));
+        office.world.later(PersonPage.ANSWER_MS);
+        equal(1, said.size(), "one answer");
+        for (Runnable one : held) one.run();
+        office.settle();
+        equal(1, said.size(), "and no second one");
+    }
+
+    private static String asksEnter(Screen office) {
+        office.tap();
+        return office.asks("enter", "digits", "42", "group", "test");
+    }
+
+    private static void aside() {
+        Screen[] both = asks();
+        Screen office = both[0], phone = both[1];
+        String digits = phone.shownDigits();
+        String previous = office.group();
+        office.aside = phone.aside = true;
+        Map<String, Object> joining = phone.joining();
+        check(joining != null && joining.get("until") != null, "it still asks");
+        equal(null, joining.get("digits"), "digits");
+        check(!phone.digits, "a screen kept on");
+        equal(null, office.asking().get("entry"), "the entry");
+        equal(null, office.result(office.asks("qr", "size", "large")), "a code");
+        for (Screen one : both) one.tap();
+        equal(PersonPage.AGENT, office.refused("enter", "digits", digits, "group", previous), "digits typed there");
+        equal(PersonPage.AGENT, phone.refused("scan"), "the camera from there");
+        office.aside = false;
+        equal(Json.map("ok", true, "device", "Laptop"), office.types(digits), "on the phone's own screen");
+    }
+
+    private static void camera() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        String code = (String) office.gets("qr", "size", "large").get("url");
+        phone.noCamera = "The camera is in use.";
+        phone.tap();
+        equal("The camera is in use.", phone.refused("scan"), "no camera");
+        phone.noCamera = null;
+        phone.tap();
+        String id = phone.asks("scan", "instead", false);
+        PersonPage.Scan scan = phone.scan;
+        phone.tap();
+        equal(PersonPage.CAMERA_OPEN, phone.refused("scan"), "a second one");
+        List<String> said = new ArrayList<>();
+        for (String text : new String[] { COMPANY, COMPANY, "https://example.com", "https://example.com", code + "x", COMPANY }) check(!scan.read(text, said::add), "it stays open");
+        equal(Arrays.asList(PersonPage.COMPANY_CODE, PersonPage.OTHER_CODE, PersonPage.OTHER_CODE, PersonPage.COMPANY_CODE), said, "a sentence for each code");
+        scan.closed();
+        phone.settle();
+        equal(null, phone.result(id), "closed by the person");
+        check(scan.read(code, said::add), "a camera that is closed reads nothing more");
+        scan.closed();
+        phone.settle();
+        equal(null, phone.joining(), "it asks nobody");
+        equal(0, phone.off, "nobody else closed it");
+        phone.tap();
+        id = phone.asks("scan");
+        phone.world.later(PersonPage.SCAN_MS);
+        equal(PersonPage.LATE, phone.answer(id).get("error"), "a camera left open");
+        equal(1, phone.off, "it closes");
+        phone.tap();
+        phone.asks("scan");
+        scan = phone.scan;
+        List<Map<String, Object>> before = phone.heard;
+        int words = before.size();
+        phone.load();
+        equal(2, phone.off, "it closes with its page");
+        check(scan.read(code, said::add), "and reads nothing more");
+        phone.world.later(5 * SECOND);
+        equal(words, before.size(), "what the page from before hears");
+        equal(null, phone.joining(), "it asks nobody");
+        phone.tap();
+        id = phone.asks("scan");
+        check(phone.scan.read(code, said::add), "the next one works");
+        phone.settle();
+        check(cast(phone.result(id)).get("joining") != null, "it asks");
+    }
+
+    private static void cameraAgent() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        String code = (String) office.gets("qr", "size", "large").get("url");
+        phone.tap();
+        String id = phone.asks("scan");
+        phone.world.later(10 * SECOND);
+        phone.acted = phone.now();
+        phone.world.later(10 * SECOND);
+        check(phone.scan.read(code, said -> {}), "the camera closes");
+        phone.settle();
+        equal(PersonPage.AGENT, phone.answer(id).get("error"), "an agent worked meanwhile");
+        phone.world.later(5 * SECOND);
+        equal(null, phone.joining(), "it asks nobody");
+        equal(null, office.asking(), "nobody asks");
+    }
+
+    private static void code() {
+        Screen[] both = two();
+        Screen office = both[0], phone = both[1];
+        equal(null, phone.result(phone.asks("qr", "size", "small")), "a phone without a My ID");
+        Map<String, Object> one = office.gets("qr", "size", "small"), two = office.gets("qr", "size", "large");
+        equal(PersonServiceTest.set("number", "url", "qrDataUrl"), new java.util.TreeSet<>(one.keySet()), "what it says");
+        equal(office.number(), one.get("number"), "its number");
+        check(((String) one.get("qrDataUrl")).startsWith("data:image/"), "its picture");
+        check(!one.get("url").equals(two.get("url")), "the same value twice");
+        String code = (String) two.get("url");
+        // nobody pressed close: the page went, and from then on the code has its last minutes
+        office.page.closed();
+        office.world.later(Desk.CODE_MS + SECOND);
+        phone.tap();
+        phone.asks("scan");
+        phone.scan.read(code, said -> {});
+        phone.world.later(8 * SECOND);
+        office.load();
+        Map<String, Object> asking = office.asking();
+        check(asking == null || asking.get("scanned") == null, "a code whose page is long gone still counts");
+        equal(Json.map("ok", true), office.gets("qrClosed"), "closed");
+    }
+
+    private static void notice() {
+        Screen office = two()[0];
+        office.page.show();
+        equal(1, office.words("myId.show"), "the page that is open");
+        office.load();
+        equal(0, office.words("myId.show"), "the next page hears it again");
+        office.page.closed();
+        office.page.show();
+        office.page.show();
+        office.world.later(MINUTE);
+        office.load();
+        equal(1, office.words("myId.show"), "the page that comes next");
+        office.load();
+        equal(0, office.words("myId.show"), "and none after it");
+    }
+
+    private static void news() {
+        Screen office = two()[0];
+        for (int i = 0; i < 20; i++) office.page.updated();
+        office.settle();
+        equal(1, office.words("myId.updated"), "words");
+        office.page.updated();
+        office.settle();
+        equal(2, office.words("myId.updated"), "and again later");
+        office.page.closed();
+        office.page.updated();
+        office.settle();
+    }
+
+    private static void others() {
+        Screen[] both = asks();
+        Screen office = both[0], phone = both[1];
+        office.tap();
+        equal(Json.map("ok", true), office.gets("decline"), "sent away");
+        office.world.later(2 * SECOND);
+        equal("declined", phone.joining().get("stop"), "what the phone shows");
+        phone.tap();
+        phone.gets("again");
+        phone.world.later(5 * SECOND);
+        office.types(phone.shownDigits());
+        together(office, phone);
+        String key = phone.home.me();
+        equal(Json.map("falls", new ArrayList<>()), office.gets("falls", "key", key), "who would go as well");
+        office.tap();
+        equal(Json.map("ok", true), office.gets("remove", "key", key, "asked", new ArrayList<>(), "mine", new ArrayList<>()), "removed");
+        equal(PersonServiceTest.set(office.home.me()), office.home.in(), "whom the office knows");
+        office.tap();
+        equal("This device is not in your list any more.", office.refused("remove", "key", key, "asked", new ArrayList<>(), "mine", new ArrayList<>()), "a second time");
+    }
+
+    private static void off() {
+        Screen office = two()[0];
+        check(office.page.runs(), "it runs");
+        office.runs = false;
+        check(!office.page.runs(), "it does not");
+        equal(PersonPage.OFF, office.refused("get"), "what the page hears");
+        office.tap();
+        equal(PersonPage.OFF, office.refused("decline"), "with a press");
+    }
+}

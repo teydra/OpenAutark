@@ -59,6 +59,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
       rpc.call = async (method, params) => {
         window.rpcCalls.push({ method, params });
         const { fixture } = window;
+        if (method === 'system.info') return { deviceId: 'desk', dataDir: 'Harbor', seat: !!fixture.seat };
         if (method === 'companies.list' && fixture.failing) throw new Error('not now');
         if (method === 'companies.list') return { companies: fixture.companies };
         if (method === 'devices.list') return fixture.devices;
@@ -677,6 +678,17 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'companies.export'), undefined, { timeout: 5000 });
     assert.deepEqual(await calls('companies.export'), [{ method: 'companies.export', params: {} }], 'the open company, into the PC’s own folder');
     assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  for (const phone of [false, true]) await t.test((phone ? 'phone' : 'PC') + ': a joined PC uses the company name and logo without an editor', async () => {
+    const { page, errors, button, open } = await start(phone, phone ? phoneFixture : pcFixture, { devices: pcDevices(), methods: [...OWNER, 'companies.export'], plans });
+    await page.evaluate(() => { window.fixture.seat = true; });
+    await open();
+    await button('More for Harbor Lab').click();
+    await page.getByRole('menuitem', { name: /Export…/ }).waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'system.info'), undefined, { timeout: 5000 });
+    assert.equal(await page.getByRole('menuitem', { name: /Name and logo…/ }).count(), 0);
+    assert.deepEqual(errors, []);
   });
 
   await t.test('the phone: without the rights the open company’s ⋯ has neither Name and logo… nor Export…', async () => {

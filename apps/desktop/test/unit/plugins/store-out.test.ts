@@ -3,7 +3,8 @@
 // Owns: these assertions only. Never: reaches the internet, or sends a row.
 
 import assert from 'node:assert/strict';
-import { renameSync } from 'node:fs';
+import { cpSync, renameSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import type { PluginStoreInfo } from '../../../src/shared/api/methods-plugin-store.ts';
 import { alive, until, version, type World } from './code-helpers.ts';
@@ -77,6 +78,26 @@ test('off stays off: no longer named, after a restart, under another name, and n
   assert.deepEqual([next.up(), next.ran().length], [0, ran]);
 });
 
+test('off stays off for a copy of it with a changed file, and somebody else\'s folder of that name is not meant', async (t) => {
+  const { s, w } = await market(t);
+  s.put('ada.dice', { 'index.html': 'hi', 'more.txt': 'more' });
+  await install(w, 'ada.dice');
+  s.out([TAKEN]);
+  await nextDay(w);
+  const aside = path.join(path.dirname(w.dir('.')), 'aside');
+  cpSync(w.dir('dice'), aside, { recursive: true });
+  rmSync(w.dir('dice'), { recursive: true });
+  renameSync(aside, w.dir('dice'));
+  w.write('dice/more.txt', 'changed');
+  assert.equal((await storeOf(w))?.out, 'harmful');
+  assert.equal(await opens(w), false);
+
+  rmSync(w.dir('dice'), { recursive: true });
+  w.write('dice/index.html', 'somebody else');
+  await until('it is seen', async () => (await w.plugins.list()).length === 1 && await storeOf(w) === undefined);
+  assert.equal(await opens(w), true);
+});
+
 test('what was taken out is not installed, by nobody, and a look at the store switches off at once', async (t) => {
   const { s, w } = await market(t);
   s.put('ada.dice', { 'index.html': 'hi' });
@@ -111,11 +132,15 @@ test('a broken list of what was taken out changes nothing', async (t) => {
   await install(w, 'ada.dice');
   s.out([TAKEN]);
   await nextDay(w);
-  for (const body of ['', '{"v":1}', 404, 500] as const) {
+  for (const body of [404, 500, '', '{"v":1}'] as const) {
     s.served.set(OUT, body);
     await nextDay(w);
     assert.equal((await storeOf(w))?.out, 'harmful', String(body));
   }
+  s.out([{ ...TAKEN, why: 'broken', since: '2026-12-27' }]);
+  w.state.ahead += 3_600_000;
+  await w.store.tick();
+  assert.equal((await storeOf(w))?.out, 'broken', 'it is asked for again an hour later, not a day');
 });
 
 test('one use is counted when it is installed, none for the look, an update or a second try; stars are a row each', async (t) => {

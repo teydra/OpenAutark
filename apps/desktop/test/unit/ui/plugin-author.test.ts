@@ -29,6 +29,7 @@ const STUBS: Record<string, string> = {
   'session.ts': `import { signal } from '@preact/signals'; export const session = signal(null); export const can = () => true; export const loadSession = async () => {}; export const isOwner = () => true;`,
   'platform.ts': `import { signal } from '@preact/signals'; export const isMobile = signal(false); export const bridge = undefined; export const platform = 'desktop';`,
   'router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'tasks' });
+    export const foundGone = () => {}, thingGone = () => {}, thingHere = () => {};
     const to = (name) => (id) => { globalThis.went.push([name, id]); };
     export const go = { settings: to('settings'), agent: to('agent'), person: to('person'), chat: to('chat'), task: to('task') };`,
   'plugins.ts': `import { signal } from '@preact/signals'; export const plugins = signal(null); export const pluginsLoad = { hold: () => () => {} };`,

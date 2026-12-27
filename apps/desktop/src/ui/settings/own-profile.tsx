@@ -15,34 +15,41 @@ import { act, CLEAR, Row } from './controls.tsx';
 import { companyList } from './settings-lists.ts';
 
 type PictureField = 'avatarFileId' | 'logoFileId';
+/** The company header remembers where a pick or removal began and checks before uploading and saving. */
+type PictureGuard = () => Promise<boolean>;
 
 /** This window's account on this PC (its companies share the name and the picture); none on a phone or in a test profile. */
 const ownAccount = () => companyList.items.value.find((entry) => entry.current)?.profile;
 
 /** CEO 17.12.2026: the person's picture and the company's logo are two files. `change` uploads one, `clear` takes it away –
  *  each is there only with the right to it; `shown`: there is one to take away. */
-export function pictureSteps(field: PictureField): { shown: boolean; change?: () => void; clear?: () => void } {
+export function pictureSteps(field: PictureField, begin?: () => PictureGuard): { shown: boolean; change?: () => void; clear?: () => void } {
   const own = field === 'avatarFileId' ? ownAccount() : undefined;
-  const save = async (fileId: string | typeof CLEAR) => {
+  const save = async (fileId: string | typeof CLEAR, current?: PictureGuard) => {
+    if (current && !await current()) return;
     await updateSettings({ profile: { [field]: fileId } });
     if (own?.name && fileId === CLEAR) await rpc.call('profiles.save', { photo: null }); // removed: the account's older photo does not come back
     if (platform === 'desktop') companyList.reload(); // the profile menu shows the same picture
   };
   const pick = () => {
     if (!canUploadOwnerPhoto()) return;
+    const current = begin?.();
     void pickFiles({ accept: 'image/*' }).then(([file]) => {
-      if (file) void act(async () => { await save((await uploadFile(file)).fileId); }, 'Could not upload picture');
+      if (file) void act(async () => {
+        if (current && !await current()) return;
+        await save((await uploadFile(file)).fileId, current);
+      }, 'Could not upload picture');
     });
   };
   return {
     shown: !!settings.value?.profile[field] || !!own?.photo,
     ...(canUploadOwnerPhoto() ? { change: pick } : {}),
-    ...(canEditOwnerSettings() ? { clear: () => void act(() => save(CLEAR), 'Could not save') } : {}),
+    ...(canEditOwnerSettings() ? { clear: () => void act(() => save(CLEAR, begin?.()), 'Could not save') } : {}),
   };
 }
 
-export function PictureRow(props: { label: string; field: PictureField; face: ComponentChildren }) {
-  const { shown, change, clear } = pictureSteps(props.field);
+export function PictureRow(props: { label: string; field: PictureField; face: ComponentChildren; begin?: () => PictureGuard }) {
+  const { shown, change, clear } = pictureSteps(props.field, props.begin);
   return (
     <Row label={props.label} hint={clear && !change ? 'Uploading a picture needs file access on this device' : undefined}>
       <div class="set-inline">

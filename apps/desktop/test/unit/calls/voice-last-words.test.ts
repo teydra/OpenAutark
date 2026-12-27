@@ -111,6 +111,25 @@ test('drain: a half-heard line at the timer still goes out', async () => {
   session.close();
 });
 
+test('drain: a later call with 0 ends the wait or the last turn now, and a half-heard line goes out', async () => {
+  for (const asked of [false, true]) {
+    const { session, socket, timers, log } = sideband();
+    const wait = session.drain(LAST_WORDS_MS, () => 'The call has ended.');
+    if (asked) {
+      socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Danke.' } });
+      await tick();
+    }
+    assert.equal(socket.sent.length, asked ? 1 : 0);
+    socket.message({ type: 'session.input_transcript.delta', delta: 'Noch eine Sa' });
+    assert.equal(session.drain(0), wait, 'the same promise');
+    await wait;
+    assert.equal(log.at(-1), 'heard:Noch eine Sa');
+    assert.equal(socket.sent.length, asked ? 1 : 0, 'the voice is told nothing any more');
+    assert.ok(timers.every((timer) => timer.stopped), 'no timer waits');
+    session.close();
+  }
+});
+
 test('close() during a drain ends the wait at once', async () => {
   const { session } = sideband();
   const wait = session.drain(LAST_WORDS_MS);

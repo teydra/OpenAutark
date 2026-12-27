@@ -51,7 +51,7 @@ import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural, 
 import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction, CompanyRow } from '../settings/company-actions.ts';
-import { CompanyPanel } from '../settings/CompanyFields.tsx';
+import { CompanyPanel, useCompanyEditor, type Editor } from '../settings/CompanyFields.tsx';
 import { inNativeApp } from '../pwa/native.ts';
 import { addCompany, phoneCompanies, switchCompany } from '../pwa/phone-companies.ts';
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
@@ -171,10 +171,10 @@ function companyAction(action: CompanyAction, does: { edit: () => void; export: 
 
 /** The phone's ⋯ rows: for the open company what the PC offers (no Export… for one that lives on the phone itself: there is
  *  no PC folder to write to); another can only be deleted from here, once the app can leave (its 'status' says leave:true). */
-function phoneRows(company: PhoneCompany): CompanyRow[] {
+function phoneRows(company: PhoneCompany, canEdit = false): CompanyRow[] {
   const own = company.current && canEditOwnerSettings();
   return companyMenu({ current: company.current }, {
-    canEdit: own, canExport: own && can('companies.export') && !phonePcOwns(company.id), canDelete: nativeCan('leave'),
+    canEdit: own && canEdit, canExport: own && can('companies.export') && !phonePcOwns(company.id), canDelete: nativeCan('leave'),
   });
 }
 
@@ -227,7 +227,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const gear = useRef<HTMLSpanElement>(null);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
-  const [editing, setEditing] = useState(false); // the open company's name and logo
+  const [editing, setEditing] = useState<Editor | null>(null); // the open company's name and logo
   const [joining, setJoining] = useState(false); // this company goes to another profile of the person
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
@@ -258,6 +258,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const onJoin = platform === 'desktop' && canEditOwnerSettings() && otherProfiles(companies.value).length > 0 ? () => { close(); setJoining(true); } : undefined;
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
+  const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
@@ -285,15 +286,15 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
-        sections={phoneActing ? [{ items: phoneRows(phoneActing).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
-          edit: () => setEditing(true), export: () => void exportFromPhone(companyMenuName(phoneActing.name)), remove: () => void deletePhoneCompany(phoneActing),
+        sections={phoneActing ? [{ items: phoneRows(phoneActing, !!editor).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
+          edit: () => setEditing(editor), export: () => void exportFromPhone(companyMenuName(phoneActing.name)), remove: () => void deletePhoneCompany(phoneActing),
         }) })) }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting)}</span></div>}
-        sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder, canEdit: canEditOwnerSettings() }).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
-          edit: () => setEditing(true), export: () => void exportCompany(acting), remove: () => void deleteCompany(acting),
+        sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder, canEdit: !!editor }).map((row) => ({ ...row, onSelect: () => companyAction(row.action, {
+          edit: () => setEditing(editor), export: () => void exportCompany(acting), remove: () => void deleteCompany(acting),
         }) })) }] : []} />
-      <CompanyPanel open={editing} onClose={() => setEditing(false)} />
+      {editor && <CompanyPanel editor={editor} open={editing === editor} onClose={() => setEditing(null)} />}
       {joining && <JoinProfileForm entries={companies.value} close={() => setJoining(false)} />}
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />

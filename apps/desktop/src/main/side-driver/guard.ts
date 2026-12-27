@@ -20,7 +20,7 @@ import type { TabCdp } from './cdp.ts';
 interface Paused { requestId?: string; request?: { url?: string }; frameId?: string }
 
 /** 25.11.2026: the calls that move or change a tab – Secure mode's guard goes on with them. */
-export const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval']);
+export const DRIVES: ReadonlySet<SideBrowserCall['action']> = new Set(['open', 'act', 'eval', 'moon']);
 
 const PATTERNS = [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }];
 

@@ -161,6 +161,32 @@ async function main() {
     fact(`the phone's own log: ${opened.at(-1)}; peer ${service.seen.calls.at(-1).peer.join(' > ')}`);
   });
 
+  // A microphone that opens and gives nothing, whatever the reason (7.1.33): the call opens it again by itself, and where that does not help
+  // the screen says so. The page is given such microphones, and all else is as before; over ChatGPT's own line the app takes no blocks.
+  if (!onProcess && !isLive) {
+    await part('the call’s microphone gives nothing: the call opens it again by itself, and the agent hears the person', async () => {
+      const microphones = await phone.deafMicrophones(1);
+      try {
+        const { sound: back } = await phone.talk(speak(sound.asked), 9000, () => until(microphones.seen, (now) => now?.given > 0, 'the call to open a microphone that gives sound', 20_000));
+        const { like, loud } = heardIn(sound.answer, back), { opened, withheld } = await microphones.seen();
+        writeFileSync(path.join(out, 'sound', 'came-back-after-a-dead-microphone.wav'), wavOf(back));
+        need(like >= least && loud > LOUD, `nothing that came back was the answer: at best ${like.toFixed(2)} like it, ${loud} loud; the service heard ${JSON.stringify(service.seen.calls.at(-1).sentences)}`);
+        need(opened === 2 && withheld > 0, `the call opened ${opened} microphones, not the dead one and one more; ${withheld} blocks of the dead one were kept back`);
+        fact(`the first microphone of this call gave the app nothing (${withheld} blocks kept back); the call opened a second one by itself, and the answer to the spoken question came out of the phone (${like.toFixed(2)} like it, ${loud} loud)`);
+      } finally { await microphones.end(); }
+    });
+    await part('no microphone gives anything: the call’s screen says so', async () => {
+      const microphones = await phone.deafMicrophones(Infinity);
+      try {
+        const { sound: back, screens } = await phone.tryCall(speak(sound.asked), 3000), { opened, given } = await microphones.seen();
+        fact(`with every microphone dead (${opened} opened) the call’s screen shows, one after the other: ${JSON.stringify(screens)}`);
+        need(opened > 1 && !given, `${opened} microphones were opened, and ${given} blocks of them came through`);
+        need(alike(sound.answer, back) < least, 'an answer came although no microphone gave any sound');
+        need(/No sound from your microphone/.test(screens.at(-1)) && !/\bListening\b/.test(screens.at(-1)), `in the end the screen says ${JSON.stringify(screens.at(-1))}`);
+      } finally { await microphones.end(); }
+    });
+  }
+
   await part(dictated, async () => {
     const text = await phone.dictate(speak(sound.dictated));
     need(text === TEXTS.dictated, `the dictation came back as ${JSON.stringify(text)}; the service heard ${JSON.stringify(service.seen.dictated)}`);

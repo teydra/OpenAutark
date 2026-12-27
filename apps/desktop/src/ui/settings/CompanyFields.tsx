@@ -4,19 +4,77 @@
 // canEditOwnerSettings, a new picture file access too (own-profile.tsx PictureRow).
 // Owns: these two rows and their panel. Never: a right or a way of saving of its own.
 
+import { effect, signal } from '@preact/signals';
+import { useState } from 'preact/hooks';
 import { CompanyLogo } from '../lib/avatar.tsx';
 import { Panel } from '../lib/panel.tsx';
-import { settings, updateSettings } from '../lib/store.ts';
+import { rpc } from '../lib/rpc.ts';
+import { canEditOwnerSettings, session } from '../lib/session.ts';
+import { loadSystemInfo, settings, systemInfo, updateSettings } from '../lib/store.ts';
+import { useLoad } from '../lib/use-load.ts';
 import { act, Row, TextField } from './controls.tsx';
 import { PictureRow } from './own-profile.tsx';
 import { companyList } from './settings-lists.ts';
 import { platform } from '../lib/platform.ts';
 
-function CompanyFields() {
+/** A join or removal need not change the name or logo. A burst of list changes asks once more after the current read. */
+export function useCompanyEditor(active = true) {
+  const owner = active && canEditOwnerSettings(), here = session.value;
+  const [checked, setChecked] = useState<typeof here | undefined>(undefined);
+  useLoad(() => {
+    if (!owner) { setChecked(undefined); return; }
+    let live = true, asking = false, again = false;
+    const read = async () => {
+      if (asking) { again = true; return; }
+      asking = true;
+      do {
+        again = false;
+        await loadSystemInfo(() => {
+          if (!live || again || session.peek() !== here) return false;
+          setChecked(here); // a cached answer from before opening Settings need not know about the join
+          return true;
+        });
+      } while (live && again);
+      asking = false;
+    };
+    const list = rpc.on('numbers.changed', read);
+    const device = rpc.on('device.upserted', read);
+    void read();
+    return () => { live = false; list(); device(); };
+  }, [owner, here]);
+  return owner && checked === here ? editing.value : null;
+}
+
+// A blur or upload can outlive Settings. Keep the two choices for this stay on this PC, not for one mount
+// of the header. Joining a company ends that stay even if the same person later leaves it again.
+export interface Editor { here: typeof session.value; deviceId: string; dataDir: string; name: number; picture: number }
+const editing = signal<Editor | null>(null);
+effect(() => {
+  const here = session.value, info = systemInfo.value;
+  if (!canEditOwnerSettings() || !info || info.seat) { editing.value = null; return; }
+  const before = editing.peek();
+  if (before && before.here === here && before.deviceId === info.deviceId && before.dataDir === info.dataDir) return;
+  editing.value = { here, deviceId: info.deviceId, dataDir: info.dataDir, name: 0, picture: 0 };
+});
+
+/** The PC can know of a join before its event reaches the window. Ask again before uploading and before saving. */
+function begin(editor: Editor, field: 'name' | 'picture') {
+  const choice = ++editor[field];
+  const current = () => editing.peek() === editor && editor[field] === choice;
+  return async () => {
+    if (!current()) return false;
+    const now = await rpc.call('system.info');
+    return current() && !now.seat && now.deviceId === editor.deviceId && now.dataDir === editor.dataDir;
+  };
+}
+
+function CompanyFields({ editor }: { editor: Editor }) {
   const company = settings.value?.profile.company?.trim() ?? '';
   const rename = (name: string) => {
     if (!name.trim()) return;
+    const maySave = begin(editor, 'name');
     void act(async () => {
+      if (!await maySave()) return;
       await updateSettings({ profile: { company: name.trim() } });
       if (platform === 'desktop') companyList.reload(); // the profile menu shows the new name
     }, 'Could not save');
@@ -24,11 +82,11 @@ function CompanyFields() {
   return (
     <>
       <Row label="Company name"><TextField label="Company name" value={company} onCommit={rename} /></Row>
-      <PictureRow label="Company logo" field="logoFileId" face={<CompanyLogo size={36} />} />
+      <PictureRow label="Company logo" field="logoFileId" face={<CompanyLogo size={36} />} begin={() => begin(editor, 'picture')} />
     </>
   );
 }
 
-export function CompanyPanel(props: { open: boolean; onClose: () => void }) {
-  return <Panel open={props.open} onClose={props.onClose} title="Company"><CompanyFields /></Panel>;
+export function CompanyPanel(props: { editor: Editor; open: boolean; onClose: () => void }) {
+  return <Panel open={props.open} onClose={props.onClose} title="Company"><CompanyFields editor={props.editor} /></Panel>;
 }
