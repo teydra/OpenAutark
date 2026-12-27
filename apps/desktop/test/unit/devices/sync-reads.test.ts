@@ -149,7 +149,7 @@ for (const comes of ['with its line', 'before its line']) test(`an older mark th
   says(b, chat, 'Y');
   if (comes === 'before its line') {
     await b.sync.receive([{ k: 'reads', id: chat, l: mark.l, at: mark.at, by: a.id, s: { reads: [['human', x.id]] } }], a.id);
-    assert.deepEqual(b.h.db.all<{ value: string }>("SELECT value FROM kv WHERE ns = 'sync.read'").map((row) => JSON.parse(row.value) as unknown), [[x.id, mark.l]], 'it waits with its time');
+    assert.deepEqual(b.h.db.all<{ value: string }>("SELECT value FROM kv WHERE ns = 'sync.read'").map((row) => JSON.parse(row.value) as unknown), [[x.id]], 'it waits as an older mark');
   }
   await together();
   assert.deepEqual(b.h.chats.messages(chat).map((line) => line.body), ['Line 1', 'Y', 'X']);
@@ -165,25 +165,29 @@ for (const comes of ['with its line', 'before its line']) test(`an older mark th
   assert.deepEqual(unread(), [0, 0], 'until the next line that is read');
 });
 
-for (const comes of ['together', 'first', 'first with no counter']) test(`an older mark arriving ${comes} cannot cover a later unseen line with a lower counter`, async () => {
+for (const earlier of [false, true]) for (const comes of ['together', 'first', 'last', 'first with no counter']) test(`an older mark arriving ${comes} cannot cover an unseen line with a lower counter written ${earlier ? 'earlier' : 'later'}`, async () => {
   const { net, a, b, chat, other, says, reads, together, readTo } = await twoPcs();
   net.part(a, b);
   for (let i = 0; i < 8; i++) says(a, other, 'More');
+  const before = earlier ? says(b, chat, 'Y') : undefined;
   const x = says(a, chat, 'X');
   reads(a, chat);
   const mark = a.sync.core.feed.get('reads', chat)!;
-  const y = says(b, chat, 'Y');
+  const y = before ?? says(b, chat, 'Y');
   for (let i = 0; i < 25; i++) says(b, other, 'More');
   b.h.chats.markRead(chat, 'human', 1); // only the first line was on screen
   assert.ok(b.sync.core.feed.get('reads', chat)!.l > mark.l);
-  assert.ok(b.sync.core.feed.get('messages', y.id)!.l < mark.l && y.createdAt > mark.at);
+  assert.ok(b.sync.core.feed.get('messages', y.id)!.l < mark.l);
+  assert.ok(earlier ? y.createdAt < mark.at : y.createdAt > mark.at);
   if (comes === 'together') await together();
   else {
-    const l = comes === 'first' ? mark.l : 0;
-    await b.sync.receive([{ k: 'reads', id: chat, l, at: mark.at, by: a.id, s: { reads: [['human', x.id]] } }], a.id);
+    const l = comes === 'first with no counter' ? 0 : mark.l;
+    const sendMark = () => b.sync.receive([{ k: 'reads', id: chat, l, at: mark.at, by: a.id, s: { reads: [['human', x.id]] } }], a.id);
+    if (comes !== 'last') await sendMark();
     const line = a.sync.core.feed.get('messages', x.id)!;
     const state = await a.sync.core.kinds.get('messages')!.read(x.id);
     await b.sync.receive([{ k: 'messages', id: x.id, l: line.l, at: line.at, by: a.id, s: state }], a.id);
+    if (comes === 'last') await sendMark();
   }
   assert.deepEqual(b.h.chats.messages(chat).map((line) => line.body), ['Line 1', 'Y', 'X']);
   assert.equal(readTo(b), 'Line 1', 'nobody has seen Y');

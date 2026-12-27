@@ -212,6 +212,24 @@ test('what is written in a chat that is through, while others still come, does n
   assert.ok(filesThen < files(b) / 2, `with ${filesThen} of ${files(b)} other lines`);
 });
 
+test('a chat read again before its turn shows no dot in the first list, including its new line', async () => {
+  const { net, a, b, chats, says, read } = company();
+  const [oldest, , , newest] = chats;
+  read(oldest);
+  const events = heard(b);
+  let written = false;
+  answers(a, b, { meanwhile: async (page) => {
+    if (written || page.chats?.next?.[2] !== newest) return;
+    written = true;
+    await told(net, () => { says(oldest, 'Seventh line'); read(oldest); });
+  } });
+  link(a, b);
+  await settle();
+  const first = events.find(({ event }) => event === 'all')?.chats.find(({ id }) => id === oldest);
+  assert.equal(first?.last?.body, 'Seventh line', 'the round reached the chat after the write');
+  assert.equal(first?.unread, 0, 'its read mark came with it, not in a later round');
+});
+
 test('agents that write all the time do not hold back the other lines', async () => {
   const { net, a, b, chats } = company();
   const UNTIL = 40;

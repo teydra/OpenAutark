@@ -35,10 +35,10 @@ export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
  * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
  * the arriving change's time; `by` – the device that made it; `local` – the version here it replaces (none: it is new here);
  * `marks` – it is a PC of the same person: their read marks come with that history, so their chats are not counted as read;
- * `older` – it is older than the one here and only joins it (Kind.joins): its logical time;
+ * `older` – it is older than the one here and only joins it (Kind.joins);
  * `overtaken` – whether a newer one was noted here since this one was looked at (an async kind asks right before it writes).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; marks?: boolean; from: Peer; at: number; by?: string; local?: { at: number }; older?: number; overtaken?: () => boolean }
+export interface Ctx { s: RuntimeServices; first: boolean; marks?: boolean; from: Peer; at: number; by?: string; local?: { at: number }; older?: boolean; overtaken?: () => boolean }
 
 export interface Kind {
   name: string;

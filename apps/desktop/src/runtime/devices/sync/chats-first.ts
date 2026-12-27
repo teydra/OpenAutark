@@ -78,8 +78,10 @@ export function* chatLines(db: Db, feed: Feed, since: number, upTo: number, next
       for (const row of lines) yield [entry(row), [1, at, chat, (line = Number(row.place)), last]];
       if (lines.length === many) continue;
       line = ENDED;
+      // The one read entry can move past upTo before we reach this chat. Send it once, even then:
+      // it can name a line we just sent, and a mark beyond last waits for its line (read-marks.ts).
       const read = feed.get('reads', chat);
-      yield [read && read.seq > since && read.seq <= upTo && !read.gone ? read : undefined, [1, at, chat, ENDED]];
+      yield [read && read.seq > since && !read.gone ? read : undefined, [1, at, chat, ENDED]];
     }
     if (!older.length) older = db.all( // many at once: there is no index in this order
       `SELECT id, created_at FROM conversations WHERE (created_at, id) < (?, ?) ${since > 0 ? CHANGED : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,

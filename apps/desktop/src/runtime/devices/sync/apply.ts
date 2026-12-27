@@ -226,11 +226,11 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
  * An older state joins what is here (kind.ts `joins`); true when that moved something. The others hear of it from this device, under
  * the version it had: a newer one would say that this device knew all it holds by now when that was decided.
  */
-function joined(sync: DeviceSync, { k, id, l, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
+function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
   const kind = sync.kinds.get(k)!;
   if (!kind.joins || !state || line.gone || kind.skips?.(id, ctx, state) || !kind.has(id)) return false;
   return sync.s.db.tx(() => {
-    kind.write(id, state, { ...ctx, older: l }, true);
+    kind.write(id, state, { ...ctx, older: true }, true);
     if (sync.feed.get(k, id)?.seq === line.seq) return false;
     const self = selfId(sync.s.db); // a line goes to every device but the one it names (serve.ts), and may not beat that one's own
     sync.feed.put(k, id, { l: line.l, at: line.by === self ? line.at : line.at - 1, by: self, h: hashState(kind, kind.read(id) as State) });

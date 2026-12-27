@@ -54,7 +54,7 @@ import { toTask } from '../../../shared/model/from-row.ts';
 export type Wire = Record<string, unknown>;
 
 /** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from; `older`: kinds/kind.ts Ctx. */
-export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string; older?: number }
+export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string; older?: boolean }
 
 export interface Table {
   name: string;
