@@ -10,7 +10,7 @@
 // injected).
 
 import { IPC } from '../shared/api/desktop.ts';
-import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickChat, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
 import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
@@ -45,7 +45,7 @@ export interface IpcDeps {
   armMedia(kinds: MediaKind[]): void;
   capture: { window(): Promise<string>; screen(): Promise<string> };
   files: {
-    pick(kind: PickKind): Promise<FileRef[]>;
+    pick(kind: PickKind, chat?: PickChat): Promise<FileRef[]>;
     /** The purpose is checked where the dialog is built (files-pick.ts). */
     pickFolder(purpose: unknown): Promise<string | AgentFolderChoice | null>;
     open(fileId: string, reveal: boolean): Promise<void>;
@@ -173,7 +173,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   // host helpers
   handle(IPC.captureWindow, () => deps.capture.window());
   handle(IPC.captureScreen, () => deps.capture.screen());
-  handle(IPC.filesPick, kind => deps.files.pick(args.pickKind(kind)));
+  handle(IPC.filesPick, (kind, chat) => deps.files.pick(args.pickKind(kind), args.pickChat(chat)));
   handle(IPC.filesPickFolder, purpose => deps.files.pickFolder(purpose));
   handle(IPC.filesOpen, (id, reveal) => deps.files.open(args.fileId(id), args.optionalFlag(reveal)));
   handle(IPC.clipboardWrite, text => deps.clipboardWrite(args.clipboardText(text)));

@@ -37,7 +37,7 @@ export function rowLine(chat: ConversationSummary): Message | undefined {
 
 /** The row's preview line; `nameOf` gives an agent's or a plugin's name (undefined: unknown), `live` the chat header's live line. */
 export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => string | undefined, live?: () => string): string {
-  const last = rowLine(chat);
+  const last = rowLine(chat) ?? chat.last; // `last`: a phone at start, its lists still being read (pwa/first-screen.ts)
   if (chat.draft) return `Draft: ${plainPreview(chat.draft, 120)}`;
   if (!last) return '';
   const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines

@@ -1,6 +1,6 @@
 // Claude Code engine: one `claude -p` stream-json process per active turn.
 // Owns: command line (session id/resume, model, effort, system prompt, MCP hub config,
-// bypassPermissions), limits, the reported context window and the answer (every main-thread text block, parser.answer()).
+// bypassPermissions), limits, the reported context window and the answer (main-thread text blocks, or just the final result on request).
 // turns.ts runs a turn's process: the stream → events mapping, interrupt/steer through stdin (a turn with
 // steered lines ends its input at the first result and waits for their answers or the CLI's end). B-080: while the CLI's own
 // background work runs (stream.ts state.background) a successful result ends nothing and the input stays open – the turn
@@ -9,12 +9,9 @@
 // --session-id is announced at its system/init ('session'). A session Claude Code cannot find any more is reported as ended
 // (details.rebase): the executor renews it (compaction + new session with the full projection).
 // Claude Code keeps a session per working folder: one this process ran in another folder (e.g. before a task worktree) is renewed before the CLI starts, quietly (details.folder, like Codex).
-// Models: the CLI's own list from the status probe (`initialize`, cached 5 min per account, see
-// models.ts) with the context windows `result.modelUsage` reported in this account's turns; the
-// last good list when a probe does not answer (and an error, so the catalog keeps its listing,
-// when there is none yet); CLAUDE_MODELS when the CLI is missing or cannot list models. A newer model Autark knows and the CLI
-// does not name is listed once the account answered on it (tries.ts, 24.12.2026). A 1M
-// variant's catalog id `<id>-1m` runs as `--model <id>[1m]` (cliModel).
+// Models (models.ts): initialize per account (5 min cache), plus context windows from result.modelUsage. On failure keep
+// the last good list or report an error to preserve the catalog; use CLAUDE_MODELS for a missing CLI or one without listing.
+// A successful turn adds a known but unlisted model (tries.ts). cliModel maps <id>-1m to --model <id>[1m].
 //
 // Agent turns run with `--permission-mode bypassPermissions`: Claude Code never asks before its own tools. B-085: an agent turn's env names its agent (AUTARK_AGENT, wf-shim.ts asAgent).
 // Sicher-Runde 19.11.2026: in Secure mode (services.security) an agent turn runs `default` with its prompts sent to us and answered by the gate (permissions.ts).
@@ -70,7 +67,7 @@ import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
 import { deleteStale } from './stale.ts';
-import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, noExactEffort, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -197,6 +194,7 @@ export class ClaudeEngine implements Engine {
     if (!kept) await this.files.mkdir(this.deps.tempDir);
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
+    if (input.exactEffort && (kept || input.effort === 'none')) return noExactEffort();
     if (kept) return this.keptTurn(exe, input);
     const resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
@@ -227,6 +225,8 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
+      // A concurrent listing can change noEffort after the caller checked the levels on its own account.
+      if (input.exactEffort && this.noEffort.has(input.model)) return noExactEffort();
       const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings), ...flags];
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
@@ -267,7 +267,7 @@ export class ClaudeEngine implements Engine {
     cli.seen(s.version, flags.includes(AGENT_ARGS[0]!), () => this.help(exe, input.account, 30_000));
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = {
-      text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,
+      ...parser.completion(input), usage: s.usage, contextTokens: s.contextTokens,
       contextWindow: parser.contextWindow(cliModel(ran.model)), session: { ref: s.sessionId ?? sessionId, generation },
     };
     if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
@@ -321,7 +321,7 @@ export class ClaudeEngine implements Engine {
     const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch);
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
-    const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
+    const result: EngineTurnResult = { ...line.parser.completion(input), usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the call gate's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     const refused = this.refused(line.parser);

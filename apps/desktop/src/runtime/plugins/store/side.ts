@@ -28,6 +28,12 @@ export class FilesGone extends WorkforceError {
 
 const WRONG = 'What arrived is not what the store lists for this plugin, so nothing was installed. Try again later.';
 
+/** What the disk refused while files were written into a side folder, said so that a person can do something about it. */
+export function notWritten(error: unknown): WorkforceError {
+  const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
+  return new WorkforceError('internal', code === 'ENOSPC' ? 'There is no room left on this PC, so nothing was installed.' : `The plugin's files could not be written on this PC, so nothing was installed (${code}).`, { cause: error });
+}
+
 export class SideFolders {
   private readonly plugins: string;
   private readonly now: () => number;
@@ -91,8 +97,7 @@ export class SideFolders {
     } catch (error) {
       await clear(folder);
       if (error instanceof WorkforceError) throw error;
-      const full = (error as NodeJS.ErrnoException).code === 'ENOSPC';
-      throw new WorkforceError('internal', full ? 'There is no room left on this PC, so nothing was installed.' : `The plugin's files could not be written on this PC, so nothing was installed (${(error as NodeJS.ErrnoException).code ?? 'unknown'}).`, { cause: error });
+      throw notWritten(error);
     }
   }
 

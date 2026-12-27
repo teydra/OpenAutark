@@ -50,6 +50,7 @@ import { sql as accountPersonKey } from './migrations/154-account-person-key.ts'
 import { sql as accountTone } from './migrations/155-account-tone.ts';
 import { sql as accountKeyCount } from './migrations/156-account-key-count.ts';
 import { sql as pendingEffects } from './migrations/157-pending-effects.ts';
+import { sql as chatRef } from './migrations/159-chat-ref.ts';
 import { sql as planOnlyFor } from './migrations/158-plan-only-for.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
@@ -133,6 +134,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 156, name: 'account-key-count', sql: accountKeyCount }, // 22.12.2026 (3.1.42): which key the mark and the yes are for (accounts/new-key.ts keyWord)
   { version: 157, name: 'pending-effects', sql: pendingEffects }, // 23.12.2026 (3.1.8): the start finds open effects without reading all of run_items (156 is 3.1.42's)
   { version: 158, name: 'plan-only-for', sql: planOnlyFor }, // 24.12.2026 (5.1.25): whose alone a plan login is among several CEOs (accounts/only-me.ts)
+  { version: 159, name: 'chat-ref', sql: chatRef }, // Keep pending work with its chat when numbers move.
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

@@ -6,6 +6,7 @@
 // Never: duplicates message text anywhere else (tasks reference messages by id) – except a call row's transcript lines
 // (shared/model/call.ts), kept in step by runtime/calls/call-log.ts.
 
+import type { AppCallSource } from './app-calls.ts';
 import type { StepKind } from '../text/step-label.ts';
 import type { TextMarks } from '../voice/marks.ts';
 import type { SpokenFrom } from '../voice/spoken-from.ts';
@@ -52,6 +53,8 @@ export type SystemChat = 'todo' | 'customize' | 'inbox'; // all inert: the old a
 
 export interface Conversation {
   id: string;
+  /** Opaque identity for work kept across a change of chat number. Absent on older copies. */
+  chatRef?: string;
   title: string;
   titleNamed: boolean; // true once a human/agent explicitly named it
   spaceId?: string;
@@ -128,6 +131,8 @@ export interface Message {
 }
 
 export interface MessageMeta {
+  /** The chat checked at send time. A matching number alone cannot confirm a queued line. */
+  chatRef?: string;
   /** References only; values are stored by the vault before attachment. */
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
@@ -158,6 +163,8 @@ export interface StatusLine {
 /** Input to send a message (human or agent). */
 export interface SendMessageInput {
   conversationId: string;
+  /** For a queued line: the same chat must still have this number. */
+  chatRef?: string;
   secrets?: string[];
   body: string;
   attachments?: Attachment[];
@@ -231,7 +238,7 @@ declare module '../api/methods.ts' {
     /** What `settings.keep` with this time would take from the chat today: `count` messages. `offer`: the chat has no time yet and is worth asking about. */
     'chats.oldLines': { params: { id: string; keep: KeepTime }; result: { count: number; offer: boolean } };
     /** Messages that went from this PC as old, per chat: everything from before `before`. A phone that was away lets its copies go too (ui/pwa/install.ts). */
-    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; before: number }> };
+    'chats.oldRemoved': { params: void; result: Array<{ conversationId: string; chatRef?: string; before: number }> };
   }
 }
 
@@ -302,6 +309,10 @@ export interface ConversationSettings {
   keep?: KeepTime;
   /** When `keep` was last changed – runtime only, never from a client. The first removal comes a day later. */
   keepSince?: number;
+  /** A meeting made for one call, archived when it ends – runtime only. */
+  temporary?: boolean;
+  /** Where that call comes from – runtime only. */
+  source?: AppCallSource;
 }
 
 /** Older messages go once a day, the last ten always stay. */

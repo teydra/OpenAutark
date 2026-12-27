@@ -26,6 +26,7 @@
 // (lib/field/), shared with a message's edit, the Tasks page's line and the feedback form.
 // Owns: input handling and when to send (the send itself: composer/send.ts). Never: message rendering or chat settings UI.
 
+import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
@@ -34,6 +35,7 @@ import { composerPlaceholder } from '../lib/chat-naming.ts';
 import { enterSendsHere, isMobile } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
 import { toAttachment } from '../lib/files.ts';
+import { checkChatTarget, resolveChat, type ChatTarget } from '../lib/chat-target.ts';
 import { holdChip, stageFile } from '../lib/local-files.ts';
 import { pickedScope } from '../lib/local-file-store.ts';
 import { session } from '../lib/session.ts';
@@ -44,7 +46,7 @@ import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { isTaskRoom } from './threads.ts';
-import { draftFor, flushDraft, isBlank, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
+import { draftFor, draftScope, draftTarget, flushDraft, isBlank, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, isTranscribing, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
@@ -55,7 +57,7 @@ import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './com
 import type { Suggestion } from './composer/Suggestions.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
-import { isMedia } from './composer/record-take.ts';
+import { forgetChip, isMedia, recordKey } from './composer/record-take.ts';
 import { clearDraftSpeech } from './composer/draft-speech.ts';
 import { dictateIntoDraft, dictating, dropRetry, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
@@ -73,10 +75,11 @@ import { requestClipPicture } from '../pwa/clip-picture.ts';
 /** Preview only this take: another chat can start recording before the last piece comes back. */
 function dictationPreview(chatId: string): (() => string) | undefined {
   const source = dictation.heardSource;
-  if (source?.chatId !== chatId) return;
+  if (source?.chatId !== chatId || !source.chatRef || source.chatRef !== draftTarget(chatId)?.chatRef || source.author !== draftScope()) return;
   let words = '';
   const preview = () => {
     const pieces = dictation.heardPieces.value;
+    if (source.chatRef !== draftTarget(chatId)?.chatRef || source.author !== draftScope()) return '';
     if (source === dictation.heardSource) words = joinPieces(pieces.flatMap((piece) => piece.text ? [{ text: piece.text }] : [])).text;
     return words;
   };
@@ -85,8 +88,24 @@ function dictationPreview(chatId: string): (() => string) | undefined {
 }
 
 export function Composer(props: { chat: ConversationSummary }) {
+  // The pending file names, menu state and callbacks are as private as the draft itself.
+  const key = recordKey(props.chat.id);
+  if (!key || !props.chat.chatRef || draftTarget(props.chat.id)?.chatRef !== props.chat.chatRef) {
+    return <div class="composer-area"><div class="composer-not-sent" role="status">Waiting for this chat to reconnect.</div></div>;
+  }
+  return <AuthorComposer key={JSON.stringify([props.chat.id, pickedScope(), key])} chat={props.chat} />;
+}
+
+function AuthorComposer(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const draft = draftFor(chat.id);
+  const key = recordKey(chat.id);
+  const target = draftTarget(chat.id);
+  void session.value; // redraw for a new pairing even when its author is the same
+  const owner = pickedScope();
+  const sameField = (id: string) => !!key && !!target && target.chatRef === chat.chatRef && owner === pickedScope()
+    && recordKey(id) === key && draftFor(id) === draft;
+  const sameAuthor = () => sameField(chat.id);
   const { text, attachments, level, replyTo, secrets = [], marks, notSent } = draft.value;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -102,26 +121,26 @@ export function Composer(props: { chat: ConversationSummary }) {
   const transcribingHere = transcribing.value.has(chat.id); // the stopped take's text is still on its way
   const hasContent = text.trim().length > 0 || attachments.length > 0 || secrets.length > 0;
 
-  const setText = (value: string) => updateDraft(chat.id, { text: value });
+  const setText = (value: string) => { if (sameAuthor()) updateDraft(chat.id, { text: value }); };
   useDictationField(chat.id, fieldRef, setCaret); // D13: the caret after a dictated take
 
   useAutoHeight(fieldRef, [text], 'window'); // up to ~40 % of the window, then scroll
 
   useEffect(() => {
     if (!isMobile.value && !isTaskRoom(chat)) fieldRef.current?.focus(); // a task's room never takes the caret from its view
-    return () => flushDraft(chat.id);
+    return () => { if (sameAuthor()) flushDraft(chat.id); };
   }, [chat.id]);
   useEffect(() => { if (replyTo) fieldRef.current?.focus(); }, [replyTo]); // Reply on a message: write it here
 
   // An emptied draft (sent, turned into a task, cleared) was not dictated any more; reads the draft as it
   // is now, so a failed send that gave the speech back with the text keeps it.
-  useEffect(() => { if (!draft.peek().text.trim()) clearDraftSpeech(chat.id); }, [chat.id, text]);
+  useEffect(() => { if (sameAuthor() && !draft.peek().text.trim()) clearDraftSpeech(chat.id); }, [chat.id, text]);
 
   // One-shot fills ("/task " from the palette and the task panel): only into an empty composer; a
   // draft stays as it is – the field takes the focus and a toast says why nothing was inserted.
   useEffect(() => {
     const fill = composerFill.value;
-    if (!fill || fill.conversationId !== chat.id) return;
+    if (!fill || fill.conversationId !== chat.id || !sameAuthor()) return;
     composerFill.value = null;
     const next = composerFillText(text, fill.text); // never over the person's draft
     if (next === null) pushToast({ title: COMPOSER_BUSY, tone: 'info' }, 4000);
@@ -141,71 +160,101 @@ export function Composer(props: { chat: ConversationSummary }) {
     requestAnimationFrame(() => { fieldRef.current?.setSelectionRange(position, position); setCaret(position); });
   };
 
-  // The chooser, the camera app or the clipboard may answer after a reconnect to another PC or as another person, where this
-  // chat id is another chat. Every callback is the one of the render it was opened in: it adds only while that session holds.
-  void session.value; // a new session renders anew, so its own picks go in
-  const owner = pickedScope();
-  const sameSession = () => {
-    if (pickedScope() === owner) return true;
-    pushToast({ title: 'Not added: the connection changed in the meantime. Please add it again.', tone: 'info' }, 5000);
-    return false;
-  };
-
-  // The field and Send take the chip immediately. The draft save uploads it behind the field.
-  const addFiles = (list: File[]) => {
-    if (!list.length || !sameSession()) return;
+  // The camera, picker or clipboard may outlive this view. Only the original field may take its answer.
+  const attachFiles = (list: File[], current: ChatTarget) => {
+    const id = current.conversationId;
     const added = [];
     for (const file of list) {
       try {
-        const chip = stageFile(file, { conversationId: chat.id, media: isMedia(file) });
+        const chip = stageFile(file, { ...current, media: isMedia(file) });
         added.push(chip);
         void holdChip(chip, () => {
+          const chatId = resolveChat(current.chatRef)?.conversationId;
+          if (!chatId || !sameField(chatId)) return false;
           const { attachments } = draft.peek();
           const left = attachments.filter((file) => file.fileId !== chip.fileId);
           if (left.length === attachments.length) return false; // removed or sent meanwhile
-          updateDraft(chat.id, { attachments: left });
+          updateDraft(chatId, { attachments: left });
           return true;
-        }, chat.id);
+        }); // a late toast too must not link to a chat by its old number
       } catch (error) { toastError(error, 'Upload failed'); }
     }
-    if (added.length) {
-      updateDraft(chat.id, { attachments: [...draft.peek().attachments, ...added] });
-      flushDraft(chat.id);
+    if (added.length && sameField(id)) {
+      updateDraft(id, { attachments: [...draft.peek().attachments, ...added] });
+      flushDraft(id);
     }
   };
 
+  const forThisField = (accept: (current: ChatTarget) => void) => {
+    const apply = () => {
+      const current = resolveChat(target?.chatRef);
+      if (target && pickedScope() === owner && !current) return false; // between two lists, or not unique yet
+      if (current && sameField(current.conversationId)) accept(current);
+      else pushToast({ title: 'Not added: the connection changed in the meantime. Please add it again.', tone: 'info' }, 5000);
+      return true;
+    };
+    if (apply()) return;
+    let done = false;
+    const stop = effect(() => {
+      void session.value;
+      if (resolveChat(target?.chatRef) || pickedScope() !== owner) queueMicrotask(() => {
+        if (!done && apply()) { done = true; stop(); }
+      });
+    });
+  };
+
+  const addFiles = (list: File[]) => {
+    if (!list.length) return;
+    if (list.length > 20) { pushToast({ tone: 'info', title: 'Choose up to 20 files.' }); return; }
+    forThisField((current) => attachFiles(list, current));
+  };
+
   const pickAttachments = async (images: boolean) => {
+    if (!target || !sameAuthor()) return;
     if (bridge) {
-      // Desktop: the native dialog; main uploads the choice by path (no bytes through here).
+      // Desktop streams even large files by path into the local store. The runtime checks this same target for each path.
       try {
-        const refs = await bridge.files.pick(images ? 'images' : 'files');
-        if (refs.length && sameSession()) updateDraft(chat.id, { attachments: [...draft.value.attachments, ...refs.map(toAttachment)] });
-      } catch (error) { toastError(error, 'Upload failed'); }
+        checkChatTarget(target);
+        const refs = await bridge.files.pick(images ? 'images' : 'files', target);
+        if (refs.length) forThisField(({ conversationId }) => {
+          updateDraft(conversationId, { attachments: [...draft.peek().attachments, ...refs.map(toAttachment)] });
+          flushDraft(conversationId);
+        });
+      } catch (error) {
+        // A move can invalidate the native import before this page even sees the new number.
+        // No refs came back to retry. Tell the picker, without linking the old number or naming the files.
+        if (!session.peek() || pickedScope() !== owner) return;
+        const title = 'Files not added. Please select them again in the original chat.';
+        if (!sameAuthor() || (error as { code?: string } | null)?.code === 'unavailable') pushToast({ title, tone: 'info' });
+        else toastError(error, title);
+      }
       return;
     }
-    void pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) }).then(addFiles);
+    try { addFiles(await pickFiles({ multiple: true, ...(images ? { accept: 'image/*,video/*' } : {}) })); }
+    catch (error) { if (sameAuthor()) toastError(error, 'Could not open files'); }
   };
 
   // task_zz5dc291: Plus › Paste picture from clipboard (the Android app reads its clipboard at the tap) attaches like a photo.
   const pasteClipPicture = async () => {
+    if (!sameAuthor()) return;
     const got = await requestClipPicture();
     if (typeof got === 'string') pushToast({ title: got, tone: 'info' }, 5000);
     else void addFiles([got]);
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
-  const sendAs = (body: string, sentLevel: SendLevel, id?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
+  const sendAs = (body: string, sentLevel: SendLevel, id?: string) => sendDraft({ conversationId: chat.id, chatRef: target?.chatRef, recordKey: key, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
 
   /** `sentLevel`: the Plus menu's "Send as important" (no slash command then). */
   const send = async (sentLevel?: SendLevel) => {
-    if (preparingSend.current || record.held) return; // never sends without the take
+    if (!sameAuthor() || preparingSend.current || record.held) return; // never sends without the take
     preparingSend.current = true;
     setSending(true); // also while a dictation is transcribed first (a second tap sends nothing twice)
     // Owner 24.11.2026 (task_ec8e4ztn): a Send while the take is still heard shows the line at once – the typed text and
     // the words heard so far (MessageItem.tsx draws it as a line on its way) – instead of an empty chat until the last piece is transcribed.
     const early = dictating.peek() === chat.id || transcribing.peek().has(chat.id) ? newId('msg') : undefined;
     if (early) addPending({
-      id: early, conversationId: chat.id, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
+      id: early, conversationId: chat.id, chatRef: target?.chatRef, recordKey: key, body: draft.peek().text.trim(), attachments: draft.peek().attachments,
       preview: dictationPreview(chat.id),
     });
     let ownsPreparation = true;
@@ -219,6 +268,7 @@ export function Composer(props: { chat: ConversationSummary }) {
     const dispatch = (body: string, level: SendLevel) => {
       // sendDraft shows its line and clears the composer synchronously (the chat outbox holds the line). The next draft
       // can send now; this request's eventual completion must not unlock a newer preparation.
+      if (!sameAuthor()) return Promise.resolve(false);
       const pending = sendAs(body, level, early);
       releasePreparation();
       return pending;
@@ -226,7 +276,7 @@ export function Composer(props: { chat: ConversationSummary }) {
     try {
       // A running take stops, a stopped one is waited for: its words go out with the draft. One that came back as a
       // recording, failed or was cancelled leaves the draft: the person sees it (and the toast) first.
-      if (!(await settleTake(chat.id))) return;
+      if (!(await settleTake(chat.id)) || !sameAuthor()) return;
       const body = draft.value.text;
       if (isBlank(draft.value)) return;
       const slash = sentLevel ? null : parseSlash(body);
@@ -235,20 +285,21 @@ export function Composer(props: { chat: ConversationSummary }) {
         const originalText = draft.peek().text;
         const clear = await runSlash(slash, {
           chat,
-          setLevel: (next) => updateDraft(chat.id, { level: next }),
+          setLevel: (next) => { if (sameAuthor()) updateDraft(chat.id, { level: next }); },
           send: (rest, options) => { sent = true; return dispatch(rest, options?.level ?? draft.peek().level); },
         });
-        if (clear && !sent && draft.peek().text === originalText) updateDraft(chat.id, { text: '' });
+        if (clear && !sent && sameAuthor() && draft.peek().text === originalText) updateDraft(chat.id, { text: '' });
         return;
       }
       await dispatch(body, sentLevel ?? draft.value.level);
     } finally {
-      if (early && isTranscribing(chat.id, early)) removePending(chat.id, early); // nothing went out
+      if (early && sameAuthor() && isTranscribing(chat.id, early)) removePending(chat.id, early); // nothing went out
       releasePreparation();
     }
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (!sameAuthor()) return;
     if (openMark) { setOpenMark(null); if (event.key === 'Escape') { event.preventDefault(); return; } } // typing closes the mark menu
     if (suggest.onKeyDown(event, visibleItems, accept)) { event.preventDefault(); return; }
     if (event.key === 'Escape' && draft.peek().replyTo) { event.preventDefault(); setReply(chat.id, null); return; }
@@ -270,9 +321,10 @@ export function Composer(props: { chat: ConversationSummary }) {
   };
 
   const makeTask = async () => {
+    if (!sameAuthor()) return;
     const body = draft.value.text.trim();
     if (!body) composerFill.value = { conversationId: chat.id, text: '/task ' }; // an empty field: write the task there
-    else if (await createTaskFromText(chat, body)) updateDraft(chat.id, { text: '', replyTo: undefined }); // in a task's room: a part of it
+    else if (await createTaskFromText(chat, body) && sameAuthor() && draft.peek().text.trim() === body) updateDraft(chat.id, { text: '', replyTo: undefined }); // in a task's room: a part of it
   };
 
   const placeholder = composerPlaceholder(chat); // a task's thread: "Write about <task>…"
@@ -281,12 +333,12 @@ export function Composer(props: { chat: ConversationSummary }) {
   const sendable = hasContent || isDictating || transcribingHere;
   const sendActions = {
     sendAs: sendable ? (sentLevel: SendLevel) => void send(sentLevel) : undefined,
-    level, setLevel: (next: SendLevel) => updateDraft(chat.id, { level: next }),
+    level, setLevel: (next: SendLevel) => { if (sameAuthor()) updateDraft(chat.id, { level: next }); },
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
   const micOnly = !sendable && !record.held && !iosStoreTextOnly(); // nothing to send: the mic stands in Send's place
   const primary = <button type="button" class={`send-button${micOnly ? ' away' : ''}`} aria-label="Send" {...sendMenu}
-    disabled={!sendable || sending || record.held}
+    disabled={!sendable || sending || record.held || !key}
     onClick={() => { if (!justStarted(chat.id)) void send(); }}><Icon name="arrow-up" size={19} /></button>; // a double tap on the mic: Send slid under its second tap
 
   return (
@@ -296,14 +348,19 @@ export function Composer(props: { chat: ConversationSummary }) {
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
         <SuggestionList items={visibleItems} active={suggest.active} onPick={accept} onHover={suggest.setActive} />
         {secretOpen && <ChatSecretBar key={chat.id} conversationId={chat.id} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
-          onAttach={(id) => updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] })} />}
+          onAttach={(id) => { if (sameAuthor()) updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] }); }} />}
         {record.bar}
-        {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { setReply(chat.id, null); fieldRef.current?.focus(); }} />}
-        {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}
-        <SecretAttachments ids={secrets} onRemove={id => updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) })} />
+        {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { if (sameAuthor()) setReply(chat.id, null); fieldRef.current?.focus(); }} />}
+        {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => { if (sameAuthor()) updateDraft(chat.id, { notSent: undefined }); }} /></div>}
+        <SecretAttachments ids={secrets} onRemove={id => { if (sameAuthor()) updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) }); }} />
         <ComposerAttachments attachments={attachments} conversationId={chat.id}
-          onRetry={(attachment) => retryTake(chat.id, attachment, targetOf(fieldRef.current))}
-          onRemove={(fileId) => { dropRetry(chat.id, fileId); updateDraft(chat.id, { attachments: draft.value.attachments.filter((entry) => entry.fileId !== fileId) }); }} />
+          onRetry={(attachment) => sameAuthor() ? retryTake(chat.id, attachment, targetOf(fieldRef.current)) : undefined}
+          onRemove={(fileId) => {
+            if (!sameAuthor()) return;
+            for (const file of draft.value.attachments) if (file.fileId === fileId) forgetChip(chat.id, file);
+            dropRetry(chat.id, fileId);
+            updateDraft(chat.id, { attachments: draft.value.attachments.filter((entry) => entry.fileId !== fileId) });
+          }} />
         <div class="composer-field">
           {marks?.uncertain?.length ? <MarkLayer field={fieldRef} layer={layerRef} text={text} marks={marks.uncertain} /> : null}
           <textarea
@@ -337,7 +394,7 @@ export function Composer(props: { chat: ConversationSummary }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          <MicCell draftKey={chat.id} onToggle={() => dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current))} inSendPlace={micOnly}
+          <MicCell draftKey={chat.id} onToggle={() => sameAuthor() && (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} inSendPlace={micOnly}
             onHoldEnd={micOnly ? () => void send() : undefined} />
           {primary}
         </div>

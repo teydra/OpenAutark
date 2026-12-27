@@ -9,7 +9,7 @@
 //   DeepSWE comes as one CSV in Epoch's zip of all its benchmarks, SWE-rebench as the data inside its page, LLMBenchmark's
 //   cost per solved task as a table of its page.
 //   Beside the scores, the models' texts (about.mts, 24.12.2026) read two lists: FIRSTS, Arena's first places per board and
-//   category, and LISTED, OpenRouter's public list with prices, release days, inputs and Design Arena's places.
+//   category, and LISTED, OpenRouter's public list with prices, release days and Design Arena's places.
 // Owns: fetching and checking the answers, reading their figures, the identity of a name (base, version, effort). An answer
 // that is empty, cut or shaped differently throws: the caller keeps its last good figures.
 // Never: guesses a match, computes a score, or writes a file.
@@ -416,16 +416,11 @@ export interface Listed {
   price?: { input: number; output: number };
   /** It takes the effort max. */
   max?: true;
-  /** What its API takes beside text, of INPUTS. */
-  inputs: string[];
   /** `of`: how many models the category ranks at least. */
   places: Array<{ category: string; rank: number; of: number }>;
 }
 
-/** The inputs a text names; a video reaches no model whole in Autark (media.view gives frames and words), so it is left out. */
-const INPUTS: Record<string, string> = { image: 'pictures', file: 'files', audio: 'sound' };
-
-/** OpenRouter's public list, cut to what readListed reads: `{ models: [{ id, name, created, input, output, efforts, inputs, places }] }`. */
+/** OpenRouter's public list, cut to what readListed reads: `{ models: [{ id, name, created, input, output, efforts, places }] }`. */
 async function listedText(get: Get = getFile): Promise<string> {
   const { data } = record(JSON.parse(String(await get(AA_VIA.models, MAX_BYTES))));
   if (!Array.isArray(data)) throw new Error('OpenRouter: no list of models');
@@ -433,7 +428,7 @@ async function listedText(get: Get = getFile): Promise<string> {
   const models = data.map(record).filter(({ id }) => typeof id === 'string' && !id.includes(':') && !id.startsWith('~')).map((item) => {
     const price = record(item.pricing), places = record(item.benchmarks).design_arena;
     return {
-      id: item.id, name: item.name, created: item.created, input: price.prompt, output: price.completion, efforts: record(item.reasoning).supported_efforts, inputs: record(item.architecture).input_modalities,
+      id: item.id, name: item.name, created: item.created, input: price.prompt, output: price.completion, efforts: record(item.reasoning).supported_efforts,
       places: (Array.isArray(places) ? places : []).map(record).map(({ category, rank }) => ({ category, rank })),
     };
   });
@@ -457,8 +452,7 @@ export function readListed(text: string): Listed[] {
     const places = (Array.isArray(item.places) ? item.places : []).map(record).flatMap(({ category, rank }) => (
       typeof category === 'string' && /^[a-z0-9-]{1,30}$/.test(category) && Number.isInteger(rank) && (rank as number) > 0 ? [{ category, rank: rank as number, of: 0 }] : []));
     const [, maker, id] = (typeof item.id === 'string' && /^([a-z0-9-]{1,40})\/([a-z0-9.-]{1,80})$/.exec(item.id)) || [];
-    seen.set(name, { name, ...(maker ? { maker, id } : {}), ...(day ? { released: day } : {}), ...(input !== undefined && output !== undefined ? { price: { input, output } } : {}), ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}),
-      inputs: Object.entries(INPUTS).flatMap(([id, words]) => (Array.isArray(item.inputs) && item.inputs.includes(id) ? [words] : [])), places });
+    seen.set(name, { name, ...(maker ? { maker, id } : {}), ...(day ? { released: day } : {}), ...(input !== undefined && output !== undefined ? { price: { input, output } } : {}), ...(Array.isArray(item.efforts) && item.efforts.includes('max') ? { max: true as const } : {}), places });
   }
   const listed = [...seen.values()];
   if (listed.length < MIN_ROWS) throw new Error(`OpenRouter: only ${listed.length} usable models`);

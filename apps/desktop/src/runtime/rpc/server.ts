@@ -32,6 +32,7 @@ import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shar
 import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
+import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
@@ -303,6 +304,7 @@ export class RpcServer {
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
     if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
+    if (event.startsWith('message.')) data = chatEvent(this.deps.services(), event, data);
     if (event === 'settings.updated' || event === 'person.upserted') this.ownSettings.look(this.clients);
     let topic: Topic;
     if (event === 'run.item') {
@@ -347,6 +349,7 @@ export class RpcServer {
       return;
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
+    if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;

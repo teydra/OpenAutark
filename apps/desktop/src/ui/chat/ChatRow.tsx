@@ -87,7 +87,7 @@ export function ChatRow(props: { chat: ConversationSummary; active: boolean; mut
       <button type="button" class="chat-row-open" onClick={() => navigate({ view: 'chat', id: chat.id })}>
         <span class="chat-row-line">
           <span class="row-title">{props.mark ? <Marked text={title} query={props.mark} /> : title}</span>
-          <span class="row-time tabular">{listTime(rowLine(chat)?.createdAt ?? chat.lastMessageAt)}</span>
+          <span class="row-time tabular">{listTime((rowLine(chat) ?? chat.last)?.createdAt ?? chat.lastMessageAt)}</span>
         </span>
         <span class="chat-row-line">
           <span class={`row-preview${chat.draft ? ' draft' : ''}`}>{!preview ? <>&nbsp;</> : props.mark ? <Marked text={matchWindow(preview, props.mark)} query={props.mark} /> : preview}</span>

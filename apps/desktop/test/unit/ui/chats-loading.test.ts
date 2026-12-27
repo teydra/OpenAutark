@@ -60,6 +60,22 @@ test('the chats a linked device brought change the list once, and the single eve
   for (const stop of stops) stop();
 });
 
+test('a batch replaces the lines with their chat, not just its number, and no late reply can put the old one back', () => {
+  const old = { ...summary('ch_a', line('ch_a', 'before', 9), 1), chatRef: 'ref_old' };
+  const next = { ...summary('ch_a', line('ch_a', 'after', 1), 1), chatRef: 'ref_next' };
+  upsertChat(old);
+  const former = messagesFor('ch_a');
+  assert.equal(shown('ch_a'), 'before');
+  chatsLoading.value = true;
+  upsertChats([next, summary('ch_b', line('ch_b', 'b1', 1))]);
+  assert.notEqual(messagesFor('ch_a'), former);
+  assert.deepEqual(ids('ch_a'), ['after']);
+  assert.equal(shown('ch_a'), 'after');
+  upsertChat(old);
+  assert.equal(row('ch_a').chatRef, 'ref_next');
+  assert.deepEqual(ids('ch_a'), ['after']);
+});
+
 test('what comes in while the window reads its lists stays: the list it gets was read before', async (t) => {
   const before = [summary('ch_a', line('ch_a', 'a1', 1)), summary('ch_b', line('ch_b', 'b1', 2), 4), summary('ch_c', line('ch_c', 'c1', 3), 1)];
   let arrive = (): void => {};

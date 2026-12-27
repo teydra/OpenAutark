@@ -16,27 +16,43 @@ import { otherPeople } from '../../lib/chat-naming.ts';
 import type { TakeFile } from '../../lib/dictation.ts';
 import { spokenFrom } from '../../lib/spoken-from.ts';
 import { conversationMap } from '../../lib/store.ts';
-import { HELD_PREFIX } from '../../lib/take-store.ts';
-import { draftFor, updateDraft, type Draft } from './draft.ts';
+import { resolveChat } from '../../lib/chat-target.ts';
+import { recordKeyFor } from '../../pwa/take-rows.ts';
+import { boundPiece, HELD_PREFIX } from '../../lib/take-store.ts';
+import { draftFor, draftScope, draftTarget, updateDraft, type Draft } from './draft.ts';
 import { swapWords, whenComposed } from './take-targets.ts';
 
-interface DraftTake extends TakeSound { chat: string; file: Attachment }
+/** `author`: whose draft it stands in – two people at this page can each have a draft in the same chat. */
+interface DraftTake extends TakeSound { author: string; chatRef: string; file: Attachment }
 
-const takes = new Map<string, DraftTake>();
+// The same file id can occur in two people's drafts, or in two different chats.
+const takes = new Map<string, Map<string, DraftTake>>();
+
+function sounds(chat: string): Map<string, DraftTake> | undefined {
+  const key = recordKeyFor(draftScope(), draftTarget(chat)?.chatRef ?? '');
+  if (!key) return;
+  if (!takes.has(key)) takes.set(key, new Map());
+  return takes.get(key);
+}
 
 const spanOf = (draft: Draft, name: string) => draft.marks?.dictated?.find((span) => span.file === name);
 
 /** Keeps a recording the draft's words were heard from; its name, for their span. `blob`: its sound, when no PC has it yet. */
 export function keepTake(chat: string, file: Attachment, blob?: Blob): string {
-  takes.set(file.fileId, { chat, file, name: file.name, ...(blob ? { blob } : { uploaded: file }) });
+  const target = draftTarget(chat);
+  if (target) sounds(chat)?.set(file.fileId, { author: draftScope(), chatRef: target.chatRef, file, name: file.name, ...(blob ? { blob } : { uploaded: file }) });
   return file.fileId;
 }
 
-/** Keeps a take that was just recorded; the chat's takes whose words are gone or changed are let go. */
+/** Keeps a take that was just recorded; this author's takes in the chat whose words are gone or changed are let go. */
 export function keepSound(chat: string, sound: TakeFile): string {
   const draft = draftFor(chat).peek();
-  for (const [name, take] of takes) if (take.chat === chat && !spanOf(draft, name)) takes.delete(name);
-  return keepTake(chat, { fileId: HELD_PREFIX + newId('up'), name: sound.name, mime: sound.blob.type || 'audio/wav', size: sound.blob.size }, sound.blob);
+  const mine = sounds(chat);
+  const target = draftTarget(chat);
+  if (!mine || !target) return '';
+  for (const name of mine.keys()) if (!spanOf(draft, name)) mine.delete(name);
+  const key = boundPiece(draftScope(), target.chatRef, newId('up'));
+  return keepTake(chat, { fileId: HELD_PREFIX + key, name: sound.name, mime: sound.blob.type || 'audio/wav', size: sound.blob.size }, sound.blob);
 }
 
 /** What the person typed around the draft's takes, for the hearing model. */
@@ -48,17 +64,22 @@ function typedIn({ text, marks }: Draft): string {
 
 /** Asks for the take's better words and puts them in place of the first ones; nothing is said when there are none: the first words stand, and the sent line's recording is heard with the line. */
 export async function betterWords(chat: string, name: string): Promise<void> {
-  const take = takes.get(name);
+  const mine = sounds(chat);
+  const take = mine?.get(name);
   if (!take) return;
+  const current = () => draftScope() === take.author && mine?.get(name) === take ? resolveChat(take.chatRef)?.conversationId : undefined;
   const from = spokenFrom('field');
   const best = await bestWords(take, () => {
-    const draft = draftFor(chat).peek();
+    const id = current();
+    if (!id) return;
+    const draft = draftFor(id).peek();
     const span = spanOf(draft, name);
     if (!span) return undefined; // changed by hand, or sent already
     const typed = typedIn(draft);
-    return { fast: draft.text.slice(span.start, span.end), from, ...(conversationMap.peek().has(chat) ? { chatId: chat } : {}), ...(typed ? { typed } : {}) };
+    return { fast: draft.text.slice(span.start, span.end), from, ...(typed ? { typed } : {}) };
   });
-  if (best) whenComposed(chat, () => replaceTake(chat, name, best));
+  const id = current();
+  if (best && id) whenComposed(id, () => { if (id === current()) replaceTake(id, name, best); });
 }
 
 function replaceTake(chat: string, name: string, { here, ...better }: BestWords): void {
@@ -88,8 +109,9 @@ export function takesToSend(chat: string, marks: TextMarks | undefined): { files
   const files: Attachment[] = [];
   const names = new Map<string, string>();
   let held: Record<string, Blob> | undefined;
+  const mine = sounds(chat);
   for (const { file: name } of soundGoes(chat) ? marks?.dictated ?? [] : []) {
-    const take = name === undefined || names.has(name) ? undefined : takes.get(name);
+    const take = name === undefined || names.has(name) ? undefined : mine?.get(name);
     if (name === undefined || !take) continue;
     const file = take.uploaded ?? take.file;
     names.set(name, file.fileId);

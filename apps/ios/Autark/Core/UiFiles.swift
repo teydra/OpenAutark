@@ -7,7 +7,9 @@
 // left on the phone: the PC-served page registered a service worker that keeps answering its cached interface; this one
 // deletes every cache, unregisters itself and loads the open pages once more (only when it found a cache). A document
 // request tells the source that a page starts (UiUpdate then gives that page the newest ready interface list; the running
-// page keeps its own). Ported from relay/UiFiles.java; the rules: docs/ARCHITECTURE.md §8.
+// page keeps its own). 24.12.2026: index.html names the pairing it is served for (pairingMeta, PhoneConnection.mark), so the page
+// knows before its first drawing whether what it kept was written under this pairing (ui/pwa/pairing.ts).
+// Ported from relay/UiFiles.java; the rules: docs/ARCHITECTURE.md §8.
 // Never: reads outside its source (no dotfiles, no '..'), answers a data path, or waits for a PC.
 import Foundation
 
@@ -50,6 +52,8 @@ public final class UiFiles {
         "map": "application/json; charset=utf-8", "txt": "text/plain; charset=utf-8", "wasm": "application/wasm",
         "mp3": "audio/mpeg", "wav": "audio/wav",
     ]
+    /// The name of the meta element that carries the pairing's mark; ui/pwa/pairing.ts reads it under this name.
+    static let pairingMeta = "autark-pairing"
     /// Ends the PC-served page's service worker on a phone that still has it (see the header).
     static let retireWorker = [
         "// Autark for iPhone: the interface is in the app now; this ends the service worker an older version left here.",
@@ -93,8 +97,9 @@ public final class UiFiles {
         return false
     }
 
-    /// The whole answer to the interface request `head` (Connection: close – each request of the interface is its own).
-    public func answer(_ head: String) -> Bytes {
+    /// The whole answer to the interface request `head` (Connection: close – each request of the interface is its own);
+    /// `pairing`: the mark index.html carries, nil for none.
+    public func answer(_ head: String, pairing: String? = nil) -> Bytes {
         let first = head.components(separatedBy: "\r\n").first ?? ""
         let line = first.split(separator: " ", omittingEmptySubsequences: false)
         let method = line.first.map(String.init) ?? "GET"
@@ -112,7 +117,7 @@ public final class UiFiles {
         var reply: String
         let content: Bytes
         if let found = body {
-            content = found
+            content = file == "index.html" ? UiFiles.marked(found, pairing) : found
             reply = "HTTP/1.1 200 OK\r\nContent-Type: \(UiFiles.type(file))\r\nCache-Control: \(UiFiles.cacheControl(file))\r\n"
             if file.hasSuffix(".html") { reply += "Content-Security-Policy: \(UiFiles.appCsp)\r\n" }
         } else {
@@ -122,6 +127,15 @@ public final class UiFiles {
         reply += "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n"
         lock.lock(); servedCount += 1; lock.unlock()
         return Crypto.utf8(reply) + (method == "GET" ? content : Bytes())
+    }
+
+    /// index.html with the pairing's mark as the first element of its head; unchanged without a mark or a head.
+    static func marked(_ html: Bytes, _ pairing: String?) -> Bytes {
+        guard let pairing = pairing, pairing.utf8.count == 32,
+              pairing.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }) else { return html }
+        let text = String(decoding: html, as: UTF8.self)
+        guard let head = text.range(of: "<head>") else { return html }
+        return Crypto.utf8(text[..<head.upperBound] + "<meta name=\"\(pairingMeta)\" content=\"\(pairing)\">" + text[head.upperBound...])
     }
 
     /// The value of header `name` (lower case) in a request head, or nil.

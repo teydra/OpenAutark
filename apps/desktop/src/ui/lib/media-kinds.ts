@@ -30,6 +30,9 @@ export function isRecording(attachment: Pick<Attachment, 'mime' | 'name' | 'file
   return kinds.get(attachment.fileId) === 'audio' || OWN_TAKE.test(attachment.name);
 }
 
+/** How long a recording is (file id → ms): a phone's player shows it before the file is loaded (chat/PhoneFiles.tsx, 24.12.2026). */
+export const recordingLengths = signal<ReadonlyMap<string, number>>(new Map());
+
 function learn(rows: ReadonlyArray<{ fileId: string; kind: MediaKind; durationMs?: number; previewFileId?: string }>): void {
   if (!rows.length) return;
   const clips = new Map(videoFacts.peek());
@@ -40,6 +43,8 @@ function learn(rows: ReadonlyArray<{ fileId: string; kind: MediaKind; durationMs
     if (old?.durationMs !== row.durationMs || old?.previewFileId !== row.previewFileId) { clips.set(row.fileId, { durationMs: row.durationMs, previewFileId: row.previewFileId }); clipChanged = true; }
   }
   if (clipChanged) videoFacts.value = clips;
+  const lengths = rows.filter((row) => row.kind === 'audio' && row.durationMs && recordingLengths.peek().get(row.fileId) !== row.durationMs);
+  if (lengths.length) recordingLengths.value = new Map([...recordingLengths.peek(), ...lengths.map((row) => [row.fileId, row.durationMs!] as const)]);
   const next = new Map(mediaKinds.peek());
   let changed = false;
   for (const row of rows) if (next.get(row.fileId) !== row.kind) { next.set(row.fileId, row.kind); changed = true; }

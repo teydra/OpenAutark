@@ -345,6 +345,16 @@ stubs = {
         public void up() { used = channel; link.linked(channel, "pc", false); }
         public void down() { used = null; link.unlinked(); }
     """,
+    # My ID runs beside a held link; how is PersonRunningTest's matter.
+    package + ".CompanyLink": "public static java.util.List<String> companies(android.content.Context app) { return java.util.Collections.emptyList(); }",
+    package + ".person.Start": """
+        public static final String KEEP = "keep";
+        public static void hold(android.content.Context context, String who, java.util.function.ToIntFunction<android.content.Context> companies, java.util.function.Consumer<String> rings) {}
+        public static void let(String who) {}
+    """,
+    package + ".person.Parts": "public static final boolean ON = false;",
+    package + ".MyIdNotice": "static java.util.function.Consumer<String> at(android.content.Context app) { return kind -> {}; }",
+    package + ".MyIdScreen": "void close() {}",
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
     # The listener's side: what it finds each time it is told that a voice began or ended.
     package + ".phoneuse.UseService": """
@@ -387,6 +397,9 @@ stubs = {
         private Object view, routeWatch, callSound;
         private String ridden;
         private boolean voice;
+        /** As in the app while My ID is off. */
+        private final MyIdScreen myId = null;
+        private boolean capability() { return false; }
         /** What the page was told, in order. */
         final java.util.List<String> sent = new java.util.ArrayList<>();
         private static String message(String... parts) { return String.join(" ", parts); }
