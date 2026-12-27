@@ -37,7 +37,7 @@ control('a button enabled by typing still submits once', A([field(), { ...B('Con
 
 const send = 's 100 "Hi"';
 const end = 'x "end"';
-const yes = { job: 'Send Hi.', check: 'final yes', second: 'final yes' };
+const yes = { pressFinal: true, job: 'Send Hi.', check: 'final yes', second: 'final yes' };
 const message = () => F('Message', '', { enter: 'Send' });
 const submitted = /^(?:key Enter|pressed "Send")/;
 const once = (r: Played): boolean => count(r, submitted) === 1 && r.held > 0;
