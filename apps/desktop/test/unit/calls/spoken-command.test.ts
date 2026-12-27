@@ -14,7 +14,7 @@ import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { OWNER, rpcFixture, s1Table, TestClient } from '../rpc/s1-helpers.ts';
 
 const chat = (id: string, title: string, agents: string[], extra: Partial<ConversationSummary> = {}) => ({
-  id, title, displayTitle: title, unread: 0, openTasks: 0,
+  id, title, displayTitle: title, settings: {}, unread: 0, openTasks: 0,
   members: [{ memberId: 'human', kind: 'human' }, ...agents.map((memberId) => ({ memberId, kind: 'agent' }))],
   ...extra,
 }) as unknown as ConversationSummary;
