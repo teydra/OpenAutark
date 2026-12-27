@@ -7,12 +7,15 @@ import assert from 'node:assert/strict';
 import { READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
 import { broughtOf, noteBrought, type Heard } from '../../../src/runtime/company/heard.ts';
 import { followHolds, type HeldLinksDeps } from '../../../src/runtime/company/held-links.ts';
+import { heldDevice, setHolds } from '../../../src/runtime/company/rules.ts';
 import { beginNotes } from '../../../src/runtime/company/origin.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { acceptDevice } from '../../../src/runtime/remote/accept.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { silentLog } from '../devices/fakes.ts';
 import { companyOf, Fresh, hears, holding, HOUR, how, keyOf, knowsBy, later, meets, passes, says, saysOut, tells, toldOn } from './outsiders.ts';
 import { company, join, level, makePc, pair, type Pc } from './pcs.ts';
-import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
+import { ask, phoneInfo, phoneKeys, type PhoneKeys } from './phone.ts';
 import { acceptOn, settle, World } from './rig.ts';
 
 const five = () => companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
@@ -169,6 +172,30 @@ test('a PC that joins later holds nobody because of a removal from before it cam
   await level(a, c, n);
   assert.equal(how(n.dev, key(t)), 'out');
   assert.deepEqual([key(a), key(c), pubOf(keys)].map((one) => how(n.dev, one)), ['in', 'in', 'in']);
+});
+
+for (const which of ['the same pairing', 'another person']) test('a new phone pairing needs more than ' + which, async () => {
+  const { a, b } = await company(new World({ realNumbers: true }));
+  const keys = phoneKeys();
+  await pair(a, { keys });
+  const { db, company: here, numbers } = a.dev;
+  const info = phoneInfo(keys);
+  const old = numbers.deviceByKey(info.pub)!;
+  const other = numbers.deviceByKey(key(b))!.user;
+  assert.notEqual(old.user, other);
+  assert.ok(old.ref && old.ref !== info.id);
+  assert.equal(numbers.deviceByRef(info.id), undefined);
+  setHolds(numbers, new Map([[info.pub, { ref: old.ref }]]));
+  const same = which === 'the same pairing';
+  if (same) info.id = old.ref;
+  const check = (list: typeof numbers) => assert.rejects(acceptDevice({
+    db, log: silentLog, company: here, numbers: () => list, companyName: () => 'Shop',
+    addPc: () => assert.fail('added a PC'), addPhone: () => assert.fail('added a phone'),
+  }, { info: { ...info, kind: 'phone' }, user: same ? old.user : other, kind: 'personal', byHand: true, localPhone: true }), /on hold/);
+  await check(numbers);
+  // The key alone already identifies the same pairing, even without the second lookup by id.
+  if (same) await check({ ...numbers, deviceByRef: () => undefined });
+  assert.deepEqual(heldDevice(numbers, info.pub), old);
 });
 
 test('who accepted a device is noted as sure, and a phone paired again gets a new note on every PC', async () => {
