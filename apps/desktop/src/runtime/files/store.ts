@@ -126,10 +126,11 @@ export class Blobs implements FileStore, Reclaimer {
     // The normal removal guard also protects overlapping users of the same bytes.
     this.hold(ref.id);
     let held = true;
-    const release = () => {
+    const release = (restart = true) => {
       if (!held) return;
       held = false;
       this.release(ref.id);
+      if (!restart) return;
       try { this.cleanup.finishTemporary(ref.id, this.deps.clock.now() + holdMs); }
       catch (error) { this.deps.log.warn('temporary file hold not extended', { id: ref.id, error: String(error) }); }
     };

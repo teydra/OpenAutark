@@ -9,6 +9,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 ## 0.3.77-beta.1
 - At the top of Chats on PC and phone, “New chat” starts a separate chat with the people and agents you pick. “New agent” (also in Settings › Team) opens a chat with the agent you create. You only see the buttons you may use. Nothing to repair.
 - Google Antigravity counts two weekly limits apart, one for Gemini models and one for Claude and GPT models (1.9.5). When one is used up, only its models wait and the others keep running. Until now the whole account was put on hold, for days. A hold from before lifts by itself where the stored limits show which of the two it was for. The model list shows both. Nothing to repair.
+- When an agent looked at a film or a recording by its path and the same file was stored in Autark within that hour, the stored file could be cleaned up as well if no message used it yet. It now stays. A file that is already gone does not come back: attach it again.
 
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.
