@@ -1,5 +1,5 @@
 // What a person reads before they add a plugin covers every call the plugin has: a method put on one of the lists
-// (runtime/security/page-calls.ts, plugin-calls.ts) without a word for it in ui/plugins/words.ts fails here.
+// (runtime/security/page-calls.ts, plugin-calls.ts) without a word for it in shared/model/plugin-access.ts fails here.
 // Owns: that match of lists and sentences. Never: whether a call only reads (rpc/page-calls.test.ts) or where the
 // sentences are shown (plugins-page.test.ts, plugins-dashboard.test.ts).
 import { test } from 'node:test';

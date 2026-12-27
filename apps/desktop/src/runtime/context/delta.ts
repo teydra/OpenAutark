@@ -102,6 +102,11 @@ function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: n
   return { newest, unseen, fresh: unseen.filter((message) => message.createdAt >= reach) };
 }
 
+/** Older unseen human lines the delta still owes; for wake decisions, not the plugin's unseen window. */
+export function owedHumanLines(services: RuntimeServices, agentId: string, conversationId: string, sinceSeq: number, until?: number): Message[] {
+  return owedLines(services, agentId, conversationId, sinceSeq, windowOf(services, conversationId, sinceSeq, until).fresh);
+}
+
 export interface DeltaInput {
   agent: Agent;
   conversationId: string;

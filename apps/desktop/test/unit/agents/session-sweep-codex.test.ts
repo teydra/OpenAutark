@@ -219,6 +219,25 @@ function slow(t: TestContext) {
   return { ...w, due, held };
 }
 
+test('Codex: a timeout draws just one candidate; another thread goes first next time on that account', async (t) => {
+  const w = slow(t);
+  w.due('thr_slow', 40, 1);
+  w.due('thr_other', 30);
+  w.put('thr_bound', { mark: 50 });
+  w.bind('thr_bound');
+  await w.serve();
+  let draws = 0;
+  const sweep = w.start(() => { draws++; return 0; });
+  w.on.answer = () => ({ code: -32000, message: 'codex did not answer thread/delete' });
+  assert.deepEqual(await sweep.sweep('codex', w.acc.id), { deleted: 0, failed: 1 });
+  assert.deepEqual([draws, w.deletes, w.marks().length], [1, ['thr_slow_0'], 22]);
+  w.on.answer = () => undefined;
+  assert.deepEqual(await sweep.sweep('codex', w.acc.id), { deleted: 21, failed: 0 });
+  assert.match(w.deletes[1]!, /^thr_other_/);
+  assert.equal(w.deletes.filter((ref) => ref === 'thr_slow_0').length, 2);
+  assert.deepEqual(w.marks(), ['thr_bound']);
+});
+
 test('Codex: a sweep ends after its time', async (t) => {
   const w = slow(t);
   w.due('thr_new', 30);

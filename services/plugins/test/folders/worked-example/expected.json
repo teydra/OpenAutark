@@ -1,0 +1,13 @@
+{
+  "shows": "The example of the contract: its hash is written there too.",
+  "name": "hi",
+  "read": {
+    "title": "Hi",
+    "dashboard": true,
+    "program": false,
+    "internet": false
+  },
+  "files": 2,
+  "bytes": 27,
+  "hash": "3b65b90a7aea4b33ea98b9c2f1ff44feccc2f9421e14af7efe028736b925f013"
+}

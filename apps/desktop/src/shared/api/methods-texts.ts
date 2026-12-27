@@ -37,6 +37,8 @@ export interface PromptView {
   blocks: TextBlock[];
   /** Optional company template. Separate from blocks so old clients cannot accidentally overwrite it. */
   instructions?: TextBlock & { problem?: string };
+  /** Agent editor starts with the inherited template unless a separate file exists. */
+  agentInstructions?: TextBlock & { problem?: string };
   /** The placeholders and what they stand for for this agent ("user_name" → "Maria"). */
   values: Record<string, string>;
 }

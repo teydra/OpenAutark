@@ -47,7 +47,7 @@ const STUBS: Record<string, string> = {
   'lib/platform.ts': empty('openExternal'),
   'lib/limits.ts': empty('quotaLabel'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
-  'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens'),
+  'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk', 'appOpens', 'cancelledMeanwhile', 'onAwayCancel'),
   'settings/account-actions.ts': empty('signInStarted'),
   // the one inline form, a plan login's row with its "+ API key" and a first-run key row with Enter again: just what ModelSetup hands them
   'settings/account-forms.tsx': `import { h } from 'preact';

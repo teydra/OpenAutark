@@ -3,7 +3,7 @@
 // (remote1 with the code), checks that the device's certificate proves the code (the company key signed it; the code is
 // that key's Company ID or the Personal ID of the user it answered for), runs the exchange of shared/link/sas.ts, shows the
 // 4-digit code here while a person on a device of the company decides, and holds one long remote3 request at a time
-// (≤ 55 s, sent again while open). Accepted: the grant opens with the session key only (shared/company/proofs.ts) and
+// (≤ 25 s, sent again while open). Accepted: the grant opens with the session key only (shared/company/proofs.ts) and
 // grant.ts applies it – this device holds the company key, its certificate and row, the lists – and dials the company's
 // devices. A network failure is retried on the link pace until the request expired on both sides; giving up tells the
 // other device (remoteCancel). A Company ID join names whom this device joins as (CEO 17.12.2026): the profile's name
@@ -31,7 +31,7 @@ import { GRANT_MAX, inviteIdOf, isInvite, openGrant, readAddress, readCode, read
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { parseJoiner } from '../devices/pair-proof.ts';
 import { notFoundText, refuseHeld, type Proven } from './find.ts';
-import { COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, WAIT_MAX_MS, roleText, type Meaning } from './requests.ts';
+import { ASK_WAIT_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, roleText, type Meaning } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 import { NO_INVITE_DEVICE, bound, directFirst, labelOfReason, provesCode, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
 
@@ -299,7 +299,7 @@ export class RemoteJoiner {
       const started = this.deps.now();
       let reply: Record<string, unknown>;
       try {
-        reply = await this.call(out.address, { kind: 'remote3', session: out.session, parts: true, mac: await sas.mac(out.key, 'remote-wait', out.session) }, WAIT_MAX_MS + 15_000, out.abort.signal);
+        reply = await this.call(out.address, { kind: 'remote3', session: out.session, parts: true, mac: await sas.mac(out.key, 'remote-wait', out.session) }, ASK_WAIT_MS, out.abort.signal);
         failures = 0;
       } catch (error) {
         if (out.abort.signal.aborted || this.current !== out) return;

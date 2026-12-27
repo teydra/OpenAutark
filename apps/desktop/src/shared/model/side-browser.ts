@@ -63,6 +63,8 @@ export interface SideBrowserCall {
   agent: { id: string; name: string };
   /** The chat the agent works for (the opener of a tab it opens). */
   chat?: string;
+  /** close: the person asked for this tab to be closed, although it is not this agent's own. */
+  asked?: boolean;
   url?: string;
   /**
    * open: true – a tab of its own; false – the tab named, else the space's tab; left out – the agent's preview tab in
@@ -102,7 +104,8 @@ export interface SideBrowserCall {
 export interface SideWeb { sites: string[] }
 export const SIDE_WEB_SITES_MAX = 500;
 
-export interface SideTabInfo { id: string; url: string; title: string; active: boolean; by?: string }
+/** `mine`: this agent opened it and nobody else took it over, so it is its to close. */
+export interface SideTabInfo { id: string; url: string; title: string; active: boolean; by?: string; mine?: boolean }
 
 export interface SideBrowserResult {
   ok: boolean;
@@ -121,6 +124,8 @@ export interface SideBrowserResult {
   timeUp?: boolean;
   image?: { data: string; mime: string; width: number; height: number };
   tabs?: SideTabInfo[];
+  /** open: the agent's other tabs still open in that space, to close when no longer needed. */
+  leftovers?: string[];
   /** The page asks for a human check (captcha). */
   humanCheck?: boolean;
   /** open: whether the person sees the tab now (its pane shows it and the window is on screen); missing: unknown. 6A2/8-1.13 */

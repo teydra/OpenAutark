@@ -135,6 +135,16 @@ test('switched off after a removal the link ends without opening for a moment; a
   await until('the next link follows the setting', () => lab.links[2]?.direct.at(-1) === true && shown() === 'direct');
 });
 
+test('an invite-only meeting asks every guest, also where "Join directly" is stored, and offers no such choice', async () => {
+  const { lab, page, draw } = app();
+  lab.chat.value = { ...lab.chat.value, settings: { meeting: 'restricted', guests: 'direct' } };
+  const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
+  await until('the link is open', () => !!page.guestRoom('c1').link);
+  assert.equal(lab.links[0]!.direct.at(-1), false);
+  assert.equal(sheet.all('segmented')[0]!.textContent, 'ask');
+  assert.ok(sheet.textContent.includes(page.GUEST_HINT.ask));
+});
+
 test('the guests are told who records the meeting, and when it ended', async () => {
   const { lab, page, calls } = app();
   await page.startGuests('c1');
