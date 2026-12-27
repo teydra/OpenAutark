@@ -117,8 +117,39 @@ for (const kind of ['phone', 'web'] as const) {
     assert.deepEqual(await app.bodies(), ['first', 'second']);
     indexing(); core.poke(); await settle();
     assert.equal(wakes.length, 1, 'quiet again after the chat');
+
+    net.part(pc, client);
+    indexing(); say('third'); indexing();
+    await settle();
+    assert.equal(wakes.length, 1);
+    net.together(pc, client);
+    core.online(APP); // no new message or manual pull to rescue the one sent while disconnected
+    indexing();
+    await settle();
+    assert.equal(wakes.length, 2, 'one wake on reconnect for the chat between folder writes');
+    assert.deepEqual(await app.bodies(), ['first', 'second', 'third']);
   });
 }
+
+test('a chat can take the place of a folder write that was rolled back', async (t) => {
+  const { pc, say } = await company('phone', 500);
+  t.after(() => pc.detach());
+  const app = appOf(pc);
+  await app.units.pull();
+  const feed = pc.sync.core.feed;
+  const after = feed.latest();
+  assert.throws(() => pc.h.db.tx(() => {
+    feed.touch('folder_files', 'docs/member/temp', { gone: false, h: 'h', by: pc.id });
+    assert.equal(feed.onlyFolders(after, feed.latest()), true);
+    throw new Error('rollback');
+  }), /rollback/);
+  assert.equal(feed.latest(), after);
+  say('after rollback');
+  assert.equal(feed.onlyFolders(after, after + 1), false);
+  assert.ok(syncHealth(pc.h.services)[0].behind > 0);
+  await app.units.pull();
+  assert.deepEqual(await app.bodies(), ['after rollback']);
+});
 
 test('more lines for a phone than an answer takes: the next answer goes on where this one ended', async () => {
   const { pc, say, files } = await company('phone', 3);

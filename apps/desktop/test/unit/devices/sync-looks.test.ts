@@ -136,7 +136,7 @@ test('ten PC link-ups while a look runs: one more look, after it, and it finds w
   assert.ok(core.feed.get('quick-files', 'one'));
   saved.push('two'); // the look is past this kind already
   for (let i = 0; i < 10; i++) core.online('dev_app');
-  await settle();
+  await new Promise<void>((go) => { setImmediate(go); }); // a PC pull waits for the gate, so the mesh cannot settle yet
   assert.equal(looks, 1, 'none begins while one runs');
   const ready = core.ready; // what a pull after these link-ups waits for
   end.open();
