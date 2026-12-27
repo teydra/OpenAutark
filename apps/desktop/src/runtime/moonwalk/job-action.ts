@@ -251,7 +251,10 @@ function keep(walk: JobState, c: MoonLine, label: string, once: Pressed | null):
     at.lastPress = `pressed ${c.do === 'key' ? c.keys : `"${label}"`}`;
   }
   if (/^(?:press|double)$/.test(c.do)) walk.looks.met.add(label);
-  if (once) walk.pressed.push(once); // A later send to Ben must not erase the one to Anna.
+  if (once) {
+    once.since = walk.seen.length;
+    walk.pressed.push(once); // A later send to Ben must not erase the one to Anna.
+  }
   walk.did.push(didOf(c, label, c.to === undefined ? '' : nameOf(page, c.to)));
 }
 

@@ -1,7 +1,10 @@
 // Moonwalk's end of a job: does the page show what the model calls done?
-// Owns: where the shown words stand, and why a press and its answer in one breath are not believed yet. Never: ends a job.
+// Owns: where the shown words stand, which press no page confirms, and why a press and its answer in one breath are not
+// believed yet. Never: ends a job.
 
 import { isTrouble } from './guard.ts';
+import { isClear, isOpen } from './job-again.ts';
+import type { Pressed } from './job-again.ts';
 import { inside } from './job-press.ts';
 import type { Read } from './job-press.ts';
 import { quiet } from './job-text.ts';
@@ -11,12 +14,34 @@ import { bare, changes } from './words.ts';
 /** A page the job saw. `text`: its words only, to find a piece in it. */
 export interface Seen { url: string; text: string; lines: string[] }
 
+const pieces = (shown = ''): string[] => shown.split(/\]\s*\[|\n| [|/] /).map(bare).filter(Boolean);
+
 /** The newest page these words stand on, whole or in pieces. */
 export function place(seen: readonly Seen[], shown: string | undefined): Seen | null {
   const want = bare(shown ?? '');
   if (!shown || !want) return null;
-  const pieces = shown.split(/\]\s*\[|\n| [|/] /).map(bare).filter(Boolean);
-  return seen.findLast((s) => s.text.includes(want)) ?? seen.findLast((s) => pieces.every((p) => s.text.includes(p))) ?? null;
+  const all = pieces(shown);
+  return seen.findLast((s) => s.text.includes(want)) ?? seen.findLast((s) => all.every((p) => s.text.includes(p))) ?? null;
+}
+
+/** Do these words stand on a page that came after the press, on a line that is new since and says that it worked? */
+function proves(p: Pressed, seen: readonly Seen[], shown: string | undefined): boolean {
+  const want = bare(shown ?? '');
+  const parts = pieces(shown).filter((x) => x.length > 2);
+  return seen.slice(p.since).some((page) => {
+    if (!place([page], shown)) return false;
+    const was = seen.slice(0, p.since).findLast((s) => s.url === page.url)?.lines ?? [];
+    const old = new Set([...p.before, ...was].map(bare));
+    const whole = page.lines.filter((l) => bare(l).includes(want));
+    const lines = whole.length ? whole : page.lines.filter((l) => bare(l).length > 2 && (want.includes(bare(l)) || parts.some((x) => bare(l).includes(x))));
+    return lines.some((l) => !old.has(bare(l)) && isClear(l));
+  });
+}
+
+/** The first final press that no page since shows to have worked. One the page refused is made good by a later one. */
+export function unproven(pressed: readonly Pressed[], seen: readonly Seen[], shown: string | undefined): Pressed | undefined {
+  return pressed.find((p, i) => (p.refused ? !pressed.slice(i + 1).some((q) => q.row === p.row || !q.row || !p.row) : isOpen(p))
+    && !proves(p, seen, shown));
 }
 
 export interface AfterPress {

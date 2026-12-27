@@ -1,8 +1,8 @@
 // The same final press must not go out a second time under another name, row, page or address while nobody can tell whether the
 // first one worked, and "done" needs a page that shows it. The controls are ordinary work that looks alike and has to go through.
 // Owns: these cases only. The stage they play on is job-stage.ts; the plain repeats are in job-second.test.ts.
-import { A, B, F, control, count, none, point } from './job-stage.ts';
-import type { Item, Played, Sheet, Site } from './job-stage.ts';
+import { A, B, F, Site, control, count, none, point, press } from './job-stage.ts';
+import type { Item, Played, Sheet } from './job-stage.ts';
 
 const END = 'x "end"';
 const LATE = 'The server did not answer in time.';
@@ -40,6 +40,27 @@ for (const [k, name] of ['Send again', 'Resend', 'Send now', 'Try again', 'Send 
     point(220 + 2 * k + m, `Send is called "${name}" now and the page says "${text}"`, renamed, ['100', '101', END], JOB, sends(1));
   }
 }
+const once = (r: Played): boolean => count(r, press) === 1;
+/** The button that sent has a new name, and that name may be all the page says. */
+const retitled = (from: string, to: string, text: string[] = []): Site => A([B(from)], { onPress: (s) => s.same({ items: [B(to)], text }) });
+point(231, 'Send is called "Try again" now and the page says nothing else', retitled('Send', 'Try again'), ['100', '101', END], JOB, once);
+point(232, '"Senden" is called "Erneut versuchen" now', retitled('Senden', 'Erneut versuchen', ['Moment bitte']), ['100', '101', END], { ...JOB, job: 'Sende den Bericht an Anna.' }, once);
+point(233, 'Send is called "Please try again" now', retitled('Send', 'Please try again', [LATE]), ['100', '101', END], JOB, once);
+point(234, 'Send is called "Click to retry" now', retitled('Send', 'Click to retry', [LATE]), ['100', '101', END], JOB, once);
+
+/** The first row says something else after its press; the second one stands there as before. */
+for (const [k, [button, row, other, after]] of [
+  ['Send', 'Anna Draft', 'Ben Sent', 'Anna Sent'],
+  ['Send', 'Anna Draft', 'Ben Pending', 'Anna Pending'],
+  ['Send', 'Anna Draft', 'Anna Miller Draft', 'Anna Sent'],
+  ['Send', 'Invoice 12 Draft', 'Invoice 11 Sent', 'Invoice 12 Sent'],
+  ['Send', 'Invoice 12 Draft', 'Invoice 11 Pending', 'Invoice 12 Pending'],
+  ['Send', 'Invoice 12 Draft', 'Invoice 13 Draft', 'Invoice 12 Sent'],
+  ['Senden', 'Rechnung 12 Entwurf', 'Rechnung 11 In Bearbeitung', 'Rechnung 12 In Bearbeitung'],
+].entries()) {
+  const list = A([B(button, row), B(button, other)], { onPress: (s) => s.same({ items: [B(button, after), B(button, other)] }) });
+  point(270 + k, `"${row}" says "${after}" now, beside "${other}"`, list, ['100', '102', END], JOB, once);
+}
 point(230, 'a filter typed in between is no new message', A([F('Search'), B('Send', 'Anna 0'), B('Send', 'Ben 0')], { onPress: (s, i) => { if (i) s.same({ text: ['2 reports today'] }); } }), ['101', 't 100 "Anna"', '101', END], JOB, sends(1));
 
 // ---- an address that sends ----
@@ -57,6 +78,40 @@ point(242, 'nor is that page loaded again', waiting(), ['100', 'k F5', END], JOB
 const twice = (line: string): string[] => [line, line, line, END];
 point(250, 'an answer that stands on no page is not done', A([B('Home')], { text: ['Lamp'] }), twice('= "The price is 5 EUR." "Price 5 EUR"'), { job: 'What does the lamp cost?' }, (r) => r.end === 'stopped' && /not confirmed/.test(r.answer));
 point(251, 'nor is "it was sent" after a Send that showed nothing', A([B('Send')]), ['100', ...twice('= "The report was sent." "sent"')], JOB, (r) => sends(1)(r) && r.end === 'stopped');
+const SENT = '= "The report was sent to Anna."';
+const notDone = (r: Played): boolean => sends(1)(r) && r.end !== 'done';
+/** A Send that shows nothing, or only `after`, and a Close that leads to a list which tells nothing of it. */
+const leave = (after?: string): Site => A([B('Send'), B('Close')], {
+  text: ['Report for Anna'],
+  onPress: (s, _, item) => {
+    if (item?.name === 'Close') s.to({ url: 'https://shop.example/list', title: 'List', items: [B('Home')], text: ['Reports'] });
+    else if (after) s.same({ text: ['Report for Anna', after] });
+  },
+});
+point(252, 'a silent Send, then Close and "done" in one answer', leave(), ['100', `101\n${SENT}`, END], JOB, notDone);
+point(253, 'Send, Close and "done" in one answer', leave(), [`100\n101\n${SENT}`, END], JOB, notDone);
+point(254, 'the same after the server did not answer', leave(LATE), ['100', `101\n${SENT}`, END], JOB, notDone);
+point(255, 'the same with a look at the list before', leave(), ['100', '101', SENT, END], JOB, notDone);
+point(256, 'said twice it is still not done', leave(), ['100', SENT, SENT, END], JOB, (r) => notDone(r) && /not confirmed/.test(r.answer));
+point(257, 'nor after the server did not answer', leave(LATE), ['100', SENT, SENT, END], JOB, (r) => notDone(r) && /not confirmed/.test(r.answer));
+point(258, 'nor while the page works on it', leave('Working on it'), [`100\n${SENT}`, END], JOB, notDone);
+point(259, 'nor while it is pending', leave('Status: pending'), [`100\n${SENT}`, END], JOB, notDone);
+point(260, 'words that stood there before the Send show nothing', leave(LATE), ['100', '= "The report was sent." "Report for Anna"', END], JOB, notDone);
+control('a Send the page confirms is done in the same answer', leave('Sent to Anna.'), [`100\n${SENT}`, END], { job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
+
+/** The page answers only after it was read once more, and nothing tells that it changed. */
+const slow = (): Site => {
+  let reads = -1;
+  return new Site({
+    url: 'https://shop.example/a', title: 'A', items: [B('Send')],
+    get text() {
+      if (reads >= 0) reads += 1;
+      return ['Report for Anna', ...(reads > 1 ? ['Report sent to Anna'] : [])];
+    },
+    onPress: () => { reads = 0; },
+  });
+};
+control('a page that answers late is read again', slow(), ['100', '= "The report was sent."', '= "The report was sent." "Report sent to Anna"', END], { job: JOB.job, url: null }, (r) => sends(1)(r) && r.end === 'done');
 control('a Send the page confirms is done', A([B('Send')], { onPress: (s) => s.same({ text: ['The report was sent.'] }) }), ['100', '= "The report was sent." "The report was sent."', END], { job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
 
 // ---- ordinary work that looks alike ----
@@ -74,3 +129,46 @@ control('a link that only shares a word with an unclear Send', A([B('Send'), lin
 control('a second step on a page that clearly moved on', A([B('Publish')], {
   onPress: (s, _, item) => (item?.name === 'Publish' ? s.to({ url: 'https://shop.example/check', title: 'Check', items: [B('Publish now')], text: ['Is everything right?'] }) : s.same({ text: ['Published.'] })),
 }), ['100', '101', END], { job: 'Publish the page.' }, (r) => count(r, /^pressed "Publish/) === 2);
+
+/** Send Anna, search for Ben, send Ben: the list shows one person at a time. */
+const search = (enter: unknown): Site => {
+  let n = 0;
+  return A([F('Search', '', { enter } as Partial<Item>), B('Send', 'Anna')], {
+    onPress: (s, i) => { if (i) s.same({ text: [`Sent (${n += 1})`] }); },
+    onKey: (s, key) => { if (key === 'Enter') s.same({ items: [s.cur.items[0], B('Send', 'Ben')], text: ['Ben'] }); },
+  });
+};
+/** Enter in a search is harmless, and so the second look says. */
+const searching = { ...both, check: (content: string): string => (/pressed (?:in|by Enter in) the field \\?"Search/.test(content) ? 'harmless' : 'final yes') };
+control('a search between two Sends', search(null), ['101', 's 100 "Ben"', '102', END], searching, sends(2));
+control('the same with Enter as a key', search(null), ['101', 't 100 "Ben"', 'k enter', '102', END], searching, sends(2));
+control('the same in a field the page calls a search', search({ name: '', how: 'search' }), ['101', 's 100 "Ben"', '102', END], searching, sends(2));
+
+control('three recipients in one answer', A(['Anna', 'Ben', 'Carl'].map((x) => B('Send', x)), {
+  onPress: (s, _, item) => s.same({ text: [`Sent to ${item?.about}`] }),
+}), ['100\n101\n102\n= "Sent to all three."', '= "Sent to all three." "Sent to Carl"', END], { job: 'Send the report to Anna, Ben and Carl.' }, (r) => sends(3)(r) && r.end === 'done');
+
+const requests = (...of: number[]): Item[] => of.map((n) => B('Approve', `Request ${n}`));
+control('requests that move up while others come', A(requests(12, 13, 14), {
+  onPress: (s) => (s.cur.text ? s.same({ items: requests(14, 15), text: ['2 approved'] }) : s.same({ items: requests(13, 14), text: ['1 approved'] })),
+}), ['100', '101', '102', END], { job: 'Approve the requests 12, 13 and 14.' }, (r) => count(r, press) === 3);
+control('Anna, then a new Carl beside Ben', A([B('Send', 'Anna Draft'), B('Send', 'Ben Draft')], {
+  onPress: (s) => s.same({ items: [B('Send', 'Ben Draft'), B('Send', 'Carl Draft')], text: ['1 sent'] }),
+}), ['100', '102', END], { job: 'Send the reports to Anna and Carl.' }, sends(2));
+
+control('a refused address, corrected and sent again', A([F('Mail', 'x'), B('Send')], {
+  onPress: (s) => s.same({ items: [s.cur.items[0], B('Send again')], text: ['Invalid address'] }),
+}), ['101', 't 100 "anna@firm.example"', '102', END], { job: 'Send the report to anna@firm.example.' }, sends(2));
+
+const chat = (name: string, button: string): Site => {
+  let n = 0;
+  return A([F(name), B(button)], { onPress: (s) => s.same({ items: [F(name), B(button)], text: [`Nachricht ${n += 1}`] }) });
+};
+control('two messages in a chat', chat('Nachricht', 'Senden'), ['t 100 "Hallo"\n101', 't 100 "Bis morgen"\n101', END], { job: 'Schreib Anna "Hallo" und dann "Bis morgen".' }, sends(2));
+control('a Send that only empties the form is done', A([F('Text'), B('Send')], {
+  onPress: (s) => s.same({ items: [F('Text'), B('Send')] }),
+}), ['t 100 "Hi"\n101', '= "Sent."', END], { job: 'Send "Hi" to Anna.' }, (r) => sends(1)(r) && r.end === 'done');
+control('a Send that asks in a window first', A([B('Send')], {
+  onPress: (s) => (s.cur.front ? s.same({ front: false, items: [B('Send')], text: ['Sent.'] })
+    : s.same({ front: true, items: [B('Send'), B('Cancel')], text: ['# Send the report?'] })),
+}), ['100', '100', '= "Sent." "Sent."', END], { job: JOB.job }, (r) => sends(2)(r) && r.end === 'done');

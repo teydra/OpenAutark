@@ -10,7 +10,7 @@ import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
-import { notYet, place } from './job-shown.ts';
+import { notYet, place, unproven } from './job-shown.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -123,6 +123,7 @@ class Walk extends JobState {
         this.failed.push(`= : ${no}`);
         return;
       }
+      if (how === 'done' && this.unshown(c)) return;
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
       this.end = { end, answer, said, shown: stands ? c.shown : null };
       return;
@@ -136,13 +137,19 @@ class Walk extends JobState {
     }
     const whole = on?.lines.find((l) => bare(l).includes(want));
     if (how === 'done') {
-      // Told once and still nowhere, or a final press the page never answered: "done" would only be the model's word.
-      const silent = this.pressed.find((p) => !p.refused && !p.changed && !(whole && !p.before.has(whole)));
-      const why = want && !on ? 'No page I saw shows this, so it is not confirmed'
-        : silent ? `"${silent.name}" was pressed once and no page shows that it worked, so this is not confirmed` : '';
-      if (why) {
-        this.end = { end: 'stopped', answer: `${why}: ${answer}`, shown: null };
+      if (want && !on) { // told once and still nowhere: "done" would only be the model's word
+        this.end = { end: 'stopped', answer: `No page I saw shows this, so it is not confirmed: ${answer}`, shown: null };
         return;
+      }
+      if (unproven(this.pressed, this.seen, c.shown)) {
+        await this.settle();
+        const now = await this.look(false); // a slow page may have answered while the model wrote
+        if (changes(this.lastFull ?? now, now) !== null && !this.again.has('= late')) {
+          this.again.add('= late');
+          this.failed.push('the page answered only now, look at it');
+          return;
+        }
+        if (this.unshown(c)) return;
       }
     }
     this.end = {
@@ -151,6 +158,19 @@ class Walk extends JobState {
       shown: on ? (whole ? whole.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[') : c.shown) : null,
       shownAt: on?.url ?? null,
     };
+  }
+
+  /** A final press that no page confirms: the model is asked once for the words that show it, after that "done" is not believed. */
+  private unshown(c: MoonLine): boolean {
+    const p = unproven(this.pressed, this.seen, c.shown);
+    if (!p) return false;
+    if (this.again.has('= words')) {
+      this.end = { end: 'stopped', answer: `"${p.name}" was pressed once and no page shows that it worked, so this is not confirmed: ${c.text ?? ''}`, shown: null };
+    } else {
+      this.again.add('= words');
+      this.failed.push(`= : no page shows yet that "${p.name}" worked; give the words that show it, exactly as they stand there, or stop with x`);
+    }
+    return true;
   }
 
   /** The model leaves the costly press to the agent. */

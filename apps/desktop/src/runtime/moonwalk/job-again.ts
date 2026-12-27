@@ -35,6 +35,8 @@ export interface Pressed {
   drops: boolean;
   before: Set<string>;
   quiet: string;
+  /** How many pages the job had seen before it went. Those from there on came after it. */
+  since: number;
   /** Fields that held something: a page that empties them took the form. */
   full: number[];
   /** Compare the submitted values, not the number of times the model wrote them. */
@@ -52,11 +54,22 @@ export interface Pressed {
 }
 
 /** The name of a press that says itself that it is a repetition. */
-export const RETRY = /^(?:try (?:it )?again|retry|repeat|once more|erneut|nochmals?|noch einmal|wiederholen)(?!\p{L})/iu;
+export const RETRY = /^(?:repeat|once more|erneut|nochmals?|noch einmal)(?!\p{L})|(?<!\p{L})(?:try (?:it |this )?(?:once )?again|retry|wiederholen|(?:erneut|nochmals?|noch einmal|neu) (?:versuchen|probieren)|versuch\p{L}* (?:sie )?es (?:erneut|nochmals?|noch ?(?:ein)?mal))(?!\p{L})/iu;
 /** The same beside the name of what is repeated: "Send again", "Resend". */
 const REPEATS = /(?<!\p{L})(?:again|resend|resubmit|once more|erneut|nochmals?|noch einmal)(?!\p{L})/iu;
 const WAITS = /(?<!\p{L})(?:working on it|please wait|one moment|hold on|bitte warten|einen moment|moment bitte)(?!\p{L})/iu;
-const SEARCH = /^(?:search|find|filter|suche|finden|filtern)(?!\p{L})/iu;
+const SEARCH = /^(?:search|find|filter|suchen?|finden|filtern|durchsuchen)(?!\p{L})|(?<!\p{L})(?:search|suchen|durchsuchen|filtern)$/iu;
+
+/** A line without the names of its things. A field the page refused stays: there the page itself speaks. */
+const unnamed = (line: string): string => line.replace(/\[[^\]]*\]/g, (thing) => (/\(!/.test(thing) ? thing : ' '));
+
+/** Can this line show that something worked? Not when it tells of trouble or a wait, or is only a button to do it again. */
+export function isClear(line: string): boolean {
+  const own = unnamed(line);
+  const says = isWord(own);
+  const text = says ? own : line;
+  return !isTrouble(text) && !isUnsure(text) && !WAITS.test(text) && (says || !(RETRY.test(line) || REPEATS.test(line)));
+}
 
 // ---- names and rows that change after a press ----
 
@@ -64,24 +77,41 @@ const rowOf = (page: MoonPage, n: number): string => /in "([^]*)"$/.exec(page.wh
 /** Without its numbers: a counter is no other thing. */
 const plain = (s: string): string => s.replace(/\d+/g, '#');
 const tokens = (s: string): string[] => [...new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-  .map((w) => w.replace(/^re(?=(?:send|submit|order|post|publish)$)/u, '')))];
+  .map((w) => w.replace(/^re(?=(?:send|submit|order|post|publish)$)|^(?:ab|ver)(?=(?:senden|schicken)$)/u, '')))];
 const isWord = (w: string): boolean => /\p{L}{2}/u.test(w);
 const within = (a: string[], b: string[]): boolean => a.some(isWord) && a.every((w) => b.includes(w));
 /** How much two rows have in common: any word counts more than all numbers. */
 const shared = (a: string[], b: string[]): number => a.filter((w) => b.includes(w)).reduce((sum, w) => sum + (isWord(w) ? 10 : 1), 0);
+
+const times = (rows: string[], row: string): number => rows.filter((r) => r === row).length;
 
 /** Is it still the row of the first press, with another counter or status, or the same one in a second list? */
 function sameRow(p: Pressed, now: Pressed, unclear: boolean): boolean {
   const mine = tokens(p.row);
   const its = tokens(now.row);
   const fits = within(mine, its) || within(its, mine); // "Anna" and "Anna anna@firm.example"
-  // Both stood there at once: two things, unless one may be the other and nobody knows what became of the first.
-  if (p.rows.includes(now.row) || now.rows.includes(p.row)) return fits && unclear;
+  // Both stood there at once: two things, unless one may be the other and nobody knows what became of the first. A row that is
+  // there more often than before is not one of the old ones: two lines say "Sent" now, and one of them may be this.
+  const stood = p.rows.includes(now.row) && times(now.rows, now.row) <= times(p.rows, now.row);
+  const stands = now.rows.includes(p.row) && times(now.rows, p.row) >= times(p.rows, p.row);
+  if (stood || stands) return fits && unclear;
   if (fits) return true;
-  if (plain(p.row) === plain(now.row)) return true;
+  // The list is the same but for this one row: then it changed there.
+  const inPlace = p.rows.length === now.rows.length && now.rows.every((r, i) => r === p.rows[i] || (r === now.row && p.rows[i] === p.row));
+  if (unclear && inPlace) return true;
+  // Another counter. In a list that moves on, "Request 14" is not "Request 12".
+  if ((unclear || inPlace) && plain(p.row) === plain(now.row)) return true;
   // A changed status: "Anna Draft" is "Anna Pending" now. No other row of that page may fit as well.
+  const both = mine.filter((w) => its.includes(w));
+  if (!both.some((w) => unclear || isWord(w) || /\d{3}/.test(w))) return false;
   const score = shared(mine, its);
-  return score >= 10 && p.rows.every((r) => r === p.row || shared(tokens(r), its) < score);
+  return p.rows.every((r) => {
+    if (r === p.row) return true;
+    const other = tokens(r);
+    // It still stands there unchanged, so it is not the one. But a new "Carl Draft" beside "Ben Draft" shares only its status.
+    if (now.rows.includes(r)) return unclear || inPlace || !both.every((w) => other.includes(w));
+    return unclear ? shared(other, its) <= score : shared(other, its) < score;
+  });
 }
 
 /** Is `b` the button `a` once more? While nobody knows whether `a` worked, a longer or shorter name is the same one too. */
@@ -177,6 +207,7 @@ export function record(at: Stand, c: MoonLine, press: Press): Pressed {
     drops,
     before: new Set(last.lines),
     quiet: quiet(last).lines.join('\n'),
+    since: 0,
     full: page.order.filter((n) => page.kinds[n] === 'field' && (at.typed.has(n) || !/^(?:""|empty)/.test(page.state[n] ?? '""'))),
     values,
     news: new Set([...values.keys()].filter((n) => !SEARCH.test(nameOnly(page, n)) && (!listed || rowOf(page, n) === row))),
@@ -204,8 +235,8 @@ export function watch(at: Stand, p: Pressed): void {
   if (fresh.some(isUnsure)) {
     p.unsure = true;
     if (fresh.some((l) => isUnsure(l) && isTrouble(l))) p.hangs = true;
-  } else if (!p.acted && !p.edited.size && fresh.some(isTrouble)) {
-    p.refused = true;
+  } else if (!p.acted && !p.edited.size && !p.waits && fresh.some((l) => isTrouble(unnamed(l)))) {
+    p.refused = true; // a button that is called "Try again" now says nothing about the first press
   }
 }
 
