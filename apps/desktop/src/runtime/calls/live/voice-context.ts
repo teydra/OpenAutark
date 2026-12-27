@@ -18,7 +18,7 @@ import { quiet } from '../call-row.ts';
 import { isCallsChat } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
-import { voiceAgent } from './roster.ts';
+import { seatedLead, voiceAgent } from './roster.ts';
 import { callParticipants } from './speakers.ts';
 
 /** How the voice hangs up by itself: its own sentence does it (voice/hang-up.ts reads it), for GPT-Live over the plan has no tools. */
@@ -88,7 +88,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
   const mouth = key === SHARED_VOICE ? undefined : key;
   // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
   const mine = mouth ? [] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-  const self = mouth ?? as ?? voiceAgent(entry) ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
+  const self = mouth ?? as ?? voiceAgent(entry) ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? seatedLead(entry) ?? '';
   const others = mine.filter((agent) => agent.agentId !== self).map((agent) => ({ name: agent.name, role: quiet(() => s.org.get(agent.agentId)?.role?.trim().slice(0, 120), undefined) }));
   const several = mouth !== undefined || [...entry.voices.keys()].some((other) => other !== SHARED_VOICE);
   const meeting = quiet(() => isMeeting(s.chats.get(entry.state.conversationId)?.settings ?? {}), false);

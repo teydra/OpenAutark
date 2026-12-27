@@ -21,8 +21,7 @@ import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
-import { AGENT_APPROVAL_REQUIRED, chatAgents, isRoomChat, joinCallsChat, requireVoiceAdmission, systemLead, voiceLead } from '../live/calls-chat.ts';
-import { agentAdmitted } from '../topics/admission.ts';
+import { AGENT_APPROVAL_REQUIRED, chatAgents, isRoomChat, joinCallsChat, requireVoiceAdmission, systemLead, voiceEligible, voiceLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { modelsToTry } from './newest.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
@@ -105,7 +104,7 @@ export function realtimeAgent(s: Pick<RuntimeServices, 'db' | 'chats' | 'org'>, 
     if (lead) ids.push(lead);
   }
   if (!ids.length) throw new WorkforceError('unavailable', missing);
-  const eligible = ids.filter((id) => agentAdmitted(s, conversationId, callId, id));
+  const eligible = ids.filter(voiceEligible(s, conversationId, callId));
   const agentId = voiceLead(s, conversationId, eligible, caller);
   if (!agentId) throw new WorkforceError('forbidden', AGENT_APPROVAL_REQUIRED);
   return agentId;
@@ -119,7 +118,8 @@ export function joinVoiceAgent(s: Pick<RuntimeServices, 'db' | 'chats'>, convers
 
 /** The other active agents of the chat as the voice names them (realtimeInstructions `others`), `agentId` left out. */
 export function otherAgents(s: Pick<RuntimeServices, 'db' | 'chats' | 'org'>, conversationId: string, agentId: string, callId = ''): Array<{ name: string; role?: string }> {
-  return chatAgents(s, conversationId).filter((agent) => agent.id !== agentId && agentAdmitted(s, conversationId, callId, agent.id)).map(({ name, role }) => ({
+  const eligible = voiceEligible(s, conversationId, callId);
+  return chatAgents(s, conversationId).filter((agent) => agent.id !== agentId && eligible(agent.id)).map(({ name, role }) => ({
     name, ...(role?.trim() ? { role: role.trim().slice(0, 120) } : {}),
   }));
 }

@@ -83,6 +83,50 @@ test('the agent that spoke leaves after playback, even when the lead changes bef
   assert.deepEqual(w.ended, []);
 });
 
+test('a goodbye cannot evict the same agent on a new visit, even within one clock tick', async () => {
+  const w = await two();
+  const shared = w.voice.sessionOf(id);
+  const rejoin = () => {
+    w.hub.setRole(id, ava, 'out', `agent:${ava}`);
+    w.hub.configure(id, { scope: 'chat', lead: ava });
+    assert.equal(w.hub.speaker(w.entry), ava);
+  };
+  for (const followUp of [false, true]) {
+    answer(w.shared, leave);
+    rejoin();
+    if (followUp) answer(w.shared, 'Bye!'); // does not renew the old decision
+    w.pass();
+    assert.deepEqual(w.roles(), { ag_ava: 'in', ag_ben: 'in' });
+    assert.equal(w.voice.sessionOf(id), shared);
+    assert.deepEqual(w.ended, []);
+  }
+  answer(w.shared, leave); // a new decision on the new seat still works
+  w.hub.setRole(id, ben, 'out', `agent:${ben}`);
+  w.hub.setRole(id, ben, 'in', 'person'); // not the speaker
+  w.pass();
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'in' });
+});
+
+test('a shared answer or unfinished sentence from before re-entry cannot leave the new seat', async () => {
+  const w = await two();
+  w.shared.answerStarted();
+  w.hub.setRole(id, ava, 'out', 'person');
+  w.hub.setRole(id, ava, 'in', 'person');
+  w.shared.said(leave, { words: 5 });
+  w.shared.answerDone();
+  w.pass();
+  assert.deepEqual(w.roles(), { ag_ava: 'in', ag_ben: 'in' });
+
+  answer(w.shared, "I'm leaving this");
+  w.hub.setRole(id, ava, 'out', 'person');
+  w.hub.setRole(id, ava, 'listening', 'gate');
+  w.hub.setRole(id, ava, 'in', 'person');
+  answer(w.shared, 'meeting now.');
+  w.pass();
+  assert.deepEqual(w.roles(), { ag_ava: 'in', ag_ben: 'in' });
+  assert.deepEqual(w.ended, []);
+});
+
 test('a guest leaving the shared voice returns it to the room’s listening lead', async () => {
   const w = await two();
   w.hub.setRole(id, ava, 'listening', 'gate');

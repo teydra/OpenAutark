@@ -1,0 +1,125 @@
+// Owns: private app-note delivery and its share of a synthetic meeting's offer limit.
+// Never: a real dispatcher turn, model, microphone or network.
+
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { closeAppNotes, openAppNotes, withAppNotes } from '../../../src/runtime/agents/app-notes.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { flushRoomSpeech, roomSpeech } from '../../../src/runtime/calls/topics/offers.ts';
+import { hasAgentOffer, replyRoomAgent } from '../../../src/runtime/calls/topics/room.ts';
+import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
+import { AgentRepo } from '../../../src/runtime/store/agents.ts';
+import { agent } from '../chat/harness.ts';
+import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
+
+async function meeting(t: TestContext, count = 3) {
+  const table = s1Table();
+  calls(table);
+  const f = rpcFixture({ table });
+  const { db, services: s, clock, dispatcher } = f;
+  let runId = '';
+  t.after(() => { closeAppNotes(runId); stopCalls(s); f.cleanup(); });
+  const devices = new DevicesRepo(db);
+  devices.upsert({ id: 'dev_host', name: 'Desk', kind: 'pc', role: 'home', fingerprint: 'fp_desk',
+    addresses: [], caps: {}, status: 'online', self: true });
+  const ids = Array.from({ length: count }, (_, n) => 'ag_helper_' + n);
+  for (const id of ['ag_member', ...ids]) {
+    const row = f.org.add(agent(id, id, { deviceId: 'dev_host', role: 'Engineer' }));
+    new AgentRepo(db).save(row);
+  }
+  Object.assign(s, {
+    numbers: createNumbers({ db, clock, ownerName: () => 'Ada' }),
+    devices: { self: () => devices.self(), list: () => devices.list(), online: () => true },
+    secrets: { redact: (text: string) => text },
+  });
+  createCalls(s);
+  const client = new TestClient(f.server, OWNER);
+  const { id: conversationId } = f.chats.create({
+    id: 'ch_default_company_room', settings: { room: true }, createdBy: 'human', agentIds: ['ag_member'],
+  });
+  const { callId } = await client.call<{ callId: string }>('calls.start', { conversationId });
+  const speech = { conversationId, callId, personId: ownerPersonId(s), text: 'Which engineer can advise on the new flood gates?' };
+  async function discuss(...selected: string[]) {
+    const rounds: string[][] = [];
+    roomSpeech(s, speech, async (_s, _text, candidates) => {
+      rounds.push(candidates.map(c => c.id));
+      return selected;
+    });
+    await flushRoomSpeech(s, callId);
+    const [offered] = rounds;
+    assert.ok(offered, 'matching should still run');
+    for (const id of selected) assert.ok(offered.includes(id), 'eligible: ' + id);
+    return offered;
+  }
+  function working(agentId: string) {
+    if (runId && dispatcher.active[0]?.agentId !== agentId) closeAppNotes(runId);
+    runId = 'synthetic-turn-' + agentId;
+    openAppNotes(runId);
+    dispatcher.active = [{ agentId, runId, startedAt: clock.now(), note: '' }];
+    s.bus.emit('agent.activity', { active: dispatcher.active });
+  }
+  async function toggle() {
+    for (const roomMatching of [false, true]) {
+      await client.call('chats.update', { id: conversationId, settings: { roomMatching } });
+    }
+  }
+  const logs: string[] = [];
+  const read = () => withAppNotes(runId, { content: [] }, line => logs.push(line)).content;
+  return { s, ids, clock, callId, conversationId, working, discuss, toggle, logs, read };
+}
+
+test('only a taken note counts, never logs meeting IDs, never repeats after pause or decline', async t => {
+  const h = await meeting(t);
+  const { s, conversationId, callId, ids: [first, second] } = h;
+  h.working(first);
+  await h.discuss(first, second);
+  assert.equal(hasAgentOffer(s, conversationId, callId, first), false, 'nothing to answer before delivery');
+  h.working(first);
+  const notes = h.read();
+  assert.equal(notes.length, 1);
+  assert.ok(JSON.stringify(notes).includes(callId) && JSON.stringify(notes).includes(conversationId));
+  assert.equal(h.logs.length, 1);
+  for (const id of [callId, conversationId]) assert.ok(!h.logs[0].includes(id));
+  assert.equal(replyRoomAgent(s, conversationId, callId, first, 'decline'), 'approved');
+  h.working(second);
+  assert.equal(h.read().length, 1);
+  assert.equal(hasAgentOffer(s, conversationId, callId, second), true);
+  await h.toggle();
+  h.clock.advance(360_000);
+  const choices = await h.discuss();
+  assert.ok(!choices.includes(first) && !choices.includes(second));
+});
+
+test('refused queue and paused unread note back off, then allow a new match', async t => {
+  const h = await meeting(t);
+  const [first, second] = h.ids;
+  const missing = t.mock.method(callHub(h.s)!, 'byChat', () => undefined);
+  await h.discuss(first);
+  assert.ok(missing.mock.callCount() > 0);
+  missing.mock.restore();
+  h.clock.advance(61_000);
+  h.working(second);
+  assert.ok(!(await h.discuss(second)).includes(first));
+  await h.toggle();
+  assert.deepEqual(h.read(), []);
+  h.clock.advance(360_000);
+  await h.discuss(first, second);
+  assert.equal(h.read().length, 1);
+});
+
+test('24 idle agents cannot exhaust an all-day meeting; timeout backs off without a wake', async t => {
+  const h = await meeting(t, 25);
+  for (let i = 0; i < 24; i += 2) {
+    await h.discuss(h.ids[i], h.ids[i + 1]);
+    h.clock.advance(95_000);
+  }
+  h.working(h.ids[24]);
+  const choices = await h.discuss(h.ids[24]);
+  assert.ok(choices.includes(h.ids[0]));
+  assert.ok(!choices.includes(h.ids[23]));
+  assert.equal(h.read().length, 1);
+});

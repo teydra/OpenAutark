@@ -73,7 +73,8 @@ function pending(s: RuntimeServices, room: Current) {
 function request(s: RuntimeServices, room: Current, kind: Kind, id: string): RoomAnswer {
   if (!room.who(kind, id)) return 'denied';
   dismiss(s, room, kind, id);
-  if (room.entry === 'open' || room.inside(kind, id) || granted(s, room.chat, room.call, kind, id)) return 'approved';
+  if (room.entry === 'open' || room.inside(kind, id) || (kind === 'person' && id === room.starter)
+    || granted(s, room.chat, room.call, kind, id)) return 'approved';
   const queue = pending(s, room), k = key(kind, id), old = queue.get(k);
   if (old) return old.denied ? 'denied' : 'pending';
   if (!room.host || queue.size >= 128) return 'denied';
@@ -86,7 +87,7 @@ export function topicFor(s: RuntimeServices, chat: string, call: string, person:
   if (!room?.who('person', person)) return;
   const queue = pending(s, room), own = queue.get(key('person', person));
   const inside = room.inside('person', person);
-  const approved = room.entry === 'ask' && granted(s, chat, call, 'person', person);
+  const approved = room.entry === 'ask' && (person === room.starter || granted(s, chat, call, 'person', person));
   const state = inside ? 'inside' : approved ? 'approved' : own ? own.denied ? 'denied' : 'pending' : 'ready';
   if (state !== 'ready') dismiss(s, room, 'person', person);
   const offer = state === 'ready' && suggestion(s, room, 'person', person);

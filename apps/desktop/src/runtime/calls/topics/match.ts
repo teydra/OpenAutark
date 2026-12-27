@@ -4,6 +4,7 @@
 
 import { headroom } from '../../../shared/model/account-order.ts';
 import { accountCharge } from '../../../shared/model/charge.ts';
+import { chosenFor } from '../../../shared/model/models-uses.ts';
 import type { Account, ModelInfo } from '../../../shared/model/providers.ts';
 import type { RoomCandidate } from '../../../shared/model/room-topics.ts';
 import { isStale, QUIET_MS, STALE_MS } from '../../accounts/monitor.ts';
@@ -27,19 +28,30 @@ function plan(account: Account, now: number, model?: string): boolean {
     && (headroom(account, now, model) ?? 0) >= HELPER_MIN_HEADROOM;
 }
 
+// Check the wire model, not its display name or a loose tier/family hint. These two CLI
+// helpers omit both native tools and session history. Allow versioned chat IDs only.
+function roomHelper(model: ModelInfo): boolean {
+  if (model.tier !== 'small' || model.provider !== model.engine) return false;
+  return (model.engine === 'codex' && /^gpt-\d+(?:\.\d+)?-luna$/.test(model.model))
+    || (model.engine === 'claude' && /^claude-haiku-\d{1,2}(?:-\d{1,2})?(?:-\d{6,8})?(?:-1m)?$/.test(model.model));
+}
+
 function oneTurn(s: RuntimeServices, signal: AbortSignal) {
   const { accounts, clock, catalog, paths, engines } = s;
   let chosen: ModelInfo | undefined;
   return createEngineRunner({
-    clock, catalog, paths, engines,
+    clock, paths, engines,
+    // The runner looks up the model again after awaiting the route. Use only the validated entry.
+    catalog: { get: (id) => chosen?.id === id ? chosen : undefined },
     router: {
       async route(request) {
         if (chosen || signal.aborted) throw new Error('No retry for a room topic');
         const route = await s.router.route(request);
         chosen = catalog.get(route.modelId);
-        // Only these two CLI helpers explicitly omit both native tools and session history.
-        if ((route.engine !== 'codex' && route.engine !== 'claude') || chosen?.engine !== route.engine || chosen.tier !== 'small'
-          || route.by === 'fallback' || (route.effort !== 'low' && route.effort !== 'none')) throw new Error('Not a small helper');
+        // A missing Decisions pin silently becomes a rules pick in the general helper router.
+        const by = chosenFor(s.settings.get().routing, 'decision') ? 'pin' : 'rules';
+        if (!chosen || chosen.engine !== route.engine || !roomHelper(chosen)
+          || route.by !== by || (route.effort !== 'low' && route.effort !== 'none')) throw new Error('Not a room helper');
         return route;
       },
     },
@@ -47,7 +59,7 @@ function oneTurn(s: RuntimeServices, signal: AbortSignal) {
       list: () => accounts.list(),
       get(id) {
         const account = accounts.get(id);
-        if (!chosen || signal.aborted || !account || !plan(account, clock.now(), chosen.model)
+        if (!chosen || signal.aborted || !account || account.provider !== chosen.provider || !plan(account, clock.now(), chosen.model)
           || accounts.candidates(chosen.engine)[0]?.id !== id) throw new Error('No active plan for room topics');
         return account;
       },

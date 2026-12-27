@@ -31,6 +31,7 @@ import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.t
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { VOICE_ELSEWHERE } from '../call-attach.ts';
+import { openingMouth } from '../live/mouths.ts';
 import { requireVoiceAdmission } from '../live/calls-chat.ts';
 import { leaveChat } from '../leave-rule.ts';
 import { requestRoomEnd } from '../topics/end-room.ts';
@@ -146,18 +147,19 @@ export class VoiceCalls {
     const here = whileHere(this.s.db); // a removal while an engine opens is no failure of it: no other is tried and no line says so
     let held!: Held; // the try of now
     let said: { why?: string } | undefined; // what the line may say about the first engine that failed
-    const over = () => here.aborted || held.closed === true || !this.running(callId); // hung up, or a newer leg took over: no engine failed, and nobody waits for a line (2.1.255)
+    const pending = mouth && openingMouth(this.deps.hub?.(), callId, agentId, here, () => { if (held) this.endVoice(held, undefined, false); });
+    const over = () => (pending?.signal ?? here).aborted || held.closed === true || !this.running(callId); // hung up, or a newer leg took over: no engine failed, and nobody waits for a line (2.1.255)
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
       held = { callId, conversationId, key, ...(mouth ? { mouth } : {}), leg: legKey, source: options.source ?? 'person-mic', ...(options.seat ? { seat: options.seat } : {}), agentId, engine: candidate.offer.id, model: candidate.model, accountId: candidate.account?.id, ...FRESH() };
-      const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, callId, agentId, held.source, shared), { offer }, { callId, conversationId, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) }, { signal: here });
+      const { answer } = await this.begin(held, candidate, voiceConfig(this.s, candidate, conversationId, callId, agentId, held.source, shared), { offer }, { callId, conversationId, ...(mouth ? {} : { cut: (on: boolean) => this.cut(callId, on) }) }, pending ?? { signal: here });
       return { sdp: answer ?? '', engine: candidate.offer.id };
     }, (candidate, caught) => {
       if (over()) { try { this.s.log.info('call voice no longer needed', { callId, engine: candidate.offer.id, why: caught.message }); } catch { /* no log */ } return true; }
       const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
       said ??= { why };
       return false;
-    });
-    if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
+    }).finally(() => pending?.release());
+    if (opened && !pending?.signal.aborted) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
     // an agent's own mouth has no fallback here: the call goes on in its other voices
     if (mouth) throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this mouth now.');
     if (failed && !over()) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, undefined, said?.why));
@@ -285,7 +287,7 @@ export class VoiceCalls {
 
   /** One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so an
    *  interrupt can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then. */
-  private async begin(held: Held, candidate: EngineCandidate, base: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, call: { signal?: StopSignal; onInterrupt?(): void; claim?(): void }): Promise<{ session: LiveVoiceSession; answer?: string }> {
+  private async begin(held: Held, candidate: EngineCandidate, base: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, call: { signal?: StopSignal; checkSeat?(): void; onInterrupt?(): void; claim?(): void }): Promise<{ session: LiveVoiceSession; answer?: string }> {
     const config = standingConfig(this.s, this.deps.hub?.(), held, candidate, base);
     if (held.own) this.places.open(held); else this.places.put(held); // either way it counts for the login from now on
     held.candidate = candidate;
@@ -296,6 +298,7 @@ export class VoiceCalls {
       const opened = await this.engineOf(candidate, legs).open(config, this.events(held, candidate, gen), { ...media, source: held.source }, call.signal); // the leg says where its audio comes from
       if (held.closed || call.signal?.aborted) { opened.session.close(); throw new WorkforceError('conflict', 'The call ended while its voice opened.'); }
       held.raw = opened.session;
+      call.checkSeat?.();
       requireVoiceAdmission(this.s, held.conversationId, held.callId, held.agentId);
       candidate = held.candidate = openedAs(candidate, opened.model); held.model = candidate.model; // what the call shows and a renewal opens
       // the hub's session forwards to the engine's of now, and its tells arm the mute watchdog (voice-renew.ts)

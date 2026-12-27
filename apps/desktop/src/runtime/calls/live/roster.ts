@@ -57,16 +57,17 @@ export function followMembers(hub: CallLive, entry: LiveEntry): void {
   briefSoon(hub, entry); // the voices hear who is there now
 }
 
-/**
- * The agent the call's shared voice is (a device's own realtime session, voice.agentId) – unless it left the call's chat:
- * then it is out and no member, and the voice speaks for the call's lead or nobody (hub.speaker, voice-context.ts), so a
- * hand-over never brings it back in. A member the person set out stays the voice's agent.
- */
+/** The lead can remain on the state after its exit (the quiet call). It no longer speaks or gets the brief. */
+export function seatedLead(entry: LiveEntry): string | undefined {
+  return entry.state.agents.find((one) => one.agentId === entry.state.lead && (one.role === 'in' || one.role === 'listening'))?.agentId;
+}
+
+/** A shared session's named agent may leave the call while still a member of its chat. */
 export function voiceAgent(entry: LiveEntry): string | undefined {
   const own = entry.voices.has(SHARED_VOICE) ? entry.state.voice?.agentId : undefined;
   if (!own) return undefined;
-  const left = !entry.members.has(own) && entry.state.agents.some((agent) => agent.agentId === own && agent.role === 'out');
-  return left ? undefined : own;
+  const role = entry.state.agents.find((one) => one.agentId === own)?.role;
+  return role === 'out' || role === 'knocking' ? undefined : own;
 }
 
 /** How often each call's voices got their whole brief again (live-wiring.ts roles calls briefed). */

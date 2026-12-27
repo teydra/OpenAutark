@@ -13,10 +13,37 @@
 // Owns: the held words, which session the running answer is on, and asking the device for a mouth. Never: a session's life
 // (voice-calls.ts), who speaks (CallAgentState.speaking) or the floor's rules (floor/arbiter.ts).
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { FLOOR_BID_TTL_MS } from '../../../shared/model/call-floor.ts';
-import { MAX_MOUTHS, MOUTH, SHARED_VOICE, type MouthControl } from '../../../shared/model/call-live.ts';
+import { MAX_MOUTHS, MOUTH, SHARED_VOICE, type CallLiveHub, type CallLiveState, type MouthControl } from '../../../shared/model/call-live.ts';
 import { quiet } from '../call-row.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
+
+/** A device's offer may arrive after Leave, or the agent may leave while its engine opens.
+ * Drop the pending place on the role change itself (even a quick rejoin is a different seat).
+ * Check once more before attach: an engine may answer despite abort, or before a roster update emits. */
+export function openingMouth(hub: CallLiveHub | undefined, callId: string, agentId: string, here: AbortSignal, cancel: () => void) {
+  if (!hub?.state) return; // no live roster in headless calls
+  const present = (state?: CallLiveState) => state?.state === 'running' && state.agents.some((agent) =>
+    agent.agentId === agentId && (agent.role === 'in' || agent.role === 'listening'));
+  const gone = () => new WorkforceError('conflict', 'This agent is no longer in the call.');
+  if (!present(hub.state(callId))) throw gone();
+  const stop = new AbortController();
+  const signal = AbortSignal.any([here, stop.signal]);
+  const leave = () => {
+    if (stop.signal.aborted) return;
+    stop.abort();
+    cancel();
+  };
+  const release = hub.onChange((state) => {
+    if (state.callId === callId && !present(state)) leave();
+  });
+  const checkSeat = () => {
+    if (!present(hub.state(callId))) leave();
+    if (signal.aborted) throw gone();
+  };
+  return { signal, checkSeat, release };
+}
 
 interface Words { agentId: string; text: string; at: number }
 interface Talk {

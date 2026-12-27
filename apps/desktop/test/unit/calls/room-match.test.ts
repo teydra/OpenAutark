@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { matchRoom } from '../../../src/runtime/calls/topics/match.ts';
-import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
+import type { EngineModel, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RoomCandidate } from '../../../src/shared/model/room-topics.ts';
 import { standardSetup, T0 } from '../models/harness.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -60,6 +60,44 @@ test('one tool-free, low effort helper sees bounded data, no IDs, private contex
   assert.deepEqual(prompt.colleagues[0], { n: 1, name: 'Jo', role: 'x'.repeat(160) });
   assert.doesNotMatch(item.text, /hidden-|private/);
   assert.ok(!JSON.stringify({ infos, warnings }).includes(hostile));
+});
+
+test('auto selects Haiku on the Claude plan alone; no silent substitution for a missing Decisions pin', async (t) => {
+  const { ask, runs, accounts, settings } = await fixture(t);
+  accounts.remove('acc_codex');
+  settings.update({ routing: { decision: 'codex:gpt-6-luna' } });
+  assert.deepEqual(await ask(), []);
+  assert.equal(runs.length, 0);
+  settings.update({ routing: { decision: 'auto' } });
+  assert.deepEqual(await ask(), ['hidden-b']);
+  assert.deepEqual(runs.map(({ model, effort, account }) => [model, effort, account.id]), [['claude-haiku-5-5', 'low', 'acc_claude']]);
+});
+
+test('accept versioned Luna and dated Haiku, never another small model, lookalike, cross-engine ID or raised effort', async (t) => {
+  const { ask, runs, engine, catalog, settings, router, services } = await fixture(t);
+  const routes: string[] = [];
+  services.router = { async route(request) {
+    const route = await router.route(request);
+    routes.push(route.modelId);
+    return route;
+  } };
+  const mediumOnly = 'codex:gpt-6.2-luna';
+  const other = [mediumOnly, 'codex:gpt-6-sol-small', 'codex:gpt-6-luna-clone', 'claude:claude-haiku-5-5-other', 'claude:gpt-6-luna', 'codex:claude-haiku-5-5'];
+  const allowed = ['codex:gpt-6.10-luna', 'claude:claude-haiku-5-5-20261201'];
+  for (const id of ['codex', 'claude'] as const) {
+    engine(id).lists.set(id, [...other, ...allowed].filter((key) => key.startsWith(id + ':')).map<EngineModel>((key) => ({
+      model: key.slice(id.length + 1), name: id === 'codex' ? 'GPT-6 Luna' : 'Claude Haiku 5.5',
+      efforts: key === mediumOnly ? ['medium'] : ['low', 'medium'], defaultEffort: 'medium',
+    })));
+  }
+  await catalog.refresh({ force: true });
+  for (const decision of [...other, ...allowed]) {
+    assert.equal(catalog.get(decision)?.tier, 'small');
+    settings.update({ routing: { decision } });
+    assert.deepEqual(await ask(), allowed.includes(decision) ? ['hidden-b'] : [], decision);
+    assert.deepEqual(routes.splice(0), [decision]);
+  }
+  assert.deepEqual(runs.map(({ model, effort }) => [model, effort]), [['gpt-6.10-luna', 'low'], ['claude-haiku-5-5-20261201', 'low']]);
 });
 
 test('accept only the exact answer shape and one or two distinct, in-range numbers, or none', async (t) => {

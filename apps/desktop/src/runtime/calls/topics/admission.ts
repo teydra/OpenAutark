@@ -36,10 +36,16 @@ export function agentAdmitted(s: Scope, conversationId: string, callId: string, 
   return !chat?.settings || roomEntry(chat) === 'open' || granted(s, conversationId, callId, 'agent', agentId);
 }
 
+/** A holderOut row keeps the starter's place, not a live seat or permission to answer requests. */
+export function roomStarter(record: CallRecord): string | undefined {
+  return record.participant.startsWith('device:') && !isNobodysLeg(record) ? record.personId : undefined;
+}
+
 function admitted(s: Scope, chat: string, call: string, record: CallRecord | undefined, id?: string): boolean {
   const room = s.chats.get(chat);
   if (!room?.settings || roomEntry(room) === 'open') return true;
-  return !!id && (granted(s, chat, call, 'person', id) || !!record && callDevices(record).some(leg => leg.personId === id));
+  return !!id && (granted(s, chat, call, 'person', id) || record?.id === call
+    && (roomStarter(record) === id || callDevices(record).some(leg => leg.personId === id)));
 }
 
 export function requireRoom(s: Scope, chat: string, call: string, record: CallRecord, id?: string): void {

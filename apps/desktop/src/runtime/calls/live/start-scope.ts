@@ -17,7 +17,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { activeAgents, callsChat, isMeetingChat, systemLead, voiceLead } from './calls-chat.ts';
+import { activeAgents, callsChat, isMeetingChat, meetingSeats, systemLead, voiceLead } from './calls-chat.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
 
@@ -61,10 +61,11 @@ export function startPlace(services: Services, requested: string, scope: CallSco
  * else those brought in and, outside a room, the lead (a rung call's agent, else the chat's voice) – in a room only the
  * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
  */
-export function openingSeats(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, members: readonly string[]): { lead: string; ins: Set<string>; listened: Set<string> } {
+export function openingSeats(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present' | 'listening'> | undefined, members: readonly string[]): { lead: string; ins: Set<string>; listened: Set<string> } {
   const room = isMeetingChat(services, conversationId);
-  const ids = members.filter((id) => agentAdmitted(services, conversationId, callId, id));
-  const kept = record?.present?.filter((id) => ids.includes(id));
+  const seats = room ? meetingSeats(record) : undefined;
+  const ids = members.filter((id) => (!seats || seats.has(id)) && agentAdmitted(services, conversationId, callId, id));
+  const kept = record?.present?.filter((id) => ids.includes(id)) ?? (seats ? [] : undefined);
   const caller = record?.ring?.by;
   const lead = kept?.[0] ?? (kept && !room ? '' : voiceLead(services, conversationId, ids, caller) ?? '');
   const first = room ? (caller && ids.includes(caller) ? caller : undefined) : lead;

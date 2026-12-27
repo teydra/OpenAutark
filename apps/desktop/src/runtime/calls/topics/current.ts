@@ -7,6 +7,7 @@ import { roomEntry, roomMatching } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callHub } from '../live/hub-of.ts';
 import { callLogOf, ringsOf } from '../wiring.ts';
+import { roomStarter } from './admission.ts';
 import { roomRoster } from './roster.ts';
 
 export function currentRoom(s: RuntimeServices, chat: string, call: string) {
@@ -19,12 +20,15 @@ export function currentRoom(s: RuntimeServices, chat: string, call: string) {
   if (!room || room.archivedAt !== undefined) return;
   const roster = roomRoster(s, chat);
   if (!roster.length) return;
-  const present = new Set(callDevices(row).filter(d => !isNobodysLeg(d)).map(d => d.personId));
+  const devices = callDevices(row).filter(d => !isNobodysLeg(d));
+  const present = new Set(devices.map(d => d.personId));
   const agents = callHub(s)?.state(call)?.agents ?? [];
-  const host = !row.holderOut && !isNobodysLeg(row) && row.participant.startsWith('device:')
-    && log.live(chat, call, row.participant.slice('device:'.length)) ? row.personId : undefined;
+  const starter = roomStarter(row);
+  // They may return on another paired device while the original leg is still out.
+  const host = starter && devices.some(d => d.pc === row.pc && d.personId === starter
+    && d.participant.startsWith('device:') && log.live(chat, call, d.participant.slice('device:'.length))) ? starter : undefined;
   return {
-    chat, call, roster, host, entry: roomEntry(room), matching: roomMatching(room),
+    chat, call, roster, starter, host, entry: roomEntry(room), matching: roomMatching(room),
     inside: (kind: 'agent' | 'person', id: string) => kind === 'person' ? present.has(id)
       : agents.some(a => a.agentId === id && (a.role === 'in' || a.role === 'listening')),
     who: (kind: 'agent' | 'person', id: string) => roster.find(c => c.kind === kind && c.id === id),
