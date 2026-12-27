@@ -1,9 +1,8 @@
 // B-078: one Back on the phone, layer by layer – an open dialog (search, plans, a context menu, a
 // confirm), the global sheet, the chat's Profile page or Details sheet, the chat's
-// area, a pushed screen (a chat → Chats, a Group info member → Group info, other Team details → Settings › Team, an open task → where the person came from, the
-// Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), Settings → where it
-// was opened from (lib/router.ts leaveSettings: any other area, the settings list for a page opened there; else a section →
-// all settings → Tasks), a meeting's settings → the list or the meeting under them, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
+// area, then the screen the person came from (lib/router.ts back: the browser's history – an open task closes as its
+// header's Back does, tasks/jump.ts closeTask), and only with none behind (a link, a restart) one step up: lib/router.ts
+// upFrom. On the Tasks page with nothing behind it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
 // PWA the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
 // the system Back closes them first. Profile search is one nested entry above the panel.
@@ -12,7 +11,7 @@
 
 import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
-import { back, closeMeetingSettings, fromGroupInfo, leaveSettings, meetingSettingsOpen, navigate, teamDirectory } from '../lib/router.ts';
+import { back, nextStep, upFrom } from '../lib/router.ts';
 import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, isChatAreaOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
@@ -22,26 +21,21 @@ import { isAndroidApp } from './native.ts';
 
 declare global {
   interface Window {
-    /** One layer back; false when there is none left (Tasks). */
+    /** One Back; false when nothing is left. */
     autarkBack?: () => boolean;
   }
 }
 
 export interface Layers { overlay: boolean; sheet: boolean; area: boolean; panel?: boolean }
 
-/** What one Back does from here (pure): close a layer, go to a route, or nothing left (false). */
+/** What one Back does from here (pure): close a layer or the open task, else the step up it takes with no screen behind (false: none). */
 export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'panel' | 'area' | 'task' | Route | false {
   if (open.overlay) return 'overlay';
   if (open.sheet) return 'sheet';
-  switch (current.view) {
-    case 'chat': return open.panel ? 'panel' : open.area ? 'area' : { view: 'chats' };
-    case 'team': return teamDirectory();
-    case 'tasks': return current.task ? 'task' : false; // an open task closes as its header's Back does; the page is the tab root
-    case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
-    case 'chats': return { view: 'tasks' };
-    case 'calls': return current.settings ? { view: 'calls' } : { view: 'tasks' }; // Calls rebuilt 07.12.2026: a tab root like Chats
-    case 'meeting': return current.messages || current.settings ? { view: 'meeting', chat: current.chat } : { view: 'calls' }; // 3.1.184: the meeting goes on
-  }
+  if (current.view === 'chat' && open.panel) return 'panel';
+  if (current.view === 'chat' && open.area) return 'area';
+  if (current.view === 'tasks' && current.task) return 'task';
+  return upFrom(current);
 }
 
 /** The chat's side panel as a layer: only in the phone layout, where it is a details sheet. */
@@ -56,11 +50,10 @@ function layers(current: Route): Layers {
   };
 }
 
-/** One layer back (window.autarkBack). */
+/** One Back (window.autarkBack): the top layer closes, else the screen before shows. */
 export function autarkBack(): boolean {
   const current = route.peek();
   const step = nextBack(current, layers(current));
-  if (step === false) return false;
   if (step === 'overlay') {
     if (backLayerOpen()) { closeBackLayer(); return true; } // a menu or a confirm is the topmost
     paletteOpen.value = false; usageOpen.value = false; return true;
@@ -69,12 +62,7 @@ export function autarkBack(): boolean {
   if (step === 'panel') { if (current.view === 'chat') setChatPanel(current.id, null); return true; }
   if (step === 'area') { if (current.view === 'chat') setChatArea(current.id, false); return true; }
   if (step === 'task') { closeTask(); return true; } // to where the person came from, the Tasks page on a cold start
-
-  if (isAndroidApp() && fromGroupInfo(current)) { back(); return true; }
-  if (current.view === 'settings') { leaveSettings(); return true; }
-  if (meetingSettingsOpen(current)) { closeMeetingSettings(); return true; }
-  navigate(step, { up: true });
-  return true;
+  return back();
 }
 
 const LAYER = 'autark-layer';
@@ -100,14 +88,14 @@ export function startBack(): () => void {
       child = null;
       if (marked(CHAT_CHILD)) { droppingChild = true; history.back(); return; }
     }
-    if (parentOpen && !held) { history.pushState({ [LAYER]: true }, '', location.hash); held = true; }
+    if (parentOpen && !held) { history.pushState({ ...nextStep(), [LAYER]: true }, '', location.hash); held = true; }
     else if (!parentOpen && held) {
       held = false;
       if (marked(LAYER)) history.back(); // closed by a click: its entry goes too
     }
     if (nextChild && !child && !droppingChild) {
       child = nextChild;
-      history.pushState({ [LAYER]: true, [CHAT_CHILD]: true }, '', location.hash);
+      history.pushState({ ...nextStep(), [LAYER]: true, [CHAT_CHILD]: true }, '', location.hash);
     }
   });
   const popped = () => {

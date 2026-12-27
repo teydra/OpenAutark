@@ -72,6 +72,21 @@ test('a running turn shows its work so far; the next turn of the session has the
   assert.deepEqual(overlay(wholeText(modelRequest(h.s, h.id)[0]!.text)).filter((block) => block.kind === 'user').map((block) => block.body), ['First', 'Faster', 'Second']);
 });
 
+test('a resumed Codex session without a raw trace keeps the earlier developer input separate from chat and the answer', () => {
+  const h = setup();
+  const first = codex('quoted chat');
+  first.params.input.push({ type: 'text', text: 'human ask' });
+  const developer = { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'live' }] };
+  h.begin('run_1', 'codex', { ...first, developer });
+  h.finish('run_1', 'OK', 'thr_1');
+  h.begin('run_2', 'codex', codex('Next'), { session: 'thr_1', resumed: true });
+
+  const blocks = overlay(wholeText(modelRequest(h.s, h.id)[0]!.text));
+  assert.deepEqual(blocks.filter(({ head }) => head.startsWith('earlier ')).map(({ kind, body }) => [kind, body]), [
+    ['system', 'live'], ['user', 'quoted chat'], ['user', 'human ask'], ['agent', 'OK'],
+  ]);
+});
+
 test('a record made after the first steps has them: its work starts where the journal stood when the engine was sent the turn', () => {
   const h = setup();
   h.s.runs.start({ id: 'run_1', agentId: h.id, trigger: 'manual' });
@@ -203,8 +218,36 @@ test('a context too long to keep loses its oldest turns and says how many; tools
   assert.ok(Buffer.byteLength(part.text) < 2_000_000);
   assert.equal(part.cut, true);
   assert.equal(row.earlier.length + row.left_out!, 4, 'kept and left out are all earlier turns');
-  assert.match(row.input[0]!, /^Turn 5/);
+  const newest = row.input[0];
+  assert.ok(typeof newest === 'string');
+  assert.match(newest, /^Turn 5/);
   assert.deepEqual([row.tools.length, row.system], [1, 'I am Vic.']);
+});
+
+test("a request too long to keep loses its oldest messages with the live texts that came between them; only the prompt that leads stays", () => {
+  const h = setup();
+  const turn = (n: number) => [{ role: 'user', content: `Turn ${n} ${'x'.repeat(700_000)}` }, { role: 'system', content: `Live ${n}` }, { role: 'assistant', content: `Answer ${n}` }];
+  const lead = [{ role: 'developer', content: 'I am Vic.' }, { role: 'system', content: 'House rules.' }];
+  const next = [{ role: 'developer', content: 'Before turn 2' }, ...turn(2), ...turn(3), { role: 'system', content: 'Live 4' }, { role: 'user', content: 'Turn 4' }];
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'openai', model: 'm', at: 1, boundary: 'http', body: { input: [...lead, ...turn(1), ...next] } });
+  const row = JSON.parse(modelRequest(h.s, h.id)[0]!.text) as { input: unknown[]; left_out: number };
+  assert.deepEqual(row.input, [...lead, ...next]);
+  assert.equal(row.left_out, 3, 'the first user, live text and answer go together');
+});
+
+test('even when the newest turn alone is too long, a user tool result stays with its call and live text', () => {
+  const h = setup();
+  const messages = [
+    { role: 'user', content: 'Older' }, { role: 'assistant', content: 'Answer' },
+    { role: 'user', content: 'Now' }, { role: 'system', content: 'Live' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'lookup', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'x'.repeat(2_100_000) }] },
+  ];
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'http', body: { messages } });
+  const row = JSON.parse(modelRequest(h.s, h.id)[0]!.text) as { messages: unknown[]; left_out: number };
+  assert.equal(row.left_out, 2);
+  assert.deepEqual(row.messages.slice(0, -1), messages.slice(2, -1));
+  assert.match(JSON.stringify(row.messages.at(-1)), /characters left out here/);
 });
 
 test('a request whose newest message alone is too long stays JSON: its many long texts lose their middle, none of them goes', () => {
@@ -231,6 +274,7 @@ test('a text shortened when the turn began and again when it ended still says ho
   assert.ok(Buffer.byteLength(part.text) <= 2_000_000);
   assert.equal(row.input.length, 90);
   row.input.forEach((text, i) => {
+    assert.ok(typeof text === 'string');
     const note = /\n… \[([\d,]+) characters left out here\] …\n/.exec(text);
     assert.ok(note && text.startsWith(`Part ${i} `) && text.endsWith(` end ${i}`), `text ${i} keeps its start and end around one note`);
     assert.equal(text.length - note[0].length + Number(note[1]!.replaceAll(',', '')), texts[i]!.length, `text ${i}: kept and left out add up`);

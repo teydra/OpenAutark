@@ -45,6 +45,8 @@ export interface MeshApi {
 
 /** identity-sync P5: the company island (runtime/company) – removals everywhere and communication only. */
 export interface CompanyApi {
+  /** The company's public key, once this device holds it: the QR codes' links name it. */
+  keys: { pub(): string | undefined };
   /** The key of a device of the devices list (by its row id), if it has one. */
   keyOf(deviceId: string): string | undefined;
   /** Removes the device with this key everywhere (any device of the company does it for any other; throws forbidden once this one is out). `own`: this PC's own person said so (company/own-removals.ts). */
@@ -97,6 +99,8 @@ export interface VoiceApi {
   transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: boolean; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; stamps?: Stamp[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
   /** Local speech (voice/local/service.ts through the Transcriber). */
   localModels(): LocalSpeechModels;
+  /** One short WAV read by this PC's own speech model, never a service; nothing is stored. */
+  hearLocal(bytes: Uint8Array): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
 }
 
@@ -128,12 +132,14 @@ export interface RemoteApi {
   ids(): { companyId?: string; myId?: string };
   /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */
   keyReady(): Promise<boolean>;
-  /** Is a device of the company this code (nine digits) names reachable? None: not_found. Asks nobody to accept. `by`: which folder here holds it (a refusal's details). */
-  find(code: string, by?: HeldLook['by']): Promise<void>;
+  /** Is a device of the company this code (nine digits; `by.company`: its key, when a link named it) names reachable? None: not_found. Asks nobody to accept. `held`: which folder here holds it (a refusal's details). */
+  find(code: string, by?: { company?: string }, held?: HeldLook['by']): Promise<void>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<RemoteOutgoing>;
   /** The person's yes to an agent's request. */
   confirm(): Promise<RemoteOutgoing>;
+  /** After typed digits: the code the person reads on the other device. */
+  check(typed: string): RemoteOutgoing;
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;

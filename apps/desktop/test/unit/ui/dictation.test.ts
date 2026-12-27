@@ -11,9 +11,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TOO_LONG_NOTE, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
+import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TOO_LONG_NOTE, TakeNotTranscribed, dictation as pageDictation, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
 import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
+import { LOST_TEXT, RpcError, UNLINKED_PHONE } from '../../../src/ui/lib/rpc-error.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { models, settings } from '../../../src/ui/lib/store.ts';
 import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
@@ -23,8 +25,10 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
 
 const ID = 'a'.repeat(64);
+/** A file may hold this much in the tests of a take too long for one (the app: 300 MB, nearly three hours of WAV). */
+const SMALL_FILE = 20 * 1024 * 1024;
 
-function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter'] } = {}) {
+function setup(options: { text?: string; transcribeError?: unknown; openGate?: Promise<void>; heard?: (call: number) => unknown; offline?: boolean; direct?: boolean; cutter?: DictationDeps['cutter']; most?: number } = {}) {
   const log: string[] = [];
   const befores: Array<string | undefined> = [];
   const held: string[] = [];
@@ -60,7 +64,7 @@ function setup(options: { text?: string; transcribeError?: unknown; openGate?: P
     ...(options.cutter ? { cutter: options.cutter } : {}),
   };
   return {
-    dictation: new Dictation(deps), log, uploads, befores, held, dropped, notices,
+    dictation: new Dictation(deps, options.most), log, uploads, befores, held, dropped, notices,
     speak: (seconds: number) => listeners.at(-1)!(new Float32Array(16_000 * seconds).fill(0.25), 16_000),
     /** `ms` of microphone blocks (32 ms each) at `level`. */
     say: (ms: number, level = 0.25) => { for (let at = 0; at < ms; at += 32) listeners.at(-1)!(new Float32Array(512).fill(level), 16_000); },
@@ -215,13 +219,27 @@ test('a voice message asks for the sound: every voiced piece in one WAV, only wh
   missing.say(30_000); missing.say(800, 0); missing.say(5_000);
   const partly = await missing.dictation.finish('en', { sound: true });
   assert.deepEqual([partly.text, partly.kept?.length, partly.sound], ['the rest', 1, undefined], 'a piece without words comes back by itself');
-  const long = setup();
+  const long = setup({ most: SMALL_FILE });
   await long.dictation.start();
   for (let minute = 0; minute < 12; minute++) long.speak(60);
   const words = await long.dictation.finish('en', { sound: true });
-  assert.deepEqual([words.sound, !!words.text], [undefined, true], 'above 20 MB: the words only');
+  assert.deepEqual([words.sound, !!words.text], [undefined, true], 'above what a file may hold: the words only');
   assert.deepEqual(long.notices, [TOO_LONG_NOTE], 'and it says so');
   assert.deepEqual([t.notices, missing.notices], [[], []]);
+});
+
+test('the most a file may hold counts the WAV\'s own head: a take that fits to the byte goes out, one byte over it says so', async () => {
+  const take = async (most?: number) => {
+    const t = setup({ most });
+    await t.dictation.start();
+    t.speak(20);
+    const { sound } = await t.dictation.finish('en', { sound: true });
+    return { size: sound?.blob.size, notices: t.notices };
+  };
+  const size = (await take()).size!;
+  assert.ok(size > 600_000);
+  assert.deepEqual(await take(size), { size, notices: [] });
+  assert.deepEqual(await take(size - 1), { size: undefined, notices: [TOO_LONG_NOTE] });
 });
 
 /** A page that can encode: a packet of `size` bytes per second of sound; `fails`: every encoder breaks; `hangs`: none gets done before release(). */
@@ -281,7 +299,7 @@ test('a voice message whose compact file does not come stays the WAV it is, and 
     const page = encodingPage(options);
     try {
       for (const length of [5, 12]) {
-        const take = setup();
+        const take = setup({ most: SMALL_FILE });
         await minutes(take, length);
         let done = false;
         const finished = take.dictation.finish('en', { sound: true }).finally(() => { done = true; });
@@ -293,6 +311,21 @@ test('a voice message whose compact file does not come stays the WAV it is, and 
       }
       assert.equal(page.seen.open, 0, `${why}: closed`);
     } finally { page.restore(); }
+  }
+});
+
+test('a voice message over 20 MB goes out with all its sound, also when this page makes no compact file or its encoder breaks', async () => {
+  for (const page of [undefined, encodingPage({ fails: true })]) {
+    try {
+      const take = setup();
+      await minutes(take, 12);
+      const { sound, text } = await take.dictation.finish('en', { sound: true });
+      assert.deepEqual([sound?.blob.type, !!text, take.notices], ['audio/wav', true, []]);
+      assert.ok(sound!.blob.size > SMALL_FILE);
+      assert.match(sound!.name, /^Dictation .+\.wav$/);
+      const whole = parseWav(new Uint8Array(await sound!.blob.arrayBuffer()));
+      assert.deepEqual([whole.sampleRate, whole.samples.length], [16_000, 12 * 60 * 16_000], 'all of it');
+    } finally { page?.restore(); }
   }
 });
 
@@ -314,6 +347,27 @@ test('sent from a page out of view: a message too large as a WAV waits for its c
       assert.deepEqual([sent, take.notices], ['audio/ogg', []]);
     }
   } finally { page.restore(); Reflect.deleteProperty(globalThis, 'document'); }
+});
+
+test('a take given up or left while its compact file is awaited says nothing about its length and closes its encoder', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const giveUps = { 'Cancel transcription': (take) => take.discard('chat-1'), 'the author leaves': (take) => { void take.leave(); } } satisfies Record<string, (take: Dictation) => void>;
+  for (const [why, giveUp] of Object.entries(giveUps)) {
+    const page = encodingPage({ hangs: true });
+    try {
+      const long = setup();
+      await minutes(long, 12); // as a WAV too large for a file
+      let done = false;
+      const finished = long.dictation.finish('en', { chatId: 'chat-1', sound: true }).finally(() => { done = true; });
+      const turns = async (count: number) => { for (let turn = 0; turn < count && !done; turn++) await new Promise((resolve) => { setImmediate(resolve); }); };
+      for (let turn = 0; turn < 100 && page.seen.given < 720; turn++) await turns(20);
+      assert.deepEqual([page.seen.given, page.seen.open, done], [720, 1, false], `${why}: heard, only its compact file is missing`);
+      giveUp(long.dictation);
+      if (why === 'Cancel transcription') assert.equal(page.seen.open, 0, 'its encoder closes at once');
+      for (let second = 0; second < 30 && !done; second++) { await turns(20); t.mock.timers.tick(1_000); }
+      assert.deepEqual([await finished, long.notices, page.seen.open], [{ text: '' }, [], 0], why);
+    } finally { page.restore(); }
+  }
 });
 
 test('a stopped take that is heard again by the phone itself stays a WAV while that fits; elsewhere it is compact', async () => {
@@ -445,6 +499,17 @@ test('a piece held with the link down or stored again after a lost answer is a W
   lost.loseConnection();
   await lost.dictation.finish().catch(() => undefined);
   assert.deepEqual(lost.uploads.map((upload) => upload.blob.type), ['audio/wav', 'audio/wav'], 'the same file again');
+});
+
+test('the page counts an answer as lost when the link took it, also while it still says open; never when the PC answered', (t) => {
+  const { lost } = (pageDictation as unknown as { deps: DictationDeps }).deps;
+  const before = rpc.status.peek();
+  t.after(() => { rpc.status.value = before; });
+  const error = (message: string) => new RpcError({ code: 'unavailable', message });
+  rpc.status.value = 'open';
+  assert.deepEqual([LOST_TEXT, UNLINKED_PHONE, 'The model is busy.'].map((message) => lost!(error(message))), [true, true, false]);
+  rpc.status.value = 'closed';
+  assert.equal(lost!(error('Waiting for the connection.')), true);
 });
 
 test('a piece without voice (room noise, silence) is asked once, then neither uploaded nor heard; keep() still stores it', async () => {

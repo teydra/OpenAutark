@@ -9,8 +9,7 @@
 // recording itself besides (context/voice-input.ts). An answer that says the same as an earlier line of the chat and not
 // what the plain service heard is that line, not this recording (a model that got no sound wrote its context): the plain
 // text stays (echoesContext). A take over 10 MB (about 5 min 27 s of a dictation) or in another format is heard in pieces (hear-pieces.ts). settings.voice.retake: 'auto' (default) hears
-// again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored
-// 'on' (the old "also on $20 plans") is 'auto' now.
+// again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored 'on' (the old "also on $20 plans") is 'auto' now.
 // The same rule holds for every other recording (owner 20.12.2026): an attached sound file, a task's or an answer's recording,
 // the float bar's, a call's – each first heard plainly (voice/transcribe.ts) – is heard again the same way (file()) when the
 // model that reads it cannot hear; its tagged text replaces the stored transcript (context/attachments.ts waits for it, as
@@ -37,6 +36,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { namesFollow } from '../tasks/spoken-title.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
+import { wordsOf } from '../../shared/text/plugin-label.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
@@ -408,7 +408,7 @@ export class VoiceRetake {
       try {
         lines = new MessageRepo(s.db).page(conversationId, { ...(beforeSeq !== undefined ? { beforeSeq } : {}), limit: CONTEXT_LINES })
           .filter((line) => line.kind === 'text' && line.body.trim())
-          .map((line) => `${name(line.authorId)}: ${line.body.replace(/\s+/g, ' ').slice(0, 300)}`);
+          .map((line) => `${name(line.authorId)}: ${wordsOf(line.authorId, line.body).replace(/\s+/g, ' ').slice(0, 300)}`);
         people = s.chats.members(conversationId).filter((member) => !member.leftAt).map((member) => name(member.memberId));
       } catch { /* no context */ }
     }

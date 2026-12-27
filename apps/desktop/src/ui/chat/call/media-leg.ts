@@ -18,6 +18,8 @@ import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
+import { onNative } from '../../pwa/native-port.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
@@ -62,14 +64,14 @@ export class MediaLeg {
   /** Ends a start that is under way (`start`); null: the voice is connected, a hang-up leaves last words to wait for. */
   private quit: (() => void) | null = null;
   private line: QuietLine | null = null;
+  /** A removed PC loses even the silent last turn, so this one outlives hangUp's other listeners. */
+  private offRemoval?: () => void;
   private seen = false;
   private goneAt = 0;
   private loudAt = 0;
   private speaking = false;
   /** The connection that is to replace this one (`renew`). */
   private renewing: LegPeer | null = null;
-  /** How often another microphone was picked: the last pick wins, whichever opens first. */
-  private picks = 0;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   /** The shared voice on its way to the other people in the call. */
@@ -77,7 +79,7 @@ export class MediaLeg {
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
-  private readonly mics = new MicLine();
+  private readonly mics: MicLine;
   private readonly micVoice = new MicVoice();
   private readonly sight: VoiceSight | undefined;
   private readonly playback: PlaybackWatch;
@@ -89,6 +91,7 @@ export class MediaLeg {
     this.deps = deps;
     this.events = events;
     this.mouths = new Mouths(callId, deps);
+    this.mics = new MicLine((constraints) => deps.mic(constraints), (next, wanted) => this.adopt(next, wanted));
     this.sight = deps.sight?.(callId);
     this.playback = new PlaybackWatch({
       now: deps.now,
@@ -103,6 +106,9 @@ export class MediaLeg {
 
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back), at once when the call ends meanwhile. */
   async start(): Promise<void> {
+    this.offRemoval = onNative('pc.removed', ({ deviceId }) => {
+      if (typeof deviceId === 'string' && deviceId && this.holder.startsWith(`${deviceId}/`)) this.end(CALL_LOST);
+    });
     const ended = new Promise<never>((_, no) => { this.quit = () => no(new Error('The call ended while it started.')); });
     await Promise.race([this.connect(), ended]);
   }
@@ -124,6 +130,7 @@ export class MediaLeg {
     });
     this.going();
     microphoneIn(this.stream, true);
+    this.mics.watch(this.stream);
     const pc = d.peer();
     this.pc = pc;
     const audio = d.audio();
@@ -165,16 +172,21 @@ export class MediaLeg {
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
     if (!this.pc || this.closed || this.hung) return;
-    const pick = ++this.picks;
-    const next = await this.deps.mic(inputConstraints(input));
-    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return;
+    await this.mics.pick(input);
+  }
+
+  /** `next` takes the line and is the leg's microphone from here; false: a later pick or a hang-up, and it is closed. */
+  private async adopt(next: MediaStream, wanted: boolean): Promise<boolean> {
+    if (!await this.mics.put(this.pc, next, wanted, () => !this.closed && !this.hung)) return false;
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
+    this.mics.watch(next);
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
     this.mics.carry(this.pc, next);
+    return true;
   }
 
   /** Another speaker during the call (remembered for the next one too). */
@@ -188,6 +200,7 @@ export class MediaLeg {
   stop(): void {
     if (this.closed) return;
     this.closed = true;
+    this.offRemoval?.();
     this.quit?.();
     this.mics.close();
     closePeer(this.renewing);

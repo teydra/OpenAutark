@@ -4,10 +4,14 @@
 // the take's source (take()): it first hands on what was said since, then goes on live. So nothing said right after the words
 // is lost, and there is never a second recorder to wait for. Until the words the microphone is read a few times a second only,
 // from then on at once (LiveMic, quick). stop() returns once the microphone is released: whatever opens it next finds it free.
-// On a phone left alone it may nap (WakeNap says when): the microphone closes and opens again for a short look every few seconds.
 // A take whose words were spoken softly gets its sound louder (Lift); the Spotter always hears it as it is.
+// A hit the Spotter is not certain of is looked at first (WakeProof), on a thread of its own: the microphone runs on, all sound since
+// is kept, and only when it was a call the listener says so – the take then begins where it would have begun. Else it was nothing.
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
+
+import java.util.ArrayList;
+import java.util.List;
 
 final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
@@ -17,39 +21,12 @@ final class WakeEar implements WakeWord {
         /** How sure it was at most in that block (0 to 1); 0 also where it cannot say. */
         default float sure() { return 0; }
 
+        /** Whether its last hit has to be looked at before anybody hears of it (WakeProof). */
+        default boolean unsure() { return false; }
+
         /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
         default String tally() { return ""; }
-
-        /** Something stands out from the room right now; true also where it cannot tell (the microphone's thread). */
-        default boolean stirs() { return true; }
     }
-
-    /** One look of a nap. Its first blocks are the microphone's own start – nothing but zeros, then sound that swells –, which would
-     *  stand out from the room or make the next real sound do so: they are not listened to. */
-    private static final class Look {
-        final Runnable still, stirred;
-        int start = START, silent, left;
-        boolean longer;
-
-        Look(int left, Runnable still, Runnable stirred) {
-            this.left = left;
-            this.still = still;
-            this.stirred = stirred;
-        }
-    }
-
-    /** So many blocks with sound in them (0.2 s) a microphone takes to give the room as it is. */
-    static final int START = 3;
-    /** So long a look listens. At 5 s from one to the next about a quarter of the calls is heard at once, and the time to the next
-     *  call decides over that one: 3 s later it is mostly heard, 5 s later it falls into the same gap (hotword/README.md, "The nap"). */
-    static final int LOOK = SpokenAudio.RATE;
-    /** After a sound in it a look goes on for so long: whoever was cut off says it again, and is heard. */
-    static final int MORE = SpokenAudio.RATE * 5;
-    /** So much of the last moments has to stand out before the room counts as no longer still. SoundGate stays open 0.8 s after a sound,
-     *  so this is one of 0.4 s, or two short ones: a creak alone ends no nap. */
-    static final int LASTS = SpokenAudio.RATE * 6 / 5;
-    /** No sound at all for so long: no look, something is wrong with the microphone. */
-    static final int SILENT = SpokenAudio.RATE * 3;
 
     /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died,
      *  or Android keeps it from an app in the background, and reports none of them. LiveMic leaves silence alone; a listener that
@@ -65,6 +42,8 @@ final class WakeEar implements WakeWord {
     private final Spotter spotter;
     private final int back;
     private final boolean lifts;
+    /** Looks at the hits the Spotter is not certain of; null: each one counts. */
+    private final WakeProof proof;
     /** Guarded by this, as all below: the last sound, a ring; `kept` samples end at `at`. */
     private final short[] ring = new short[KEEP];
     private int at, kept;
@@ -80,20 +59,34 @@ final class WakeEar implements WakeWord {
     private MicSource.Sink sink;
     private Runnable lost;
     private boolean gone;
-    /** What start() was given, for each opening of the microphone. */
-    private MicSource.Sink hears;
-    private Runnable goes;
-    private boolean resting;
-    private Look look;
-    /** So many samples no sound lasted, and whether one stands out just now. The microphone's thread alone writes them. */
-    private volatile long quiet;
-    private volatile boolean stirs;
-    /** So many samples stood out since it was last calm for MORE, and so many are calm since. That thread's alone. */
-    private int loud, calm;
+    /** A hit is looked at: so much of what is kept lies before it; -1: none is. */
+    private int mark = -1;
+    /** The same for the later ones that wait for their look, in order. */
+    private final List<Integer> later = new ArrayList<>();
+    private Thread looks;
+    /** What the look at the words found; null: there was none. */
+    private WakeProof.Answer proved;
+    private int looked, none;
+    private final WakeProof.Sound around = new WakeProof.Sound() {
+        @Override public int hit() { synchronized (WakeEar.this) { return Math.max(0, mark); } }
+
+        @Override public int since() { synchronized (WakeEar.this) { return kept - Math.max(0, mark); } }
+
+        @Override public short[] until(int after) throws InterruptedException {
+            synchronized (WakeEar.this) {
+                while (proving() && !gone && kept - mark < after) WakeEar.this.wait();
+                if (!proving() || gone) throw new InterruptedException("nobody waits for it");
+                return part(0, mark + after);
+            }
+        }
+    };
 
     /** `back`: how many samples before the moment of hearing belong to the take (the Spotter is a little late). `lifts`: a take whose
      *  words were soft is made louder – only where words start it: where any voice does, a far one would seem near. */
-    WakeEar(MicSource mic, Spotter spotter, int back, boolean lifts) {
+    WakeEar(MicSource mic, Spotter spotter, int back, boolean lifts) { this(mic, spotter, back, lifts, null); }
+
+    WakeEar(MicSource mic, Spotter spotter, int back, boolean lifts, WakeProof proof) {
+        this.proof = proof;
         this.mic = mic;
         this.spotter = spotter;
         this.back = back;
@@ -106,12 +99,13 @@ final class WakeEar implements WakeWord {
         synchronized (this) {
             phase = Phase.LISTENING;
             zeros = 0;
-            sounded = resting = false;
+            sounded = false;
             lift = null;
-            hears = (block, count) -> sound(block, count, heard, turned);
-            goes = () -> gone(lost);
+            proved = null;
+            mark = -1;
+            later.clear();
         }
-        if (mic.start(hears, goes)) return true;
+        if (mic.start((block, count) -> sound(block, count, heard, turned), () -> gone(lost))) return true;
         synchronized (this) { phase = Phase.OVER; }
         return false;
     }
@@ -121,67 +115,21 @@ final class WakeEar implements WakeWord {
         return why != null || !mute() ? why : sounded ? "fell silent" : "gave only silence";
     }
 
-    @Override public synchronized String tally() { return spotter.tally() + (lift == null ? "" : ", a soft call lifted by " + lift.decibels() + " dB"); }
+    @Override public synchronized String tally() { return spotter.tally() + (looked == 0 ? "" : ", " + looked + " looked at first, " + none + " of them no call") + (lift == null ? "" : ", a soft call lifted by " + lift.decibels() + " dB"); }
 
     @Override public synchronized boolean mute() { return zeros >= MUTE; }
 
+    @Override public synchronized boolean proving() { return phase == Phase.LISTENING && mark >= 0; }
+
     @Override public synchronized boolean sounds() { return sounded && zeros < MUTE; }
-
-    @Override public long still() { return quiet * 1_000 / SpokenAudio.RATE; }
-
-    @Override public boolean rest() {
-        synchronized (this) {
-            if (phase != Phase.LISTENING || gone || !resting && (quiet == 0 || stirs)) return false;
-            resting = true;
-            look = null;
-            kept = 0;
-        }
-        mic.stop();
-        return true;
-    }
-
-    @Override public boolean look(Runnable still, Runnable stirred) { return open(new Look(LOOK, still, stirred)); }
-
-    @Override public boolean wake() {
-        synchronized (this) {
-            if (!resting) {
-                look = null; // one under way goes on for good
-                return true;
-            }
-        }
-        return open(new Look(Integer.MAX_VALUE, () -> { }, () -> { }));
-    }
-
-    private boolean open(Look next) {
-        synchronized (this) {
-            if (phase != Phase.LISTENING || !resting) return false;
-            resting = false;
-            look = next;
-        }
-        if (mic.start(hears, goes)) return true;
-        synchronized (this) { // none to be had: it still rests, so whoever wakes it tries again and is told, instead of a listener that hears nothing
-            resting = true;
-            if (look == next) look = null;
-        }
-        return false;
-    }
-
-    private void over(Look mine, boolean stirred) {
-        synchronized (this) {
-            if (look != mine) return;
-            look = null;
-        }
-        (stirred ? mine.stirred : mine.still).run();
-    }
 
     /** The microphone's thread. */
     private void sound(short[] block, int count, Runnable heard, Runnable turned) {
         MicSource.Sink to;
         short[] before = null;
-        boolean turns, starts;
-        Look now;
+        boolean turns;
         synchronized (this) {
-            if (phase == Phase.OVER || resting) return;
+            if (phase == Phase.OVER) return;
             boolean sounds = sounds(), mute = mute();
             int first = 0;
             while (first < count && block[first] == 0) first++;
@@ -189,12 +137,8 @@ final class WakeEar implements WakeWord {
             else zeros = Math.min(MUTE, zeros + count);
             turns = phase == Phase.LISTENING && (sounds != sounds() || mute != mute());
             to = phase == Phase.TAKEN ? sink : null;
-            now = phase == Phase.LISTENING ? look : null;
-            starts = now != null && now.start > 0;
             if (to != null) before = said();
-            else if (!starts) keep(block, count);
-            if (starts && first < count) now.start--;
-            else if (starts) now.silent += count;
+            else keep(block, count);
         }
         if (to != null) { // outside the lock: the take may be slow
             hand(to, before);
@@ -202,55 +146,87 @@ final class WakeEar implements WakeWord {
             return;
         }
         if (turns) turned.run(); // this thread is awake for the sound anyway: nobody else need wake up to ask
-        if (starts) {
-            loud = calm = 0; // each look for itself
-            if (now.silent >= SILENT) over(now, true);
-            return;
-        }
         synchronized (this) { if (phase != Phase.LISTENING) return; }
         long asked = System.nanoTime();
-        boolean words = spotter.heard(block, count), lasts = lasts(count);
-        if (!words) {
-            if (now != null) look(now, count, lasts);
-            return;
-        }
+        if (!spotter.heard(block, count)) return;
+        if (proof != null && spotter.unsure()) { unsure(heard, turned); return; }
         synchronized (this) {
-            if (phase != Phase.LISTENING || resting) return; // rest() came first: its microphone is closing, no take could have it
-            phase = Phase.HEARD;
-            hit = kept;
-            late = SpokenAudio.samples((int) ((System.nanoTime() - asked) / 1_000_000));
-            lift = lifts ? Lift.of(last(Lift.look()), hit + late + SpokenAudio.samples(VoiceEar.HUM_MS)) : null;
+            if (phase != Phase.LISTENING) return;
+            leave(); // certain now: nobody need look any more
+            kept = Math.min(back, kept);
+            words(kept, SpokenAudio.samples((int) ((System.nanoTime() - asked) / 1_000_000)));
         }
         mic.quick(); // what is said now is a take's
         heard.run();
     }
 
-    /** Something stands out, and not for an instant only. */
-    private boolean lasts(int count) {
-        boolean now = spotter.stirs();
-        if (now) {
-            loud = Math.min(LASTS, loud + count);
-            calm = 0;
-        } else if ((calm += count) >= MORE) loud = calm = 0;
-        boolean lasts = now && loud >= LASTS;
-        quiet = lasts ? 0 : quiet + count;
-        stirs = now;
-        return lasts;
+    /** The words ended `end` samples into what is kept, and the phone answers them `after` samples later. */
+    private void words(int end, int after) {
+        phase = Phase.HEARD;
+        hit = end;
+        late = after;
+        lift = lifts ? Lift.of(part(Math.max(0, end - Lift.look()), end), hit + late + SpokenAudio.samples(VoiceEar.HUM_MS)) : null;
     }
 
-    private void look(Look now, int count, boolean lasts) {
-        now.left -= count;
-        if (stirs && !now.longer) {
-            now.longer = true;
-            now.left = Math.max(now.left, MORE);
+    /** A hit nobody hears of yet: it is looked at – or, said a while after the one that is, behind that. The net stays sure for some blocks: they are one hit. */
+    private synchronized void unsure(Runnable heard, Runnable turned) {
+        if (phase != Phase.LISTENING) return;
+        if (mark >= 0) {
+            if (kept - (later.isEmpty() ? mark : later.get(later.size() - 1)) >= SpokenAudio.RATE) later.add(kept);
+            return;
         }
-        if (lasts || now.left <= 0 && !stirs) over(now, lasts);
+        mark = kept;
+        looks = new Thread(() -> look(heard, turned), "autark-hey-look");
+        looks.setDaemon(true);
+        looks.start();
+    }
+
+    /** The look's thread, until it was a call, no hit waits any more, or nobody listens. */
+    private void look(Runnable heard, Runnable turned) {
+        boolean call;
+        do {
+            WakeProof.Answer answer;
+            try { answer = proof.look(around); }
+            catch (InterruptedException stopped) { return; }
+            catch (RuntimeException broken) { answer = WakeProof.OPEN; } // it wakes as if nobody looked
+            synchronized (this) {
+                if (!proving() || looks != Thread.currentThread()) return;
+                looked++;
+                call = answer.call;
+                if (call) {
+                    proved = answer == WakeProof.OPEN ? null : answer;
+                    words(mark, kept - mark);
+                    mark = -1;
+                    later.clear();
+                } else {
+                    none++;
+                    boolean more = !later.isEmpty();
+                    int next = more ? later.remove(0) : kept, over = Math.max(0, next - back); // of the sound before it only `back` stays, as before every hit
+                    mark = more ? next - over : -1;
+                    kept -= over;
+                    later.replaceAll((one) -> one - over);
+                }
+            }
+        } while (!call && proving());
+        if (!call) { turned.run(); return; }
+        mic.quick();
+        heard.run();
+    }
+
+    /** Whoever looks at a hit stops: its answer counts no more. */
+    private void leave() {
+        mark = -1;
+        later.clear();
+        if (looks != null) looks.interrupt();
+        looks = null;
+        notifyAll();
     }
 
     private void gone(Runnable listener) {
         Runnable tell;
         synchronized (this) {
             gone = true;
+            notifyAll();
             tell = phase == Phase.TAKEN && sink != null ? lost : phase == Phase.LISTENING ? listener : null;
         }
         if (tell != null) tell.run();
@@ -261,21 +237,27 @@ final class WakeEar implements WakeWord {
             ring[at] = block[i];
             at = (at + 1) % KEEP;
         }
-        kept = Math.min(phase == Phase.LISTENING ? back : KEEP, kept + count);
+        int most = phase == Phase.LISTENING && mark < 0 ? back : KEEP, over = Math.max(0, kept + count - most);
+        kept = Math.min(most, kept + count);
+        if (phase == Phase.HEARD) hit = Math.max(0, hit - over);
+        if (mark < 0) return;
+        mark = Math.max(0, mark - over);
+        later.replaceAll((one) -> Math.max(0, one - over));
+        notifyAll(); // the look waits for it
     }
 
     /** What is kept, oldest first; nothing is kept afterwards. */
     private short[] said() {
         if (kept == 0) return null;
-        short[] out = last(kept);
+        short[] out = part(0, kept);
         kept = 0;
         return out;
     }
 
-    /** The last `most` samples of what is kept, oldest first; fewer when there are not so many. */
-    private short[] last(int most) {
-        short[] out = new short[Math.min(kept, most)];
-        for (int i = 0, from = (at + KEEP - out.length) % KEEP; i < out.length; i++) out[i] = ring[(from + i) % KEEP];
+    /** What is kept from one sample to another, counted from the oldest. */
+    private short[] part(int from, int to) {
+        short[] out = new short[to - from];
+        for (int i = 0, first = (at + KEEP - kept + from) % KEEP; i < out.length; i++) out[i] = ring[(first + i) % KEEP];
         return out;
     }
 
@@ -295,6 +277,7 @@ final class WakeEar implements WakeWord {
         synchronized (this) {
             if (phase == Phase.TAKEN) return;
             phase = Phase.OVER;
+            leave();
             kept = 0;
         }
         mic.stop();
@@ -307,6 +290,7 @@ final class WakeEar implements WakeWord {
         phase = Phase.TAKEN;
         int words = hit, after = late;
         Lift louder = lift;
+        WakeProof.Answer answer = proved;
         return new MicSource() {
             private volatile boolean own;
 
@@ -315,6 +299,8 @@ final class WakeEar implements WakeWord {
             @Override public int words() { return words; }
 
             @Override public int late() { return after; }
+
+            @Override public WakeProof.Answer proved() { return answer; }
 
             @Override public boolean start(MicSource.Sink to, Runnable end) {
                 synchronized (WakeEar.this) {

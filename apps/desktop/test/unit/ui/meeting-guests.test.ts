@@ -23,8 +23,10 @@ const STUBS: Record<string, string> = {
   'lib/self-identity.ts': `export const selfIdentity = () => ({ name: 'Ada' });`,
   'lib/avatar.tsx': 'export const Avatar = () => null;',
   'lib/panel.tsx': 'export const Panel = (props) => props.children;',
-  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {};`,
+  'lib/router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'meeting', chat: 'c1' }); export const navigate = () => {}; export const closeMeetingSettings = () => {}; export const back = () => {};
+    export const leaveGone = () => {}; export const showsChat = (id) => (at) => at.chat === id;`,
   'lib/session.ts': 'export const can = () => true;',
+  'lib/rpc.ts': 'export const rpc = { call: async () => ({}) };',
   'lib/toasts.ts': 'export const pushToast = () => {}; export const toastError = () => {};',
   'lib/ui.tsx': 'export const Icon = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
@@ -54,7 +56,7 @@ const STUBS: Record<string, string> = {
 };
 
 const bundle = await build({
-  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals'; export { GuestChat, GuestSheet } from './meeting/MeetingGuests.tsx';
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals'; export { GuestChat, GuestSheet, MeetingLink } from './meeting/MeetingGuests.tsx';
     export { GUEST_HINT, MeetingSettings } from './meeting/MeetingSettings.tsx'; export { endGuests, guestRoom, removeGuest, startGuests, watchGuests } from './meeting/guest-host.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -82,8 +84,8 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 interface Link { events: { line(line: object): void }; direct: boolean[]; removed: string[]; recorded: string[] }
 /** A window in the call of the meeting "Standup", whose setting lets guests join directly. */
 function app() {
-  const lab = { saved: [] as string[], links: [] as Link[], chat: undefined as unknown as { value: { settings: object } } };
-  const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: class {}, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
+  const lab = { saved: [] as string[], copied: [] as string[], links: [] as Link[], chat: undefined as unknown as { value: { settings: object } } };
+  const context = vm.createContext({ lab, document: tinyDocument, RTCPeerConnection: class {}, setTimeout, clearTimeout, queueMicrotask, console, navigator: { clipboard: { writeText: async (text: string) => { lab.copied.push(text); } } } });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const calls = page.signal([{ conversationId: 'c1', callId: 'k1', members: [] }]);
@@ -135,6 +137,16 @@ test('switched off after a removal the link ends without opening for a moment; a
   await until('the next link follows the setting', () => lab.links[2]?.direct.at(-1) === true && shown() === 'direct');
 });
 
+test('an invite-only meeting asks every guest, also where "Join directly" is stored, and offers no such choice', async () => {
+  const { lab, page, draw } = app();
+  lab.chat.value = { ...lab.chat.value, settings: { meeting: 'restricted', guests: 'direct' } };
+  const sheet = draw('GuestSheet', { conversationId: 'c1', open: true, onClose() {} });
+  await until('the link is open', () => !!page.guestRoom('c1').link);
+  assert.equal(lab.links[0]!.direct.at(-1), false);
+  assert.equal(sheet.all('segmented')[0]!.textContent, 'ask');
+  assert.ok(sheet.textContent.includes(page.GUEST_HINT.ask));
+});
+
 test('the guests are told who records the meeting, and when it ended', async () => {
   const { lab, page, calls } = app();
   await page.startGuests('c1');
@@ -162,4 +174,21 @@ test('the open guest chat counts as read, also when its log is full and every li
     await until(`line ${n} read`, read);
   }
   assert.deepEqual(root.all('b').map((node) => node.textContent), ['Ada · Guest'], 'one group of one guest, marked once');
+});
+
+test('a meeting card’s "Copy link" makes the guest link at the first press, not before; a meeting’s own link is copied as it is', async () => {
+  const { lab, draw } = app();
+  const card = draw('MeetingLink', { chat: { id: 'c1', title: 'Standup', settings: { room: true } } });
+  assert.equal(lab.links.length, 0, 'showing the card makes no link');
+  card.all('button')[0]!.fire('Click');
+  await until('copied', () => lab.copied.length === 1);
+  assert.deepEqual([...lab.copied], ['https://openautark.com/meet/#1']);
+  await until('shown', () => card.textContent.includes('https://openautark.com/meet/#1') && card.textContent.includes('until you leave the meeting'));
+
+  const own = 'https://meet.google.com/abc-defg-hij';
+  const other = draw('MeetingLink', { chat: { id: 'c2', title: 'Sales', settings: { room: true, outsideLink: own } } });
+  assert.ok(other.textContent.includes(own));
+  other.all('button')[0]!.fire('Click');
+  await until('its own link copied', () => lab.copied.length === 2);
+  assert.deepEqual([lab.copied[1], lab.links.length], [own, 1]);
 });

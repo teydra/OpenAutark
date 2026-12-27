@@ -24,6 +24,7 @@ import { SettingsStore } from '../settings/service.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
+import { createPlugins } from '../plugins/compose.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
@@ -40,6 +41,7 @@ import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskOwnership } from '../tasks/ownership.ts';
 import { TaskTimes } from '../tasks/due.ts';
+import { MeetingCleanup } from '../calendar/meeting-cleanup.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
 import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
@@ -169,7 +171,7 @@ export interface Core {
 export async function createCore(options: CoreOptions): Promise<Core> {
   const { host, paths, log } = options;
   const clock = systemClock;
-  // Upgrade safety: one pre-update copy (VACUUM INTO) before migrating older data; a failure is an UpgradeError (repair screen).
+  // Upgrade safety: one pre-update copy of older data (or the old file held for it) before migrating; a failure is an UpgradeError (repair screen).
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });
@@ -205,6 +207,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
+  // <data>/plugins: one folder each, read where it lies (plugins/compose.ts). Stop step 'plugins'.
+  s.plugins = createPlugins(s);
   watchRemovedChats({ dataDir: paths.data, bus, log }); // a deleted chat's space leaves <data>/side-tabs.json (root/side-tabs.ts)
   const secrets = new SecretVault({
     db, host, clock, log, refuse: (entry, agentId) => vaultRefusal(s.security.current(), entry, agentId, settings.get().profile.name?.trim() || undefined), // Secure mode: no card data for agents
@@ -222,7 +226,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
   const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
-  s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
+  s.files = withMediaHook(blobs, (file, ctx) => media.onFileStored(file, ctx), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   if (host.noScreen) s.phonePrograms = new PhonePrograms();
@@ -420,6 +424,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskOwnership) s.ownership.start();
   new TaskTimes(s).join(scheduler);
+  new MeetingCleanup(s).join(scheduler); // a day after a meeting ends
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

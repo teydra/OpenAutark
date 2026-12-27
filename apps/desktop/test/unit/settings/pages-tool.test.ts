@@ -94,7 +94,7 @@ test('settings.open lists the pages and opens each one with its file, every key 
   }
   const all = [...pages.values()].join('\n');
   for (const section of SECTIONS) for (const def of section.keys) assert.ok(all.includes(`\n${section.key}.${def.key}${def.keys ? ':' : ' ='}`), `${section.key}.${def.key} is shown`);
-  assert.match(pages.get('profile')!, /^profile\.name = "Mia" – .+/m);
+  assert.match(pages.get('general')!, /^profile\.name = "Mia" – .+/m);
   assert.match(pages.get('general')!, /Kept by Autark's window on Desk for itself:\nscreen\.textPx = 14 – /);
   assert.match(pages.get('security')!, /security\.answer\(.*\[the person's own step in every mode\]/);
   assert.match(pages.get('secrets')!, /secrets\.save\(.*\[with the tool secrets\.save\]/);
@@ -148,6 +148,7 @@ test('a wrong key or value changes nothing and says what is wrong', async (t) =>
   assert.ok((await h.call('settings.change', {})).isError);
   assert.ok((await h.call('settings.change', { set: { 'profile.name': 'X' }, call: { method: 'devices.list' } })).isError);
   assert.match(textOf(await h.call('settings.change', { call: { method: 'runs.list' } })), /No Settings page has the command "runs\.list"/);
+  assert.match(textOf(await h.call('settings.change', { call: { method: 'system.info' } })), /No Settings page has the command "system\.info"/);
   assert.equal(JSON.stringify(h.services.settings.get()), before);
 });
 

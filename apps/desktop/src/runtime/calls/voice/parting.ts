@@ -1,8 +1,8 @@
 // How a call's voice goes once the call ended: its last words come in (last-words.ts), then its silent last turn when one is due
 // (last-turn.ts), then its session closes. Meanwhile the voice is `leaving`: it counts for no login, nothing renews it, no
 // limit speaks, and its end is no news to the person. A device's leg hears LAST_TURN, so it lets the microphone and the
-// loudspeaker go at once and keeps only the silent connection. A new call ends every last turn still running; a voice that
-// still waits for its last words gets them, and then no last turn. The lines of that call reach the agents all the same.
+// loudspeaker go at once and keeps only the silent connection. A new call takes the place of every last turn, but never the time
+// the last words have (LAST_WORDS_MS from the call's end). The lines of that call reach the agents all the same.
 // Owns: which voice gets a last turn and when a leaving one is gone. Never: the sessions (voice-calls.ts), the turn's clock
 // and words (last-turn.ts), the call's row.
 
@@ -41,7 +41,7 @@ export class Parting {
     const raw = held?.closed ? undefined : held?.raw;
     const kept = held && raw?.drain && here ? held : undefined;
     const may = kept?.byAgent ? undefined : kept;
-    if (may) may.lastTurn = { handed: 0 };
+    if (may) may.lastTurn = { from: d.now(), handed: 0 };
     if (kept) {
       for (const one of d.voices(callId)) if (one !== kept) d.endVoice(one); // an agent's own mouth is deaf: nothing to wait for
       d.control(kept, { type: LAST_TURN, ms: may ? LAST_WORDS_MS + LAST_TURN_MAX_MS : LAST_WORDS_MS }); // the device lets go now, whoever ended the call
@@ -54,21 +54,34 @@ export class Parting {
     }));
   }
 
-  /** An agent of ours ends this call itself: no last turn, and one that runs is over. Said before the call's end. */
+  /** An agent of ours ends this call itself: no last turn, and one that runs ends (noTurn). Said before the call's end. */
   leaves(callId: string): void {
     const held = this.deps.voices(callId).find((one) => one.key === SHARED_VOICE);
     if (!held) return;
     held.byAgent = true; // its last words still come in
-    if (held.lastTurn?.at !== undefined) this.deps.end(callId);
+    this.noTurn(held);
   }
 
-  /** Another call wants a voice now: the last turns still running give it their place, and none begins. A voice not asked yet still gets its last words. */
+  /** Another call wants a voice now: the last turns still running give it their place, and none begins. */
   makeRoom(callId: string): void {
-    for (const one of this.deps.voices()) {
-      if (!one.leaving || one.callId === callId) continue;
-      if (one.lastTurn?.at !== undefined) this.deps.end(one.callId);
-      else if (one.lastTurn) one.lastTurn.none = true;
-    }
+    for (const one of this.deps.voices()) if (one.leaving && one.callId !== callId) this.noTurn(one);
+  }
+
+  /**
+   * No last turn for this voice, and one that runs ends – not before the last words had their time: the voice is asked as soon as
+   * one sentence is in, and the text of the next can still be on its way then (last-turn.ts follows). What was heard by the end is a line.
+   */
+  private noTurn(held: Held): void {
+    const turn = held.lastTurn;
+    if (!turn || turn.none) return;
+    turn.none = true;
+    if (turn.at === undefined) return;
+    const { timers, now } = this.deps;
+    const end = () => { try { void held.raw?.drain?.(0); } catch { this.deps.end(held.callId); } };
+    const left = turn.from + LAST_WORDS_MS - now();
+    if (left <= 0) { end(); return; }
+    const timer = timers.set(end, left);
+    held.off.push(() => timers.clear(timer));
   }
 
   /** Resolves once the voice that leaves this call is gone, at the latest after DRAIN_MAX_MS; its leg goes then. A call that goes on has none to wait for. */

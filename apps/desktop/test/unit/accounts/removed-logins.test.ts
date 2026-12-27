@@ -220,6 +220,20 @@ test('when the record of this PC cannot be written, nothing is removed and the p
   assert.deepEqual([plans(team), signedIn(home)], [['acc_one'], true]);
 });
 
+test('a plan can still be added while the record of this PC cannot be read', async (t) => {
+  const pc = onePc(t);
+  pc.make('first');
+  const team = pc.open('first');
+  for (const suffix of ['', '-wal', '-shm']) rmSync(path.join(pc.root, '.profiles', `owners.db${suffix}`), { force: true });
+  writeFileSync(path.join(pc.root, '.profiles', 'owners.db'), 'not a database');
+  for (const provider of ['claude', 'codex'] as const) {
+    const added = await team.service.add({ provider });
+    assert.equal(added.provider, provider);
+    assert.ok(added.home && existsSync(added.home), 'it has a home of its own to sign in to');
+    assert.ok(plans(team).includes(added.id));
+  }
+});
+
 test('what another PC says of removed plans is taken only in its plain form, and never for a CLI\'s own default home', () => {
   const now = 1_800_000_000_000;
   const good = { key: 'claude:0123456789abcdef', at: now - 5 };

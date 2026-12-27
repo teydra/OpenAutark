@@ -34,7 +34,7 @@ type WriteArgs = { path?: string; folder?: string; title: string; text: string; 
 
 const write = defineTool<WriteArgs>({
   name: 'memory.write',
-  description: 'Keeps a short Markdown note for the turns after this one. It is for what a later turn of mine would not otherwise know: something I understood about a person, the work or this place, a way that worked or failed. knowledge.find finds it by title, description, tags and text. The same title in a folder rewrites that note, so a subject keeps one note; what proved wrong I rewrite or remove (memory.forget). A way of working that will be needed again becomes a skill (skills.save).',
+  description: 'Keeps a short Markdown note for the turns after this one: what a later turn of mine would not otherwise know. Something I understood about a person, the work or this place; a way that worked or failed; a passage with much wisdom in it, word for word, with its source and when it helps. Written the moment it is clear; many notes are welcome. knowledge.find finds it by title, description, tags and text. The same title in a folder rewrites that note, so a subject keeps one; what proved wrong I rewrite or remove (memory.forget). Work that comes again becomes a skill (skills.save).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -44,7 +44,7 @@ const write = defineTool<WriteArgs>({
       text: { type: 'string', minLength: 1, maxLength: 50_000 },
       description: { type: 'string', minLength: 1, maxLength: 300, description: 'One line: when it matters and what it changes.' },
       tags: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Words a later search would use, also common synonyms the text does not say (Boot: Schiff).' },
-      source: { type: 'string', maxLength: 500, description: 'Where it came from, e.g. "message 1.1.2 #57".' },
+      source: { type: 'string', maxLength: 500, description: 'Where it came from, e.g. "message 1.1.2 #57" or a book and its page.' },
       pinned: { type: 'boolean', description: 'true: in my prompt every turn, for the few things that stay true; false takes it out.' },
       validTo: { type: 'string', maxLength: 40, description: 'A date from which it no longer holds; it is hidden then.' },
     },

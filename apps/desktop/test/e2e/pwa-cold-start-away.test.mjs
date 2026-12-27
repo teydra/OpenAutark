@@ -51,21 +51,22 @@ test('a cold start without the PC says so within 2 s and claims no empty lists',
   assert.match(await line.innerText(), /not reachable · reconnecting by itself/);
   const lists = page.locator('.mobile-shell .tasks-page');
   const listedAway = await lists.innerText(); // asserted at the end, so a claim here leaves the rest checked
-  // 28.11.2026 (Juri's iPhone run): the line has its own place – it overlaps nothing below it and its text is whole
+  // 28.11.2026 (Juri's iPhone run): the line has its own place – it overlaps nothing and its text is whole; since 16.1.20
+  // that place is between the body and the tabs, so nothing above it moves when it comes
   const box = await line.boundingBox();
   const below = await page.evaluate(() => {
     const host = document.querySelector('.mobile-shell > .status-host');
     const main = document.querySelector('.mobile-shell > .mobile-main');
-    const first = main?.querySelector(':scope > * > *, :scope > *');
     const r = (el) => { const b = el?.getBoundingClientRect(); return b ? { top: b.top, bottom: b.bottom, right: b.right } : null; };
     const text = document.querySelector('.status-note[data-notice="connection"] .status-text');
-    return { host: r(host), main: r(main), first: r(first), cut: text ? text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight : true,
+    return { host: r(host), main: r(main), top: r(document.querySelector('.mobile-shell > .mobile-top')), tabs: r(document.querySelector('.mobile-shell > .tab-bar')), cut: text ? text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight : true,
       pos: host ? getComputedStyle(host).position : '' };
   });
   assert.ok(box, 'the line has a box');
   assert.notEqual(below.pos, 'absolute', 'the line is not an overlay');
-  assert.ok(below.host.bottom <= below.main.top + 0.5, `the line (bottom ${below.host.bottom}) ends above the body (top ${below.main.top})`);
-  assert.ok(below.first.top >= box.y + box.height - 0.5, 'the first element below starts under the line');
+  assert.ok(Math.abs(below.main.top - below.top.bottom) <= 0.5, `the body (top ${below.main.top}) starts right under the top row (bottom ${below.top.bottom})`);
+  assert.ok(below.main.bottom <= below.host.top + 0.5, `the body (bottom ${below.main.bottom}) ends above the line (top ${below.host.top})`);
+  assert.ok(below.host.bottom <= below.tabs.top + 0.5, `the line (bottom ${below.host.bottom}) ends above the tabs (top ${below.tabs.top})`);
   assert.ok(box.x >= 0 && box.x + box.width <= 360, 'the line lies inside 360 px');
   assert.equal(below.cut, false, 'the line\'s text is not cut');
   if (shots) await page.screenshot({ path: path.join(shots, 'cold-start-away-360.png') });

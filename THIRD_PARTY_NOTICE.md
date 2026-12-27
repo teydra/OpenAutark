@@ -35,6 +35,13 @@ Geist and Geist Mono: Copyright 2024 The Geist Project Authors (originally Copyr
 Instrument Serif: Copyright 2022 The Instrument Serif Project Authors, https://github.com/Instrument/instrument-serif
 SIL Open Font License 1.1, https://openfontlicense.org
 
+## GOTCHA: Martian Mono, Anybody, the EFF's long word list, release data
+
+What the service in `services/gotcha` carries besides its own program; the apps contain none of it.
+Martian Mono: Copyright 2021 The Martian Mono Project Authors, https://github.com/evilmartians/mono. Anybody: Copyright 2020 The Anybody Project Authors, https://github.com/Etcetera-Type-Co/Anybody. Both as WOFF2 subsets under the SIL Open Font License 1.1, the texts beside them in `services/gotcha/site`.
+The words for keys (`services/gotcha/src/words.mjs`): the long word list of the Electronic Frontier Foundation, https://www.eff.org/dice, CC BY 3.0 US, https://creativecommons.org/licenses/by/3.0/us/; the four words with a hyphen are left out.
+Names, versions and dates of software (`services/gotcha/data/since`): endoflife.date (MIT, Copyright 2020 endoflife.date contributors), models.dev (MIT, Copyright (c) 2025 models.dev) and deps.dev (CC BY 4.0). The full notice is in `services/gotcha/data/LICENSES.md`.
+
 ## Silero VAD
 
 The small net that tells a voice from other sound: the phone app carries version 6.3 as 16-bit numbers (apps/android, res/raw/silero_vad.bin, made by hotword/silero.py, run by VoiceEar.java); the desktop app fetches it with a speech-to-text model. Its source: https://github.com/snakers4/silero-vad

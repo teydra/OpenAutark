@@ -93,7 +93,7 @@ async function pair(first: Way = 'tunnel', files: Record<string, Buffer> = {}, p
 async function saidOnTheMove(): Promise<Way[][]> {
   const { a: home, b: away } = await linkedPair({ connectOnPair: false });
   const both = [[home, away], [away, home]] as const;
-  for (const [node, other] of both) node.mesh.setMeeting({ addresses: () => [], tunnel: async () => tunnelTo(other) });
+  for (const [node, other] of both) node.mesh.setMeeting({ tunnel: async () => tunnelTo(other) });
   away.down = true; // nobody can dial it: the link starts on the tunnel, and only its own dial finds the direct way
   await home.mesh.connect(idOf(away));
   await until(() => linkedBoth(home, away), 'the link over the tunnel');

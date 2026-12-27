@@ -2,9 +2,7 @@
 // the volatile sections and the person's lines it then holds – none after an engine compaction –, volatile-delta.ts), post what has to be posted at
 // the end, advance the agent's read cursors (the wake's chat – B-050 round 4: also over what the turn's chat.read showed of it,
 // chat/turn-reads.ts –, and every chat whose lines were folded into the turn: one context saw them), record the cost, take
-// the wakes a done turn has read already (agents/read-wakes.ts), run the ownership loop and close
-// the run. Cost (PR9, agents/turn-cost.ts): only a paid account's real charge is the run's costUsd and the agent's spend; a
-// plan turn keeps its notional list-price cost as notionalUsd, a paid turn without a price is 'unpriced'.
+// the wakes already read (read-wakes.ts), run the ownership loop and close the run. Only paid charges count as spend (turn-cost.ts).
 // 13.11.2026 (owner: output only where addressed): the turn's <chat> blocks were posted by its outbox as they came
 // (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the blocks
 // to the call's chat (the outbox held them, mid-turn ones too), else the final text unless the call's voice answered the person
@@ -57,27 +55,27 @@ import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, type ChatOutbox } from './chat-out.ts';
 import { chatRunOf, plainText } from './chat-tool.ts';
-import { todos } from './chat-line.ts';
+import { todos, withoutWord } from './chat-line.ts';
 import { stripIdle } from './idle-mark.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
-import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
+import { DETAILED, accountName, causeOf, onTask, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
 import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
-import { forgetSent, recordSent, type Held } from './volatile-delta.ts'; // B-049 F6
+import { recordAttemptContext, type Held } from './volatile-delta.ts'; // B-049 F6
 import { recordBegin } from './stable-delta.ts';
 import { personLines } from '../context/orders.ts';
 import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
+import { mainUpTo, markSeen } from './held-chat.ts';
 import { goOn } from './go-on.ts'; // 19.12.2026: Full Autark
 import { settleRead } from './read-wakes.ts'; // 6.1.39
 import { inFullAutark } from '../security/full-autark.ts';
@@ -85,7 +83,7 @@ import { threadEvent } from '../tasks/thread.ts';
 import { madeAny } from '../tasks/made-in-run.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
-import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
+import { sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { KvRepo } from '../store/kv.ts';
 
 const REPAIR_NS = 'repair_notes';
@@ -182,9 +180,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
     // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
-    if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
-    if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
-    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes), services.clock.now());
+    if (turn.foldAt && stop === 'done') services.db.tx(() => { new SessionStore(services.db).removeOthers(agentId, thread, turn.engine.id); markApplied(services.db, agentId, thread, turn.foldAt!); });
+    const held = stop === 'done' && !result.compacted && turn.volatileSent ? gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes) : undefined;
+    recordAttemptContext(services, plan, turn, result, held);
   }
 
   // What the turn said (summary, approach line): its text outside blocks, else its first block.
@@ -206,7 +204,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
-      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : withoutWord(rest));
       // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out), else the text
       // it wrote to be spoken (a call turn's answer by design, unless the voice answered already), is a normal line there.
       const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) || closing(conversationId) : '';
@@ -218,12 +216,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
       const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? (files.length && member ? conversationId : undefined);
-      // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
+      // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp); never a line a staying part reads (held-chat.ts).
       const seen = Math.max(had, readTo);
-      if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
-      for (const chatId of request.control.others?.keys() ?? []) { // one context: lines folded in are seen
+      if (conversationId && member && !plan.split && seen > plan.memberCursor) markSeen(services, agentId, conversationId, seen);
+      for (const chatId of plan.split ? [] : request.control.others?.keys() ?? []) { // one context: lines folded in are seen
         const seq = hadTo(request.control, chatId, conversationId);
-        if (chatId !== conversationId && seq > 0) services.chats.markRead(chatId, agentId, seq);
+        if (chatId !== conversationId && seq > 0) markSeen(services, agentId, chatId, seq);
       }
       const callMeta = call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {};
       if (toRead) { finalMessage = services.chats.postAgentMessage(call!, agentId, request.runId, { body: toRead, meta: { ...meta, ...callMeta }, silent: true }); todos(services, finalMessage); }
@@ -332,7 +330,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     }
   }
 
-  splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
+  splitTurnEnded(services, plan, turn, request, attempt, status, { had, readTo, answer }); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
   try { // Full Autark: a manager's next turn begins by itself (go-on.ts)
     goOn(services, {
       agentId, conversationId, stop, stopped: request.control.stopKind === 'human', idle: ended.idle, aside: !!plan.split || !!plan.callId,
@@ -377,7 +375,7 @@ export function waitAfter(services: RuntimeServices, plan: Pick<TurnPlan, 'split
   let message = '';
   try { message = error.message ? services.secrets.redact(error.message) : ''; } catch { message = ''; }
   const at = clockText(services.clock.now(), zone);
-  const on = plan.task ? { on: excerpt(plan.task.title, 60) } : {};
+  const on = plan.task ? { on: onTask(plan.task) } : {};
   if (!known) return { note: restartNote({ cause: 'cut', at, ...on, detail: [engine, message].filter(Boolean).join(': ') || 'no account could go on' }) };
   const cause = causeOf(error);
   return {
@@ -394,7 +392,7 @@ export function isMember(services: RuntimeServices, conversationId: string, agen
 }
 
 /** What personChat needs of the turn's plan. */
-export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPlan, 'conversationId' | 'memberCursor'>;
+export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPlan, 'conversationId' | 'memberCursor' | 'split'>;
 
 /**
  * The chat of the person who waits on this turn (a written call's failed line goes there): where the newest person's line this turn received stands – a new line of its wake's chat
@@ -409,23 +407,22 @@ export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPl
  */
 export function personChat(services: RuntimeServices, plan: ClosingPlan, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
   const line = personLine(services, plan, request, cursor)?.conversationId;
-  if (line || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
+  if (line || plan.split || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
   return isMember(services, plan.conversationId, plan.agent.id) ? plan.conversationId : undefined;
 }
 
-/** That line itself (personChat). */
+/** That line itself (personChat); a part's turn owes nobody one: what it leaves its next turn takes up, or mine (splits/service.ts). */
 export function personLine(services: RuntimeServices, plan: ClosingPlan, request: Pick<TurnRequest, 'control'>, cursor: number): Message | undefined {
   const agentId = plan.agent.id;
-  const ranges: Array<[string, number, number]> = plan.conversationId ? [[plan.conversationId, plan.memberCursor, cursor > plan.memberCursor ? cursor : Infinity]] : [];
+  const ranges: Array<[string, number, number]> = plan.conversationId && !plan.split ? [[plan.conversationId, plan.memberCursor, cursor > plan.memberCursor ? cursor : Infinity]] : [];
   for (const [chatId, folded] of request.control.others ?? []) {
-    if (chatId === plan.conversationId || folded.seq <= 0) continue;
-    const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
-    ranges.push([chatId, from, hadTo(request.control, chatId, plan.conversationId)]);
+    if (plan.split || chatId === plan.conversationId || folded.seq <= 0) continue;
+    ranges.push([chatId, services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0, hadTo(request.control, chatId, plan.conversationId)]);
   }
   let newest: Message | undefined;
-  for (const [chatId, from, to] of ranges) {
-    if (to <= from || !isMember(services, chatId, agentId)) continue;
-    const line = awaitedLine(services, agentId, chatId, from, to);
+  for (const [chatId, from, upTo] of ranges) {
+    const to = mainUpTo(services, agentId, chatId, upTo);
+    const line = to > from && isMember(services, chatId, agentId) ? awaitedLine(services, agentId, chatId, from, to) : undefined;
     if (line && (!newest || line.createdAt >= newest.createdAt)) newest = line; // a tie: the line folded in later
   }
   return newest;
@@ -444,6 +441,6 @@ function summaryOf(text: string | undefined): string | undefined {
 
 /** The blocks a turn addressed to `chat` – those its outbox held (mid-turn ones too) and those of `blocks` –, each once, as one line ('' when none); `only` takes the said or the quiet ones. */
 function toCallChat(blocks: Array<{ to: string[]; body: string; level?: string }>, chat: string, out?: ChatOutbox, only?: 'aloud' | 'quiet'): string {
-  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat) && (!only || (block.level === 'quiet') === (only === 'quiet'))).map((block) => block.body).filter(Boolean);
+  const bodies = [...(out?.held ?? []), ...blocks].filter((block) => block.to.includes(chat) && (!only || (block.level === 'quiet') === (only === 'quiet'))).map((block) => withoutWord(block.body)).filter(Boolean);
   return [...new Set(bodies)].join('\n\n');
 }

@@ -15,8 +15,8 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
-import { awaySignIn, CODE_FAILED, openAwaySignIn, submitCode } from '../../../src/ui/settings/away-sign-in.ts';
-import { startPlanSetup, type PlanEnv } from '../../../src/ui/onboarding/plan-setup.ts';
+import { awaySignIn, closeAwaySignIn, CODE_FAILED, openAwaySignIn, submitCode } from '../../../src/ui/settings/away-sign-in.ts';
+import { signInText, startPlanSetup, type PlanEnv, type PlanView } from '../../../src/ui/onboarding/plan-setup.ts';
 
 const account = (id: string, provider: string, state: Account['state']): Account =>
   ({ id, provider, label: provider === 'codex' ? 'Codex' : 'Claude Code', auth: 'cli', enabled: true, state, priority: 0, detected: false, createdAt: 1 }) as Account;
@@ -115,6 +115,36 @@ test('the plan button from the phone opens the sheet and waits; the PC opens non
     assert.equal((await flow.done).ok, true);
     awaySignIn.value = null;
   }
+});
+
+test('3.1.93: the X on the sheet takes the plan tile\'s waiting line and its page with it', async () => {
+  const list = signal<Account[]>([]);
+  const views: PlanView[] = [];
+  let waiting = 0;
+  let answered: (result: { url: string; paste: true }) => void = () => undefined;
+  const env: PlanEnv = {
+    rpc: {
+      add: async () => ({ ...account('acc_new', 'claude', 'needs_login'), signInUrl: CLAUDE, paste: true as const }),
+      recheck: async () => ({}),
+      login: () => new Promise((resolve) => { answered = resolve; }),
+    },
+    accounts: list, report: () => null,
+    focus: () => { waiting += 1; return () => undefined; },
+    show: (view) => { views.push(view); },
+  };
+  const flow = startPlanSetup('claude', env);
+  for (let i = 0; i < 20 && !waiting; i += 1) await flush();
+  assert.deepEqual([views.at(-1)?.text, views.at(-1)?.url], [signInText('claude'), CLAUDE]);
+  openAwaySignIn('acc_other', { url: CLAUDE, paste: true });
+  closeAwaySignIn(); // another account's sheet: this wait goes on
+  openAwaySignIn('acc_new', { url: CLAUDE, paste: true });
+  const again = flow.again(); // the plan button, still unanswered when the X comes
+  closeAwaySignIn();
+  assert.deepEqual(await flow.done, { ok: false, reason: 'cancelled', message: '' });
+  assert.deepEqual(views.at(-1), { provider: 'claude', step: 'sign-in', text: '' });
+  answered({ url: CLAUDE, paste: true });
+  assert.equal(await again, null, 'no page opens');
+  assert.equal(awaySignIn.value, null, 'and no sheet returns');
 });
 
 test('the sheet: one button per plan, the texts the contract names, the result handed on by every add path', () => {

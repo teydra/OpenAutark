@@ -1,8 +1,9 @@
-// The LIVE part of the prompt (the first block of the turn input, never the system prompt): what changes between turns,
-// each section under a fixed name, so a resumed native session gets only the changed ones (agents/volatile-delta.ts).
+// The LIVE part of the prompt (sent with each turn, never in the system prompt it starts with): what changes between turns,
+// each section under a fixed name, so a resumed native session gets only the changed ones (agents/volatile-delta.ts, which
+// also says which sections are Autark's own words and can go to the model as a system message; the rest quotes others).
 // A section says real news only – no counters, no previews of my own lines, times absolute in the person's zone. A split's
 // turn (thread `split:<id>`) drops its main self's sections (SPLIT_SKIP). A failing section is skipped (logged), never fatal.
-// Order: my notes, my skills (knowledge/catalogue.ts), where I am, the models and now, then the turn's own matters.
+// Order: my notes, my skills (knowledge/catalogue.ts), where I am, who is here, the models and now, then the turn's own matters.
 // Owns: those renderings and their caps, "## My calendar" and "## Told the person lately". Never: writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -14,19 +15,21 @@ import { clockText, dueText, fullDateTime, profileZone } from './time.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
 import { isFinished, isPaused } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { saidTitle } from '../../shared/text/plugin-label.ts';
 import { watchWords } from '../../shared/text/watch-words.ts';
 import { memberName } from '../chat/titles.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts';
 import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts';
 import { chatOverview } from './chat-overview.ts';
 import { modelsTable } from './setup-facts.ts';
+import { liveModelLabel } from '../routing/model-facts.ts';
 import type { PromptTemplates } from './templates.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts';
 import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { catalogueSection } from '../knowledge/catalogue.ts';
 import { homeSection } from '../agent-core/prompt.ts';
-import { aroundSection, ownFileTools, whereSection } from './environment.ts';
+import { aroundSection, companySection, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts';
@@ -35,8 +38,10 @@ import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts';
 import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
+import { FROM_MEETING_IDS } from '../knowledge/acl.ts';
 import { readReceiptsSection } from './read-receipts.ts';
 import { peopleListsSection } from './people-lists.ts';
+import { todoCareSection } from './todo-care.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -50,8 +55,8 @@ export interface VolatileInput {
 }
 
 /** "Now: Sat 19 Dec 2026, 15:39 (Europe/Vienna). I run on Claude Opus 5.5 at effort high." and how big my context is. */
-function nowSection(services: RuntimeServices, input: VolatileInput, zone: string): string {
-  return [`Now: ${fullDateTime(services.clock.now(), zone)} (${zone}).`, runsOnLine(services, input.route), contextLine(services, input)].filter(Boolean).join(' ');
+function nowSection(services: RuntimeServices, input: VolatileInput, zone: string, labels: string[]): string {
+  return [`Now: ${fullDateTime(services.clock.now(), zone)} (${zone}).`, runsOnLine(services, input.route, labels), contextLine(services, input)].filter(Boolean).join(' ');
 }
 
 /** Below this my context is small enough to say nothing about it. */
@@ -73,10 +78,10 @@ function contextLine(services: RuntimeServices, input: VolatileInput): string {
 }
 
 /** "I run on X at effort Y[, temperature Z]." – a temperature the model does not take (its thinking stays on) is my stance for this step. */
-function runsOnLine(services: RuntimeServices, route: RouteDecision): string {
+function runsOnLine(services: RuntimeServices, route: RouteDecision, labels: string[]): string {
   let info: ReturnType<RuntimeServices['catalog']['get']>;
   try { info = services.catalog.get(route.modelId); } catch { info = undefined; /* catalog not wired */ }
-  const runs = `I run on ${info?.name ?? route.modelId} at effort ${route.effort}`;
+  const runs = `I run on ${liveModelLabel(info?.name ?? route.modelId, 'the current model', labels)} at effort ${route.effort}`;
   if (route.temperature === undefined) return `${runs}.`;
   const warmth = temperatureText(route.temperature);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
@@ -85,8 +90,8 @@ function runsOnLine(services: RuntimeServices, route: RouteDecision): string {
 }
 
 /** "# Models": the one thought on choosing (resources/prompts/models.md), then the table; '' with no model connected. */
-function modelsSection(services: RuntimeServices, templates: PromptTemplates | undefined): string {
-  const table = modelsTable(services);
+function modelsSection(services: RuntimeServices, templates: PromptTemplates | undefined, details: string[]): string {
+  const table = modelsTable(services, details);
   if (!table) return '';
   let thought = '';
   try { thought = templates?.text('models') ?? ''; } catch { thought = ''; /* no resources (a test profile) */ }
@@ -125,13 +130,20 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const split = splitFacts(services, input.thread); // B-057: a split's turn (thread split:<id>)
   const reach = conversationId ?? split?.group?.conversationId; // B-057 S15: a split's pinned notes are its parent chat's
   const mode = ownMode(services, input);
+  const selected: string[] = [];
+  const modelDetails: string[] = [];
+  const labels: string[] = [];
   const sections: Array<[string, () => Built]> = [
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['skills', () => catalogueSection(services, agent, mode)], // 2.1.89: each skill by name, description and its pages' names; texts load on knowledge.open
     ['where', () => whereSection(services)], // this device with its state, this company, the others here
-    ['around', () => aroundSection(services, { agent, mode, split: !!split })], // devices, people, folders, what needs a look, the security mode
-    ['models', () => modelsSection(services, templates)],
-    ['now', () => nowSection(services, input, zone)],
+    ['around', () => aroundSection(services, { agent, mode, split: !!split }, selected)], // ids, settings, the security mode
+    ['security-choices', () => selected.length ? ['# Secure mode selections', ...selected].join('\n') : ''],
+    ['company', () => companySection(services, { agent, mode })], // people and agents, what needs a look, the connected apps
+    ['models', () => modelsSection(services, templates, modelDetails)],
+    ['model-details', () => modelDetails.length ? ['# Model details', ...modelDetails].join('\n') : ''],
+    ['now', () => nowSection(services, input, zone, labels)],
+    ['running-model', () => labels.length ? ['# Running model', ...labels].join('\n') : ''],
     ['split', () => (split ? splitSection(split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
     ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
@@ -145,6 +157,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['people-lists', () => peopleListsSection(services, agent.id, zone)], // 22.12.2026 (2.1.103): what each person has under Tasks now, beside my own above
+    ['todo-care', () => todoCareSection(services, agent.id, zone)], // to-dos left open that I keep for a person, told once (context/todo-care.ts)
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],
     ['related', () => relatedSection(services, agent.id, conversationId, zone)],
@@ -176,7 +189,7 @@ export function calendarSection(s: CalendarDeps, agentId: string, zone: string):
   const entries: Array<{ at: number; text: string }> = [];
   for (const task of s.tasks.openFor(agentId).flatMap((top) => [top, ...(top.steps ?? [])])) {
     if (task.assigneeId !== agentId || isFinished(task.status) || isPaused(task)) continue;
-    const about = `${task.id} "${excerpt(task.title, 80)}"`;
+    const about = `${task.id} ${saidTitle(task.createdBy, task.title, 80)}`;
     if (task.at !== undefined && task.at > now) {
       const repeat = task.ledger.repeat ? ` (${repeatText(task.ledger.repeat)})` : '';
       entries.push({ at: task.at, text: `- ${dueText(task.at, zone, now)}${repeat} · ${about}` });
@@ -210,10 +223,11 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
     `SELECT m.conversation_id, m.author_id, m.body, m.created_at FROM conversations c JOIN messages m ON m.conversation_id = c.id
      WHERE c.last_message_at >= ? AND c.archived_at IS NULL
        AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
+       AND (c.id NOT IN (${FROM_MEETING_IDS}) OR EXISTS (SELECT 1 FROM members me WHERE me.conversation_id = c.id AND me.member_id = ? AND me.left_at IS NULL))
        AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
        AND m.state = 'final' AND trim(m.body) != ''
      ORDER BY m.created_at DESC LIMIT ?`,
-    [since, since, agentId, MAX_LINES],
+    [since, agentId, since, agentId, MAX_LINES],
   );
 }
 

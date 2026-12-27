@@ -14,7 +14,7 @@
 
 import type { KeyObject } from 'node:crypto';
 import { importPrivate, signEd25519, b64url } from './keys.ts';
-import { PAIR_INFO, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
+import { PAIR_INFO, TakenKeys, boxText, fromSender, helloText, newBox, openJson, sealJson, type Box } from '../../shared/link/index.ts';
 import { byItself, checkWake, wakeable, wakeFpOf, type WakeFile } from './wake-sign.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
 import { RELAY_BEAT, RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
@@ -64,7 +64,9 @@ export class Sleeper {
   private readonly timers: NonNullable<SleeperDeps['timers']>;
   private readonly key: KeyObject;
   private readonly fp: string;
-  private readonly box: Promise<Box> = newBox();
+  private box: Promise<Box> = newBox();
+  /** The senders' keys this box has taken: each request is answered once. */
+  private taken = new TakenKeys();
   private readonly seen = new Set<string>();
   private ws?: SleeperSocket;
   private attempt = 0;
@@ -139,7 +141,9 @@ export class Sleeper {
     const box = await this.box;
     const cipher = await fromSender(box, frame.e, PAIR_INFO);
     const body = cipher ? await openJson(cipher, frame.c) : undefined;
-    if (!cipher || body === undefined) { send(ws, { t: 'pairReply', ref, error: 'stale' }); return; }
+    const taken = cipher && body !== undefined ? this.taken.take(frame.e as string) : undefined;
+    if (taken === 'full') { this.box = newBox(); this.taken = new TakenKeys(); ws.terminate(); return; } // the next hello announces the new box
+    if (!cipher || taken !== 'first') { send(ws, { t: 'pairReply', ref, error: 'stale' }); return; }
     const mine = !this.ended && checkWake(body, frame.from, this.deps.file.pins, { wakeFp: this.fp, box: box.pub }, (this.deps.now ?? Date.now)(), this.seen);
     const restOnly = mine && byItself(body);
     const woken = mine && (!restOnly || this.deps.rests?.() === true);

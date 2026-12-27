@@ -21,7 +21,7 @@ import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
 /** One company to add; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
 export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
-/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked; `digits`: what the other device shows beside its Accept), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting until its code is typed on the other device (the phone app asked and shows the code itself; `digits`: the one of an app that does not), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
 export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
@@ -110,7 +110,7 @@ export function takeAdded(msg: Record<string, unknown>): void {
   const on = text(msg.on, 80);
   if (msg.ok === true) step(key, { at: 'in', id: text(msg.id, 64) });
   else if (msg.asking === true) {
-    const digits = text(msg.digits, 8); // an older app says none
+    const digits = text(msg.digits, 8); // only the app of 0.3.76-beta.8 says them
     step(key, { at: 'asking', ...(/^\d{4}$/.test(digits) ? { digits } : {}) });
   }
   else if (msg.off === true && on) {
@@ -175,10 +175,10 @@ export function leaveOffers(): void {
 /** The phone app adds one company at a time: while it does, the other buttons wait. */
 export const addingOne = (): boolean => phone() && [...offerSteps.value.values()].some(({ at }) => at === 'busy');
 
-/** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in. A window of its own opens and asks a device of the company. */
+/** What an Accept takes on a PC: the join of shell/LocalProfile.tsx with the code filled in, for the user who is here (own). A window of its own opens and asks a device of the company. */
 async function askToJoin(code: string): Promise<void> {
   const known = knownUser((await rpc.call('companies.list', { facts: true })).companies);
-  await rpc.call('profiles.createCompany', { start: 'join', code, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name ?? '' }) });
+  await rpc.call('profiles.createCompany', { start: 'join', code, own: true, ...(known ? { profileId: known.id } : { name: settings.peek()?.profile.name || undefined }) });
 }
 
 /** Whether "Add to this device" stands beside a company: not while its device is offline, an Accept is awaited or it is in. */
@@ -214,11 +214,11 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';
     return phone() ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
   }
-  if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.${now.digits ? ` It shows the same code: ${now.digits}` : ''}`;
+  if (now?.at === 'asking') return `Type ${now.digits ?? 'the code this phone shows'} on one of your devices that is in ${row.name}.`;
   if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return 'Added to this device';
   if (row.off) return `Offline now. Turn on ${row.on} to add ${row.name}.`;
   if (now?.at === 'failed') return now.text;
-  if (row.ask) return `This device was removed from ${row.name}. Adding it again needs Accept on a device that is in it.`;
+  if (row.ask) return `This device was removed from ${row.name}. Adding it again shows a code: type it on a device that is in the company.`;
   return row.on ? `On ${row.on}` : row.again ? 'You deleted it from this device' : '';
 }

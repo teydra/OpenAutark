@@ -21,11 +21,33 @@ import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { proven } from '../../../src/runtime/remote/profile-pc.ts';
 import { RemoteService, type RemoteDeps } from '../../../src/runtime/remote/service.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { toErrorData, type WorkforceErrorData } from '../../../src/shared/errors.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { FakeNumbers } from './fake-numbers.ts';
 import { createNumbers, giveUser, type Numbers } from '../../../src/runtime/numbers/index.ts';
+
+/** Who can call a runtime of this PC, as the transports mark them. `here`: it is the person at this PC, in the window, in main's picker or with the person's own token. */
+export const CALLERS: ReadonlyArray<{ who: string; here: boolean; scope: ClientScope }> = [
+  { who: 'the window', here: true, scope: { kind: 'owner', desktop: true, person: true } },
+  { who: 'the picker', here: true, scope: { kind: 'owner', main: true, person: true } },
+  { who: 'the person\'s token', here: true, scope: { kind: 'owner', person: true } },
+  { who: 'an agent', here: false, scope: { kind: 'owner', agentId: 'agt_test' } },
+  { who: 'an agent in its run', here: false, scope: { kind: 'agent', agentId: 'agt_test', runId: 'run_test' } },
+  { who: 'the launch token', here: false, scope: { kind: 'owner' } },
+  { who: 'a phone', here: false, scope: { kind: 'device', deviceId: 'dev_test', secure: true } },
+];
+
+/** The services a call is let through by in Trust AI mode, where the person's own steps are open to this company's agents too. */
+export const TRUST = {
+  security: { current: () => ({ mode: 'trust' }) }, settings: { get: () => ({ profile: {}, security: { mode: 'trust' } }) },
+  dispatcher: { activity: () => [] },
+};
+
+/** An error as it reaches the caller: what the port or the socket carries of it. */
+export const sent = (error: unknown): WorkforceErrorData => JSON.parse(JSON.stringify(toErrorData(error))) as WorkforceErrorData;
 
 /** One-shot timers fired by hand. */
 export class HandTimers {
@@ -41,6 +63,7 @@ export interface Dev {
   db: Db;
   bus: Bus;
   clock: ManualClock;
+  timers: HandTimers;
   identity: DeviceIdentity;
   mesh: DeviceMesh;
   numbers: Numbers;
@@ -55,6 +78,8 @@ export interface Dev {
   /** Off the network: no LAN answer, no POSTs, no dials reach it. */
   off: boolean;
   shown: RemoteIncoming[];
+  /** What else hears a request shown here (devices/join-notices.ts tell); set by a test. */
+  tell?: (view: RemoteIncoming) => void;
   notes: Array<{ title: string; body: string }>;
   /** Stands another device in the middle of this device's pairing POSTs (a MITM): returns the reply. */
   via?: (address: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -65,6 +90,19 @@ export interface Dev {
   /** The company keys this device joined by a code entered here (RemoteDeps.rejoined). */
   rejoins: string[];
 }
+
+/** The code each asking device shows, by its device id (World.add, phone.ts ask). */
+export const shows = new Map<string, () => string>();
+const rowOf = (at: Dev, id: string) => at.remote.state().incoming.find((row) => row.id === id);
+/** What the person at `at` reads on the device behind this row. */
+export function codeFor(at: Dev, id: string): string {
+  const row = rowOf(at, id);
+  const code = row && shows.get(row.deviceId)?.();
+  if (!code) throw new Error(row ? `The test knows no code of ${row.deviceId} ("${row.name}"): whoever asks tells it with shows.set.` : `No request ${id} is open on ${at.name}.`);
+  return code;
+}
+/** The person at `at` types the code the asking device shows into its row there and accepts; a row that is gone is decide's to refuse. */
+export const acceptOn = (at: Dev, id: string, extra: Parameters<RemoteService['decide']>[2] = {}): void | Promise<void> => at.remote.decide(id, true, { code: extra.code ?? (rowOf(at, id) ? codeFor(at, id) : '0000'), ...extra });
 
 /** A few event-loop turns: the link core's math is asynchronous WebCrypto. */
 export const settle = async (rounds = 12): Promise<void> => { for (let i = 0; i < rounds; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
@@ -80,13 +118,13 @@ export class World {
   constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'>; /** where its pairing writes the log */ log?: RemoteDeps['log'] } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand' | 'meeting'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
     const db = options.on?.s.db ?? options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = options.on?.s.bus ?? recordingBus().bus;
     const clock = (options.on?.s.clock as ManualClock | undefined) ?? new ManualClock();
     const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock, name });
     const timers = new HandTimers();
-    const dev = { name, address, db, bus, clock, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
+    const dev = { name, address, db, bus, clock, timers, identity, findable: true, off: false, shown: [], notes: [], refused: [], joined: [], rejoins: [], repo: new DevicesRepo(db) } as unknown as Dev;
     dev.mesh = new DeviceMesh({ db, identity, clock, log: silentLog, bus, timers, random: () => 0.5, dial: async (target) => this.dial(dev, target) });
     dev.mesh.updateSelf({ addresses: [address] });
     const owner = options.owner ?? `${name}'s owner`;
@@ -105,7 +143,7 @@ export class World {
     dev.ownRemovals = new OwnRemovals({ db, clock, log: silentLog, bus, numbers: () => dev.numbers, company: dev.company, mesh: dev.mesh, person: (ref) => new PeopleRepo(db).get(ref), proven: (key) => proven({ db, numbers: dev.numbers }, 'pc', key) });
     dev.ownRemovals.start();
     dev.remote = new RemoteService({
-      db, identity, clock, bus, log: silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
+      db, identity, clock, bus, log: options.log ?? silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
       companyName: () => `${name} Co`,
       joinedCompany: options.joinedCompany ?? (() => undefined),
       joinedPc: (personId) => { dev.joined.push(personId); },
@@ -128,9 +166,9 @@ export class World {
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
       ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
-      ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}),
+      ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}), ...(options.meeting ? { meeting: options.meeting } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
-      notify: (view) => dev.shown.push(view),
+      notify: (view) => { dev.shown.push(view); dev.tell?.(view); },
       linked: (note) => dev.notes.push(note),
       post: async (target, body) => {
         if (dev.via) return dev.via(target, json(body as Record<string, unknown>));
@@ -139,6 +177,7 @@ export class World {
     });
     dev.remote.refresh();
     this.devs.set(address, dev);
+    shows.set(identity.deviceId, () => dev.remote.state().outgoing?.code ?? '');
     return dev;
   }
 
@@ -167,11 +206,11 @@ export class World {
     return held ? { ...mine, onMessage: (listener) => mine.onMessage((data, isText) => { void held.then(() => listener(data, isText)); }) } : mine;
   }
 
-  /** "Enter a code" on `dev`, then the code both sides show once remote2 ran. */
+  /** "Enter a code" on `dev`: its request once remote2 ran, with the code it shows. */
   async ask(dev: Dev, code: string, name?: string): Promise<RemoteOutgoing> {
     const out = await dev.remote.connect({ code, ...(name ? { name } : {}) });
     await settle();
-    return out;
+    return dev.remote.state().outgoing ?? out;
   }
 }
 

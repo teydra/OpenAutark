@@ -92,8 +92,9 @@ export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: He
   });
 }
 
-/** Every phone and browser of the owner this PC can push to: its own subscriptions and those held from my other PCs. */
-export async function ownerSubs(s: Pick<Services, 'db' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>): Promise<HeldSub[]> {
+/** Every phone and browser of the owner this PC can push to: its own subscriptions and those held from my other PCs. `user`: another CEO's, held here. */
+export async function ownerSubs(s: Pick<Services, 'db' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>, user?: number): Promise<HeldSub[]> {
+  if (user !== undefined) return ownerHeld(s, heldSubs(s.db), user);
   const now = s.clock.now();
   const own = await ownKey(s);
   const mine = (sub: HeldSub): boolean => !sub.person && (!sub.deviceId || ownDevice({ db: s.db, numbers: () => s.numbers }, sub.deviceId));

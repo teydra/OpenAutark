@@ -10,6 +10,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, failure, json, SEQ_PROPERTY } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { markRefusal } from '../../agents/chat-line.ts';
 import { messageRef, parseMessageRef } from '../../context/message-ref.ts';
 import { defineTool, internal, namedMessage } from './util.ts';
 
@@ -55,7 +56,7 @@ const editMessage = defineTool<Which & { text?: string; delete?: boolean }>({
     properties: {
       chat: CHAT_ID_PROPERTY,
       seq: SEQ_PROPERTY,
-      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'The new text.' },
+      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'The new text. A line with my finished sign keeps it when this starts with :finished: again.' },
       delete: { type: 'boolean', description: 'true: the message goes.' },
     },
     additionalProperties: false,
@@ -75,6 +76,8 @@ const editMessage = defineTool<Which & { text?: string; delete?: boolean }>({
     const message = ownMessage(ctx, args);
     if (typeof message === 'string') return failure(message);
     if (message.kind !== 'text') return failure('Only my own text messages can be edited; a work update can only go (delete: true).');
+    const unmarkable = markRefusal(args.text, message.meta.level === 'quiet' ? 'quiet' : 'normal', { s: ctx.services, agentId: ctx.agent.id, conversationId: message.conversationId });
+    if (unmarkable) return failure(unmarkable);
     try {
       const edited = ctx.services.chats.edit(message.id, args.text, ctx.agent.id);
       return json({ ok: true, edited: messageRef(edited) });

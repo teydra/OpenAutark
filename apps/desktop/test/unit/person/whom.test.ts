@@ -34,7 +34,14 @@ test('a device that left tells those that do not know yet; one that was removed 
   assert.equal(names(whomOf(look(entries, pub('C')), kept({ knows: { [leaving]: [pub('A')] } }), 0).pins, 'ABC'), 'B');
   assert.equal(names(whomOf(look(entries, pub('A')), kept(), 0).pins, 'ABC'), 'B', 'one that left by itself knows it');
   assert.deepEqual(whomOf(look(said('R:A A+B A+C A-C'), pub('C')), kept(), 0).pins, []);
-  assert.deepEqual(whomOf({ is: 'none', days: new Map() }, kept(), 0), { me: '', fp: '', pins: [], there: new Set() });
+  assert.deepEqual(whomOf({ is: 'none', days: new Map() }, kept(), 0), { me: '', fp: '', pins: [], there: new Set(), left: new Set() });
+});
+
+test('who left by itself is named beside the pins; one that was taken out as well is a pin until it has heard that', () => {
+  const [left, both] = ['R:A A+B A+C C!', 'R:A A+B A+C C! A-C'].map((text) => whomOf(look(said(text), pub('A')), kept(), 0));
+  assert.deepEqual([names(left.pins, 'ABC'), [...left.left]], ['B', [pub('C')]]);
+  assert.deepEqual([names(both.pins, 'ABC'), [...both.left]], ['BC', []]);
+  assert.deepEqual([...whomOf(look(said('R:A A+B A+C C!'), pub('C')), kept(), 0).left], [], 'the device that left names nobody');
 });
 
 /** Twenty devices known for long, the last of them stolen, and what it let in later: all the rest that one list can hold. */

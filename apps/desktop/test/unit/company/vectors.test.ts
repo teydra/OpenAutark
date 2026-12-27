@@ -6,7 +6,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { addOk, backOk, certOk, goneOk, markOf, openAbout, openGrant, removalOk, rowOk } from '../../../src/shared/company/index.ts';
+import { addOk, addText, backOk, certOk, goneOk, goneText, leaveOk, markOf, openAbout, openGrant, removalOk, removalText, rowOk, rowText } from '../../../src/shared/company/index.ts';
+import { fromB64url, utf8 } from '../../../src/shared/bytes.ts';
+import { verify } from '../../../src/shared/link/crypto.ts';
+import { mixedKey } from '../../link-vectors/odd-signatures.ts';
+import { key } from '../person/people.ts';
 import { companyIdOfKey } from '../../../src/runtime/company/keys.ts';
 import { membershipOf, personalIdOf as serverPersonalId } from '../../../../../services/remote-relay/src/company.ts';
 import { COMPANY_VECTORS_FILE, COMPANY_INPUT, companyVectors } from '../../link-vectors/company.ts';
@@ -46,6 +50,31 @@ test('what a device signs when it goes, adds a company or comes back is taken as
   assert.equal(await addOk(keys.pc, keys.company, add.pub, add.sig), false, 'another device');
   assert.deepEqual(await backOk(back.value, back.pub), gone.value);
   assert.equal(await backOk(back.value, keys.pc), undefined, 'a goodbye somebody else saw brings nobody in');
+});
+
+test('a signature on which libraries do not all agree is taken by none of the checks (27.12.2026)', async () => {
+  const { odd, leave, keys, row } = file;
+  assert.ok(await leaveOk(leave.value));
+  for (const { why, value } of odd.certs) assert.equal(await certOk(value), undefined, why);
+  for (const { why, value } of odd.leaves) assert.equal(await leaveOk(value), undefined, why);
+
+  const by = key('odd');
+  /** What `by`, with a small part in its key, signs over `textFor`: the library alone takes it. */
+  const signed = async (textFor: (key: string) => string): Promise<{ key: string; sig: string }> => {
+    const made = mixedKey(by, textFor, true);
+    assert.equal(await verify(fromB64url(made.key), utf8(made.text), fromB64url(made.sig)), true);
+    return made;
+  };
+  const removed = await signed((k) => removalText({ key: keys.phone, at: 1, by: k }));
+  assert.equal(await removalOk({ key: keys.phone, at: 1, by: removed.key, sig: removed.sig }), undefined);
+  const body = { device: row.value.device, user: row.value.user };
+  const listed = await signed((k) => rowText(body, k));
+  assert.equal(await rowOk({ ...body, by: listed.key, sig: listed.sig }), undefined);
+  const ref = row.value.device.ref;
+  const left = await signed((k) => goneText({ ref, key: k, at: 1 }));
+  assert.equal(await goneOk({ ref, key: left.key, at: 1, sig: left.sig }), undefined);
+  const added = await signed(() => addText(keys.company, keys.pc));
+  assert.equal(await addOk(added.key, keys.company, keys.pc, added.sig), false);
 });
 
 test('the sealed grant opens with the session key and transcript, and with nothing else', async () => {

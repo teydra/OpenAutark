@@ -11,13 +11,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SECTIONS, searchSections, visibleSections } from '../../../src/ui/settings/sections.ts';
 import { holdsAll, pieceRanges } from '../../../src/ui/settings/search-marks.ts';
-import { appWords, secretWords, settingsWords, skillWords, wantSettingsWords } from '../../../src/ui/settings/settings-words.ts';
+import { appWords, pluginWords, secretWords, settingsWords, skillWords, wantSettingsWords } from '../../../src/ui/settings/settings-words.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { MODEL_USES } from '../../../src/shared/model/models-uses.ts';
 import type { SecretGroup, SecretInfo } from '../../../src/shared/model/security.ts';
 import type { ConnectedApp } from '../../../src/shared/model/apps.ts';
 import type { SkillInfo } from '../../../src/shared/model/knowledge.ts';
+import type { PluginInfo } from '../../../src/shared/api/methods-plugins.ts';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const ids = (list: ReadonlyArray<{ id: string }>) => list.map((section) => section.id);
@@ -30,13 +31,15 @@ const secrets = [
 const groups = [{ id: 'sgr_bank', label: 'Bank login', kind: 'login', description: 'Online banking of Sparkasse', source: 'sparkasse.example', createdAt: 1 }] as SecretGroup[];
 const apps = [{ id: 'linear', name: 'Linear', address: 'mcp.linear.app', transport: 'http', status: 'on', tools: 3 }] as unknown as ConnectedApp[];
 const skills = [{ name: 'invoice-check', description: 'Checks open invoices', source: 'user', path: '/s' }] as SkillInfo[];
+const plugins = [{ id: 'garden-plan', title: 'Garden', about: 'Beds and watering' }] as PluginInfo[];
 
 test('F20: what a page holds finds it – a secret\'s name, purpose or source, an app\'s name or address, a skill – beside the fixed keywords', () => {
-  const words = { secrets: secretWords(secrets, groups), apps: appWords(apps), skills: skillWords(skills) };
+  const words = { secrets: secretWords(secrets, groups), apps: appWords(apps), skills: skillWords(skills), plugins: pluginWords(plugins) };
   assert.deepEqual(ids(searchSections('github', SECTIONS, words)), ['secrets', 'apps'], 'the Apps page keeps its keyword github');
   assert.deepEqual(ids(searchSections('sparkasse', SECTIONS, words)), ['secrets'], 'a login\'s purpose and source');
   assert.deepEqual(ids(searchSections('mcp.linear', SECTIONS, words)), ['apps']);
   assert.deepEqual(ids(searchSections('invoice check', SECTIONS, words)), ['skills'], 'a skill by its name\'s words');
+  for (const query of ['garden', 'watering', 'garden-plan']) assert.deepEqual(ids(searchSections(query, SECTIONS, words)), ['plugins'], 'a plugin by its title, its folder and what it is');
   assert.deepEqual(ids(searchSections('feedback receiver', SECTIONS, words)), [], 'the app\'s own entry stays out, as on the page');
   assert.doesNotMatch(words.secrets, /bank login · password/, 'a login\'s field rows are no entries of their own');
   const phone = visibleSections((method) => method !== 'secrets.list');

@@ -4,7 +4,8 @@
 // seeing it. The window sends two things as they happen: the mixed sound (small Opus, appended to one file) and each person's
 // turns (shared/voice/turns.ts – who spoke is known from the connection). Both are on the disk the moment they arrive, in
 // <data>/recordings/<id>/ with a log of what is known so far, so a crash, a full disk or a closed window costs the last
-// moments only – and the message says so. The turns are heard one after another while the meeting runs (voice/hear-file.ts:
+// moments only – and the message says so. Where the window also sends each speaker's own sound, that goes into a file each for
+// a podcast; such a file may be cut or lost, and never costs the mix or the transcript. The turns are heard one after another while the meeting runs (voice/hear-file.ts:
 // the person's own choice of model); beside that a model that hears writes each turn's better words (2.1.114, voice/retake.ts),
 // which take the plain ones' place until the message is written.
 // At the end one quiet line of the person who recorded goes into the call's chat, with the sound and the transcript attached
@@ -34,17 +35,18 @@ import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
-import { append, blank, load, SOUND, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
+import { append, blank, load, SOUND, type Count, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
 import { keepRecording } from './recording-media.ts';
 import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
+import { fit, SOUND_MAX, storeTracks, writeTrack } from './recording-tracks.ts';
 import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, transcriptHead, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
 
 /** No recording starts, and a running one ends, with less free than this: what is there can still be stored and sent. */
 export const ROOM_MIN = 300 * 1024 * 1024;
-/** Under the file store's limit for one file; about eight hours. */
-const SOUND_MAX = 90 * 1024 * 1024;
+/** So often the sound is on the disk again while it is brought into the chat: its copy, the file store's and the media folder's. */
+const COPIES = 3;
 /** The window sends every few seconds; after this long without anything it is gone. */
 export const QUIET_END_MS = 20_000;
 const SIGN_WAIT_MS = 10_000;
@@ -91,7 +93,7 @@ export class Recordings {
   get busy(): boolean { return this.all.size > 0 || this.ending.size > 0; }
 
   /** Starts recording a call this PC is in; answers once the sign stands in the call, so everyone sees it first. */
-  async start(conversationId: string, callId: string, device: CallDevice, wish?: string): Promise<{ id: string }> {
+  async start(conversationId: string, callId: string, device: CallDevice, wish?: string): Promise<{ id: string; tracks: true }> {
     const { log } = this.options;
     const record = log.record(conversationId, callId);
     if (!record || record.endedAt !== undefined) throw new WorkforceError('not_found', 'This call is not running.');
@@ -116,13 +118,22 @@ export class Recordings {
       throw error;
     }
     this.s.log.info('call recording started', { callId, recording: id });
-    return { id };
+    return { id, tracks: true };
   }
 
-  /** The next bytes of the mixed sound. */
-  audio(id: string, deviceKey: string, data: Uint8Array): Promise<void> {
+  /**
+   * The next bytes of the mixed sound, or with `track` of one speaker's own file. Each file of its own has its own count,
+   * since its pieces go beside the mix's and may overtake them.
+   */
+  audio(id: string, deviceKey: string, data: Uint8Array, piece?: number, track?: { n: number; name: string; at: number }): Promise<void> {
     const rec = this.running(id, deviceKey);
-    return this.write(rec, async () => {
+    if (track) {
+      let count = rec.trackPieces.get(track.n);
+      if (!count) rec.trackPieces.set(track.n, count = {});
+      const to = { services: this.s, full: (dir: string, bytes: number) => this.full(dir, bytes), jot: (one: Recording, line: Line) => this.jot(one, line) };
+      return this.write(rec, count, piece, () => writeTrack(to, rec, track, data));
+    }
+    return this.write(rec, rec, piece, async () => {
       await appendFile(path.join(rec.dir, SOUND), data);
       rec.bytes += data.byteLength;
       rec.lastAt = this.s.clock.now();
@@ -130,9 +141,9 @@ export class Recordings {
   }
 
   /** The next sound of one person's turn (16 kHz PCM16); its last part sends it to be heard. */
-  speech(id: string, deviceKey: string, part: RecordingPart): Promise<void> {
+  speech(id: string, deviceKey: string, part: RecordingPart, piece?: number): Promise<void> {
     const rec = this.running(id, deviceKey);
-    return this.write(rec, async () => {
+    return this.write(rec, rec, piece, async () => {
       const known = rec.turns.get(part.turn);
       if (known?.done) return;
       if (!known) await append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
@@ -144,10 +155,12 @@ export class Recordings {
   }
 
   /** The person stops it; the message comes when the last turns are heard. */
-  async stop(id: string, deviceKey: string): Promise<void> {
+  async stop(id: string, deviceKey: string, durationMs?: number, short: readonly number[] = []): Promise<void> {
     const rec = this.running(id, deviceKey);
     await rec.writes;
-    this.finish(rec, 'stopped');
+    // Speakers' files of which the window could not send all. One of which nothing came has no name here.
+    await Promise.all(short.map((n) => this.jot(rec, rec.tracks.has(n) ? { cutTrack: n, cut: 'link' } : { unsent: true })));
+    this.finish(rec, 'stopped', undefined, rec.piece ? durationMs : undefined);
   }
 
   /** Start-up: what a crash, a power loss or a stop left is finished from what is on the disk. Returns how many. */
@@ -193,7 +206,8 @@ export class Recordings {
 
   private turnFile(rec: Recording, turn: number): string { return path.join(rec.dir, `${turn}.pcm`); }
 
-  private async full(dir: string): Promise<boolean> { const free = await this.options.free(dir); return free !== undefined && free < ROOM_MIN; }
+  /** `bytes`: the sound kept so far; bringing it into the chat and the media folder copies it, so that much room stays free. */
+  private async full(dir: string, bytes = 0): Promise<boolean> { const free = await this.options.free(dir); return free !== undefined && free < ROOM_MIN + COPIES * bytes; }
 
   private wait(ms: number, waits = this.waits): Promise<void> {
     if (this.stopped) return Promise.resolve();
@@ -224,8 +238,7 @@ export class Recordings {
   }
 
   /** One write after the other, only while the sign stands and there is room; a write that fails ends the recording. */
-  private write(rec: Recording, job: () => Promise<void>): Promise<void> {
-    this.watch(rec);
+  private write(rec: Recording, count: Count, piece: number | undefined, job: () => Promise<void>): Promise<void> {
     const stopFor = (why: Why, who?: string) => { this.finish(rec, why, who); return ended(rec.end ?? { why, who }); };
     const mine = rec.writes.then(async () => {
       if (rec.end) throw ended(rec.end);
@@ -233,9 +246,18 @@ export class Recordings {
       const blind = record && record.endedAt === undefined ? unseen(record) : undefined;
       if (blind) throw isOutsideLeg(blind) ? stopFor('outside') : stopFor('unseen', whose(blind));
       if (record?.endedAt !== undefined || record?.recording?.id !== rec.start.id) throw stopFor('left');
+      // 7.1.36: an answer can be lost when the phone changes its way to this PC. Check inside the queue:
+      // even a repeat that came before the first write finished must wait for it, then do nothing.
+      const previous = count.piece;
+      if (piece !== undefined && previous !== undefined && piece <= previous) return;
+      const expected = previous === 0 ? undefined : (previous ?? 0) + 1;
+      if (piece !== expected && !(previous === undefined && piece === undefined)) {
+        throw new WorkforceError('conflict', 'The recording pieces came out of order.');
+      }
+      this.watch(rec);
       if (rec.bytes >= SOUND_MAX) throw stopFor('long');
-      if (await this.full(rec.dir)) throw stopFor('disk');
-      try { await job(); } catch (error) {
+      if (await this.full(rec.dir, rec.bytes)) throw stopFor('disk');
+      try { await job(); count.piece = piece ?? 0; } catch (error) {
         this.s.log.warn('call recording could not be written', { recording: rec.start.id, error: String(error) });
         throw stopFor('disk');
       }
@@ -249,10 +271,13 @@ export class Recordings {
     try { await append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
-  private finish(rec: Recording, why: Why, who?: string): void {
+  private finish(rec: Recording, why: Why, who?: string, durationMs?: number): void {
     if (rec.end || this.stopped) return;
     this.options.timers.clear(rec.idle);
-    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : this.s.clock.now(), ...(who ? { who } : {}) };
+    // The last pieces can arrive seconds after Stop. The capture's length never includes that wait or exceeds our own clock.
+    const now = this.s.clock.now();
+    const at = durationMs === undefined ? now : Math.min(now, rec.start.startedAt + Math.max(0, durationMs));
+    rec.end = { why, at: why === 'quiet' || why === 'restart' ? rec.lastAt : at, ...(who ? { who } : {}) };
     this.s.log.info('call recording ended', { recording: rec.start.id, why, turns: rec.turns.size, bytes: rec.bytes });
     this.waitNoMore();
     this.toChat(rec);
@@ -354,9 +379,9 @@ export class Recordings {
   /** Its message, when that was sent and the log does not say so (a crash or an error right after it). Also one that a person deleted since: it does not come back. */
   private sent(rec: Recording): string | undefined {
     const { conversationId, id } = rec.start, message = messageIdFor(conversationId, id, 0);
-    // deleted: the mark in its place says so, or the change list, when it was deleted on another device whose mark has not come yet
+    // deleted: the mark in its place says so, or the change list: deleted on another device whose mark has not come yet, or gone as an old line (chat/old-lines.ts)
     const deleted = () => this.s.db.get(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.status.details.tombstone') = ?
-      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? AND gone = 1 LIMIT 1`, [conversationId, message, message]);
+      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? LIMIT 1`, [conversationId, message, message]);
     return this.s.chats.message(message) || deleted() ? message : undefined;
   }
 
@@ -364,7 +389,7 @@ export class Recordings {
     const { conversationId, startedAt, title, id } = rec.start;
     const long = Math.max(0, rec.end!.at - startedAt);
     const when = new Date(startedAt);
-    const name = `${title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim() || 'Meeting'} ${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}.${two(when.getMinutes())}`;
+    const name = `${fit(title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim(), 120) || 'Meeting'} ${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}.${two(when.getMinutes())}`;
     const names = [...new Set(said.map((line) => line.name))];
     const lost = [...rec.turns.values()].filter((turn) => turn.lost).length;
     const words = said.length > lost;
@@ -376,13 +401,18 @@ export class Recordings {
       const sound = await this.s.files.putPath(named, 'audio/webm');
       attachments.push({ ...toAttachment(sound), mime: 'audio/webm', durationMs: long }); // the store names every WebM video/webm by its bytes; the chat shows a player at once
       if (words) storeHearing(this.s, sound.id, transcript);
+      await rm(named, { force: true }).catch(() => undefined); // stored: the room is for what follows
     }
     if (words) attachments.push(toAttachment(await this.s.files.put(Buffer.from(transcript, 'utf8'), `${name} transcript.md`, 'text/markdown')));
+    // Each speaker's own file comes last: it never keeps the mix from the chat.
+    const { attachments: own, tracks, lacking } = await storeTracks(this.s, this.options.free, rec, name);
+    attachments.push(...own);
     const body = [
       `**Recording of this meeting** · ${day(startedAt)} · ${lasted(long)}`,
       ...(names.length ? [`Spoke: ${names.join(', ')}`] : []),
       ...(BROKE_OFF[rec.end!.why] ? [naming(BROKE_OFF[rec.end!.why]!, rec.end!.who)] : []),
       ...(!rec.bytes ? ['No sound of it was kept.'] : []),
+      ...lacking,
       ...(lost && !words ? ['Nothing here could turn the spoken words into text, so there is no transcript and no summary.'] : []),
       ...(lost && words ? [`${lost === 1 ? 'One spoken part' : `${lost} spoken parts`} could not be turned into text; the transcript marks ${lost === 1 ? 'it' : 'them'}.`] : []),
       ...(!lost && !words ? ['No words were heard in it.'] : []),
@@ -390,7 +420,7 @@ export class Recordings {
     ].join('\n\n');
     if (this.stopped) return; // posted at the next start
     let posted: string | undefined;
-    try { posted = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } }).id; } catch (error) {
+    try { posted = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id, ...(tracks.length ? { tracks } : {}) } } }).id; } catch (error) {
       posted = this.sent(rec); // it can fail when the message is already in the chat: then it is posted
       if (!posted) throw error;
       this.s.log.warn('call recording posted, with an error after it', { recording: id, error: String(error) });
@@ -405,7 +435,9 @@ export class Recordings {
    */
   private async keep(rec: Recording): Promise<void> {
     const files = this.s.chats.message(rec.posted!)?.attachments ?? [];
-    await keepRecording(this.s, rec.start.id, { sound: files.find((file) => file.name.endsWith('.webm')), transcript: files.find((file) => file.name.endsWith(' transcript.md')) });
+    const tracks = files.filter((file) => file.name.endsWith('.webm')); // the mix first, then the speakers' own
+    const sound = rec.bytes ? tracks.shift() : undefined;
+    await keepRecording(this.s, rec.start.id, { sound, transcript: files.find((file) => file.name.endsWith(' transcript.md')), tracks });
     await this.jot(rec, { kept: true });
   }
 }

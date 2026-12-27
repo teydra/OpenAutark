@@ -12,8 +12,8 @@ import { SECTIONS, keyDef, sectionDef } from '../../../src/runtime/settings/sche
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 
 const UI = new URL('../../../src/ui/settings/', import.meta.url);
-/** What the pages call that is no command of a page: settings.change's `set` itself, opening the page's file, a chat line. */
-const NOT_A_COMMAND = ['settings.get', 'settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'messages.send'];
+/** What the pages call that is no command of a page: settings.change's `set` itself, opening the page's file, a chat and its line. */
+const NOT_A_COMMAND = ['settings.get', 'settings.update', 'system.root', 'files.readPath', 'files.writePath', 'files.listPath', 'files.openPath', 'chats.direct', 'messages.send'];
 
 test('every key of settings.json has a page', () => {
   const keys = SECTIONS.flatMap((section) => (section.free ? [section.key as string] : section.keys.map((def) => `${section.key}.${def.key}`)));
@@ -26,7 +26,11 @@ test('every command the Settings pages call has a page', () => {
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (!/\.tsx?$/.test(file)) continue;
     const source = readFileSync(new URL(file.replaceAll('\\', '/'), UI), 'utf8');
-    for (const [, name] of source.matchAll(/['"`]([a-z]+\.[A-Za-z]+)['"`]/g)) if (methods.has(name) && !pageOfMethod(name) && !NOT_A_COMMAND.includes(name)) missing.add(`${name} (${file})`);
+    for (const [, name] of source.matchAll(/['"`]([a-z]+\.[A-Za-z]+)['"`]/g)) {
+      // The company header rechecks the PC and company before saving. This read is not a Settings command.
+      if (file === 'CompanyFields.tsx' && name === 'system.info') continue;
+      if (methods.has(name) && !pageOfMethod(name) && !NOT_A_COMMAND.includes(name)) missing.add(`${name} (${file})`);
+    }
   }
   assert.deepEqual([...missing], []);
 });

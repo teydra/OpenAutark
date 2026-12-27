@@ -29,7 +29,8 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   person in my 1:1 with them or a group they are in. A group line that addresses nobody reaches one of us, who answers;
   @mentions address an agent directly. A chat has no right-click menu: the person tells an agent
   in it to pin, mute, rename, archive it or put it under another chat (`chat.update`), or does it in the chat's details
-  (a click on its name) › Advanced, where Delete is too. Export: Settings > About; a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
+  (a click on its name) › Advanced, where Delete is too. "Keep messages" stands there as well: a new chat keeps its messages for a month,
+  then the older ones go for good, once a day, while the last ten always stay (`keep` in `chat.update`). Export: Settings > About; a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
   "Start a group with them" in its details opens a new group.
 - **Team**: the org chart – agents, their managers, roles and modes, grouped by space (`spaces.list`, `spaces.save`).
 - **Tabs**, like a browser: websites and, from the "+" page, Tasks, Activity, Notes, Media, Files (any file opens
@@ -44,8 +45,9 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
 Everything else is a file in the Autark data folder (its `README.md` maps every folder):
 - `settings.json` – profile (name, company, language, time zone), appearance, notifications, voice details, model
   choice and routing, working hours and more; the watcher applies a change at once (page `autark/settings`).
-- `theme.css` – how the app looks. `pages/<name>.html` – a view of my own as a tab. `side-tabs.json` – the tabs of the
-  global pane and of every chat's area.
+- `theme.css` – how the app looks. `plugins/<name>/` – a dashboard of the person's own on PC and phone (page
+  `autark/plugins`). `pages/<name>.html` – a view of my own as a tab. `side-tabs.json` – the tabs of the global pane and of
+  every chat's area.
 - `agents/<id>/SYSTEM.md` and `agent.json` – each agent's standing instructions and settings; `agents/<id>/context.md`
   holds the agent's whole context as the app sent it – system prompt, each turn's input and answer, appended turn by turn.
 - `prompts/` – own versions of the shipped prompts (rules, identity, onboarding …); `modes/` – own modes.
@@ -96,13 +98,15 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
-- A device joins with the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill `devices`).
-  `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with the code its
-  device shows, which I get from the joining side – the person reads it there – never from the list (Secure mode: the
-  person accepts in Settings › Devices). `devices.remove` {n} takes any device of the company out, another user's too.
-  A person adds a company they have on another device in the profile menu, under "On your other devices". A device its own
-  person removed comes back the same way with one tap; one that another person or an agent removed has to be let in again
-  on a device of the company, unless its person is alone in it.
+- A device joins with the QR code, the Company ID or a person's My ID (Settings › Devices; `devices.connect`; skill
+  `devices`). The new device shows a code – 4 digits after the QR code, 8 after typed digits –, and it is typed on the
+  device of the company that accepts, in the row that asks (Settings › Devices).
+  `devices.requests` lists the devices asking to join; in Trust AI mode `devices.decide` accepts one with that code,
+  which the person reads to me from the new device; no list holds it (Secure mode: the person types it themselves).
+  Digits in a device's or person's name are never the code. `devices.remove` {n} takes any device of the company out,
+  another user's too. A person adds a company they have on another device in the profile menu, under "On your other
+  devices". A device its own person removed comes back the same way with one tap; one that another person or an agent
+  removed has to be let in again on a device of the company, unless its person is alone in it.
   "Where I am" numbers the devices; `device: <n>` runs a tool on that PC, `files.send` moves a
   file there. A communication-only device runs no tools or agents. An agent stays on its PC, also while that PC
   is off – its work waits there; it moves to another of the person's PCs only when moved (`agents.update` device).

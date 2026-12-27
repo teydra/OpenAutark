@@ -8,7 +8,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { isMine, myLists } from '../../shared/model/person-lists.ts';
 import { endOfToday } from '../../shared/model/todo-later.ts';
 import { giverOf, ownerOf, type Task } from '../../shared/model/tasks.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { said } from '../../shared/text/plugin-label.ts';
 import { namesFor } from '../tasks/names.ts';
 import { todoWhen } from './time.ts';
 
@@ -21,7 +21,7 @@ const PEOPLE_MAX = 8;
 const READ_MAX = 200;
 
 /** The people whose tasks live here: an employee's PC also names its company's people (people.list), but not what they see. */
-function peopleHere(s: PeopleListsDeps): string[] {
+export function peopleHere(s: PeopleListsDeps): string[] {
   const others = (s.people?.list() ?? []).filter((person) => person.id !== HUMAN_ID && person.status === 'active' && s.people?.get(person.id));
   return [HUMAN_ID, ...others.map((person) => person.id)];
 }
@@ -36,7 +36,7 @@ export function peopleListsSection(s: PeopleListsDeps, agentId: string, zone: st
     const by = (id: string) => (id === agentId ? 'me' : names.nameOf(id));
     const from = !isMine(task, who) ? `waits for their answer: ${by(ownerOf(task))}` : giver === who ? 'their own' : `from ${by(giver)}`;
     const when = task.at === undefined ? '' : ` · ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}`;
-    return `- ${task.id} · ${excerpt(task.title, 80)} · ${from}${when}`;
+    return `- ${task.id} · ${said(task.createdBy, task.title, 80)} · ${from}${when}`;
   };
   const people = peopleHere(s);
   const shown = people.flatMap((who) => {

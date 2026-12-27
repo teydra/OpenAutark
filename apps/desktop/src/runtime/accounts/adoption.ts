@@ -9,6 +9,7 @@
 // own, cli-homes.ts found, as before) or "Not here" (declineFound = the dismissal "Add again" undoes). Accounts that exist stay.
 // 22.12.2026 (2.1.164): the logins the person's other PCs offer this company stand there too (remote/plan-offers.ts). "Use" of
 // one is done by the PC that holds it; its row and login arrive like any plan of the company, and this waits for the row.
+// On My ID alone (remote/own-plans.ts) only the name comes; Use starts an ordinary sign-in in ModelSetup instead.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
 import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
@@ -60,13 +61,13 @@ export interface AdoptionDeps {
 }
 
 /** A plan login a PC could offer this company, and whose it is (cli-homes.ts whoseLogin). */
-export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string };
+export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string; resumedAfter?: number };
 /** One of this PC's own with the homes that hold it (company-homes.ts homeKey, defaultKey): they stay on this PC. */
 export interface HomeOffer extends OwnOffer { homes: string[] }
 /** One that another PC of this person offers; `key` is that PC's own. */
-export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean }
+export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean; providerSignIn?: true }
 export interface OtherPcs {
-  /** Throws where this company gets no offers of other PCs yet. */
+  /** Throws where this company gets no offers of other PCs: on a member's PC. */
   open(): void;
   refresh(): Promise<void>;
   list(): DeviceOffer[];
@@ -80,7 +81,9 @@ export interface OtherPcs {
 
 const ARRIVE_MS = 20_000;
 const LOOK_MS = 200;
-const keyFrom = (offer: DeviceOffer): string => `device:${offer.device}:${offer.key}`;
+// For My ID, device is already an opaque reference to this exact offer. The key of a home outside
+// this company must not go into the company's "Not here" list.
+const keyFrom = (offer: DeviceOffer): string => offer.providerSignIn ? `device:${offer.device}` : `device:${offer.device}:${offer.key}`;
 const tail = (key: string): string => key.slice(key.indexOf(':') + 1);
 
 /** 11.12.2026 (review of #676): the same server whether an account saved it as a root (before 0.3.55) or as root + /v1 – both read through endpointFor. */
@@ -177,7 +180,8 @@ export class Adoption {
 
   /**
    * This PC's offers, then those of the person's other PCs for logins neither used nor found here. None whose login is no file on
-   * this PC (it could not arrive), and none with the address of a plan that is here: two workspaces of one address look the same.
+   * this PC (it could not arrive), or with an address used here, on the company route. A My ID offer instead starts
+   * sign-in here: compare workspaces, not the name of a folder on an unrelated PC.
    */
   private offers(report: DetectionReport): Candidate[] {
     const out = this.here(report);
@@ -186,15 +190,18 @@ export class Adoption {
     const gone = new Set(this.deps.dismissed.list());
     for (const from of this.deps.otherPcs?.()?.list() ?? []) {
       const { provider, email, who } = from;
-      if (!loginFiles(provider).length || (email && rows.some((a) => a.provider === provider && a.auth === 'cli' && a.email && sameEmail(a.email, email)))) continue;
-      const id = tail(from.key);
-      if (this.used(rows, provider, email, who) || rows.some((a) => a.id === id || (a.home !== undefined && path.basename(a.home) === id))) continue;
+      if (!from.providerSignIn) {
+        if (!loginFiles(provider).length || rows.some((a) => a.provider === provider && a.auth === 'cli' && sameEmail(a.email, email))) continue;
+        const id = tail(from.key);
+        if (rows.some((a) => a.id === id || (a.home !== undefined && path.basename(a.home) === id))) continue;
+      }
+      if (this.used(rows, provider, email, who)) continue;
       if (out.some((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who))) continue;
       const key = keyFrom(from);
       const declined = from.declined || gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
       out.push({ offer: {
         key, provider, where: 'other-device', device: from.name, ...(from.where === 'this-pc' ? { cli: true as const } : from.company ? { company: from.company } : {}),
-        ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}), ...(from.on ? {} : { off: true as const }),
+        ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}), ...(from.providerSignIn ? { providerSignIn: true as const } : from.on ? {} : { off: true as const }),
       }, ...(who ? { who } : {}), keys: [key], homes: [], from });
     }
     return out;
@@ -218,10 +225,12 @@ export class Adoption {
       const home = login ? homeKey(login.home) : defaultKey(provider);
       if (!same) { out.push({ offer, who, login, keys: [key], homes: [home] }); return; }
       same.keys.push(key);
-      same.homes.push(home);
       if (declined) same.offer.declined = true;
-      // Bring back the exact shared home the person removed.
-      if (login && gone.has(key) && !gone.has(same.offer.key)) Object.assign(same, { offer, who, login });
+      // The first home must always be the one Use will take, not another copy at the same address.
+      if (login && gone.has(key) && !gone.has(same.offer.key)) {
+        same.homes.unshift(home);
+        Object.assign(same, { offer, who, login });
+      } else same.homes.push(home);
     };
     for (const login of this.deps.shared()) {
       if (login.signedIn === false || rows.some((a) => a.id === login.id || (a.home && homeKey(a.home) === homeKey(login.home)))) continue;
@@ -248,6 +257,7 @@ export class Adoption {
    */
   async useFound(key: string, everyone = false): Promise<Account> {
     const item = await this.find(key);
+    if (item?.from?.providerSignIn) throw new WorkforceError('unavailable', 'Sign in with the provider on this PC to use that plan.');
     if (item?.from) return this.takeFrom(item, item.from, everyone);
     if (!item) {
       const brought = this.deps.repo.get(this.brought.get(key) ?? '');

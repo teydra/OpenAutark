@@ -1,17 +1,16 @@
 // Owner 18.12.2026: one Back from a settings page opened in another area returns there (never to the settings list and then
-// out of the app), and a meeting's settings sit at the meeting (ui/lib/router.ts leaveSettings, closeMeetingSettings,
+// out of the app), and a meeting's settings sit at the meeting (ui/lib/router.ts back, closeMeetingSettings,
 // ui/pwa/back.ts). The Meetings header has no gear.
 // Owns: these assertions. Never: renders.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { closeMeetingSettings, closeSettings, formatRoute, go, leaveSettings, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { back as headerBack, closeMeetingSettings, closeSettings, formatRoute, go, navigate, parseRoute, settingsOriginBehind, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { openMemberProfile } from '../../../src/ui/lib/shell-state.ts';
 import { route } from '../../../src/ui/lib/store.ts';
 import { closeFeedback, feedbackOpen } from '../../../src/ui/feedback/feedback.ts';
 import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
-import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 const none = { overlay: false, sheet: false, area: false };
 
@@ -54,7 +53,7 @@ const origins: Route[] = [
   { view: 'calls' }, { view: 'calls', settings: 'ch_a' }, { view: 'meeting', chat: 'ch_a' }, { view: 'meeting', chat: 'ch_a', settings: true },
   { view: 'chat', id: 'ch_b' }, { view: 'tasks', task: 'task_abc12345' }, { view: 'tasks' }, { view: 'team', agentId: 'ag_1' },
 ];
-for (const origin of origins) for (const [how, back] of [['system', autarkBack], ['header', leaveSettings]] as const) {
+for (const origin of origins) for (const [how, back] of [['system', autarkBack], ['header', headerBack]] as const) {
   test(`${how} Back from a settings page opened at ${formatRoute(origin)} returns exactly there`, (t) => {
     const seen = phone(t, origin);
     go.settings('meetings');
@@ -84,12 +83,28 @@ test('a settings page without a place behind it goes to the list, then to Tasks'
   assert.equal(autarkBack(), false);
 });
 
-test('another page in the same entry (the computer\'s page list) has no place right behind it', (t) => {
+test('another page in the same entry (the computer\'s page list): Back still returns to where Settings was opened', (t) => {
   phone(t, { view: 'calls' });
   go.settings('meetings');
   navigate({ view: 'settings', section: 'devices' }, { replace: true });
-  assert.equal(settingsOriginBehind(route.value), false);
+  assert.equal(settingsOriginBehind(route.value), true);
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'calls' });
 });
+
+for (const start of [{ view: 'settings', section: 'plugins' }, { view: 'settings', section: 'plugins', entry: 'discover' }] as Route[]) {
+  test(`switching between the two plugin pages (opened at ${formatRoute(start)}) keeps one Back to the chat`, (t) => {
+    const seen = phone(t, { view: 'chat', id: 'ch_b' });
+    navigate(start);
+    navigate({ view: 'settings', section: 'plugins', entry: 'discover' }, { replace: true });
+    navigate({ view: 'settings', section: 'plugins' }, { replace: true });
+    navigate({ view: 'settings', section: 'plugins', entry: 'discover' }, { replace: true });
+    assert.equal(settingsOriginBehind(route.value), true);
+    assert.equal(autarkBack(), true);
+    assert.deepEqual(route.value, { view: 'chat', id: 'ch_b' });
+    assert.equal(seen.entries.length, 1);
+  });
+}
 
 test('the computer\'s Back from Settings adds no entry, so closing the meeting\'s settings then shows the list', (t) => {
   const seen = phone(t, { view: 'calls' });
@@ -137,7 +152,7 @@ test('a reload on a meeting\'s settings closes to the list in place', (t) => {
 test('a member opened from a meeting\'s settings comes back to them', (t) => {
   const at = { view: 'calls', settings: 'ch_a' } as const;
   phone(t, at);
-  openMemberProfile({ id: 'ch_a', settings: { room: true } } as ConversationSummary, { memberId: 'ag_1', kind: 'agent' } as never);
+  openMemberProfile({ memberId: 'ag_1', kind: 'agent' } as never);
   assert.deepEqual(route.value, { view: 'team', agentId: 'ag_1' });
   assert.equal(autarkBack(), true);
   assert.deepEqual(route.value, at);

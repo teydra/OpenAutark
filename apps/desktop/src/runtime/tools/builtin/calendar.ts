@@ -20,6 +20,7 @@ import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE, workHours } from '../../calendar/agent-view.ts';
 import { freeGaps } from '../../calendar/rules.ts';
+import { shutForAgent } from '../../calendar/meetings.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
 import { firstMeetingUrl, isMeetingUrl, meetingLink } from '../../../shared/model/meeting-addresses.ts';
@@ -103,7 +104,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; minutes?: number }
       return json({ ...span, busy, ...free, note: 'Busy times only: others read along here, so I read no titles.' });
     }
     const list = calendar.list(HUMAN_ID, range.from, range.to);
-    const entries = list.events.map((row) => agentEntry(row, row.taskId ? ctx.services.tasks.get(row.taskId) : undefined, list.tz));
+    const entries = list.events.filter((row) => !row.meetingId || !shutForAgent(ctx.services.db, row.meetingId, ctx.agent.id)).map((row) => agentEntry(row, row.taskId ? ctx.services.tasks.get(row.taskId) : undefined, list.tz));
     const untrusted = entries.some((entry) => entry.source === 'connected');
     const stale = behind ? staleText(behind.since, ctx.services.clock.now(), tz)
       : list.staleSources.length ? 'A connected calendar was not synced for over a day; it may miss appointments.' : undefined;

@@ -80,6 +80,13 @@ export class RpcClient {
     return this.calls.call<ResultOf<M>>((id) => port.postMessage(params === undefined ? { id, method } : { id, method, params }), { meta: method, deadline: timeoutMs });
   }
 
+  /** A call of a page main shows out of sight (main/plugin-look.ts): the runtime serves it with a page's rights, never with main's. */
+  pageCall(method: string, params: unknown, timeoutMs = this.defaultTimeoutMs): Promise<unknown> {
+    const port = this.port;
+    if (!port) return Promise.reject(new WorkforceError('unavailable', 'The runtime is not running.'));
+    return this.calls.call<unknown>((id) => port.postMessage({ id, method, ...(params === undefined ? {} : { params }), page: true }), { meta: method, deadline: timeoutMs });
+  }
+
   on<E extends EventName>(event: E, listener: (data: EventMap[E]) => void): () => void {
     let set = this.listeners.get(event);
     if (!set) this.listeners.set(event, (set = new Set()));
@@ -105,6 +112,7 @@ export class RpcClient {
 
   private receive(frame: unknown): void {
     if (isEvent(frame)) {
+      if (frame.page) return; // a page's, and main listens for none
       for (const listener of this.listeners.get(frame.event) ?? []) {
         try { listener(frame.data); } catch { /* a listener bug must not break the client */ }
       }

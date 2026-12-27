@@ -81,7 +81,8 @@ public final class PersonRulesTest {
         neutral[0] = 1;
         for (String no : new String[] { Crypto.b64url(neutral), otherwise(sig), sig + "A", "" }) check(!Keys.signedBy(never, a, "a text", no), "no signature");
         for (int again = 0; again < 2; again++) check(Keys.isKey(noPoint) && !Keys.signedBy(all, noPoint, "a text", sig), "a key that is no point, asked again too");
-        for (int i = 0; i < 2_100; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 2_000, "the keys it remembers do not pile up");
+        for (int i = 1; i <= 3_900; i++) Keys.ORDINARY.add(BigInteger.valueOf(-i)); // as if that many points had been seen: no point is below 0
+        for (int i = 0; i < 200; i++) check(Keys.signedBy(all, pub("one of many " + i), "a text", sig) && Keys.ORDINARY.size() <= 4_000, "what it remembers does not pile up");
         check(Keys.signedBy(LIBRARY, a, "a text", sig), "a key it had forgotten");
         // { byte, value, 1 inside }: 32 bytes that only begin like the neutral point, as the PC's own arithmetic answers them.
         int[][] almost = { { 0, 0, 0 }, { 0, 1, 1 }, { 0, 2, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 2, 1, 0 }, { 15, 1, 0 }, { 15, 2, 1 }, { 30, 1, 0 }, { 30, 3, 1 }, { 31, 1, 0 } };

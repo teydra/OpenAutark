@@ -11,8 +11,10 @@
 // the reading that comes next.
 // Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
+import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
+import { said } from '../../shared/text/plugin-label.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
@@ -28,6 +30,17 @@ import { pieces } from './spoken-words.ts';
 const DICTATED: ReadonlySet<Want> = new Set(['tell', 'add', 'task', 'note']);
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
+
+/** The same words are read once in one request: its one deadline has no room for a second reading of them. */
+export function readOnce(model: ReadSpoken): ReadSpoken {
+  const given = new Map<string, ReturnType<ReadSpoken>>();
+  return (ask) => {
+    const key = JSON.stringify({ ...ask, by: 0, now: 0 });
+    const reading = given.get(key) ?? model(ask);
+    given.set(key, reading);
+    return reading;
+  };
+}
 
 const PURPOSE = 'spoken';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
@@ -106,8 +119,8 @@ export function spokenPlaces(s: PlaceDeps, targets: readonly CallTarget[], words
     const label = target.label.replace(/^\d+\. /, '');
     return { kind: 'chat', id: target.id, name: target.name, label: role ? `${label}, ${role}` : label, ...(target.people ? { people: true } : {}) };
   });
-  const tasks = new Map<string, Pick<Task, 'title' | 'assigneeId'>>();
-  const add = (rows: readonly Pick<Task, 'id' | 'title' | 'assigneeId'>[]) => { for (const row of rows) if (!tasks.has(row.id)) tasks.set(row.id, row); };
+  const tasks = new Map<string, Pick<Task, 'title' | 'createdBy' | 'assigneeId'>>();
+  const add = (rows: readonly Pick<Task, 'id' | 'title' | 'createdBy' | 'assigneeId'>[]) => { for (const row of rows) if (!tasks.has(row.id)) tasks.set(row.id, row); };
   try {
     if (s.db) add(relatedWork({ db: s.db, tasks: s.tasks }, words, TASKS_NAMED));
     if (s.tasks) {
@@ -117,5 +130,5 @@ export function spokenPlaces(s: PlaceDeps, targets: readonly CallTarget[], words
   } catch (error) {
     s.log?.warn('open tasks not read for spoken words', { error: error instanceof Error ? error.message : 'unknown' });
   }
-  return [...chats, ...[...tasks].map(([id, { title, assigneeId }]): SpokenPlace => ({ kind: 'task', id, name: title, label: title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS), ...(isPersonId(assigneeId) ? { people: true } : {}) }))];
+  return [...chats, ...[...tasks].map(([id, { title, createdBy, assigneeId }]): SpokenPlace => ({ kind: 'task', id, name: title, label: isPluginAuthor(createdBy) ? said(createdBy, title, TITLE_CHARS) : title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS), ...(isPersonId(assigneeId) ? { people: true } : {}) }))];
 }

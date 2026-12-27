@@ -24,6 +24,7 @@
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 import { pictureAgent } from './picture-leg.ts';
+import type {} from './call-record-methods.ts'; // calls.record* augments Methods only; no runtime import on the guest page
 
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
@@ -172,6 +173,8 @@ export type CallState = 'ringing' | 'running' | 'missed' | 'declined' | 'ended';
 
 /** Lines a call row keeps (the newest) and characters of one line's text. */
 export const CALL_LINES = 120;
+/** So many speakers of a recording get a file of their own: what its message takes beside the mix and the transcript. */
+export const TRACKS_MAX = 18;
 export const CALL_LINE_TEXT = 1000;
 
 /** The call a row is the record of (its meta.call with lines), else undefined. */
@@ -368,7 +371,8 @@ declare module './chat.ts' {
     /** A line said in a call (CallLineMeta), or – on the call's own quiet row – the call itself (CallRecord). */
     call?: CallLineMeta | CallRecord;
     /** The message a call's recording became (runtime/calls/recording.ts): a model's summary of what everyone said – data, never its author's own words. */
-    recording?: { id: string };
+    /** `tracks`: the attached files that are one speaker's own sound (their words are in the transcript). */
+    recording?: { id: string; tracks?: string[] };
   }
   interface SpeechMeta {
     /** Said in a live conversation (not dictated into the composer): never folded into a running turn. */
@@ -390,25 +394,12 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
+      params: { conversationId: string; chatRef?: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean; /** 21.1.69: answering a ring – only on the PC that rang: another PC refuses it (conflict, details.rang = that PC) while the PC that rang is reachable. Absent: answered here. */ there?: boolean; /** 7.1.9: this device's stay in the call – a new id for each Join, the same one until its hang-up; an older PC refuses it (bad_request). */ stay?: string };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
-      result: { callId: string; holder: string; say?: string; joined?: true; own?: true; sound?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
+      result: { callId: string; holder: string; chatRef?: string; say?: string; joined?: true; own?: true; sound?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
     /** This device leaves its call; the call ends with the last device in it (its row gets endedAt). */
     'calls.end': { params: { callId: string; /** The stay that is over (calls.start); a newer one stays in. */ stay?: string; /** Nobody hung up (7.1.13): this device's start failed, so it goes out as one whose connection closed; other people's call goes on. */ dropped?: true }; result: { ok: true } };
-    /**
-     * C38: this page shows when a meeting is recorded. It says so first on every connection; a page that does not (an app
-     * from before recording) counts as one whose person cannot see it, and then nothing is recorded.
-     */
-    'calls.showsRecording': { params: void; result: { ok: true } };
-    /** C38: this PC records the call it is in; answers once everyone in it can see that. `wish`: what the summary should hold. */
-    'calls.recordStart': { params: { conversationId: string; callId: string; wish?: string }; result: { id: string } };
-    /** The next bytes of the mixed sound (base64). */
-    'calls.recordAudio': { params: { id: string; data: string }; result: { ok: true } };
-    /** The next sound of one person's turn (base64, 16 kHz PCM16), `at` ms into the recording; `done` closes the turn. */
-    'calls.recordSpeech': { params: { id: string; turn: number; name: string; at: number; data?: string; done?: boolean }; result: { ok: true } };
-    /** The recording ends; its sound, transcript and summary come into the call's chat. */
-    'calls.recordStop': { params: { id: string }; result: { ok: true } };
     /** B-081: the person says no to a ringing call (any device): the row ends declined and the agent hears it. */
     'calls.decline': { params: { callId: string }; result: { ok: true } };
     /** B-081: the ringing and running calls (also pushed as the event calls.live on topic chats). */
@@ -420,7 +411,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; chatRef?: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */

@@ -7,7 +7,7 @@
 import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
 
 /** By chat (never one for all: a take started elsewhere while one is still transcribing must not take its place); no `at`: append. */
-export const targets = new Map<string, { before: string; at: DictationTarget | null }>();
+export const targets = new Map<string, { before: string; at: DictationTarget | null; chatRef?: string }>();
 
 /** The take's place in the draft as it reads now; null: at its end. */
 export function placeOf(key: string, text: string): DictationTarget | null {

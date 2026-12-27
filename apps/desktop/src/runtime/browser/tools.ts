@@ -23,6 +23,7 @@
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
+import { gotchaAction, gotchaNeeds } from '../tools/builtin/gotcha.ts';
 import { imageOutput } from '../computer/tools.ts';
 import { DEFAULT_MOTION, MOTION_STYLES, type MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { BATCH_MAX, type BatchOutcome, type BatchStep, type BrowserService } from './service.ts';
@@ -44,6 +45,7 @@ import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { inspectTools } from './inspect-tools.ts';
 import { snapshotTool } from './snapshot-tool.ts';
+import { moonTool } from './moon-tool.ts';
 import { secretTools } from './secret-tools.ts';
 import { otherPcTabs } from './other-pc-tabs.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -224,20 +226,20 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open', replaces: { 'browser.navigate': true },
-    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
+    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. A tab I opened in a person's browser I close (browser.tabs) once nobody needs it, so theirs stays tidy. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1, maxLength: 4000, description: 'A stored link with a token works as secret://<id>.' },
-        newTab: { type: 'boolean', description: 'Else the current tab (in chat or global: my preview tab).' },
+        newTab: { type: 'boolean', description: 'Else my own current tab (in chat or global: my preview tab).' },
         tab: TAB_PROP,
         where: { ...WHERE_PROP, enum: [...WHERE_PROP.enum, 'chrome'], description: 'Default where I last worked here.' },
       },
       required: ['url'], additionalProperties: false,
     },
     category: 'read', remote: true, waitsOn: 'page',
-    needs: { gate: 'web', web: 'open' },
-    describe: (args) => ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
+    needs: { gate: 'web', web: 'open', more: gotchaNeeds },
+    describe: (args) => gotchaAction(args.url) ?? ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
     async run(args, ctx) {
       const { text: url, mask } = await typedText(ctx, args.url); // a stored link opens with its value; the handle stays in the output
       if (args.where === 'chrome') {
@@ -252,7 +254,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
         const result = await sideCall(ctx, { action: 'open', url, ...(newTab === undefined ? {} : { newTab }), ...sideOn(ctx, place, on) });
         const page = sidePage(result);
         const head = result.shown === false ? notShown(place) : undefined; // 6A2/8-1.13: never "it is in your pane" when it is not
-        return { ...text(mask(pageText(ctx, place, page, result.text ?? '', head))), structured: { url: mask(page.url), tab: page.tab, ...(result.shown === undefined ? {} : { shown: result.shown }) } };
+        const tidy = result.leftovers?.length ? `\nYou still have ${result.leftovers.length} other tabs of your own open here (${result.leftovers.join(', ')}): close those you no longer need with browser.tabs. Tabs that are not yours stay open.` : '';
+        return { ...text(mask(pageText(ctx, place, page, result.text ?? '', head)) + tidy), structured: { url: mask(page.url), tab: page.tab, ...(result.shown === undefined ? {} : { shown: result.shown }) } };
       }
       const state = await browser.open(ctx.agent.id, { url, newTab: args.newTab, tab: args.tab, use: useOf(ctx) });
       return { ...text(mask(pageText(ctx, place, state, state.snapshot))), structured: { url: mask(state.url), tab: state.tab } };
@@ -309,10 +312,10 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  const tabs = defineTool<{ close?: string; activate?: string; where?: On['where'] }>({
+  const tabs = defineTool<{ close?: string; activate?: string; asked?: boolean; where?: On['where'] }>({
     name: 'browser.tabs',
-    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I also see that area's tabs on the person's other PCs, which is what the people there have open.",
-    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
+    description: "Lists the open tabs and recent downloads, closes a tab or switches to one of mine. In chat and global I close only tabs listed as yours (I opened them and nobody else took them over); another one only when the person asked me to (asked: true). There I also see that area's tabs on the person's other PCs, which is what the people there have open.",
+    inputSchema: { type: 'object', properties: { close: { ...TAB_ID, description: 'A tab to close.' }, asked: { type: 'boolean', description: 'The person asked me to close this tab, though it is not mine.' }, activate: { ...TAB_ID, description: 'One of my tabs to switch to.' }, where: WHERE_PROP }, additionalProperties: false },
     category: 'read', remote: true,
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => ({ summary: args.close ? `Close tab ${args.close}` : 'List browser tabs', reversible: true, external: false }),
@@ -321,8 +324,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       if (place !== 'own') {
         if (args.activate) throw new Error('Pass tab to work in another of these tabs.');
         const { space } = sideOn(ctx, place, {});
-        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space } : { action: 'tabs', space });
-        const lines = (result.tabs ?? []).map((tab) => `- ${tab.id}${tab.active ? ' (the person looks at it)' : ''} · ${tab.url} · "${tab.title}"${tab.by ? ` · opened by ${tab.by}` : ''}`);
+        const result = await sideCall(ctx, args.close ? { action: 'close', tab: args.close, space, ...(args.asked ? { asked: true } : {}) } : { action: 'tabs', space });
+        const lines = (result.tabs ?? []).map((tab) => `- ${tab.id}${tab.active ? ' (the person looks at it)' : ''} · ${tab.url} · "${tab.title}"${tab.mine ? ' · yours' : tab.by ? ` · opened by ${tab.by}` : ''}`);
         const others = args.close ? [] : otherPcTabs(ctx.services, space ?? GLOBAL_SPACE);
         return { ...text([lines.length ? lines.join('\n') : 'No open tabs.', ...others].join('\n')), structured: { tabs: result.tabs ?? [] } };
       }
@@ -334,5 +337,5 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     },
   });
 
-  return [open, snapshotTool(browser, places), act, screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
+  return [open, snapshotTool(browser, places), act, moonTool(browser, places), screenshot, tabs, ...inspectTools(browser, places), ...secretTools(browser)];
 }

@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { NO_LISTENER } from '../../../src/runtime/decision/listener.ts';
 import { AUDIO_INPUT_BYTES } from '../../../src/runtime/engines/http/base.ts';
@@ -72,6 +72,45 @@ test('media.listen: a local listener hears the MP3 as input_audio and answers; f
   } finally { await t.close(); }
 });
 
+test('media.listen: a render by path gets the file gate, not a chat post; private blobs and duplicates stay private', async () => {
+  const t = await listenSetup(localListener);
+  try {
+    const ctx = t.ctx();
+    const workspace = t.temp.dir;
+    Object.assign(ctx.services.paths, { workspace, blobs: path.join(workspace, 'blobs') });
+    writeFileSync(path.join(workspace, 'mix.wav'), wav(2000));
+    const { action, out } = await call({ path: 'mix.wav', ...QUESTION }, ctx);
+    assert.equal(action.external, false);
+    assert.equal(out.isError, undefined, textOf(out));
+    assert.equal((out.structured as Result).answer, 'A calm solo piano.');
+    const ops = await t.put(wav(1200), 'ops.wav');
+    t.attach(t.other.id, ops);
+    await t.media.idle();
+    writeFileSync(path.join(workspace, 'same.wav'), wav(1200));
+    for (const target of ['same.wav', path.join(workspace, 'blobs', ops.id)]) {
+      assert.match(textOf((await call({ path: target, ...QUESTION }, ctx)).out), /only listen to media of chats/);
+    }
+    assert.match(textOf((await call({ file: ops.id, path: 'mix.wav', ...QUESTION }, ctx)).out), /Pass one/);
+    assert.equal(t.chats().length, 1);
+  } finally { await t.close(); }
+});
+
+test('media.listen: a local fallback on a path never transcribes the file, even with speech to text ready', async () => {
+  const t = await listenSetup({ accounts: localListener.accounts, models: () => [model('vllm:llama-3.1-8b', 'acc_local')] });
+  try {
+    const ctx = t.ctx();
+    let calls = 0;
+    Object.assign(ctx.services.paths, { workspace: t.temp.dir, blobs: path.join(t.temp.dir, 'blobs') });
+    Object.assign(ctx.services, { stt: { state: () => 'ready', hearFile: async () => { calls++; return { text: 'Not requested.' }; } } });
+    writeFileSync(path.join(t.temp.dir, 'mix.wav'), wav(4000));
+    const { out } = await call({ path: 'mix.wav', start: 1, end: 2, ...QUESTION }, ctx);
+    assert.equal(out.isError, undefined, textOf(out));
+    assert.match((out.structured as Record<string, string>).transcriptNote, /media\.transcribe/);
+    assert.equal(calls, 0);
+    assert.deepEqual(t.spends, []);
+  } finally { await t.close(); }
+});
+
 test('media.listen: other chats and files it cannot hear here fail clearly without a request; without a listening model it hears locally', async () => {
   const t = await listenSetup(localListener);
   const deaf = await listenSetup({ accounts: localListener.accounts, models: () => [model('vllm:llama-3.1-8b', 'acc_local')] });
@@ -122,6 +161,14 @@ test('media.listen: a pay-per-use listener asks the gate with an estimate and bo
     respond: (_req, res) => answer('Upbeat synth pop at about 120 BPM.', { cost: 0.0042 })(res),
   });
   try {
+    const ctx = t.ctx();
+    Object.assign(ctx.services.paths, { workspace: t.temp.dir });
+    writeFileSync(path.join(t.temp.dir, 'intro.wav'), wav(1500));
+    const local = await call({ path: 'intro.wav', ...QUESTION }, ctx);
+    assert.equal(local.action.external, false);
+    assert.match(textOf(local.out), /pay-per-use model/);
+    assert.equal(t.chats().length, 0);
+    assert.deepEqual(t.spends, []);
     const song = await t.put(mp3Cbr(960_000), 'demo.mp3'); // 2303 frames of 26 ms: 60.2 s
     t.attach(t.chat.id, song);
     await t.media.idle();
@@ -205,11 +252,11 @@ test('media.listen is a read built-in that says what it answers and where the wo
   assert.ok(builtinTools().some((entry) => entry.name === 'media.listen'));
   assert.equal(listenTool.category, 'read');
   assert.match(listenTool.description, /^Listens to a stored recording or video and answers my question about its sound\./);
-  assert.match(listenTool.description, /Without a listening model this PC returns sound tags with times and the transcript\. For the words alone, media\.transcribe is the tool\./);
+  assert.match(listenTool.description, /Without a listening model this PC returns sound tags with times and any saved transcript\. For the words alone, media\.transcribe is the tool\./);
   assert.doesNotMatch(listenTool.description, /ffmpeg|convert/i);
   assert.match((listenTool.inputSchema as { properties: { end: { description: string } } }).properties.end.description, /at most 5 minutes after start/);
-  assert.deepEqual((listenTool.inputSchema as { required: string[] }).required, ['file', 'question']);
-  assert.deepEqual(Object.keys((listenTool.inputSchema as { properties: object }).properties), ['file', 'question', 'start', 'end']);
+  assert.deepEqual((listenTool.inputSchema as { required: string[] }).required, ['question']);
+  assert.deepEqual(Object.keys((listenTool.inputSchema as { properties: object }).properties), ['file', 'path', 'question', 'start', 'end']);
   assert.equal(listenUsd(100), 0.11); // e.g. the longest 400 KB of unknown length can play (32 kbit/s)
   assert.equal(listenUsd(1), 0.02);
   assert.equal(listenUsd(0), 0.01);

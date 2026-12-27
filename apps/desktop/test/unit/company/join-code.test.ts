@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { World, settle, type Dev } from './rig.ts';
 import { INVITE_TTL_MS, inviteText, readInvite } from '../../../src/shared/company/index.ts';
 import { Invites, INVITES_OPEN_MAX } from '../../../src/runtime/remote/invites.ts';
-import { NO_INVITE_DEVICE } from '../../../src/runtime/remote/join.ts';
+import { NO_INVITE_DEVICE } from '../../../src/runtime/remote/find.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 async function companyOf() {

@@ -2,7 +2,7 @@
 // as the normal chat: openTask(id) is the one door): ordinary chats in the store open; the app-owned anchor chats – the task
 // center's Inbox and the To-do chat – never do, also once a conversation.upserted event or a lookup has put them into the
 // store, so their tasks open as the task instead. The open task is the route's #/tasks/<id> – opened from anywhere it is a
-// history entry Back closes, a switch to another task replaces it, closeTask returns to where the person came from (a chat,
+// history entry Back closes, a wide layout's switch to another task replaces it, closeTask returns to where the person came from (a chat,
 // the page, a link), and only a cold start straight into a task falls back to the Tasks page in place. An open ask asked in
 // a chat opens that chat at its line ("Can't do…" opens the task's own chat); a part
 // opens its task's room at its line (jumpToMessage only names the line: MessageList pages to it).
@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary, SystemChat } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
+import { isMobile } from '../../../src/ui/lib/platform.ts';
 import { parseRoute } from '../../../src/ui/lib/router.ts';
 import { focusMessage } from '../../../src/ui/lib/shell-state.ts';
 import { conversations, route } from '../../../src/ui/lib/store.ts';
@@ -152,6 +153,19 @@ test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), anoth
   openTask(A);
   (globalThis as unknown as { history: History }).history.back();
   assert.equal(open(), null, 'Back closes it the same way');
+});
+
+test('on a phone a task opened from another task returns there first, then to the original chat', (t) => {
+  const prior = isMobile.peek();
+  t.after(() => { isMobile.value = prior; });
+  isMobile.value = true;
+  startAt('#/chat/ch_lea');
+  openTask(A);
+  openTask(B);
+  assert.equal(autarkBack(), true);
+  assert.equal(open(), A);
+  closeTask();
+  assert.equal(location.hash, '#/chat/ch_lea');
 });
 
 test('a cold start straight into a task (a notification, a link from outside): closeTask shows the Tasks page in place', () => {

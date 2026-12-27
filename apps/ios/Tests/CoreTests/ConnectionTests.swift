@@ -1,6 +1,7 @@
 // Owns: the phone's whole path in this process – the meeting server's protocol 2 (RelayLink: the certificate in the hello, the company's
-// devices shown, find by Company ID or My ID with each certificate checked), pairing by code (PhonePairing, RemotePair: the 4 digits on
-// both screens, the grant, the wait that survives a lost socket), then PhoneConnection holding a channel to every device of the company
+// devices shown, find by Company ID or My ID with each certificate checked), pairing as after a scanned link (PhonePairing, RemotePair: the 4
+// digits on both screens, the grant, the wait that survives a lost socket; which company it takes, and nine digits typed: PairCompanyTests),
+// then PhoneConnection holding a channel to every device of the company
 // and the page's frames on one of them, and what happens when the server, a device or the link goes away; a device below link protocol 3
 // and a phone paired before (it enrols once). The meeting server and the devices are stand-ins written from the desktop sources
 // (TestSupport); what only a real PC, relay and device can prove is listed in apps/ios/README.md.
@@ -168,7 +169,7 @@ final class PairingAndConnectionTests: XCTestCase {
         return World(relay: relay, company: company, pc: pc)
     }
 
-    /// Pairs the way the app does (the code, accept on a device of the company) and returns what the app would keep.
+    /// Pairs the way the app does with a scanned link (the code, accept on a device of the company) and returns what the app would keep.
     private func pair(_ w: World, code: String? = nil, accept: Bool = true, pairing: Pairing = Pairing()) throws -> Paired {
         let codes = Locked([String]())
         let done = Future<Paired>()
@@ -176,8 +177,8 @@ final class PairingAndConnectionTests: XCTestCase {
         spawn("pair-test") {
             do {
                 done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: " \(typed.prefix(3)) \(typed.dropFirst(3).prefix(3))-\(typed.suffix(3)) ",
-                                                    name: "Alex' iPhone", pairing: pairing, connector: w.relay,
-                                                    codes: { code, name, joining in codes.with { $0.append("\(code)|\(name)|\(joining)") } }))
+                                                    company: w.company.pub, name: "Alex' iPhone", pairing: pairing, connector: w.relay,
+                                                    codes: { code, name, joining, _ in codes.with { $0.append("\(code ?? "-")|\(name)|\(joining)") } }))
             } catch { done.fail(error) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }
@@ -210,10 +211,10 @@ final class PairingAndConnectionTests: XCTestCase {
     func testNoDeviceOnlineUnderThatCodeAndATypo() {
         let w = world()
         let pairing = Pairing()
-        XCTAssertThrowsError(try PhonePairing.pair(relay: "wss://relay.test/autark", code: FakeCompany().companyId, name: "x", pairing: pairing, connector: w.relay, codes: { _, _, _ in })) {
+        XCTAssertThrowsError(try PhonePairing.pair(relay: "wss://relay.test/autark", code: FakeCompany().companyId, name: "x", pairing: pairing, connector: w.relay, codes: { _, _, _, _ in })) {
             XCTAssertEqual(($0 as? AutarkError)?.message, PhonePairing.notFound)
         }
-        XCTAssertThrowsError(try PhonePairing.pair(relay: "wss://relay.test/autark", code: "12345", name: "x", pairing: pairing, connector: w.relay, codes: { _, _, _ in })) {
+        XCTAssertThrowsError(try PhonePairing.pair(relay: "wss://relay.test/autark", code: "12345", name: "x", pairing: pairing, connector: w.relay, codes: { _, _, _, _ in })) {
             XCTAssertEqual(($0 as? AutarkError)?.message, "Enter the 9-digit Company ID or My ID.")
         }
     }
@@ -224,7 +225,7 @@ final class PairingAndConnectionTests: XCTestCase {
         let codes = Locked([String]())
         let done = Future<Bool>()
         spawn("pair-cancel") {
-            do { _ = try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _ in codes.with { $0.append(c) } }); done.complete(true) }
+            do { _ = try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, company: w.company.pub, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _, _ in codes.with { $0.append(c ?? "-") } }); done.complete(true) }
             catch { done.complete(false) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }
@@ -241,7 +242,7 @@ final class PairingAndConnectionTests: XCTestCase {
         let codes = Locked([String]())
         let done = Future<Paired>()
         spawn("pair-lost") {
-            do { done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _ in codes.with { $0.append(c) } })) }
+            do { done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, company: w.company.pub, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _, _ in codes.with { $0.append(c ?? "-") } })) }
             catch { done.fail(error) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }
@@ -260,7 +261,7 @@ final class PairingAndConnectionTests: XCTestCase {
         let codes = Locked([String]())
         let done = Future<Bool>()
         spawn("pair-lost-cancel") {
-            do { _ = try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _ in codes.with { $0.append(c) } }); done.complete(true) }
+            do { _ = try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId, company: w.company.pub, name: "x", pairing: pairing, connector: w.relay, codes: { c, _, _, _ in codes.with { $0.append(c ?? "-") } }); done.complete(true) }
             catch { done.complete(false) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }
@@ -287,7 +288,7 @@ final class PairingAndConnectionTests: XCTestCase {
         let codes = Locked([String]())
         let done = Future<Paired>()
         spawn("pair-myid") {
-            do { done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.personalId(2), name: "x", pairing: Pairing(), connector: w.relay, codes: { _, _, joining in codes.with { $0.append(joining) } })) }
+            do { done.complete(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.personalId(2), company: w.company.pub, name: "x", pairing: Pairing(), connector: w.relay, codes: { _, _, joining, _ in codes.with { $0.append(joining) } })) }
             catch { done.fail(error) }
         }
         eventually(5, "code shown") { !codes.value.isEmpty }

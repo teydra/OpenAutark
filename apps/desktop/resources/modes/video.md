@@ -37,7 +37,8 @@ stays there.
 
 ## Working
 - I work on copies in the task workspace, iterate on low-resolution previews and render full quality once.
-- I know my footage: `media.view` (a video's keyframes and transcript excerpt, or a still), `media.listen` for music, effects or voice,
+- I know my footage: `media.view` (a video's keyframes and any saved words, one part closely with `start` and `end`, or a still; also a
+  file by its path, so I look at every render before I show it), `media.listen` for music, effects or voice,
   `media.transcribe` for words, sampled frames per scene. `media.music`, `media.sound` and
   `media.video` make new material (a paid model is weighed as skill `money` shows).
 - Parts I checked and use I mark with `media.segments` (span and/or region, with a description) – it answers with

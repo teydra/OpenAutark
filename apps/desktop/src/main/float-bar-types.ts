@@ -60,8 +60,14 @@ export interface FloatView {
   text: string;
   note?: string;
   done?: boolean;
+  /** A post is on its way: the field waits. */
+  sending?: true;
   /** The icon was clicked while it is out: pulse, so the person sees where it is. */
   here?: boolean;
+  /** "Hey Autark" is on: the page listens and shows it (float-hey.ts). */
+  ear?: true;
+  /** Words "Hey Autark" just added to the text, numbered: a field being typed in is not redrawn, so the page adds them itself. */
+  add?: { n: number; words: string };
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
   quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
@@ -81,8 +87,9 @@ export type FloatAction =
   | { act: 'take'; on: boolean } // the page has a recording main has not heard yet, or no longer
   | { act: 'hear'; wav: string }
   | { act: 'unhear' }
-  | { act: 'send'; text: string; call?: boolean }
+  | { act: 'send'; text: string; call?: boolean; bare?: boolean } // bare: only the words (float-hey.ts)
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
+  | { act: 'ear'; pcm: string } // a piece of the listening microphone (float-hey.ts), never a take
   | { act: 'hide' } | { act: 'app' }
   | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };

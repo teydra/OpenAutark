@@ -248,12 +248,41 @@ public final class TodoTest {
         check(TodoPlace.droppedAtEdge(10, 1080, 42) && TodoPlace.droppedAtEdge(1050, 1080, 42) && !TodoPlace.droppedAtEdge(540, 1080, 42) && !TodoPlace.droppedAtEdge(43, 1080, 42));
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
-        int[] right = TodoPlace.panel(20, 300, 120, 700, 400, 1080, 2400); // dot on the left: the panel opens to its right
-        check(right[0] == 20 && right[1] == 300);
-        int[] left = TodoPlace.panel(940, 300, 120, 700, 400, 1080, 2400); // dot on the right: the panel ends at its right edge
-        check(left[0] == 360 && left[1] == 300);
-        int[] low = TodoPlace.panel(940, 2300, 120, 700, 400, 1080, 2400); // near the bottom: whole on the screen
-        check(low[1] == 2000);
+        // the opening panel: its mark (72 px in from a side, 66 under the top, 72 above the bottom) stays over the dot's middle
+        int[] right = TodoPlace.openSide(20, 120, 700, 600, 72, 1080); // dot on the left: the panel opens to its right
+        check(right[0] == 8 && right[1] == 700 && right[2] == 1);
+        int[] left = TodoPlace.openSide(940, 120, 700, 600, 72, 1080); // dot on the right: the mark at the panel's right
+        check(left[0] == 372 && left[0] + left[1] - 72 == 1000 && left[2] == 0);
+        int[] middle = TodoPlace.openSide(360, 120, 792, 600, 72, 1080); // neither side holds the whole width: the roomier one, narrower
+        check(middle[2] == 1 && middle[0] + 72 == 420 && middle[1] == 732);
+        int[] past = TodoPlace.openSide(520, 120, 792, 600, 72, 1080); // right of the middle: the same to the left
+        check(past[2] == 0 && past[0] + past[1] - 72 == 580 && past[1] == 652 && past[0] == 0);
+        int[] edge = TodoPlace.openSide(0, 120, 700, 600, 72, 1080); // flush at the edge: whole on the screen, 12 px off
+        check(edge[0] == 0 && edge[1] == 700);
+        for (int x = 0; x <= 960; x += 8) { // wherever the dot is: on the screen, and the mark over its middle
+            int[] at = TodoPlace.openSide(x, 120, 792, 600, 72, 1080);
+            int mark = at[2] == 1 ? at[0] + 72 : at[0] + at[1] - 72;
+            check(at[0] >= 0 && at[0] + at[1] <= 1080 && at[1] >= 540 && Math.abs(mark - (x + 60)) <= 12);
+        }
+        int[] slim = TodoPlace.openSide(420, 120, 792, 700, 72, 1000); // a narrow screen: the button row keeps its width
+        check(slim[1] == 700 && slim[0] >= 0 && slim[0] + slim[1] <= 1000);
+        int[] top = TodoPlace.openTop(300, 120, 400, 66, 72, 0, 2400);
+        check(top[0] == 294 && top[1] == 0); // the mark at 360, the dot's middle
+        int[] low = TodoPlace.openTop(2200, 120, 400, 66, 72, 0, 2400); // near the bottom: the head goes under the rest
+        check(low[1] == 1 && low[0] + 400 - 72 == 2260);
+        int[] lowest = TodoPlace.openTop(2280, 120, 400, 66, 72, 0, 2400);
+        check(lowest[1] == 1 && lowest[0] == 2000);
+        int[] tall = TodoPlace.openTop(1200, 120, 1900, 66, 72, 0, 2400); // fits neither way: head on top, moved up
+        check(tall[1] == 0 && tall[0] == 500);
+        // a turned screen: the dot keeps its side and its share of the height
+        int[] turned = TodoPlace.turned(948, 1140, 120, 1080, 2400, 2400, 1080);
+        check(turned[0] == 2268 && turned[1] == 480);
+        int[] back = TodoPlace.turned(turned[0], turned[1], 120, 2400, 1080, 1080, 2400);
+        check(back[0] == 948 && back[1] == 1140);
+        int[] stays = TodoPlace.turned(24, 0, 120, 1080, 2400, 2400, 1080);
+        check(stays[0] == 24 && stays[1] == 0);
+        int[] same = TodoPlace.turned(948, 1140, 120, 1080, 2400, 1080, 2400);
+        check(same[0] == 948 && same[1] == 1140);
         check(TodoPlace.aboveKeyboard(100, 400, 2400) == 100); // already above the keyboard
         check(TodoPlace.aboveKeyboard(1500, 400, 2400) == Math.round(2400 * TodoPlace.ABOVE_KEYBOARD) - 400);
         check(TodoPlace.aboveKeyboard(1500, 2000, 2400) == 0);
@@ -722,7 +751,7 @@ public final class TodoTest {
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"send", "keep", "off"}));
         // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
         for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
-        for (String value : BubbleLock.ORDER) check(!BubbleLock.explain(value).isEmpty());
+        for (String value : BubbleLock.ORDER) check(!BubbleLock.sendLabel(value, false).isEmpty() && !BubbleLock.sendLabel(value, true).equals(BubbleLock.sendLabel(value, false)));
         check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
@@ -750,7 +779,8 @@ public final class TodoTest {
                 map("seq", 14.0, "priority", "important", "authorKind", "agent", "kind", "status", "state", "final", "body", "Status"),
                 map("seq", 15.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "streaming", "body", "schreibt"),
                 map("seq", 16.0, "priority", "normal", "authorKind", "agent", "kind", "text", "state", "final", "body", "normal"),
-                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"));
+                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"),
+                map("seq", 18.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", false, "meta", map("finished", true), "body", "✅ Erledigt"));
         check("Neuer: [Bericht](https://x.y) ist da".equals(BubbleQuick.newest(messages)) && BubbleQuick.newest(Arrays.asList(messages.get(5))) == null && BubbleQuick.newest(null) == null);
         // one line: no Markdown, no code blocks, no line breaks, cut at LINE_MAX
         check("Neuer: Bericht ist da".equals(BubbleQuick.line(BubbleQuick.newest(messages))));
@@ -789,7 +819,7 @@ public final class TodoTest {
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("if (showingSettings) renderSettings();") && render.indexOf("private void renderSettings()") < render.indexOf("this::cycleLock"));
         // Stanislaus, 20.12.2026: no way into the app from the list or an opened row – a tap opens it here to read and answer
-        check(render.contains("BubbleNow.top(row, now, zone)") && render.contains("BubbleNow.body(row),") && render.contains("listing == NOW ? ROW_LINES : 2, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
+        check(render.contains("BubbleNow.top(row, now, zone)") && render.contains("BubbleNow.body(row),") && render.contains("ROW_LINES, () -> enter(row))") && !render.contains("PhoneRoutes.task(row.id)") && !render.contains("openRoute(\"#/tasks\")") && render.contains("this::cycleLock") && render.contains("!quickReadable"));
         // R27 (#83): the lock-screen row changes in place, no dialog; no Tasks link (PR 864)
         check(!render.contains("quickLink(\"Tasks\"") && render.contains("quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true)") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));
@@ -804,7 +834,7 @@ public final class TodoTest {
         // the settings dialog: the App info entry, nothing changes while locked
         check(manifest.contains("android:name=\".phoneuse.BubbleSettings\" android:exported=\"true\"") && manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
         check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("choose(place, ")
-                && settings.contains("setSingleChoiceItems(") && settings.contains("BubbleLock.ORDER[which]"));
+                && settings.contains("BubbleLock.sendLabel(BubbleLock.ORDER[i], german)") && settings.contains("choose(place, BubbleLock.ORDER[i])"));
     }
 
     /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */

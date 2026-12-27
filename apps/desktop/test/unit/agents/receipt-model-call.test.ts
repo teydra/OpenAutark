@@ -5,6 +5,8 @@
 // the chat's context: a line written after the call's input, a line only offered to a running turn (steered, not yet
 // confirmed by a model request), a turn that failed or was interrupted, and the agent's own post all leave it at two thin
 // ticks. The agent's cursor that moves also announces 'sync.seen' (the ticks of a phone read again).
+// 25.12.2026 (26.1.15): that is the cursor, moved as the turn finishes. The mark a call sets while the turn runs, which holds also
+// when that turn fails or is stopped later, is tested in had-line.test.ts.
 // Real chats, real planTurn/finishTurn, a fake engine result; the UI's rule (receiptFor) reads the member list as the
 // window gets it – from the `conversation.upserted` events the chat service emits.
 // Owns: these assertions only. Never: real engines, timers or network.
@@ -57,7 +59,7 @@ test('a turn that failed leaves the line at two thin ticks – it comes again, n
   assert.equal(receiptFor(line, windowMembers(h, h.chat.id), (agentId) => agentId === h.tom.id, (agentId) => agentId === h.tom.id), 'delivered');
 });
 
-test('a turn that was interrupted had no complete model call: the line stays at two thin ticks and nothing is announced', async () => {
+test('finishing an interrupted turn moves no cursor: the line comes again and nothing is announced', async () => {
   const h = setup();
   const line = person(h, 'Please confirm with OK');
   const before = syncSeen(h);

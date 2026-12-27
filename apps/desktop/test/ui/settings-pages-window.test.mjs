@@ -6,7 +6,7 @@
 //     a value; with a list taller than the view a lower row's Edit brings the form into view; a .env through Choose file… (its
 //     plain setting skipped) and a dropped file go in (the drop tints, nothing moves); no value is ever on the page; every
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
-//   * Profile: a ring tone is chosen in its row, sounds once and is kept (wish 18.12.2026);
+//   * This Device: a ring tone is chosen in its row, sounds once and is kept (wish 18.12.2026);
 //   * Skills & memory: the library switch, and its change in the Security history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
 //   * Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
@@ -31,7 +31,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // CEO 17.12.2026: three groups – this device, this user, this company (ui/settings/sections.ts, the nav in its order).
-const PAGES = ['General', 'Security', 'Devices', 'Profile', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'About'];
+const PAGES = ['General', 'Security', 'Devices', 'Calendar', 'Meetings', 'Team', 'Models', 'Skills & memory', 'Secrets', 'Apps', 'Plugins', 'About'];
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -96,8 +96,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     assert.fail(`timed out: ${what}`);
   };
 
-  // Profile: the ring tone of an agent's call – three soft ones in a row under Sound; the chosen one sounds once.
-  await open('profile');
+  // This Device: the ring tone of an agent's call – three soft ones in a row under Sound; the chosen one sounds once.
+  await open('general');
   await page.evaluate(() => { const Real = AudioContext; window.tones = 0; window.AudioContext = class extends Real { constructor() { super(); window.tones += 1; } }; });
   const ringtone = page.getByRole('combobox', { name: 'Ringtone' });
   assert.equal((await ringtone.textContent())?.trim(), 'Bell');
@@ -382,7 +382,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);
-    for (const section of ['secrets', 'apps', 'devices', 'about']) {
+    for (const section of ['general', 'secrets', 'apps', 'plugins', 'devices', 'about']) {
       await open(section);
       await shot(`settings-${section}-${width}`);
       if (section === 'about') {

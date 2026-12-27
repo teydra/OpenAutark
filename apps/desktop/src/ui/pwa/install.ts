@@ -11,7 +11,7 @@ import { effect, signal } from '@preact/signals';
 import { platform } from '../lib/platform.ts';
 import { checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
-import { parseRoute, route } from '../lib/router.ts';
+import { navigate, parseRoute } from '../lib/router.ts';
 import { keepDeviceCopy } from './device-copy.ts';
 import { localPage } from './local-page.ts';
 import { watchPersonMark } from './person-access.ts';
@@ -45,10 +45,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
       if (data?.type === 'wf.wake') checkAlive(); // a push arrived: the socket must be live to bring it
       if (data?.type === 'wf.navigate' && data.url) {
         const target = new URL(data.url, location.origin);
-        if (target.hash) {
-          history.pushState(null, '', target.hash);
-          route.value = parseRoute(target.hash);
-        }
+        if (target.hash) navigate(parseRoute(target.hash)); // a screen of its own: Back returns to the one the notice was tapped over
       }
     });
     const refreshNotices = () => {
@@ -217,23 +214,34 @@ const PULL_TRIES = 4;
 /**
  * The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the
  * front; a failed pull tries again a few times (16.12.2026: before, it only warned and the chat could stay behind).
+ * At each link-up and each time it comes to the front, after the pull, it lets go what the PC removed as old meanwhile: the
+ * change list names no such line, and an event tells only of the chat on the screen.
  * It asks the browser to keep the store (16.12.2026): a "best-effort" store may be evicted, and the chats with it.
  */
-function keepPhoneStore(): void {
-  const units = localPage()?.units;
-  if (!units) return;
+export function keepPhoneStore(page = localPage()): void {
+  if (!page) return;
+  const { units } = page;
   void navigator.storage?.persist?.().catch(() => false);
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cleaned = false;
+  const dropOld = async (): Promise<void> => {
+    for (const { conversationId, chatRef, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before, chatRef);
+    cleaned = true;
+  };
   const pull = (): void => {
     clearTimeout(timer);
-    void units.pull().then(() => { tries = 0; }, (error: unknown) => {
+    void units.pull().then(() => {
+      tries = 0;
+      if (!cleaned) void dropOld().catch((error: unknown) => { console.warn('[units] old lines stay until the next pull', error); });
+    }, (error: unknown) => {
       console.warn('[units] not up to date yet', error);
       clearTimeout(timer);
       if (++tries <= PULL_TRIES) timer = setTimeout(pull, againIn(tries, PACE.link)); else tries = 0;
     });
   };
   rpc.serve('feed.changed', async () => { pull(); return { ok: true }; });
-  rpc.onOpen(pull);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) pull(); });
+  const whole = (): void => { cleaned = false; pull(); };
+  rpc.onOpen(whole);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) whole(); });
 }

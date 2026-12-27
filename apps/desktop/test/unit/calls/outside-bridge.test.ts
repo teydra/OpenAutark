@@ -17,7 +17,7 @@ const MEET = 'https://meet.google.com/abc-defg-hij';
 const ZOOM = 'https://zoom.us/j/81234567890';
 const PC = { key: 'desk', name: 'PC', signs: true as const };
 
-function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET) {
+function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Promise<MeetingTell> = () => ({ phase: 'in' }), link = MEET, settings: { room?: true; meeting?: 'restricted' } = { room: true }) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Ben' }, voice: { vocabulary: [] }, calls: {}, devices: {} }) } });
@@ -32,7 +32,7 @@ function setup(t: { after(fn: () => void): void }, look: () => MeetingTell | Pro
   const alone: string[] = [];
   const bridges = new Bridges(services, { log, meeting, warn: () => undefined, wait: () => new Promise((done) => { setImmediate(done); }), alone: (callId) => alone.push(callId) });
   t.after(() => bridges.stop());
-  const chat = h.chats.create({ title: 'Design sync', agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava', settings: { room: true } });
+  const chat = h.chats.create({ title: 'Design sync', agentIds: ['ag_ava'], humans: true, createdBy: HUMAN_ID, lead: 'ag_ava', settings });
   const setLink = (outsideLink: string) => { h.chats.update(chat.id, { settings: { outsideLink } }, 'human'); };
   if (link) setLink(link);
   const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 3_000 && !check(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(check(), what); };
@@ -101,13 +101,27 @@ test('no link, no seat; a link set in the call brings one, another link changes 
   assert.deepEqual(f.asked, []);
   f.setLink(MEET);
   await f.until(() => f.bridges.state(callId)?.phase === 'in', 'in Meet');
-  f.setLink(ZOOM);
-  await f.until(() => f.bridges.state(callId)?.service === 'Zoom' && f.outside(callId).length === 1 && f.bridges.state(callId)?.phase === 'in', 'in Zoom');
+  f.setLink('https://teams.live.com/meet/123456789');
+  await f.until(() => f.bridges.state(callId)?.service === 'Microsoft Teams' && f.outside(callId).length === 1 && f.bridges.state(callId)?.phase === 'in', 'in Teams');
   assert.deepEqual([f.opened().length, f.closed()], [2, 1]);
-  assert.equal(f.outside(callId)[0].name, 'Zoom');
+  assert.equal(f.outside(callId)[0].name, 'Microsoft Teams');
   f.setLink('');
   await f.until(() => f.closed() === 2, 'out');
   assert.deepEqual([f.bridges.state(callId), f.outside(callId), f.log.running().length], [undefined, [], 1], 'the call goes on');
+});
+
+test('Zoom keeps the link for people but never opens an automated seat, even on retry', async (t) => {
+  const f = setup(t, undefined, ZOOM);
+  const callId = f.log.start(f.chat.id, PC);
+  await f.idle();
+  const state = f.bridges.state(callId);
+  assert.equal(state?.phase, 'refused');
+  assert.match(state!.text, /Zoom blocks automated guests/);
+  assert.deepEqual(f.bridges.state(callId, 'https://app.zoom.us/wc/81234567890/join?from=pwa', true), state);
+  assert.deepEqual(f.told(), [state!.text]);
+  assert.deepEqual([f.asked, f.alone, f.outside(callId)], [[], [], []]);
+  f.setLink(MEET);
+  await f.until(() => f.outside(callId).length === 1, 'another provider can still join');
 });
 
 test('a join that fails is told once in plain words and not tried again by itself; asked for, it is', async (t) => {
@@ -155,4 +169,11 @@ test("the seat's name holds who is there, cut where a name field ends", () => {
   assert.equal(seatName([]), 'Autark call');
   const long = seatName(Array.from({ length: 12 }, (_, at) => `Person number ${at}`));
   assert.ok(long.length <= 60 && / \+\d+ \(Autark\)$/.test(long), long);
+});
+
+test('an invite-only meeting gets no seat: whoever the other service admitted does not come in by the link alone', async (t) => {
+  const f = setup(t, undefined, MEET, { meeting: 'restricted' });
+  const callId = f.log.start(f.chat.id, PC);
+  await f.idle();
+  assert.deepEqual([f.opened().length, f.outside(callId).length], [0, 0]);
 });

@@ -198,17 +198,32 @@ export function meetingPage(camera = false): void {
   let top: SeatWindow | null = null;
   try { top = window.top as SeatWindow; void top.location.href; } catch { top = null; } // a frame of another site has no seat
   const seat = top === here ? here.autarkSeat ??= make() : top?.autarkSeat;
-  if (!seat) return;
 
   const about = { deviceId: 'default', groupId: 'autark', kind: 'audioinput' as const, label: 'Autark' };
   const refuse = (name: string, text: string): Promise<never> => Promise.reject(new DOMException(text, name));
-  const all = camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
-  devices.enumerateDevices = async () => all.map((one) => ({ ...one, toJSON: () => one }));
-  devices.getUserMedia = async (wanted) => {
+  const all = !seat ? [] : camera ? [about, { ...about, deviceId: 'autark-names', kind: 'videoinput' as const }] : [about];
+  // Replaced on the prototype: a page calling MediaDevices.prototype.…call(…) would else reach this PC's real devices.
+  const give = (on: object, name: string, value: unknown): void => { Object.defineProperty(on, name, { configurable: true, writable: true, value }); };
+  const media = typeof MediaDevices === 'function' ? MediaDevices.prototype : devices;
+  give(media, 'enumerateDevices', async () => all.map((one) => ({ ...one, toJSON: () => one })));
+  give(media, 'getUserMedia', async (wanted?: MediaStreamConstraints) => {
+    if (!seat) return refuse('NotAllowedError', 'Permission denied');
     const tracks = [...(wanted?.audio ? seat.mic().getTracks() : []), ...(wanted?.video && camera ? [seat.camera()] : [])];
     return tracks.length ? new MediaStream(tracks) : refuse('NotFoundError', 'Requested device not found');
-  };
-  devices.getDisplayMedia = async () => seat.screen() ?? refuse('NotAllowedError', 'Permission denied');
+  });
+  give(media, 'getDisplayMedia', async () => seat?.screen() ?? refuse('NotAllowedError', 'Permission denied'));
+  if (typeof Navigator === 'function') for (const name of ['getUserMedia', 'webkitGetUserMedia']) { // the old callback form
+    if (name in Navigator.prototype) give(Navigator.prototype, name, (wanted: MediaStreamConstraints, done: (stream: MediaStream) => void, failed: (error: unknown) => void) => { void devices.getUserMedia(wanted).then(done, failed); });
+  }
+  if (!seat) return;
+  // The window may refuse the real permission; the invented devices are there all the same, and a page asks first.
+  if (typeof Permissions === 'function') {
+    const query = Permissions.prototype.query;
+    give(Permissions.prototype, 'query', function (this: Permissions, wanted: PermissionDescriptor) {
+      const mine = String(wanted?.name) === 'microphone' || (camera && String(wanted?.name) === 'camera');
+      return query.call(this, wanted).then((status) => (mine ? Object.defineProperty(status, 'state', { value: 'granted' }) : status));
+    });
+  }
   here.RTCPeerConnection = new Proxy(NativePeer, {
     construct(target, args, self) {
       const pc = Reflect.construct(target, args, self) as RTCPeerConnection;

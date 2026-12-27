@@ -34,6 +34,13 @@ public final class PhoneRoutes {
         return query < 0 ? route : route.substring(0, query);
     }
 
+    /** The script that opens `route` on a page that has only just loaded: in the place of its start screen, not after it, so Back
+     *  walks up from there (a chat: Chats) as from any link into a new page. A page already in use gets location.hash, and Back
+     *  returns to what it showed (ui/lib/router.ts). */
+    static String opening(String route) {
+        return "history.replaceState(history.state,'','" + route + "');dispatchEvent(new HashChangeEvent('hashchange'))";
+    }
+
     /** The chat that `route` calls (call), or null when it calls none. */
     static String called(String route) {
         String chat = "#/chat/", call = "?call=1";
@@ -53,6 +60,11 @@ public final class PhoneRoutes {
         int at = url == null ? -1 : url.indexOf('#');
         String hash = at < 0 ? null : url.substring(at);
         return hash != null && hash.matches("#/[A-Za-z0-9._~/-]{1,300}") ? hash : null;
+    }
+
+    /** Restore a person's place only on their own display, in the company it came from. */
+    static String restore(String place, String company, String screen, String current) {
+        return screen == null && company != null && company.equals(current) ? place : null;
     }
 
     /** A chat's route, or null for an id the route cannot carry as it is (also the bubble's quick area, phoneuse/TodoButton). */

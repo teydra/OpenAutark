@@ -2,6 +2,7 @@
 // Owns: offline staging, interrupted uploads and recipient changes. Never: real storage or a device.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 
 Object.assign(globalThis, { indexedDB: {} });
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -9,6 +10,10 @@ const { rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { session, loadSession, resetSessionLink } = await import('../../../src/ui/lib/session.ts');
 const { CHUNK_BYTES } = await import('../../../src/ui/lib/files.ts');
 const { stageFile, isLocalFile, saveLocalFile, uploadLocalFile, dropLocalFile, localFileBlob } = await import('../../../src/ui/lib/local-files.ts');
+
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+const first = { conversationId: 'a', chatRef: 'ref:a' }, other = { conversationId: 'b', chatRef: 'ref:b' };
+conversations.value = [first, other].map(({ conversationId: id, chatRef }) => ({ id, chatRef } as ConversationSummary));
 
 const disk = new Map<string, unknown>();
 let full = false;
@@ -21,7 +26,7 @@ Object.assign(pageStorage!, {
   async remove(key: string) { disk.delete(key); },
   async values() { return []; },
 });
-const owner = async () => { await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: [] })); };
+const owner = async () => { await loadSession(async () => ({ kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] })); };
 const calls: string[] = [];
 const ref = { id: 'a'.repeat(64), name: 'one.txt', mime: 'text/plain', size: 3 };
 let interrupt = false;
@@ -32,19 +37,20 @@ Object.assign(rpc, { call: async (method: string, params: Record<string, unknown
     return ref;
   }
   assert.equal(method, 'files.uploadChunk');
+  if (params.name === ref.name) assert.equal(params.dataBase64, 'b25l');
   if (interrupt) resetSessionLink();
   return params.final ? { file: ref } : {};
 } });
-const pick = () => stageFile(new File(['one'], ref.name, { type: ref.mime }), { conversationId: 'a' });
+const pick = () => stageFile(new File(['one'], ref.name, { type: ref.mime }), first);
 
 test('immediate offline chips, actual bytes persisted, one upload even if Send overtakes the draft save', async () => {
-  session.value = { kind: 'owner', secure: true, allowedMethods: [] }; // restored offline
+  session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] }; // restored offline
   rpc.status.value = 'closed';
   const file = pick(), second = pick();
   assert.ok(isLocalFile(file.fileId));
   assert.notEqual(file.fileId, second.fileId);
   assert.equal(file.name, ref.name);
-  await dropLocalFile(second.fileId);
+  await dropLocalFile(second.fileId, first.chatRef);
   assert.ok(!disk.has(second.fileId));
   await saveLocalFile(file.fileId);
   const bytes = (disk.get(file.fileId) as { blob: Blob }).blob;
@@ -52,23 +58,35 @@ test('immediate offline chips, actual bytes persisted, one upload even if Send o
   assert.equal(await (await localFileBlob(file.fileId))?.text(), 'one');
   assert.deepEqual(calls, []);
   rpc.status.value = 'open';
-  await assert.rejects(uploadLocalFile(file, 'a'), { code: 'unavailable' }); // no fresh session yet
+  await assert.rejects(uploadLocalFile(file, first), { code: 'unavailable' }); // no fresh session yet
   await owner();
-  await assert.rejects(uploadLocalFile(file, 'b'), /could not be recovered/);
+  await assert.rejects(uploadLocalFile(file, other), /could not be recovered/);
   assert.equal(calls.length, 0);
-  const both = await Promise.all([uploadLocalFile(file, 'a'), uploadLocalFile(file, 'a')]);
+  const both = await Promise.all([uploadLocalFile(file, first), uploadLocalFile(file, first)]);
   assert.deepEqual(both.map((item) => item.fileId), [ref.id, ref.id]);
-  assert.deepEqual(calls, ['files.upload']);
-  await loadSession(async () => ({ kind: 'device', device: 'other', secure: true, allowedMethods: [] }));
+  assert.deepEqual(calls, ['files.uploadChunk']);
+  await loadSession(async () => ({ kind: 'device', chatRefs: true, device: 'other', secure: true, allowedMethods: [] }));
   assert.equal(await localFileBlob(file.fileId), undefined);
-  await assert.rejects(uploadLocalFile(file, 'a'), /could not be recovered/);
+  await assert.rejects(uploadLocalFile(file, first), /could not be recovered/);
   assert.equal(calls.length, 1);
   await owner();
-  await dropLocalFile(file.fileId);
+  await dropLocalFile(file.fileId, other.chatRef);
+  assert.ok(disk.has(file.fileId), 'another chat cannot release it');
+  await dropLocalFile(file.fileId, first.chatRef);
   assert.equal(await localFileBlob(file.fileId), undefined);
 });
 
-test('a session change during a multi-chunk upload stops the next chunk; the retry still has the bytes', async () => {
+test('a small task file still goes inline without a chat', async () => {
+  calls.length = 0;
+  rpc.status.value = 'open';
+  await owner();
+  const file = stageFile(new File(['one'], ref.name, { type: ref.mime }));
+  assert.equal((await uploadLocalFile(file)).fileId, ref.id);
+  assert.deepEqual(calls, ['files.upload']);
+  await dropLocalFile(file.fileId);
+});
+
+test('a session change during a multi-chunk upload stops the next chunk; the retry goes on with that chunk', async () => {
   calls.length = 0;
   rpc.status.value = 'open';
   await owner();
@@ -80,12 +98,13 @@ test('a session change during a multi-chunk upload stops the next chunk; the ret
   assert.deepEqual(calls, ['files.uploadChunk']);
   await owner();
   assert.equal((await uploadLocalFile(file)).fileId, ref.id);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2, 'the first chunk is not sent again');
   assert.ok(disk.has(file.fileId));
   await dropLocalFile(file.fileId);
 });
 
 test('quota trouble is reported but the bytes are still available to the page', async () => {
+  await owner();
   full = true;
   const file = pick();
   try { await assert.rejects(saveLocalFile(file.fileId), /only in memory/); }
@@ -93,7 +112,7 @@ test('quota trouble is reported but the bytes are still available to the page', 
   await saveLocalFile(file.fileId);
   assert.ok(disk.has(file.fileId), 'a later save retries after a quota failure');
   assert.equal(await (await localFileBlob(file.fileId))?.text(), 'one');
-  await dropLocalFile(file.fileId);
+  await dropLocalFile(file.fileId, first.chatRef);
 });
 
 test('the text-only Store app rejects an audio file before storing it', () => {
@@ -113,7 +132,7 @@ test('handoff to the send queue repairs a missing snapshot after a second tab re
   disk.delete(file.fileId);
   await saveLocalFile(file.fileId);
   assert.equal(await (disk.get(file.fileId) as { blob: Blob }).blob.text(), 'one');
-  await dropLocalFile(file.fileId);
+  await dropLocalFile(file.fileId, first.chatRef);
 });
 
 test('a person’s device sends a file for its own to-do in chunks, the one way open to it', async () => {

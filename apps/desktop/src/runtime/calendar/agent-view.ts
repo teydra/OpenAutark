@@ -12,6 +12,7 @@ import { clockMinutes, daySettingsOf } from '../../shared/model/day-settings.ts'
 import type { Task } from '../../shared/model/tasks.ts';
 import { firstMeetingUrl } from '../../shared/model/meeting-addresses.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { said } from '../../shared/text/plugin-label.ts';
 import { clockText, dayKey, fullDateTime } from '../context/time.ts';
 import type { Db } from '../db/database.ts';
 import { turnReaders } from '../knowledge/audience.ts';
@@ -30,6 +31,8 @@ export interface AgentEntry {
   when: string;
   allDay?: true;
   taskId?: string;
+  /** An Autark meeting's row: its chat. */
+  meetingId?: string;
   setBy: CalendarEvent['setBy'];
   state?: CalendarEvent['state'];
   source: 'local' | 'connected';
@@ -51,10 +54,10 @@ export function spanText(startAt: number, endAt: number, tz: string): string {
 }
 
 /** One row for an agent; `task` is the block's to-do when it is on this PC. */
-export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'status'> | undefined, tz: string): AgentEntry {
+export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'status' | 'createdBy'> | undefined, tz: string): AgentEntry {
   const external = row.sourceId !== LOCAL_SOURCE_ID;
   const title = row.kind === 'todo'
-    ? task ? `${excerpt(task.title, 120)}${task.status === 'done' ? ' (done)' : ''}` : 'Busy'
+    ? task ? `${said(task.createdBy, task.title, 120)}${task.status === 'done' ? ' (done)' : ''}` : 'Busy'
     : external ? `${UNTRUSTED} ${excerpt(row.title ?? '', 120)}` : excerpt(row.title ?? '', 200);
   const entry: AgentEntry = {
     id: row.id, kind: row.kind === 'todo' ? 'to-do block' : 'event', title, start: new Date(row.startAt).toISOString(), end: new Date(row.endAt).toISOString(),
@@ -66,6 +69,7 @@ export function agentEntry(row: CalendarEvent, task: Pick<Task, 'title' | 'statu
     if (task) entry.taskId = row.taskId;
   }
   if (row.readOnly) entry.readOnly = true;
+  if (row.meetingId) entry.meetingId = row.meetingId;
   const own = external || row.kind === 'todo' ? undefined : firstMeetingUrl(row.notes);
   if (own) entry.join = own;
   const meeting = external ? row.meeting : undefined;

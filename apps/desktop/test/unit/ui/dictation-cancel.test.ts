@@ -65,9 +65,9 @@ test('E: a normal Stop still hears the piece whose upload finishes afterwards', 
 
 function page(id: string) {
   const key = `local:${id}`;
+  session.value = null; // nothing can transcribe: the stopped take becomes a recording (first: a draft belongs to whoever is here)
   updateDraft(key, { text: 'keep' });
   toasts.value = [];
-  session.value = null; // nothing can transcribe: the stopped take becomes a recording
   const made = rig();
   (dictation as unknown as { deps: unknown }).deps = made.deps;
   return { key, feed: made.feed, release: made.release, chips: () => draftFor(key).peek().attachments.length, titles: () => toasts.peek().map((toast) => toast.title) };

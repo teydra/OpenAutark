@@ -296,6 +296,19 @@ test('a start after the last step stays out of an install\'s way', async (t) => 
   assert.equal(h.calls.at(-1), 'finished', 'the installer starts the app itself');
 });
 
+test('Linux: opened from the desktop, or at the sign-in there, a company on a virtual screen ends in order and starts anew, once', async (t) => {
+  for (const [argv, again] of [[[], 'again:window'], [['--background', '--sign-in'], 'again:background']] as const) {
+    const dir = tmp(t), h = stopHarness(dir);
+    let here = true; // takeScreen: true once, then the app no longer counts as one on a virtual screen
+    const start = () => secondStart(argv, h.stop, () => assert.fail('no window where nobody looks'), () => here && !(here = false));
+    start();
+    start(); // a second click while it ends
+    await h.done;
+    assert.deepEqual(h.calls.filter((call) => /^(?:drafts|stop|helper|again|finished)/.test(call)), ['drafts', 'stop', 'helper', again, 'finished']);
+    assert.equal(readRunState(dir)?.by, 'person');
+  }
+});
+
 test('a start that cannot be prepared does not keep the company from ending', async (t) => {
   const { h } = await during(t, 'rest', 'bye', ({ stop }) => { stop.startAgain(false); }, { again: () => { throw new Error('no helper'); } });
   assert.equal(h.calls.at(-1), 'finished');

@@ -55,7 +55,7 @@ export class Device {
   /** As its records say, straight from the store: usable between two steps of a test. */
   conflicts(): string[] {
     const store = this.folders['store'];
-    return [...store.folders().keys()].flatMap((id) => [...store.open(id)].flat().filter((rel) => heads(store.rows(id, rel)).length > 1));
+    return [...store.folders().keys()].flatMap((id) => [...store.open(id)].flatMap((open) => [...open.keys()]).filter((rel) => heads(store.rows(id, rel)).length > 1));
   }
 }
 
@@ -73,7 +73,7 @@ export async function calm(...devices: Device[]): Promise<void> {
   for (let same = 0, rounds = 0; same < 4; rounds++) {
     assert.ok(rounds < 300, 'it never comes to rest');
     await settle();
-    for (const device of devices) { await device.folders['turn']; for (const engine of device.engines) engine.look(); }
+    for (const device of devices) { await device.folders['turn']; for (const engine of device.engines) { engine.look(); engine.poke(0); } }
     await sleep(40);
     for (const device of devices) for (const engine of device.engines) await engine['queue'];
     await settle();

@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, linkedIds, settle, type Dev } from './rig.ts';
+import { acceptOn, World, linkedIds, settle, type Dev } from './rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
@@ -44,7 +44,7 @@ async function joins(world: World, a: Dev, people: PeopleService, name: string, 
   await world.ask(dev, a.company.ids().companyId!);
   await dev.remote.joinAs(name);
   await settle();
-  a.remote.decide(a.remote.state().incoming[0]!.id, true);
+  acceptOn(a, a.remote.state().incoming[0]!.id);
   await settle(20);
   assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${name}'s PC is in`);
   const user = a.numbers.users().find((entry) => entry.name === name)!;

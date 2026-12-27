@@ -49,6 +49,8 @@ declare module '../api/methods.ts' {
     'accounts.loginReturn': { params: { id: string; query: string }; result: { ok: boolean } };
     /** 2.1.110: the sign-in this phone started that still waits for the person – its page after a reload. */
     'accounts.pendingLogin': { params: void; result: ({ id: string; url: string } & AwaySignIn) | null };
+    /** 3.1.93: the person closed the sheet: the sign-in ends (`ended`), unless its answer is on the way or someone else takes part. */
+    'accounts.cancelLogin': { params: { id: string }; result: { ended: boolean } };
     'accounts.logout': { params: { id: string }; result: { ok: true } };
     'accounts.remove': { params: { id: string; everywhere?: boolean }; result: { ok: true } };
     'accounts.install': { params: { provider: InstallableCli }; result: { ok: true } };

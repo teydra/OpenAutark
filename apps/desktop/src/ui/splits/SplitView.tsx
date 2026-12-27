@@ -20,7 +20,7 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import { keptPage } from '../lib/kept-page.ts';
 import { RpcError, errorText, rpc } from '../lib/rpc.ts';
 import { activity, agentName } from '../lib/store.ts';
-import { go } from '../lib/router.ts';
+import { back } from '../lib/router.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { time as clockTime } from '../lib/format.ts';
 import { RunItemList, holdRunsTopic, useRunItems } from '../team/run-items.tsx';
@@ -28,7 +28,7 @@ import { SplitIcon } from './SplitRows.tsx';
 import { TitleMenu } from '../team/TitleMenu.tsx';
 import { splitMenu } from './split-menu.ts';
 import { applyGroup, findSplit } from './split-model.ts';
-import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partReason, partStartedText, shownStatus, splitModelText, tokensText } from './split-text.ts';
+import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partReason, partStartedText, shownStatus, splitModelText, statusLabel, tokensText } from './split-text.ts';
 
 /** Reads a split's group into the store; the error, if any (not_found = it is gone). */
 function readSplit(splitId: string): Promise<unknown> {
@@ -67,7 +67,7 @@ export function SplitView(props: { agentId: string; splitId: string }) {
   const title = split ? `${agentName(agentId)} · ${partOf(split)}` : agentName(agentId);
   return (
     <div class="agent-view split-view">
-      <Header zone="main" class="split-header" lead={backCell(() => go.agent(agentId))} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="split-header" lead={backCell(back)} title={split ? <TitleMenu name={title} sections={() => splitMenu(split)} /> : title} cells={phoneFeedbackCells()} />
       <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
           {found
@@ -100,13 +100,13 @@ function SplitPage(props: { split: Split; group: SplitGroupView }) {
         <h3 class="split-page-name">{partLabel(split)}</h3>
       </div>
       <dl class="agent-facts split-facts">
-        <div><dt>Status</dt><dd>{SPLIT_STATUS_LABEL[shownStatus(split)]}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
+        <div><dt>Status</dt><dd>{statusLabel(split)}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
         <div><dt>Model</dt><dd class="tabular">{model}</dd></div>
         <div><dt>Time</dt><dd class="tabular">{time || none('Not started')}</dd></div>
         <div><dt>Cost</dt><dd class="tabular">{cost || none(settled ? 'None' : 'None yet')}</dd></div>
         {split.after.length > 0 && <div><dt>After</dt><dd>{split.after.map((idx) => `#${idx}`).join(', ')}</dd></div>}
         <div><dt>Goal</dt><dd>{group.goal}</dd></div>
-        {split.error && ( // last: a part that ends (Stop) adds this row below the others – nothing above it moves
+        {(split.error || split.waits) && ( // last: a part that ends (Stop) adds this row below the others – nothing above it moves
           <div><dt>{split.status === 'failed' ? 'Error' : 'Reason'}</dt><dd class={`split-fact-why status-${split.status}`}>{partReason(split, clockTime)}</dd></div>
         )}
       </dl>

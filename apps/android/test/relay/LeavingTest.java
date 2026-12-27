@@ -3,7 +3,8 @@
 // serves and one it made, on both ways to a direct channel (an address, a port asked for): each is answered after the move, and the
 // page hears nothing; the tunnel closes after the last answer, at the limit, or right after the grace when nothing runs; what comes
 // on the tunnel within the grace still counts; the direct channel ends meanwhile, a second move, the device ends the old tunnel
-// itself, the device is let go, the connection stops. The two numbers are the runtime's. The log says why a channel ended (Ended).
+// itself, the device is let go, the connection stops. The two numbers are the runtime's. The log says why a channel, and the link to
+// the meeting server, ended (Ended).
 // Never: a real phone or the runtime's end of the move (two emulators do that).
 package com.teydralab.autark.android.relay;
 
@@ -48,14 +49,15 @@ public final class LeavingTest {
 
     private interface Case { void run() throws Exception; }
 
-    /** The limit is how long a device waits at most for a phone's answer (a recording), the grace how long one keeps its own end of a replaced tunnel. */
+    /** The grace is how long a device keeps its own end of a replaced tunnel; the limit adds how long one waits at most for a phone's answer (a recording), so a call that comes at the end of the grace has its whole time. */
     private static void theRuntimesNumbers() throws Exception {
         String record = source("../secrets/input-sequence.ts");
         check(record.contains("const RECORD_SECONDS = 90;") && record.contains("const RECORD_WAIT_MS = (2 * RECORD_SECONDS + 20) * 1000;")
-            && Leaving.LIMIT_MS == (2 * 90 + 20) * 1000, "the limit is the runtime's RECORD_WAIT_MS");
+            && Leaving.LIMIT_MS == Leaving.GRACE_MS + (2 * 90 + 20) * 1000, "the limit is the grace and the runtime's RECORD_WAIT_MS");
         check(source("phones/link.ts").contains("return Math.min(Math.max(CALL_MS, deadlineMs), RECORD_WAIT_MS);"), "and no call to a phone waits longer");
         check(source("mesh-direct.ts").contains("const GRACE_MS = 15_000;") && Leaving.GRACE_MS == 15_000, "the grace is the runtime's GRACE_MS");
         check(Leaving.graceMs == Leaving.GRACE_MS && Leaving.limitMs == Leaving.LIMIT_MS, "and both are in use");
+        check(source("../../ui/lib/rpc-way.ts").contains("OLD_WAY_MS = 215_000;") && Leaving.LIMIT_MS == 215_000, "the page waits as long as the app keeps the old way");
     }
 
     private static String source(String file) throws Exception {
@@ -242,6 +244,7 @@ public final class LeavingTest {
             check(reply.connected(), "held");
             t.connection.stop();
             check(until(() -> !reply.connected()), "and gone with the connection");
+            check(until(() -> t.linkEnded("closed here")), "the log says in its own words why the link to the meeting server ended: " + t.said);
         }
     }
 
@@ -309,11 +312,14 @@ public final class LeavingTest {
             return heard;
         }
 
-        /** The direct way opens, and the page moves to it. */
+        /** The direct way opens, and the page moves to it. The phone's channel is direct a moment before the page has it: a tunnel cut in
+         *  between is still the page's own, and it rightly hears down and up. So this waits for the app's word, then for the end of that step (settleNow: one gate). */
         void move() throws Exception {
+            int before = said.size();
             port = new FakePeer(pc.seed, asks ? 0 : address);
             Door.nets = () -> Collections.singletonList(new int[] { DirectPipe.ipv4("http://127.0.0.1:1"), 24 });
-            check(until(() -> direct() && port.stood.get() == 1), "the page moves to the direct way (" + way + "): " + said);
+            check(until(() -> direct() && port.stood.get() == 1 && saidDirectly(before)), "the page moves to the direct way (" + way + "): " + said);
+            connection.settleNow();
         }
 
         /** What the device got back on its tunnels, in order. */
@@ -322,6 +328,16 @@ public final class LeavingTest {
         /** The log holds the end of a channel, with its way and why. */
         boolean ended(String how) {
             synchronized (said) { return said.stream().anyMatch(line -> line.matches("channel to .+ ended \\d+ ms after its handshake, " + how)); }
+        }
+
+        /** The log holds the end of the link to the meeting server, and why. */
+        boolean linkEnded(String how) {
+            synchronized (said) { return said.stream().anyMatch(line -> line.matches("meeting-server link ended \\d+ ms after it registered: " + how)); }
+        }
+
+        /** The app said, after its first `from` lines, that it is connected directly. */
+        private boolean saidDirectly(int from) {
+            synchronized (said) { return said.subList(from, said.size()).stream().anyMatch(line -> line.startsWith("true Connected to Phone A directly")); }
         }
 
         boolean direct() { PeerChannel used = connection.used(); return used != null && used.direct(); }

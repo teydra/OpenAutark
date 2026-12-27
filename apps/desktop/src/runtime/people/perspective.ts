@@ -37,22 +37,27 @@ export function realId(self: string, id: string | undefined): string | undefined
 }
 
 /**
- * Chat settings a person sees: the shared look and history rule, (B-050 K1/K2) the default-1:1 mark with its pair in
- * their view and (B-078) where a sub-chat sits (parentId), and (C35) that a chat is a meeting (room; everyone: the
- * whole company is in it) with its guests and its own link, nothing of the owner's choices.
+ * Chat settings a person sees: the shared look and history rule, how long messages stay (keep), (B-050 K1/K2) the
+ * default-1:1 mark with its pair in their view and (B-078) where a sub-chat sits (parentId), and (C35) that a chat is a
+ * meeting (room; everyone: the whole company is in it; meeting: invited only) with its guests and its own link, nothing of the owner's choices.
  */
 function sharedSettings(self: string, settings: ConversationSettings): ConversationSettings {
   const out: ConversationSettings = {};
   if (settings.image) out.image = settings.image;
   if (settings.history) out.history = settings.history;
+  if (settings.keep) out.keep = settings.keep;
   if (settings.mode) out.mode = settings.mode;
   if (settings.hiddenFromList) out.hiddenFromList = true;
   if (settings.parentId) out.parentId = settings.parentId;
   if (settings.room) out.room = true;
   if (settings.everyone) out.everyone = true;
+  if (settings.meeting) out.meeting = settings.meeting;
+  if (settings.when) out.when = { ...settings.when };
   if (settings.guests) out.guests = settings.guests;
   if (settings.outsideLink) out.outsideLink = settings.outsideLink;
   if (settings.outsideAgents) out.outsideAgents = [...settings.outsideAgents];
+  if (settings.temporary) out.temporary = true;
+  if (settings.source) out.source = { ...settings.source };
   if (settings.direct) {
     out.direct = true;
     if (settings.directPair?.length === 2) {
@@ -92,9 +97,9 @@ export function viewMessage(self: string, message: Message, nameOf?: (id: string
  * follow the person's cursor and visible time.
  */
 export function viewSummary(
-  self: string, summary: ConversationSummary, own: { unread: number; important?: number; from: number }, nameOf?: (id: string) => string | undefined,
+  self: string, summary: ConversationSummary, own: { unread: number; important?: number; finished?: true; from: number }, nameOf?: (id: string) => string | undefined,
 ): ConversationSummary {
-  const { draft: _draft, importantUnread: _important, ...rest } = summary; // the owner's counts are not the person's
+  const { draft: _draft, importantUnread: _important, finished: _finished, note: _note, ...rest } = summary; // the owner's counts are not the person's
   const view: ConversationSummary = {
     ...rest,
     createdBy: viewId(self, summary.createdBy),
@@ -106,6 +111,8 @@ export function viewSummary(
   if ((own.important ?? 0) > 0) view.importantUnread = own.important;
   if (summary.last && summary.last.createdAt >= own.from) view.last = viewMessage(self, summary.last, nameOf);
   else delete view.last;
+  if (own.finished) view.finished = true;
+  if (summary.note && summary.note.createdAt >= own.from) view.note = viewMessage(self, summary.note, nameOf);
   return view;
 }
 

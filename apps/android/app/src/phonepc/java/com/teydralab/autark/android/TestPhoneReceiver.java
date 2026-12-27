@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.TrafficStats;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
@@ -23,14 +24,17 @@ import java.nio.file.Files;
 /**
  * What the emulator tests of the phone's own switch for agents (tools/phonepc/emulator-phone.mjs) cannot do by tapping (build type phonepc; no
  * store and no website carries it): pair with a company behind another meeting server than Autark's, point the phone's runtime to
- * that server too, open the page to the test, say how much the app received, agree to the notice about phone use, press Call and End in
+ * that server too, open the page to the test, hand out the code it shows (the
+ * test types it on the PC: `code` answers the 4 or 8 digits without a space, or "none"), say how much the app received, agree to the notice about phone use, press Call and End in
  * the bubble's panel (Android's own reader of the screen ends the app's phone use, and the bubble with it), and – where Android's WebView is
  * too old for Autark's page – flip the switch.
  * One broadcast per step, `do` names it and `no` numbers it; what came of it is a line in logcat under TAG with that number.
- * Never: is reachable for another app (not exported: root's `am` alone), or writes a code to the log.
+ * Never: is reachable for another app (not exported: root's `am` alone), or says a code without being asked for it.
  */
 public final class TestPhoneReceiver extends BroadcastReceiver {
     private static final String TAG = "TestPhone";
+    /** The code of the pairing that waits; null: none is shown. */
+    private static volatile String shown;
 
     @Override public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
@@ -39,6 +43,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
         String code = intent.getStringExtra("code"), relay = intent.getStringExtra("relay"), no = String.valueOf(intent.getIntExtra("no", 0));
         switch (String.valueOf(intent.getStringExtra("do"))) {
             case "pair": new Thread(() -> pair(app, companies, relay, code, no), "test-pair").start(); return;
+            case "code": { String now = shown; said(no, now == null ? "none" : now); return; }
             case "relay": said(no, relay(app, relay)); return;
             case "devtools": WebView.setWebContentsDebuggingEnabled(true); said(no, "on"); return;
             case "on": PhonePc.on(app, companies.currentId(), companies.current().deviceId, code); said(no, "asked"); return;
@@ -111,13 +116,17 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
 
     /** As PairRun does it; MainActivity opens the company at its next start. */
     private static void pair(Context app, Companies companies, String relay, String code, String no) {
+        shown = null;
+        PhoneConnection.Pairing running = new PhoneConnection.Pairing();
+        running.clock = SystemClock::elapsedRealtime;
         try {
-            PhoneConnection.Paired paired = PhoneConnection.pair(relay, code, "Test phone", new PhoneConnection.Pairing(), (digits, pcName, joining) -> said(no, "waits"));
+            PhoneConnection.Paired paired = PhoneConnection.pair(relay, ConnectionAddress.code(code), "Test phone", running, (digits, pcName, joining) -> { shown = digits; said(no, "waits"); });
+            shown = null;
             companies.setCurrent(companies.add(paired));
             // the test ends the app next: an empty commit waits until what `add` wrote is on the disk
             boolean kept = app.getSharedPreferences("companies", Context.MODE_PRIVATE).edit().commit();
             said(no, kept ? "paired" : "failed: not on the disk");
-        } catch (IOException | RuntimeException error) { said(no, "failed: " + error); }
+        } catch (IOException | RuntimeException error) { shown = null; said(no, "failed: " + error); }
     }
 
     /** settings.json of the phone's runtime before its first start; it adds the rest itself. */
@@ -130,5 +139,9 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
         } catch (IOException error) { return "failed: " + error; }
     }
 
-    private static void said(String no, String text) { Log.i(TAG, no + " " + text); }
+    /** Twice: Android drops a line of the log when it is busy, and the test would wait for it in vain (25.12.2026: End was pressed and the call over, its answer in no log). */
+    private static void said(String no, String text) {
+        Log.i(TAG, no + " " + text);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Log.i(TAG, no + " " + text), 1500);
+    }
 }

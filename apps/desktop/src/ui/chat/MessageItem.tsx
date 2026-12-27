@@ -1,8 +1,9 @@
 // One message. Agent: byline (avatar + name → agent view), body, small time below. The caller's own words:
 // right-aligned bubble without a name. Another human's words (a colleague) sit on the left like an agent's,
-// with name and round avatar (→ their page). An older task card is the task's live chip (TaskChip, rebuild tasks P6); quiet
+// with name and round avatar (→ their page); a plugin's with its icon, title and mark (PluginByline.tsx). An older task card is the task's live chip (TaskChip, rebuild tasks P6); quiet
 // status lines through StatusGroup (collapsible bursts; B-080: a task's line – "Done: …", "Mara took: …" – opens that task
-// (tasks/jump.ts openTask), same text and time). Quiet text messages use this same bubble as other messages.
+// (tasks/jump.ts openTask), same text and time). A silent message an agent chose folds behind its first sentence
+// (SilentFold.tsx); one marked finished begins with our own sign (FinishedSign.tsx); one of only emojis is drawn bigger.
 // Failed/stopped messages show
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
 // quoted block of its own (KeptLine.tsx); the line about a turn the app kept stopping in has its button (HeldLine.tsx).
@@ -36,6 +37,7 @@ import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
 import { agentMap, agentName, models, roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { personLabel, taskTitle } from '../lib/chat-naming.ts';
+import { pluginBy } from '../lib/plugin-author.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, plainPreview, time } from '../lib/format.ts';
 import { modelShortName } from '../lib/model-name.ts';
@@ -43,6 +45,9 @@ import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { messageSide } from '../team/people-model.ts';
 import { MessageBody } from '../blocks/MessageBody.tsx';
+import { asks, emojiCount, finishedWords, isFinished, isNote } from '../../shared/text/chat-marks.ts';
+import { FinishedSign } from './FinishedSign.tsx';
+import { SilentFold } from './SilentFold.tsx';
 import { TaskChip } from '../tasks/TaskChip.tsx';
 import { Inline } from '../blocks/markdown.tsx';
 import { openTask } from '../tasks/jump.ts';
@@ -54,6 +59,7 @@ import { InlineEdit, MessageTools, messageMenu } from './MessageActions.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
+import { PluginByline } from './PluginByline.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf, spokenFile, takesOf } from './message-rows.ts';
@@ -69,6 +75,9 @@ import { modelLimitOf, modelLimitTitle, modelMissedOf, sizeLine } from './model-
 import { biggerModels } from '../lib/model-fit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
+
+/** A finished sign draws its check only while its message is this new, not each time the chat is opened. */
+const SIGN_DRAWN_MS = 4000;
 
 function Failure(props: { message: Message; superseded?: boolean }) {
   const { message } = props;
@@ -213,23 +222,32 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const spoken = !!recording;
 
   const files = listed.length > 0 && <AttachmentList attachments={listed} conversationId={message.conversationId} message={human ? message : undefined} spoken={recording?.fileId} />;
-  const words = message.body ? <MessageBody message={visible} /> : null;
+  const finished = isFinished(message);
+  const said = useMemo(() => (finished ? { ...visible, body: finishedWords(visible.body) } : visible), [visible, finished]);
+  const emojis = useMemo(() => (finished ? 0 : emojiCount(message.body)), [message.body, finished]);
+  const body = said.body ? <MessageBody message={said} /> : null;
+  const fresh = finished && Date.now() - message.createdAt < SIGN_DRAWN_MS;
+  const words = finished ? (body ? <div class="finished-line"><FinishedSign size={26} fresh={fresh} />{body}</div> : <FinishedSign size={48} fresh={fresh} />)
+    : body && isNote(message) && !asks(message.body) ? <SilentFold id={message.id}>{body}</SilentFold> : body;
   // A person's or an outside contact's name opens their page, also when this device does not know them (task 1.1.9).
   const outside = message.authorKind === 'external';
+  const plugin = pluginBy(message.authorId); // a program's line has its own byline
   const open = message.authorKind === 'agent' ? () => go.agent(message.authorId) : side === 'person' || outside ? () => go.person(message.authorId) : undefined;
   return (
     <article class={`message ${human ? 'human' : side === 'person' ? 'person' : 'agent'}${messageLevel(message) === 'important' ? ' important' : ''}`} data-message-id={message.id}
       {...(editing ? {} : menu)}>
       {!human && (
         <div class="message-author">
-          {open && <AgentAvatar agentId={message.authorId} size={26} onClick={open} />}
-          {open
-            ? <button type="button" class="author-name" onClick={open}>{message.authorKind === 'agent' ? agentName(message.authorId) : personLabel(message.authorId)}</button>
-            : <span class="author-name">{agentName(message.authorId)}</span>}
+          {plugin ? <PluginByline authorId={message.authorId} plugin={plugin} /> : <>
+            {open && <AgentAvatar agentId={message.authorId} size={26} onClick={open} />}
+            {open
+              ? <button type="button" class="author-name" onClick={open}>{message.authorKind === 'agent' ? agentName(message.authorId) : personLabel(message.authorId)}</button>
+              : <span class="author-name">{agentName(message.authorId)}</span>}
+          </>}
           {part && <span class="author-tag" title="The part of this task the line is about">{part}</span>}
         </div>
       )}
-      <div class={`message-content${editing ? ' editing' : ''}`}>
+      <div class={`message-content${editing ? ' editing' : emojis ? ' emoji-only' : ''}`} data-emojis={emojis || undefined}>
         {message.replyTo && <ReplyQuote conversationId={message.conversationId} messageId={message.replyTo} />}
         {spoken && files}
         {editing ? <InlineEdit message={message} onDone={() => setEditing(false)} /> : spoken ? <VoiceWords text={visible.body}>{words}</VoiceWords> : words}

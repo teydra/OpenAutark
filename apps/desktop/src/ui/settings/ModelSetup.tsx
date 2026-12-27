@@ -24,6 +24,7 @@ import { PlanAgain, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/
 import { planFlow, planTileBusy } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
+import { useMyId } from '../shell/my-id/state.ts';
 import { signInStarted } from './account-actions.ts';
 import { ConnectionForm, type KeyPlan } from './account-forms.tsx';
 import { AccountRow, canShare } from './AccountRow.tsx';
@@ -35,7 +36,7 @@ import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { awayAsk } from './away-sign-in.ts';
 import { watchCliInstalls } from './phone-clis.ts';
-import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
+import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTileConnected, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -47,15 +48,20 @@ const COPILOT_MISSING = 'Install Copilot CLI on this PC, then check again.';
 
 /**
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
- * until Use; Not here keeps it out of this company (it stays on the PC). A declined one can still be used under My plans.
+ * until Use or sign-in. Not here keeps it out of this company. A declined one can still be used under My plans.
  */
-function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: () => void }) {
+function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; add: (provider: 'claude' | 'codex') => void; onChanged: () => void }) {
   const { found } = props;
-  const [busy, run] = useBusy();
-  const text = foundText(found, props.cli);
-  const name = PROVIDER_NAMES[found.provider] ?? found.provider;
-  // one click, which says for whom where the company has other people (CEO 23.12.2026); its row changes that later (AccountRow.tsx)
-  const choice = canShare(found.provider);
+  const [pending, run] = useBusy();
+  const { provider } = found;
+  // My ID found the plan, not a local login. The provider may sign in a different account:
+  // use the private tile flow and let the person share the actual account on its row afterwards.
+  const signIn = found.providerSignIn && (provider === 'claude' || provider === 'codex') ? () => props.add(provider) : undefined;
+  if (found.providerSignIn && !signIn) return null;
+  const busy = pending || Boolean(signIn && planTileBusy(planFlow.value, provider));
+  const choice = canShare(provider);
+  const text = foundText(found, props.cli, choice);
+  const name = PROVIDER_NAMES[provider] ?? provider;
   const use = (everyone = false) => void run(async () => {
     await rpc.call('accounts.useFound', { key: found.key, ...(everyone ? { everyone } : {}) });
     accounts.value = await rpc.call('accounts.list');
@@ -69,8 +75,10 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
     <Row class={`found-row has-mark${found.declined ? ' declined' : ''}`} hint={text.hint}
       label={<><span class={`found-mark provider-${found.provider}`} aria-hidden="true" data-mark={name.slice(0, 2)} /><span>{text.label}</span></>}>
       <span class="found-actions">
-        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label={choice ? 'Use for me' : 'Use'} busy={busy} disabled={found.off} onClick={() => use()} />
-        {choice && <ActionButton label="Use for everyone" disabled={busy || found.off} onClick={() => use(true)} />}
+        {signIn
+          ? <ActionButton variant={found.declined ? 'secondary' : 'primary'} label={choice ? 'Sign in for me' : 'Sign in'} busy={busy} onClick={signIn} />
+          : <ActionButton variant={found.declined ? 'secondary' : 'primary'} label={choice ? 'Use for me' : 'Use'} busy={busy} disabled={found.off} onClick={() => use()} />}
+        {!signIn && choice && <ActionButton label="Use for everyone" disabled={busy || found.off} onClick={() => use(true)} />}
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
       </span>
     </Row>
@@ -127,7 +135,11 @@ export function ModelSetup(props: { connections?: boolean }) {
   // came or went (07.12.2026: a removed login then stands there as "Not used here").
   const declined = JSON.stringify(settings.value?.preferences.declinedLogins ?? []);
   const ids = accounts.value.map((account) => account.id).sort().join();
-  useEffect(() => { void scan(); }, [declined, ids]);
+  // A My ID peer can come or go without changing this company's accounts. Ignore lastSeen and other
+  // unrelated news: a normal scan asks for offers again without forcing a fresh CLI check.
+  const peers = JSON.stringify((useMyId()?.devices ?? []).filter((device) => !device.here && device.left === undefined)
+    .map(({ key, name, online }) => [key, name, online]));
+  useEffect(() => { void scan(); }, [declined, ids, peers]);
   useEffect(watchCliInstalls, []); // an install that already runs on the phone shows on its row
   usePlanRescan(() => void scan(true), () => report);
   const running = useAccountsRunning();
@@ -178,7 +190,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const status = flow.view?.text ?? note ?? '';
 
   const found = report?.found ?? [];
-  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} onChanged={() => void scan()} />;
+  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} add={add} onChanged={() => void scan()} />;
   // My plans: each plan login with its linked keys, a found login the person said no to (it can still be used later),
   // and the scan's exceptions – a login the person removed (Add again) or a sign-in it could not tell (Check again)
   // 8-L7: the plans that run now stand first – their provider before the others, the running login first within it
@@ -207,7 +219,7 @@ export function ModelSetup(props: { connections?: boolean }) {
 
   return (
     <>
-      {/* Found on this PC: plan logins not used here yet, a short list right above the tiles */}
+      {/* Found here or on another PC: plan logins not used here yet, a short list right above the tiles */}
       <div class="model-setup-found">
         {found.filter((entry) => !entry.declined).map(foundRow)}
       </div>
@@ -217,7 +229,7 @@ export function ModelSetup(props: { connections?: boolean }) {
           const name = tile === 'api' ? 'API key' : tile === 'local' ? 'Local server' : tileName(tile);
           const working = planTileBusy(flow, tile) || (busy && pending === tile);
           const pressed = isForm && editor?.kind === tile && !editor.plan;
-          const connected = !isForm && all.some((account) => account.provider === tile && account.auth === 'cli');
+          const connected = !isForm && planTileConnected(tile, all);
           return (
             <button key={tile} type="button" class={`model-setup-tile tile-${tile}`} aria-busy={working} aria-pressed={isForm ? pressed : undefined}
               disabled={working} onClick={() => add(tile)}>

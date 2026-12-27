@@ -109,9 +109,10 @@ export type RuntimeStatus =
   | { state: 'restarting'; inMs: number }
   | { state: 'stopped' };
 
+export interface PickChat { conversationId: string; chatRef: string }
 export type PickKind = 'files' | 'folder' | 'images' | 'audio' | 'video';
 /** What a picked folder is for – main chooses the dialog's title and button from it (Settings › About: the backup to restore; Settings › Security: a folder the team works in). */
-export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security' | 'agent-home';
+export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security' | 'agent-home' | 'plugin';
 export interface AgentFolderChoice { home: string; name: string; role: string }
 export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? AgentFolderChoice : string;
 
@@ -158,7 +159,7 @@ export interface WorkforceDesktopApi {
     screen(): Promise<string>; // PNG data URL of the primary display
   };
   files: {
-    pick(kind: PickKind): Promise<FileRef[]>; // uploaded into the runtime blob store
+    pick(kind: PickKind, chat?: PickChat): Promise<FileRef[]>; // uploaded into the runtime blob store
     openPath(fileId: string, reveal?: boolean): Promise<void>;
     /** The absolute path of a folder the person chose (nothing is read or uploaded); null when cancelled. */
     pickFolder?<P extends FolderPurpose>(purpose: P): Promise<FolderSelection<P> | null>;

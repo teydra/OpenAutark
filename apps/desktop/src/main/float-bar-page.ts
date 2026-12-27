@@ -65,6 +65,9 @@ svg.mark { width: 22px; height: 22px; stroke: none; }
 #dot.done { background: var(--success); }
 #dot.rec { background: var(--danger); }
 #dot.busy { opacity: .6; }
+#dot.ear::after, #tab.ear::after { content: ""; position: absolute; left: 1px; bottom: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--signal); border: 2px solid var(--surface); pointer-events: none; }
+#tab.ear::after { left: 0; width: 6px; height: 6px; border: 0; }
+#note.ear::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--signal); }
 #hide { position: absolute; top: 0; right: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-size: 13px; line-height: 15px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
 #dot:hover #hide { opacity: 1; }
 #tab { position: fixed; inset: 0; border-radius: 6px; background: ${BUBBLE_BG}; cursor: pointer; touch-action: none; }
@@ -122,6 +125,7 @@ async function act(action) { // whether main answered; it never throws
 
 function render(next) {
   view = next;
+  earSync();
   $('dot').hidden = view.look !== 'dot';
   $('tab').hidden = view.look !== 'tab';
   $('panel').hidden = view.look !== 'panel';
@@ -138,8 +142,14 @@ function render(next) {
     shown.classList.add('here');
   }
   const field = $('text');
+  if (view.done) { clearTimeout(typed); field.value = view.text || ''; } // sent, also by voice: what went out does not come back
+  field.readOnly = !!view.sending;
   if (document.activeElement !== field || field.value === '') field.value = view.text || '';
   if (view.look !== 'panel' && document.activeElement !== field) field.value = view.text || '';
+  if (view.add && view.add.n !== added) {
+    added = view.add.n;
+    if (document.activeElement === field && field.value !== '' && field.value !== view.text) { field.value = [field.value.trim(), view.add.words].filter(Boolean).join(' '); keepText(); }
+  }
   $('shots').innerHTML = '';
   view.shots.forEach((src, index) => {
     const img = document.createElement('img');
@@ -216,7 +226,7 @@ async function record() {
   } };
 }
 let live = 0; // takes main has not heard yet: each counts from its opening until it is heard, sent or thrown away
-const inHand = (by) => { live += by; ask({ act: 'take', on: live > 0 }).catch(() => {}); };
+const inHand = (by) => { live += by; ask({ act: 'take', on: live > 0 }).catch(() => {}); earSync(); };
 const MIC_MS = 20000;
 function openMic() { // one that does not open in time is given up, and closed again should it open later
   let late = false, timer = 0;
@@ -261,13 +271,56 @@ function cancelTake() {
   say(''); takeState();
   return true;
 }
-function wav(parts, rate) { // always 16 kHz mono PCM16 (a device that refused the rate is resampled), as base64
+const join = (parts) => {
   const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) { all.set(p, at); at += p.length; }
-  const bytes = pcm16Wav([pcm16Bytes(resample(all, rate, 16000))], 16000); let bin = '';
+  return all;
+};
+function base64(bytes) {
+  let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+function wav(parts, rate) { // always 16 kHz mono PCM16 (a device that refused the rate is resampled), as base64
+  return base64(pcm16Wav([pcm16Bytes(resample(join(parts), rate, 16000))], 16000));
+}
+
+// "Hey Autark" (float-hey.ts): while main says so and nothing is being dictated, the microphone is open, marked on the
+// bubble, and its audio goes to main in pieces of 0.2 s. A microphone that fails is tried again after half a minute.
+let ear = null, earParts = [], earCount = 0, earQueue = [], earBusy = false, earRetry = 0;
+function earSync() {
+  const want = !!view.ear && live === 0;
+  for (const id of ['dot', 'tab', 'note']) $(id).classList.toggle('ear', want);
+  $('note').title = want ? 'Listening for “Hey Autark”' : '';
+  if (!want && ear) { const on = ear; ear = null; earParts = []; earCount = 0; earQueue = []; on.then((mic) => mic && mic.close()); }
+  if (!want || ear || Date.now() < earRetry) return;
+  const mine = openCapture({
+    mediaDevices: navigator.mediaDevices, constraints: microphoneConstraints(true), sampleRate: 16000,
+    onSamples: (samples, rate) => { if (ear === mine) earTake(samples, rate); },
+  }).catch(() => {
+    if (ear === mine) { ear = null; earRetry = Date.now() + 30000; setTimeout(earSync, 30100); say('"Hey Autark": no microphone.'); }
+    return null;
+  });
+  ear = mine;
+}
+function earTake(samples, rate) {
+  earParts.push(new Float32Array(samples)); earCount += samples.length;
+  if (earCount < rate / 5) return;
+  const piece = base64(pcm16Bytes(resample(join(earParts), rate, 16000)));
+  earParts = []; earCount = 0;
+  if (earQueue.length < 50) earQueue.push(piece);
+  earPump();
+}
+async function earPump() { // one piece on the way at a time, in order
+  if (earBusy) return;
+  earBusy = true;
+  try {
+    while (earQueue.length) {
+      const reply = await ask({ act: 'ear', pcm: earQueue.shift() });
+      if (!reply.ear) { view.ear = false; earSync(); }
+    }
+  } catch { earQueue = []; } finally { earBusy = false; }
 }
 
 // Hold the dot: the screen is taken at once, the words are heard while held and sent at the release.
@@ -297,10 +350,11 @@ async function holdCancel() { // the hold turned into a drag: its take is thrown
   if (take) { take.stop().catch(() => {}); inHand(-1); }
 }
 
+let added = 0; // the last spoken words taken into the field
 let typed = 0; // main has the words while they are typed, so a page that dies does not take them along
 function keepText() {
   clearTimeout(typed);
-  typed = setTimeout(() => { if (!busy && !hearing) ask({ act: 'text', text: $('text').value }).catch(() => {}); }, 400);
+  typed = setTimeout(() => { if (!busy && !hearing && !view.sending) ask({ act: 'text', text: $('text').value }).catch(() => {}); }, 400);
 }
 
 async function post(call) {
@@ -309,7 +363,10 @@ async function post(call) {
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
   if (busy) return; // a second tap waited for the same words
   busy = true; say(call ? 'Calling…' : 'Sending…');
-  await act({ act: 'send', text: $('text').value, call });
+  const field = $('text');
+  field.readOnly = true; // what would be typed now is neither sent nor kept
+  await act({ act: 'send', text: field.value, call });
+  field.readOnly = !!view.sending;
   busy = false;
 }
 

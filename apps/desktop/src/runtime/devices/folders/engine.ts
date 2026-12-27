@@ -21,6 +21,7 @@ import { foreign, shut } from './mark.ts';
 import { SAID } from './said.ts';
 import { hidden, type Listing } from './source.ts';
 import type { Note } from './store.ts';
+import { Troubles } from './troubles.ts';
 
 const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
@@ -54,23 +55,27 @@ export class Engine {
   private unwatch: (() => void) | undefined;
   private stopped = false;
   private lookAt = 0;
+  /** When finding out what has to come is due: `actAt` whatever rests, `wishAt` not before `walkAt`. */
   private actAt = Infinity;
-  /** The earliest next look: a big folder is not read without a pause. */
-  private rested = 0;
-  /** When this pass began to hash, or to place. */
-  private began = 0;
+  private wishAt = Infinity;
+  private rested = 0; // the earliest next look: a big folder is not read without a pause
+  private began = 0; // when this pass began to hash, or to place
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
   /** What differs from the rows and since when it looks the same. */
   private pending = new Map<string, { stamp: string; since: number }>();
-  /** Why a version could not be brought or placed. */
-  private troubles = new Map<string, string>();
+  /** Why a version could not be brought or placed, and how long one that failed rests. */
+  private readonly troubles = new Troubles();
   private wrote = false;
+  private broke = 0; // passes in a row that broke off and left a look due
   /** Linked anew, and not every file has been read since. */
   private fresh = false;
   /** How long the last look took. */
   private took = 0;
+  /** How long finding out what has to come took last, and until when it rests: with thousands of files that wait it takes seconds. */
+  private walk = 0;
+  private walkAt = 0;
   private tidyAt = 0;
   /** Contents others' versions still want here, and where one of them was set aside a moment ago. */
   private wants: ReadonlySet<string> = new Set();
@@ -90,12 +95,16 @@ export class Engine {
 
   /** Looks at the folder soon. */
   look(ms = 0): void { this.lookAt = Math.min(this.lookAt, now() + ms); this.arm(); }
-  /** Other members' rows arrived, or one can be reached again. */
-  poke(ms = 200): void { this.actAt = Math.min(this.actAt, now() + ms); this.arm(); }
-  /** A device that may hold what is missing here can be reached: no waiting for the next try. */
-  resume(): void {
+  /** Other members' rows arrived, or one can be reached again. With `ms`: then, even while finding out what has to come rests. */
+  poke(ms?: number): void {
+    if (ms === undefined) this.wishAt = Math.min(this.wishAt, now() + 200); else this.actAt = Math.min(this.actAt, now() + ms);
+    this.arm();
+  }
+  /** No waiting for the next try: one of these members can be reached, and could not in the last pass. Without `of`: a phone has a better way now. */
+  resume(of?: (member: string) => boolean): void {
+    if (of) { if (this.bringer.missed(of)) this.poke(); return; }
     if (this.behind) { this.rested = 0; this.look(); }
-    if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke(0);
+    if ([...this.troubles.values()].some((why) => why === SAID.away || why === SAID.internet)) this.poke();
   }
 
   async stop(): Promise<void> {
@@ -139,7 +148,7 @@ export class Engine {
       if (!await this.enter()) return this.hold;
       const rows = store.rows(rel);
       const todo = step(rows, store.me);
-      if (todo.do !== 'wait' || token(rows) !== shown || store.notes().has(rel)) return SAID.anew;
+      if (todo.do !== 'wait' || token(rows) !== shown || store.notes().has(rel)) return (store.notes().has(rel) && this.troubles.get(rel)) || SAID.anew;
       const files = todo.heads.filter((head) => head.sha);
       const both = keep === 'both';
       if (both && files.length < 2) return SAID.oneFile;
@@ -174,24 +183,30 @@ export class Engine {
   private arm(): void {
     if (this.timer) clearTimeout(this.timer);
     if (this.stopped) return;
-    const at = Math.min(this.actAt, Math.max(this.lookAt, this.rested));
-    this.timer = unref(setTimeout(() => { void this.run(() => this.pass()); }, Math.max(0, at - now())));
+    const at = Math.min(this.actAt, Math.max(this.wishAt, this.walkAt), Math.max(this.lookAt, this.rested));
+    this.timer = unref(setTimeout(() => { void this.run(() => this.pass(at)); }, Math.max(0, at - now())));
   }
 
-  private async pass(): Promise<void> {
+  /** Finds out what has to come when, at `at` or by now, that is due or no longer rests, and without `at` or a list in any case; looks when a look is due by now, or there is no list. Judged as it starts: many may have lined up while one found that out, and its rest holds for them too. */
+  private async pass(at = Infinity): Promise<void> {
     if (this.stopped) return;
-    this.actAt = Infinity;
+    const acts = Math.max(at, now()) >= Math.min(this.actAt, this.walkAt);
+    if (acts) this.actAt = this.wishAt = Infinity;
     try {
       if (await this.enter()) {
-        if (!this.listing || now() >= Math.max(this.lookAt, this.rested)) await this.lookNow();
-        await this.act();
+        const first = !this.listing, looks = first || now() >= Math.max(this.lookAt, this.rested);
+        if (looks && !acts) this.wishAt = Math.min(this.wishAt, now()); // what the look changes for that comes after the rest
+        if (looks) await this.lookNow();
+        if (acts || first) await this.act();
         await this.remark();
         this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));
-        if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + RETRY_MS);
+        if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + Math.max(RETRY_MS, 60 * this.walk));
       } else this.lookAt = now() + RETRY_MS;
+      this.broke = 0;
     } catch (error) { // a source that broke off: what it left is put right by the next look
       this.o.log('folder sync: a pass broke off', { error: errorText(error) });
-      this.lookAt = Math.min(this.lookAt, now() + RETRY_MS);
+      this.broke = this.lookAt <= now() ? this.broke + 1 : 0;
+      this.lookAt = Math.min(this.broke > 1 ? Infinity : this.lookAt, now() + RETRY_MS); // one still due, perhaps asked for meanwhile, is tried at once, but not again and again
     }
     if (this.stopped) return;
     this.say();
@@ -203,9 +218,8 @@ export class Engine {
     const bytes = [...this.pending.keys()].reduce((sum, rel) => sum + (this.listing?.files.get(rel)?.size ?? 0), 0);
     const hold = this.hold ?? (this.behind ? SAID.lists : undefined);
     const reading = !hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
-    const [why] = this.troubles.values();
     try {
-      this.o.store.say({ ...(hold ? { hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...(why ? { stuck: { files: this.troubles.size, why: why.slice(0, 300) } } : {}) });
+      this.o.store.say({ ...(hold ? { hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size - this.troubles.size, ...this.troubles.said() });
     } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
   }
 
@@ -218,8 +232,8 @@ export class Engine {
     this.away = 'missing' in root && root.away === true;
     if (why || 'missing' in root) {
       this.unwatch?.();
-      this.unwatch = undefined;
-      this.listing = undefined;
+      this.unwatch = this.listing = undefined;
+      this.troubles.again();
       return false;
     }
     if (!link || !link.marks.includes(root.text!)) await this.linkAnew();
@@ -240,7 +254,7 @@ export class Engine {
     this.pending.clear();
     this.fresh = true;
     this.listing = undefined;
-    this.lookAt = 0;
+    this.look();
   }
 
   /** A new mark after rows were written; until it stands, the old one counts too. */
@@ -268,6 +282,8 @@ export class Engine {
     this.began = now(); // the list is no part of the time to hash: one that takes longer than that would leave none, look after look
 
     const mine = store.mine();
+    this.bringer.own(mine);
+    const notes = store.notes(); // read before the files are judged: one that could not go back yet was not deleted
     const next: typeof this.pending = new Map();
     const ready: string[] = [];
     const differs = (rel: string, stamp: string) => {
@@ -280,12 +296,10 @@ export class Engine {
       const own = mine.get(rel);
       if (!own?.sha || !entry.stamp || own.seen !== entry.stamp) differs(rel, entry.stamp);
     }
-    for (const [rel, own] of mine) if (own.sha && !listing.files.has(rel) && !hidden(listing, rel)) differs(rel, 'gone');
+    for (const [rel, own] of mine) if (own.sha && !listing.files.has(rel) && !hidden(listing, rel) && !notes.has(rel)) differs(rel, 'gone');
     this.pending = next;
     if (ready.length && !listing.files.size) return this.linkAnew(); // all of it is gone: never a deletion
-
     if (ready.length) this.say();
-    const notes = store.notes();
     for (const rel of ready) {
       if (this.stopped || now() - this.began > SLICE_MS) return;
       if (notes.has(rel)) continue;
@@ -315,13 +329,13 @@ export class Engine {
     for (const [rel, note] of store.notes()) {
       if (listing.files.has(rel)) {
         const read = await source.hash(rel);
-        if (!read) continue;
-        if (read.sha === note.sha) this.placed(rel, note, read.entry.stamp); else store.note(rel, undefined);
+        if (read?.sha === note.sha) this.placed(rel, note, read.entry.stamp); else if (read) store.note(rel, undefined);
       } else if (hidden(this.listing!, rel)) continue;
       else if (!note.sha) this.placed(rel, note, '');
       else {
-        if (note.expect) await source.back(rel, note.aside, note.expect);
-        store.note(rel, undefined);
+        const why = note.expect ? await source.back(rel, note.aside, note.expect).then(() => undefined, (error: unknown) => errorText(error) || SAID.busy) : undefined;
+        if (why) this.look(RETRY_MS); else store.note(rel, undefined); // the other files have their turn meanwhile
+        if (why && this.troubles.news(rel, why)) this.o.log('folder sync: what was set aside did not go back', { rel, error: why });
       }
     }
   }
@@ -340,13 +354,13 @@ export class Engine {
     const notes = store.notes();
     const todo: Array<{ rel: string; size: number; sha: string; holders: string[] }> = [];
     const wanted = new Map<string, string>();
+    const began = now();
     for (const open of store.open()) {
       await giveWay(); // also past a stretch where nothing is open
       if (this.stopped) return;
-      for (const rel of open) {
+      for (const [rel, rows] of open) {
         await giveWay();
         if (this.stopped) return;
-        const rows = store.rows(rel);
         const next = step(rows, store.me);
         if (next.do !== 'take' && next.do !== 'remove') continue;
         const { sha, size } = next.head;
@@ -355,8 +369,9 @@ export class Engine {
         todo.push(next.do === 'take' ? { rel, size, sha, holders: this.bringer.holders(rows, sha) } : { rel, size: -1, sha, holders: [] });
       }
     }
-    const due = new Set(todo.map(({ rel }) => rel));
-    for (const rel of this.troubles.keys()) if (!due.has(rel)) this.troubles.delete(rel); // the others stay said until their turn
+    this.walk = Math.min(now() - began, 2 * this.walk + 100); // like a look: whole only when it stays slow
+    this.walkAt = now() + 5 * this.walk;
+    this.troubles.keep(new Set([...notes.keys(), ...todo.map(({ rel }) => rel)]), wanted); // the others stay said until their turn
     this.wants = new Set(wanted.values());
     this.coming = new Set(todo.flatMap(({ rel }) => wanted.get(rel) || []));
     for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
@@ -369,10 +384,11 @@ export class Engine {
       if (now() - this.began > SLICE_MS) { this.poke(0); return; }
       // What this pass knows already is said without the records and the disk: thousands may wait for the same member.
       const waits = size >= 0 && !this.spare.has(sha) && !this.bringer.has(sha) ? this.bringer.waits({ sha, size }, holders) : undefined;
-      const why = waits ?? await this.place(rel).catch((error: unknown) => {
-        this.o.log('folder sync: a placement broke off', { rel, error: errorText(error) });
-        this.look(); // its note is looked at first
-        return errorText(error);
+      const why = this.troubles.rest(rel) ?? waits ?? await this.place(rel).catch((error: unknown) => {
+        const text = errorText(error) || SAID.busy;
+        if (this.troubles.fail(rel, sha, text)) this.o.log('folder sync: a placement broke off', { rel, error: text });
+        this.look(); // its note is looked at first, and at once: what was set aside goes back
+        return text;
       });
       if (why) this.troubles.set(rel, why);
       else {
@@ -416,7 +432,7 @@ export class Engine {
     }
     store.note(rel, undefined); // nothing moved
     if (made === 'gone') { this.poke(0); return ''; }
-    if (made === 'changed') { this.look(); return SAID.anew; }
+    if (made === 'changed') { this.troubles.fail(rel, row.sha, SAID.broken); this.look(); return SAID.anew; }
     return made === 'later' ? SAID.busy : made.problem;
   }
 

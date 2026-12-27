@@ -10,7 +10,8 @@
 // left for it. A photo from BubbleCamera is turned upright and at most as long as CameraSettings says on its longest side
 // (JPEG 85) here too. Done hears once on the main thread: the files with a small picture for images, and one line for the
 // person when something did not come (null when the person just went back or only answered Android).
-// Files left in cache/bubble/ longer than KEEP_MS go at the next pick.
+// Files an ended process left in cache/bubble/ longer than KEEP_MS go soon after the app's start (MainActivity.tidy) or
+// before the first new one; one of the running process stays, it may wait in the bubble's draft (OldFiles, 24.12.2026).
 // Never: shows anything itself, starts the camera app, reads a file the person did not pick, or keeps a picked file
 // outside cache/bubble/.
 package com.teydralab.autark.android.phoneuse;
@@ -43,6 +44,7 @@ import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
 import com.teydralab.autark.android.ClipPicture;
+import com.teydralab.autark.android.OldFiles;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -77,6 +79,7 @@ public final class BubblePick extends Activity {
     }
 
     private static final long KEEP_MS = 3L * 24 * 60 * 60_000;
+    private static final OldFiles OLD = new OldFiles(KEEP_MS, "", 1);
     private static final int FILES = 62, ASK = 63, RIGHT = 64;
     private static Done waiting;
     /** An answer sooner than any finger: Android refused by itself, without its question on the screen. */
@@ -131,13 +134,17 @@ public final class BubblePick extends Activity {
         }
     }
 
-    /** A new file in cache/bubble/ (`prefix-<time>.<extension>`); older files there go first. */
+    private static File folder(Context context) { return new File(context.getCacheDir(), "bubble"); }
+
+    /** Old files of an ended process go (OldFiles). */
+    public static void sweep(Context context) { OLD.once(folder(context), System.currentTimeMillis()); }
+
+    /** A new file in cache/bubble/ (`prefix-<time>.<extension>`); what an ended process left there goes first. */
     static File newFile(Context context, String prefix, String extension) throws IOException {
-        File dir = new File(context.getCacheDir(), "bubble");
+        File dir = folder(context);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no bubble folder");
+        sweep(context);
         long now = System.currentTimeMillis();
-        File[] old = dir.listFiles();
-        if (old != null) for (File file : old) if (now - file.lastModified() > KEEP_MS) file.delete();
         for (int i = 0; ; i++) {
             File file = new File(dir, prefix + "-" + now + (i == 0 ? "" : "-" + i) + "." + extension);
             if (file.createNewFile()) return file;

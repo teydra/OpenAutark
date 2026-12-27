@@ -26,7 +26,8 @@ import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { isMobile, knownAgentMap, route } from '../lib/store.ts';
-import { back, go } from '../lib/router.ts';
+import { openMemberPage } from '../lib/member-page.ts';
+import { back } from '../lib/router.ts';
 import { type ChatPanel, chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
@@ -41,7 +42,7 @@ import { liveNames, liveShort, liveStatus } from './live-text.ts';
 import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
-import { feedbackCell } from '../feedback/cell.tsx';
+import { feedbackCells } from '../feedback/cell.tsx';
 import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
 import { CONNECTION_ACTIONS, connectionAway, connectionStart, connectionStartLabel } from '../shell/connection-line.ts';
 import { START, STARTING } from '../settings/device-start.ts';
@@ -88,7 +89,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
   const page = partnerPage(partner);
   const toggle = () => toggleChatPanel(chat.id, 'details');
-  const onAvatar = page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : toggle;
+  const onAvatar = page ? () => openMemberPage(page) : toggle;
   return (
     <div class={`chat-head${page ? ' has-page' : ''}`}>
       <span class="chat-head-avatar">
@@ -122,7 +123,7 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   const tabs = (id: string): HeaderCell => ({
     id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
-  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), chat.task ? taskCell(chat) : feedbackCell()] };
+  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), ...(chat.task ? [taskCell(chat)] : feedbackCells())] };
   return {
     zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser'), ...(chat.task ? [taskCell(chat)] : [])], cells: [],
     panel: panel ? { title: panelTitle(chat, panel), onClose: () => setChatPanel(chat.id, null) } : undefined,

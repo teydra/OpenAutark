@@ -129,7 +129,7 @@ jobs:
           bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
       - name: The headless runtime
         working-directory: apps/desktop
-        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs
+        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,pluginhost && node scripts/runtime-tarball.mjs
       - id: pack
         name: Lay out what the APKs carry, with the hashes
         run: |
@@ -297,7 +297,7 @@ jobs:
             }
             # GPL-3.0, section 6: the source beside the APK is the one its programs were built from.
             if (-not $words.Contains("SHA-256 $source")) { throw "The notice in $name names another source archive than the one beside it." }
-            if (($entries -clike 'assets/phonepc/tools/*') -or ($manifest -cmatch 'TestShellService')) { throw "$name carries the emulator test's way in." }
+            if (($entries -clike 'assets/phonepc/tools/*') -or ($manifest -cmatch 'TestShellService|TestPhoneReceiver')) { throw "$name carries the emulator test's way in." }
             & $zipalign -c -P 16 4 $apk
             if ($LASTEXITCODE) { throw "$name is not zip-aligned." }
             & $apksigner verify $apk *> $null

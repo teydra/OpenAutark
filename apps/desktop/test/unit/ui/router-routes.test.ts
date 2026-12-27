@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pluginLink } from '../../../src/shared/model/plugins.ts';
 import { appAddress, formatRoute, parseRoute, SETTINGS_PAGES, settingsPage } from '../../../src/ui/lib/router.ts';
 import type { Route } from '../../../src/ui/lib/router.ts';
 
@@ -78,7 +79,7 @@ test('every page opens itself, an older name the page that holds its rows, an un
   assert.deepEqual(parseRoute('#/settings/abilities'), { view: 'settings', section: 'models' });
   assert.deepEqual(parseRoute('#/settings/advanced'), { view: 'settings', section: 'about' });
   assert.deepEqual(parseRoute('#/settings/usage'), { view: 'settings', section: 'models' });
-  assert.deepEqual(parseRoute('#/settings/profile'), { view: 'settings', section: 'profile' });
+  assert.deepEqual(parseRoute('#/settings/profile'), { view: 'settings', section: 'general' });
   assert.deepEqual(parseRoute('#/settings/memory'), { view: 'settings', section: 'skills' });
   assert.deepEqual(parseRoute('#/settings/nothing-like-it'), { view: 'settings' });
   assert.equal(settingsPage('Models'), 'models', 'the name is not case sensitive');
@@ -87,6 +88,16 @@ test('every page opens itself, an older name the page that holds its rows, an un
   assert.deepEqual(parseRoute('#/settings/speech'), { view: 'settings', section: 'models' });
   assert.ok(!(SETTINGS_PAGES as readonly string[]).includes('voice'));
   assert.equal(settingsPage(undefined), undefined);
+});
+
+test('#/settings/plugins/<id> is the Plugins page at one plugin; no other page takes such an id', () => {
+  const named = parseRoute(pluginLink('discover'));
+  assert.deepEqual(named, { view: 'settings', section: 'plugins', entry: '/discover' });
+  assert.equal(formatRoute(named), pluginLink('discover'));
+  assert.deepEqual(parseRoute('#/settings/plugins/maria-k.tides'), { view: 'settings', section: 'plugins', entry: 'maria-k.tides' });
+  assert.equal(formatRoute({ view: 'settings', section: 'plugins', entry: 'maria-k.tides' }), '#/settings/plugins/maria-k.tides');
+  assert.deepEqual(parseRoute('#/settings/plugins'), { view: 'settings', section: 'plugins' });
+  assert.deepEqual(parseRoute('#/settings/devices/maria-k.tides'), { view: 'settings', section: 'devices' });
 });
 
 test('every new route survives a round trip', () => {

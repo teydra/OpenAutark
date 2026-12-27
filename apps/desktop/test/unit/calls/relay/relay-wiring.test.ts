@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../../../src/shared/ids.ts';
 import { callRecord } from '../../../../src/shared/model/call.ts';
 import type { MediaRelayAnswer, MediaRelayLogin } from '../../../../src/shared/model/media-relay.ts';
 import { CallLog, writeCallRow } from '../../../../src/runtime/calls/call-log.ts';
-import { keepRelayShut, relayLogin, stopMeetingRelay, wireMeetingRelay } from '../../../../src/runtime/calls/relay/relay-wiring.ts';
+import { keepRelayShut, READ_AHEAD_MS, relayLogin, stopMeetingRelay, wireMeetingRelay } from '../../../../src/runtime/calls/relay/relay-wiring.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { setRemovedHere } from '../../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../../src/runtime/devices/repo.ts';
@@ -25,7 +25,7 @@ const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord =
 const SERVER: MediaRelayLogin = { servers: [{ urls: ['turn:relay.test:3478'], username: 'server', credential: 'word' }], ttl: 3600 };
 const listens = (port: number) => new Promise<boolean>((resolve) => { const socket = connect(port, '127.0.0.1'); socket.once('connect', () => { socket.destroy(); resolve(true); }); socket.once('error', () => resolve(false)); });
 
-function setup(t: TestContext, devices: { peer: string; meetingRelay?: boolean } = { peer: 'lan' }) {
+function setup(t: TestContext, devices: { peer: string; meetingRelay?: boolean } = { peer: 'lan' }, firewall?: () => Promise<boolean>) {
   const h = harness();
   h.org.add(agent('ag_cleo', 'Cleo'));
   const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', settings: { room: true as const } });
@@ -46,7 +46,7 @@ function setup(t: TestContext, devices: { peer: string; meetingRelay?: boolean }
   const callId = log.start(chat.id, { key: 'pc', name: 'office' });
   const row = h.chats.messages(chat.id, { limit: 50 }).find((message) => callRecord(message)?.id === callId)!;
   writeCallRow(s, row.id, (record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'laptop', pc: 'dev_ben', person: 'Ben' }] }));
-  wireMeetingRelay(s, { log, rings: { live: () => [{ callId, conversationId: chat.id, state: 'running' }] } as never });
+  wireMeetingRelay(s, { log, rings: { live: () => [{ callId, conversationId: chat.id, state: 'running' }] } as never, firewall });
   t.after(() => { stopMeetingRelay(s); log.stop(); });
   let asked = 0;
   const server = async () => { asked++; return SERVER; };
@@ -101,4 +101,29 @@ test('a process that runs with --peer off or self relays nothing, though the set
   keepRelayShut(s);
   assert.deepEqual(await relayLogin(s, 'pc', undefined, server), SERVER);
   assert.equal(times(), 1);
+});
+
+test('the firewall\'s rules are read soon after the start and when a call begins, before anybody needs the relay', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const firewall = async () => { reads++; return true; };
+  const { chat, callId, log } = setup(t, { peer: 'lan' }, firewall);
+  t.mock.timers.tick(READ_AHEAD_MS - 1);
+  assert.equal(reads, 0, 'the start itself is left alone');
+  t.mock.timers.tick(1);
+  assert.equal(reads, 1);
+  log.end(callId, 'pc');
+  log.start(chat.id, { key: 'pc', name: 'office' });
+  assert.equal(reads, 2);
+
+  const off = setup(t, { peer: 'lan', meetingRelay: false }, firewall);
+  t.mock.timers.tick(READ_AHEAD_MS);
+  off.log.end(off.callId, 'pc');
+  off.log.start(off.chat.id, { key: 'pc', name: 'office' });
+  assert.equal(reads, 2, 'a PC that does not relay reads nothing');
+
+  const gone = setup(t, { peer: 'lan' }, firewall);
+  stopMeetingRelay(gone.s);
+  t.mock.timers.tick(READ_AHEAD_MS);
+  assert.equal(reads, 2, 'nor one that stopped');
 });

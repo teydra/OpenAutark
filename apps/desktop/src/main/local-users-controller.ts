@@ -2,10 +2,11 @@
 // Never: a global user, a company renderer RPC, a retry of a write or an error message from the runtime.
 
 import { randomUUID } from 'node:crypto';
+import { isPairText } from '../shared/company/codes.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { companyNames, type LocalUserCard, type LocalUserHome } from '../shared/model/companies.ts';
 import type { PickerAction, PickerResult } from '../shared/model/local-user-picker.ts';
-import { validRemoteId, type HeldHere } from '../shared/model/remote.ts';
+import type { HeldHere } from '../shared/model/remote.ts';
 import type { RpcClient } from './runtime/rpc-client.ts';
 
 type Page =
@@ -20,7 +21,7 @@ const error = (reason: Reason): PickerResult => ({ view: 'error', reason });
 /** Why a lookup ended. A company this PC has already is told apart, by its folder's id alone: one of the picked user's (`rows`), or not. */
 function refused(failed: unknown, rows: Map<string, string | null>): Reason {
   if (!(failed instanceof WorkforceError) || failed.code !== 'conflict') return 'lookup';
-  const { heldBy } = (failed.details ?? {}) as Partial<HeldHere>;
+  const { heldBy } = (failed.details ?? {}) as HeldHere;
   return heldBy !== undefined && [...rows.values()].includes(heldBy) ? 'yours' : 'held';
 }
 
@@ -37,7 +38,7 @@ function action(input: unknown): input is PickerAction {
   switch (a.op) {
     case 'list': case 'refresh': case 'back': case 'cancel': return keys.length === 1;
     case 'open': case 'select': return only('row') && typeof a.row === 'string';
-    case 'join': return only('code') && typeof a.code === 'string' && validRemoteId(a.code);
+    case 'join': return only('code') && isPairText(a.code);
     case 'newCompany': return only('company') && name(a.company, 200);
     case 'create':
       if (!name(a.name, 120)) return false;

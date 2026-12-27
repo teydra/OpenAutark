@@ -19,7 +19,7 @@ What it does:
   tunnel key. The server cannot read or alter the traffic, stand in for a PC, or add one.
 - **Connect by Remote ID.** A PC that accepts connection requests can be found by its 9-digit
   Remote ID (never by name). The request messages are sealed end to end; the person on the target
-  PC still compares the 4-digit code and accepts. Rate-limited per key and per client address.
+  PC still types the code the other device shows and accepts. Rate-limited per key and per client address.
 - **The tunnel has a daily budget, and past it a slow lane.** Tunnel bytes count per device key, per client source and in
   total per UTC day (`RELAY_TUNNEL_BYTES_PER_DAY`, default 256 MiB; `RELAY_TUNNEL_BYTES_PER_DAY_TOTAL`, default 10 GiB).
   Nobody who needs the tunnel is cut off by the budget of a device or a source: past it the sender's tunnels stay open and
@@ -52,6 +52,8 @@ What it does:
   between them and never pass this server. Name either a hosted relay (Cloudflare Realtime TURN: `TURN_KEY_ID` and
   `TURN_KEY_API_TOKEN`) or a relay of your own (coturn with `use-auth-secret`: `TURN_URLS`, comma-separated, such as
   `turn:turn.example.org:3478?transport=udp`, and `TURN_SECRET`). With neither, a call goes directly or not at all.
+  The app takes Cloudflare's relay and one on this server's own host name. A relay of your own on another host has to be
+  named on each PC too: its host in the STUN servers of the settings (`devices.stun`, such as `stun:turn.example.org:3478`).
   `RELAY_TURN_PER_DAY` and `RELAY_TURN_PER_DAY_TOTAL` bound the logins per UTC day, `RELAY_TURN=off` stops them;
   `GET /healthz` shows `turnToday` and `turnOn`. A hosted relay bills by traffic and has no ceiling of its own: set a
   billing alert there too. For coturn set `total-quota`, `max-bps` and `denied-peer-ip` for private ranges.
@@ -69,8 +71,9 @@ What it does:
   person; the device proves with a chain of signatures that it belongs to that person, and whoever searches the number
   gets the same chains and checks them. A number from before never has the same digits. A new device asks one of the
   found devices to let it in (`src/asks.ts`): the server only passes the messages on, for five minutes at most, and a
-  device holds two such requests at a time, from two addresses (scanned ones are not counted). **What is stored** is the number, the hash of the root
-  key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
+  device holds two such requests at a time, from two addresses (scanned ones are not counted): with both taken the next one
+  gets `full` and the device hears of it, with one free a second one from the same address gets `same_address`. **What is
+  stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
   memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
@@ -146,7 +149,7 @@ with the slow lane) and `src/limits.ts` in its
 | `RELAY_NUMBER_COMMANDS_PER_MINUTE` | 30 | "take it" and "I have it" per client address |
 | `RELAY_MISSES_PER_HOUR` | 30 | searches for a number that nobody answers, per client address; after that it rests for an hour |
 | `RELAY_MAX_NAMED` | 8 | devices named for one number |
-| `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address |
+| `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address. Never below 4: the app takes an answer with fewer than 4 for complete |
 | `RELAY_ASKS_PER_DEVICE` | 2 | requests to join that a device holds at a time |
 | `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
 | `RELAY_ASK_MS` | 300000 | how long a request to join lasts |

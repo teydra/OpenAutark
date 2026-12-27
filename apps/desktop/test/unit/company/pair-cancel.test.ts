@@ -8,8 +8,9 @@ import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { openGrant } from '../../../src/shared/company/index.ts';
 import { sas } from '../../../src/shared/link/index.ts';
+import { LINK_START_MS } from '../../../src/runtime/remote/profile-phone.ts';
 import { DELIVERY_GRACE_MS, DELIVERY_MAX_MS, REQUEST_TTL_MS } from '../../../src/runtime/remote/requests.ts';
-import { World, settle, type Dev, type HandTimers } from './rig.ts';
+import { acceptOn, World, settle, shows, type Dev, type HandTimers } from './rig.ts';
 import { account, handset, newKey as key } from './siblings.ts';
 
 type Body = Record<string, unknown>;
@@ -31,8 +32,11 @@ async function shown(dev: Dev, own = false) {
   const transcript = await sas.transcript(first.device as never, info, sas.bytesOf(first.eph)!, eph.pub, first.commit as string, own ? `personal:${first.user}` : 'company');
   const session = first.session as string;
   const secret = await sas.sessionKey(eph.privateKey, sas.bytesOf(first.eph)!, transcript);
-  const second = await send({ kind: 'remote2', session, nb: b64url(sas.newNonce()), sig: b64url(sign(null, sas.signedBytes('B', transcript), keys.privateKey)), ...(own ? {} : { name: 'Bea', new: false, mac: await sas.mac(secret, 'remote-name', session, 'Bea', false) }) });
+  const nb = sas.newNonce();
+  const second = await send({ kind: 'remote2', session, nb: b64url(nb), sig: b64url(sign(null, sas.signedBytes('B', transcript), keys.privateKey)), ...(own ? {} : { name: 'Bea', new: false, mac: await sas.mac(secret, 'remote-name', session, 'Bea', false) }) });
   assert.equal(second.ok, true, JSON.stringify(second.error));
+  const code = await sas.matchCode(transcript, sas.bytesOf(second.na, 16)!, nb);
+  shows.set(info.id, () => code);
   return {
     id: dev.shown[0].id, secret, transcript,
     wait: async () => send({ kind: 'remote3', session, mac: await sas.mac(secret, 'remote-wait', session), parts: true }),
@@ -61,7 +65,7 @@ test('Back on the phone during the open wait: the row goes, a later Accept adds 
   assert.equal((await phone.cancel()).ok, true);
   assert.equal((await waiting).status, 'expired');
   assert.equal(dev.remote.state().incoming.length, 0);
-  assert.throws(() => dev.remote.decide(phone.id, true), /no longer open/);
+  assert.throws(() => acceptOn(dev, phone.id), /no longer open/);
   assert.deepEqual([phonesOf(dev), peopleOf(dev), dev.notes], [0, people, []]);
 });
 
@@ -70,7 +74,7 @@ test('cancelled after Accept while the keychain still hangs: no phone, no person
   const phone = await shown(dev);
   const people = peopleOf(dev);
   const keychain = hang(dev);
-  dev.remote.decide(phone.id, true);
+  acceptOn(dev, phone.id);
   const waiting = phone.wait();
   await settle(4);
   assert.ok(keychain.asked(), 'storing has begun');
@@ -85,7 +89,7 @@ test('a request that ends while the keychain hangs stores nothing either, and it
   const phone = await shown(dev);
   const people = peopleOf(dev);
   const keychain = hang(dev);
-  dev.remote.decide(phone.id, true);
+  acceptOn(dev, phone.id);
   const waiting = phone.wait();
   await settle(4);
   dev.clock.advance(REQUEST_TTL_MS + 1);
@@ -98,9 +102,32 @@ test('an Accept after the end is refused, also when neither a timer nor a reques
   const dev = await desk();
   const phone = await shown(dev);
   dev.clock.advance(REQUEST_TTL_MS + 1);
-  assert.throws(() => dev.remote.decide(phone.id, true), /no longer open/);
+  assert.throws(() => acceptOn(dev, phone.id), /no longer open/);
   assert.equal((await phone.wait()).status, 'expired');
   assert.equal(phonesOf(dev), 0);
+});
+
+test('an Accept at the very end of one wait still leaves the phone time for a company that starts slowly', async () => {
+  const PHONE_LISTENS_MS = 70_000; // RemotePair of both phone apps: one remote3, and Android does not ask again after it
+  const SLOW_LINK_MS = 5_000 + LINK_START_MS + 5_000 + 8_000; // linkProfile at worst: a look, the start, a last look, the call
+  const SPARE_MS = 5_000; // what the PC stores before it, and the way there and back
+  const dev = await desk();
+  const phone = await shown(dev, true);
+  const { pending } = timersOf(dev);
+  const waiting = phone.wait();
+  for (let i = 0; i < 40 && pending.size < 2; i++) await settle(1);
+  // The first wait replaces the short initial deadline with the full request lifetime.
+  const timers = [...pending];
+  assert.equal(timers.filter(([, timer]) => timer.ms === REQUEST_TTL_MS).length, 1, 'one request expiry');
+  const held = timers.filter(([, timer]) => timer.ms !== REQUEST_TTL_MS);
+  assert.equal(held.length, 1, 'the wait is held by one timer');
+  const [[id, { fn, ms }]] = held;
+  assert.ok(ms + SLOW_LINK_MS + SPARE_MS <= PHONE_LISTENS_MS, `held for ${ms / 1000} s`);
+  pending.delete(id);
+  fn();
+  assert.equal((await waiting).status, 'pending', 'and then the phone asks again');
+  await acceptOn(dev, phone.id, { accountLink: async () => [] });
+  assert.equal((await phone.wait()).status, 'accepted');
 });
 
 test('cancelled once its company has stored it: the phone stays there, and the account adds it nowhere else', async () => {
@@ -109,7 +136,7 @@ test('cancelled once its company has stored it: the phone stays there, and the a
   let opened = () => undefined as void;
   const opening = new Promise<void>((resolve) => { opened = resolve; });
   let wanted: boolean | undefined;
-  dev.remote.decide(phone.id, true, { accountLink: async (_info, still) => { await opening; wanted = still?.(); return []; } });
+  acceptOn(dev, phone.id, { accountLink: async (_info, still) => { await opening; wanted = still?.(); return []; } });
   const waiting = phone.wait();
   for (let i = 0; i < 40 && !phonesOf(dev); i++) await settle(1);
   await phone.cancel();
@@ -151,7 +178,7 @@ async function late(dev: Dev) {
   new KvRepo(dev.db).set('company', 'removals', removals(1_350), 1);
   const phone = await shown(dev);
   dev.clock.advance(REQUEST_TTL_MS - 2_000);
-  dev.remote.decide(phone.id, true);
+  acceptOn(dev, phone.id);
   const first = await phone.wait();
   assert.equal(first.status, 'accepted', String(first.reason));
   return { ...phone, parts: first.parts as number };
@@ -179,7 +206,7 @@ test('collected in the last seconds while the account\'s other companies are slo
   const dev = await desk();
   new KvRepo(dev.db).set('company', 'removals', removals(1_350), 1);
   const phone = await shown(dev, true);
-  dev.remote.decide(phone.id, true, { accountLink: async () => { dev.clock.advance(10_000); return []; } });
+  acceptOn(dev, phone.id, { accountLink: async () => { dev.clock.advance(10_000); return []; } });
   dev.clock.advance(REQUEST_TTL_MS - 2_000);
   const first = await phone.wait();
   assert.equal(first.status, 'accepted', String(first.reason));

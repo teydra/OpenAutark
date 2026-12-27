@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 final class WaitingLink {
     static final long KEPT_MS = 24 * 60 * 60 * 1000L;
     private static final String KEY = "waitingLink";
-    private static final Pattern KEPT = Pattern.compile("(\\d{9}) (\\d{1,18})");
+    private static final Pattern KEPT = Pattern.compile("((?:[A-Za-z0-9_-]{43}#)?\\d{9}) (\\d{1,18})");
     private final Companies.Store store;
 
     WaitingLink(Companies.Store store) { this.store = store; }

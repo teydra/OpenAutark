@@ -12,12 +12,15 @@ import WebSocket from 'ws';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
-/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin). */
+/** Options: dataDir, keepData, fake (default true), env, startTimeoutMs, firstRun (keep the first run open), port (default 0 = ephemeral; a restart on the same port keeps a browser's origin), nodeArgs (for node itself, e.g. lib/heap.mjs INSPECT). */
 export async function startRuntime(options = {}) {
   const appRoot = options.appRoot ? path.resolve(options.appRoot) : root;
   const dataDir = options.dataDir ?? await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-'));
-  const args = [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
+  const args = [...(options.nodeArgs ?? []), path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(appRoot, 'resources'), '--ui', path.join(appRoot, 'app', 'ui'), '--port', String(options.port ?? 0)];
+  // A real provider's run gets its workspace named: only --fake falls back to <data>/workspace, without it the agents' files
+  // went to the person's own ~/Workforce (25.12.2026: a real model kept its notes there).
   if (options.fake !== false) args.push('--fake');
+  else args.push('--workspace', options.env?.WORKFORCE_WORKSPACE ?? path.join(dataDir, 'workspace'));
   const child = spawn(process.execPath, args, { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env: testNetworkEnv(dataDir, options.env, { discovery: options.env?.WORKFORCE_DISCOVERY_TARGETS }) }); // an isolated test profile
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk; if (stderr.length > 200_000) stderr = stderr.slice(-100_000); });
@@ -66,12 +69,31 @@ export function phoneClient(runtime) {
 
 /**
  * identity-sync P5: "Enter a code" – this runtime asks to join the company behind `code` (a Company ID or a person's My
- * ID); where an agent's request waits for the person's yes (status 'confirm'), this side says yes as the person does.
- * Returns this device's request.
+ * ID, or the link of its QR code, remote.qr `url`) and then shows the code its person types on the other device (acceptOn);
+ * where an agent's request waits for the person's yes (status 'confirm'), this side says yes as the person does. Returns
+ * this device's request.
  */
 export async function connectYes(client, code) {
   const out = await client.call('remote.connect', { code });
   return out.status === 'confirm' ? client.call('remote.confirm') : out;
+}
+
+/**
+ * The person's Accept on the device that holds the request `id` (its row in remote.state `incoming`): they type the code
+ * the joining device shows on its own screen.
+ */
+export async function acceptOn(holder, joining, id) {
+  return holder.call('remote.decide', { id, accept: true, code: await shownCode(joining) });
+}
+
+/** The code this device shows for its own request, once the exchange made it. */
+export async function shownCode(client) {
+  for (let tries = 0; tries < 100; tries++) {
+    const code = (await client.call('remote.state')).outgoing?.code;
+    if (code) return code;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('the joining device shows no code');
 }
 
 export const MESSAGE_EVENTS = ['message.created', 'message.updated'];

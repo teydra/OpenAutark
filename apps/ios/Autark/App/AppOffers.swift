@@ -1,7 +1,8 @@
 // What it is: the companies this phone can add with one tap – those on the person's other devices, and those deleted from this phone.
 // Owns: the list for the page ('offers'), its tap ('offerAdd') and every answer to it ('offerAdded'): added over the open link
-// (CompanyOffers), or by a request a person accepts on a device of that company (PairRun, behind the page); the same request from the
-// connect level when no company is left; and that an added company opens only when it is the only one.
+// (CompanyOffers), or by a request a person accepts on a device of that company (PairRun, behind the page; its code stands in the app's
+// own sheet, OfferCode, whose Cancel withdraws it); the same request from the connect level when no company is left; and that an added
+// company opens only when it is the only one.
 // Never: adds a company by itself, runs two adds at once, takes another company than the one asked for, or gives the page a key or a code.
 import Foundation
 import AutarkCore
@@ -60,9 +61,17 @@ extension AppModel {
     private func request(_ key: String, code: String, relay: String) {
         guard let name = adding?.name else { return }
         let row = deleted.rows().first { $0.company == key }
-        adding?.run = PairRun.start(code: code, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
+        offerCode.starts(key, name: name, again: row != nil)
+        adding?.run = PairRun.start(code: code, company: key, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
                                     back: row.map { $0.back }, person: row?.person ?? companies.person(companies.currentId), status: { [weak self] wait in
-            if wait.code != nil { onMain { if self?.adding?.key == key { self?.answerOffer(key, ["asking": true]) } } }
+            guard wait.code != nil else { return }
+            onMain {
+                guard let self = self, self.adding?.key == key else { return }
+                self.answerOffer(key, ["asking": true])
+                if self.offerCode.hears(key, wait) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + OfferCode.quiet) { [weak self] in self?.offerCode.due(key) }
+                }
+            }
         }, done: { [weak self] paired, reason in
             onMain {
                 guard let self = self, self.adding?.key == key else { return }
@@ -74,6 +83,13 @@ extension AppModel {
         })
     }
 
+    /// Cancel on the sheet: the device asked hears it, the page's row is free again.
+    func cancelOffer() {
+        guard let key = offerCode.card?.key, let tap = adding, tap.key == key else { return }
+        tap.run?.cancel()
+        offerFailed(key, "Cancelled.")
+    }
+
     /// What a request to the company `key` came to.
     static func asked(_ key: String, name: String, _ paired: Paired?, _ reason: String?) -> Result<Paired, AutarkError> {
         if let paired = paired { return paired.company?.companyPub == key ? .success(paired) : .failure(AutarkError(CompanyOffers.notAdded)) }
@@ -82,16 +98,18 @@ extension AppModel {
 
     private func offerJoined(_ key: String, _ paired: Paired) {
         if adding?.key == key { adding = nil }
+        offerCode.ends(key)
         let id = companies.add(paired, show: false)
         joinedAgain(paired)
         answerOffer(key, ["ok": true, "id": id])
         pushCompanies()
         pushOffers()
-        if companies.currentId == id { running?.cancel(); running = nil; open(paired) } // the only one
+        if companies.currentId == id { endRun(); open(paired) } // the only one
     }
 
     private func offerFailed(_ key: String, _ sentence: String) {
         adding = nil
+        offerCode.ends(key)
         answerOffer(key, ["error": sentence])
     }
 

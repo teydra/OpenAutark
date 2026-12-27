@@ -17,8 +17,10 @@ import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery, ftsWordTerms } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
+import { FINISHED_SQL, NOTE_SQL, onlyFinished } from '../../shared/text/chat-marks.ts';
 
 type Row = Record<string, unknown>;
 
@@ -32,6 +34,11 @@ export function messageIdFor(conversationId: string, clientId: string | undefine
   if (isId(clientId, 'msg')) return clientId;
   return `msg_${createHash('sha256').update(`${conversationId}\n${clientId}`).digest('hex').slice(0, 32)}`;
 }
+
+/** What counts as unread for a reader (twice its id): not silent, not streaming, not its own, no call's line (3.1.91). */
+const UNREAD_SQL = `(silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`;
+/** What a person sees: a non-silent line that is no call's, or a call's own item (3.1.91). */
+const VISIBLE_SQL = `((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL})`;
 
 /** A row as its Message – the one reading every device uses (shared/model/from-row.ts). */
 export { toMessage };
@@ -51,9 +58,18 @@ export class MessageRepo {
     return row ? toMessage(row) : undefined;
   }
 
-  /** The message a send with `clientId` made before: the row with its id (messageIdFor). */
-  sent(conversationId: string, clientId: string): Message | undefined {
-    return this.get(messageIdFor(conversationId, clientId, 0));
+  /** Repeating a send, here or after sync on another PC, must only settle that exact line.
+   * For a bound send its original proof matters, not just the chat that has this number now. */
+  retry(id: string, conversationId: string, authorId: string, authorKind: Message['authorKind'], chatRef?: string): Message | undefined {
+    const existing = this.get(id);
+    if (!existing) return undefined;
+    const same = existing.conversationId === conversationId && existing.authorId === authorId;
+    if (chatRef !== undefined && (!same || existing.authorKind !== authorKind
+      || existing.meta.chatRef !== chatRef || existing.state !== 'final')) {
+      throw new WorkforceError('unavailable', 'Waiting for the sent line to match this chat.');
+    }
+    if (same) return existing;
+    throw new WorkforceError('conflict', 'This message id names another message.', { details: { conversationId } });
   }
 
   insert(m: Message): boolean {
@@ -124,24 +140,51 @@ export class MessageRepo {
 
   /**
    * Unread for a reader – after its cursor, not silent, not streaming, not authored by itself, not a call's line (3.1.91) –
-   * and how many of them are marked important (priority 'important'): one query, for list rows.
+   * and how many of them are marked important (priority 'important'): one query, for list rows. Only when one of them is
+   * marked finished are the rows read too: `finished` when nothing among them is left for the reader (onlyFinished).
    */
-  unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number } {
-    const row = this.db.get<{ n: number; important: number | null }>(
-      `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-       WHERE conversation_id = ? AND seq > ? AND (silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
-      [conversationId, readSeq, readerId, readerId],
+  unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number; finished?: true } {
+    const unread = `FROM messages WHERE conversation_id = ? AND seq > ? AND ${UNREAD_SQL}`;
+    const params = [conversationId, readSeq, readerId, readerId];
+    const row = this.db.get<{ n: number; important: number | null; marked: number | null }>(
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' AND NOT ${FINISHED_SQL} THEN 1 ELSE 0 END) AS important, MAX(${FINISHED_SQL}) AS marked ${unread}`, params,
     );
-    return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
+    const finished = Number(row?.marked ?? 0) === 1 && onlyFinished(this.db.all<Row>(`SELECT * ${unread}`, params).map(toMessage));
+    return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0), ...(finished ? { finished } : {}) };
+  }
+
+  /** The newest silent message of an agent after `afterSeq` (the chat's last visible one): what the list shows as its preview. */
+  note(conversationId: string, afterSeq: number): Message | undefined {
+    const row = this.db.get<Row>(`SELECT * FROM messages WHERE conversation_id = ? AND seq > ? AND ${NOTE_SQL} ORDER BY seq DESC LIMIT 1`, [conversationId, afterSeq]);
+    return row ? toMessage(row) : undefined;
   }
 
   /** Last visible message, for list previews: a non-silent one that is no call's line, or a call's own item (3.1.91). */
   last(conversationId: string): Message | undefined {
     const row = this.db.get<Row>(
-      `SELECT * FROM messages WHERE conversation_id = ? AND ((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL}) ORDER BY seq DESC LIMIT 1`,
+      `SELECT * FROM messages WHERE conversation_id = ? AND ${VISIBLE_SQL} ORDER BY seq DESC LIMIT 1`,
       [conversationId],
     );
     return row ? toMessage(row) : undefined;
+  }
+
+  /** When the oldest message a reader has not read was written. */
+  oldestUnread(conversationId: string, readerId: string, readSeq: number): number | undefined {
+    const row = this.db.get<{ at: number | null }>(
+      `SELECT MIN(created_at) AS at FROM messages WHERE conversation_id = ? AND seq > ? AND ${UNREAD_SQL}`, [conversationId, readSeq, readerId, readerId]);
+    return row?.at == null ? undefined : Number(row.at);
+  }
+
+  /** When the oldest of the newest `count` messages was written, by when they were written (one can arrive long after): those a person sees, and quiet ones only where there are fewer. */
+  oldestOfLast(conversationId: string, count: number): number | undefined {
+    const row = this.db.get<{ at: number | null }>(
+      `SELECT MIN(created_at) AS at FROM (SELECT created_at FROM messages WHERE conversation_id = ? ORDER BY ${VISIBLE_SQL} DESC, created_at DESC LIMIT ?)`, [conversationId, count]);
+    return row?.at == null ? undefined : Number(row.at);
+  }
+
+  /** How many messages a person sees were written before this time. */
+  seenBefore(conversationId: string, before: number): number {
+    return Number(this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND created_at < ? AND ${VISIBLE_SQL}`, [conversationId, before])!.n);
   }
 
   /** Streaming rows of this PC (no run, or a run in its own journal) – a synced row of another PC's run is that PC's to end (B-075). */

@@ -52,7 +52,8 @@ curl -s http://127.0.0.1:$PORT/rpc -H "Authorization: Bearer $TOKEN" \
 ```
 
 Each entry has the method `name` and its `params` as JSON Schema – the same schema the app
-checks every call against. `page: true` marks the calls a view in `<data>/pages` has too. Leave out `match` for all of them.
+checks every call against. `page: true` marks the calls a dashboard (see Plugins) and a view in `<data>/pages` have too,
+`plugin: true` those a plugin's own code has (`autark.rpc`). Leave out `match` for all of them.
 
 ## Subscribe to events
 
@@ -74,6 +75,30 @@ Calls work on the same socket: `{"id":2,"method":"…","params":{…}}` answers 
 
 Agents have the `wf` client on their PATH (`<data>/bin/wf`); it finds port and token itself.
 `wf call chats.list`, `wf events chats tasks` (one JSON line per event), `wf help`.
+
+## Plugins
+
+A folder in `<data>/plugins` with an HTML file in it is a plugin, and its page is a dashboard in Autark on the PC, the phone
+and in the browser. There is nothing to register; a saved change shows at once. Settings › Plugins lists them.
+
+- The page is `dashboard.html`, else `index.html`. Autark builds it and the style sheets, scripts, fonts and pictures it
+  names into one document of at most 8 MB. A script has to be one file, so a project with a build step names its result.
+- `icon.svg` or `icon.png` (up to 64 KB) is its icon.
+- `plugin.json` is optional, and so is each field; unknown ones are ignored:
+
+| Field | Meaning |
+| --- | --- |
+| `title` | its name; else the page's `<title>`, else the folder's name |
+| `about` | one line about it |
+| `icon` | the name of one of the app's icons, or an SVG or PNG file in the folder |
+| `dashboard` | the HTML file, when it is another one, such as `dist/index.html` |
+| `internet` | `true`: the page may load from the web (not in Secure mode) |
+
+In the page, `wf.rpc(method, params)` makes the calls marked `page: true` and `wf.listen(event, fn)` hears their changes. A
+dashboard can read what is in Autark: every chat with its messages and files, tasks, calendar, team and notes. It changes none of
+it and does not write as the person; one with `internet` could also send out what it reads. `wf.openChat(id)` and
+`wf.openTask(id)` lead there, and `wf.state` keeps up to 256 KB. `plugins.list` tells in `problem` what is wrong with a plugin. A whole example and every call with its answer:
+`apps/desktop/resources/skills/autark/plugins.md`.
 
 ## Change the app itself
 

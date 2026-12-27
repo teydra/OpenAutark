@@ -24,17 +24,19 @@ import type { Account, ModelInfo, UsageSummary } from '../../shared/model/provid
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { desktopPort, rpc, RpcError } from './rpc.ts';
-import { route } from './router.ts';
+import { foundGone, route, thingGone, thingHere } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow, endOfToday } from '../../shared/model/todo-later.ts';
-import { loadPeople, personName } from './people.ts';
+import { loadPeople, people, personName } from './people.ts';
+import { pluginLabel } from './plugin-author.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isSending } from './chat-order.ts';
-import { behind, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
+import { behind, canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
+import { conversationMap, conversations } from './chat-map.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
@@ -44,11 +46,11 @@ import type { Task } from '../../shared/model/tasks.ts';
 export { route, isMobile };
 export { isSending };
 export {
-  dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine, onListChange,
-  putMessage, restoreList,
+  dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine,
+  newestNote, onListChange, putMessage, restoreList,
 } from './chat-lines.ts';
 
-export const conversations = signal<ConversationSummary[]>([]);
+export { conversationMap, conversations };
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
@@ -94,7 +96,6 @@ export const cachedAt = signal<number | null>(null);
 export const agentMap = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])));
 /** agentMap plus the archived agents: for the name and picture of a member in a chat (not for choosing whom to work with). */
 export const knownAgentMap = computed(() => new Map(allAgents.value.map((agent) => [agent.id, agent])));
-export const conversationMap = computed(() => new Map(conversations.value.map((chat) => [chat.id, chat])));
 /**
  * The For-you clock (F04): the time the Tasks page's "Later" split and "since …" words are read at. Moved by
  * store-events.ts when the to-dos change and at the next moment a row reads differently by time
@@ -119,21 +120,52 @@ export function upsertById<T extends { id: string }>(list: Signal<T[]>, item: T)
 }
 
 export function removeById<T extends { id: string }>(list: Signal<T[]>, id: string): void {
+  if (Object.is(list, conversations)) fetching.delete(id); // a removal also counts before the first summary arrives
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
+  // a removed chat or agent: Back passes its screens from now on (router.ts)
+  if ((list as unknown) === conversations) thingGone('chat', id);
+  else if ((list as unknown) === allAgents) thingGone('agent', id);
 }
 
-/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
-export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
-  const { last, ...row } = chat;
-  upsertById(conversations, row);
-  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+// whatever a list holds is there, however it came in (an event, a load, the phone's copy): joined again, it opens again
+effect(() => { for (const chat of conversations.value) thingHere('chat', chat.id); });
+effect(() => { for (const agent of allAgents.value) thingHere('agent', agent.id); });
+effect(() => { for (const person of people.value) thingHere('person', person.id); });
+
+/** Puts a summary into the conversations signal without its `last` and `note`, which go into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+export function upsertChat(chat: ConversationSummary, refresh = true, source: 'reply' | 'live' = 'reply'): ConversationSummary {
+  const { last, note, ...row } = chat;
+  const held = conversationMap.peek().get(row.id);
+  // A late answer (chats.direct, chats.thread, …) cannot replace a different live chat. An event or a reload can.
+  if (held && held.chatRef !== row.chatRef && source !== 'live') return held;
+  // A pending get returns the newer row; removal or reconnect retires the get instead.
+  chatChanged(row.id, row.chatRef);
+  batch(() => {
+    if (!readsLocal() && (held || messages.has(row.id))
+      && (held?.chatRef !== row.chatRef || (held && !held.chatRef && !canReadLines(row.id)))) forgetLines(row.id);
+    if (!row.chatRef) legacyHere(row.id);
+    fromEvent(() => upsertById(conversations, row)); // replay only the summary, never its line over a newer edit
+    for (const line of [last, note]) if (line?.conversationId === row.id) putMessage(line, true, refresh && !messages.get(row.id)?.peek().some((entry) => entry.id === line.id));
+  });
   return row;
+}
+
+/** A removal during a load is checked against both the displayed list and the incoming snapshot. */
+export function removeChat(id: string, chatRef?: string): void {
+  batch(() => {
+    const held = conversationMap.peek().get(id);
+    if (!held || held.chatRef === chatRef) {
+      fetching.delete(id);
+      forgetChat(id);
+    }
+    fromEvent(() => { if (conversationMap.peek().get(id)?.chatRef === chatRef) removeById(conversations, id); });
+  });
 }
 
 export function agentName(id: string): string {
   if (id === 'human') return selfIdentity(settings.value?.profile).name; // the caller, as the profile button names it
   if (id === SYSTEM_ID) return 'Autark'; // the app's own to-dos (a sign-out, B-047 D10) – not "Former member" (owner 23.11.2026)
-  return knownAgentMap.value.get(id)?.name ?? personName(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
+  return knownAgentMap.value.get(id)?.name ?? personName(id) ?? pluginLabel(id) ?? 'Former member'; // F-52: people of the organisation (lib/people.ts)
 }
 
 // ------------------------------------------------------------------ loaders
@@ -141,9 +173,21 @@ export function agentName(id: string): string {
 /** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
 const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
-let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
+let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0, loadNumber = 0;
+/** What came for the lists a load replaces while it reads them: done once more when they are in, or a list read before it would undo it. */
+let meanwhile: { changes: Array<() => void>; chats: Map<string, string | undefined> } | undefined;
 
-const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
+/** A snapshot's preview must not put back a line edited or removed while that snapshot was in transit. */
+export function chatChanged(id: string, chatRef?: string): void {
+  meanwhile?.chats.set(id, chatRef);
+}
+
+export function fromEvent(change: () => void): void {
+  change();
+  meanwhile?.changes.push(change);
+}
+
+const fetching = new Map<string, { viewer: typeof session.value; request: Promise<ConversationSummary | undefined> }>();
 
 /**
  * A chat by id – also one chats.list leaves out (agent-only rooms, the To-do chat). Unknown
@@ -154,16 +198,27 @@ const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 export function ensureConversation(id: string): Promise<ConversationSummary | undefined> {
   const known = conversationMap.value.get(id);
   if (known) return Promise.resolve(known);
-  let request = fetching.get(id);
-  if (!request) {
-    request = rpc.call('chats.get', { id })
-      .then((chat) => upsertChat(chat), (error: unknown) => {
-        if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
-        throw error;
-      })
-      .finally(() => { fetching.delete(id); });
-    fetching.set(id, request);
-  }
+  const viewer = session.peek(), pending = fetching.get(id);
+  if (pending && pending.viewer === viewer) return pending.request;
+  // A get only fills a gap. A newer event wins, and after removal or reconnect this
+  // request must neither fill the gap again nor retire another get under the same id.
+  const pendingHere = () => fetching.get(id)?.request === request;
+  const current = () => pendingHere() && viewer === session.peek();
+  const request: Promise<ConversationSummary | undefined> = rpc.call('chats.get', { id })
+    .then((chat) => {
+      if (!current()) return undefined;
+      return conversationMap.peek().get(id) ?? upsertChat(chat);
+    }, (error: unknown) => {
+      if (!current()) return undefined;
+      if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) {
+        const live = conversationMap.peek().get(id); // a summary may have arrived after the request
+        if (!live) foundGone('chat', id);
+        return live;
+      }
+      throw error;
+    })
+    .finally(() => { if (pendingHere()) fetching.delete(id); });
+  fetching.set(id, { viewer, request });
   return request;
 }
 
@@ -176,9 +231,15 @@ function keepOpenChat(list: ConversationSummary[], current?: () => boolean): Con
   const open = shownConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
-  rpc.call('chats.get', { id: held.id }).then((chat) => { if (!current || current()) upsertChat(chat, false); }, (error: unknown) => {
-    if (current && !current()) return;
-    if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeById(conversations, held.id);
+  const viewer = session.peek();
+  const stillHeld = () => viewer === session.peek() && (!current || current()) && conversationMap.peek().get(held.id) === held;
+  rpc.call('chats.get', { id: held.id }).then((chat) => {
+    if (!stillHeld()) return;
+    upsertChat(chat, false, 'live');
+    if (!chat.chatRef) refreshSoon(chat.id);
+  }, (error: unknown) => {
+    if (!stillHeld()) return;
+    if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeChat(held.id, held.chatRef);
   });
   return [...list, held];
 }
@@ -245,60 +306,84 @@ export async function loadSystemInfo(current?: () => boolean): Promise<void> {
  */
 export async function loadAll(): Promise<void> {
   const attempt = desktopPort && beginDesktopLoad(desktopPort);
-  const current = attempt?.current;
-  if (current && !current()) return;
+  const number = ++loadNumber;
+  const current = () => number === loadNumber && (!attempt || attempt.current());
+  if (!current()) return;
+  fetching.clear();
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
-  const received = settingsReceived;
+  const received = settingsReceived, came = { changes: [] as Array<() => void>, chats: new Map<string, string | undefined>() };
   try {
-    await loadSession(rpc.call, attempt?.accept);
-    if (current && !current()) return;
+    const identity = await loadSession(rpc.call, (answer) => number === loadNumber && (!attempt || attempt.accept(answer)));
+    if (!current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
     const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
-    if (current && !current()) return;
+    meanwhile = came;
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local, boundDrafts: !!identity?.chatRefs });
+    if (!current()) return;
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
       if (!local) {
-        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
+        const previous = conversationMap.peek();
+        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, note: _note, ...row }) => row), current); // both go into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
+        for (const change of came.changes) change();
+        // Compare only after replay: the list we just read may still name the last occupant of this number.
+        const next = conversationMap.peek();
+        for (const [id, chat] of previous) {
+          if (!next.has(id)) forgetChat(id);
+          else if (next.get(id)?.chatRef !== chat.chatRef || (!chat.chatRef && !canReadLines(id))) forgetLines(id);
+        }
+        for (const chat of snapshot.chats) if (!chat.chatRef && next.has(chat.id) && !next.get(chat.id)?.chatRef) legacyHere(chat.id);
+        for (const [id, chat] of next) {
+          fetching.delete(id);
+          if (!previous.has(id) && chat.chatRef && messages.has(id)) forgetLines(id);
+        }
       }
       if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
-      seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
+      if (identity && identity === session.peek()) seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
       loadError.value = null;
       loadFailures = 0;
       loaded.value = true;
       cachedAt.value = null;
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
-    if (current && !current()) return;
+    if (!current()) return;
     if (attempt) attempt.admit();
     else void loadDay(undefined, { tz: settings.peek()?.profile?.timezone }); // the shown settings: a newer state may have come during the load
     // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
-    if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
+    if (open && conversationMap.peek().has(open) && messages.has(open) && canReadLines(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
     let caught = 0;
-    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-      putMessage(last, true, false);
+    // `note`, a silent message after it, goes in too: the preview shows it (newestNote).
+    for (const chat of snapshot.chats.filter((one) => one.last ?? one.note).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
+      const held = conversationMap.peek().get(chat.id);
+      if (!held || held.chatRef !== chat.chatRef) continue;
+      if (came.chats.has(chat.id) && came.chats.get(chat.id) === chat.chatRef) continue;
+      const lines = [chat.last, chat.note].filter((line): line is Message => line?.conversationId === chat.id);
+      if (!lines.length) continue;
+      const list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, lines[lines.length - 1]);
+      for (const line of lines) putMessage(line, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
     void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);
   } catch (error) {
-    if (current && !current()) return;
+    if (!current()) return;
     loadError.value = error instanceof Error ? error.message : 'Could not load data.';
     if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => {
-      if (current && !current()) return;
+      if (!current()) return;
       retryLoad = undefined;
       if (rpc.status.peek() === 'open') void loadAll();
     }, againIn(++loadFailures, PACE.page));
+  } finally {
+    if (meanwhile === came) meanwhile = undefined; // a newer load holds its own
   }
 }
 
@@ -318,16 +403,17 @@ export function receiveSettings(next: Settings): void {
 }
 let missed: Settings | undefined;
 
+/** A change over what is there, as the PC merges it (runtime/settings/validate.ts): objects into each other, a list or a value replaces. */
+function changed(base: unknown, patch: unknown): unknown {
+  const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!plain(base) || !plain(patch)) return patch;
+  return { ...base, ...Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, changed(base[key], value)])) };
+}
+
 /** Optimistic settings change (local first, then persisted; reverts on error). */
 export async function updateSettings(patch: SettingsPatch): Promise<void> {
   const before = settings.value;
-  if (before) {
-    const next = { ...before } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(patch)) {
-      next[key] = { ...(before as unknown as Record<string, object>)[key], ...(value as object) };
-    }
-    settings.value = next as unknown as Settings;
-  }
+  if (before) settings.value = changed(before, patch) as Settings;
   unanswered++;
   let saved: Settings;
   try {

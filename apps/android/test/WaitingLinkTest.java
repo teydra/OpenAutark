@@ -30,6 +30,9 @@ public final class WaitingLinkTest {
 
         new WaitingLink(store(disk)).keep("123456789", tapped);
         check("123456789".equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "a new process finds the link");
+        String withKey = "WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI#811926419"; // desktop/test/fixtures/same-number-companies.json
+        new WaitingLink(store(disk)).keep(withKey, tapped);
+        check(withKey.equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "with the company's key, when the link has it");
         check(new WaitingLink(store(disk)).take(tapped + 60_000) == null && disk.isEmpty(), "it is taken once and nothing of it stays");
 
         WaitingLink waiting = new WaitingLink(store(disk));
@@ -47,12 +50,14 @@ public final class WaitingLinkTest {
         waiting.keep("123456789", tapped);
         waiting.clear();
         check(waiting.take(tapped) == null, "a link followed meanwhile ends the wait");
+        disk.put("waitingLink", "WyaWn9C-L7uc#811926419 " + tapped);
+        check(waiting.take(tapped) == null && disk.isEmpty(), "half a key is no link");
         disk.put("waitingLink", "something else");
         check(waiting.take(tapped) == null && disk.isEmpty(), "what cannot be read is no link");
 
         String main = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/MainActivity.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(main.contains("private void resumed() {\n        optional(this::keepLink);\n        if (viewless)"), "kept whenever the app comes to the front, also without a WebView");
-        check(main.contains("boolean brought = arrivals.pass();\n            if (!brought && !paged && !WebViewScreen.on(content)) followWaiting();"), "followed only where a WebView can show the pairing, and never over what opened the app: a call, a notice, a share");
+        check(main.contains("boolean brought = arrivals.pass();\n            if (!brought && !paged && !moving && !WebViewScreen.on(content)) followWaiting();"), "followed only where a WebView can show the pairing, and never over what opened the app: a call, a notice, a share, a link that still waits for its screen");
         check(main.contains("boolean paged = state != null && state.getBoolean(PAGE);") && main.contains("out.putBoolean(PAGE, web != null && !setup && companies.screen() == null && !WebViewScreen.on(content));"), "nor over the page a person was in when Android made the screen anew (dark mode, font size)");
         String arrive = main.substring(main.indexOf("private boolean arrive("), main.indexOf("private void toPage("));
         check(arrive.contains("return followed || route != null || shared != null || upgrade;") && arrive.contains("return followed;"), "what counts as having opened the app");

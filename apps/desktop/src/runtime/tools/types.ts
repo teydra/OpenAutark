@@ -28,7 +28,9 @@ export interface ToolSpec {
 
 export type ToolContent =
   | { type: 'text'; text: string }
-  | { type: 'image'; mime: string; dataBase64: string };
+  | { type: 'image'; mime: string; dataBase64: string }
+  /** A recording for a model that hears in its own turn (models/hears.ts hearsInTurn); an engine that cannot pass it on says so in words. */
+  | { type: 'audio'; mime: string; dataBase64: string };
 
 export interface ToolOutput {
   content: ToolContent[];

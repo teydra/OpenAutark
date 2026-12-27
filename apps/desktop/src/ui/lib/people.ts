@@ -10,6 +10,7 @@
 
 import { computed, signal } from '@preact/signals';
 import type { Person } from '../../shared/model/people.ts';
+import { thingGone } from './router.ts';
 import { rpc } from './rpc.ts';
 import { can, session } from './session.ts';
 
@@ -70,6 +71,7 @@ export function upsertPerson(person: Person): void {
 
 /** F14: a person who never joined left for good (people.remove, here or on my other PC). */
 export function dropPerson(id: string): void {
+  thingGone('person', id); // Back passes their page (router.ts)
   if (people.value.some((entry) => entry.id === id)) people.value = people.value.filter((entry) => entry.id !== id);
 }
 

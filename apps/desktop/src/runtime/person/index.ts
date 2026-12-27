@@ -11,7 +11,10 @@
 // - service.ts     My ID while Autark runs, for the calls (rpc/handlers/my-id.ts) and the agents' tool; view.ts: what the menu sees
 // - own-screen.ts  who may sign: the one check for every step in the person's name; agents.ts and remove-tool.ts: an agent's way
 // - meeting.ts     the person's own connection to our server; number.ts: how the number is taken
+// - speaking.ts    what stands while this process speaks: the lines, the meeting server and the own network, put together
 // - links.ts       the lines to the person's other devices, line.ts: what is said on them, near.ts: finding them on this network
+// - talk.ts        further kinds of messages on those lines, and who was heard after an ask
+// - own-devices.ts the door to all of that for the rest of the app; line-ticket.ts: the way to it from another company of this PC
 // - whom.ts        which devices those are; patience.ts and turns.ts: how much work they may make here, one thing after the other
 // - notes.ts       names, and which removal has not reached whom: beside the signed list, never deciding anything
 // - notice.ts      the one notification that a new device asks: on every PC of the person, and gone once it is answered

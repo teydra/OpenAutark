@@ -189,13 +189,13 @@ export class PromptTemplates {
   }
 
   /** Where the company's own copy of a prompt lies (undefined without a data folder). */
-  companyFile(name: PromptName): string | undefined {
+  companyFile(name: PromptName | 'instructions'): string | undefined {
     const data = this.options.data?.();
     return data ? path.join(data, ROOT_PROMPTS, `${name}.md`) : undefined;
   }
 
   /** Where an agent's own copy of a prompt lies (undefined without a data folder or for an id no folder can hold). */
-  agentFile(name: PromptName, agentId: string): string | undefined {
+  agentFile(name: PromptName | 'instructions', agentId: string): string | undefined {
     const data = this.options.data?.();
     return data && isCoreFolderName(agentId) ? path.join(agentFolder(data, agentId), ROOT_PROMPTS, `${name}.md`) : undefined;
   }

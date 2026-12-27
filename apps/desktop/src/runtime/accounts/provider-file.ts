@@ -47,6 +47,14 @@ export function entryOfAccount(account: Pick<Account, 'provider' | 'baseUrl' | '
   };
 }
 
+/** The section may say less than is meant: it was not applied, or the file could not be used at all (at a start that reads as no entries). */
+export function providersUnsaid(settings: Pick<ProviderSettings, 'notice'>): boolean {
+  const notice = settings.notice?.();
+  if (!notice) return false;
+  const sections = /^settings\.json: (.+?) (?:was|were) not applied/.exec(notice)?.[1].split(', ');
+  return !sections || sections.includes('providers') || sections.includes('settings');
+}
+
 export class ProviderFile {
   private readonly deps: ProviderFileDeps;
   private last: string | undefined;
@@ -56,13 +64,7 @@ export class ProviderFile {
   private entries(): ProviderEntries { return this.deps.settings.get().providers ?? {}; }
   private kv(): KvRepo { return new KvRepo(this.deps.db); }
   private owned(): string[] { return this.kv().get<string[]>(NS, KEY) ?? []; }
-  /** The section may say less than is meant: it was not applied, or the file could not be used at all (at a start that reads as no entries). */
-  private unapplied(): boolean {
-    const notice = this.deps.settings.notice?.();
-    if (!notice) return false;
-    const sections = /^settings\.json: (.+?) (?:was|were) not applied/.exec(notice)?.[1].split(', ');
-    return !sections || sections.includes('providers') || sections.includes('settings');
-  }
+  private unapplied(): boolean { return providersUnsaid(this.deps.settings); }
 
   /** The file names this account. */
   has(id: string): boolean { return Object.hasOwn(this.entries(), id); }

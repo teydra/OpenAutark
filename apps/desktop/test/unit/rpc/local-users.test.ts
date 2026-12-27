@@ -8,11 +8,12 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { MethodName, ResultOf } from '../../../src/shared/api/methods.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import { codeOf } from '../../../src/shared/company/codes.ts';
+import { codeLink, codeOf } from '../../../src/shared/company/codes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, type App } from '../../../src/runtime/root/person.ts';
 import { dropHandedCode, handedCode, madeToJoin, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { register } from '../../../src/runtime/rpc/handlers/companies.ts';
@@ -174,6 +175,30 @@ test('open rechecks the first and later companies after reassignment, removal an
   assert.deepEqual((await call(host, 'localUsers.home', { profileId })).companies, []);
 });
 
+test('a user with older profile ids opens every company of theirs through any of them, and no added user\'s', async (t) => {
+  usersApart.on = true;
+  t.after(() => { usersApart.on = false; });
+  const { host, here, opened, at } = pc();
+  const other = randomUUID(), store = randomUUID();
+  const own = (id: string, owner: { id: string; storeId: string }) => { mkdirSync(at(id).dataDir, { recursive: true }); bind(at(id).dataDir, owner); };
+  own('company-2', { id: other, storeId: store });
+  writeFileSync(path.join(at('company-2').dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Lou', company: 'Second' } }));
+  const added = (await call(host, 'localUsers.create', { name: 'Sam' })).profile.id;
+  own('company-3', { id: added, storeId: added });
+  assert.deepEqual((await call(host, 'localUsers.list', {})).users.map((row) => row.id).sort(), [here, added].sort());
+  for (const profileId of [here, other]) {
+    for (const id of [null, 'company-2']) {
+      await call(host, 'localUsers.open', { profileId, id });
+      assert.deepEqual(opened.pop(), { id });
+    }
+    await assert.rejects(call(host, 'localUsers.open', { profileId, id: 'company-3' }), refused('not_found'));
+  }
+  await assert.rejects(call(host, 'localUsers.open', { profileId: added, id: 'company-2' }), refused('not_found'));
+  const { id } = await call(host, 'localUsers.start', { profileId: other, company: 'Studio' });
+  const owner = bound(at(id!));
+  assert(owner?.id === other && owner.storeId === store, 'a new company has one profile and its store');
+});
+
 test('new company and Connect both use the selected user, not the launching company', async () => {
   for (const join of [false, true]) {
     const { host, first, here, opened, at } = pc();
@@ -196,6 +221,15 @@ test('new company and Connect both use the selected user, not the launching comp
     assert(handedCode(destination) === undefined);
     assert(before.equals(readFileSync(bindingFile(first))));
   }
+});
+
+test('a pair link keeps the company it names on its way to the new window', async () => {
+  const { host, at } = pc();
+  const profileId = (await call(host, 'localUsers.create', { name: 'Lou' })).profile.id;
+  const link = codeLink(await codeOf(randomUUID()), Buffer.alloc(32, 7).toString('base64url'));
+  const { id } = await call(host, 'localUsers.start', { profileId, start: 'join', code: ` ${link} ` });
+  assert.equal(handedCode(at(id!)), link);
+  await assert.rejects(call(host, 'localUsers.start', { profileId, start: 'join', code: link.replace('#', '#x') }), refused('bad_request'));
 });
 
 test('invalid input or lost selection reserves nothing; a failed launch is not replayed', async () => {

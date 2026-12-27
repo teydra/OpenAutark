@@ -40,6 +40,8 @@ test('navigation: main frame stays on app://app, sub-frames only load mini-apps'
   assert.deepEqual(mainFrameNavigation('https://example.com/'), { allow: false, openExternal: 'https://example.com/' });
   assert.deepEqual(mainFrameNavigation('file:///etc/passwd'), { allow: false });
   assert.equal(subFrameNavigationAllowed('wf-sandbox://app/msg_01jab3k9z7mx2c4q/2'), true);
+  assert.equal(subFrameNavigationAllowed('wf-sandbox://plugin/My%20day'), true);
+  assert.equal(subFrameNavigationAllowed('wf-sandbox://plugin/a/b'), false);
   assert.equal(subFrameNavigationAllowed('wf-sandbox://plugin-focus-mode/focus-mode/?v=2'), false, 'overlay plugins are gone');
   assert.equal(subFrameNavigationAllowed('about:blank'), true);
   assert.equal(subFrameNavigationAllowed('wf-sandbox://lib/wf.js'), false);

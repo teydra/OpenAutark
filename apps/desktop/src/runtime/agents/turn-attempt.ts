@@ -23,8 +23,8 @@ import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
 import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-CORE)
-import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest, TurnRoute } from './turn-types.ts';
-import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
+import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest } from './turn-types.ts';
+import { liveRoute, sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
@@ -37,12 +37,15 @@ import { recordBegin } from './stable-delta.ts';
 import { compactDue, CONTEXT_PREFIX, contextText } from './compact.ts';
 import { addAppNote, addFreshNote, closeAppNotes, openAppNotes, withAppNotes } from './app-notes.ts';
 import { bringLiveAgain } from './live-again.ts';
-import { forgetSent, recordSent, sentTo } from './volatile-delta.ts';
+import { attemptContext } from './volatile-delta.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 import { chatRunOf, endsAsked } from './chat-tool.ts';
+import { markHad } from '../chat/had-line.ts';
 
-const ANSWERS: ReadonlySet<EngineEvent['type']> = new Set(['text', 'reasoning', 'tool_start', 'usage']); // the model answered (HTTP engines send no usage)
+const SAID: ReadonlySet<EngineEvent['type']> = new Set(['text', 'reasoning', 'commentary', 'tool_start']);
+/** Whether an event shows that the model answered (HTTP engines send no usage). A refused call reports a usage too, with nothing in it. */
+const answers = (event: EngineEvent): boolean => SAID.has(event.type) || (event.type === 'usage' && (event.modelCalls ?? event.outputTokens) > 0);
 
 /**
  * B-054: the first line of the note of the outside event that started the run (TurnRequest.originNote – only an
@@ -56,23 +59,7 @@ export function wakeNoteOf(request: Pick<TurnRequest, 'origin' | 'originNote'>):
   return { wakeNote: line.length > WAKE_NOTE_MAX ? `${line.slice(0, WAKE_NOTE_MAX - 1)}…` : line };
 }
 
-/** B-083: the temperature a turn runs with – the agent's own request (model.set), else the person's suggestion. */
-export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<RoutedTurn, 'route'>): number | undefined {
-  return plan.temperature ?? turn.route.temperature;
-}
-
-/** B-083: the turn's engine puts a temperature on the wire for its model at its effort (else the model samples at its own setting). */
-export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'route'>): boolean {
-  return takesTemperature(turn.engine.id, turn.model, turn.route.effort);
-}
 const WORKING = 'Working'; // the plain run's note, written only here (StallWatch says only when a local wait is over)
-/** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
-export function liveRoute(turn: RoutedTurn, temperature: number | undefined): TurnRoute {
-  return {
-    model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id, ...(localRuntime(turn.account) ? { local: true as const } : {}), // 3.4.77a: lean (context/prompt-stable.ts)
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
-  };
-}
 
 export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, out?: ChatOutbox): Promise<AttemptResult> {
   const started = services.clock.now();
@@ -136,14 +123,16 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const kept = keptTotal(services, plan, turn); // package C: the session's running total before this attempt
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
   let session = turn.session?.ref; // the engine's session this attempt runs in, for the recorded context (context/model-request.ts)
-  let marked = !turn.volatileSent?.orders; // whether the session's mark names the person's lines this turn gives (volatile-delta.ts)
+  const live = attemptContext(services, plan, turn);
   let answered = false; // the model answered this attempt (a word, a thought, a step, its usage or a done end): its live block reached it
-  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id };
 
   const onEvent = (event: EngineEvent) => {
     if (ended.signal.aborted) return;
     if (event.type !== 'limits') watch.activity(); // 6.1.23: a reading of the account, not of this turn (stall-watch.ts)
-    if (ANSWERS.has(event.type)) answered = true;
+    if (!answered && answers(event)) {
+      answered = true;
+      if (plan.conversationId) markHad(services, plan.conversationId, plan.agent.id, turn.lastSeq); // 26.1.15: the person's lines of this input are read now, not when the turn ends
+    }
     try {
       switch (event.type) {
         case 'text':
@@ -237,13 +226,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           }
           break;
         case 'usage':
-          // The first answer: the session holds the person's lines this turn gives, also when the turn is cut before it ends
-          // (turn-finish adds those it got on the way) – only the session the turn was built for.
-          if (!marked && session && session === (turn.session?.ref ?? session)) {
-            marked = true;
-            const before = sentTo(services.db, sentKey, session); // its standing news stays as told by the last finished turn
-            recordSent(services.db, sentKey, session, { sections: before?.sections ?? {}, ...(before?.told ? { told: before.told } : {}), orders: turn.volatileSent!.orders }, services.clock.now());
-          }
+          live.answered(session); // mark the person's lines on the first answer, even if the turn is cut
           if (perRequest) modelCalls = (modelCalls ?? 0) + 1; // B-089
           else if (event.modelCalls !== undefined) modelCalls = event.modelCalls; // package C: the engine's own count so far
           // Engines report running totals per turn; keep the latest (and the largest context).
@@ -300,8 +283,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           watch.call(`bg:${event.id}`, event.running);
           break;
         case 'compacted': // KI-Runde 17.11.2026 (package S1): the engine compacted the session by itself – journaled with its own figures
-          forgetSent(services.db, sentKey); marked = true; // B-049 F6: from now on nothing it was given is certain, also if this turn is cut
-          bringLiveAgain(services, plan, turn, request, () => session); // the rest of this turn gets its live block back
+          live.compact(session);
+          bringLiveAgain(services, plan, turn, request, () => session, live);
           services.runs.item(request.runId, { kind: 'note', data: { compacted: 'engine', ...(event.before !== undefined ? { before: event.before } : {}), ...(event.after !== undefined ? { after: event.after } : {}), ...(event.ms !== undefined ? { ms: event.ms } : {}) }, effectStatus: 'none' });
           break;
       }
@@ -404,8 +387,10 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // The engine answered the cut as an interrupt (or an error of its own): use the actual cause.
   const cut = watch.cutError;
   if (cut && !request.signal.aborted && result.stop !== 'done') {
-    result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}) };
+    result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}),
+      ...(result.compacted ? { compacted: true } : {}), ...(result.liveMissed ? { liveMissed: true } : {}) };
   }
+  result = live.end(session, result);
   if (!plan.split) {
     try {
       finishModelRequest(services, { agentId: plan.agent.id, runId: request.runId, session: result.session?.ref ?? session, answer: result.text, at: services.clock.now() });

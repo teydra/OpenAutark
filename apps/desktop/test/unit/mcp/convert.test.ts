@@ -21,6 +21,8 @@ test('a tool result reaches the agent as its text and images, never as structure
   assert.equal('structuredContent' in page, false);
   const shot = toCallResult({ content: [{ type: 'image', mime: 'image/jpeg', dataBase64: 'AAAA' }, { type: 'text', text: '' }], structured: { width: 1 } });
   assert.deepEqual(shot, { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' }], isError: false }, 'empty text parts are dropped');
+  const part = toCallResult({ content: [{ type: 'image', mime: 'image/jpeg', dataBase64: 'AAAA' }, { type: 'audio', mime: 'audio/wav', dataBase64: 'UklGRg==' }] });
+  assert.deepEqual(part.content[1], { type: 'audio', data: 'UklGRg==', mimeType: 'audio/wav' }, 'a video part\'s own sound (27.12.2026)');
   assert.deepEqual(toCallResult({ content: [], isError: true, structured: { a: 1 } }), { content: [{ type: 'text', text: 'The tool failed.' }], isError: true });
   assert.deepEqual(errorResult(''), { content: [{ type: 'text', text: 'The tool failed.' }], isError: true });
 });

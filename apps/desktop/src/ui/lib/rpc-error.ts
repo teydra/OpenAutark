@@ -37,6 +37,14 @@ export function connectionFailure(error: unknown): 'lost' | 'unsent' | null {
   return null;
 }
 
+/**
+ * A call ended without the PC's answer, so its caller may send it again: the connection was away (`open` false), or only the
+ * way under a phone's open one was (rpc-way.ts, UNLINKED_PHONE). An 'unavailable' the PC answered over an open one is none.
+ */
+export function unanswered(error: unknown, open: boolean): boolean {
+  return connectionFailure(error) !== null || (!open && error instanceof RpcError && error.code === 'unavailable');
+}
+
 /** Short user-safe text for any error thrown by rpc.call. */
 export function errorText(error: unknown): string {
   if (error instanceof RpcError) return error.message;

@@ -7,7 +7,7 @@
 import type { Bus } from './bus.ts';
 import type { Db } from './db/database.ts';
 import type { Host } from './host.ts';
-import type { Engine, EngineFile } from './engines/types.ts';
+import type { Engine, EngineFile, LiveParts } from './engines/types.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from './tools/types.ts';
 import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../shared/model/org.ts';
 import type {
@@ -114,6 +114,8 @@ export interface ChatService {
   list(options?: { includeHidden?: boolean; search?: string; forMember?: string; threads?: boolean }): ConversationSummary[];
   get(id: string): Conversation | undefined;
   summary(id: string): ConversationSummary;
+  /** Already read conversations, in the same order, sharing the list lookups. */
+  summaries(conversations: Conversation[]): ConversationSummary[];
   members(id: string): Member[];
   /** `settings` (C2): applied at creation, so a hidden or system chat never shows in the main list first. `id` (runtime only): a task's thread is made with its task's id (tasks/thread.ts). */
   create(input: { id?: string; title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'
@@ -155,7 +157,7 @@ export interface ChatService {
   markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
-  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
+  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[], chatRef?: string): void;
   // --- additions (A2)
   /** The agent that answers un-addressed messages and picks owners for team tasks. */
   lead(conversationId: string): string | undefined;
@@ -301,6 +303,8 @@ export interface PromptParts {
   volatile: string; // pinned memory, open tasks/promises, time
   /** B-049 F6: `volatile` by section name ('now' …; joined it is `volatile`) – agents/volatile-delta.ts. */
   sections?: Array<{ name: string; text: string; failed?: true; once?: true; given?: () => () => void }>;
+  /** This turn's `volatile` in two parts: Autark's own words and what quotes others (agents/volatile-delta.ts, engines/types.ts). */
+  live?: LiveParts;
   /** `stable` by section name ('identity' …; joined by a blank line it is `stable`). Where a section holds both, `own` is what is
    *  the agent's or its company's (a change begins a new session, agents/session-key.ts) and `standard` Autark's text (a
    *  running session hears its changed lines, agents/stable-delta.ts). */
@@ -321,7 +325,7 @@ export interface ContextService {
   /** Addition (R3-C): extracts text of unseen text/PDF attachments so the next delta() can
    * include it (delta() is synchronous; a PDF never extracted before is otherwise only named). `model`: the turn's model –
    * one that cannot hear audio waits for a recording's tagged hearing-again (voice/retake.ts file()); absent: no wait. */
-  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
+  prepare?(input: { agentId: string; conversationId: string; sinceSeq: number; until?: number; model?: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'> }): Promise<void>;
 }
 
 /** Everything a tool or module may reach. Filled by the composition root. */

@@ -2,7 +2,7 @@
 // showing its row signed by a device of my list is taken (`setCompany`, company/trust.ts); colleagues stay unlinked.
 // Owns: storing a proven PC (`add`, after remote/*), peer connections, their status, forwarding calls, addresses, the
 // method registry (link kinds: mesh-methods.ts), rename/revoke.
-// Dialing (reach.ts): stored and meeting-seen addresses, WebRTC, then the meeting server's tunnel, whose link moves to a
+// Dialing (reach.ts): the addresses each PC told, WebRTC, then the meeting server's tunnel, whose link moves to a
 // straight way once there is one (mesh-direct.ts). `reconnect()` dials every PC without a live link. Retries: one rule
 // and one timer per PC (mesh-retry.ts) – the larger id a step behind, a refusal ends it. If both dial at once, the
 // smaller id's link stays. Only the keepalive (keepalive.ts, 15 s pings) judges a live link. `bye` tells every link why
@@ -14,6 +14,7 @@
 import type { Bus } from '../bus.ts';
 import type { Clock, DeviceService, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { memberHere } from '../numbers/entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
 import { acceptSecure, type SocketLike } from './channel.ts';
@@ -209,6 +210,8 @@ export class DeviceMesh implements DeviceService {
     const next = this.repo.patch(id, { name: clean });
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
     this.deps.bus.emit('device.upserted', this.view(next));
+    // The sync tells the company's other devices (5.1.50, sync/kinds/numbers.ts); of a member's PC they take its own name only (sync/access.ts).
+    if (next.n !== undefined && (next.self || !memberHere(this.deps.db))) this.deps.bus.emit('numbers.changed', { list: 'devices', n: next.n });
     return this.view(next);
   }
 

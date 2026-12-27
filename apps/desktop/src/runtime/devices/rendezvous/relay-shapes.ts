@@ -1,6 +1,6 @@
 // The shapes the meeting-server client (relay-client.ts) shares with its users: a pinned device, a device found by a code,
 // what protocol 2 registers (identity-sync P5), the connection's status, the events the client raises and what it is given.
-// Owns: these types. Never: behaviour.
+// Owns: these types and the words for digits of several companies. Never: behaviour.
 
 import type WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
@@ -14,9 +14,17 @@ import type { Talk } from './talk.ts';
 export interface RelayPeer { fp: string; pub: string }
 /** A device found by a code: its key, box key (signed by it), and – protocol 2 – its certificate and the user `as` whose Personal ID it is. */
 export interface RelayEntry { fp: string; pub: string; box: string; cert?: unknown; as?: number }
+/**
+ * What the one who searches a code knows besides its digits: the company's key (its pair link), a join code's bind or the
+ * device's fingerprint. The server lists only what fits; one from before these fields lists every match, so the caller checks.
+ */
+export interface FindBy { company?: string; bind?: string; fp?: string }
+/** The digits alone fit devices of more than one company: nobody is asked. */
+export const SEVERAL_COMPANIES = 'Several companies have these digits. Scan the QR code or use a join code.';
 /** The devices online under a person's number (My ID): `root` is that person's key, which gives the digits, and each device brings the
- * signatures from it down to its own key. All of it checked (relay-wire.ts personIn). */
-export interface RelayPerson { root: string; devices: Array<{ fp: string; pub: string; box: string; links: PersonLink[] }> }
+ * signatures from it down to its own key. All of it checked (relay-wire.ts personIn). `whole`: the server left nobody out for want of
+ * room, so a device that is not named was not online. */
+export interface RelayPerson { root: string; whole?: true; devices: Array<{ fp: string; pub: string; box: string; links: PersonLink[] }> }
 /** P5: what protocol 2 registers besides the pins (runtime/company relay()). */
 export interface RelayCompany { cert?: Cert; users: number[]; removed: string[] }
 export type RelayStatus = 'off' | 'connecting' | 'connected' | 'error';
@@ -34,7 +42,7 @@ export interface RelayEvents {
   pair(from: string, body: unknown, source: string | undefined): Promise<unknown>;
   /** My ID: a new device asks to join. Absent: every such request is refused. */
   ask?(knock: Knock): void;
-  /** My ID: the server refused a request because this device holds as many as it may; said once until it holds none. */
+  /** My ID: the server refused a request because this device holds as many as it may; said every time. */
   full?(): void;
 }
 

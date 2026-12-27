@@ -1,9 +1,12 @@
-// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line, the body, the bottom tabs
-// in the rail's order (rail-order.ts navOrder) – all from shell/views.ts phoneView. Pushed screens (a chat, agent,
+// Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the body, the status line (above the body on
+// a pushed screen; mobile.css places it, a screen reader always meets it before the body), the bottom tabs in the rail's
+// order (rail-order.ts navOrder), left of them the plugins' dashboards (plugins/BarIcon.tsx) – all from shell/views.ts
+// phoneView. Pushed screens (a chat, agent,
 // person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
 // the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
 // while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
-// a same-size placeholder where not allowed) and the profile. Every other cell keeps its box, so nothing moves.
+// a same-size placeholder where not allowed), the plans (PlanRings.tsx; none without a reading), Settings and the profile.
+// Every other cell keeps its box, so nothing moves.
 // The global space's tabs are one pushed full-screen sheet (PhonePane, workspace/phone-pane.ts) with its own row; Back or
 // any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
 // In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
@@ -18,11 +21,11 @@ import { Icon } from '../lib/ui.tsx';
 import { Header, backCell, searchCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
 import { messagesFor, route } from '../lib/store.ts';
-import { leaveSettings, navigate, settingsOriginBehind } from '../lib/router.ts';
+import { back, go, navigate, settingsOriginBehind } from '../lib/router.ts';
 import { platform } from '../lib/platform.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { paletteOpen } from '../lib/shell-state.ts';
-import { feedbackCell } from '../feedback/cell.tsx';
+import { feedbackCells } from '../feedback/cell.tsx';
 import { workspaceAttention } from '../workspace/attention.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
 import { chatSwipe, watchChatSwipe } from '../workspace/phone-swipe.ts';
@@ -35,6 +38,7 @@ import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
+import { planCells } from './PlanRings.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
 import { watchCalls } from '../calls/calls-list-store.ts';
@@ -45,10 +49,12 @@ import { requestWaits } from './my-id/state.ts';
 import { phoneView } from './views.ts';
 import { destinations, navBadge } from './Rail.tsx';
 import { navOrder } from './rail-order.ts';
+import { TabDashboards } from '../plugins/BarIcon.tsx';
 import type { PhoneView } from './views.ts';
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
 const PROFILE: HeaderCell = { id: 'profile', slot: <ProfileButton size={30} placement="bottom-end" /> };
+const SETTINGS: HeaderCell = { id: 'settings', icon: 'gear-six', label: 'Settings', onClick: () => go.settings() };
 const PALETTE: HeaderCell = { id: 'search', icon: 'magnifying-glass', label: 'Search', onClick: () => { paletteOpen.value = true; } };
 
 /** The Browser cell (the desktop app, and the phone showing its PC's pane): the global tabs as the pushed sheet (a dot while an agent's new tab waits there). */
@@ -64,11 +70,15 @@ function TopRow(props: { view: PhoneView }) {
   const { view } = props;
   const nav = view.header?.();
   const lead = !view.back ? undefined
-    : { ...backCell(leaveSettings), ...(view.back === 'settings' && !settingsOriginBehind(route.value) ? { label: 'All settings' } : {}) };
+    : { ...backCell(back), ...(view.back === 'settings' && !settingsOriginBehind(route.value) ? { label: 'All settings' } : {}) };
   // the update slot first: it takes no room while empty (mobile.css), and when an update arrives it opens left of
   // the magnifier – search and the profile keep their place at the caption controls, the title only gets shorter
   const desktop = platform === 'desktop';
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), feedbackCell(), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
+  // the title keeps its room: a Settings page (lead) needs no way to Settings or its plans, and a row that already has a
+  // screen's own cell beside the Browser one (Calls) leaves the plans out
+  const crowded = !!nav?.cells?.length && (desktop || !!phonePane());
+  const plans = lead || crowded ? [] : planCells();
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells (Calls: New call) after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
@@ -92,7 +102,7 @@ const replyPullCheck = {
 function PhonePane() {
   return (
     <section class="phone-pane" aria-label="Workspace" id="workspace">
-      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={[feedbackCell()]} />
+      <Header zone="phone" lead={{ ...backCell(() => { phonePaneOpen.value = false; }), label: 'Close browser' }} title="Browser" cells={feedbackCells()} />
       <StatusLine /> {/* the sheet covers the shell's own line: this one sits in its flow under its row, so the tabs stay free (task_73gq3c97) */}
       <WorkspacePane space={GLOBAL_SPACE} />
     </section>
@@ -127,7 +137,8 @@ export function MobileShell() {
         {terms ? <TermsCard /> : view.body}
       </main>
       {!deep && (
-        <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length) }}>
+        <nav class="tab-bar" aria-label="Main">
+          <TabDashboards />
           {navOrder.value.map((id) => {
             const tab = destinations[id];
             const active = tab.views.includes(current.view);

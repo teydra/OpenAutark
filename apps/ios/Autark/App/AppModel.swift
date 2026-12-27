@@ -1,6 +1,7 @@
 // Owns: what the app is doing – which level the person sees (connect, scanner, code, wait, page), the pairing run ("Enter a code": a
-// Company ID or My ID, identity-sync P5), the companies and their one live connection (PhoneConnection with its local entrance and the
-// page's link), what the page asks of the app (bar colours, haptics, switching, adding and forgetting a company, refusals, ```app frames)
+// Company ID or My ID, identity-sync P5; a link brings its company's key along; the phone shows the code, only with an older device and
+// nine typed digits it asks for that one's), the companies and their one live connection (PhoneConnection with its local entrance and
+// the page's link), what the page asks of the app (bar colours, haptics, switching, adding and forgetting a company, refusals, ```app frames)
 // and the lifecycle (reconnect when the app comes forward and when the network changes, a look for a newer interface and its reload),
 // the wake of a closed PC the page asks for ('wake' → 'woken', through the meeting-server link) and the notification scaffold
 // (Notifier, PushRegistration: nothing asks the person at launch). The interface is the app's own (PhoneUi: the bundle's `ui` folder and
@@ -26,9 +27,21 @@ final class AppModel: ObservableObject {
     @Published var screen: Screen = .start
     /// "Add a company": the connect level has a back arrow that returns to the page.
     @Published var cancelable = false
-    @Published var typed = ""
+    @Published var typed = "" { didSet { if let link = linked, link.digits != typed { linked = nil } } }
+    /// The pair link that filled `typed` in: its company's key goes along as long as its digits stand there.
+    @Published private var linked: PairCode?
+    /// The code field's whole text when it left `typed` as it was, such as a tenth digit: the field may go on showing it, so the next change is compared with it.
+    private var kept: String?
+    /// Said on the code level while a company's key from an opened link goes along: the person did not type or scan it.
+    var linkNote: String? { linked?.company == nil ? nil : "A link filled this in. Go on only if it came from your own company." }
     @Published var message = ""
     @Published var waiting = PairRun.Wait(line: "Connecting…", code: nil)
+    /// The sheet over the page while a request of "Add to this phone" runs (AppOffers): its code, typed on a device of that company.
+    @Published var offerCode = OfferCode()
+    /// What the person types from an older device while `waiting` asks for its code, and the line under it. Here, so that both are
+    /// still there after a look at another app.
+    @Published var answer = ""
+    @Published var answerNote = ""
     /// Why the page's document did not load (nothing is shown for it: the page, from the app's own copy, shows its connection state itself;
     /// the app only loads it again in a moment). Kept for the logs and tests.
     @Published var offline: String?
@@ -97,6 +110,8 @@ final class AppModel: ObservableObject {
     private var connection: PhoneConnection?
     var running: Pairing?
     private var leftFrom: Screen = .start
+    /// Counts the pairings of the connect level and their cancels: what an earlier one still reports is not for the screen.
+    private var run = 0
     private var monitor: NWPathMonitor?
     private var lastPathSatisfied: Bool?
     private let gate: String
@@ -193,6 +208,7 @@ final class AppModel: ObservableObject {
         if started { return } // the scene's onAppear after an intent already started it (or a second appearance)
         started = true
         watchNetwork()
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25, execute: TempLeftovers.atLaunch()) // after the first page (24.12.2026)
         func argument(_ name: String) -> String? {
             guard let at = arguments.firstIndex(of: name), at + 1 < arguments.count else { return nil }
             return arguments[at + 1]
@@ -230,7 +246,7 @@ final class AppModel: ObservableObject {
         #endif
         _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
-        // default otherwise), -AutarkConnect pairs with that code (a Company ID or My ID) at once (no typing in the Simulator),
+        // default otherwise), -AutarkConnect pairs with that code (a pair link, a Company ID or My ID) at once (no typing in the Simulator),
         // -AutarkChat opens that chat as soon as the page is there. Nothing here is read in a normal launch.
         relayOverride = argument("-AutarkRelay")
         pendingChat = argument("-AutarkChat")
@@ -245,7 +261,7 @@ final class AppModel: ObservableObject {
         // once per phone, for new and already connected ones alike; a fixed level for a screenshot stays uncovered
         if aiConsent.answer == nil, argument("-AutarkScreen") == nil { askAiConsent() }
         if let code = argument("-AutarkConnect"), companies.currentPaired == nil {
-            connect(code)
+            do { connect(try ConnectionAddress.code(code)) } catch { message = AppModel.sentence(error) }
             return
         }
         if let level = argument("-AutarkScreen") {
@@ -486,20 +502,22 @@ final class AppModel: ObservableObject {
 
     func showCode(prefill: String? = nil) {
         if let prefill = prefill { typed = prefill }
+        linked = nil
         message = ""
         screen = .code
     }
 
     func backFromLevel() {
         switch screen {
-        case .scan, .code: message = ""; screen = .start
+        case .scan, .code: kept = nil; message = ""; screen = .start
         case .waiting: cancelPairing()
         case .start: if cancelable { cancelable = false; screen = .page }
         case .page, .entrance: break
         }
     }
 
-    /// A pair link opened the app (Universal Link or autark://pair/<code>): the code level, filled in.
+    /// A pair link opened the app (Universal Link or autark://pair/#<company key>#<code>): the code level, filled in; a link with a part
+    /// missing says so there. A request under way ends first.
     func openLink(_ url: URL) {
         if url.scheme == "autark", let host = url.host, host != "pair" {
             switch host {
@@ -517,57 +535,109 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard let code = ConnectionAddress.fromLink(url.absoluteString) else { return }
+        var link: PairCode?
+        var broken = ""
+        do { link = try ConnectionAddress.fromLink(url.absoluteString) } catch { broken = AppModel.sentence(error) }
+        if link == nil && broken.isEmpty { return }
+        if screen == .waiting { cancelPairing() }
         if screen == .page { cancelable = true } // already paired: "Add a company"
-        typed = code
-        showCode()
+        showCode(prefill: link?.digits ?? "")
+        linked = link
+        message = broken
     }
+
+    /// The nine digits as the code field shows them, in groups of three.
+    static func grouped(_ typed: String) -> String {
+        var out = ""
+        for (i, c) in typed.filter({ $0.isASCII && $0.isNumber }).prefix(9).enumerated() { if i > 0 && i % 3 == 0 { out += " " }; out.append(c) }
+        return out
+    }
+
+    /// The code field changed: typed digits, or a pasted pair link, alone or with the words of its message, which counts like one another
+    /// app opened (openLink). Any other pasted text that is no number or does not fit (ConnectionAddress.entered) empties the field, so no digits are picked out of it.
+    /// The field may hand back what it shows already; the line under it stays then.
+    func entered(_ text: String) {
+        let shown = AppModel.grouped(typed), before = kept.flatMap { AppModel.grouped($0) == shown ? $0 : nil } ?? shown
+        kept = nil
+        if text == shown { return }
+        message = ""
+        if let digits = ConnectionAddress.entered(text, over: before) {
+            if AppModel.grouped(digits) == shown { kept = text }
+            typed = digits
+            return
+        }
+        typed = ""
+        do {
+            guard let link = try ConnectionAddress.fromLink(ConnectionAddress.address(text)) else { message = AppModel.nineDigits; return }
+            typed = link.digits
+            linked = link
+        } catch { message = AppModel.sentence(error) }
+    }
+
+    private static let nineDigits = "Enter the 9-digit Company ID or My ID."
+    private static let notPairing = "This QR code is not an Autark pairing code."
+    private static func sentence(_ error: Error) -> String { (error as? AutarkError)?.message ?? nineDigits }
 
     /// The scanner read some text; true when it was an Autark pairing code (it connects), false to keep scanning.
     @discardableResult
     func scanned(_ text: String) -> Bool {
-        guard let code = ConnectionAddress.scanned(text) else { message = "This QR code is not an Autark pairing code."; return false }
-        connect(code)
-        return true
+        do {
+            guard let code = try ConnectionAddress.scanned(text) else { message = AppModel.notPairing; return false }
+            connect(code)
+            return true
+        } catch { message = AppModel.sentence(error); return false }
     }
 
     /// The picture chosen from the gallery was read: its QR text, or nil when it has none. The reason shows on the level it came from.
     func picked(_ text: String?) {
         guard screen == .start || screen == .scan else { return }
         guard let text = text else { message = "No QR code found in this picture."; return }
-        if !scanned(text) { message = "This picture's QR code is not an Autark pairing code." }
+        if !scanned(text), message == AppModel.notPairing { message = "This picture's QR code is not an Autark pairing code." }
     }
 
     func connectTyped() {
-        do { connect(try ConnectionAddress.code(typed)) }
-        catch { message = (error as? AutarkError)?.message ?? "Enter the 9-digit Company ID or My ID." }
+        if let link = linked { connect(link); return }
+        do { connect(try ConnectionAddress.code(typed)) } catch { message = AppModel.sentence(error) }
     }
 
     var deviceName: String { UIDevice.current.name }
 
+    /// With the company's key in `code` only its devices are asked; without it, or when a link another app opened brought it, the code has
+    /// eight digits, and an older device's code is typed here (sendAnswer).
     /// `row`: the company was deleted from this phone and comes back under its own name.
-    func connect(_ code: String, again row: DeletedCompanies.Row? = nil) {
+    func connect(_ code: PairCode, again row: DeletedCompanies.Row? = nil) {
         leftFrom = screen == .waiting ? leftFrom : screen
         screen = .waiting
         message = ""
-        running = PairRun.start(code: code, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
+        run += 1
+        let mine = run
+        running = PairRun.start(code: code.digits, company: code.company, opened: code.opened, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
                                 have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, status: { [weak self] wait in
             var wait = wait
-            if let row = row, wait.code != nil { wait.line = "Press Accept on one of your devices in \(row.name)." }
+            if let row = row, wait.code != nil { wait.line = wait.there ? CodeWords.again(row.name) : "Press Accept on one of your devices in \(row.name)." }
             let shown = wait
-            onMain { self?.waiting = shown }
+            onMain {
+                guard let self = self, self.run == mine else { return }
+                if shown.asks && !self.waiting.asks { self.answer = ""; self.answerNote = "" }
+                self.waiting = shown
+            }
         }, done: { [weak self] paired, reason in
             onMain {
-                guard let row = row else { self?.pairingDone(paired, reason); return }
+                guard let row = row else { self?.pairingDone(mine, paired, reason); return }
                 switch AppModel.asked(row.company, name: row.name, paired, reason) {
-                case .success(let paired): self?.pairingDone(paired, nil)
-                case .failure(let error): self?.pairingDone(nil, error.message)
+                case .success(let paired): self?.pairingDone(mine, paired, nil)
+                case .failure(let error): self?.pairingDone(mine, nil, error.message)
                 }
             }
         })
     }
 
-    private func pairingDone(_ paired: Paired?, _ reason: String?) {
+    /// `mine`: the pairing that ended (`run`). One that was cancelled a moment too late still brings its company; the screen stays with the current one.
+    func pairingDone(_ mine: Int, _ paired: Paired?, _ reason: String?) {
+        guard mine == run else {
+            if let paired = paired { joinedLate(paired) }
+            return
+        }
         running = nil
         guard let paired = paired else {
             screen = leftFrom == .waiting ? .start : leftFrom
@@ -581,9 +651,38 @@ final class AppModel: ObservableObject {
         if let chat = pendingChat { pendingChat = nil; bridge.open(url: "/#/chat/" + chat) } // CI run: the route waits for the page
     }
 
-    private func cancelPairing() {
+    private func joinedLate(_ paired: Paired) {
+        let id = companies.add(paired, show: false)
+        joinedAgain(paired)
+        pushCompanies()
+        if running == nil && companies.currentId == id { open(paired) } // the only one
+    }
+
+    /// The person typed the code an older device shows: the right one goes on to the Accept there, the third wrong one ends the request.
+    func sendAnswer() {
+        guard let result = running?.typed(answer) else { return }
+        switch result {
+        case .same: answerNote = ""
+        case .wrong:
+            answer = ""
+            answerNote = PairRun.wrong
+            UIAccessibility.post(notification: .announcement, argument: PairRun.wrong)
+        case .over:
+            cancelPairing()
+            message = PairRun.notSame
+            UIAccessibility.post(notification: .announcement, argument: PairRun.notSame)
+        }
+    }
+
+    /// Ends the connect level's pairing: from here on it writes nothing.
+    func endRun() {
         running?.cancel()
         running = nil
+        run += 1
+    }
+
+    private func cancelPairing() {
+        endRun()
         screen = leftFrom == .waiting ? .start : leftFrom
         message = ""
     }

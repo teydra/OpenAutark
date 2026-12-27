@@ -7,10 +7,10 @@ declare module '../api/methods.ts' {
      * My paired Android phone's copy of the ChatGPT plan login for its own dictation (it posts a take to the plan's
      * endpoint itself): the access token, the account id, when the token expires (ms), and the language hint this PC
      * would send for `language`; `hearing` (2.1.114): the plan's model that hears and its whole system text, for the better
-     * words of a take (none: hearing again is off, or no model of the plan hears). `fresh`: the phone's copy was rejected – the PC has Codex refresh it first. `proof`: the
+     * words of a take (none: hearing again is off, or no model of the plan hears); `names`: the login's account terms, taken off the phone's own hearing (AccountFill.java). `fresh`: the phone's copy was rejected – the PC has Codex refresh it first. `proof`: the
      * phone's device key's Ed25519 signature (base64url) of the lines autark-plan-login, <deviceId> and <at> (handlers/voice-plan.ts planProofText), `at` its clock in ms.
      */
-    'voice.planLogin': { params: { language?: string; fresh?: true; at: number; proof: string }; result: { token: string; accountId?: string; expiresAt: number; language?: string; hearing?: { model: string; system: string } } };
+    'voice.planLogin': { params: { language?: string; fresh?: true; at: number; proof: string }; result: { token: string; accountId?: string; expiresAt: number; names: string[]; language?: string; hearing?: { model: string; system: string } } };
   }
 }
 

@@ -23,6 +23,7 @@ import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
 import type { MacRight } from '../model/mac-rights.ts'; // 22.12.2026
+import type { LookAsk, LookTell } from '../model/plugin-look.ts'; // 25.12.2026
 
 export const HOST_BRIDGE_PROTOCOL = 1;
 
@@ -71,7 +72,7 @@ export interface HostOps {
   /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number; startMs?: number; endMs?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */
@@ -124,6 +125,8 @@ export interface HostOps {
   picture: { args: PictureAsk; result: PictureTell };
   /** 22.12.2026, macOS: an agent's step needs a right macOS has not given – Autark's own window for them (main/mac-rights/rights.ts). */
   'mac.rights': { args: { need: MacRight }; result: { ok: true } };
+  /** 25.12.2026: a plugin's dashboard drawn out of sight, as pictures (main/plugin-look.ts). */
+  'plugin.look': { args: LookAsk; result: LookTell };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
@@ -187,6 +190,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'picture', // 22.12.2026
   'mac.rights', // 22.12.2026
   'notify.close', // 24.12.2026
+  'plugin.look', // 25.12.2026
 ];
 
 export interface AppInfo {

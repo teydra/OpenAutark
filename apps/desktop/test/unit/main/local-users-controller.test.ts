@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { localUsersController } from '../../../src/main/local-users-controller.ts';
 import type { RpcClient } from '../../../src/main/runtime/rpc-client.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
+import { KEYS, NUMBER } from '../company/same-number.ts';
 
 const first = { id: 'alice', name: 'Alex', username: 'private' };
 const second = { id: 'bob', name: 'Alex', photo: 'data:image/jpeg;base64,QQ==', photoOf: 'private' };
@@ -165,6 +167,16 @@ test('a failed lookup reveals nothing, can retry, and cancellation loses to disp
   started.resolve({ ok: true, id: 'private' });
   assert.deepEqual(await retry, { view: 'opened' });
   assert.equal(calls.length, 5);
+});
+
+test('Connect with a pair link: lookup and start get it whole, with the company\'s key; one that is not whole asks nobody', async () => {
+  const { handle, calls, select } = picker();
+  await select();
+  const link = codeLink(NUMBER, KEYS[0]);
+  for (const code of [link.replace(KEYS[0]!, KEYS[0]!.slice(1)), ` ${link}`, codeLink(NUMBER)]) assert.deepEqual(await handle({ op: 'join', code }), error('invalid'));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await handle({ op: 'join', code: link }), { view: 'opened' });
+  assert.deepEqual(calls.slice(2).map(({ method, params }) => [method, (params as { code: string }).code]), [['remote.find', link], ['localUsers.start', link]]);
 });
 
 test('a company this PC has already: only whether the picked user has it comes out, and the next code is looked up again', async () => {
