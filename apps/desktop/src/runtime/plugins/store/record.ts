@@ -20,9 +20,11 @@ export interface Mark { ino: string; born: number }
 
 export interface StoreRecord extends Mark, Pick<StoreEntry, 'id' | 'repo' | 'path' | 'commit' | 'hash' | 'since' | 'dashboard' | 'program' | 'internet'> {
   files: StoreFile[];
-  /** When this version was installed, and by whom: 'person' or an agent's id. */
+  /** When this version was installed, and by whom: 'person', an agent's id, or 'order' from another PC. */
   at: number;
   by: string;
+  /** The order that first brought the plugin here (plugins/orders/rules.ts); none when it was installed on this PC. */
+  came?: { orderer: string; on: 'device' | 'user' | 'company' };
   out?: TakenOut;
   /** The person switched it on again, knowing this about it. */
   again?: TakenOut & { at: number };
@@ -81,6 +83,13 @@ export class StoreRecords {
     const adopted = { ...now, ...mark }; // `now`: it may have been taken out while its files were read
     this.put(name, adopted);
     return adopted;
+  }
+
+  /** Whether the plugin `id` lies there at this moment, by the disk's number and the birth time alone. */
+  holds(name: string, id: string): boolean {
+    const record = this.get(name);
+    const mark = markOfFolder(path.join(this.plugins, name));
+    return record?.id === id && mark?.ino === record.ino && mark.born === record.born;
   }
 
   /** Follows a folder that got another name: it is still the one the store made. */

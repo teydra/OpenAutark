@@ -14,7 +14,7 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { signal } from '@preact/signals';
-    export { Panel, PanelActions, PanelHost, panelOpen } from './lib/panel.tsx'; export { layers } from './lib/back-layers.ts';` },
+    export { Panel, PanelActions, PanelHost, panelOpen } from './lib/panel.tsx'; export { Menu } from './lib/popover.tsx'; export { layers } from './lib/back-layers.ts';` },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
     name: 'stubs',
@@ -34,6 +34,7 @@ class Node {
   parentNode: Node | null = null;
   childNodes: Node[] = [];
   attributes: Record<string, string> = {};
+  style: Record<string, string> = {};
   namespaceURI = 'http://www.w3.org/1999/xhtml';
   localName: string;
   data: string;
@@ -61,6 +62,7 @@ class Node {
   removeAttribute(name: string) { delete this.attributes[name]; }
   addEventListener() {}
   removeEventListener() {}
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   contains(other: unknown): boolean { return other === this || this.childNodes.some((child) => child.contains(other)); }
   querySelector() { return null; }
   focus() { if (this.isConnected) Node.focused = this; }
@@ -72,38 +74,49 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 function area() {
   const body = new Node('body');
-  const keys: ((event: unknown) => void)[] = [];
+  const keys: { run: (event: unknown) => void; first: boolean }[] = [];
   Node.focused = null;
   const document = Object.assign(new Node('#document'), { body,
     createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name),
     createTextNode: (data: string) => new Node('#text', data),
-    addEventListener(type: string, run: (event: unknown) => void) { if (type === 'keydown') keys.push(run); } });
+    addEventListener(type: string, run: (event: unknown) => void, first = false) { if (type === 'keydown') keys.push({ run, first }); },
+    removeEventListener(type: string, run: (event: unknown) => void) { const at = type === 'keydown' ? keys.findIndex((key) => key.run === run) : -1; if (at >= 0) keys.splice(at, 1); } });
   Object.defineProperty(document, 'activeElement', { get: () => Node.focused ?? body });
-  const context: Record<string, any> = { document, console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout };
+  const context: Record<string, any> = { document, console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout, innerWidth: 800, innerHeight: 600 };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
-  const { h, render, signal, Panel, PanelActions, PanelHost, panelOpen, layers } = context.page;
+  const { h, render, signal, Panel, PanelActions, PanelHost, Menu, panelOpen, layers } = context.page;
   const open: string[] = [];
   /** Two views that keep their own state, as search and the panel its entry opens do. */
   const search = signal(false);
   const found = signal(false);
+  const menu = signal(false);
+  const opener = body.appendChild(new Node('button'));
+  const Rows = () => h(Menu, { anchor: opener, open: menu.value, onClose: () => { menu.value = false; }, label: 'Rows', sections: [] });
   const View = ({ of, title }: { of: { value: boolean }; title: string }) => h(Panel, { open: of.value, title, onClose: () => { of.value = false; } });
   const show = () => render(h('div', null,
-    h(PanelHost, null), h(View, { of: search, title: 'Search' }), h(View, { of: found, title: 'Found' }),
+    h(PanelHost, null), h(View, { of: search, title: 'Search' }), h(View, { of: found, title: 'Found' }), h(Rows, null),
     ...open.map((title) => h(Panel, { key: title, open: true, title, width: title === 'Wide' ? 720 : undefined,
       onClose: () => { open.splice(open.indexOf(title), 1); show(); } },
       h('p', null, `body of ${title}`), h(PanelActions, null, h('button', null, `Save ${title}`)))),
   ), root);
   show();
   return {
-    search, found,
+    search, found, menu,
+    menus: () => body.having('menu').length,
     field: () => body.appendChild(new Node('textarea')),
     focused: () => Node.focused?.attributes['aria-label'] ?? Node.focused?.localName ?? 'nobody',
     host: () => root.having('panel-host')[0]!,
     titles: () => root.having('panel-view').map((panel) => panel.attributes['aria-label']),
     async openPanel(title: string) { open.push(title); show(); await settle(); },
-    async escape() { keys.forEach((run) => run({ key: 'Escape', defaultPrevented: false, preventDefault() {} })); await settle(); },
+    /** As a browser sends it: the capturing listeners first, and none after one that keeps the key. */
+    async escape() {
+      let kept = false;
+      const event = { key: 'Escape', defaultPrevented: false, preventDefault() { event.defaultPrevented = true; }, stopPropagation() { kept = true; } };
+      for (const { run } of [...keys].sort((a, b) => Number(b.first) - Number(a.first))) if (!kept) run(event);
+      await settle();
+    },
     async back() { layers[0].close(); await settle(); },
     isOpen: () => panelOpen.value as boolean,
     hasBack: () => layers[0].open() as boolean,
@@ -171,4 +184,22 @@ test('a panel opened from another one gives the focus back to it, or past it whe
   assert.equal(page.focused(), 'Found', 'the one under it closes without taking the focus');
   await page.escape();
   assert.equal(page.focused(), 'textarea');
+});
+
+test('Escape right after a menu row opened a panel closes the panel, though the closed menu has not stopped listening', async () => {
+  const page = area();
+  await settle();
+  page.menu.value = true;
+  await settle();
+  assert.equal(page.menus(), 1);
+  page.menu.value = false; // what a row does: its menu closes, its panel opens
+  page.found.value = true;
+  for (let step = 0; step < 20; step++) await Promise.resolve(); // rendered, but no frame yet: effects are cleaned up after one
+  assert.deepEqual([page.menus(), page.titles(), page.focused()], [0, ['Found'], 'Found']);
+  await page.escape();
+  assert.deepEqual(page.titles(), []);
+  page.menu.value = true;
+  await settle();
+  await page.escape();
+  assert.equal(page.menus(), 0, 'an open menu still closes');
 });

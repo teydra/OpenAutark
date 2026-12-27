@@ -1,23 +1,27 @@
 // #/dashboard: the plugin's dashboard that is open, over the whole zone, or the explanation with the ways to one (Ways.tsx).
+// While something it cannot do without is missing, the form for it stands in its place (settings/PluginSettings.tsx).
 // It waits with a sign that it loads, and one that cannot be opened says why and goes on from there. When it is paused,
 // removed or changed while it is open, the list changes and this view follows (plugins.ts).
 // Owns: which of these stands here and what a dashboard's frame gets from the app. Never: the bridge (workspace/PageFrame.tsx),
 // the document's address (dashboard-src.ts) or which dashboard shows (shared/model/plugins.ts).
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
+import { valuesForPage } from '../../shared/model/plugin-values.ts';
 import { appAddress, go } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { settings } from '../lib/store.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
+import { PluginSettings } from '../settings/PluginSettings.tsx';
 import { TitleMenu } from '../team/TitleMenu.tsx';
 import { PageFrame } from '../workspace/PageFrame.tsx';
 import { openFromPage } from '../workspace/page-links.ts';
 import { barMenu } from './BarIcon.tsx';
 import { LINK_NEEDS_CLICK, mayOpenLink } from './dashboard-link.ts';
 import { useDashboardSrc } from './dashboard-src.ts';
+import { liveState } from './live-state.ts';
 import { listError, opened, plugins, pluginsLoad, readPlugins } from './plugins.ts';
 import { Ways } from './Ways.tsx';
 
@@ -53,6 +57,7 @@ function Dashboard(props: { plugin: PluginInfo; again: () => void }) {
   const { plugin } = props;
   const { id } = plugin;
   const { src, error, loaded } = useDashboardSrc(id);
+  const state = useMemo(() => liveState(id), [id]);
   const [there, setThere] = useState(false);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const answered = useRef(false);
@@ -79,11 +84,9 @@ function Dashboard(props: { plugin: PluginInfo; again: () => void }) {
         <PageFrame
           src={src}
           title={plugin.title}
-          state={{
-            get: () => rpc.call('plugins.state', { id }).then((kept) => kept.state ?? undefined),
-            set: (state) => rpc.call('plugins.keep', { id, state }),
-          }}
+          state={state}
           call={(name, input) => rpc.call('plugins.call', { id, name, input }).then(({ value }) => value)}
+          settings={() => rpc.call('plugins.settings', { id }).then(({ fields }) => valuesForPage(fields))}
           openLink={(url, clicked) => openLink(url, plugin, clicked)}
           onError={(text) => { failed.current = true; tell(text); }}
           onReady={() => {
@@ -107,6 +110,7 @@ function Shown(props: { plugin: PluginInfo }) {
 
 function Content() {
   const plugin = opened.value;
+  if (plugin?.needs?.length) return <PluginSettings key={plugin.id} plugin={plugin} instead />; // without it the page would only show an error
   if (plugin) return <Shown key={plugin.id} plugin={plugin} />;
   if (plugins.value && settings.value) return <Ways />;
   if (listError.value) return <Problem title="Your plugins could not be read" again={() => void readPlugins()}>{listError.value}</Problem>;

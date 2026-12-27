@@ -27,7 +27,7 @@ import { createForProfile, localProfile, profileEntries, profileLogins } from '.
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
-import { codeFor, World, settle, type Dev } from './rig.ts';
+import { acceptOn, codeFor, World, settle, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
 export const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-offers-'));
@@ -249,7 +249,7 @@ export class Phone {
   async again(dev: Dev): Promise<void> {
     const before = new Set(dev.shown.map((view) => view.id));
     const asked = await ask(dev, undefined, true, this.keys.get(dev.company.keys.pub()!)!);
-    await dev.remote.decide(dev.shown.find((view) => !before.has(view.id))!.id, true);
+    await acceptOn(dev, dev.shown.find((view) => !before.has(view.id))!.id);
     assert.equal((await asked.wait({ mark: this.mark })).status, 'accepted');
     await settle(20);
   }

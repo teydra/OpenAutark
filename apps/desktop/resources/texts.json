@@ -260,8 +260,8 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 5,
-   "sha256": "73a0017430092f6a6d4c0a3440d8f315019c7cdbe0d4d7d4bf09d8299beeba3f",
+   "v": 7,
+   "sha256": "62e0183b44051fc9e5dd879af5acb3b393fe630640669d20ecfab76db079b689",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "app.status",
@@ -374,9 +374,20 @@
     "settings.change"
    ]
   },
-  "skills/autark/plugins-store.md": {
+  "skills/autark/plugins-code.md": {
    "v": 6,
-   "sha256": "e30b74970f27a174eb4b9ca0fac0ae64fc70eedd5faa1b0913a8362a37477ac7",
+   "sha256": "7aaae97bd0fc902e43faad9ada5fbf7820fbd374b17a1285ad095dedaea0c955",
+   "minApp": "0.3.76-beta.10",
+   "uses": [
+    "agents.update",
+    "models.list",
+    "tasks.list",
+    "tools.call"
+   ]
+  },
+  "skills/autark/plugins-store.md": {
+   "v": 8,
+   "sha256": "751b1f20a4c3b5b5c321e73f6e76ef81ef0c5bed31faf4578cdfd17c5b65e763",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "plugins.find",
@@ -384,19 +395,17 @@
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 14,
-   "sha256": "88977e8bb2eeab172fd17835940b628e6a6dd40d8d538b4dc3f104674532045f",
+   "v": 16,
+   "sha256": "15e49f2a05452dbc981a19fccb1a0419d05768352262142b1392e62f43b42fc8",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
-    "agents.update",
     "calendar.list",
     "files.read",
     "models.list",
     "people.list",
     "spaces.list",
-    "tasks.list",
-    "tools.call"
+    "tasks.list"
    ]
   },
   "skills/autark/settings.md": {
@@ -1105,8 +1114,8 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 5,
-   "sha256": "08d384a6e852431386fa04809832764202d61f64870caa4b0c0bfd045b24b5b9",
+   "v": 6,
+   "sha256": "05016049bea910fb4dcc49726123e0f0c5569f3dbe1b521150c369d7aafc2126",
    "minApp": "0.3.76-beta.11",
    "uses": [
     "app.status",

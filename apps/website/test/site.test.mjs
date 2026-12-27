@@ -54,9 +54,12 @@ function checkStore(folder, url, open) {
   const base = new URL(url + '/').pathname;
   const dir = join(dist, ...base.split('/').filter(Boolean));
   const read = (file) => readFileSync(join(dir, file), 'utf8');
-  assert.equal(existsSync(join(dir, 'plugins/index.html')), open);
   assert.equal(read('index.html').includes('href="' + base + 'plugins/"'), open, 'footer');
-  assert.equal(read('sitemap.xml').includes('<loc>' + url + '/plugins/</loc>'), open, 'sitemap');
+  for (const slug of ['plugins', 'plugins/build']) { // the store's page and the guide for authors
+    assert.equal(existsSync(join(dir, slug, 'index.html')), open, slug);
+    assert.equal(read('sitemap.xml').includes('<loc>' + url + '/' + slug + '/</loc>'), open, 'sitemap: ' + slug);
+    assert.equal(read('llms.txt').includes('(' + url + '/' + slug + '/)'), open, 'llms.txt: ' + slug);
+  }
   if (!open) for (const file of readdirSync(dist, { recursive: true }).map(String)) {
     if (/\.(html|xml|txt|json)$/.test(file)) assert.doesNotMatch(readFileSync(join(dist, file), 'utf8'), /\/plugins\/|teydra\/autark-plugins/, file);
   }

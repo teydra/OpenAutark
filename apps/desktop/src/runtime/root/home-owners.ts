@@ -70,9 +70,10 @@ export function readOwners<T>(dir: string, work: (db: DatabaseSync) => T): { got
 export const seenIn = (db: DatabaseSync): Seen => new Map(db.prepare('SELECT folder, stamp, person, store FROM companies').all().map((row) =>
   [String(row.folder), { stamp: String(row.stamp), id: String(row.person), storeId: String(row.store) }] as const));
 
-/** A company starts: whose it is, so that this is still known when its binding file is lost. */
+/** A company starts: whose it is, so that this is still known when its binding file is lost. A start that says the same changes nothing. */
 export function keepStarted(db: DatabaseSync, folder: string, stamp: string, { id, storeId }: { id: string; storeId: string }): void {
-  if (stamp) db.prepare('INSERT OR REPLACE INTO companies VALUES (?, ?, ?, ?)').run(folder, stamp, id, storeId);
+  if (!stamp || db.prepare('SELECT 1 FROM companies WHERE folder = ? AND stamp = ? AND person = ? AND store = ?').get(folder, stamp, id, storeId)) return;
+  db.prepare('INSERT OR REPLACE INTO companies VALUES (?, ?, ?, ?)').run(folder, stamp, id, storeId);
 }
 
 export function keepSeen(db: DatabaseSync, seen: Seen, lost: boolean): void {

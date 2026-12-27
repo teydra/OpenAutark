@@ -141,7 +141,8 @@ test('the tunnel counts the whole setup message before joining or opening it', a
 test('both tunnel directions wait for proof, then the first list uses the connected limit', async () => {
   for (const mine of [true, false]) {
     const { tunnel, calls, part, heard } = meeting(mine);
-    if (!mine) {
+    if (mine) tunnel.send('hello'); // the dialing side speaks first (shared/link/dial.ts)
+    else {
       const first = part(1, 16 + 5);
       await tick();
       tunnel.send('welcome');

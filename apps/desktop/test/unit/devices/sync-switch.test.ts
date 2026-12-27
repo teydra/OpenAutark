@@ -13,6 +13,7 @@ import { agent } from '../chat/harness.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { chatRefOf } from '../../../src/shared/model/chat-ref.ts';
 import type { Stamp } from '../../../src/shared/stamp.ts';
 import { linkOf } from '../../../src/runtime/devices/sync/home.ts';
 import { record } from './sync-net.ts';
@@ -59,6 +60,8 @@ function before() {
   e.h.db.run(`UPDATE conversations SET created_by = 'owner' WHERE id = ?`, [SHARED]);
   e.h.db.run(`INSERT INTO members (conversation_id, member_id, kind, role, read_seq, joined_at) VALUES (?, 'owner', 'human', 'owner', 0, ?)`, [SHARED, T]);
   new KvRepo(e.h.db).set('sync.origin', `conversations/${SHARED}`, 'dev_orenda', T);
+  // It is from before chats had references: each PC derives the same one for it (migration 159).
+  for (const pc of [c, e]) pc.h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [chatRefOf(SHARED, pc.h.chats.get(SHARED)!.createdAt), SHARED]);
   send(e, SHARED, 'owner', 'Hallo Alex', 'msg_shared0000000001');
   send(e, SHARED, 'human', 'Hallo Thomas', 'msg_shared0000000002');
   const own = e.h.chats.create({ title: 'Own', agentIds: ['ag_martin'], createdBy: 'human' }); // stamped under its own lists

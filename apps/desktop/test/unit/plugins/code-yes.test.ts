@@ -137,7 +137,7 @@ test('a change that ends the yes is named in the row; after a restart of Autark 
 
   w.write('dice/data.json', '2');
   await waits(w);
-  assert.equal(await problem(), 'data.json changed, so it waits for a new yes. A plugin keeps its data in autark.state.');
+  assert.equal(await problem(), 'data.json changed, so it waits for a new yes. A plugin keeps its data in autark.state or in files under autark.data.');
   await w.quit();
   const again = w.next();
   await waits(again);

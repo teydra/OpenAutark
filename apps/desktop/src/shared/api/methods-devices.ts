@@ -5,7 +5,7 @@
 // Owns: these method shapes and their result types (SessionInfo – re-exported by methods.ts).
 // Never: behaviour.
 
-import type { AwayReason, Device, DeviceElsewhere, PushConfig, PwaState } from '../model/devices.ts';
+import type { AwayReason, Device, DeviceElsewhere, DeviceKind, PushConfig, PwaState } from '../model/devices.ts';
 import type { FolderView } from '../model/folders.ts';
 import type { PcSecurity } from '../model/security-settings.ts';
 import type { Settings } from '../model/system.ts';
@@ -94,6 +94,8 @@ export interface SessionInfo {
   secure: boolean;
   /** 2.1.163: the row of devices.list this session is – the phone or browser asking; the PC's own window is the row with `self`. Absent from older PCs. */
   device?: string;
+  /** That row's kind; absent like `device`, and from PCs before plugins could be for PCs or phones only. */
+  deviceKind?: DeviceKind;
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;
