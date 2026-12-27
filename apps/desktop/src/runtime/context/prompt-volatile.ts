@@ -38,6 +38,7 @@ import { liveOf } from '../calls/live/live-wiring.ts';
 import { where, writingNowSection } from './writing-now.ts';
 import { readReceiptsSection } from './read-receipts.ts';
 import { peopleListsSection } from './people-lists.ts';
+import { todoCareSection } from './todo-care.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -146,6 +147,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['people-lists', () => peopleListsSection(services, agent.id, zone)], // 22.12.2026 (2.1.103): what each person has under Tasks now, beside my own above
+    ['todo-care', () => todoCareSection(services, agent.id, zone)], // to-dos left open that I keep for a person, told once (context/todo-care.ts)
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],
     ['related', () => relatedSection(services, agent.id, conversationId, zone)],

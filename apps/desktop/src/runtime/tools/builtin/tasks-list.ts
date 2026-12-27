@@ -121,7 +121,7 @@ function givenLines(ctx: ToolContext, names: NoteNames, now: number): string[] {
 
 export const listTool = defineTool<{ id?: string; who?: string; query?: string; done?: boolean; given?: boolean }>({
   name: 'tasks.list',
-  description: "Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it, for me, my colleagues and the person, with who has it, when and since when, its thread, and what it has used so far against the company's limit per task.",
+  description: "Shows the work as it stands: my quests one line each, or one quest or to-do whole. With an id I see every to-do in it, for me, my colleagues and the person, with who has it, when and since when, its thread, and what it has used so far against the company's limit per task. A person I work for has a list that is true: what stands open there long I ask about, update, or drop with the reason.",
   inputSchema: {
     type: 'object',
     properties: {

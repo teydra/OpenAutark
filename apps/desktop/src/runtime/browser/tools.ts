@@ -225,7 +225,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open', replaces: { 'browser.navigate': true },
-    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
+    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. A tab I opened in a person's browser I close (browser.tabs) once nobody needs it, so theirs stays tidy. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {
