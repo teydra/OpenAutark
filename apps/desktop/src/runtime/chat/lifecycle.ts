@@ -15,7 +15,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { chatSection } from '../../shared/text/chat-sections.ts';
+import { chatSection, hiddenWithPerson } from '../../shared/text/chat-sections.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { appTodosOf } from '../../shared/blocks/parse.ts';
 import type { Attachment, Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
@@ -57,10 +57,12 @@ export function archiveConversation(core: ChatCore, conversation: Conversation):
   core.emitConversation(conversation.id);
 }
 
-/** Back into the person's list; `line` says why when the runtime does it (no line when the person does). */
+/** Back into the person's list, also when it was hidden from it; `line` says why when the runtime does it (no line when the person does). */
 export function unarchiveConversation(core: ChatCore, conversation: Conversation, line?: StatusLine): void {
-  if (conversation.archivedAt === undefined) return;
+  const hidden = hiddenWithPerson({ settings: conversation.settings, members: core.convs.members(conversation.id) });
+  if (conversation.archivedAt === undefined && !hidden) return;
   delete conversation.archivedAt;
+  if (hidden) conversation.settings = { ...conversation.settings, hiddenFromList: undefined };
   conversation.updatedAt = core.s.clock.now();
   core.convs.update(conversation);
   if (line) core.status(conversation.id, line); // its publish emits the summary

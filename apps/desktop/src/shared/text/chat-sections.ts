@@ -27,6 +27,12 @@ export function sidebarChat(chat: SectionInput, viewer: string = HUMAN_ID): bool
     || (!chat.settings.peopleChat && members.length > 0 && members.every((member) => member.kind === 'agent'));
 }
 
+/** A chat with a person in it that is hidden from the list: it stands under "Archived", and unarchiving shows it again
+ *  (ui/chat/archive.ts, runtime chat/lifecycle.ts). */
+export function hiddenWithPerson(chat: SectionInput): boolean {
+  return chat.settings.hiddenFromList === true && !chat.settings.system && !chat.settings.room && hasActiveHuman(chat);
+}
+
 export function chatSection(chat: SectionInput): ChatSection {
   if (chat.settings.system || chat.settings.room) return 'system';
   if (chat.settings.hiddenFromList) return 'team';

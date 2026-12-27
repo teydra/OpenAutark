@@ -21,7 +21,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { isFinished, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, readsTask } from '../people/access.ts';
+import { ceosReading, chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
@@ -184,16 +184,18 @@ export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: read
 /**
  * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet system line linked to the original, its writer
  * named in the quote – never the writer's own line there: that would count as read by an agent that owns the task):
- * whole when every person of that room reads the chat it was written in, else only its link – its words stay where they
- * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine).
+ * whole when everybody who reads that room (its people, and a CEO it is open to: ceosReading) reads the chat it was
+ * written in, else only its link – its words stay where they were written. Used for the person's line an agent's turn
+ * started from (tools/builtin/tasks-util.ts keepPersonLine).
  * Answers whether the words stand there. Never throws (threadEvent logs a failure).
  */
 export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): boolean {
   const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
   let whole = false;
   try {
-    const people = s.chats.members(threadOf(s, taskId).id).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
-    whole = readQuote(s, people, quote);
+    const room = threadOf(s, taskId).id;
+    const people = s.chats.members(room).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
+    whole = readQuote(s, [...people, ...ceosReading(s.db, room)], quote);
   } catch { whole = false; }
   return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
 }
@@ -202,7 +204,7 @@ export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id'
  * Before the people among `joining` read the thread: each line quoted there whole from a chat one of them does not read
  * gives way to its link-only line (same quote, LINE_ELSEWHERE) – its words stay where they were written (R1.1).
  */
-function keepQuotesFor(s: ThreadDeps, threadId: string, joining: readonly string[]): void {
+export function keepQuotesFor(s: Pick<ThreadDeps, 'db' | 'chats'>, threadId: string, joining: readonly string[]): void {
   const people = joining.filter((id) => isPersonId(id));
   if (!people.length) return;
   for (const line of s.chats.messages(threadId, { limit: 500 })) {

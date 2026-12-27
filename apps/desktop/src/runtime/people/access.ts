@@ -59,6 +59,16 @@ export function isCeo(db: Db, personId: string): boolean {
   }
 }
 
+/** F13: every other CEO who reads the chat without having to be in it (chatAccess): whoever writes there writes for them too. */
+export function ceosReading(db: Db, conversationId: string): string[] {
+  try {
+    const ids = db.all<{ id: string }>(`SELECT id FROM people WHERE id <> ? AND status <> 'revoked' AND json_extract(scopes, '$.role') = 'ceo'`, [HUMAN_ID]).map((row) => String(row.id));
+    return ids.length && companyChat(db, conversationId) ? ids : [];
+  } catch {
+    return []; // a database without the table
+  }
+}
+
 /** The owner is an active member of the chat (alias c). */
 const OWNER_IN = `EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id AND o.member_id = '${HUMAN_ID}' AND o.left_at IS NULL)`;
 

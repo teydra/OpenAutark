@@ -7,15 +7,20 @@
 // runtime, reads the store, or defines the main/team rule (shared/text/chat-sections.ts).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { chatSection, hasActiveHuman, sidebarChat } from '../../shared/text/chat-sections.ts';
+import { chatSection, hiddenWithPerson, sidebarChat } from '../../shared/text/chat-sections.ts';
 
 export type ListSection = 'main' | 'team' | 'archived';
+
+/** Archived, or hidden with a person in it: both stand under "Archived", and "Unarchive" brings both back. */
+export function underArchived(chat: Pick<ConversationSummary, 'settings' | 'members' | 'archivedAt' | 'readOnly'>): boolean {
+  return chat.archivedAt !== undefined || hiddenWithPerson(chat);
+}
 
 /** The list section a chat shows in; never another person's chat, even in the archive. */
 export function listSection(chat: Pick<ConversationSummary, 'settings' | 'members' | 'archivedAt' | 'readOnly'>): ListSection | undefined {
   const section = chatSection(chat);
   if (section === 'system' || !sidebarChat(chat)) return undefined;
-  return chat.archivedAt !== undefined || (chat.settings.hiddenFromList && hasActiveHuman(chat)) ? 'archived' : section;
+  return underArchived(chat) ? 'archived' : section;
 }
 
 /** The archive confirmation: the chat leaves the list, its work goes on (open tasks count the person's to-dos too). */
