@@ -32,8 +32,7 @@
 //
 // Lean turns (lean.ts): our stable prompt, no project settings, skills, commands or local hooks. Agents have core and hub tools and ask for summarized thinking; helpers have no built-ins.
 // Autark's own live text goes through a host hook (live-hook.ts), quotes in the user message. Without the hook both go there until the CLI reports hook support.
-// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session
-// --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
+// B-057: fork() reserves a split's forked session; its first turn adds `--resume <parent> --fork-session --session-id <new>` (a pending fork is the one piece of session state a restart loses: that turn then renews).
 // KI-Runde 17.11.2026 (kept.ts): a helper turn with `keep` – a call's voice – runs in one process kept for the call: the
 // call's start (keepOpen) or its first line starts it (no transcript on disk), each later line with its ref is one more
 // user message there, a ref whose process is gone answers 'conflict', and unload() at the call's end lets it end by itself.
