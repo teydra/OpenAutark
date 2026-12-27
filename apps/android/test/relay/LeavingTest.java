@@ -231,6 +231,17 @@ public final class LeavingTest {
             check(old.isClosed() && until(() -> t.meeting.closed.get() == 1), "one that is let go does not");
             check(t.direct(), "its other channels are not this list's");
         }
+        try (Try t = new Try(false)) {
+            t.tunnel();
+            PeerChannel old = t.connection.used();
+            t.move();
+            Leaving held = new Leaving(t.connection.pageLink());
+            held.hold(t.pc.fp, old);
+            held.drop("another");
+            check(!old.isClosed(), "another device taken off the list: this one keeps its tunnel");
+            held.drop(t.pc.fp);
+            check(old.isClosed(), "taken off the list itself: it does not");
+        }
     }
 
     /** The connection stops (another company, signed out): a held tunnel ends with it. */

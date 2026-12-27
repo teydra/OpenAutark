@@ -24,6 +24,7 @@ public final class OnThisPhoneTest {
         theHolder();
         meetingServerAway();
         meetingServerBlocked();
+        comesUpWhileBlocked();
         anotherKeyOnThePort();
         System.out.println("OnThisPhoneTest: " + assertions + " assertions passed.");
     }
@@ -100,6 +101,33 @@ public final class OnThisPhoneTest {
             connection.start();
             try {
                 check(until(BLOCKED_MS, () -> connection.used() != null), "the page is up while the meeting server still has not answered");
+            } finally { connection.stop(); OnThisPhone.gone(); }
+        }
+    }
+
+    /** The same, and the runtime still starts when the phone begins to wait for that server: the page is up as soon as the runtime is. */
+    private static void comesUpWhileBlocked() throws Exception {
+        byte[] seed = Crypto.newSeed(), pub = Crypto.ed25519Public(seed);
+        String fp = Crypto.fingerprint(pub);
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")); FakePeer runtime = new FakePeer(seed)) {
+            OnThisPhone.at(fp, 0);
+            PhoneConnection connection = connection("ws://127.0.0.1:" + silent.getLocalPort() + "/relay", fp, pub, said);
+            connection.start();
+            try {
+                check(until(MUST_MS, () -> said.contains("false Reaching the meeting server…")), "the phone waits for the meeting server: " + said);
+                silent.setSoTimeout((int) MUST_MS);
+                try (java.net.Socket held = silent.accept()) {
+                    check(runtime.came.get() == 0, "nothing is dialed while it has no port");
+                    long start = System.nanoTime();
+                    OnThisPhone.at(fp, runtime.port());
+                    boolean came = until(1_000, () -> runtime.came.get() > 0);
+                    long elapsed = System.nanoTime() - start;
+                    check(came && elapsed < 1_000_000_000L, "the loopback dial must start in under a second while the server is silent");
+                    System.out.println("OnThisPhoneTest: loopback request within " + elapsed / 1_000_000 + " ms of the port coming up.");
+                    check(until(BLOCKED_MS, () -> connection.used() != null && runtime.stood.get() == 1), "the page did not wait for the meeting server: " + said);
+                    check(connection.used().direct() && fp.equals(connection.usedPc()) && runtime.stood.get() == 1, "on one direct channel to it");
+                }
             } finally { connection.stop(); OnThisPhone.gone(); }
         }
     }

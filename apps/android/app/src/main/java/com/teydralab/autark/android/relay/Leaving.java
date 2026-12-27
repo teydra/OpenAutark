@@ -47,6 +47,9 @@ final class Leaving {
         for (Map.Entry<PeerChannel, String> each : held.entrySet()) if (!order.contains(each.getValue())) close(each.getKey());
     }
 
+    /** The device `fp` was taken off the list: its tunnels end now. */
+    void drop(String fp) { for (Map.Entry<PeerChannel, String> each : held.entrySet()) if (each.getValue().equals(fp)) close(each.getKey()); }
+
     /** The connection ends: every held tunnel with it. */
     void closeAll() { for (PeerChannel each : new ArrayList<>(held.keySet())) close(each); }
 

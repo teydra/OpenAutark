@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.1
+- On Android, a company that runs on the phone itself can open as soon as it starts, without waiting for the meeting server. If you add or remove a PC while the phone reconnects, it now tells the server about the change straight away. Nothing to repair.
+
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.
 - If restoring a PC leaves two different chats with the same number, each PC now keeps its own chat and draft. Update all your PCs. Check both PCs for messages: this does not combine the histories or recover anything already lost.
