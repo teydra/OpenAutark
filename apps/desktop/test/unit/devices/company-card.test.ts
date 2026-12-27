@@ -16,6 +16,7 @@ import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { roomDefaults } from '../../../src/shared/model/room-defaults.ts';
 import { COMPANY_NOTE_MAX } from '../../../src/shared/model/settings-scope.ts';
 import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
@@ -282,7 +283,7 @@ test('linked before the PC knows it joined: taken when the lists arrive', async 
 test('new meeting defaults travel to a seat independently of the note, not backwards from an offline PC', async (t) => {
   const { a, b, company, member, quiet } = await pair(t);
   const mark = (node: Node, l: number) => new Feed(node.db, () => 0).put('settings', 'calls.roomDefaults', { l, at: 100 * l, by: idOf(node) });
-  const entry = () => member.settings.get().calls?.roomDefaults;
+  const entry = () => roomDefaults(member.settings.get().calls?.roomDefaults);
   mark(a, 50);
   company.settings.update({ calls: { roomDefaults: { restricted: 'open', company: 'ask' } } });
   company.card.start();

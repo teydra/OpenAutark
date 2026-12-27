@@ -64,8 +64,9 @@ function pair(t: TestContext, outsideLink?: string, seat = true) {
   function sync(back: boolean, from = back ? laptop : desk) {
     const [source, target] = back ? [b, a] : [a, b];
     const ctx = { s: target.s, first: false, from };
-    table.write!(readRow(source.s, table, row, from)!, ctx, back);
-    table.emit!(row, ctx, back);
+    const existed = !!callRowId(target.s, chat, call);
+    table.write!(readRow(source.s, table, row, from)!, ctx, existed);
+    table.emit!(row, ctx, existed);
   }
   sync(false);
   if (seat) a.hub.setRole(call, kim, 'out', 'agent:ag_kim');

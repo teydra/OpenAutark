@@ -30,6 +30,8 @@ const STUBS: Record<string, string> = {
   'lib/store-text-only.ts': 'export const iosStoreTextOnly = () => false;',
   'lib/toasts.ts': 'export const toastError = (error) => globalThis.errors.push(error.message);',
   'meeting/open-meeting.ts': nothing('isRoom', 'openMeeting'),
+  'meeting/room-topics.ts': `export const roomDoor = () => 'Join', useRoomTopics = () => [];`,
+  'chat/call/call-link.ts': signals({ callLinkLost: 'false' }),
   'pwa/native.ts': 'export const isAndroidApp = () => true;',
   'chat/composer/voice.ts': `import { can } from '../../lib/session.ts'; export const conversationAvailable = () => can('voice.transcribe') && can('messages.send') && can('files.upload') && can('chats.get'); export const stopVoice = async () => {};`,
   'chat/call/mute.ts': `${signals({ callMuted: 'false' })} export const setCallMuted = () => {};`,
@@ -168,6 +170,16 @@ for (const [spoken, proof] of [['ref_1', 'ref_2'], ['ref_1', undefined], [undefi
     assert.ok(forgotten());
   });
 }
+
+test('publishing a room before unlock requires a new tap, even with the same chat reference', async (t) => {
+  const { started, legs, ui, giveRights, forgotten } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
+  ui.conversationMap.value = new Map([[CHAT, { id: CHAT, chatRef: 'ref_1', settings: { meeting: 'company', roomPublished: 'shared' } }]]);
+  giveRights();
+  await settle();
+  assert.deepEqual(started, []);
+  assert.deepEqual(legs, []);
+  assert.ok(forgotten());
+});
 
 test('the chat number was reassigned before unlock: never call its replacement', async (t) => {
   const { started, giveRights, giveChat, forgotten } = await page(t, { left: 17_000, spoken: 'ref_1', proof: 'ref_1' });
