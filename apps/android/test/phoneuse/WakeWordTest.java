@@ -384,7 +384,7 @@ public final class WakeWordTest {
                 && closingRead.contains("if (hasDraft) question.put(\"draft\", true)") && takes.contains("if (line == null && kept.isEmpty()) closing = readClosing(heard);"),
                 "only a complete take and only a closing order; the draft itself stays here");
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
-        String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
+        String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<SpokenTurn.Delivery> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
         String wakeHost = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        private boolean dark()");
         check(woken.contains("wakeFieldVisible = !dark && look == Look.PANEL && words() != null && words().isShown();")
                 && woken.indexOf("wakeFieldVisible =") < woken.indexOf("ensure();") && woken.contains("else if (words() != null) wakeDictate();")

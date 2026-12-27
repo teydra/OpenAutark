@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.1
+- If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
+
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.
 - If restoring a PC leaves two different chats with the same number, each PC now keeps its own chat and draft. Update all your PCs. Check both PCs for messages: this does not combine the histories or recover anything already lost.
