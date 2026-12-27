@@ -102,6 +102,11 @@ function windowOf(services: RuntimeServices, conversationId: string, sinceSeq: n
   return { newest, unseen, fresh: unseen.filter((message) => message.createdAt >= reach) };
 }
 
+/** Older unseen human lines the delta still owes; for wake decisions, not the plugin's unseen window. */
+export function owedHumanLines(services: RuntimeServices, agentId: string, conversationId: string, sinceSeq: number, until?: number): Message[] {
+  return owedLines(services, agentId, conversationId, sinceSeq, windowOf(services, conversationId, sinceSeq, until).fresh);
+}
+
 export interface DeltaInput {
   agent: Agent;
   conversationId: string;
@@ -188,6 +193,9 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
     ...(voice.length ? { voice } : {}),
   };
 }
+
+/** The chat's new lines as delta() has them in its window, none after `until` (what a plugin is told before a turn: plugins/turn-lines.ts). */
+export const unseenLines = (services: RuntimeServices, conversationId: string, sinceSeq: number, until?: number): Message[] => windowOf(services, conversationId, sinceSeq, until).unseen;
 
 /** Attachments of the new lines delta() would render: the window and people's lines it leaves out (for AttachmentTexts.prepare, and whether the turn needs vision). */
 export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number; until?: number }): Message['attachments'] {

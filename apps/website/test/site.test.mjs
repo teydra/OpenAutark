@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -45,17 +45,39 @@ test('Search Console: every built page of the site carries the one verification 
 
 test('the switch of the plugin store: while it is off nothing of the site leads to the plugin page, which stays ready', async () => {
   const { PLUGINS_OPEN } = await import('../src/config.mjs');
-  const files = readdirSync(join(root, 'dist'), { recursive: true }).map(String).filter((f) => /\.(html|xml|txt|json)$/.test(f));
-  const dir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
-  const read = (file) => readFileSync(join(dir, file), 'utf8');
-  assert.equal(existsSync(join(dir, 'plugins/index.html')), PLUGINS_OPEN);
-  assert.equal(existsSync(join(dir, 'plugins/build/index.html')), PLUGINS_OPEN);
-  assert.equal(read('sitemap.xml').includes(`<loc>${site.url}/plugins/build/</loc>`), PLUGINS_OPEN, 'author guide');
-  for (const slug of ['plugins', 'plugins/build']) assert.equal(read('llms.txt').includes(`(${site.url}/${slug}/)`), PLUGINS_OPEN, slug);
-  assert.equal(read('index.html').includes(`href="${BASE}plugins/"`), PLUGINS_OPEN, 'footer');
-  assert.equal(read('sitemap.xml').includes(`<loc>${site.url}/plugins/</loc>`), PLUGINS_OPEN, 'sitemap');
-  if (!PLUGINS_OPEN) for (const f of files) assert.doesNotMatch(readFileSync(join(root, 'dist', f), 'utf8'), /\/plugins\/|teydra\/autark-plugins/, f);
+  checkStore(root, site.url, PLUGINS_OPEN);
   assert.ok((await import('../src/pages/plugins.mjs')).default(rel).includes('<h2 id="trust"'), 'the page itself can be built at any time');
+});
+
+function checkStore(folder, url, open) {
+  const dist = join(folder, 'dist');
+  const base = new URL(url + '/').pathname;
+  const dir = join(dist, ...base.split('/').filter(Boolean));
+  const read = (file) => readFileSync(join(dir, file), 'utf8');
+  assert.equal(read('index.html').includes('href="' + base + 'plugins/"'), open, 'footer');
+  for (const slug of ['plugins', 'plugins/build']) { // the store's page and the guide for authors
+    assert.equal(existsSync(join(dir, slug, 'index.html')), open, slug);
+    assert.equal(read('sitemap.xml').includes('<loc>' + url + '/' + slug + '/</loc>'), open, 'sitemap: ' + slug);
+    assert.equal(read('llms.txt').includes('(' + url + '/' + slug + '/)'), open, 'llms.txt: ' + slug);
+  }
+  if (!open) for (const file of readdirSync(dist, { recursive: true }).map(String)) {
+    if (/\.(html|xml|txt|json)$/.test(file)) assert.doesNotMatch(readFileSync(join(dist, file), 'utf8'), /\/plugins\/|teydra\/autark-plugins/, file);
+  }
+}
+
+test('open the store and close it again under a path prefix: no page or link left behind', (t) => {
+  // A sibling so the guest page can still read ../desktop. Never build over the site's own dist or edit its config.
+  const copy = mkdtempSync(join(root, '..', '.site-store-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true, maxRetries: 3 }));
+  for (const name of ['build.mjs', 'src', 'public', 'worker/release-map.mjs']) cpSync(join(root, name), join(copy, name), { recursive: true });
+  const file = join(copy, 'src/config.mjs');
+  const original = readFileSync(file, 'utf8');
+  const url = 'https://host.example/autark';
+  for (const open of [true, false]) {
+    writeFileSync(file, original.replace(/export const PLUGINS_OPEN = (true|false);/, 'export const PLUGINS_OPEN = ' + open + ';'));
+    execFileSync(process.execPath, ['build.mjs'], { cwd: copy, env: { ...process.env, SITE_URL: url, OFFLINE: '1' } });
+    checkStore(copy, url, open);
+  }
 });
 
 test('base path follows SITE_URL: / by default (openautark.com, B-084), a sub path for a shared host', () => {
@@ -276,6 +298,12 @@ test('after a version switch the built site names the previous release only in i
   const page = (p) => readFileSync(join(siteDir, p, 'index.html'), 'utf8');
   assert.ok(page('').includes(`>v${current.version} · `), 'version beside the home button');
   assert.ok(page('compare').includes(`data-rel="windows-v">${current.version}<`), 'version on /compare/');
+  const forum = 'https://gotcha.openautark.com/';
+  assert.ok(page('').includes('href="' + forum + '"'), 'the home page links to the agent forum');
+  for (const f of ['llms.txt', 'llms-full.txt']) {
+    const guide = readFileSync(join(siteDir, f), 'utf8');
+    assert.ok(guide.includes('[GOTCHA](' + forum + ')') && guide.includes('](' + forum + 'how)'), f);
+  }
   const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
   assert.ok(!('computerControl' in facts.platforms.macos), 'no macOS computer use claim until it has run on a real Mac');
   assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);

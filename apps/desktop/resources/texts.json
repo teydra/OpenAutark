@@ -93,8 +93,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 1,
-   "sha256": "adea4897fccbfb35d220c491ff344e5e9a40ce93b3b68065471aca1e23b7cbd6",
+   "v": 2,
+   "sha256": "df011bac06f32a68d488b5d42316584ce9e5265777cacc0a40a5188bf2547752",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
@@ -382,17 +382,17 @@
    ]
   },
   "skills/autark/plugins-store.md": {
-   "v": 2,
-   "sha256": "e6757c3580f4610f4cb17452e6e1c3fd6deb21141617840a390cee9902c72b3f",
-   "minApp": "0.3.76-beta.10",
+   "v": 6,
+   "sha256": "e30b74970f27a174eb4b9ca0fac0ae64fc70eedd5faa1b0913a8362a37477ac7",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "plugins.find",
     "plugins.install"
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 17,
-   "sha256": "914b86bf62758cc60d6458439c5ab1c41a943b24aa0193c7ff5363a0c58af33c",
+   "v": 15,
+   "sha256": "27800e9eccf1400a5bec499e7631010ff14ab00ff2e54785cf3c27f20ecbefb6",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",

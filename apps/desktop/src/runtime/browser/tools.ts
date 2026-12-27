@@ -23,6 +23,7 @@
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
+import { gotchaAction, gotchaNeeds } from '../tools/builtin/gotcha.ts';
 import { imageOutput } from '../computer/tools.ts';
 import { DEFAULT_MOTION, MOTION_STYLES, type MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { BATCH_MAX, type BatchOutcome, type BatchStep, type BrowserService } from './service.ts';
@@ -236,8 +237,8 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       required: ['url'], additionalProperties: false,
     },
     category: 'read', remote: true, waitsOn: 'page',
-    needs: { gate: 'web', web: 'open' },
-    describe: (args) => ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
+    needs: { gate: 'web', web: 'open', more: gotchaNeeds },
+    describe: (args) => gotchaAction(args.url) ?? ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
     async run(args, ctx) {
       const { text: url, mask } = await typedText(ctx, args.url); // a stored link opens with its value; the handle stays in the output
       if (args.where === 'chrome') {

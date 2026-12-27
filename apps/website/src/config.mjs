@@ -15,6 +15,7 @@ export const site = {
   // Short line next to the name (search results, social cards, app stores).
   descriptor: 'Your own AI company, on your own computer',
   url: SITE_URL,
+  gotcha: 'https://gotcha.openautark.com/',
   lang: 'en',
   locale: 'en_US',
   themeColor: '#0A0A0B',

@@ -56,6 +56,35 @@ test('two PCs, by the calls alone: the number typed on one, the digits on the ot
   await both(office, laptop);
 });
 
+test('the answering window can take back a wait; an old press does not follow a scan', async (t) => {
+  // Keep the first search window open for the test. The scan does not need its timer.
+  const { office, laptop } = await two(t, { ...quick, set: (run, ms) => quick.set(run, ms === 15_000 ? 60_000 : ms) });
+  await laptop.call('myId.connect', { number: await number(office) });
+  const first = await shows(laptop);
+  const group = (await asked(office)).entry?.group;
+  assert.ok(group);
+  const typed = office.call<MyIdEntered>('myId.enter', { digits: first, group });
+  const waiting = await until('the window can cancel', async () => (await mine(office)).asking?.entry?.waiting);
+  assert.equal((await office.get()).asking?.entry, undefined, 'only in the window');
+  const cancelled = await office.call<MyId>('myId.cancel', { waiting });
+  assert.equal(cancelled.asking?.entry?.group, group);
+  assert.equal(cancelled.asking?.entry?.waiting, undefined);
+  assert.deepEqual(await typed, { no: 'none' });
+  assert.ok((await mine(laptop)).joining?.digits, 'still asking');
+
+  await laptop.call('myId.cancel');
+  await until('the first request ended', async () => !(await mine(office)).asking);
+  const { url } = await office.call<MyIdQr>('myId.qr', { size: 'large' });
+  await laptop.call('myId.connect', { url });
+  const digits = await shows(laptop);
+  const scan = (await asked(office)).entry?.group;
+  assert.ok(scan && scan !== group);
+  assert.equal((await office.call<MyId>('myId.cancel', { waiting })).asking?.scanned, true);
+  assert.deepEqual(await office.call('myId.enter', { digits: first, group }), { no: 'none' });
+  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Tower' });
+  await both(office, laptop);
+});
+
 test('the same with the code instead of the number: the request is marked as scanned on both', async (t) => {
   const { office, laptop } = await two(t);
   const nine = await number(office);

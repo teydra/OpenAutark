@@ -1,5 +1,5 @@
 // What a plugin prints, in a file of its own: <data>/logs/plugins/<plugin>.log, each line with its time. The file is cut at a
-// size and the one before it is kept (<plugin>.old.log), so a plugin that prints without end fills no disk; when it prints
+// size and the one before it is kept (<plugin>.log.old), so a plugin that prints without end fills no disk; when it prints
 // faster than the disk writes, lines are left out and the log says how many.
 // Owns: that file. Never: what is worth printing.
 
@@ -12,7 +12,7 @@ const MAX_TEXT = 8000;
 
 /** Both files of a removed plugin; one that something still holds stays. */
 export async function forgetLog(logDir: string, id: string): Promise<void> {
-  for (const end of ['.log', '.old.log']) await rm(path.join(logDir, `${id}${end}`), { force: true }).catch(() => undefined);
+  for (const end of ['.log', '.log.old']) await rm(path.join(logDir, `${id}${end}`), { force: true }).catch(() => undefined);
 }
 
 const two = (n: number): string => String(n).padStart(2, '0');
@@ -64,7 +64,7 @@ export class PluginLog {
         this.waiting = [];
         this.bytes = 0;
         if (this.size > 0 && this.size + text.length > this.max) {
-          const old = this.file.replace(/\.log$/, '.old.log');
+          const old = this.file + '.old'; // A live log always ends in .log.
           await rm(old, { force: true });
           await rename(this.file, old);
           this.size = 0;

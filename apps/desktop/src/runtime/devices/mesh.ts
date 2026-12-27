@@ -14,6 +14,7 @@
 import type { Bus } from '../bus.ts';
 import type { Clock, DeviceService, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
+import { memberHere } from '../numbers/entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
 import { acceptSecure, type SocketLike } from './channel.ts';
@@ -209,6 +210,8 @@ export class DeviceMesh implements DeviceService {
     const next = this.repo.patch(id, { name: clean });
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
     this.deps.bus.emit('device.upserted', this.view(next));
+    // The sync tells the company's other devices (5.1.50, sync/kinds/numbers.ts); of a member's PC they take its own name only (sync/access.ts).
+    if (next.n !== undefined && (next.self || !memberHere(this.deps.db))) this.deps.bus.emit('numbers.changed', { list: 'devices', n: next.n });
     return this.view(next);
   }
 

@@ -33,16 +33,21 @@ test('one\'s own, those from the store and the search stand apart; without one f
   assert.match(at.group('settings-plugins'), /Garden/);
   assert.doesNotMatch(at.group('settings-plugins'), /Tides|Clouds/);
   assert.match(at.group('settings-plugins-store'), /From the storeIf a plugin is taken out of the store, Autark switches it off here\. Autark looks for this once a day while it runs\. It cannot undo what a plugin did before\.Tidesby maria-k on GitHub/);
+  assert.deepEqual(at.sent('plugins.find'), []);
+  await at.tab('Discover');
+  await until(() => !!at.search());
+  assert.match(at.text(), /Search the store.*Build one with AI/);
   assert.match(at.group('settings-plugin-search'), /no person reads their code\. What you install goes onto the PC this company runs on\..*Clouds/);
-  assert.match((await page({ list: [fromStore()], store: () => answer([]) })).group('settings-plugins'), /None of your own yet/);
   const none = await page({ list: [], store: () => answer([]) });
   assert.equal(none.group('settings-plugins-store'), '');
-  assert.match(none.group('settings-plugins'), /No plugins yet/);
+  assert.match(none.group('settings-plugins'), /No plugins installed/);
+  await none.click('Discover');
+  await until(() => !!none.search());
   assert.match(none.group('settings-plugin-search'), /The store is still empty/);
 });
 
 test('an entry says whose it is, its own words as its own, what it is made of, since when, and counts nobody checked', async () => {
-  const at = await page({ list: [], store: () => answer([
+  const at = await page({ discover: true, list: [], store: () => answer([
     offered('tides', { about: 'High and low water', internet: true, installs: 12, stars: 4, votes: 3, next: '2027-01-12' }),
     offered('dice', { dashboard: false, program: true, installs: 1, stars: 1, votes: 1 }), offered('plain'),
   ]) });
@@ -59,7 +64,7 @@ test('an entry says whose it is, its own words as its own, what it is made of, s
 
 test('the search asks once when the typing rests, and an answer that comes late never replaces a newer one', async () => {
   const waiting: Record<string, (found: ReturnType<typeof answer>) => void> = {};
-  const at = await page({ list: [], restsByHand: true, store: (query) => (query ? new Promise((resolve) => { waiting[query] = resolve; }) : answer([offered('newest')])) });
+  const at = await page({ discover: true, list: [], restsByHand: true, store: (query) => (query ? new Promise((resolve) => { waiting[query] = resolve; }) : answer([offered('newest')])) });
   assert.deepEqual(at.sent('plugins.find'), [{}]);
   for (const text of ['w', 'wa', 'wat', 'water']) { at.type(text); await settle(20); } // each letter is drawn, as when a person types
   assert.deepEqual(at.sent('plugins.find'), [{}], 'nothing while the typing goes on');
@@ -80,7 +85,7 @@ test('the search asks once when the typing rests, and an answer that comes late 
 });
 
 test('nothing found, more than is shown, and a list older than three days are said', async () => {
-  const at = await page({ list: [], store: (query) => (query ? answer(query === 'many' ? [offered('one')] : [], { total: query === 'many' ? 70 : 0 }) : answer([offered('one')], { total: 70, at: '2026-12-01' })) });
+  const at = await page({ discover: true, list: [], store: (query) => (query ? answer(query === 'many' ? [offered('one')] : [], { total: query === 'many' ? 70 : 0 }) : answer([offered('one')], { total: 70, at: '2026-12-01' })) });
   assert.match(at.text(), /The 1 newest of 70/);
   assert.match(at.text(), /This list is from Dec 1, 2026, so newer plugins may be missing/);
   at.type('xyz');
@@ -94,9 +99,14 @@ test('nothing found, more than is shown, and a list older than three days are sa
 
 test('a store that does not answer says what to do, keeps the rest of the page and can be asked again', async () => {
   const fails: Record<string, { code: string; message: string; details?: Record<string, unknown> }> = { 'plugins.find': { code: 'unavailable', message: 'fetch failed' } };
-  const at = await page({ list: [plugin('garden')], store: () => answer([offered('tides')]), fails });
+  const first = await page({ discover: true, list: [plugin('garden')], store: () => answer([]), fails });
+  assert.doesNotMatch(first.text(), /store|Looking/i, 'offline on first use: there might not even be a store yet');
+  const link = await page({ list: [], store: () => answer([]), entry: 'maria-k.tides', fails });
+  assert.deepEqual(link.sent('plugins.find'), [{ query: 'maria-k.tides' }]);
+  assert.doesNotMatch(link.text(), /store|Looking/i, 'nor does a link mean that the store has opened');
+  const at = await page({ discover: true, list: [plugin('garden'), fromStore()], store: () => answer([offered('clouds')]), fails });
   assert.match(at.text(), /The store could not be openedThe store can't be reached\. Check that this PC is online, then try again\./);
-  assert.match(at.text(), /Garden/);
+  assert.match(at.text(), /Build one with AI/);
   assert.doesNotMatch(at.text(), /fetch failed|still empty/);
   fails['plugins.find'] = { code: 'rate_limited', message: '429' };
   await at.click('Try the store again');
@@ -107,12 +117,29 @@ test('a store that does not answer says what to do, keeps the rest of the page a
   assert.doesNotMatch(at.text(), /is online/, 'the PC is not at fault');
   delete fails['plugins.find'];
   await at.click('Try the store again');
-  assert.match(at.text(), /Tides/);
+  assert.match(at.text(), /Clouds/);
   assert.doesNotMatch(at.text(), /could not be opened/);
 });
 
+test('a store that is not open yet is not there: no search, no word of it, no error, and it stands there once it has opened', async () => {
+  const closed = { at: '', total: 0, plugins: [], notYet: true as const };
+  let found: ReturnType<typeof answer> | typeof closed = closed;
+  const at = await page({ discover: true, list: [plugin('garden')], store: () => found });
+  assert.deepEqual(at.sent('plugins.find'), [{}]);
+  assert.match(at.text(), /Build one with AI/);
+  assert.equal(at.group('settings-plugin-search'), '');
+  assert.doesNotMatch(at.text(), /store|Looking/i);
+  const link = await page({ list: [], store: () => closed, entry: 'maria-k.tides' });
+  await until(() => link.sent('plugins.find').length > 0);
+  assert.deepEqual(link.sent('plugins.find'), [{ query: 'maria-k.tides' }]);
+  assert.equal(link.group('settings-plugin-search'), '', 'nor through an address');
+  assert.equal((await page({ discover: true, list: [], store: () => new Promise(() => {}) })).group('settings-plugin-search'), '', 'and nothing before the first answer, which could be this one');
+  found = answer([offered('tides')]);
+  assert.match((await page({ discover: true, list: [], store: () => found })).group('settings-plugin-search'), /Tides/);
+});
+
 test('Install first shows what it can access; with a program nothing goes on before the tick, and the yes sends what was shown', async () => {
-  const setup = { list: [] as PluginInfo[], store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true }), () => { setup.list = [fromStore({}, { code })]; return done; }] };
+  const setup = { discover: true, list: [] as PluginInfo[], store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true }), () => { setup.list = [fromStore({}, { code })]; return done; }] };
   const at = await page(setup);
   await at.click('Install Tides');
   assert.deepEqual(at.sent('plugins.install'), [{ id: 'maria-k.tides' }], 'the first step only asks');
@@ -124,8 +151,9 @@ test('Install first shows what it can access; with a program nothing goes on bef
   assert.equal(at.off('Install'), false);
   await at.click('Install');
   assert.deepEqual(at.sent('plugins.install')[1], { id: 'maria-k.tides', shown: 'first', agreed: true });
-  assert.match(at.group('settings-plugins-store'), /Tides/, 'it stands in the list of the store at once');
   assert.match(at.group('settings-plugin-search'), /Installed$/);
+  await at.tab('Installed');
+  assert.match(at.group('settings-plugins-store'), /Tides/);
   assert.doesNotMatch(at.text(), /Install Tides by/);
 });
 
@@ -142,7 +170,7 @@ test('what it asks to be filled in stands in the question, with what happens to 
 });
 
 test('installed in another window while the question stands here: the question goes, and does not come back once it is removed', async () => {
-  const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look()] });
+  const at = await page({ discover: true, list: [], store: () => answer([offered('tides')]), install: [look()] });
   await at.click('Install Tides');
   assert.match(at.text(), /Install Tides by maria-k\?/);
   await at.hear([fromStore()]);
@@ -156,11 +184,11 @@ test('installed in another window while the question stands here: the question g
 test('the only dashboard was taken out: none can stand in the bar, and the line there says why instead of "none yet"', async () => {
   const at = await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]) });
   assert.doesNotMatch(at.text(), /Tides in the bar|You have none yet/);
-  assert.match(at.text(), /Switched off, because the store took it out\. Its row below says more\./);
+  assert.match(at.text(), /It is switched off here/);
 });
 
 test('without a program and internet there is no box, Cancel installs nothing, and in Secure mode the tick is said to be the yes', async () => {
-  const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look(), look(), done] });
+  const at = await page({ discover: true, list: [], store: () => answer([offered('tides')]), install: [look(), look(), done] });
   await at.click('Install Tides');
   assert.doesNotMatch(at.text(), /I trust|Its program/);
   await at.click('Cancel');
@@ -169,13 +197,13 @@ test('without a program and internet there is no box, Cancel installs nothing, a
   await at.click('Install Tides');
   await at.click('Install');
   assert.deepEqual(at.sent('plugins.install')[2], { id: 'maria-k.tides', shown: 'first' });
-  const secure = await page({ list: [], secure: true, store: () => answer([offered('tides')]), install: [look({ program: true, ask: true })] });
+  const secure = await page({ discover: true, list: [], secure: true, store: () => answer([offered('tides')]), install: [look({ program: true, ask: true })] });
   await secure.click('Install Tides');
   assert.match(secure.text(), /Its program starts as soon as it is installed\. Your tick is also the yes Secure mode asks for\./);
 });
 
 test('a version that moved between the two steps: nothing was installed, the new one is shown and asks for its own tick', async () => {
-  const at = await page({ list: [], store: () => answer([offered('tides')]), install: [look({ internet: true, ask: true }), look({ program: true, ask: true, shown: 'second' }), done] });
+  const at = await page({ discover: true, list: [], store: () => answer([offered('tides')]), install: [look({ internet: true, ask: true }), look({ program: true, ask: true, shown: 'second' }), done] });
   await at.click('Install Tides');
   assert.doesNotMatch(at.text(), /meantime/);
   await at.tick();
@@ -189,7 +217,7 @@ test('a version that moved between the two steps: nothing was installed, the new
 
 test('an install that fails says why in its row, in plain words, and can be tried again', async () => {
   const fails: Record<string, { code: string; message: string }> = { 'plugins.install': { code: 'rate_limited', message: '429' } };
-  const at = await page({ list: [], store: () => answer([offered('tides')]), fails });
+  const at = await page({ discover: true, list: [], store: () => answer([offered('tides')]), fails });
   await at.click('Install Tides');
   assert.match(at.group('settings-plugin-search'), /Tidesby maria-k on GitHub.*GitHub is limiting downloads from this network\. Try again in an hour\./);
   fails['plugins.install'] = { code: 'conflict', message: 'Its files on GitHub are not the ones in the store.' };
@@ -254,6 +282,17 @@ test('stars: each has a name, the given ones are marked, and a click sends them'
   assert.deepEqual(at.sent('plugins.rate'), [{ id: 'maria-k.tides', stars: 4 }]);
 });
 
+test('Discover is a tab even when a plugin is called discover; its escaped address reaches the plugin instead', async () => {
+  const list = [plugin('discover')];
+  const store = () => answer([offered('clouds')]);
+  const tab = await page({ list, store, entry: 'discover' });
+  assert.match(tab.text(), /Clouds/);
+  assert.deepEqual(tab.sent('plugins.find'), [{}]);
+  const one = await page({ list, store, entry: '/discover' });
+  assert.deepEqual(one.landed, ['scroll Discover', 'focus Discover']);
+  assert.deepEqual(one.sent('plugins.find'), []);
+});
+
 test('an address opens the page at one plugin, installed or not, takes the focus there once and does nothing more', async () => {
   const store = (query: string) => answer(query === 'maria-k.tides' ? [offered('tides')] : [offered('clouds')]);
   const there = await page({ list: [plugin('garden')], store, entry: 'maria-k.tides' });
@@ -265,15 +304,20 @@ test('an address opens the page at one plugin, installed or not, takes the focus
   assert.doesNotMatch(there.text(), /Install Tides by/);
   await there.hear([plugin('garden')]);
   assert.equal(there.landed.length, 2, 'only once');
+  await there.hear([fromStore()]);
+  await until(() => there.landed.length >= 4);
+  assert.deepEqual(there.landed.slice(2), ['scroll Tides', 'focus Tides'], 'follow it to Installed');
+  await there.hear([fromStore()]);
+  assert.equal(there.landed.length, 4, 'only once on Installed');
 
   for (const entry of ['tides', 'maria-k.tides']) {
     const installed = await page({ list: [plugin('garden'), fromStore()], store, entry });
     await until(() => installed.landed.length > 0);
     assert.deepEqual(installed.landed, ['scroll Tides', 'focus Tides'], entry);
-    assert.deepEqual(installed.sent('plugins.find'), [{}], 'the search stays open for anything');
+    assert.deepEqual(installed.sent('plugins.find'), [], 'an installed link never asks the store');
   }
   const wrong = await page({ list: [], store: () => answer([offered('other')]), entry: 'maria-k.gone' });
-  await until(() => !wrong.text().includes('Looking'));
+  await until(() => wrong.text().includes('This plugin'));
   assert.match(wrong.text(), /This plugin is not in the store\. It was taken out, or the link has a mistake\./);
 });
 
@@ -281,13 +325,16 @@ test('who may not change plugins sees what there is and no button that ends in a
   const not = ['settings.update', 'plugins.remove', 'plugins.add', 'plugins.install', 'plugins.rate', 'plugins.again', 'files.listPath', 'chats.direct'];
   const at = await page({ list: [fromStore({ update: { since: '2027-01-12' } })], store: () => answer([offered('clouds')]), not });
   assert.deepEqual(at.buttons(), []);
-  assert.match(at.text(), /Clouds/);
   assert.match(at.text(), /A new version came out on Jan 12, 2027/);
+  await at.tab('Discover');
+  await until(() => !!at.search());
+  assert.match(at.text(), /Clouds/);
+  assert.deepEqual(at.buttons(), []);
   assert.deepEqual((await page({ list: [fromStore({ out: 'broken' })], store: () => answer([]), not })).buttons(), []);
 });
 
 test('on a phone the same page says that it goes onto the PC', async () => {
-  const at = await page({ list: [], picks: false, store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true })] });
+  const at = await page({ discover: true, list: [], picks: false, store: () => answer([offered('tides', { program: true })]), install: [look({ program: true, ask: true })] });
   assert.match(at.text(), /What you install goes onto the PC this company runs on\./);
   assert.match(at.text(), /Has a program that can do everything on your PC that you can/);
   await at.click('Install Tides');

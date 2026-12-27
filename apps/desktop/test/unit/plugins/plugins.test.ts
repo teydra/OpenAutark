@@ -4,7 +4,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -214,7 +214,7 @@ test('broken and wrong entries: the last good plugin.json stays, every problem n
   write('a/index.html', '<p>a</p>');
   write('a/plugin.json', '{"title":"Good"}');
   assert.equal((await list())[0].title, 'Good');
-  write('a/plugin.json', '{"title":"Good",');
+  write('a/plugin.json', '{"title":"Good", "'); // distinct size even on a disk with the same timestamp for both writes
   const [broken] = await list();
   assert.equal(broken.title, 'Good');
   assert.match(broken.problem ?? '', /^plugin\.json: /);
@@ -232,6 +232,8 @@ test('a state that is gone a moment later is never an error', async (t) => {
   write('a/index.html', '<p>old</p>');
   await call('plugins.open', { id: 'a' });
   write('a/index.html', '');
+  const ahead = new Date(Date.now() + 60_000); // the file clock is ahead, but the write is still fresh
+  utimesSync(path.join(dir, 'a', 'index.html'), ahead, ahead);
   const during = list();
   setTimeout(() => write('a/index.html', '<p>new</p>'), 150);
   assert.equal((await during)[0].problem, undefined);

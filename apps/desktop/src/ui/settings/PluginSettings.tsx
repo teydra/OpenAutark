@@ -1,7 +1,8 @@
 // The form for what a plugin asks the person for ("settings" in its plugin.json). It stands in two places: under the plugin's row
 // in Settings › Plugins, and with `instead` where its dashboard would be, for as long as something it cannot do without is missing.
-// One Save sends what changed. What is typed stays through an error and through a change somebody else makes; a typed key is
-// forgotten as soon as it is saved, and a saved one never comes back to the window.
+// One Save sends what changed. What is typed stays through an error, a lost connection and a change somebody else makes; a typed
+// key is forgotten as soon as it is saved, and a saved one never comes back to the window. Without a connection nothing can be
+// sent: lib/rpc.ts would keep the call and send it later, when the person may think differently.
 // Owns: this form and when it is open. Never: its rules and sentences (plugin-settings-draft.ts), or decides which values are right
 // (runtime/plugins). The author's labels are plain text here, never markup.
 
@@ -14,7 +15,9 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { blockedNote } from '../lib/session.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
+import { down } from '../shell/connection-line.ts';
 import { ActionButton, Group, Note, Select, Toggle, useSubmit } from './controls.tsx';
+import { thePc } from './place.ts';
 import { changeOf, changesOf, choiceKey, draftKey, isMissing, labelOf, missingLine, shown, stays, type Draft, type Drafts } from './plugin-settings-draft.ts';
 
 const textOf = (event: Event): string => (event.currentTarget as HTMLInputElement).value;
@@ -64,6 +67,7 @@ export function PluginSettings(props: { plugin: Pick<PluginInfo, 'id' | 'title' 
   const [did, setDid] = useState(''); // what the last save did, in words
   const form = useSubmit();
   const blocked = blockedNote('plugins.set');
+  const offline = down.value;
   const { values, wrong } = changesOf(fields ?? [], drafts);
   const nothing = !wrong && !Object.keys(values).length;
 
@@ -82,7 +86,7 @@ export function PluginSettings(props: { plugin: Pick<PluginInfo, 'id' | 'title' 
     setDid(stays(answer.kept) || words);
   });
   const save = () => {
-    if (blocked || nothing) return;
+    if (blocked || offline || nothing) return;
     if (wrong) { setTried(true); return; }
     void send(values, 'Saved', () => { setDrafts({}); setTried(false); }); // the fields are locked meanwhile: no draft is newer than what was sent
   };
@@ -90,7 +94,7 @@ export function PluginSettings(props: { plugin: Pick<PluginInfo, 'id' | 'title' 
   const setKey = (field: PluginField, value: string | null) => void send({ [field.name]: value }, value === null ? 'Removed' : '', () => edit(field, undefined));
 
   if (!fields) {
-    const waiting = error
+    const waiting = offline ? <Note>Not connected to {thePc}. The settings show here once this device is connected again.</Note> : error
       ? <><Note tone="error">{error}</Note> <ActionButton label="Try again" onClick={read} /></>
       : <Note><Spinner inline /></Note>;
     return <Place title={title} instead={props.instead}>{waiting}</Place>;
@@ -101,14 +105,15 @@ export function PluginSettings(props: { plugin: Pick<PluginInfo, 'id' | 'title' 
     <Place title={title} instead={props.instead} why={missing}>
       <form class="w-form" noValidate aria-label={`Settings of ${title}`} onSubmit={(event) => { event.preventDefault(); save(); }}>
         {fields.map((field) => (
-          <Field key={draftKey(field)} field={field} draft={drafts[draftKey(field)]} tried={tried} busy={form.busy} blocked={blocked !== undefined} program={props.plugin.code !== undefined}
+          <Field key={draftKey(field)} field={field} draft={drafts[draftKey(field)]} tried={tried} busy={form.busy} blocked={blocked !== undefined} offline={offline} program={props.plugin.code !== undefined}
             onEdit={(draft) => edit(field, draft)} onKey={(value) => setKey(field, value)} />
         ))}
         {form.error && <span class="w-form-problem" role="alert">{form.error}</span>}
         {blocked ? <Note>{blocked}</Note> : (
           <div class="w-actions">
-            <Button type="submit" variant="primary" class="small" busy={form.busy} disabled={nothing}>Save</Button>
-            {did && <span role="status"><Note tone="ok">{did}</Note></span>}
+            <Button type="submit" variant="primary" class="small" busy={form.busy} disabled={nothing || offline}>Save</Button>
+            {offline && <Note>Not connected to {thePc}. What you typed stays; you can save it once the connection is back.</Note>}
+            {!offline && did && <span role="status"><Note tone="ok">{did}</Note></span>}
           </div>
         )}
       </form>
@@ -135,6 +140,8 @@ interface FieldProps {
   busy: boolean;
   /** This device may look and not change. */
   blocked: boolean;
+  /** No connection: typing goes on, a button that sends does not. */
+  offline: boolean;
   /** The plugin has a program, which is handed its keys. */
   program: boolean;
   onEdit: (draft: Draft | undefined) => void;
@@ -184,7 +191,7 @@ function Field(props: FieldProps & { onKey: (value: string | null) => void }) {
 
 /** A key: a password field, or only that one is saved, with Replace and Remove. */
 function KeyField(props: FieldProps & { onKey: (value: string | null) => void }) {
-  const { field, draft, busy, blocked } = props;
+  const { field, draft, busy, blocked, offline } = props;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const place = useRef<HTMLDivElement>(null);
@@ -206,8 +213,8 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
     (typing ? input.current : place.current?.querySelector('button'))?.focus();
   }, [step, field.set]);
   const pressed = (event: MouseEvent, run: () => void) => { byKeyboard.current = event.detail === 0; run(); }; // a mouse or finger counts its clicks
-  const button = (text: string, onClick: () => void, danger = false) => (
-    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${text}: ${label}`} disabled={busy} onClick={(event) => pressed(event, onClick)}>{text}</button>
+  const button = (text: string, onClick: () => void, danger = false, sends = false) => (
+    <button type="button" class={`button ghost small${danger ? ' danger' : ''}`} aria-label={`${text}: ${label}`} disabled={busy || (sends && offline)} onClick={(event) => pressed(event, onClick)}>{text}</button>
   );
   const cancel = () => { props.onEdit(undefined); setStep(undefined); };
   const name = <label class="field-label" for={typing ? id : undefined}>{label}<Mark field={field} draft={draft} /></label>;
@@ -226,13 +233,13 @@ function KeyField(props: FieldProps & { onKey: (value: string | null) => void })
         <div class="w-actions">
           <Note>{field.optional ? 'Remove this key?' : 'Remove this key? The plugin then waits until it has another one.'}</Note>
           {button('Cancel', cancel)}
-          {button('Remove key', () => props.onKey(null), true)}
+          {button('Remove key', () => props.onKey(null), true, true)}
         </div>
       )}
       {typing && !blocked && field.from?.map((entry) => (
         <div key={entry.id} class="w-actions">
           <Note>Saved in Settings › Secrets for this plugin: {entry.label}</Note>
-          <Button variant="secondary" class="small" aria-label={`Use it: ${entry.label}`} disabled={busy} onClick={(event) => pressed(event, () => props.onKey(`secret://${entry.id}`))}>Use it</Button>
+          <Button variant="secondary" class="small" aria-label={`Use it: ${entry.label}`} disabled={busy || offline} onClick={(event) => pressed(event, () => props.onKey(`secret://${entry.id}`))}>Use it</Button>
         </div>
       ))}
       {typing && (

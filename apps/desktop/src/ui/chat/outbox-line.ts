@@ -25,8 +25,6 @@ export interface OutboxLine extends Draft {
   held?: Record<string, Blob>;
   /** The draft saves this line took over (composer/draft.ts savedRevisions): left behind by a page that ended, they are no draft. */
   draftRevisions?: string[];
-  /** The move of this PC's ids it took last (lib/moved-ids.ts): every open window moves the kept lines, and each moves once. */
-  moved?: string;
   /** Final refusal: this entry can only be handed back to the field, never delivered again. */
   refused?: string;
 }

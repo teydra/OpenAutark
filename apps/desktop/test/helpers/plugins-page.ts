@@ -15,7 +15,7 @@ import { Node, tinyDocument } from './dom-node.ts';
 import { build } from './esbuild-gate.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/ui');
-const REAL = /(settings[\\/]((PluginsPage|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
+const REAL = /(settings[\\/]((PluginsPage|PluginDiscover|PluginBar|PluginCode|PluginSettings|PluginStore|PluginFromStore|store-question|controls)\.tsx|(store-words|plugin-entry|plugin-settings-draft)\.ts)|shell[\\/]nav-order\.ts|plugins[\\/](plugins\.ts|words\.ts)|lib[\\/](rpc-error|format)\.ts|lib[\\/](ui|dialog|panel)\.tsx|lib[\\/]use-load\.ts)$/;
 const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { const all = globalThis.heard[topic] ??= new Set(); all.add(run); return () => all.delete(run); }, onOpen: () => () => {} };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause);`,
@@ -24,13 +24,15 @@ const STUBS: Record<string, string> = {
     export const settings = signal(globalThis.saved), route = signal({ view: 'settings' });
     const save = (patch) => { settings.value = merged(settings.value, patch); return globalThis.answer('settings.update', patch); };
     export const updateSettings = save, updatePreferences = (preferences) => save({ preferences });`,
-  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => ""; export const blockedNote = () => "";',
+  'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => ""; export const blockedNote = () => undefined;',
   'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false; export const openExternal = (url) => globalThis.answer("openExternal", url);',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
   'toasts.ts': 'export const pushToast = (toast) => globalThis.answer("toast", toast); export const toastError = () => undefined;',
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
-  'router.ts': "import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });",
+  'connection-line.ts': "import { signal } from '@preact/signals'; export const down = globalThis.down = signal(globalThis.offline);",
+  'router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'settings', section: 'plugins', entry: globalThis.entry });
+    export const navigate = (to) => { globalThis.went.push(to); route.value = to; };`,
 };
 /** Everything else under src/ui: each name the real file exports, as a function that does nothing. */
 const nothing = (file: string) => [...new Set([...readFileSync(file, 'utf8')
@@ -92,12 +94,15 @@ export interface Setup {
   fields?: ResultOf<'plugins.settings'>;
   /** The plugin the address names. */
   entry?: string;
+  discover?: boolean;
+  offline?: boolean;
   /** The typing rests when the test says so (`rest`), not when time has passed: on a busy PC two letters can be far apart. */
   restsByHand?: true;
 }
 
 export async function page(setup: Setup = {}) {
   const calls: [string, unknown][] = [];
+  const went: unknown[] = [];
   const landed: string[] = [];
   /** The page's long timers while `restsByHand`; short ones belong to the drawing and run by themselves. */
   const held = new Map<number, () => void>();
@@ -113,7 +118,7 @@ export async function page(setup: Setup = {}) {
   const context: Record<string, unknown> = {
     document: Object.assign(new Node('#document'), tinyDocument, { body, activeElement: body, querySelector: () => null, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
     console, URL, setTimeout: later, clearTimeout: never, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows', entry: setup.entry,
+    saved: { preferences: {}, plugins: setup.saved, ...(setup.secure ? { security: { mode: 'secure' } } : {}) }, heard: {}, system: setup.os ?? 'windows', went, offline: setup.offline ?? false, entry: setup.discover ? 'discover' : setup.entry,
     may: (method: string) => !setup.not?.includes(method) && (method !== 'plugins.find' || setup.store !== undefined),
     shell: setup.picks === false ? undefined : { files: { pickFolder: async (purpose: string) => { calls.push(['pickFolder', purpose]); return setup.picks ?? null; } } },
     answer: async (method: string, params: unknown) => {
@@ -146,13 +151,20 @@ export async function page(setup: Setup = {}) {
   const everything = (node: Node): Node[] => node.childNodes.flatMap((child) => [child, ...everything(child)]);
   const loading = () => everything(root).filter((node) => node.attributes.role === 'status' && node.attributes['aria-label'] === 'Loading').length;
   for (let tries = 0; setup.list && loading() && tries < 50; tries += 1) await settle(); // a busy PC
-  /** Until the store has answered, a while at most. */
+  // Until the first search is sent there is no "Looking…" or search field: the store might not be open yet.
+  // Wait for that call even on a slow PC and let an immediate answer draw. A test can also leave it unanswered.
+  if (setup.store && !setup.offline && !setup.not?.includes('plugins.find') && everything(root).some((node) => node.attributes.id === 'settings-plugins-discover')) {
+    for (let tries = 0; !calls.some(([method]) => method === 'plugins.find') && tries < 50; tries += 1) await settle();
+    await settle();
+  }
+  /** Until a later search has answered, a while at most. */
   const answered = async () => { for (let tries = 0; setup.store && root.textContent.includes('Looking…') && tries < 50; tries += 1) await settle(); };
   await answered();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
-  const buttons = () => root.all('button').map(nameOf);
+  const acts = () => root.all('button').filter((one) => one.attributes.role !== 'radio');
+  const buttons = () => acts().map(nameOf);
   const find = (label: string) => {
-    const button = root.all('button').find((one) => nameOf(one) === label);
+    const button = acts().find((one) => nameOf(one) === label);
     assert.ok(button, `a button "${label}" among: ${buttons().join(', ')}`);
     return button;
   };
@@ -196,6 +208,26 @@ export async function page(setup: Setup = {}) {
       const box = root.all('input').find((one) => (one.attributes.type ?? (one as unknown as { type?: string }).type) === 'checkbox' && one.parentNode?.attributes.class?.includes('store-line'));
       assert.ok(box, 'a box to tick');
       box.fire('Change', { currentTarget: { checked }, target: { checked } });
+      await settle();
+    },
+    /** The connection goes or comes back while the page is open. */
+    async connected(yes: boolean) { (context.down as { value: boolean }).value = !yes; await settle(); },
+    /** The only text field of a plugin's settings. */
+    setting: () => root.all('form').flatMap((form) => form.all('input'))[0] as Node & { value?: string },
+    /** The choice between the two pages, as a person clicks it. */
+    async tab(label: 'Installed' | 'Discover') {
+      const button = root.all('button').find((one) => one.attributes.role === 'radio' && one.textContent.trim() === label);
+      assert.ok(button, `the page "${label}"`);
+      await press(button);
+    },
+    /** Where the page sent the person, in order. */
+    went: () => JSON.parse(JSON.stringify(went)) as { entry?: string }[],
+    /** Types into the field that narrows the list. */
+    async filter(value: string) {
+      const field = root.all('input').find((one) => one.attributes['aria-label'] === 'Filter installed plugins');
+      assert.ok(field, 'the filter field');
+      Object.assign(field, { value });
+      field.fire('input', { currentTarget: field, target: field }); // preact/compat, loaded by lib/panel.tsx, listens as 'input'
       await settle();
     },
     async hear(list: PluginInfo[]) { for (const run of [...(context.heard as Record<string, Set<(event: object) => void>>)['plugins.updated']!]) run({ plugins: list }); await settle(); },

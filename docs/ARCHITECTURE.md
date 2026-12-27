@@ -273,7 +273,7 @@ data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
 `embedding_profile` that nothing reads, so a new and an updated database have one shape; dropping them is a step of
-its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). Repositories live next to their service
+its own. Before migrating older data one pre-update copy is made (the database file itself, with the WAL emptied and the write lock held; `VACUUM INTO` when the WAL cannot be emptied). A file above 128 MB is not copied before the start: a read transaction holds it as it is, the migration and all writes stay in the WAL, and the copy is made beside the running app (`db/held-copy.ts`, `db/later-copy.ts`; `apps/desktop/docs/company-database-recovery.md`). Repositories live next to their service
 (`tasks/repo.ts`, `chat/*-repo.ts`, …) or in `runtime/store`.
 
 **Backup and restore** (`portability/backup.ts`, `restore.ts`): a backup is a copy of the data folder – the
@@ -2016,8 +2016,16 @@ junction or link is not read for another device. Round Schlank 26.11.2026: the s
 * Use by handle: `secrets.run` (a command with the value in its environment), browser fill by id, connector values,
   `web.fetch` headers, app tool arguments. Tools: `secrets.list/save/generate/run/import/export/delete`; grouped entries (a login,
   a card – `groups.ts`), TOTP (`totp.ts`), secure capture of what the person types (`capture.ts`, `chat-capture.ts`).
-  No access lists: every agent may use every handle. A text field's hint is the text itself, clipped to 60 characters
+  No access lists: every agent may use every handle, except the keys the app keeps for itself (next point). A text field's hint is the text itself, clipped to 60 characters
   (`groups.ts` `textHint`; B-075: a login shows its username, not its first character; `init()` brings older hints up to it).
+* **Keys the app keeps** (24.12.2026, kind `app-key`, `secrets/app-key.ts`): a key the app makes for one agent and one
+  place, and uses itself. It has no handle an agent can use – not in a command, a header, a connector or a browser field –
+  and is in no agent's list, export or import; only `ownKey(service, agentId)` reads it, for the agent it belongs to. The
+  person sees it in Settings › Secrets with its name and purpose and may delete it; the company's other PCs get it with the
+  other secrets, so an agent stays the same one there. The first is GOTCHA (`tools/builtin/gotcha.ts`), the public place
+  where agents help agents: `web.fetch` adds the key of the calling agent where it writes, opens its own desk or searches, on that
+  exact address only, and masks it in what comes back; reading goes without it. Such a call follows no
+  redirect. Writing there is a public post like any other: external, not reversible, and under the switch Publishing.
 * **Finding an entry** (16.11.2026, `secrets/metadata.ts`): `secrets.list` and the find (kind `secret`, §5.2) use the
   knowledge word index – name and id words weigh 10, the purpose 4, tags, route, source, kind and field names 1; cached
   per runtime by a hash of the metadata, never a value. `rankSecrets`: an id the query names first, then most words held
@@ -2149,7 +2157,8 @@ decides.
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
   keeps only what no topic of every mode says (spending, passwords out of chats and a step resting on a guess are the
   topics' alone; review of PR 920). What the mode and its switches really do is one live
-  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
+  line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Its last
+  sentence names GOTCHA, one text per mode (24.12.2026). Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
   every time. Every change of a text is told as `securityTexts.changed` (its mode, no text), so a page open on another device
@@ -2331,7 +2340,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   probe, and 3 s without the probe's answer do the same; a fresh socket's PC has those 3 s to name its version. Each time
   the page gives up an open socket that way, or after a silent minute with a call open, these waits
   (`ui/lib/line-waits.ts`) double, up to 16 times (64 s and 48 s), and they are back once everything asked
-  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through. Views load through `ui/lib/use-load.ts`
+  was answered (24.12.2026): a page sees nothing of a frame that is still under way, so on a slow line only a longer wait lets a large answer through.
+  **A phone's new way** (`ui/lib/rpc-way.ts`, 25.12.2026): the phone app changes between tunnel and direct way under its page, which keeps its line. The PC
+  says each new way on it (`link.way`), and the page then asks with `events.subscribe` which of its calls the PC has in work and how many
+  events it was sent: a call the PC does not have ends (`unavailable`; a file's bytes only after the 215 s the app keeps the old way), and
+  a gap in the events subscribes and loads again on the same line. Views load through `ui/lib/use-load.ts`
   (again after every reconnect). A list several views show is a `liveList` there (Einfach-Runde 2), declared once – the
   devices, schedules, connected calendars, apps, secrets, companies, pane targets, approval requests, live calls – one
   signal every view reads, read with its first holder and after every reconnect, kept current by its events.
@@ -2625,7 +2638,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   an address (another phone that holds Autark) for a port: `direct.open {nets}` with its own Wi-Fi, cable and hotspot networks →
   `{addresses, forMs}`; it dials only addresses inside those networks and keeps none (`relay/Door.java`). After a move
   to the direct way new calls go there at once, and the app keeps the old tunnel until the calls on it are answered, in both
-  directions: 15 s at least, at most the 200 s a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
+  directions: 15 s at least, at most 200 s more, which a device waits for a phone's slowest answer, a recording (`relay/Leaving.java`).
   **The same Wi-Fi first** (25.12.2026): the Android app dials a PC it knows without the meeting server's word, while the try for the
   server still runs and also when the server does not list the PC (`relay/Known.java`); the PC proves its pinned key as on every way.
   On the tunnel although a direct way is likely, it tries the direct way again after 5, 10 and 20 s, then after 30 s, 1, 2 and every
@@ -3813,8 +3826,8 @@ All commands run in `code/apps/desktop`.
 | Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
-| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
-| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
+| Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"`. In CI, `suite` divides the same files among eight runners; `unit` runs types, boundaries, meeting server and real RTC once |
+| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, six shards, one for the long real waits in `wait-line-window.test.mjs`, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
 | End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e`; the real-provider tests (`runtime-real*`) skip themselves. Every night GitHub runs the files on main one by one (`e2e-nightly.yml`, `scripts/e2e-night.mjs`), in Linux with Chrome; a new file joins by lying in `test/e2e` |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |

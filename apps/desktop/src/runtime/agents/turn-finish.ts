@@ -182,7 +182,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
     // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
-    if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
+    if (turn.foldAt && stop === 'done') services.db.tx(() => { new SessionStore(services.db).removeOthers(agentId, thread, turn.engine.id); markApplied(services.db, agentId, thread, turn.foldAt!); });
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
     else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes), services.clock.now());
   }

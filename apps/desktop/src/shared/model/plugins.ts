@@ -49,3 +49,5 @@ export function withoutPlugin(choice: PluginChoice | undefined, id: string): Par
   if (!paused && !Object.keys(bars).length) return undefined;
   return { ...(paused ? { paused: rest(choice!.paused) } : {}), ...(Object.keys(bars).length ? { bars } : {}) };
 }
+/** A slash cannot occur in a folder name. Escape the one name also used by a Settings page. */
+export const pluginLink = (id: string): string => '#/settings/plugins/' + encodeURIComponent(id === 'discover' ? '/' + id : id);

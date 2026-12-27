@@ -191,10 +191,9 @@ export function hear(held: Entries, { me, from }: { me: string; from: string }, 
 
 /**
  * The list of device `me` after `from`, which stands nowhere in it, showed the steps from the first device down to itself;
- * undefined: they do not hold, or lead to nobody new. Without this a device that came in while this one was off, by one that is
- * gone since, would stay a stranger here for good, and a removal here would never reach it. Only `add`s are taken, and only
- * those on its own way: so it can put nobody out. Whether `from` is in by the result is for `give` to say, and only then is
- * the result kept: a device that is out would otherwise fill the list with keys it lets in.
+ * undefined: they do not hold, or lead to nobody new. So a device gets known here that came in while this one was off, by one
+ * that is gone since. Only `add`s are taken, and only those on its own way. Whether `from` is in by the result is for `give` to
+ * say, and only then is the result kept.
  */
 export function meet(held: Entries, { me, from }: { me: string; from: string }, way: unknown, verify: Verify): Entries | undefined {
   if (!Array.isArray(way) || way.length > MAX_LINKS) return undefined;

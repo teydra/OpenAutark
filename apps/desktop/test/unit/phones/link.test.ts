@@ -142,6 +142,44 @@ test('a phone changes to a direct way and closes the tunnel before the PC has it
   assert.deepEqual(changes, [], 'it was never gone');
 });
 
+// 25.12.2026: what went into a way that was dead already is lost, and the app does not tell its page of the change (relay/PageLink.java linked).
+test('a phone hears of each new way, and its events.subscribe says which of its calls are in work and how many events it was sent', async (t) => {
+  interface Held { open: number[]; sent: number }
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const ways = (phone: PhoneEnd) => phone.lives.filter((live) => live.event === 'link.way').length;
+  const tunnel = await link(desk, handset);
+  const before = await tunnel.call('events.subscribe', { topics: ['system'] }) as Held;
+  assert.deepEqual([before.open, ways(tunnel)], [[], 1], 'the asking call is answered, so it is none in work');
+  let late: unknown;
+  void tunnel.call('test.slow').then((answer) => { late = answer; }, () => undefined); // its second call
+  await until(() => desk.slow.length === 1, 'the slow call');
+  desk.bus.emit('notify', { kind: 'info', title: 'Hi', body: 'over the tunnel' } as never);
+
+  const direct = await link(desk, handset, {}, { direct: true });
+  await until(() => ways(direct) === 1, 'the word of the new way');
+  desk.bus.emit('notify', { kind: 'info', title: 'Hi', body: 'over the direct way' } as never);
+  const now = await direct.call('events.subscribe', { topics: [] }) as Held;
+  assert.deepEqual(now.open, [2]);
+  const events = [...tunnel.lives, ...direct.lives].filter((live) => live.event !== 'link.way');
+  assert.ok(events.length >= 2);
+  assert.equal(now.sent - before.sent, events.length, 'the word of the way is not counted');
+  const answers: unknown[] = []; // both ends count their calls from 1, so the next question waits until this answer is here
+  direct.channel.onMessage((message) => { if ((message as { id?: unknown }).id === 2) answers.push((message as { result?: unknown }).result); });
+  desk.slow[0]('done');
+  await until(() => answers.length === 1, 'the slow answer on the newest way');
+  assert.deepEqual([answers, late], [['done'], undefined], 'answered on the newest way');
+  assert.deepEqual((await direct.call('events.subscribe', { topics: [] }) as Held).open, []);
+
+  tunnel.channel.close();
+  direct.channel.close();
+  await until(() => !desk.links.online(PHONE_ID), 'offline');
+  const again = await (await link(desk, handset)).call('events.subscribe', { topics: [] }) as Held;
+  assert.deepEqual(again.open, []);
+  assert.notEqual(again.sent, now.sent, 'a phone that was gone has another count: it holds no topic here any more');
+});
+
 test('a proof that never comes keeps nobody linked: the connection ends with that handshake', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());

@@ -261,7 +261,7 @@ the first letter of its title, so I give it one that says what it is. Each devic
 it back or moves it in the menu behind the name above an open one, in the menu of its icon (right click, or a long press on the
 phone) or in Settings › Plugins.
 Then one line to them: what it shows, where the icon is, what they fill in, and that they can tell me what to change. A plugin somebody gave
-them comes in with "Add a folder…" there, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
+them comes in with "Add a folder" on that page's "Discover" side, or I copy its folder to `<data>/plugins`. In Trust AI its `plugin.ts` runs the moment
 its folder lies there, with everything the person can do on this PC. So I read its files where they are now and tell the
 person what it does before I copy it. In Secure mode the person adds it. Any dashboard could send out what it reads, one with
 `internet` without a click, so I look at what it sends before it runs here.

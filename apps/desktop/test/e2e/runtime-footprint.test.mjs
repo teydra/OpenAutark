@@ -6,19 +6,28 @@
 // diagnostics; CPU shares are CPU-time deltas over wall time (the sampler's reads would reset the
 // field cpuPercent). Asserts the budgets the 8 GB laptop needs: idle < 2 % of one core once start-up
 // work settled (also after the load), heap below 200 MB and rss below 400 MB / 600 MB under the fake
-// load, heap back below the load peak + 10 % afterwards. On Windows rss is the working set, which the
-// OS trims under memory pressure – heap is the steadier number. The sampling is the test's own probe.
+// load. On Windows rss is the working set, which the OS trims under memory pressure – heap is the
+// steadier number. The sampling is the test's own probe.
+// Does a turn leave memory behind (6.1.30)? A heap that is higher after the load says nothing by itself: V8 collects late. So the
+// runtime is read twice after a forced garbage collection (lib/heap.mjs), with MORE_ROUNDS between the readings, when most caches
+// that fill once are full: what is left more, per turn, is kept. Above KEPT_KB the test fails and names what holds it.
 // Run: npm run build && node --test test/e2e/runtime-footprint.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { INSPECT, openHeap } from './lib/heap.mjs';
+import { whatGrew } from './lib/heap-compare.mjs';
 import { MESSAGE_EVENTS, startRuntime } from './lib/runtime-client.mjs';
 
 const CHATS = 4; // one agent each: turns at once
 const ROUNDS = 3;
 const SETTLE_MS = 15_000; // start-up / after-turn background work (indexing, memory scans) ends
 const IDLE_WINDOW_MS = 20_000;
+const WARM_ROUNDS = 50; // most caches that fill once are full after them (all of them after some 250)
+const MORE_ROUNDS = 100; // the turns that are measured
+const KEPT_KB = 20; // heap a turn may leave behind; measured 25.12.2026: 8 KB (0 from turn 1,000 on), 114 KB with a list that kept each turn's input
 
 const usage = async (client) => (await client.call('system.resources')).runtime;
 const fmt = (u) => `rss ${u.rssMb.toFixed(0)} MB, heap ${u.heapUsedMb.toFixed(0)} MB`;
@@ -33,9 +42,11 @@ async function idleWindow(client) {
   return { usage: to, cpu: cpu(from, to) };
 }
 
-test('runtime footprint: start, idle, fake-engine load, idle again', { timeout: 300_000 }, async (t) => {
-  const runtime = await startRuntime();
+test('runtime footprint: start, idle, fake-engine load, idle again', { timeout: 400_000 }, async (t) => {
+  const runtime = await startRuntime({ nodeArgs: INSPECT });
   t.after(() => runtime.stop());
+  const heap = await openHeap(runtime);
+  t.after(() => heap.close());
   const { client } = runtime;
   await client.call('events.subscribe', { topics: ['chats', 'tasks', 'org'] });
   const started = await usage(client);
@@ -85,6 +96,28 @@ test('runtime footprint: start, idle, fake-engine load, idle again', { timeout: 
   const turns = CHATS * ROUNDS;
   t.diagnostic(`load (${turns} turns of ${CHATS} agents, ${CHATS} chats of one agent, ${CHATS} tasks, ${((Date.now() - loadStart) / 1000).toFixed(1)} s): ${fmt(load)}, cpu ${cpu(loadFrom, load).toFixed(1)} %, peak rss ${peak.toFixed(0)} MB, peak heap ${peakHeap.toFixed(0)} MB`);
 
+  // What a turn leaves behind.
+  const rounds = async (count, words) => {
+    for (let round = 0; round < count; round++) {
+      client.events.length = 0; // the test's own list, searched for every answer
+      await Promise.all(chats.map((chat, i) => said(chat, `${words} ${round + 1} in chat ${i + 1}: please answer briefly`, [chat])));
+    }
+    await sleep(5000);
+  };
+  await rounds(WARM_ROUNDS, 'Warm');
+  const warm = await heap.kept();
+  await rounds(MORE_ROUNDS, 'More');
+  const more = await heap.kept();
+  const keptKb = ((more.heapUsedMb - warm.heapUsedMb) * 1024) / (MORE_ROUNDS * CHATS);
+  t.diagnostic(`after a garbage collection: heap ${warm.heapUsedMb.toFixed(1)} MB, ${MORE_ROUNDS * CHATS} turns later ${more.heapUsedMb.toFixed(1)} MB: ${keptKb.toFixed(1)} KB kept per turn (rss ${warm.rssMb.toFixed(0)}, then ${more.rssMb.toFixed(0)} MB)`);
+  if (keptKb >= KEPT_KB) {
+    const files = ['first', 'second'].map((name) => path.join(runtime.dataDir, `${name}.heapsnapshot`)); // they go with the profile
+    await heap.snapshot(files[0]);
+    await rounds(MORE_ROUNDS, 'Again');
+    await heap.snapshot(files[1]);
+    t.diagnostic(whatGrew(files[0], files[1], MORE_ROUNDS * CHATS));
+  }
+
   const calm = await idleWindow(client);
   const after = calm.usage;
   t.diagnostic(`idle again: ${fmt(after)}, cpu ${calm.cpu.toFixed(2)} %`);
@@ -93,5 +126,5 @@ test('runtime footprint: start, idle, fake-engine load, idle again', { timeout: 
   assert.ok(calm.cpu < 2, `idle CPU after the load ${calm.cpu.toFixed(2)} % < 2 %`);
   assert.ok(started.rssMb < 400 && idle.rssMb < 400 && idle.heapUsedMb < 200, 'rss below 400 MB and heap below 200 MB at start and idle');
   assert.ok(peak < 600 && peakHeap < 200, `under the fake load rss ${peak} MB < 600 MB, heap ${peakHeap} MB < 200 MB`);
-  assert.ok(after.heapUsedMb < Math.max(peakHeap, idle.heapUsedMb) * 1.1, 'no heap growth that stays after the load');
+  assert.ok(keptKb < KEPT_KB, `a turn leaves ${keptKb.toFixed(1)} KB of heap behind, more than ${KEPT_KB} KB: see above what holds it`);
 });

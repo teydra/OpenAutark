@@ -1,6 +1,6 @@
 // The form for a plugin's settings (ui/settings/PluginSettings.tsx), drawn for real: what is missing is said at a glance, Save
-// sends what changed and nothing else, a key goes in and is never shown again, and what is typed outlives an error and a change
-// from elsewhere. The real form, its rules and the page's controls run here over a small DOM stand-in; the connection and the
+// sends what changed and nothing else, a key goes in and is never shown again, and what is typed outlives an error, a lost
+// connection and a change from elsewhere. The real form, its rules and the page's controls run here over a small DOM stand-in; the connection and the
 // session are stand-ins that record each call, and the list of a choice is a plain <select>.
 // Owns: these stand-ins and assertions. Never: talks to a runtime, or tests which values the runtime takes.
 
@@ -19,6 +19,8 @@ const STUBS: Record<string, string> = {
   'rpc.ts': `export const rpc = { call: (method, params) => globalThis.answer(method, params), on: (topic, run) => { globalThis.heard[topic] = run; return () => { delete globalThis.heard[topic]; }; }, onOpen: () => () => {} };
     export const errorText = (cause) => cause.message;`,
   'session.ts': 'export const can = () => !globalThis.blocked; export const blockedNote = () => globalThis.blocked; export const session = { value: {} };',
+  'connection-line.ts': 'export const down = { get value() { return globalThis.offline; } };',
+  'place.ts': "export const thePc = 'this PC';",
   'select.tsx': `import { h } from 'preact';
     export const Select = (props) => h('select', { 'aria-label': props.label, value: props.value, disabled: props.disabled, onChange: (event) => props.onChange(event.currentTarget.value) },
       props.options.map((option) => h('option', { value: option.value }, option.label)));`,
@@ -62,6 +64,8 @@ interface Setup {
   blocked?: string;
   /** What plugins.settings is refused with. */
   unread?: string;
+  /** The connection is gone before the form is opened. */
+  offline?: boolean;
 }
 
 /** The form over a runtime that keeps what it is given, as the real one does. */
@@ -84,7 +88,7 @@ async function form(setup: Setup) {
     document: Object.defineProperty(Object.assign(new Node('#document'), tinyDocument, { body, createElement: element, createElementNS: (_: string, name: string) => element(name) }),
       'activeElement', { get: () => (body.contains(active) ? active : body) }), // as in a browser: what is taken away has no focus
     console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    heard: {}, blocked: setup.blocked,
+    heard: {}, blocked: setup.blocked, offline: setup.offline === true,
     answer: async (method: string, params: { id: string; values: Values }) => {
       assert.equal(params.id, 'weather');
       if (method === 'plugins.settings') {
@@ -110,8 +114,11 @@ async function form(setup: Setup) {
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
   const { h, render, PluginSettings } = context.page as { h: (type: unknown, props: object) => unknown; render: (what: unknown, into: Node) => void; PluginSettings: unknown };
-  render(h(PluginSettings, { plugin: { id: 'weather', title: 'Weather', ...(setup.pageOnly ? {} : { code: { status: 'running' } }) }, instead: setup.instead }), root);
-  await settle();
+  const draw = async () => {
+    render(h(PluginSettings, { plugin: { id: 'weather', title: 'Weather', ...(setup.pageOnly ? {} : { code: { status: 'running' } }) }, instead: setup.instead }), root);
+    await settle();
+  };
+  await draw();
   const nameOf = (node: Node) => node.attributes['aria-label'] ?? node.textContent.trim();
   const buttons = () => root.all('button').filter((one) => one.attributes.role !== 'switch').map(nameOf);
   const named = (tag: string, name: string): Node => {
@@ -133,6 +140,8 @@ async function form(setup: Setup) {
   const enter = async () => { fire(root.all('form')[0]!, 'Submit'); await settle(); };
   return {
     at, sent, focused, root, buttons, enter,
+    /** The connection goes or comes back, as the app says it. */
+    async connected(yes: boolean) { context.offline = !yes; await draw(); },
     /** Draws a row that opens the form as the page does, and says whether it is open. */
     async row(missing: boolean) {
       const { useSettingsOpen } = context.page as { useSettingsOpen: (missing: boolean) => [boolean, () => void] };
@@ -377,6 +386,30 @@ test('the author\'s words are text, never markup', async () => {
   const at = await form({ fields: [field('town', 'string', { label: '<b>your</b> **town** <img src=x>' })] });
   assert.match(at.text(), /<b>your<\/b> \*\*town\*\* <img src=x>/);
   assert.equal(at.has('b') + at.has('img') + at.has('strong'), 0);
+});
+
+test('without a connection what is typed stays and nothing is sent, not later either; back again, one Save sends it', async () => {
+  const at = await form({ fields: [TOWN, field('token', 'key', { set: true }), field('second', 'key', { from: [{ id: 'k1', label: 'Weather key' }] })] });
+  await at.type('Your town', 'Graz');
+  await at.click('Remove: Key: token');
+  await at.connected(false);
+  assert.equal(at.input('Your town').attributes.value, 'Graz');
+  assert.match(at.text(), /Not connected to this PC\. What you typed stays; you can save it once the connection is back\./);
+  assert.deepEqual(['Save', 'Remove key: Key: token', 'Use it: Weather key', 'Cancel: Key: token'].map(at.off), [true, true, true, false]);
+  await at.type('Your town', 'Graz West');
+  await at.enter();
+  assert.deepEqual(at.sent, []);
+  await at.connected(true);
+  assert.deepEqual(at.sent, [], 'coming back sends nothing by itself');
+  assert.doesNotMatch(at.text(), /Not connected/);
+  await at.click('Save');
+  assert.deepEqual(at.sent, [{ town: 'Graz West' }]);
+});
+
+test('opened without a connection it says so instead of turning for ever', async () => {
+  const at = await form({ fields: [TOWN], unread: 'The connection was lost', offline: true });
+  assert.match(at.text(), /Not connected to this PC\. The settings show here once this device is connected again\./);
+  assert.deepEqual(at.buttons(), []);
 });
 
 test('a device that may not change it sees the state, why, and nothing to press', async () => {

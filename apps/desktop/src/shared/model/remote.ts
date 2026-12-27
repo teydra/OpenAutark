@@ -158,8 +158,8 @@ export interface Offer {
   /** This PC is adding it now, for so many milliseconds. */
   adding?: number;
 }
-/** The details of remote.find's conflict: the folder on this PC that holds the company already (null: the first one). */
-export interface HeldHere { heldBy: string | null }
+/** The details of remote.find's conflict: the folder on this PC that holds the company already (null: the first one). Left out for a caller it is not meant for (rpc/handlers/remote.ts folderFor). */
+export interface HeldHere { heldBy?: string | null }
 /** What a tap on an offer brings a phone. */
 export type Added = { grant: object } | { ask: true; code: string } | { off: true; on: string } | { error: string };
 

@@ -17,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { CREATING_FILE } from '../../host/company-folder.ts';
 import { companyOwnership, opensNewCompany, privateFile, REPLACING, RESTORE_FORMAT, RESTORE_MARKER, SIDECARS } from '../../host/company-ownership.ts';
 import { persistChanges, persistCompletion } from '../../host/replacement-durability.ts';
+import { removeHome, USER_HOME_FILE } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { stripJsonc } from '../../shared/jsonc.ts';
 import { LOCAL_PROFILE_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
@@ -28,7 +29,7 @@ import { detachCopy, newSyncFeed } from './machine-bound.ts';
 import { NOT_DATA, RESULT_FILE, verifyCopy } from './restore.ts';
 
 /** What the original's own starts and window wrote about themselves; the new company's start has written its own by now. */
-const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json', 'wake.json']);
+const START_FILES = new Set([CREATING_FILE, RUNTIME_FILE, LOCAL_PROFILE_FILE, USER_HOME_FILE, 'boot.json', 'boot-auto-retry.json', 'next-due.json', 'run-state.json', 'launcher.json', 'window-state.json', 'wake.json']);
 const NAME_MARK = ' (backup)';
 const NAME_MAX = 80;
 
@@ -137,6 +138,7 @@ export function openAsNewCompany(dataDir: string, log: Logger, options: OpenOpti
       marker = { ...marker, phase: 'ready', reentry };
       writeMarker(dir, marker);
       if ([live, ...SIDECARS.map((suffix) => live + suffix)].some(exists)) throw new WorkforceError('conflict', 'This folder already holds a company. Nothing in it was changed.');
+      removeHome(dir); // with its data in, the folder is a company: nothing may say that it is not set up yet
       renameSync(part, live);
       persistChanges([], [dir]);
     }
