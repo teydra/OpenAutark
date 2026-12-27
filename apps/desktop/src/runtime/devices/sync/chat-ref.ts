@@ -16,10 +16,16 @@ import type { State, Wire } from './kinds/kind.ts';
 const AGAIN_NS = 'sync.again';
 
 const chatLine = (kind: string) => kind === 'conversations' || kind === 'messages' || kind === 'chat_notes';
+const removedTask = /^task:(\d{1,16})$/;
 const markOf = /^chat:(\d{1,16}):([\w-]{1,512})(?::(\d{1,16}))?$/;
 
 /** Between a person's own PCs only. An earlier app's removal has no identity. */
 export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'> | undefined {
+  if (line.gone && line.kind === 'tasks') {
+    const at = removedTask.exec(line.h);
+    if (at && Number.isSafeInteger(Number(at[1]))) return { roomTaskAt: Number(at[1]) };
+    return;
+  }
   const match = line.gone && chatLine(line.kind) && markOf.exec(line.h);
   if (match) return { chatRef: match[2], chatCreatedAt: Number(match[1]), roomTaskAt: match[3] ? Number(match[3]) : null };
 }
@@ -27,8 +33,10 @@ export function removedChat(line: Entry): Pick<Wire, 'chatRef' | 'chatCreatedAt'
 /** A removal passed on to a third PC keeps its identity. If the sender knew none,
  * keep what the delete trigger noted here or what a previous removal already said. */
 export function removedChatMark(wire: Wire, feed: Feed): string {
-  if (!chatLine(wire.k)) return '';
-  if (typeof wire.chatRef === 'string' && Number.isSafeInteger(wire.chatCreatedAt)) {
+  if (wire.k === 'tasks') {
+    if (Number.isSafeInteger(wire.roomTaskAt)) return 'task:' + wire.roomTaskAt;
+  } else if (!chatLine(wire.k)) return '';
+  else if (typeof wire.chatRef === 'string' && Number.isSafeInteger(wire.chatCreatedAt)) {
     const task = Number.isSafeInteger(wire.roomTaskAt) ? ':' + wire.roomTaskAt : '';
     const mark = `chat:${wire.chatCreatedAt}:${wire.chatRef}${task}`;
     if (markOf.test(mark)) return mark;
@@ -79,7 +87,9 @@ export function otherChat(db: Db): (wire: Wire) => boolean {
       if (typeof row?.conversation_id === 'string' && apart.has(row.conversation_id)) return true;
       if (k !== 'tasks' || roomRef === undefined || !isStamp(id)) return false;
       const task = taskAt(db, id);
-      if (task !== undefined) return !!row && task !== row.created_at;
+      // A restored counter can give two different tasks the same number. On removal the
+      // row is gone, but a new sender keeps its creation time, even on a separate page.
+      if (task !== undefined) return row ? task !== row.created_at : Number.isSafeInteger(roomTaskAt) && task !== roomTaskAt;
       // Even a task removal in the feed would make this chat a room (deleted-chats.ts).
       const here = localChat(db, id);
       return !!here && here.chat_ref !== roomRef;

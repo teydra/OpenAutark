@@ -279,12 +279,14 @@ export class Feed {
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
       const removed = table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1);
+      // A task can be deleted without ever opening its room. Its own beginning survives in the removal.
+      const taskMark = table.name === 'tasks' ? `UPDATE feed SET h = 'task:' || OLD.created_at WHERE kind = 'tasks' AND id = OLD.id;` : '';
       const chatMark = table.name === 'messages' || table.name === 'chat_notes'
         ? `UPDATE feed SET h = COALESCE(
              (SELECT ${identity('c')} FROM conversations c WHERE c.id = OLD.conversation_id),
              (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
            WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + chatMark);
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + taskMark + chatMark);
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(
