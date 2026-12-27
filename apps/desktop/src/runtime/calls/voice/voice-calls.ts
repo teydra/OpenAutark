@@ -338,10 +338,7 @@ export class VoiceCalls {
     return held.sink;
   }
 
-  /**
-   * The session's events: the caller's listener and the watchers, then its sink. A late event of a replaced session – another
-   * voice took its place, or an engine session a renewal replaced (`gen`) – goes nowhere.
-   */
+  /** Listeners before the sink. Ignore late events after a switch or renewal (gen). */
   private events(held: Held, candidate: EngineCandidate, gen: number): LiveVoiceEvents {
     const live = () => (this.places.has(held) && !held.closed && held.gen === gen ? held : undefined);
     const to = <K extends keyof LiveVoiceEvents>(name: K) => ((...args: unknown[]) => {
