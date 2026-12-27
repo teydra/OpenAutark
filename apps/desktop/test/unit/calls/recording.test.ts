@@ -357,7 +357,7 @@ test('14.1.39: a disk that filled up before the message: the speakers\' files ar
 test('14.1.39: a cut file is still named after a restart', () => within(async (h) => {
   const { id } = await recorded(h);
   await own(h, id, 1);
-  h.state.free = ROOM_MIN;
+  h.state.free = ROOM_MIN + 3 * webm().length; // room for the mix, not for more of a speaker file
   await own(h, id, 1);
   h.recordings.close();
   h.state.free = ROOM_MIN * 4;
