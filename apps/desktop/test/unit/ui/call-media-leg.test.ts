@@ -1078,3 +1078,33 @@ test('media leg: a microphone picked while the ended one is opened again stays',
   assert.equal(h.mics.at(-1)!.stream.tracks[0].stopped, true, 'the late default is closed again');
   leg.stop();
 });
+
+for (const fails of [false, true]) {
+  test(`media leg: ended timer waits for a slow microphone pick that ${fails ? 'fails' : 'succeeds'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const h = harness();
+    const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+    await leg.start();
+    const open = h.deps.mic;
+    let attempts = 0;
+    let resume!: () => void;
+    h.deps.mic = async (constraints) => {
+      if (++attempts === 1) {
+        await new Promise<void>((done) => { resume = done; });
+        if (fails) throw new Error('device busy');
+      }
+      return open(constraints);
+    };
+    h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+    const picked = leg.setInput(undefined);
+    t.mock.timers.tick(2_000);
+    assert.equal(attempts, 1, 'no duplicate open while the picked device is pending');
+    resume();
+    if (fails) await assert.rejects(picked, /device busy/);
+    else await picked;
+    for (let round = 0; round < 20; round++) await Promise.resolve();
+    assert.equal(attempts, fails ? 2 : 1);
+    assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0]);
+    leg.stop();
+  });
+}

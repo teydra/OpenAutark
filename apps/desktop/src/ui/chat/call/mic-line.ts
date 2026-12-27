@@ -16,7 +16,7 @@ export function audioSender(peer: LegPeer | null): LegSender | undefined {
 
 /** An ended microphone's successor: the chosen one, the default when that one does not open. `take` puts it in use and says
  *  whether it did; the choice is forgotten only then. Neither opens: it rejects, and the choice stays. */
-export async function openAgain(open: (constraints: MediaTrackConstraints) => Promise<MediaStream>, take: (next: MediaStream) => Promise<boolean>): Promise<void> {
+async function openAgain(open: Open, take: (next: MediaStream) => Promise<boolean>): Promise<void> {
   const input = audioChoice().input;
   let other = false;
   const next = await open(inputConstraints(input)).catch((error: unknown) => {
@@ -27,14 +27,48 @@ export async function openAgain(open: (constraints: MediaTrackConstraints) => Pr
   if (await take(next) && other && audioChoice().input === input) rememberAudio({ input: undefined });
 }
 
+type Open = (constraints: MediaTrackConstraints) => Promise<MediaStream>;
+type Take = (next: MediaStream, wanted: boolean) => Promise<boolean>;
+
 export class MicLine {
   private readonly coming = new Set<MediaStreamTrack>();
   private unwatch?: () => void;
+  private readonly open: Open;
+  private readonly take: Take;
+  private picks = 0;
+  private picking = false;
+  private retry = false;
 
-  /** Watches the microphone in use: it ended by itself, `again` runs (gone-devices.ts). One watch at a time. */
-  watch(stream: MediaStream, again: () => void): void {
+  constructor(open: Open, take: Take) {
+    this.open = open;
+    this.take = take;
+  }
+
+  /** A slow explicit pick wins over the ended timer. If it fails, do not lose the deferred recovery. */
+  async pick(input: string | undefined): Promise<void> {
+    const pick = ++this.picks;
+    this.picking = true;
+    try {
+      await this.take(await this.open(inputConstraints(input)), pick === this.picks);
+    } finally {
+      if (pick === this.picks) {
+        this.picking = false;
+        if (this.retry) this.again();
+      }
+    }
+  }
+
+  watch(stream: MediaStream): void {
     this.unwatch?.();
-    this.unwatch = whenEnded(stream, again);
+    this.retry = false;
+    this.unwatch = whenEnded(stream, () => this.again());
+  }
+
+  private again(): void {
+    if (this.picking) { this.retry = true; return; }
+    this.retry = false;
+    const pick = ++this.picks;
+    void openAgain(this.open, (next) => this.take(next, pick === this.picks)).catch(() => undefined);
   }
 
   /** Puts `next` on `peer`'s line; false: not `wanted`, nowhere to go or no longer `open` (hung up), and it is closed. */
@@ -64,6 +98,8 @@ export class MicLine {
 
   /** Hung up: no microphone on its way stays open, and the one in use is watched no longer. */
   close(): void {
+    this.retry = false;
+    this.picks++;
     this.unwatch?.();
     for (const track of this.coming) track.stop();
   }
