@@ -166,7 +166,10 @@ export interface MyLoadNo {
 export type MyLoadResult = { ok: true; id: string; loading?: true } |
   { reason: 'window'; company: string | null } | (MyLoadNo & { on: string });
 export interface MyLoads {
-  older?: string[]; loads: MyLoad[]; waiting: Array<{ key: string; by: string }> }
+  older?: string[];
+  loads: MyLoad[];
+  waiting: Array<{ key: string; by: string; byName?: string }>;
+}
 
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
 export type LineWish =

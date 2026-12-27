@@ -10,7 +10,8 @@
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button, Spinner } from '../lib/ui.tsx';
-import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, stopOffer, type OfferRow } from '../settings/company-offers.ts';
+import { loadNews, olderText } from '../settings/company-load.ts';
+import { addingOne, addOffer, askForOffer, canAdd, oldOffer, missedOffer, offerLine, offersFailed, offerSteps, openAdded, stopOffer, type OfferRow } from '../settings/company-offers.ts';
 import { act } from '../settings/controls.tsx';
 import { Badge } from './LocalProfile.tsx';
 
@@ -42,6 +43,8 @@ export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () =>
           </Fragment>
         ))}
       </div>}
+      {loadNews.value.older?.filter((name) => !rows.some((row) => oldOffer(row) && row.on === name)).map((name) =>
+        <p class="company-tiles-none">{olderText(name)}</p>)}
     </>
   );
 }
@@ -50,7 +53,7 @@ export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () =>
 function Strip({ row, close, onAdd }: { row: OfferRow; close: () => void; onAdd: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const since = useRef(Date.now());
-  const now = row.own ? undefined : offerSteps.value.get(row.key);
+  const now = offerSteps.value.get(row.key);
   const [stop, setStop] = useState<string>();
   const confirm = !!stop && stop === row.load?.operation && now?.at !== 'in';
   useLayoutEffect(() => { // in sight, where the menu scrolls
@@ -68,7 +71,9 @@ function Strip({ row, close, onAdd }: { row: OfferRow; close: () => void; onAdd:
         void act(() => stopOffer(row), 'Could not stop adding the company');
       })}>{confirm ? 'Stop adding' : 'Stop'}</Button>}
       {confirm && <Button role="menuitem" class="small" onClick={press(() => setStop(undefined))}>Keep loading</Button>}
-      {!confirm && canAdd(row, now) && <Button role="menuitem" variant="primary" class="small" disabled={addingOne()} onClick={press(() => { onAdd(); void addOffer(row); })}>Add to this device</Button>}
+      {!confirm && canAdd(row, now) && <Button role="menuitem" variant="primary" class="small" disabled={addingOne()} onClick={press(() => { onAdd(); void addOffer(row); })}>{oldOffer(row) ? 'Add with Accept' : 'Add to this device'}</Button>}
+      {!confirm && now?.at === 'failed' && now.join && <Button role="menuitem" class="small" onClick={press(() => { onAdd(); void askForOffer(row); })}>Ask to join</Button>}
+      {!confirm && now?.at === 'elsewhere' && <Button role="menuitem" class="small" onClick={press(() => { close(); void act(() => openAdded(now.company), 'Could not open the window'); })}>Show</Button>}
       {now?.at === 'in' && <Button role="menuitem" variant="primary" class="small" onClick={press(() => { close(); void act(() => openAdded(now.id), 'Could not open the company'); })}>Open</Button>}
     </div>
   );

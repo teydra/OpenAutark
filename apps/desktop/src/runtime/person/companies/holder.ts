@@ -158,7 +158,9 @@ export class LoadHolder {
     const { app, person, store, claims, loads } = this.#home;
     if (this.#closed || !belongs(app, person) || store.look().is !== 'in') return { loads: [], waiting: [] };
     const older = this.#home.companies.older();
-    return { loads: loads.all(), waiting: claims.waiting(), ...(older.length ? { older } : {}) };
+    const { cards } = this.#home.myId.kept();
+    const waiting = claims.waiting().map(({ key, by }) => ({ key, by, ...(cards[by]?.name ? { byName: cards[by]?.name } : {}) }));
+    return { loads: loads.all(), waiting, ...(older.length ? { older } : {}) };
   }
 
   mine(key: string, by: string, press: Press): boolean {

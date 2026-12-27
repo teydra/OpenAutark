@@ -18,6 +18,8 @@ import type { Speaker } from './bar.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
+import { loadNews } from '../../settings/company-load.ts';
+import { LoadNotices } from './LoadNotices.tsx';
 import { hasLeft, leaveRequest, loadMyId, myId, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
 import { askTitle, QUIET } from './words.ts';
 
@@ -158,6 +160,9 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   };
   const shown = view();
   const sections: MenuSection[] = [];
+  if (state?.is === 'in' && (loadNews.value.loads.length || loadNews.value.waiting.length)) {
+    sections.push({ items: [], above: <LoadNotices state={state} show={speaker?.show} remove={(device) => { setRemoving(device); add('remove'); }} /> });
+  }
   if (news || state?.quiet) {
     sections.push({ items: [], above: <>
       {news && <button type="button" role="menuitem" class="menu-item my-id-line" onClick={() => add('account')}>{news}</button>}

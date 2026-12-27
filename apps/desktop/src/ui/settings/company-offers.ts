@@ -12,6 +12,10 @@ import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Offer } from '../../shared/model/remote.ts';
 import { MY_ID_ON, type MyCompany } from '../../shared/model/my-id.ts';
+import { codeLink, companyIdOf } from '../../shared/company/index.ts';
+import { askMyId, myIdHere } from '../shell/my-id/door.ts';
+import { myId } from '../shell/my-id/state.ts';
+import { loadNews, loadStep, NOT_ADDED, OTHER_USER, ownLine } from './company-load.ts';
 import { knownUser } from '../../shared/model/companies.ts';
 import { deviceList } from '../lib/devices.ts';
 import { platform } from '../lib/platform.ts';
@@ -24,33 +28,44 @@ import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 /** One company to add; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
 export interface OfferRow { own?: true; key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number; load?: Offer['load'] }
 /** What the tap on a row came to: on its way (`slow`: for a while now), waiting until its code is typed on the other device (the phone app asked and shows the code itself; `digits`: the one of an app that does not), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
-export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
+export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window'; on?: string } | { at: 'elsewhere'; company: string | null } | { at: 'in'; id: string } | { at: 'failed'; text: string; blocked?: true; join?: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
 const legacyRows = signal<OfferRow[] | undefined>(undefined);
 const ownRows = signal<MyCompany[]>([]);
+const scanning = signal(false);
 
 /** The menu alone shows the person line. The one company has one tile, even when it came both ways. */
 export function menuRows(offers: OfferRow[] | undefined, own: MyCompany[], enabled: boolean): OfferRow[] | undefined {
-  if (!enabled || !own.length) return offers;
+  if (!enabled) return offers;
+  // A local person reservation never falls through to the legacy button, even for one frame.
+  offers = offers?.filter((row) => !row.load?.person);
+  if (!own.length) return offers;
   const keys = new Set(own.map(({ key }) => key));
-  return [...own.map((row): OfferRow => ({ ...row, own: true })), ...(offers ?? []).filter(({ key }) => !keys.has(key))];
+  return [...own.map((row): OfferRow => {
+    const old = offers?.find((offer) => offer.key === row.key);
+    return { ...row, own: true, ...(old?.again ? { again: true } : {}) };
+  }), ...(offers ?? []).filter(({ key }) => !keys.has(key))];
 }
 
 export const offerRows = MY_ID_ON ? signal<OfferRow[] | undefined>(undefined) : legacyRows;
-if (MY_ID_ON) effect(() => { offerRows.value = menuRows(legacyRows.value, ownRows.value, true); });
+if (MY_ID_ON) effect(() => {
+  const active = !phone() && myIdHere() && myId.value?.is === 'in';
+  const rows = menuRows(legacyRows.value, active ? ownRows.value : [], true);
+  offerRows.value = active && !rows?.length && scanning.value ? undefined : rows;
+});
 export const offersFailed = signal<string | null>(null);
 export const offerSteps = signal<Steps>(new Map());
 
-const phone = (): boolean => platform !== 'desktop';
+function phone(): boolean { return platform !== 'desktop'; }
 /** Whether the phone app offers companies (its 'status' says offers:true; an older app shows none). */
 export const phoneOffers = (): boolean => phoneStatus.value !== null && nativeCan('offers');
 /** Whether this window may see and add them: the one condition for the tiles. A colleague's browser session has none. */
 export const offersHere = (): boolean => (platform === 'desktop' ? can('companies.offers') : phoneOffers());
 
 /** The rows hold still: what is shown keeps its place, and one just added stays with its "Open". */
-export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): OfferRow[] {
+export function keepRows<T extends OfferRow>(shown: T[], offers: T[], steps: Steps): T[] {
   const now = new Map(offers.map((offer) => [offer.key, offer]));
   const held = (key: string): boolean => ['busy', 'in'].includes(steps.get(key)?.at ?? '');
   const kept = shown.filter(({ key }) => now.has(key) || held(key)).map((row) => now.get(row.key) ?? row);
@@ -60,9 +75,10 @@ export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): O
 
 /** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
 export function takeOffers(offers: OfferRow[]): void {
-  const offered = new Set(offers.map((offer) => offer.key));
-  for (const key of missed) if (!offered.has(key)) missed.delete(key); // nothing is left to say of it
-  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
+  const offered = new Set(offers.filter((row) => !row.load?.person).map((offer) => offer.key));
+  const person = new Set(ownRows.peek().map(({ key }) => key));
+  for (const key of missed) if (!offered.has(key) && !person.has(key)) missed.delete(key); // nothing is left to say of it
+  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => person.has(key) || (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
   legacyRows.value = keepRows(legacyRows.peek() ?? [], offers, steps);
   offerSteps.value = steps;
   offersFailed.value = null;
@@ -76,7 +92,7 @@ export const missedOffer = (): string | undefined => [...missed][0];
 const tell = (key: string, needed: boolean): void => { if (needed && !inSight) missed.add(key); else missed.delete(key); };
 
 function step(key: string, to: OfferStep | undefined): void {
-  tell(key, to?.at === 'failed' || to?.at === 'asking');
+  tell(key, to?.at === 'failed' || to?.at === 'asking' || to?.at === 'elsewhere');
   const steps = new Map(offerSteps.peek());
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
@@ -114,7 +130,6 @@ export function parseOffers(msg: Record<string, unknown>): OfferRow[] {
   return [...out.values()];
 }
 
-const NOT_ADDED = 'This company could not be added now. Try again in a moment.';
 
 /** The app's word on a tap. */
 export function takeAdded(msg: Record<string, unknown>): void {
@@ -171,18 +186,35 @@ const ADDING_LOOK_MS = 5_000;
 
 /** Keeps the rows fresh while they are `shown`: it looks at once, when a device comes or goes, and by the timer. */
 export function useOffers(shown: boolean): void {
+  const person = MY_ID_ON && shown && !phone() && myIdHere() && myId.value?.is === 'in';
   useEffect(() => {
-    if (!MY_ID_ON || phone() || !shown) return undefined;
+    if (!person) return undefined;
+    scanning.value = true;
+    const finish = setTimeout(() => { scanning.value = false; }, 6_000);
     let look = 0;
     const read = async () => {
       const now = ++look;
-      const rows = await rpc.call('myId.companies').catch(() => []);
-      if (now === look) ownRows.value = rows;
+      try {
+        const [rows, news] = await Promise.all([askMyId('myId.companies'), askMyId('myId.loads')]);
+        if (now !== look) return;
+        const before = ownRows.peek();
+        const through = before.filter((row) => row.load && !rows.some((offer) => offer.key === row.key));
+        if (through.length) {
+          const { companies } = await rpc.call('companies.list');
+          if (now !== look) return;
+          for (const { key, load } of through) {
+            if (load && companies.some((entry) => entry.id === load.id && !entry.loading)) step(key, { at: 'in', id: load.id });
+          }
+        }
+        if (rows.length) scanning.value = false;
+        loadNews.value = news;
+        ownRows.value = keepRows(before, rows, offerSteps.peek());
+      } catch { /* a transient error must not route a tap over a company instead */ }
     };
     void read();
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void read(); }, 2_000);
-    return () => { ++look; clearInterval(timer); ownRows.value = []; };
-  }, [shown]);
+    return () => { ++look; clearInterval(timer); clearTimeout(finish); scanning.value = false; ownRows.value = []; loadNews.value = { loads: [], waiting: [] }; };
+  }, [person]);
   const online = shown ? deviceList.items.value.filter((device) => device.status === 'online').map((device) => device.id).join() : '';
   useEffect(() => {
     if (!shown) return undefined;
@@ -227,17 +259,43 @@ async function askToJoin(code: string): Promise<void> {
 }
 
 /** Whether "Add to this device" stands beside a company: not while its device is offline, an Accept is awaited or it is in. */
-export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean => !row.own && (!row.load || (row.load.stage === 'asking' && !row.load.retryHint)) && !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
+export const oldOffer = (row: OfferRow): boolean => !row.own && !row.load && !phone() && myIdHere() && myId.value?.is === 'in';
+
+export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean =>
+  (!row.own || (!phone() && myIdHere() && myId.value?.is === 'in')) && !(now?.at === 'failed' && now.blocked) && now?.at !== 'elsewhere' &&
+  (!row.load || (row.load.stage === 'asking' && !row.load.retryHint)) && !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
 
 /** "Add to this device". */
 export async function addOffer(row: OfferRow): Promise<void> {
-  if (row.own) return; // the person line has its own tap, never via companies.addHere
   const { key } = row;
   const now = offerSteps.peek().get(key);
   if (!canAdd(row, now) || addingOne()) return;
   begin(key);
   if (phone()) {
     if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
+    return;
+  }
+  if (row.own || oldOffer(row)) {
+    try {
+      if (!row.own) {
+        // A legacy offer gives the key. Request the ordinary Accept, never a silent admission.
+        await askToJoin(codeLink(await companyIdOf(key), key));
+        step(key, { at: 'window', on: row.on });
+      } else {
+        const result = await askMyId('myId.load', { key });
+        if ('ok' in result) {
+          if (result.loading) ownRows.value = ownRows.peek().map((item) => item.key !== key ? item :
+            { ...item, adding: undefined, load: { id: result.id, person: true, stage: 'filling' } });
+          step(key, result.loading ? undefined : { at: 'in', id: result.id });
+        } else {
+          if (result.reason === 'accept' && result.code) await askToJoin(result.code);
+          step(key, loadStep(row.name, result));
+        }
+      }
+    } catch (error) {
+      step(key, errorText(error) === OTHER_USER ? { at: 'failed', text: OTHER_USER, blocked: true } : { at: 'failed', text: NOT_ADDED });
+    }
+    void lookForOffers();
     return;
   }
   try {
@@ -251,24 +309,40 @@ export async function addOffer(row: OfferRow): Promise<void> {
   void lookForOffers();
 }
 
+/** A refusal offers the ordinary join, not another silent tap. */
+export async function askForOffer(row: OfferRow): Promise<void> {
+  const got = offerSteps.peek().get(row.key);
+  if (!row.own || phone() || !myIdHere() || got?.at !== 'failed' || !got.join) return;
+  begin(row.key);
+  try { await askToJoin(got.join); step(row.key, { at: 'window' }); }
+  catch { step(row.key, got); }
+}
+
 /** Only desktop offers have a local load. The other window may have finished it since it was shown. */
 export async function stopOffer({ key, load }: OfferRow): Promise<void> {
   if (phone() || !load?.operation) return;
   try {
-    await rpc.call('myId.stopLoad', { id: load.id, key, operation: load.operation });
+    const params = { id: load.id, key, operation: load.operation };
+    if (load.person) await askMyId('myId.stopLoad', params);
+    else await rpc.call('myId.stopLoad', params);
     step(key, undefined);
   } finally { void lookForOffers(); }
 }
 
 /** "Open" beside a company that is in now. */
-export async function openAdded(id: string): Promise<void> {
-  if (phone()) switchCompany(id);
+export async function openAdded(id: string | null): Promise<void> {
+  if (phone()) { if (id) switchCompany(id); }
   else await rpc.call('companies.open', { id });
 }
 
 /** The line in the strip of a company's tile. */
 export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
-  if (row.load && now?.at !== 'in') {
+  if (row.own) {
+    const line = ownLine(row, now, !!(now?.at === 'busy' && now.slow) || (row.adding ?? 0) >= SLOW_MS);
+    if (line) return line;
+  }
+  if (oldOffer(row) && row.on && !row.off && !now) return `Update Autark on ${row.on} to add ${row.name} with one tap.`;
+  if (row.load && now?.at !== 'in' && now?.at !== 'window') {
     if (row.load.stage === 'busy') return 'This company is busy. Please try again in a moment.';
     if (row.load.stage === 'asking' && !isAdding(row, now)) {
       if (row.load.retryHint) return row.load.retryHint;
