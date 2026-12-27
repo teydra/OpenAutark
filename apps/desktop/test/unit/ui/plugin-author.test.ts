@@ -20,7 +20,7 @@ import { build, test } from '../../helpers/esbuild-gate.ts';
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = new RegExp(`(${[
   'chat/(MessageItem|PluginByline|ReplyQuote|TaskStart)\\.tsx', 'chat/(row-preview|message-rows|task-start)\\.ts', 'boot/plugin-authors\\.ts',
-  'lib/(avatar|ui)\\.tsx', 'lib/(store|chat-lines|chat-order|chat-naming|people|self-identity|task-map|day-store|app-card|member-page|plugin-author|format)\\.ts',
+  'lib/(avatar|ui)\\.tsx', 'lib/(store|chat-map|chat-lines|chat-order|chat-naming|people|self-identity|task-map|day-store|app-card|member-page|plugin-author|format)\\.ts',
   'plugins/(PluginIcon\\.tsx|icon-kind\\.ts)', 'tasks/(TaskFacts|TodoRow)\\.tsx', 'tasks/when-text\\.ts', 'team/(people-model|model)\\.ts',
 ].join('|').replaceAll('/', '[\\\\/]')})$`);
 const STUBS: Record<string, string> = {

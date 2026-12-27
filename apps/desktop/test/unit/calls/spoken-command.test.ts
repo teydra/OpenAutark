@@ -490,11 +490,11 @@ test('a "no" or a "wait" behind the answer to a question back takes it back: nob
     }
     for (const words of ['No, the second one.', 'Nein, die zweite.', 'No, no, the second one.', 'No, no, Hanna.', 'Nein, Hanna.']) assert.equal((await read({ words, places: true, asked }, /Hanna/.test(words) ? says(asked.action, 'Hanna') : nobody)).kind, asked.action === 'call' ? 'call' : 'send', `${words}: ahead of the name it only corrects`);
   }
-  assert.deepEqual(await read({ words: 'Hanna. No.', places: true, asked: { action: 'call', among: ['c-thomas'] } }, says('call', 'Hanna')), { kind: 'ask', action: 'call', among: [hanna] }, 'somebody the question was not about');
+  assert.deepEqual(await read({ words: 'Hanna. No.', places: true, asked: { action: 'call', among: ['c-thomas'] } }, says('call', 'Hanna')), { kind: 'ask', action: 'call', among: [hanna], byModel: true }, 'somebody the question was not about');
   const one = { action: 'call' as const, among: ['c-thomas'] };
   for (const asked of [one, { ...one, action: 'tell' as const, text }]) {
     for (const words of ['Yes, Thomas. Wait.', 'Ja, Thomas. Moment.', 'Thomas. Wait.', 'Okay, Thomas, wait.']) {
-      assert.deepEqual(await read({ words, places: true, asked }, says(asked.action, 'Thomas')), { ...asked, kind: 'ask', among: [thomas] }, `${asked.action}: ${words}`);
+      assert.deepEqual(await read({ words, places: true, asked }, says(asked.action, 'Thomas')), { ...asked, kind: 'ask', among: [thomas], byModel: true }, `${asked.action}: ${words}`);
     }
     assert.deepEqual(await read({ words: 'Okay, Thomas, stop.', places: true, asked }, says(asked.action, 'Thomas')), { kind: 'stop' });
     assert.equal((await read({ words: 'Yes, Thomas.', places: true, asked })).kind, asked.action === 'tell' ? 'send' : 'call');
