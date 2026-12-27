@@ -13,6 +13,9 @@ type Row = Record<string, unknown>;
 /** A row as its model – the one reading every device uses (shared/model/from-row.ts). */
 export { toConversation, toMember };
 
+/** Per chat: the line the owner's read mark stood on, when it went from this PC as old (chat/old-lines.ts). */
+export const OLD_READ = 'old_lines_read';
+
 export class ConversationRepo {
   private readonly db: Db;
   constructor(db: Db) { this.db = db; }
@@ -178,27 +181,28 @@ export class ConversationRepo {
 
   /**
    * B-078: the members as they travel between linked PCs (devices/sync/tables.ts) – the owner's read cursor as `read_id`,
-   * the id of the last message read, since seqs are per PC (a person's cursor stays with each PC).
+   * the id of the last message read, since seqs are per PC (a person's cursor stays with each PC). When every message read went
+   * here as old, it is the one the cursor stood on: another PC may still have it, and its count of unread ones needs it.
    */
   syncMembers(conversationId: string): Row[] {
     return this.db.all<Row>(
-      `SELECT m.member_id, m.kind, m.role, m.joined_at, m.left_at, CASE WHEN m.member_id = 'human' THEN (SELECT x.id FROM messages x
-         WHERE x.conversation_id = m.conversation_id AND x.seq <= m.read_seq ORDER BY x.seq DESC LIMIT 1) END AS read_id
-       FROM members m WHERE m.conversation_id = ? ORDER BY m.member_id`, [conversationId],
+      `SELECT m.member_id, m.kind, m.role, m.joined_at, m.left_at, CASE WHEN m.member_id = 'human' THEN ifnull((SELECT x.id FROM messages x
+         WHERE x.conversation_id = m.conversation_id AND x.seq <= m.read_seq ORDER BY x.seq DESC LIMIT 1),
+         (SELECT json_extract(value, '$') FROM kv WHERE ns = ? AND key = m.conversation_id)) END AS read_id
+       FROM members m WHERE m.conversation_id = ? ORDER BY m.member_id`, [OLD_READ, conversationId],
     ).map(({ read_id, ...member }) => (read_id ? { ...member, read_id } : member));
   }
 
   /**
-   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here,
-   * 'ahead' when a later line is read here. `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
+   * B-078: a read cursor from another PC – onto that message's seq here, never back; 'missing' when the message is not here.
+   * `on`: where the person read, as that PC says it (`readOn`, the device already this PC's row id).
    */
-  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'ahead' | 'missing' {
+  takeRead(conversationId: string, memberId: string, messageId: string, on?: readonly unknown[]): 'moved' | 'kept' | 'missing' {
     const seq = this.seqOf(conversationId, messageId);
     if (seq === undefined) return 'missing';
     const moved = this.advanceRead(conversationId, memberId, seq);
     this.takeOn(conversationId, memberId, on);
-    if (moved) return 'moved';
-    return this.db.get('SELECT 1 FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq > ? AND x.seq <= m.read_seq WHERE m.conversation_id = ? AND m.member_id = ?', [seq, conversationId, memberId]) ? 'ahead' : 'kept';
+    return moved ? 'moved' : 'kept';
   }
 
   /** Moves the cursor onto `seq` only when the member had seen everything before it. */

@@ -6,7 +6,7 @@
 // Owns: this exchange as the asking side has it. Never: what is made of the list, when it is asked.
 
 import { utf8 } from '../../../shared/bytes.ts';
-import { ASK_INFO, sealJson, toBox } from '../../../shared/link/index.ts';
+import { openTalk, sealJson } from '../../../shared/link/index.ts';
 import type { MyDeviceKind } from '../../../shared/model/my-id.ts';
 import type { Entries } from '../../../shared/person/index.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -34,7 +34,7 @@ export async function askList({ found, pub, kind, key, sign, timers, way }: List
   const device = found.person.devices.find((one) => one.pub === pub);
   if (!device) return { is: 'silent' };
   try {
-    const { e, cipher } = await toBox(device.box, ASK_INFO);
+    const { e, cipher } = await openTalk(device.box);
     const c = await sealJson(cipher, { v: VERSION, kind, again: { key, sig: sign(utf8(againText(found.person.root, pub, key, e))) } });
     const talk = new SealedTalk(await found.ask(device.fp, { e, c }), cipher);
     talk.expect(LONG);

@@ -17,7 +17,8 @@ const PC_ASKS: Ask = { who: ['human:ceo', 'human:ceo'] };
 
 /** A PC with a chat, and a device of its owner's that asks it; `files`: notes that many lines of a kind no phone keeps. */
 async function company(kind: DeviceEntry['kind'], pageSize: number) {
-  const pc = makePc(new Net(), 'dev_a', { pageSize, more: [slow('many-files', { keys: () => [] })] });
+  // Stub the manifest, not the rule for sharing it: 'file' goes between CEO PCs, an unknown kind does not.
+  const pc = makePc(new Net(), 'dev_a', { pageSize, more: [slow('file', { keys: () => [] }), slow('many-files', { keys: () => [] })] });
   pc.repo.upsert(record(APP, { kind: kind === 'web' ? 'browser' : kind }));
   pc.numbers.know({ list: 'devices', entry: { n: 2, user: 1, kind, name: APP, key: `key_${APP}`, commOnly: false, addedAt: pc.h.clock.now() } });
   pc.h.org.add(agent('ag_mara', 'Mara'));
@@ -27,7 +28,7 @@ async function company(kind: DeviceEntry['kind'], pageSize: number) {
   return {
     pc,
     say: (body: string) => pc.h.chats.send({ conversationId: chat.id, authorId: 'human', body }),
-    files: (count: number) => { for (let i = 0; i < count; i++) pc.sync.core.feed.touch('many-files', `f${++made}`, { gone: false, h: 'h', by: 'dev_a' }); },
+    files: (count: number) => { for (let i = 0; i < count; i++) pc.sync.core.feed.touch('file', `f${++made}`, { gone: false, h: 'h', by: 'dev_a' }); },
     ask: (ask: Ask) => pc.sync.core.serve(ask, APP) as Promise<Page>,
   };
 }
@@ -103,18 +104,20 @@ test('a line noted while an answer is being read comes with the next one', async
 test('another PC gets the lines of every kind, page by page as before', async () => {
   const { pc, say, files, ask } = await company('pc', 10);
   files(25); say('one');
+  pc.sync.core.feed.touch('many-files', 'unknown', { gone: false, h: 'h', by: 'dev_a' });
   await pc.sync.core.ready;
-  const got: string[] = [];
+  const got: Page['rows'] = [];
   let pages = 0;
   for (let at: Ask = PC_ASKS; ;) {
     const page = await ask(at);
     pages++;
-    got.push(...page.rows.map((row) => row.k));
+    got.push(...page.rows);
     if (!page.more) break;
     at = { ...PC_ASKS, after: page.next, epoch: page.epoch };
   }
-  assert.equal(got.filter((kind) => kind === 'many-files').length, 25);
-  assert.ok(got.includes('messages'));
+  assert.deepEqual(got.filter((row) => row.k === 'file').map((row) => row.id), Array.from({ length: 25 }, (_, i) => 'f' + (i + 1)));
+  assert.ok(!got.some((row) => row.k === 'many-files'));
+  assert.ok(got.some((row) => row.k === 'messages' && row.s?.body === 'one'));
   assert.ok(pages >= 3, `${pages} pages`);
   pc.detach();
 });

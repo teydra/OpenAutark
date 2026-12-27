@@ -64,11 +64,11 @@ function Digits(props: { digits: string }) {
   );
 }
 
-function Stopped(props: { joining: MyIdJoining; instead: boolean }) {
+function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean }) {
   const form = useSubmit();
   const { again, stop } = props.joining;
   const waits = !usePassed(again ?? 0);
-  const { line, button } = stopOf(stop!, onPhone(), again && waits ? time(again) : undefined);
+  const { line, button } = stopOf(stop!, onPhone(), again && waits ? time(again) : undefined, props.left);
   return (
     <div class="my-id-stopped">
       <p data-first tabIndex={-1} role="alert">{whole(line)}</p>
@@ -83,14 +83,15 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean }) {
 
 export function ConnectView(props: { state: MyId; onBack: () => void }) {
   const { joining } = props.state;
-  const stop = joining?.stop && stopOf(joining.stop, onPhone());
+  const left = props.state.is === 'left';
+  const stop = joining?.stop && stopOf(joining.stop, onPhone(), undefined, left);
   const types = !joining || stop?.next === 'type';
   return (
     <>
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
         {types ? <NumberForm key={joining?.stop ?? ''} state={props.state} said={stop?.line} />
-          : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} />
+          : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} left={left} />
             : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Connected. Your devices are on their way.</p>
               : joining!.digits ? <Digits digits={joining!.digits} />
                 : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? 'Waiting for your other device' : 'Looking for your other device'}</p>}

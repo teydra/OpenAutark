@@ -31,7 +31,7 @@ const STUBS: Record<string, string> = {
     export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
   'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
   'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);`,
-  'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none;
+  'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none; export const NO_RESET = ''; export const planReset = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',

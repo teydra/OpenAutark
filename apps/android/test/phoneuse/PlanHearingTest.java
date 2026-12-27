@@ -35,6 +35,8 @@ public final class PlanHearingTest {
         boolean refuse;
         boolean hears;
         long expiresAt;
+        /** What names the login's account; null: a PC from before it sent that. */
+        List<Object> names = List.of();
         /** The expiry of a login Codex renewed there; 0: it has none to give, -1: the one it has already. */
         long renewedUntil = -1;
         /** Runs once while an ask waits for this PC's answer. */
@@ -48,6 +50,7 @@ public final class PlanHearingTest {
             Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("token", "tok-" + asks.size());
             answer.put("accountId", "acct-test");
+            if (names != null) answer.put("names", names);
             answer.put("expiresAt", (double) expiresAt);
             if (language != null) answer.put("language", language.substring(0, 2));
             if (hears) answer.put("hearing", Json.map("model", "model-that-hears", "system", "The rules.\nNames: Tomasz"));
@@ -94,6 +97,7 @@ public final class PlanHearingTest {
         left();
         removed();
         told();
+        accountName();
         System.out.println("PlanHearingTest: " + assertions + " assertions passed");
     }
 
@@ -799,6 +803,35 @@ public final class PlanHearingTest {
     }
 
     private static PlanHearing hearing(Pc pc, long now) { return new PlanHearing(pc, new Http(), () -> now); }
+    /** The plan's dictation writes the login's own name for a pause; it goes before and after the words (26.12.2026). */
+    private static void accountName() throws Exception {
+        PlanHearing.forgetAll();
+        Kept keep = new Kept();
+        Pc pc = pc("name", NOW + 10 * DAY);
+        pc.names = null;
+        String[] written = { "Muster Lernraum. Und diese Liste bitte.", "Und diese Liste bitte. Muster Lernraum.",
+                "Schick das an Muster Lernraum.", "Muster Lernraum?", "Ist das fertig? Muster Lernraum. Dann weiter.",
+                "Muster.", "Wir fragen Dr. Muster Lernraum.", "Muster Lernraum.",
+                "Ja. Muster Lernraum.", "Mein Name ist:\nMuster Lernraum" };
+        Http http = new Http().answer(200, Json.write(Json.map("text", written[0])));
+        for (String words : written) http.answer(200, Json.write(Json.map("text", words)));
+        PlanHearing hearing = new PlanHearing(pc, http, () -> NOW, keep);
+        check(written[0].equals(hearing.hear(WAV, "audio/wav", "de")), "a PC from before: the words as written");
+        pc.names = List.of("lernraummuster");
+        hearing.upToDate();
+        hearing.upToDate();
+        check(pc.asks.size() == 2, "a login without the names is asked for once more");
+        String[] meant = { "Und diese Liste bitte.", "Und diese Liste bitte.", written[2], written[3], written[4], written[5], written[6], "", "Ja.", written[9] };
+        for (int i = 0; i < written.length; i++) {
+            String text = hearing.hear(WAV, "audio/wav", "de");
+            check(meant[i].equals(text), written[i] + " -> " + text);
+        }
+        PlanHearing.forgetAll();
+        Http later = new Http().answer(200, Json.write(Json.map("text", written[0])));
+        check(meant[0].equals(new PlanHearing(pc, later, () -> NOW, keep).hear(WAV, "audio/wav", "de")) && pc.asks.size() == 2, "the names are kept with the login");
+        PlanHearing.forgetAll();
+    }
+
     private static void expectMissed(PlanHearing hearing, String mime, String what) throws InterruptedException {
         try { hearing.hear(WAV, mime, "de"); check(false, what + ": Missed"); }
         catch (PlanHearing.Missed missed) { check(true, what); }

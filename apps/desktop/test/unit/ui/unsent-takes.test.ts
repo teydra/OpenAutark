@@ -4,8 +4,7 @@
 // snapshot stay), a take above the size cap is not copied, and writes run in order so a quick
 // Retake never races the save before it. recordTake (recorder.ts) with a fake MediaRecorder: a
 // widget that leaves mid-recording still stores the take (and a mount right after waits for it),
-// a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event. When chats and tasks take
-// other ids (moveTakes), each take follows its own.
+// a discard mid-take stores nothing, and a take counts from the recorder's late 'start' event.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,19 +17,11 @@ const data = new Map<string, unknown>();
 let created = false;
 const later = (fn: () => void) => setTimeout(fn, 0);
 
-function listed(range: { lower: string; upper: string }, pick: (key: string) => unknown): Request {
-  const req: Request = {};
-  later(() => { req.result = [...data.keys()].filter((key) => key >= range.lower && key <= range.upper).sort().map(pick); req.onsuccess?.(); });
-  return req;
-}
-
 function objectStore(track: { pending: number; done: () => void }) {
   return {
     get(key: string) { const req: Request = {}; later(() => { req.result = data.get(key); req.onsuccess?.(); }); return req; },
     put(value: unknown, key: string) { data.set(key, value); },
     delete(key: string) { data.delete(key); },
-    getAllKeys(range: { lower: string; upper: string }) { return listed(range, (key) => key); },
-    getAll(range: { lower: string; upper: string }) { return listed(range, (key) => data.get(key)); },
     openCursor(range: { lower: string; upper: string }) {
       const req: Request = {};
       const keys = [...data.keys()].filter((key) => key >= range.lower && key <= range.upper).sort();
@@ -71,7 +62,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { TAKE_MAX_AGE_MS, TAKE_MAX_BYTES, dropTake, idbSet, loadTake, moveTakes, saveTake, sweepTakes } = await import('../../../src/ui/pwa/idb.ts');
+const { TAKE_MAX_AGE_MS, TAKE_MAX_BYTES, dropTake, idbSet, loadTake, saveTake, sweepTakes } = await import('../../../src/ui/pwa/idb.ts');
 const { endUnsaved, leftMidTake, recordTake, unsentTake } = await import('../../../src/ui/blocks/ui/recorder.ts');
 
 const take = (text: string, at = Date.now()) => ({ blob: new Blob([text], { type: 'audio/webm' }), mime: 'audio/webm', seconds: 3, at });
@@ -147,20 +138,6 @@ test('a take above the size cap is not copied and leaves no older take behind', 
   await saveTake('task_6', take('small'));
   await saveTake('task_6', { blob: { size: TAKE_MAX_BYTES + 1 } as Blob, mime: 'video/mp4', seconds: 3600, at: Date.now() });
   assert.ok(!data.has('take:task_6'), 'nothing is written for it, and the older take under that key is gone');
-});
-
-test('takes follow their chats to other ids, also where a new id was another chat\'s old one', async () => {
-  await saveTake('compose:1.1.7', take('first chat'));
-  await saveTake('compose:1.2.7', take('second chat'));
-  await saveTake('compose:4.1.7', take('another PC\'s chat'));
-  const to: Record<string, string> = { 'compose:1.1.7': 'compose:1.2.7', 'compose:1.2.7': 'compose:1.3.7' };
-  await moveTakes((key) => to[key.slice(5)] ? `take:${to[key.slice(5)]}` : key);
-  const words = async (key: string) => (await loadTake(key))?.blob.text();
-  assert.equal(await words('compose:1.1.7'), undefined, 'none stays behind');
-  assert.equal(await words('compose:1.2.7'), 'first chat');
-  assert.equal(await words('compose:1.3.7'), 'second chat');
-  assert.equal(await words('compose:4.1.7'), 'another PC\'s chat');
-  for (const id of ['1.2.7', '1.3.7', '4.1.7']) await dropTake(`compose:${id}`);
 });
 
 test('sweepTakes removes week-old takes whose widget never mounts again', async () => {

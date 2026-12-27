@@ -18,6 +18,7 @@ import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { callCompany, companyFolder } from '../../../src/runtime/root/companies.ts';
 import { NO_COMPANY, signedAs } from '../../../src/runtime/root/company-caller.ts';
 import { companiesOfUser, createLocalUser, severalUsers, usersApart } from '../../../src/runtime/root/local-users.ts';
+import { saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { bind, bindingFile } from '../../../src/runtime/root/person.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -137,9 +138,9 @@ async function pc(t: TestContext, on = true) {
 }
 
 /** Two registered users: Blue Studio and Blue Garden belong to one, Green Works to the other. */
-async function twoUsers(t: TestContext, on = true, photo?: string) {
+async function twoUsers(t: TestContext, on = true) {
   const three = await pc(t, on);
-  const blue = createLocalUser(three.studio.app, 'Dana Lane', photo).id;
+  const blue = createLocalUser(three.studio.app, 'Dana Lane').id;
   const green = createLocalUser(three.studio.app, 'Kim Reed').id;
   three.studio.belongsTo(blue);
   three.garden.belongsTo(blue);
@@ -428,7 +429,8 @@ test('the company methods: an agent and a script see their own user\'s companies
 
 test('an agent that may join profiles is offered none of another user, neither to join nor for a new company', BOUNDED, async (t) => {
   const photo = 'data:image/jpeg;base64,abcd';
-  const { studio, blue, green } = await twoUsers(t, true, photo);
+  const { studio, blue, green } = await twoUsers(t, true);
+  saveProfile(studio.app, 'Dana Lane', photo);
   type Listed = { companies: Array<{ profile?: { id: string; photo?: string }; userAdded?: true }> };
   const { companies } = await studio.rpc('companies.list', {}, AGENT, TRUST) as Listed;
   assert.deepEqual(companies.map((entry) => entry.profile?.id), [blue, blue]);

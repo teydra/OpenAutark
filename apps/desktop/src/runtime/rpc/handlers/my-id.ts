@@ -86,19 +86,25 @@ export function register(table: HandlerTable): void {
 
   table.add('myId.cancel', { agent: 'person', params: {
     type: 'object',
-    description: 'Own screen: ends this device\'s request to join.',
-    properties: {},
-  } }, (_params, ctx) => shown(ctx, service(ctx).joinCancel(requireOwnScreen(ctx.scope))));
+    description: 'Own screen: ends this device\'s request to join. With waiting, only cancel that pending entry.',
+    properties: { waiting: { type: 'string', maxLength: 64 } },
+  } }, (params, ctx) => {
+    const myId = service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    const o = input(params);
+    return shown(ctx, myId.joinCancel(press, 'waiting' in o ? text(o, 'waiting', { max: 64 }) : undefined));
+  });
 
   table.add('myId.enter', { agent: 'person', params: {
     type: 'object',
     description: 'Own screen: the two digits a new device shows, which lets it in.',
-    properties: { digits: { type: 'string', maxLength: 10 } },
+    properties: { digits: { type: 'string', maxLength: 10 }, group: { type: 'string', maxLength: 64 } },
     required: ['digits'],
   } }, async (params, ctx) => {
     const myId = service(ctx);
     const press = requireOwnScreen(ctx.scope);
-    const entered = await myId.enter(text(input(params), 'digits', { max: 10 }).trim(), press);
+    const o = input(params);
+    const entered = await myId.enter(text(o, 'digits', { max: 10 }).trim(), press, 'group' in o ? text(o, 'group', { max: 64 }) : undefined);
     return 'no' in entered ? entered : { ok: true, device: entered.name ?? (entered.kind === 'pc' ? 'PC' : 'Phone') };
   });
 
