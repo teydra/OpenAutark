@@ -247,11 +247,11 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
     if (row.load.stage === 'busy') return 'This company is busy. Please try again in a moment.';
     if (row.load.stage === 'asking' && !isAdding(row, now)) {
       if (row.load.retryHint) return row.load.retryHint;
-      if (row.off) return row.on ? `Turn on ${row.on} and try again.` : 'Turn on your other device and try again.';
+      if (row.off) return row.on ? `Turn on ${row.on} and try again.` : 'Turn on your other device and try again';
       return now?.at === 'failed' ? now.text : 'Adding this company stopped. You can try again.';
     }
     if (row.off && row.on) return `Loading waits. Turn on ${row.on} and it goes on by itself.`;
-    return row.on ? `${row.name} is coming from ${row.on}. You can go on working.` : 'Loading… You can go on working.';
+    return row.on ? `${row.name} is coming from ${row.on}. You can go on working.` : `${row.name} is still loading. You can go on working.`;
   }
   if (isAdding(row, now)) {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';

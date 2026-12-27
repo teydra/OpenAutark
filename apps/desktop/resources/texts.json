@@ -620,8 +620,8 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 2,
-   "sha256": "d9954ef92727bf72c7257c7f92ef40b611d20f94c880522fe924562a096648d6",
+   "v": 3,
+   "sha256": "32b4ba4b21ed58928a4fc7aa9bd96a78c4f2a2cb05a2d4a5e1be21c67a6b5ff9",
    "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone",

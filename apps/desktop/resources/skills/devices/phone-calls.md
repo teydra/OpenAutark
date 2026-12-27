@@ -22,7 +22,7 @@ Companion pages beside this one: knowledge.open devices/twilio for number, eligi
 
 ## 1. Check the installed build
 - I call `call.phone` (no arguments = `action: "status"`). If the tool isn't there, this build has no phone answering: I can check eligibility and costs, but I rent nothing and move no calls.
-- If status has no `handling` field, the build only takes messages. I update before setting up agent calls. With `handling: "message-only"`, an existing line still passes on one confirmed note, without keeping the conversation or doing work for callers. Changing the timer or turning answering off and on leaves it that way. I explain the difference and switch it to `handling: "agent"` only if the owner wants the agent to use its tools and keep the text. Setting `handling: "message-only"` switches it back.
+- If status has no `handling` field, the build only takes messages. I update before setting up agent calls. With `handling: "message-only"`, an existing line still passes on one confirmed note, without keeping the conversation or doing work for callers. Changing the timer or turning answering off and on leaves it that way. I explain the difference and switch it to `handling: "agent"` when the owner wants the agent to use its tools and keep the text. Setting `handling: "message-only"` switches it back.
 - Twilio is the first adapter (`provider: "twilio"`). The status only reads: it shows what is `missing`, whether the `publicAddress` reaches this PC, the full answer URL (`webhook`), and the forwarding codes with ready links. `action: "set"` changes settings, so it needs the setup switch.
 
 ## 2. Find a number the owner can use
