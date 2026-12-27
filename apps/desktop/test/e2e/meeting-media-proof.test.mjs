@@ -79,6 +79,8 @@ const instrument = ({ turn, base }) => {
     media.dispatchEvent(new Event('devicechange'));
     return live.length;
   };
+  /** Everything unplugged is back; the default sounds like `hz` now. */
+  window.testPlug = (hz) => { window.testDefault = hz; window.testUnplugged.clear(); media.dispatchEvent(new Event('devicechange')); };
 
   const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
   const players = new Set();
@@ -212,12 +214,13 @@ const seconds = (ms) => (ms === undefined ? undefined : Math.round(ms / 100) / 1
 const silent = (all, from, to) => seconds(all.filter((one) => one.t >= from && one.t <= to && one.rms <= 0.02).length * 100);
 const report = (part, row) => console.log(`PROOF ${part} ${JSON.stringify(row)}`);
 
+// [name, cut, restore, the least seconds of silence that show the path was really gone]
 const PATH = [
   ['relay silent for 3 s', async ({ turn }) => { turn.freeze(); await sleep(3_000); }, async ({ turn }) => turn.thaw()],
-  ['relay silent for 20 s', async ({ turn }) => { turn.freeze(); await sleep(20_000); }, async ({ turn }) => turn.thaw()],
+  ['relay silent for 20 s', async ({ turn }) => { turn.freeze(); await sleep(20_000); }, async ({ turn }) => turn.thaw(), 10],
   ['relay restarted at once (all its connections lost)', async ({ turn }) => { await turn.kill(); }, async ({ turn }) => turn.start()],
-  ['relay gone for 30 s', async ({ turn }) => { await turn.kill(); await sleep(30_000); }, async ({ turn }) => turn.start()],
-  ['relay and the guest\'s signalling gone for 12 s', async ({ turn, signal }) => { signal.cut(); await turn.kill(); await sleep(12_000); }, async ({ turn, signal }) => { await turn.start(); signal.restore(); }],
+  ['relay gone for 30 s', async ({ turn }) => { await turn.kill(); await sleep(30_000); }, async ({ turn }) => turn.start(), 15],
+  ['relay and the guest\'s signalling gone for 12 s', async ({ turn, signal }) => { signal.cut(); await turn.kill(); await sleep(12_000); }, async ({ turn, signal }) => { await turn.start(); signal.restore(); }, 5],
 ];
 
 const parts = process.env.MEETING_PROOF ?? '';
@@ -227,7 +230,7 @@ test('a) sound comes back after the path between two meeting peers was gone', { 
   const turn = await startTurn(address());
   t.after(() => turn.kill());
   const failed = [];
-  for (const [name, cut, restore] of PATH) {
+  for (const [name, cut, restore, cutS = 0] of PATH) {
     let at;
     try {
       at = await meeting(turn);
@@ -246,6 +249,7 @@ test('a) sound comes back after the path between two meeting peers was gone', { 
           states: states.map((one) => `+${seconds(one.t - t0)} #${one.n} ${one.state}`),
         };
         if (when === undefined) failed.push(`${name}: ${side}`);
+        if (row[side].silentS < cutS) failed.push(`${name}: ${side} was silent for ${row[side].silentS} s only, the path was not cut`);
       }
       report('a', row);
     } catch (error) {
@@ -304,6 +308,11 @@ test('b) sound goes on through another microphone, an unplugged one and another 
     await guest.evaluate((hz) => window.testUnplug('Default', hz), GUEST + 600);
     await guest.getByRole('button', { name: 'Unmute' }).click();
   }, host, GUEST + 600);
+  await step('the only microphone is unplugged, and plugged in again 5 s later', async () => {
+    await host.evaluate(() => window.testUnplug('Default'));
+    await sleep(5_000);
+    await host.evaluate((hz) => window.testPlug(hz), HOST + 800);
+  }, guest, HOST + 800);
   let speaker;
   await step('host picks another speaker', async () => {
     speaker = await host.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).find((one) => one.kind === 'audiooutput' && one.label === 'Fake Audio Output 1')?.deviceId);
@@ -313,5 +322,12 @@ test('b) sound goes on through another microphone, an unplugged one and another 
     const sinks = (await samples(host, Date.now() - 1_000)).at(-1)?.sinks ?? [];
     return { playsOnPickedSpeaker: sinks.length > 0 && sinks.every((id) => id === speaker), wrongSpeaker: !(sinks.length > 0 && sinks.every((id) => id === speaker)) || undefined };
   });
+  for (const [side, page] of [['host', host], ['guest', guest]]) {
+    const openMicrophones = await page.evaluate(() => window.testMics.filter((one) => !one.stopped).length);
+    report('b', { step: `${side}: microphones left open`, openMicrophones });
+    if (openMicrophones !== 1) failed.push(`${side}: ${openMicrophones} microphones open`);
+  }
+  report('b', { step: 'page errors of the guest', errors: at.errors.map((one) => String(one).slice(0, 200)) });
   assert.deepEqual(failed, []);
+  assert.deepEqual(at.errors, []);
 });

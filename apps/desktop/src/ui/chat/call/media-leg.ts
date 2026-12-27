@@ -20,10 +20,9 @@ import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
-import { whenEnded } from './gone-devices.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
-import { MicLine } from './mic-line.ts';
+import { MicLine, openAgain } from './mic-line.ts';
 import { MicVoice } from './mic-voice.ts';
 import { closePeer, Mouths, offerSdp, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
@@ -163,12 +162,12 @@ export class MediaLeg {
     void this.deps.call('calls.voiceEvents', { callId: this.callId, events: [event] }).catch(() => undefined); // an older PC drops it
   }
 
-  /** Its microphone ended by itself: the choice is opened again, the default when that one is gone. */
+  /** Its microphone ended by itself: the choice is opened again. */
   private watchMic(stream: MediaStream): void {
-    whenEnded(stream, () => {
+    this.mics.watch(stream, () => {
       if (this.stream !== stream || this.closed || this.hung) return;
-      const input = audioChoice().input;
-      void this.setInput(input).catch(() => (input ? this.setInput(undefined) : undefined)).catch(() => undefined);
+      const pick = ++this.picks;
+      void openAgain((constraints) => this.deps.mic(constraints), (next) => this.adopt(next, pick)).catch(() => undefined);
     });
   }
 
@@ -177,8 +176,12 @@ export class MediaLeg {
     rememberAudio({ input });
     if (!this.pc || this.closed || this.hung) return;
     const pick = ++this.picks;
-    const next = await this.deps.mic(inputConstraints(input));
-    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return;
+    await this.adopt(await this.deps.mic(inputConstraints(input)), pick);
+  }
+
+  /** `next` takes the line and is the leg's microphone from here; false: a later pick or a hang-up, and it is closed. */
+  private async adopt(next: MediaStream, pick: number): Promise<boolean> {
+    if (!await this.mics.put(this.pc, next, pick === this.picks, () => !this.closed && !this.hung)) return false;
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
@@ -187,6 +190,7 @@ export class MediaLeg {
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
     this.mics.carry(this.pc, next);
+    return true;
   }
 
   /** Another speaker during the call (remembered for the next one too). */

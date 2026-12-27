@@ -124,9 +124,11 @@ const record = (window) => window.evaluate(async ([colour, tone]) => {
 const rate = (window, selector) => window.evaluate(async (css) => {
   const video = document.querySelector(css);
   let frames = 0;
-  const mark = () => { frames += 1; video.requestVideoFrameCallback(mark); };
+  let looking = true;
+  const mark = () => { frames += 1; if (looking) video.requestVideoFrameCallback(mark); };
   video.requestVideoFrameCallback(mark);
   await new Promise((done) => { setTimeout(done, 5_000); });
+  looking = false;
   return { fps: frames / 5, width: video.videoWidth, height: video.videoHeight };
 }, selector);
 
@@ -264,7 +266,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   for (const [who, window] of eyes) await window.screenshot({ path: path.join(shots, `meeting-${who}-look.png`) });
   await everySource(meeting, 'meeting', eyes);
   // MEETING_PROOF=1: the numbers, with the source standing still and with something moving in it
-  if (process.env.MEETING_PROOF && boards.named) {
+  if (/1|c/.test(process.env.MEETING_PROOF ?? '') && boards.named) {
     for (const [source, args, board] of [['screen', { screen: 0 }, 'Blue board'], ['window', { window: 'Green board' }, 'Green board'], ['area', { area: boards.blue }, 'Blue board']]) {
       await show(meeting, args);
       await until(`${source} is there`, () => seen(page, eyes[0][2], MIDDLE), (value) => value !== null);
@@ -273,6 +275,10 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
         await page.waitForTimeout(3_000);
         const got = await Promise.all(eyes.map(([, window, selector]) => rate(window, selector)));
         got.forEach((one, at) => console.log(`PROOF c ${JSON.stringify({ source, moving, at: eyes[at][0], screen: boards.screen, ...one })}`));
+        for (const one of got) {
+          assert.ok(one.width >= 320 && one.height >= 180, `${source}: a picture of ${one.width} x ${one.height}`);
+          if (moving) assert.ok(one.fps >= 2, `${source}: ${one.fps} frames a second while it moves`);
+        }
       }
       await boards.move(board, false);
     }

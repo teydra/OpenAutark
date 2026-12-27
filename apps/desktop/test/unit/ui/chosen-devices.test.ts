@@ -196,6 +196,33 @@ test('the open microphone ends by itself: the choice is opened again, the defaul
   assert.equal(log.length, 13);
 });
 
+test('none left, then one plugged in again: the change of the devices opens it, and nothing listens after leaving', async (t) => {
+  const devices = new EventTarget();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: devices });
+  t.after(() => { Reflect.deleteProperty(navigator, 'mediaDevices'); });
+  const { mic, log, no, unplug } = rig();
+  await mic.open();
+  await settle();
+  no.add('');
+  unplug();
+  await settle();
+  assert.deepEqual(log, ['open ', 'open ']);
+  no.delete('');
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.deepEqual(log.slice(2), ['open ', 'swap ', 'close ']);
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.equal(log.length, 5, 'the one that is open is left alone');
+  unplug();
+  await settle();
+  mic.close();
+  const before = log.length;
+  devices.dispatchEvent(new Event('devicechange'));
+  await settle();
+  assert.equal(log.length, before);
+});
+
 test('left while the microphone still opens: it closes again and nothing follows', async () => {
   const { mic, log } = rig();
   const opening = mic.open();

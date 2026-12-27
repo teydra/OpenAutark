@@ -9,9 +9,27 @@ import type { AudioChoice } from './audio-devices.ts';
 export const GONE_FOR_MS = 1_000;
 
 /** A microphone that ends by itself (unplugged, or the system's default changed under it) stays silent: `again` runs after a
- *  moment, longer than leaveGoneDevices takes to go back to the default for a chosen one that stays gone. */
-export function whenEnded(stream: MediaStream, again: () => void, backMs = 2 * GONE_FOR_MS): void {
-  stream.getAudioTracks?.()[0]?.addEventListener?.('ended', () => setTimeout(again, backMs), { once: true });
+ *  moment, longer than leaveGoneDevices takes to go back to the default for a chosen one that stays gone, and again after
+ *  every later change of the devices (the only microphone, plugged in again). The returned function ends the watching. */
+export function whenEnded(stream: MediaStream, again: () => void, backMs = 2 * GONE_FOR_MS): () => void {
+  const track = stream.getAudioTracks?.()[0];
+  const devices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const later = () => { clearTimeout(timer); timer = setTimeout(again, backMs); };
+  const ended = () => {
+    if (over) return;
+    devices?.addEventListener?.('devicechange', later);
+    later();
+  };
+  if (track?.readyState === 'ended') ended(); // gone before anybody listened
+  else track?.addEventListener?.('ended', ended, { once: true });
+  return () => {
+    over = true;
+    clearTimeout(timer);
+    track?.removeEventListener?.('ended', ended);
+    devices?.removeEventListener?.('devicechange', later);
+  };
 }
 
 export interface GoneDeps {

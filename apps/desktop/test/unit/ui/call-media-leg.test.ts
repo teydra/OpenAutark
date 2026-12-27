@@ -1024,3 +1024,57 @@ test('media leg: its microphone ends by itself (unplugged) – the choice is ope
   await unplug();
   assert.equal(h.mics.length, 3);
 });
+
+test('media leg: an ended microphone and none that opens keeps the choice; the next change of the devices brings it back', async (t) => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  const devices = new EventTarget();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: devices });
+  t.after(() => { Reflect.deleteProperty(navigator, 'mediaDevices'); Reflect.deleteProperty(globalThis, 'localStorage'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = async () => { t.mock.timers.tick(2_000); for (let round = 0; round < 20; round++) await Promise.resolve(); };
+  rememberAudio({ input: 'headset' });
+  const h = harness();
+  const open = h.deps.mic;
+  let none = false;
+  h.deps.mic = async (constraints) => { if (none) throw new Error('NotFoundError'); return open(constraints); };
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  none = true;
+  h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+  await run();
+  assert.equal(audioChoice().input, 'headset');
+  none = false;
+  devices.dispatchEvent(new Event('devicechange'));
+  await run();
+  assert.equal(h.mics.length, 2);
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0]);
+  leg.stop();
+});
+
+test('media leg: a microphone picked while the ended one is opened again stays', async (t) => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'localStorage'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => { for (let round = 0; round < 20; round++) await Promise.resolve(); };
+  rememberAudio({ input: 'headset' });
+  const h = harness();
+  const open = h.deps.mic;
+  let refuse: ((error: Error) => void) | undefined;
+  let gone = false;
+  h.deps.mic = (constraints) => (gone && (constraints.deviceId as { exact?: string } | undefined)?.exact === 'headset' ? new Promise<MediaStream>((_, no) => { refuse = no; }) : open(constraints));
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  gone = true;
+  h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+  t.mock.timers.tick(2_000);
+  await flush();
+  await leg.setInput('desk');
+  refuse!(new Error('NotFoundError'));
+  await flush();
+  assert.equal(audioChoice().input, 'desk');
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0], 'what goes out is the picked one');
+  assert.equal(h.mics.at(-1)!.stream.tracks[0].stopped, true, 'the late default is closed again');
+  leg.stop();
+});

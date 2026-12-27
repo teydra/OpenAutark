@@ -13,7 +13,7 @@ test('every end-to-end file runs in exactly one nightly job, or is left out with
   assert.deepEqual([...headless, ...browser, ...left.map((one) => one.file)].sort(), files.filter((name) => name.endsWith('.test.mjs')).sort());
   assert.ok(headless.includes('runtime-move.test.mjs'));
   assert.ok(browser.includes('pwa-browser.test.mjs') && browser.includes('meeting-guest.test.mjs'));
-  assert.ok(left.length && left.every((one) => one.file.startsWith('runtime-real') && one.why));
+  assert.ok(left.length && left.every((one) => /^(runtime-real|meeting-media-proof)/.test(one.file) && one.why));
 });
 
 test('a new file joins by lying there', () => {

@@ -2,7 +2,8 @@
 // call runs when another is picked. The new one is open and in use before the old one closes, so nobody hears a gap. One that
 // cannot be opened gives way to the default and is forgotten, as the agents' leg does (media-leg.ts); when the default does
 // not open either, the microphone itself is refused, and the choice stays; picked again, it is tried again. One that ends by
-// itself (unplugged, or the system's default changed under it) is opened again after a moment.
+// itself (unplugged, or the system's default changed under it) is opened again after a moment, and after each later change of
+// the devices while none opens.
 // Owns: that microphone of one circle (people-call.ts). Never: the connections it goes out on (people-audio.ts) or mute.
 
 import { effect } from '@preact/signals';
@@ -19,6 +20,7 @@ export class ChosenMicrophone {
   private readonly backMs: number;
   /** The open one ended by itself. */
   private ended = false;
+  private unwatch?: () => void;
   private mic?: Microphone;
   /** The choice it was opened with, or tried with. */
   private used?: string;
@@ -53,6 +55,7 @@ export class ChosenMicrophone {
   close(): void {
     this.closed = true;
     this.off?.();
+    this.unwatch?.();
     microphoneIn(this.mic?.stream, false);
     this.mic?.close();
     this.mic = undefined;
@@ -81,8 +84,10 @@ export class ChosenMicrophone {
     if (this.closed) { next.close(); return; }
     const old = this.mic;
     this.mic = next;
+    this.ended = false; // whatever ended before, this one is open
     microphoneIn(next.stream, true);
-    whenEnded(next.stream, () => {
+    this.unwatch?.();
+    this.unwatch = whenEnded(next.stream, () => {
       if (this.closed || this.mic !== next) return;
       this.ended = true;
       void this.follow();
