@@ -232,17 +232,21 @@ export class Plugins {
     await this.code.allow(id, mark);
   }
 
-  /** Its code ends first: Windows moves no folder a process works in. `kept`: the names of its keys that stay in the catalog. */
-  async remove(id: string): Promise<{ kept: string[] }> {
-    const { path: folder } = await this.get(id);
+  /** Its code ends first: Windows moves no folder a process works in. `still` can stop the move at the last moment.
+   * `kept`: the names of its keys that stay in the catalog. Keep the store id even if the person renamed its folder. */
+  async remove(id: string, still?: () => void): Promise<{ kept: string[] }> {
+    const { path: folder, store } = await this.get(id);
     const held = await this.code?.release(id);
-    try { await binFolder(folder, this.deps.trash()); } catch (error) { held?.gone(false); throw error; }
+    try {
+      still?.();
+      await binFolder(folder, this.deps.trash());
+    } catch (error) { held?.gone(false); throw error; }
     this.deps.forgetChoice?.(id);
     this.deps.store?.removed(id);
     held?.gone(true);
     this.forget(id);
-    this.changed();
-    const result = await this.deps.settings?.()?.remove(id).catch(this.warn(id)) ?? { kept: [] }; // look() retries the form later
+    this.touched(); // it may have come and gone within one look at the list
+    const result = await this.deps.settings?.()?.remove(id, store?.id).catch(this.warn(id)) ?? { kept: [] }; // look() retries the form later
     try { await this.deps.afterRemove(id, result.kept); } catch (error) { throw new RemovalIncomplete(error); }
     return result;
   }

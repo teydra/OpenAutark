@@ -44,7 +44,7 @@ export interface PluginSettingsDeps {
   /** The plugins that are there or will be put back, read at this moment; undefined when they could not be read. */
   here(): ReadonlySet<string> | undefined;
   /** Whether another PC of the person has this plugin, or may have it. */
-  elsewhere(id: string): boolean;
+  elsewhere(id: string, storeId?: string): boolean;
   /** What the program gets is no longer what it got: start it again once. Called after everything is written. */
   restart(id: string): void;
   /** An open form may show something old: the windows read again. */
@@ -228,8 +228,8 @@ export class PluginSettingsStore {
   // ---------------------------------------------------------------- going away
 
   /** The plugin was removed. `kept`: the names of entries made for it that stay in the catalog. */
-  remove(id: string): Promise<{ kept: string[] }> {
-    return this.locked(id, async () => this.forget(id));
+  remove(id: string, storeId?: string): Promise<{ kept: string[] }> {
+    return this.locked(id, async () => this.forget(id, storeId));
   }
 
   /** To be called on every plugins.updated: a row whose folder has been missing for a minute goes. */
@@ -256,23 +256,23 @@ export class PluginSettingsStore {
     (this.deps.wait ?? later)(FOLDER_GONE, () => { this.waiting = false; this.look(); });
   }
 
-  private forget(id: string): { kept: string[] } {
+  private forget(id: string, storeId?: string): { kept: string[] } {
     const row = this.read(id);
     this.deps.kv.delete(NS, id);
     this.last.delete(id);
     this.absent.delete(id);
     this.handed.forget(id);
     const made = new Set([...row.fields.values()].flatMap((kept) => (kept.made && kept.secret ? [kept.secret] : [])));
-    const labels = [...[...made].map((secret) => this.letGo(id, secret)), ...[...row.own.values()].map((secret) => this.letGo(id, secret, true))];
+    const labels = [...[...made].map((secret) => this.letGo(id, secret, false, storeId)), ...[...row.own.values()].map((secret) => this.letGo(id, secret, true))];
     return { kept: labels.filter((label) => label !== undefined) };
   }
 
   /** An entry made for this plugin that its row no longer names: gone (undefined), or its name when it stays. `own`: of autark.secret. */
-  private letGo(id: string, secret: string, own = false): string | undefined {
+  private letGo(id: string, secret: string, own = false, storeId?: string): string | undefined {
     const entry = this.entries().get(secret);
     if (!entry) return undefined;
     try {
-      if (isKey(entry) && !entry.group && !this.uses(secret) && (own || !this.deps.elsewhere(id))) {
+      if (isKey(entry) && !entry.group && !this.uses(secret) && (own || !this.deps.elsewhere(id, storeId))) {
         this.deps.secrets.remove(secret);
         return undefined;
       }

@@ -84,6 +84,9 @@ test('a removal without a call to the handler clears the same state, files, pict
   await assert.rejects(w.plugins.remove('dice'), /Recycle Bin|Trash/);
   check('dice', true);
   w.set({ noBin: false });
+  await assert.rejects(w.plugins.remove('dice', () => { throw new Error('withdrawn'); }), /withdrawn/);
+  assert.equal(existsSync(w.dir('dice')), true);
+  check('dice', true);
   await w.plugins.remove('dice');
   check('dice', false);
   check('cards', true);
