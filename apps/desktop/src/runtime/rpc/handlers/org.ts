@@ -23,6 +23,8 @@
 // the dispatcher first; and the bar's Stop names the agent and the chat (agentId, chatId), so a bar a moment behind (that
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).
+// With two CEOs a turn that works only in the own chat of one is stopped by that one alone (own-events.ts mayStop), and a bar
+// is asked for its chat too; a turn that also works for another chat, or for none, everybody stops.
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
 // openWorkOf lists who stopped with work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
 // only (its result type and every caller stay as they are).
@@ -33,6 +35,7 @@ import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
+import { sayGone } from '../../files/tool-outputs.ts';
 import { latestTurns, readAgentLog } from '../../runs/log.ts';
 import { agentContext } from '../../context/context-ask.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
@@ -42,7 +45,7 @@ import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
-import { chatsOfRun, withoutTheirs } from '../own-events.ts';
+import { chatsOfRun, mayStop, withoutTheirs } from '../own-events.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
@@ -202,14 +205,15 @@ export function register(table: HandlerTable): void {
     const agentId = id(o);
     ctx.services.org.require(agentId);
     const before = optNum(o, 'before', { min: 0 });
-    return readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
+    const page = readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
+    return { ...page, items: sayGone(ctx.services.db, page.items) };
   });
   table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const runId = id(input(params), 'runId');
     const who = actorOf(ctx);
     const run = ctx.services.runs.get(runId);
     if (!run || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
-    return ctx.services.runs.items(runId);
+    return sayGone(ctx.services.db, ctx.services.runs.items(runId));
   });
   table.add('runs.cancel', { agent: 'open', params: {
     type: 'object',
@@ -224,9 +228,32 @@ export function register(table: HandlerTable): void {
     const runId = id(o, 'runId');
     const agentId = optId(o, 'agentId');
     const chatId = optId(o, 'chatId');
-    if (await stopShown(ctx.services, runId, agentId && chatId ? { agentId, chatId } : undefined)) return { ok: true };
+    const who = actorOf(ctx);
+    const missing = (): never => notFound('Run', { runId });
+    if (chatId) mayStop(who, [chatId], missing);
+    const shown = agentId && chatId ? { agentId, chatId } : undefined;
+    mayStop(who, stoppedChats(ctx.services, runId, !!shown), missing);
+    if (await stopShown(ctx.services, runId, shown)) return { ok: true };
     return notFound('Run', { runId });
   });
+}
+
+/**
+ * The chats a Stop of this run reaches: those of the live turn, here or on another PC (known before its row is written), and
+ * its row. The dispatcher has the latest turn; ChatLive adds the chats whose lines it took. When a bar is named and its
+ * run is over only what that bar shows now is stopped.
+ */
+function stoppedChats(s: HandlerContext['services'], runId: string, bar: boolean): string[] {
+  const turn = s.dispatcher.activity().find((entry) => entry.runId === runId && !entry.deviceId);
+  const live = chatLiveOf(s.bus)?.all().find((entry) => entry.runId === runId);
+  const row = s.runs.get(runId);
+  if (bar && !turn && !live?.deviceId && row && row.status !== 'running' && row.status !== 'queued') return [];
+  const active = turn ?? live;
+  return [
+    ...(active ? chatsOfRun(s, { conversationId: active.conversationId, splitId: active.split?.id }) : []),
+    ...(turn?.chats ?? []), ...(live?.chats ?? []),
+    ...(row ? chatsOfRun(s, row) : []),
+  ];
 }
 
 type StopServices = Pick<HandlerContext['services'], 'runs' | 'dispatcher' | 'db' | 'bus'>;

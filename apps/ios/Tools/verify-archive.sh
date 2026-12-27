@@ -107,6 +107,23 @@ while IFS= read -r -d '' binary; do
 done < <(find "$APP" -type f -print0)
 rm -f "$TMPDIR/autark-archive-strings-$$"
 out "- shipping Mach-O scan completed (runner, lock-status and native dictation markers)"
+# "Talk to Autark" (Vocal Shortcuts) is the one voice feature of the Store build: its action and the reason it gives for the microphone
+if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F 'TalkIntent' >/dev/null && pl "$APP/Info.plist" NSMicrophoneUsageDescription | grep -F 'Hey Autark' >/dev/null; then
+  out "- \"Talk to Autark\" is in the app, and the microphone text names it"
+else
+  bad "\"Talk to Autark\" or its microphone text is missing in the app"
+fi
+# without this mark iOS gives the action no microphone while the app is closed
+if python3 -I - "$APP/Metadata.appintents/extract.actionsdata" <<'PY'
+import json, sys
+action = json.load(open(sys.argv[1]))["actions"]["TalkIntent"]
+sys.exit("audiorecording" not in json.dumps([action.get("systemProtocols"), action.get("systemProtocolMetadata")]).lower())
+PY
+then
+  out "- iOS knows \"Talk to Autark\" as a recording action"
+else
+  bad "\"Talk to Autark\" is not marked as a recording action in the app's metadata"
+fi
 if [ -f "$APP/Autark" ] && strings -a "$APP/Autark" | grep -F '__AUTARK_IOS_STORE_TEXT_ONLY__' >/dev/null \
    && grep -a -r -F -q '__AUTARK_IOS_STORE_TEXT_ONLY__' "$APP/ui"; then
   out "- Store voice restriction flag present in native shell and bundled interface"

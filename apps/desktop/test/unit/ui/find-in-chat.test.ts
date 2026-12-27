@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useFindInChat } from '../../../src/ui/chat/details/find-in-chat.ts';
+import { session } from '../../../src/ui/lib/session.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 type Ask = { params: unknown; answer: (hits: string[]) => Promise<void>; fail: (message: string) => Promise<void> };
@@ -29,13 +30,14 @@ function search(t: TestContext, min = 2, conversationId?: string) {
   })));
   t.mock.method(rpc, 'onOpen', (fn: () => void) => { opens.add(fn); return () => { opens.delete(fn); }; });
   let found!: ReturnType<typeof useFindInChat>;
-  const Probe = (props: { text: string }) => { found = useFindInChat(props.text, min, conversationId); return null; };
+  const Probe = (props: { text: string; scope?: string }) => { found = useFindInChat(props.text, min, conversationId, props.scope); return null; };
   const root = {} as Element;
   t.after(() => { act(() => render(null, root)); });
   return {
     asks,
+    current: () => found.current,
     /** The field's text, then the debounce runs out. */
-    type: (text: string, wait = 250) => { act(() => { render(h(Probe, { text }), root); }); t.mock.timers.tick(wait); },
+    type: (text: string, wait = 250, scope?: string) => { act(() => { render(h(Probe, { text, scope }), root); }); t.mock.timers.tick(wait); },
     reconnect: () => { act(() => { for (const open of [...opens]) open(); }); t.mock.timers.tick(250); },
     shown: () => ({ hits: found.hits as unknown as string[] | null, error: found.error }),
   };
@@ -96,6 +98,42 @@ test('a failed re-ask keeps the hits and says why; the next answer clears the er
   s.reconnect();
   await s.asks[2]!.answer(['alpha', 'alphabet']);
   assert.deepEqual(s.shown(), { hits: ['alpha', 'alphabet'], error: null });
+});
+
+test('a change of sidebar membership invalidates both visible and pending answers, not an ordinary row update', async (t) => {
+  const s = search(t);
+  s.type('alpha', 250, 'mine\nteam');
+  assert.deepEqual(s.asks[0]!.params, { text: 'alpha', conversationId: undefined, limit: 20, sidebar: true });
+  await s.asks[0]!.answer(['mine']);
+  const click = s.current();
+  s.type('alpha', 250, 'mine\nteam');
+  assert.equal(s.asks.length, 1);
+  s.reconnect();
+  s.type('alpha', 250, 'team');
+  assert.equal(click(), false);
+  assert.equal(s.shown().hits, null);
+  await s.asks[1]!.answer(['mine']);
+  assert.equal(s.shown().hits, null);
+  await s.asks[2]!.answer(['team']);
+  assert.deepEqual(s.shown().hits, ['team']);
+});
+
+test('a change of viewer retires visible and pending hits even with an unchanged query', async (t) => {
+  const s = search(t);
+  s.type('alpha');
+  await s.asks[0]!.answer(['old']);
+  const before = session.peek(), open = s.current();
+  s.reconnect();
+  try {
+    act(() => { session.value = { kind: 'owner' } as NonNullable<typeof session.value>; });
+    assert.equal(open(), false);
+    s.type('alpha');
+    assert.equal(s.shown().hits, null);
+    await s.asks[1]!.answer(['stale']);
+    assert.equal(s.shown().hits, null);
+    await s.asks[2]!.answer(['new']);
+    assert.deepEqual(s.shown().hits, ['new']);
+  } finally { act(() => { session.value = before; }); }
 });
 
 test('the window has one message search: nothing else in src/ui asks chats.search', () => {

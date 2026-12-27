@@ -48,6 +48,8 @@
 // relay it moves no cursor, and on a split lane too (dispatcher.ts tell).
 // 08.12.2026: steeredSeq and others only say what was offered (never twice); on an engine that confirms later (Claude Code,
 // the HTTP loop) the lines stay in control.unconfirmed until a model request has them, and the finish reads no further.
+// 26.1.15: the person's bold ticks (chat/had-line.ts) wait for that request on every engine: Codex counts a line as given once it took
+// it and says later when a request had it; an engine that never says so leaves the ticks to the turn's done end.
 // 25.12.2026 (6.1.39): only the session that was told has a note or a line: control.told takes both back when the run goes on without it.
 // 25.12.2026: into the turn of a part that stays in a chat go the lines there it has not read; a main turn gets none of them (held-chat.ts).
 // Owns: that rendering, the steer call, control.steeredSeq after a successful steer, control.others and control.unconfirmed.
@@ -78,6 +80,7 @@ import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { OfferedLines, TurnControl } from './turn-types.ts';
 import { appendContext } from '../context/context-file.ts';
+import { markHad } from '../chat/had-line.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
@@ -230,7 +233,7 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
 /**
  * Hands `text` to the running turn's engine and journals `note` with the masked text (`said`; a relay's `text`) as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
- * unconfirmed, and so unread (turn-types.ts hadTo), until it does. `taken` runs once the turn has the text (confirmed,
+ * unconfirmed, and so unread (turn-types.ts hadTo), until it does; the person's bold ticks wait for a model request on every engine (`read`). `taken` runs once the turn has the text (confirmed,
  * where its engine confirms); such a text is no new message: calls the model already chose still run. 6.1.39: only the session
  * that was told has it, so both can be taken back (control.told): when the run goes on without that session (turn.ts bindTurn –
  * another account, a renewed session), the lines are unread again and the undo `taken` gave runs.
@@ -241,13 +244,20 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   const pending = engine.steerConfirms ? lines : undefined;
   const told = (control.told ??= []);
   const unread = () => { if (lines) (control.unconfirmed ??= new Set()).add(lines); };
+  const read = () => { // 26.1.15: a model request has the lines – never past an earlier line that still waits for its request
+    if (!lines || control.told !== told) return;
+    let to = lines.upTo;
+    for (const other of control.unconfirmed ?? []) if (other.conversationId === lines.conversationId) to = Math.min(to, other.after);
+    markHad(services, lines.conversationId, run.agentId, to);
+  };
   const has = () => {
     if (control.told !== told) { unread(); return; } // the run went on without that session meanwhile
     if (lines) { control.unconfirmed?.delete(lines); told.push(unread); }
+    if (engine.steerConfirms) read(); // an engine whose true is intake says it by itself, or not at all
     const untell = taken?.();
     if (untell) told.push(untell);
   };
-  const confirmed = engine.steerConfirms && (pending || taken) ? has : undefined;
+  const confirmed = !engine.steerConfirms ? (lines ? read : undefined) : pending || taken ? has : undefined;
   if (pending) unread();
   let ok = false;
   try { ok = await (taken ? engine.steer!(run.runId, text, confirmed, true) : engine.steer!(run.runId, text, confirmed)); } catch (error) {

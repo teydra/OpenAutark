@@ -15,7 +15,7 @@ import { Leaving } from '../../../src/runtime/company/leaving.ts';
 import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { silentLog } from '../devices/fakes.ts';
 import type { FakeNumbers } from './fake-numbers.ts';
-import { World, linkedIds, settle, type Dev } from './rig.ts';
+import { acceptOn, World, linkedIds, settle, type Dev } from './rig.ts';
 
 interface Run {
   dev: Dev; leaving: Leaving; removed: number; told: string[]; later: Dev[]; withdrawn: number; revoked: string[]; notes: string[];
@@ -58,7 +58,7 @@ function leavingOn(dev: Dev, how: 'app' | 'headless' | 'phone' | 'fails' = 'app'
 async function join(world: World, holder: Dev, dev: Dev, code: string, name?: string): Promise<void> {
   await world.ask(dev, code, name);
   const row = holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0];
-  await holder.remote.decide(row.id, true);
+  await acceptOn(holder, row.id);
   await settle(20);
   assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${dev.name} joined`);
 }

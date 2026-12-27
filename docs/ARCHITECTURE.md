@@ -595,8 +595,8 @@ watcher's ring and morning-pass timers §4.3).
   the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
   Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
   message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
-  known by such a line, so a PC that was off never brings it back. A file goes with its last message the same way, but comes again when
-  somebody sends it again. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
+  known by such a line, so a PC that was off never brings it back. Expiry never queues files for removal: another PC may still have the
+  message but not the bytes. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
   `chats.oldRemoved` after its next successful pull (`ui/pwa/local-page.ts dropOld`).
   The person meets it in three places (`ui/chat/KeepMessages.tsx`): the orange bar in a chat without `keep` that holds at least 200
   messages older than a month, "Keep messages" in the chat's details under Advanced, and the line at the very top of a chat with a time.
@@ -1206,7 +1206,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   stamp; at most 60 % of the original, no value, id or path the original lacks, most of its words from the original; a person's
   line is stored as "Keywords (not the person's words): …") and may leave a hand-over to itself (a run note `Hand-over`, recorded as
   a pinned `checkpoint` item `c<n>`, shown whole in every view, hidden or condensed only by a later fold of the agent); every mark
-  carries `by: 'fold'`; `context.restore` brings any item back. Out of reach: the newest turn, the person's open words (their
+  carries `by: 'fold'`; `context.restore` brings an item back (of an older tool output that was only hidden, just the beginning: `files/output-cleanup.ts`). Out of reach: the newest turn, the person's open words (their
   newest message and, behind a bare "ja bitte", the newest one with content) and calls made inside a script. **When it applies**:
   the ledger's `foldPending` is true while a mark of the agent's own is not held by the native session; the next turn's
   `chooseSession` then starts the session anew from the ledger view on the same prompt and tool offer (`agents/rebuild.ts`, why
@@ -2203,10 +2203,13 @@ decides.
 `connect-text.ts`; the same connect rows open from the first run's "Connect to my other PC" beside Skip,
 `ui/onboarding/ConnectCard.tsx`, and a link as CEO ends the first run), in this order:
 the **Company ID** and **My ID** (the person's Personal ID; 9 digits each, 8 from a SHA-256 plus a check digit,
-`shared/company/codes.ts`; Copy and QR via `remote.qr`) with the meeting server's state in its hint ("meeting server
-connected", "only this network …"); one field **"Enter a code"** (a Company ID or My ID, typed or scanned – `remote.connect
-{code}`; the first run's "Connect to an existing company" is the same field); incoming requests with their code (Accept
-names the device, for a Company ID join also the person and where they stand – `remote.decide {id, accept, name?, user?,
+`shared/company/codes.ts`; Copy gives the digits, the QR code of `remote.qr` holds the **pair link**, which names the company
+too: `https://openautark.com/pair/#<company key>#<nine digits>` – an app from before reads the digits after the last `#`) with
+the meeting server's state in its hint ("meeting server
+connected", "only this network …"); one field **"Enter a code"** (a Company ID or My ID typed, a pair link or a join code pasted –
+`remote.connect {code}`; the first run's "Connect to an existing company" is the same field; its row then shows the code to
+type on the other device); incoming requests, each with the field "Code it shows" (Accept takes that code and
+names the device, for a Company ID join also the person and where they stand – `remote.decide {id, accept, code, name?, user?,
 personId?, newPerson?}` – or Decline; every device that may accept shows the request, below); one row per device – its
 number first (the legend's, `Device.n`) and whose it is in its line (`Device.userName`, read from the numbers island when the
 row goes out, `devices/mesh.ts` view) – with right-click Rename and Remove (a PC behind this one ends with its version,
@@ -2233,17 +2236,39 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
   use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again. Whose a device is and a person's role are a sync kind of their own (`assigned`, devices/sync/kinds/assigned.ts): its version counts only these decisions, so a rename or a profile edit made elsewhere never undoes one. A person's rights and manager are a line of their own there (`rights:<ref>`), which goes only between CEO users' devices: an edit of them never changes a role, in any order. Two devices exchange no row until both name the same person and role for each other (`who` in sync.lists and feed.pull; `differs` in serve.ts, `agree` in pull.ts): until then the pull says why and goes again, and what was held back follows. Gifts and removals made apart that together would leave a person without a device end the same way on every PC: the gift made last does not hold (devices/sync/keep-one.ts). A PC below link protocol 5 (0.3.67 and older) knows none of this and gets an update-only link (`LINK_FLOOR`, devices/floor.ts).
-* **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device types a code (`join.ts`), finds a device of that
-  company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
+* **Connecting devices** (`runtime/remote`; the one flow, §3.4): the new device takes a code (`join.ts`), finds a device of that
+  company (this network by LAN hello, then the meeting server – `find.ts`; what the code holds besides its digits goes along and
+  narrows both: the company key of a pair link, the bind of a join code; digits alone that several companies have ask nobody and
+  name the QR code or a join code instead; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
   online, server off or not reachable) and checks that its certificate proves the code, runs the numeric-comparison exchange
-  (`shared/link/sas.ts`, a 4-digit code both people compare), and holds one long request. Every online device that may accept
+  (`shared/link/sas.ts`), and holds one long request. **The new device shows a code, and it is typed on the device that
+  accepts** (`remote/typed-code.ts`, compared by the device that holds the request; a wrong length is no try, the third wrong
+  code declines). With a pair link it is the 4 digits of the exchange. After plain digits it is 8: those 4 and 4 random ones
+  only the new device knows. A phone that another app opened with a pair link (the camera app too) shows 8 as well: the key
+  in it narrows the search and vouches for nothing. The holder answers the Accept with a proof of the last 4 (`status:
+  'typed'` and the number of the `try`, part of the proof from the second on); the new device checks it, says `proved` in
+  its next request, and only then the device is stored and the answer made. If it does not fit, the new device stores nothing
+  and says `again` for that try: the row opens once more and says how many tries are left. A person has three per request,
+  first or last 4; the new device counts the wrong proofs itself and ends the request at the third. A proof for another try
+  than the one that stands costs none, and a holder that sends no `try` gets the end at the first wrong one. While the eight
+  digits show it names nobody of the other side, and until `proved` every sentence it shows is its own
+  (`remote/join-parts.ts` withoutNames, refusalOf); the name its person typed goes to the other device before that. No list,
+  event, notice or log of the company's devices holds the code, and runs of four or more digits in a joining device's names
+  show as dots (`shared/text/device-label.ts` shownLabel; stored as sent). Between versions
+  (`types: true` in the holder's first answer, `digits: 8` from the new device): a new device from before shows 4 digits; a
+  holder from before shows its own 4 after plain digits, and the new device asks for them (`remote.checkCode`, a person's own
+  step, three tries; before they matched it fetches no answer and stores nothing). The answer must hold the key of the company
+  whose device was asked (`grant.ts`). Every online device that may accept
   shows the request (`shown.ts`, rules `mayShow`: a Company ID join – every device of the company; a My ID join – that person's
   devices and every CEO user's): the holder sends each online linked device its list on every change and at link-up, Accept or
-  Decline there is peer `remote.decide` on the holder (first answer wins; a later one hears the request is no longer open).
+  Decline there is peer `remote.decide` on the holder, with the typed code (first answer wins; a later one hears the request
+  is no longer open; an Accept without a code, from a version before, is refused with the way to do it).
   Each device that shows a request also tells its person, once, in its own windows and on the phones linked to it, and takes
   the notice back when the request is answered or over (`devices/join-notices.ts`, 11.1.30).
-  Requests live 5 minutes, at most 3 open, 5 per address in 10 minutes (`requests.ts` – the endpoint faces the internet).
+  Requests live 5 minutes, one whose device does not wait for its answer within a minute goes; at most 3 open from this
+  network and 3 through the meeting server; in 10 minutes 5 per address, and of those nobody accepted 12 from this network
+  and 8 through the meeting server; join codes count apart in both (`request-limits.ts` – the endpoint faces the internet).
   Accept (`accept.ts`): the accepting device makes the user (if new, once, `people.save`) and the device number, signs the
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only
   (`grant.ts`, `shared/company/proofs.ts`); the new device links. The meeting server drops a control frame over 16 KB, which an account of about three used companies exceeds: a requester that says `parts` in remote3 collects a long sealed grant in MAC'd pieces (`requests.ts` GRANT_PART, since 0.3.68); an older one gets its main company alone. The answer is measured before the device is stored (`accept.ts` refuseTooLong; at most `GRANT_MAX` = 400,000 sealed characters, what every app opens): one the device cannot take stores no device and no person, and the PC (a notification) and the device show the same reason. A phone is paired by the same flow (QR from `remote.qr`).
@@ -2262,7 +2287,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way, and so
   does one its own person took out, or any of theirs in a company nobody else is in (`remote/standing.ts`; whose word a removal
   was: `company/own-removals.ts`, told to the person's own PCs alone). One that another person or an agent took out sends an
-  ordinary request and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
+  ordinary request, by the pair link of that company, and waits for an Accept. A phone that deleted its only company keeps the goodbye and shows it with its
   request (`shared/company/about.ts` `back`); there only a device that left by itself needs no Accept. Remove names the
   person's other companies on this PC that have the device too and can take it out of them as well
   (`remote/remove-elsewhere.ts`). A company that cannot tell is named as one that may have it: a PC has its own key in each
@@ -2273,12 +2298,12 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   9 digits, then 16 bytes of `SHA-256(company key)` (the bind, so no other key that grinds the same 9 digits is asked)
   and a 128-bit secret. Only the maker's device answers it and keeps only the id (`ai_…`, a hash of the secret, sent in
   remote1) and a verifier hash, in kv `remote.invites` – never synced, never the secret. The joining device runs the
-  same exchange without anyone comparing the 4 digits; after both signatures are checked it sends `remoteInvite {sealed}`,
+  same exchange without anyone typing a code; after both signatures are checked it sends `remoteInvite {sealed}`,
   the secret sealed under a key from that session's key and transcript (`sealInvite`), so a copied proof opens in no other
   pairing. A seal that opens and matches takes the request as accepted (`requests.ts` onInvite → `accept.ts`); the grant
   follows as for an Accept. A code lives 30 minutes, works once (the same device key may take it again; any other gets "was
   used already"), at most 5 open per device, `revoke` (one id or all) takes it back; a proof that opens but does not match
-  counts `wrongTries` and leaves the code open; the limits of every request (5 per address in 10 minutes, 3 open) hold.
+  counts `wrongTries` and leaves the code open; the limits of every request (`request-limits.ts`) hold, counted apart.
   Closed codes stay listed 24 h (`devices.list` `invites`). Roles: **worker** (default; a CEO user's device only) – a member
   person named after the code ("Cloud PC"; a second code of that name adds a device to the same person): CEO agents run
   their work there, it gets no secrets and no CEO chats (Roles below); **own** – one more device of the maker's person.
@@ -2321,10 +2346,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   from it only its person's own lines and task changes – `sync/access.ts`) on the CEO's PC, while the CEO's agents can use tools on it.
 * **The mesh** (`devices/mesh.ts`): one live, encrypted connection per linked PC – pinned Ed25519 keys, an X25519
   handshake into an AES-256 channel (`shared/link/handshake.ts`, `channel.ts`), JSON-RPC over it (`rpc-peer.ts`). Dialing
-  (`reach.ts`) opens the stored addresses and the address the meeting server saw one after another, every 250 ms or
+  (`reach.ts`) opens the addresses the other PC told itself over a link or at the pairing one after another, every 250 ms or
   when one fails (`flow/stagger.ts`; the first socket wins, a socket closed before its first frame is a lost race and
   only a debug line on the other PC, `http/peer.ts`);
-  the tunnel is the last fallback. PCs exchange their current addresses over the link (`device.addresses`). Only the
+  the tunnel is the last fallback. PCs exchange their current addresses over the link (`device.addresses`): their own
+  networks', the one their router opened (`http/portmap.ts`), a global IPv6 one, and where the router opened none the one
+  a STUN server of `devices.stun` sees, for a port forwarded by hand (`http/outside-address.ts`). A PC dials no address the
+  meeting server names. Only the
   smaller device id retries with backoff (1, 2, 5, 15, then every 30 s – B-077, before up to 5 min) – in a link's first
   minute both sides do (B-084, `mesh-retry.ts`); only a refusal (close code 4003 before the handshake answer: unknown
   device, bad key) ends the retries – except a 4003 within 10 s of pairing (the link-up race), which gets one more dial
@@ -2431,7 +2459,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   claim raises its source past it until it is here (`engine.holes`), so the next link-up brings it again – nothing is
   dropped silently. **The vector is the receipt**: every answer carries the receiver's vector, vectors are passed on
   (`sync.seen`), and a chat line is on device n when n's vector holds its stamp – the chat's second tick
-  (`sync.receipts`, `ui/chat/line-receipts.ts`). The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
+  (`sync.receipts`, `ui/chat/line-receipts.ts`). Its two ticks turn bold as soon as a model call of the agent had it, also
+  while the turn runs (`chat/had-line.ts`: at the first answer to the input, or when a request has a line given on the way);
+  the agent's read cursor still moves only when the turn ends done. The page keeps the highest tick each line reached (`ui/lib/kept-ticks.ts`,
   a small IndexedDB row per chat), so a page that starts again draws it before any answer. **Tombstones** go once every device
   that is not removed passed them (`tombstones.ts`, looked at when vectors grow). **Access** (`access.ts`) is by user, never
   by link: a CEO user everything; a member their chats (from the join or the whole history), messages, tasks, every agent,
@@ -2652,8 +2682,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
     takes single files into its inbox only.
   * Proven with two real runtimes over the mesh (`test/e2e/runtime-move.test.mjs`: mirror, move, no takeover while a
     PC is gone, merge after a split).
-* **Phones since B-078 (D5)**: a phone pairs through the one flow (a code or QR of `remote.qr` through the meeting server, the same 4-digit code
-  on both screens, Accept on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
+* **Phones since B-078 (D5)**: a phone pairs through the one flow (the QR code of `remote.qr` or typed digits, through the meeting server; the
+  phone shows the code, and it is typed on a device that may accept; `rendezvous/phone-pair.ts` is gone, P5); a phone paired before
   re-enrols at its first link with `{t:'enrol'}` (`rendezvous/phone.ts`) and gets its certificate and rows; access exists exactly while its accepted device row exists (no "Phone access"
   switch). **One frame set** (identity-sync P8, 30.11.2026): a phone's channel – tunnel or direct socket – carries only`n  `shared/link/frames.ts`: calls `{id, method, params}`, answers, errors, cancels, live frames `{event, data}` and a beat`n  `{t:'beat'}` – no HTTP over streams, no stream windows, no `/ws` Hello, no token. On the PC the phones island`n  (`runtime/devices/phones`) gives each phone one RPC connection with the scope its row gives (its user's number and the`n  relation to this device's user – `scope.ts`), answers and live frames go to its newest channel, this PC calls the phone on`n  the same link (`phoneUse.request` from the driver's bus request; the sync's `sync.*` – `devices.call` reaches a linked`n  phone) and beats every 15 s. The page reads big files in 1 MiB pieces (`files.piece`), and their ```app frames (`blocks.sandboxDoc`, served by the`n  phone's own shell). In the Android app the page talks to the app over its port (`{t:'link', f}`, `{t:'link.state'}`)`n  and `relay/PageLink` routes page, app (negative ids: phone use, the to-do button) and device on one channel; a phone app or`n  PC below link protocol 3 is told to update. The phone side of the sync with a window: `ui/pwa/units.ts`. Android: the native app (`apps/android`, phone use via an AccessibilityService). **Direct first** (16.11.2026,
   stage 1): the Android app goes straight to a PC whenever one of its addresses answers – `phoneUse.attach` gives each PC's peer `addresses` (http(s), at most 8), the app dials them one after another – the one that
@@ -2678,7 +2708,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   name, method, phone-control operation, never content (`rendezvous/phone-kinds.ts`) – and the day's `directShare` in
   percent; a phone whose tunnel bytes today pass a quarter of the server's daily budget per device is one `fallback` line
   in STATUS.md). **No WebRTC on phones** (02.12.2026,
-  identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
+  identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
   `rendezvous/rtc.ts`, below). The APK carries no libwebrtc any more; an older phone app's
   `{t:'rtc'}` hello goes unanswered and its tunnel serves as before. **iPhone** (17.12.2026: the hosted web app is gone): the native app (`apps/ios`, App Store) joins with the same code flow and links
@@ -2781,7 +2811,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
 * **People of the organisation** (`runtime/people`): the owner is the first person (`human`); employees are people
   with name, role, a manager and their own chats and to-dos. **One way for a person's device** (identity-sync P5, 30.11.2026 – the
   one pairing flow, §8): the device types the company's Company ID or the person's My ID, and Accept says whose it is
-  (`remote.decide personId | newPerson`); the device is then a device of that person in the company's list – a browser
+  (`remote.decide code, personId | newPerson`); the device is then a device of that person in the company's list – a browser
   that still signs in with a person token from before P5 too (one company 02.12.2026: migration 127 gave each that lived
   in the tokens table only its numbered row; a person's devices are their rows, `people/tokens.ts`). `people.invite`,
   `closeInvite`, `join`, `awaitJoin` (with `people/join.ts`, `remote/todo.ts`) and `ui/team/PersonJoin.tsx` are gone.
@@ -2793,7 +2823,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   devices of every person who is a member by push (`pwa/person-push.ts`; a line for another CEO also reaches the phones paired at that
   CEO's own PCs). Team › Add › Person is a page
   (`#/team/person/new`, `ui/team/PersonNew.tsx`): name, title, reports to, role (owner only), the Company ID as QR and
-  the incoming requests, each accepted as that new person (`remote.decide newPerson`). Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
+  the incoming requests, each accepted as that new person (`remote.decide code, newPerson`). Someone who never joined (`hasJoined`) sits in the Team sidebar's "Invited (n)" fold, not in the org tree
   (`ui/team/org-state.ts` `splitInvited`); `people.remove {id}` (owner) offboards them, deletes their tokens, row
   and audit lines and emits `person.removed {id}` (topic `org`; a people `gone` item to my other PCs) – who joined keeps
   "Remove access". **Co-CEO** (16.11.2026; `Person.role` 'member' | 'ceo' in the scopes JSON, no migration; only the
@@ -2856,7 +2886,7 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   Desktop broker (Windows, elevated installation/reconciliation by `resources/broker/install.ps1`, protected-store contract in section 1): the service `AutarkDesktopBroker` (LocalSystem, Session 0, `resources/broker/Broker.cs`) starts a worker with its own SYSTEM token in the console session (`Worker.cs`), which serves the same helper protocol on `\\.\pipe\AutarkDesktopBroker` (ACL SYSTEM + installing user, key in `%ProgramData%\AutarkDesktopBroker\broker.key`, typed text sealed) and runs every request on the current input desktop (Winlogon/UAC included); its C# is the helper's own, cut out of `windows-helper.ps1` by `resources/broker/build.ps1`. `drivers.ts` takes it at each helper start when its pipe is listed (`computer/broker.ts`), else PowerShell; the screenshot text says when the secure desktop is shown. Setup (01.12.2026, `main/broker-setup.ts`; PowerShell 5.1 hidden but never detached and without an inherited PSModulePath): a start with a window only runs `-Check`. With the broker missing or outdated and this broker build (SHA-256 of the bundled exe) not yet answered, Autark shows its dialog over the app window (`main/broker-consent.ts`). "Set up now" runs the script with `-PromptApp <Autark.exe> -OwnerWindow <HWND>`: it elevates Autark.exe as `--broker-elevated --user-sid=<SID>` over the window the person just clicked (a request without a foreground owner left the prompt minimized in the taskbar), and that start (`main/broker-elevated.ts`, before any lock, window or company) runs the shipped script with System32's PowerShell and ends with its exit code. A prompt unanswered for 3 minutes ends the requesting script ('unanswered'); once it has its Yes the script prints `AUTARK-ELEVATED` and the limit is off. The answer per broker build lies in `%LOCALAPPDATA%\AutarkDesktopBroker\setup-answer.json`, shared by every company of the Windows user: after Later, No, a timeout or a failure no start asks again for that build, and Settings › General shows "Broker not set up" with "Set up" – or, while an older broker still runs after an update (`-Check` exit 3), "Broker update available" with "Update" (IPC `broker:get`, `broker:set-up`, `broker:state`), which opens the same dialog. installed (an exit 0 only once `-Check` confirms it), later, declined (exit 1223), unanswered or failed reach the runtime as the sticky event `broker.setup`; while the broker does not serve, `computer.screenshot` on Windows names that reason and the way in Settings, never a command an agent could run past the person's answer.
 
 **The meeting server is the meeting point (18.11.2026, owner: "only to meet, everything else directly between the
-devices").** Ways between two linked devices, in order: a stored or meeting-seen address (LAN, Tailscale, a mapped
+devices").** Ways between two linked devices, in order: a stored address (LAN, Tailscale, a mapped or forwarded
 port); between PCs WebRTC through both NATs, agreed on through the server (`rendezvous/pc-rtc.ts` with the guards of
 `rendezvous/rtc.ts`: werift 0.27.0 pinned exactly, STUN only from `devices.stun` – default `stun:stun.cloudflare.com:3478`,
 may be empty, werift's own Google default off –, `devices.rtc` switches it off, UDP only, loopback, 0/8, link-local,
@@ -3340,8 +3370,9 @@ row, menus, panels – read the space from `space.ts`, and every command in `pag
   chat directly above its messages, the first child of the chat column under the chat header; a fixed clamp height, so
   header cells and composer never move; the chat's own surface colour, pill tabs and one 1 px line
   (`styles/chat-area.css`) – visibly part of the chat, not like the global pane. The chat header's "Chat tabs" cell
-  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it fills the
-  chat body above the composer. Chat details (`ChatPanel`) is details only.
+  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it takes
+  42 % of the chat column and gives way first when the keyboard is up, the messages stay readable under it; its menu's
+  Full view gives it the chat body above the composer, as on a computer. Chat details (`ChatPanel`) is details only.
 * **An agent's own area** (space `agent:<id>`, kept by the agent): the lower half of the agent page's Browser view
   (`team/AgentBrowser.tsx`, two fixed halves), under the live view of the agent's own browser.
 

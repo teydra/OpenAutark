@@ -19,7 +19,7 @@
 // the caret in one opens its menu (composer/MarkMenu.tsx). The text itself stays plain. A kept take's chip has
 // "Transcribe again" (composer/voice.ts retryTake: the words go in at the caret).
 // F23: Plus › Record audio / Record video open composer/RecordBar.tsx in the same slot above the text (the take goes in
-// as a chip, a recording or video not bound to the 20 MB of other files; Send waits while a take records, attaches or
+// as a chip; Send waits while a take records, attaches or
 // waits there); Photos & videos takes both; on a phone Take photo and Record video are the camera app's.
 // Owner 24.11.2026 (task_ec8e4ztn): a Send while a take is still heard shows the line in the chat at once (pending-sends.ts).
 // Einfach-Runde 2 (point 29): the field's height, the file picker, the mic cell and the waveform are the text field island's
@@ -347,7 +347,7 @@ function AuthorComposer(props: { chat: ConversationSummary }) {
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
         <SuggestionList items={visibleItems} active={suggest.active} onPick={accept} onHover={suggest.setActive} />
-        {secretOpen && <ChatSecretBar key={chat.id} conversationId={chat.id} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
+        {secretOpen && target && <ChatSecretBar key={chat.id} target={target} current={sameAuthor} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
           onAttach={(id) => { if (sameAuthor()) updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] }); }} />}
         {record.bar}
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { if (sameAuthor()) setReply(chat.id, null); fieldRef.current?.focus(); }} />}

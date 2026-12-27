@@ -63,6 +63,7 @@
 .toc a:hover, .toc a.is-on { color: var(--ink); border-color: var(--ink); }
 @media (max-width: 960px) { .layout-doc { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }
 .prose code { overflow-wrap: anywhere; }
+.toc a.toc__sub { padding-left: 28px; font-size: 13px; }
 
 .fgroup { padding: clamp(40px, 5vw, 64px) 0; border-top: 1px solid var(--line); }
 .fgroup:first-child { border-top: 0; padding-top: 0; }
@@ -84,10 +85,13 @@
 .prose li + li { margin-top: .45em; }
 .prose li::marker { color: var(--signal); }
 .prose strong { color: var(--ink); font-weight: 500; }
+.prose pre.code { padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--white); font: 400 14px/1.6 var(--mono); }
+.prose pre.code code { font: inherit; }
 .prose blockquote { margin: 1.6em 0; padding: 4px 0 4px 22px; border-left: 2px solid var(--signal); font-family: var(--serif); font-style: italic; font-size: 1.35em; line-height: 1.35; color: var(--ink); }
 .prose table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .prose th, .prose td { padding: 11px 12px 11px 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
 .prose th { font: 500 11px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.prose tbody th[scope=row] { font: inherit; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink); }
 .dark .prose { color: var(--moon-2); }
 .dark .prose h2, .dark .prose h3, .dark .prose strong { color: var(--moon); }
 

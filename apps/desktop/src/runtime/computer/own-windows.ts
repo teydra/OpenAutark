@@ -1,8 +1,7 @@
 // Whose window is which on this PC: an agent closes only windows its own steps opened, never one the person opened or
 // uses; another one only when the person asked for it (`asked: true`). The same rule as for browser tabs
-// (main/side-driver/own-tabs.ts). Around every click, key, typed text, element step and opened front window the window
-// list is read: a window that did not exist before the step, showing up to LATE_WINDOW_MS after it while the person gave
-// no input (from PERSON_GRACE_MS before it), is that agent's. Unknown windows – every one after a restart – are the person's.
+// (main/side-driver/own-tabs.ts). Only a launch with the new window's handle and the live child
+// process id can establish ownership. A click, a shortcut or timing alone never can. Unknown windows are the person's.
 // Owns: that in-memory record (opener, taken over by the person, other agents who worked there), the close routes it
 // knows (window_close, the close shortcuts, the title bar's close box) and the refusal. Never: closes, stores, or guesses
 // when two agents' steps could have opened a window. Not seen: shell commands, menu entries (also the system and taskbar
@@ -17,9 +16,7 @@ import type { HelperClient } from './helper.ts';
 import type { ComputerCaller } from './lease.ts';
 import type { Presence } from './presence.ts';
 
-export const LATE_WINDOW_MS = 15_000;
-/** A program the person started can take this long to show its window: after their input, none counts as an agent's. */
-export const PERSON_GRACE_MS = LATE_WINDOW_MS;
+const PERSON_GRACE_MS = 15_000;
 /** The title bar's close box in screen pixels at 100 % (Windows: 46×32, top right; a Mac's red button: top left). */
 const CLOSE_BOX = { width: 48, macWidth: 24, height: 32 };
 
@@ -29,12 +26,12 @@ export interface Seen { visible: Visible[]; elsewhere: Visible[]; all: Set<numbe
 /** Runs before a step, on the windows as they are: refuses, or notes where the agent works. */
 export type StepCheck = (seen: Seen | undefined) => void;
 
-interface Owned { opener: ComputerCaller; pid: number | undefined; taken: boolean; others: Map<string, string> }
-interface Pending { caller: ComputerCaller; at: number; until?: number; known: Set<number> }
+interface Owned { opener: ComputerCaller; pid: number; taken: boolean; others: Map<string, string> }
+/** Supplied by the launcher, never by the agent. A browser reusing an existing process gives no proof. */
+export type LaunchProof = () => { hwnd: number; pid: number } | undefined;
 
 export class OwnWindows {
   private readonly owned = new Map<number, Owned>();
-  private pending: Pending[] = [];
   private lookedAt = 0;
   /** When the person last gave input, as far as the looks saw it. */
   private personAt = Number.NEGATIVE_INFINITY;
@@ -45,16 +42,24 @@ export class OwnWindows {
   }
 
   /** One step of `caller` that may open a window; steps without a caller are not the agents' and pass as they are. */
-  async step<T>(caller: ComputerCaller | undefined, run: () => Promise<T>, check?: StepCheck): Promise<T> {
+  async step<T>(caller: ComputerCaller | undefined, run: () => Promise<T>, check?: StepCheck, proof?: LaunchProof): Promise<T> {
     if (!caller) return this.personStep(run);
     const seen = await this.look();
     check?.(seen);
-    const mine: Pending | undefined = seen?.whole ? { caller, at: this.deps.now(), known: new Set(seen.all) } : undefined;
-    if (mine) this.pending.push(mine);
-    try { return await run(); } finally {
-      if (mine) mine.until = this.deps.now() + LATE_WINDOW_MS;
-      await this.look();
+    const at = this.deps.now();
+    const result = await run().catch((error: unknown) => { this.owned.clear(); throw error; });
+    const after = await this.look();
+    if (proof && seen?.whole && after?.whole && this.personAt < at - PERSON_GRACE_MS) {
+      const launched = proof();
+      if (launched && launched.pid > 0 && !seen.all.has(launched.hwnd)
+          && ![...seen.visible, ...seen.elsewhere].some((w) => w.pid === launched.pid)) {
+        const matches = [...after.visible, ...after.elsewhere].filter((w) => w.pid === launched.pid);
+        if (matches.length === 1 && matches[0]!.hwnd === launched.hwnd && front(after) === launched.hwnd) {
+          this.owned.set(launched.hwnd, { opener: caller, pid: launched.pid, taken: false, others: new Map() });
+        }
+      }
     }
+    return result;
   }
 
   /** Input that opens nothing (move, scroll, bringing a window to the front): read first, or it hides the person's input before it. */
@@ -71,7 +76,7 @@ export class OwnWindows {
 
   /** Before a list: what appeared or went since the last step. Nothing is read while there is nothing to settle. */
   async settle(): Promise<void> {
-    if (this.pending.length || this.owned.size) await this.look();
+    if (this.owned.size) await this.look();
   }
 
   /** Typed text goes to the window in front. */
@@ -125,28 +130,22 @@ export class OwnWindows {
     return Boolean(caller) && !this.why(caller!, hwnd);
   }
 
-  /** Reads the windows once: forgets closed ones, gives new ones their opener, notices the person taking one over. */
+  /** Reads the windows once: forgets closed ones, notices the person taking one over. */
   async look(): Promise<Seen | undefined> {
     const seen = await this.read();
-    if (!seen) return undefined;
+    if (!seen) { this.owned.clear(); this.personAt = this.deps.now(); return undefined; }
     const presence = await this.deps.helper().call<Presence>('presence').catch(() => undefined);
     const now = this.deps.now();
     const idle = typeof presence?.idleMs === 'number' && !presence.idleUnknown ? presence.idleMs : undefined;
     // The newest input is the person's unless it is the helper's own (the same 150 ms slack as presence.ts).
     if (idle !== undefined && !(typeof presence!.injectedAgoMs === 'number' && idle + 150 >= presence!.injectedAgoMs)) this.personAt = Math.max(this.personAt, now - idle);
-    if (secureDesktop()) return undefined;
+    if (secureDesktop()) { this.owned.clear(); this.personAt = now; return undefined; }
+    if (!seen.whole || idle === undefined) { this.owned.clear(); this.personAt = now; }
     const pids = new Map(seen.visible.map((window) => [window.hwnd, window.pid]));
     // Gone, or its number now stands for another program's window.
-    for (const [hwnd, owned] of this.owned) if (!seen.all.has(hwnd) || (pids.has(hwnd) && pids.get(hwnd) !== owned.pid)) this.owned.delete(hwnd);
+    for (const [hwnd, owned] of this.owned) if (pids.get(hwnd) !== owned.pid) this.owned.delete(hwnd);
     const ahead = this.owned.get(front(seen) ?? 0);
-    if (ahead && (idle === undefined || this.personAt > this.lookedAt)) ahead.taken = true; // unknown input counts as the person's
-    this.pending = this.pending.filter((step) => step.until === undefined || now < step.until);
-    for (const window of seen.visible) {
-      const by = this.pending.filter((step) => !step.known.has(window.hwnd));
-      const one = new Set(by.map((step) => step.caller.key)).size === 1; // two agents' steps: nobody's
-      if (one && seen.whole && !this.owned.has(window.hwnd) && idle !== undefined && this.personAt < by[0]!.at - PERSON_GRACE_MS) this.owned.set(window.hwnd, { opener: by[0]!.caller, pid: window.pid, taken: false, others: new Map() });
-      for (const step of by) step.known.add(window.hwnd); // judged once
-    }
+    if (ahead && this.personAt > this.lookedAt) ahead.taken = true;
     this.lookedAt = now;
     return seen;
   }

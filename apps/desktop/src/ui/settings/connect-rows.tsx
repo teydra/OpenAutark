@@ -2,16 +2,17 @@
 // show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
-// "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's
-// own request runs, that request: the 4-digit code both screens show, Cancel, or Yes / Cancel while an agent's request
-// waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read
-// (remote.state / remote.relay, kept current by their events). CEO 17.12.2026: the joining side picks whom it joins as –
-// one of the company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
+// "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's own request
+// runs, that request: the code to type on the device that answered and Cancel (an older one there shows the code, and
+// after typed digits CodeCheck asks for it, remote.checkCode), or Yes / Cancel while an agent's request waits for a person
+// (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read (remote.state /
+// remote.relay, kept current by their events). CEO 17.12.2026: the joining side picks whom it joins as – one of the
+// company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
 // Owns: these rows and hooks. Never: shows keys, accepts a device, or names a device "the PC".
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
-import type { RemoteOutgoing, RemoteSelf } from '../../shared/model/remote.ts';
+import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
@@ -19,7 +20,7 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { act, Row, useAsync, useBusy, useSubmit } from './controls.tsx';
 import { useNumberShown } from '../shell/my-id/state.ts';
-import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, readCode, typedCode } from './connect-text.ts';
+import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinAsHint, joinLine, MY_ID_HINT, readCode, typedCode, type JoinLine } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
 export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
@@ -52,23 +53,23 @@ function EnterCode({ given }: { given?: string }) {
   const form = useSubmit();
   const code = readCode(typed);
   const problem = form.error || code.problem;
-  const join = () => code.digits && void form.submit(async () => {
+  const join = () => code.code && void form.submit(async () => {
     const name = profileName();
-    await rpc.call('remote.connect', { code: code.digits!, ...(name ? { name } : {}) }); // remote.updated brings the request
+    await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); // remote.updated brings the request
     setTyped('');
   });
   useEffect(() => { if (given) setTyped(typedCode(given)); }, [given]);
   useEffect(() => {
-    if (!given || code.digits !== given || sentGiven) return;
+    if (!given || code.code !== given || sentGiven) return;
     sentGiven = true;
     join();
-  }, [given, code.digits]);
+  }, [given, code.code]);
   return (
     <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
       <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
         onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); }}
         onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
-      <Button variant="primary" class="small" busy={form.busy} disabled={!code.digits} onClick={join}>Join</Button>
+      <Button variant="primary" class="small" busy={form.busy} disabled={!code.code} onClick={join}>Join</Button>
     </Row>
   );
 }
@@ -78,15 +79,34 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
   const [busy, run] = useBusy();
   const yes = () => void run(() => rpc.call('remote.confirm'));
   const end = () => void act(() => rpc.call('remote.cancel'), line.act === 'close' ? 'Could not close' : 'Could not cancel');
+  if (line.check) return <CodeCheck line={line} cancel={end} />;
   return (
     <div class="remote-join" role="status" aria-live="polite">
-      <Row class="remote-join-row" label={<span class={line.tone ? `remote-${line.tone}` : undefined}>{line.title}</span>} hint={line.hint} reserve>
-        {line.code && <span class="remote-code-big" aria-label={`Code ${line.code.split('').join(' ')}`}>{line.code}</span>}
+      <Row class="remote-join-row" label={<span class={line.tone ? `remote-${line.tone}` : undefined}>{line.title}</span>} hint={line.hint} reserve={line.tone === 'error' ? 2 : true}>
+        {line.code && <span class="remote-code-big" aria-label={`Code ${line.code.split('').join(' ')}`}>{codeText(line.code)}</span>}
         {line.act === 'confirm' && <Button variant="primary" class="small" busy={busy} onClick={yes}>Yes</Button>}
         <Button variant="ghost" class="small" onClick={end}>{line.act === 'close' ? 'Close' : 'Cancel'}</Button>
       </Row>
       {props.out.kind === 'company' && !props.out.invite && (props.out.status === 'waiting' || props.out.status === 'confirm') && <JoinAs out={props.out} />}
     </div>
+  );
+}
+
+/** After typed digits, with an older device there: the person types the 4 digits it shows; until then nothing here says who answered. */
+function CodeCheck({ line, cancel }: { line: JoinLine; cancel: () => void }) {
+  const [typed, setTyped] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const form = useSubmit();
+  useEffect(() => field.current?.focus(), []);
+  const send = () => typed.length === 4 && void form.submit(() => rpc.call('remote.checkCode', { code: typed }).finally(() => { setTyped(''); field.current?.focus(); }));
+  return (
+    <Row class="remote-check-row" label={line.title} hint={<span class={form.error ? 'remote-error' : undefined} role="status">{form.error || line.hint}</span>}>
+      <input ref={field} class="set-input remote-check-input" aria-label={line.title} placeholder="0000" value={typed} autoComplete="off" inputMode="numeric" maxLength={4}
+        onInput={(event) => { const input = event.currentTarget as HTMLInputElement; input.value = input.value.replace(/\D/g, ''); setTyped(input.value); form.clear(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') send(); }} />
+      <Button variant="primary" class="small" busy={form.busy} disabled={typed.length !== 4} onClick={send}>Continue</Button>
+      <Button variant="ghost" class="small" onClick={cancel}>Cancel</Button>
+    </Row>
   );
 }
 
@@ -96,9 +116,8 @@ function JoinAs(props: { out: RemoteOutgoing }) {
   const form = useSubmit();
   const mine = props.out.myName ?? '';
   const pick = (name: string) => name.trim() && void form.submit(() => rpc.call('remote.joinAs', { name: name.trim() }));
-  const known = (props.out.people ?? []).some((name) => name.toLowerCase() === mine.toLowerCase());
   return (
-    <Row class="remote-join-as" label="Join as" hint={form.error ?? (mine ? `${mine}${known ? '' : ' (new person)'}` : 'Pick yourself, or type a new name.')} reserve>
+    <Row class="remote-join-as" label="Join as" hint={form.error || joinAsHint(props.out)} reserve>
       {(props.out.people ?? []).map((name) => (
         <Button key={name} variant={name.toLowerCase() === mine.toLowerCase() ? 'primary' : 'ghost'} class="small" onClick={() => pick(name)}>{name}</Button>
       ))}

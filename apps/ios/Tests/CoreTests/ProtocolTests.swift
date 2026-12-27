@@ -217,7 +217,7 @@ final class RemotePairTests: XCTestCase {
     }
 
     private func make(_ remote: FakePcRemote, name: String? = "Test iPhone") -> RemotePair {
-        RemotePair(transport: { body, _ in remote.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: name)
+        RemotePair(transport: { body, _ in remote.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: name, digitsAlone: false)
     }
 
     func testBothScreensShowTheSameCodeAndAcceptGivesTheCompany() throws {
@@ -255,7 +255,7 @@ final class RemotePairTests: XCTestCase {
         let other = remote()
         let pair = make(other)
         let asked = try pair.ask(code: company.companyId, found: found(other))
-        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.0); other.decision.complete(true) }
+        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.4); other.decision.complete(true) }
         _ = try pair.awaitAccept(asked, cancelled: { false })
         XCTAssertGreaterThan(other.waits, 1)
     }
@@ -264,9 +264,9 @@ final class RemotePairTests: XCTestCase {
     func testEveryWaitSaysTheSameAboutThisPhone() throws {
         let other = remote()
         let mark = AboutPhone.mark(of: "b1b2c3d4-e5f6")
-        let pair = RemotePair(transport: { body, _ in other.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "Test iPhone", have: ["company-key"], mark: mark)
+        let pair = RemotePair(transport: { body, _ in other.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "Test iPhone", digitsAlone: false, have: ["company-key"], mark: mark)
         let asked = try pair.ask(code: company.companyId, found: found(other))
-        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.0); other.decision.complete(true) }
+        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.4); other.decision.complete(true) }
         _ = try pair.awaitAccept(asked, cancelled: { false })
         XCTAssertGreaterThan(other.abouts.count, 1)
         XCTAssertEqual(Set(other.abouts).count, 1, "sealed once: its key and counter are used for one text")
@@ -284,17 +284,18 @@ final class RemotePairTests: XCTestCase {
         XCTAssertEqual(Set(other.abouts), [""])
     }
 
-    /// 0.3.68: a grant too long for one meeting server frame comes in pieces; one that fails is asked for again, up to 4 times.
+    /// 0.3.68: a grant too long for one meeting server frame comes in pieces; one that fails is asked for again, 4 times at least and for a minute.
     func testALongGrantComesInPieces() throws {
-        for failures in [0, 3, 4] {
+        for (failures, minute) in [(0, true), (3, false), (12, true), (4, false)] {
             let other = remote()
             other.partSize = 300
             other.failParts = failures
             let pair = make(other)
             pair.partPause = 0.01
+            if !minute { pair.partMs = 0 }
             let asked = try pair.ask(code: company.companyId, found: found(other))
             other.decision.complete(true)
-            if failures < 4 {
+            if minute || failures < 4 {
                 XCTAssertEqual(try pair.awaitAccept(asked, cancelled: { false }).company.companyPub, company.pub)
             } else {
                 XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) {
@@ -310,6 +311,55 @@ final class RemotePairTests: XCTestCase {
         let asked = try pair.ask(code: company.companyId, found: found(other))
         other.decision.complete(false)
         XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The person declined on the other device.") }
+    }
+
+    /// The other device's own words are shown as one line of a sensible length, whatever it sent.
+    func testTheOtherDevicesWordsAreCutToOneLine() throws {
+        let many = String(repeating: "x", count: 5_000), long = "No.\n\u{7}  Not now\t" + many, shown = String(("No. Not now " + many).prefix(200))
+        let other = remote()
+        other.declineReason = long
+        other.decision.complete(false)
+        let pair = make(other), asked = try pair.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, shown) }
+        let refusing = RemotePair(transport: { _, _ in ["ok": false, "error": ["code": "x", "message": long] as JSONObject] }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
+        XCTAssertThrowsError(try refusing.ask(code: company.companyId, found: found(other))) { XCTAssertEqual(($0 as? AutarkError)?.message, shown) }
+    }
+
+    func testTheRequestEndsWhenItsTimeIsOver() throws {
+        let other = remote()
+        let pair = RemotePair(transport: { body, _ in other.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false, limitMs: 600)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "Nobody accepted it in time.") }
+        XCTAssertTrue(other.wasCancelled, "and the other device's window goes")
+    }
+
+    func testAGrantOfAnotherCompanyIsRefused() throws {
+        let other = remote()
+        other.grantCompany = FakeCompany(name: "Teydra Lab")
+        other.decision.complete(true)
+        let pair = make(other), asked = try pair.ask(code: company.companyId, found: found(other))
+        XCTAssertEqual(asked.companyKey, company.pub, "the company whose certificate answered")
+        XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) {
+            XCTAssertEqual(($0 as? AutarkError)?.message, "The answer is from another company than the one you asked for. Nothing was added.")
+        }
+        XCTAssertTrue(other.wasCancelled)
+    }
+
+    /// Only a phone that came with a goodbye asks again by itself, and only when the other device says so.
+    func testAskingAgainIsOnlyForAPhoneThatComesBack() throws {
+        let other = remote()
+        func pair(_ back: JSONObject?, again: Bool) -> RemotePair {
+            RemotePair(transport: { body, _ in
+                if Json.str(body, "kind") != "remote3" { return other.handle(body) }
+                return ["ok": true, "status": "declined", "reason": "Connect once more.", "again": again] as JSONObject
+            }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false, back: back)
+        }
+        let coming = pair(["key": "k"], again: true), first = try coming.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try coming.awaitAccept(first, cancelled: { false })) { XCTAssertTrue($0 is RemotePair.AskAgain, "\($0)") }
+        let older = pair(["key": "k"], again: false), second = try older.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try older.awaitAccept(second, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "Connect once more.") }
+        let new = pair(nil, again: true), third = try new.ask(code: company.companyId, found: found(other))
+        XCTAssertThrowsError(try new.awaitAccept(third, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "Connect once more.") }
     }
 
     func testCancelTellsTheOtherDevice() throws {
@@ -339,7 +389,7 @@ final class RemotePairTests: XCTestCase {
             var reply = other.handle(body)
             if Json.str(body, "kind") == "remote1" { reply["user"] = 3 } // says another person than the code's
             return reply
-        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
         XCTAssertThrowsError(try pair.ask(code: company.personalId(2), found: found(other))) {
             XCTAssertEqual(($0 as? AutarkError)?.message, "A different device answered than the one found under this code.")
         }
@@ -352,9 +402,10 @@ final class RemotePairTests: XCTestCase {
             var reply = other.handle(body)
             if Json.str(body, "kind") == "remote3" { reply["mac"] = "AAAA" }
             return reply
-        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
         let asked = try pair.ask(code: company.companyId, found: found(other))
         XCTAssertThrowsError(try pair.awaitAccept(asked, cancelled: { false })) { XCTAssertEqual(($0 as? AutarkError)?.message, "The other device could not prove its identity.") }
+        XCTAssertEqual(other.cancels, 1, "the request ends there too")
     }
 
     func testAGrantThatDoesNotOpenOrIsNotForThisPhoneIsRefused() throws {
@@ -364,11 +415,12 @@ final class RemotePairTests: XCTestCase {
             var reply = other.handle(body)
             if Json.str(body, "kind") == "remote3" { reply["grant"] = Proofs.sealGrant(sessionKey: Bytes(repeating: 1, count: 32), transcript: [], json: "{}") }
             return reply
-        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
         let asked = try sealedElsewhere.ask(code: company.companyId, found: found(other))
         XCTAssertThrowsError(try sealedElsewhere.awaitAccept(asked, cancelled: { false })) {
             XCTAssertEqual(($0 as? AutarkError)?.message, "The answer did not open with this request's key – update Autark on both devices.")
         }
+        XCTAssertEqual(other.cancels, 1, "the request ends there too")
     }
 
     func testAnOtherDeviceThatCannotSignTheTranscriptIsRefused() {
@@ -377,7 +429,7 @@ final class RemotePairTests: XCTestCase {
             var reply = other.handle(body)
             if Json.str(body, "kind") == "remote2" { reply["sig"] = Crypto.b64url(Bytes(repeating: 1, count: 64)) }
             return reply
-        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+        }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
         XCTAssertThrowsError(try pair.ask(code: company.companyId, found: found(other))) {
             XCTAssertEqual(($0 as? AutarkError)?.message, "The other device could not prove its identity – or one of the two runs an older Autark: update both.")
         }
@@ -386,7 +438,7 @@ final class RemotePairTests: XCTestCase {
     func testTheOtherDevicesRefusalTextReachesThePerson() {
         let other = remote()
         let pair = RemotePair(transport: { _, _ in ["ok": false, "error": ["code": "x", "message": "Not accepting connection requests."] as JSONObject] },
-                              seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x")
+                              seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "x", digitsAlone: false)
         XCTAssertThrowsError(try pair.ask(code: company.companyId, found: found(other))) { XCTAssertEqual(($0 as? AutarkError)?.message, "Not accepting connection requests.") }
     }
 

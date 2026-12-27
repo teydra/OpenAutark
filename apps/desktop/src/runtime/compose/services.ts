@@ -32,6 +32,7 @@ import { sharePcSecurity } from '../security/pc-security.ts';
 import { endFullAutark } from '../security/full-autark.ts';
 import { isPayment, vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
+import { outputName } from '../files/tool-outputs.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
 import { relayNotification } from '../devices/sync/notify.ts';
 import { extractPdfText } from '../files/pdf.ts';
@@ -41,6 +42,7 @@ import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
 import { TaskOwnership } from '../tasks/ownership.ts';
 import { TaskTimes } from '../tasks/due.ts';
+import { MeetingCleanup } from '../calendar/meeting-cleanup.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
 import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
@@ -224,8 +226,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const media = new MediaService({ services });
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
-  const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
-  s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
+  s.files = withMediaHook(blobs, (file, ctx) => media.onFileStored(file, ctx), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   if (host.noScreen) s.phonePrograms = new PhonePrograms();
@@ -258,7 +259,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.wakes = new WakeQueueImpl({ db, clock });
   s.runs = new Journal({
     db, bus, clock, log, // a tool output over 4,000 characters is kept whole in a blob (context.restore reads it)
-    keepOutput: async (text, name) => (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id,
+    keepOutput: async (text, name, _runId, itemId) => (await blobs.putOutput(new TextEncoder().encode(text), outputName(name), itemId)).id,
   });
   // C3: the chat's notification level and sound filter pushes and toasts (chats are built next; late-bound).
   // A notification that pushes here goes to the online CEO PCs too (the mesh is built below; late-bound).
@@ -281,8 +282,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
     personMemory: () => (links(db).some(({ link }) => link.kind === 'employer') ? undefined : pcMemoryDir(host.app)) }); // gap b4 G6: person notes outlive a company, not where the person is another firm's employee
   s.knowledge = knowledge;
-  // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
-  createDataLifecycle(s);
+  // Retention, provider histories and native sessions (compose/data-lifecycle.ts).
+  createDataLifecycle(s, { files: blobs, notesKnown: () => knowledge.notesKnown() });
   // Skills are plain folders with a SKILL.md (shipped, the workspace library, agents' own and Main Skills).
   const skillLibrary = new SkillLibrary({ paths, clock, log, feedSkills: () => texts.standards.skillsDir(), ...mainSkillOptions(s) });
   s.skills = skillLibrary;
@@ -423,6 +424,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // back (accounts and catalog exist now).
   if (s.ownership instanceof TaskOwnership) s.ownership.start();
   new TaskTimes(s).join(scheduler);
+  new MeetingCleanup(s).join(scheduler); // a day after a meeting ends
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

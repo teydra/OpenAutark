@@ -3,7 +3,7 @@ description: "I open this when I show passwords and secrets, how far I act on my
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Safety: secrets and control

@@ -14,9 +14,11 @@ import { signal } from '@preact/signals';
 import { chatSpace, type SideEntry } from '../../shared/api/workspace-browser.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { shareKey, type PanePc, type PanePerson } from '../../shared/model/pane.ts';
+import { sidebarChat } from '../../shared/text/chat-sections.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
+import { conversationMap } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { setChatArea } from '../lib/shell-state.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import type { MenuSection } from '../lib/ui.tsx';
@@ -121,18 +123,30 @@ export async function shareInChat(url: string, chat: ConversationSummary): Promi
   } catch (error) { toastError(error, 'Could not share that page'); }
 }
 
+function shareTarget(chat: ConversationSummary): boolean {
+  return chat.archivedAt === undefined && !chat.settings.hiddenFromList && sidebarChat(chat) && !isTaskRoom(chat);
+}
+
 /** The chats a page can be shared in, newest first: listed ones (no app-owned or hidden chat, no task's room), not `except`'s. */
 export function shareChats(chats: readonly ConversationSummary[], except?: string): ConversationSummary[] {
-  return chats.filter((chat) => chat.id !== except && chat.archivedAt === undefined && !chat.settings.system && !chat.settings.hiddenFromList && !isTaskRoom(chat))
+  return chats.filter((chat) => chat.id !== except && shareTarget(chat))
     .sort((a, b) => (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)).slice(0, SHARE_CHATS);
 }
 
 /** One Share in chat menu, with distinct choices for a message draft and a tab in another chat. */
 export function chatSections(url: string, space: string, chats: readonly ConversationSummary[], addToMessage?: () => void): MenuSection[] {
   if (!url) return [];
-  const targets = shareChats(chats, space.startsWith('chat:') ? space.slice(5) : undefined);
+  const viewer = session.value;
+  const targets = shareChats(chats, space.startsWith('chat:') ? space.slice(5) : undefined).map((chat) => {
+    const label = chatTitle(chat);
+    return { label, onSelect: () => {
+      const now = conversationMap.peek().get(chat.id);
+      if (viewer !== session.peek() || !now || !shareTarget(now) || chatTitle(now) !== label) return;
+      void shareInChat(url, now);
+    } };
+  });
   return [
     ...(addToMessage ? [{ items: [{ label: 'Add page to message', onSelect: addToMessage }] }] : []),
-    ...(targets.length ? [{ title: 'Open as a tab in', items: targets.map((chat) => ({ label: chatTitle(chat), onSelect: () => void shareInChat(url, chat) })) }] : []),
+    ...(targets.length ? [{ title: 'Open as a tab in', items: targets }] : []),
   ];
 }

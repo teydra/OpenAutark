@@ -3,7 +3,7 @@
 // bent: "Kruft Thomas an" for "Ruf Thomas an", "Dritte Montagsrunde bei", "Abwischen" for "Abbrechen" (the emulator's runs of
 // 22.12.2026). So a word counts by its sound, but a bent one only where hardly anything else can stand: in the verb's whole frame
 // ("… an", "… bei") or right before an exact name. The end word is two long words for that: hardly anything sounds like both.
-// Owns: the lists, the sounds, and whether the end word was said. Never: the chats, the model, or what the words lead to
+// Owns: the lists, the sounds, and whether the end word was said or an order given up. Never: the chats, the model, or what the words lead to
 // (spoken-command.ts).
 
 import { END_WORD } from '../../shared/model/call-spoken.ts';
@@ -97,6 +97,10 @@ export function theyRing(piece: string, from: number, count = 1): boolean {
   return HE_RINGS.test(behind) || (WILL_HE.test(before) && /^(call|ring|phone|anrufen)\b/.test(behind)) || (/(^| )ruft$/.test(before) && /^an\b/.test(behind) && /\?\s*$/.test(piece));
 }
 
+/** An order not to ring them: "Don't call Thomas.", "Ruf Thomas bitte nicht an." – not "Don't forget to call Thomas.", nor "Why don't you call Thomas?" */
+const NOT_RUNG = /(^| )((t|not|never) (call|ring|phone|dial)|(nicht?|nie|niemals) (\p{L}+ ){0,2}(an|anrufen)$|non chiamare|n appelle pas|no llames|nie dzwon)( |$)/u;
+export const notRung = (piece: string): boolean => NOT_RUNG.test(plain(piece).join(' ')) && !/\b(forget|vergiss|why|warum|wieso)\b|\?\s*$/i.test(piece);
+
 /** A piece that ends with who says something, and to whom: "She said to me.", "Gestern habe ich dem Handy gesagt." – not "Clara said yes." */
 const SAYS = /(^| )((?<=\b(heard|hear) (\p{L}+ ){1,3})(say|tell|shout|yell)(ing)?|sagen (gehort|horen)|said|says|told|tells|wrote|escribio|shouted|yelled|asked|gesagt|gemeint|sagte?|meinte?|fragte|dij[oe]|dice|(a|ai|ont) dit|detto|powiedzia[lł]\p{L}*|mowi\p{L}*|soyledi\p{L}*|dedi\p{L}*|zei|zegt|gezegd|disse|falou)( (to|zu|al?|au|alla|do|tegen|ao|para|the|my|our)( \p{L}+){1,2}| (me|us|him|her|them|mir|uns|ihm|ihr|er|sie)|(?<=(sagt|meint)e?) (er|sie|(der|die|das|mein\p{L}*) \p{L}+)( (zu )?(mir|uns|ihm|ihr))?)?$/u;
 /** When or how often gives no words of its own: "Me escribió ayer.", "She said it twice." can still introduce a quote. */
@@ -151,6 +155,18 @@ export function plain(text: string): string[] {
 /** The words without what the cut behind "Hey Autark" left of the name ("-k, ich brauche …"). */
 export const opened = (words: string): string => words.trim().replace(/^(?:[-–]\s*(?:ck|k|g)(?=[\s.,;:!?-]))?[\s.,;:!?…–-]+/u, '');
 
+/** The bent name is so many words at most; more is no name. */
+export const NAME_WORDS = 5;
+/** Fewer letters than this, with a request behind them, are only what became of the "hey". */
+const NAME_LETTERS = 3;
+
+/** The words without the bent name the model found at their start. A lone "He" or "Er" is none: the name has more to it, and the next word would lose its own. */
+export function withoutWakeName(words: string, called = ''): string {
+  if (!called || plain(called).length > NAME_WORDS || !words.startsWith(called)) return words;
+  const rest = opened(words.slice(called.length));
+  return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
+}
+
 /** How a word sounds, German or English, roughly: the same for the spellings a recognizer mixes up. */
 export function soundOf(word: string): string {
   return plain(word).join('')
@@ -163,6 +179,9 @@ function coarse(word: string): string {
   return word.replace(/gh(?=t)/g, '').replace(/que?$/, 'k').replace(/sch/g, 's').replace(/ch|ck|qu|[cqgx]/g, 'k').replace(/th|dt|d/g, 't').replace(/ph/g, 'f').replace(/h/g, '')
     .replace(/au|aw|ou|ow|oa|oo|u/g, 'o').replace(/ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]/g, 'e').replace(/(.)\1+/g, '$1');
 }
+
+/** A name as a recognizer may have written it ("Tasken", "Tasking" for Taskin); short words only as they stand. */
+export const soundsLike = (word: string, name: string): boolean => name.length > 3 && coarse(word).replace(/k$/, '') === coarse(name).replace(/k$/, '');
 
 const vowel = (sound: string): boolean => 'aeo'.includes(sound);
 /** What one sound too many or too few counts. */
@@ -236,8 +255,90 @@ export function notes(words: string): boolean {
   return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
 }
 
+/** "Moonwalk" as recognizers write it, in one word or two ("Moonwork", "Moon walk"). */
+const MOONWALK = /^(moon|mun|muhn|mond)(walk|work|wok|werk)s?$/;
+/** Even a doubtful use of the name is not an order to post a draft into the open chat. */
+export const mentionsMoonwalk = (words: readonly string[]): boolean =>
+  words.some((word, i) => MOONWALK.test(word) || MOONWALK.test(word + (words[i + 1] ?? '')));
+
+/** What may stand ahead of it at the start, and behind it at the end: "Okay, bitte Moonwalk, …", "… Moonwalk, please". */
+const AROUND_MOONWALK = new Set(['hey', 'autark', 'ok', 'okay', 'please', 'bitte', 'mal', 'so', 'und', 'and', 'dann', 'then', 'jetzt', 'now', 'use', 'nutz', 'nutze', 'benutz', 'benutze', 'nimm', 'mit', 'with']);
+/** Right ahead of it at the end these make it what the words are about: "Write a post about Moonwalk." – not "… with Moonwalk". */
+const ABOUT = new Set(['about', 'uber', 'of', 'von', 'vom', 'for', 'fur', 'to', 'zum', 'the', 'a', 'den', 'der', 'dem', 'die', 'ein', 'einen', 'is', 'ist', 'called', 'named', 'heisst', 'namens',
+  'google', 'googel', 'googeln', 'search', 'find', 'explain', 'describe', 'define', 'translate', 'open', 'show', 'nach', 'such', 'suche', 'finde', 'erklar', 'erklare', 'beschreib', 'beschreibe', 'offne', 'zeig', 'zeige', 'mir']);
+
+/**
+ * The words name Moonwalk as the way to do it, first or last ("Moonwalk, bitte geh da und da hin", "ich bitte
+ * klick da hin Moonwalk"), and say what to do. Only a reason: that they are something to do says the reading (spoken-command.ts).
+ */
+export function moonwalk(words: string): boolean {
+  const said = plain(words);
+  while (AROUND_MOONWALK.has(said[0])) said.shift();
+  while (AROUND_MOONWALK.has(said.at(-1) ?? '')) said.pop();
+  const names = (from: number, count: number) => from >= 0 && MOONWALK.test(said.slice(from, from + count).join(''));
+  const deed = (rest: readonly string[]) => rest.some((word) => !FILLER.has(word));
+  for (const count of [1, 2]) {
+    if (names(0, count) && deed(said.slice(count))) return true;
+    const at = said.length - count;
+    if (names(at, count)) {
+      const before = said.slice(0, at);
+      while (AROUND_MOONWALK.has(before.at(-1) ?? '') && !['with', 'mit'].includes(before.at(-1)!)) before.pop();
+      const last = before.at(-1) ?? '';
+      // "Look up Moonwalk" names the topic, "scroll up, Moonwalk" the tool. Likewise "zu" in "mach es zu".
+      if (last === 'up' && before.at(-2) === 'look') return false;
+      if (last === 'zu' && !before.some((word) => /^(mach|mache|machst|machen|klapp|klappe)$/.test(word))) return false;
+      if (last === 'on' && !before.some((word) => /^(turn|switch)$/.test(word))) return false;
+      if (!ABOUT.has(last) && deed(before)) return true;
+    }
+  }
+  return false;
+}
+
 /** The words cut at every mark a recognizer wrote, each piece as it stands: joined, they are the words again. */
 export const pieces = (words: string): string[] => words.match(/[^.!?…,;:\n]+[.!?…,;:\s]*/gu) ?? [words];
+
+/** What is said ahead of a "no" that takes something back: "ach nein", "wait, no". */
+export const AH = /^(a+h*|ach|a?h+m*|eh|oh|uh|u+m|na|well|sorry|und|and|aber|but|oder|or|wait|warte|moment)$/;
+/** … ahead of one of another language: "En fait non.", "Jednak nie.", "Mejor no." */
+const AH_ABROAD = /^(en|fait|mais|enfin|ben|euh|mejor|pero|anzi|meglio|melhor|afinal|jednak|lepiej|albo|actually|toch|liever|хотя|а|ои|ну)$/;
+/** A "no" of another language. */
+export const NO_ABROAD = /^(non|nie|nao|niet|nej|hay[iı]r|нет|ні)$/;
+/** Words that give up what was said before them, when nothing else stands in their piece – not "Forget the tiles.", nor "Lass es klingeln." */
+const LETS_BE = new RegExp(`^((an|bitte|please|a?h+m*|u+m|ok|okay|actually|oh|ah|och|ach|well|sorry|wait|warte|moment|no|nein|nee?|non|nie|doch|just|einfach|and|und|but|aber|or|oder|na) )*(${[
+  '(forget|scratch|skip|drop|cancel|leave)( about)? (it|that)', 'never ?mind( (it|that))?', '(don t|do not)( (do (it|that)|bother|call( (him|her|them))?))?', '(cancel|forget) (the|that|this) call',
+  'vergiss (es|das)', 'lass(t|en wir)?( (es|das|mal|lieber|einfach|gut|sein|bleiben|stecken))+', '((doch|lieber|besser) )+nicht', '(das )?hat sich (schon )?erledigt',
+  'laisse[sz]? tomber', 'oublie[sz]? (ca|cela)', 'non merci', 'annule[sz]?( (ca|tout))?', 'olvidal[oa]', 'dejal[oa]', 'lascia(mo)? (stare|perdere)', 'meglio di no', 'deixa( (pra|para) la)?',
+  'esquece( isso)?', 'zostaw( to)?', 'niewazne', 'nie dzwon', 'laat maar', 'vergeet het', 'gl[eo]m det', 'bos ?ver', 'vazgec(tim)?', 'annulla', 'cancela', 'nej tack', 'nicht anrufen', 'не (надо|нужно)', 'забудь', 'отмена',
+].join('|')})( (bitte|please|doch|lieber|then|dann|now|jetzt|wieder|einfach))*$`, 'u');
+/**
+ * A piece gives up what was said before it: "Actually, forget it.", or a "no" of another language that stands alone, because the same word also
+ * begins "Nie ma pośpiechu." With a question mark that "no" only asks for a nod: "Appelle Thomas, non ?"
+ */
+export function givenUp(piece: string, said = plain(piece)): boolean {
+  const ahead = said.some((word) => AH_ABROAD.test(word));
+  const no = (word: string) => NO_ABROAD.test(word) || (ahead && word === 'no');
+  return LETS_BE.test(said.join(' ')) || (said.some(no) && said.every((word) => no(word) || AH.test(word) || AH_ABROAD.test(word)) && !/\?\s*$/.test(piece));
+}
+
+/** Judge an order without a pure cancellation. With anything else beside it, keep the whole draft (undefined):
+ * Even "Buy milk." matters, whether it comes before the call or after "No, never mind." */
+export function orderForDraft(own: readonly string[], from: number, kept: string): string[] | undefined {
+  const order = own.slice(from);
+  const [first, ...tail] = order;
+  // "No, rather Hanna." still belongs to the order: let saysMore judge the correction. "No. Buy milk." starts a new thought.
+  const no = (piece: string) => /^(no|nein|nee)$/.test(plain(piece).filter((word) => !AH.test(word)).join(' '));
+  const drop = tail.some((piece) => givenUp(piece) || (no(piece) && /[.!?…\n]\s*$/u.test(piece)));
+  if (!drop && !tail.some(no)) return plain(order.join(''));
+  const aside = (word: string) => AH.test(word) || AH_ABROAD.test(word) || /^(actually|ok|okay|no|nein|nee?)$/.test(word);
+  const before = own.slice(0, from).join('').trim();
+  if (!kept.startsWith(before) && plain(before).some((word) => !aside(word) && !FILLER.has(word))) return undefined;
+  if (!drop) {
+    // Even two words can be a new note ("No, buy milk."). Allow one unclear name after a pause or a correction.
+    const rest = tail.slice(tail.findIndex(no) + 1).flatMap(plain);
+    return rest.filter((word) => !aside(word) && !FILLER.has(word) && !/^(way|rather|lieber|instead|mean|meant|meine|meinte)$/.test(word)).length > 1 ? undefined : plain(order.join(''));
+  }
+  return tail.every((piece) => givenUp(piece) || plain(piece).every(aside)) ? plain(first) : undefined;
+}
 
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {

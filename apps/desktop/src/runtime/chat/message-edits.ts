@@ -5,6 +5,7 @@
 // "· CEO deleted their message from 11:05 (#12)"; the person's views hide these notices. A deleted text message of the
 // person or a colleague leaves a quiet tombstone line (same seq and time, details.tombstone); the message goes with
 // everything it held (chat/lifecycle.ts removeMessage). A title taken from the first line follows it (retitle).
+// An agent's edited line is marked finished when its new text is (shared/text/chat-marks.ts), and loses the mark otherwise.
 // demoteMessage stores a braked important line as normal.
 // Owns: those rules and the notice and tombstone rows. Never: keeps the old text, wakes anyone or notifies the person.
 
@@ -13,6 +14,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { personalText } from '../../shared/model/message-changes.ts';
+import { asks, FINISHED_SIGN, finishedBody, isFinished, takeFinished } from '../../shared/text/chat-marks.ts';
 import { deriveTitle } from '../../shared/text/chat-names.ts';
 import { removeMessage, type ChatCore } from './lifecycle.ts';
 
@@ -22,9 +24,11 @@ export function editMessage(core: ChatCore, message: Message, body: string, by: 
     throw new WorkforceError('forbidden', text, { details: { messageId: message.id } });
   }
   if (message.state === 'streaming') throw new WorkforceError('conflict', 'This message is still being written.', { details: { messageId: message.id } });
-  if (body === message.body) return message;
+  const { words, finished } = markedEdit(message, body);
+  if (words === message.body && finished === isFinished(message)) return message;
   const was = message.body;
-  message.body = body;
+  message.body = words;
+  if (finished !== isFinished(message)) message.meta = { ...message.meta, finished };
   message.editedAt = core.s.clock.now();
   core.msgs.update(message);
   retitle(core, message, was);
@@ -32,6 +36,14 @@ export function editMessage(core: ChatCore, message: Message, body: string, by: 
   core.emitConversation(message.conversationId);
   if (personalText(message) || message.authorKind === 'agent' || isPluginAuthor(message.authorId)) notice(core, message, { edited: message.id }, by); // B-050 K3: every author alike
   return message;
+}
+
+/** The stored text of an edited line and whether it is marked finished: by the word at its start, or by the sign the line already had and still begins with. */
+function markedEdit(message: Message, body: string): { words: string; finished: boolean } {
+  if (message.authorKind !== 'agent' || message.kind !== 'text') return { words: body, finished: isFinished(message) };
+  const mark = takeFinished(body);
+  const finished = (mark.finished || (isFinished(message) && body.startsWith(FINISHED_SIGN))) && message.meta.level !== 'quiet' && !asks(mark.text);
+  return { words: !mark.finished ? body : finished ? finishedBody(mark.text) : mark.text || FINISHED_SIGN, finished };
 }
 
 export function deleteMessage(core: ChatCore, message: Message, by: string): void {

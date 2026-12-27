@@ -93,9 +93,13 @@ async function soon<T>(read: () => T, ok: (value: T) => boolean, what: string): 
 async function stage(relayUrl: string) {
   const [desk, lap, away] = [await makePc('Desk', relayUrl, { timers: real }), await makePc('Lap', relayUrl, { timers: real }), await makePc('Away', relayUrl, { timers: real })];
   link(desk, away); link(lap, away);
+  /** What the meeting server tells the PC elsewhere about `pc`, for a version that still dials it. It sees every PC on 127.0.0.1 here: only the port counts. */
+  const said = new Map<unknown, string[]>();
+  const client = away.meeting.relay as unknown as { seen(entry: Record<string, unknown>): Promise<void> };
+  const seen = client.seen.bind(client);
+  client.seen = (entry) => { said.set(entry.fp, (entry.addrs as string[] | undefined) ?? []); return seen(entry); };
+  const hint = (pc: Pc) => (away.meeting.relay.online(pc.identity.fingerprint) ? said.get(pc.identity.fingerprint) ?? [] : []).map((address) => Number(new URL(address).port));
   for (const pc of [desk, lap, away]) pc.meeting.start();
-  /** What the meeting server tells the PC elsewhere about `pc`. It sees every PC on 127.0.0.1 here: only the port counts. */
-  const hint = (pc: Pc) => away.meeting.relay.addresses(pc.identity.fingerprint).map((address) => Number(new URL(address).port));
   return { desk, lap, away, hint };
 }
 

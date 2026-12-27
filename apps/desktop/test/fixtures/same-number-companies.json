@@ -1,0 +1,15 @@
+{
+  "about": "Two companies with one number: test keys only (raw Ed25519 seed and public key, base64url) whose Company IDs are the same nine digits.",
+  "companies": [
+    {
+      "seed": "2tzn-homHuxynlszhAzdWC0mRnhmva6A8tbhoZqE5G8",
+      "pub": "WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI",
+      "companyId": "811926419"
+    },
+    {
+      "seed": "-dhXwd0lzwQ6D9Hquk2nlTZgoU9UpXHU47ZsTCzQm2U",
+      "pub": "IDjHBUNxbK1Zb5jVeCTGs7s-97m4k9SshnMm6n3ieyo",
+      "companyId": "811926419"
+    }
+  ]
+}

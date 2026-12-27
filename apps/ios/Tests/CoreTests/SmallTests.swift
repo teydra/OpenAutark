@@ -1,6 +1,6 @@
 // Owns: the smaller pieces – the JSON subset, which device the page uses (PcLinks: the first channel up, short tries in front, a channel
-// that keeps dying waits), what "Enter a code" accepts (ConnectionAddress: a Company ID or My ID with its check digit), the company list
-// with its fixed ports and what it keeps of the company (Companies) and the bar colours (CssColor). Never: a network test.
+// that keeps dying waits), what "Enter a code" accepts (ConnectionAddress: a Company ID or My ID with its check digit, or a pair link with the
+// company's key), the company list with its fixed ports and what it keeps of the company (Companies) and the bar colours (CssColor). Never: a network test.
 import XCTest
 @testable import AutarkCore
 
@@ -218,8 +218,11 @@ final class PcLinksTests: XCTestCase {
 }
 
 final class ConnectionAddressTests: XCTestCase {
-    /// Valid codes from the desktop's company vectors (the Company ID and the Personal ID of user 2).
-    private let company = "147902985", personal = "341120624"
+    /// Valid codes from the desktop's company vectors (the Company ID and the Personal ID of user 2), as digits alone.
+    private let company = PairCode(digits: "147902985"), personal = PairCode(digits: "341120624")
+    /// A company's key and number (TestSupport's SameNumber), and what its pair link carries behind the first #.
+    private let key = SameNumber.first().pub, digits = SameNumber.digits
+    private var tail: String { "\(key)#\(digits)" }
 
     func testACodeFromTextAndLinks() throws {
         XCTAssertEqual(try ConnectionAddress.code("147 902 985"), company)
@@ -233,23 +236,103 @@ final class ConnectionAddressTests: XCTestCase {
         XCTAssertThrowsError(try ConnectionAddress.code(nil))
     }
 
-    func testOnlyOurPairLinksOpenTheApp() {
-        XCTAssertEqual(ConnectionAddress.fromLink("https://openautark.com/pair/#147902985"), company)
-        XCTAssertEqual(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#147902985"), company)
-        XCTAssertEqual(ConnectionAddress.fromLink("AUTARK://pair/341120624"), personal)
-        XCTAssertNil(ConnectionAddress.fromLink("https://evil.example/pair/#147902985"))
-        XCTAssertNil(ConnectionAddress.fromLink("https://openautark.com/pair/#147902986"), "a typo opens nothing")
-        XCTAssertNil(ConnectionAddress.fromLink("https://openautark.com/other"))
-        XCTAssertNil(ConnectionAddress.fromLink(nil))
+    /// The system hands a link over as it was written or with its second # as %23; both name the same company, pasted, opened or scanned.
+    /// Only the one another app opened is marked: its key narrows the search and vouches for nothing.
+    func testALinkBringsItsCompanysKeyAlong() throws {
+        let all = PairCode(digits: digits, company: key), opened = PairCode(digits: digits, company: key, opened: true)
+        XCTAssertNotEqual(all, opened)
+        XCTAssertFalse(PairCode(digits: digits, opened: true).opened, "no key, nothing to mark")
+        for link in ["https://openautark.com/pair/#\(tail)", "https://openautark.com/pair/#\(key)%23\(digits)", "https://openautark.com/pair/%23\(key)%23\(digits)",
+                     "autark://pair/\(tail)", "autark://pair/\(key)%23\(digits)", "AUTARK://pair/\(tail)", "autark://pair/#\(tail)", "autark://pair/%23\(key)%23\(digits)"," https://openautark.com/pair/#\(tail)\n"] {
+            XCTAssertEqual(try ConnectionAddress.code(link), all, link)
+            XCTAssertEqual(try ConnectionAddress.fromLink(link), opened, link)
+            XCTAssertEqual(try ConnectionAddress.scanned(link), all, link)
+        }
     }
 
-    func testScannedQr() {
-        XCTAssertEqual(ConnectionAddress.scanned("147 902 985"), company)
-        XCTAssertEqual(ConnectionAddress.scanned("https://openautark.com/pair/#341120624"), personal)
-        XCTAssertNil(ConnectionAddress.scanned("https://example.com"))
-        XCTAssertNil(ConnectionAddress.scanned("WIFI:T:WPA;S:x;;"))
-        XCTAssertNil(ConnectionAddress.scanned(""))
-        XCTAssertNil(ConnectionAddress.scanned("12345"))
+    func testALinkWithADamagedKeyIsNeverReadAsItsDigitsAlone() {
+        for part in ["\(key.dropLast())#\(digits)", "\(key)A#\(digits)", "#\(digits)", "x#\(digits)", "\(key)=#\(digits)", "\(key.dropLast())!#\(digits)", "\(digits)#\(digits)",
+                     "\(key)#\(key)#\(digits)", "\(key)#", "\(key)#81192641", "\(key)", "\(key)#811926418"] { // the last one: a digit read wrong
+            for link in ["https://openautark.com/pair/#\(part)", "autark://pair/\(part)", "https://openautark.com/pair/#\(part.replacingOccurrences(of: "#", with: "%23"))"] {
+                for read in [{ try ConnectionAddress.code(link) }, { try ConnectionAddress.fromLink(link) }, { try ConnectionAddress.scanned(link) }] as [() throws -> PairCode?] {
+                    XCTAssertThrowsError(try read(), link) { XCTAssertEqual(($0 as? AutarkError)?.message, "This link is not complete. Scan the QR code again.", link) }
+                }
+            }
+        }
+    }
+
+    /// Pasted with the words of the message it came in: only the first address counts, without the full stop or bracket behind it.
+    func testTheAddressInAPastedText() throws {
+        let link = "https://openautark.com/pair/#\(tail)", opened = PairCode(digits: digits, company: key, opened: true)
+        for text in [link, "Join us: \(link)", "\(link) see you", "Join us:\n\(link)\nsee https://example.com", "Join us: \(link).", "\(link), see you", "(\(link))",
+                     "\u{201C}\(link)\u{201D}!", "<\(link)>", "**\(link)**", "\(link)\u{A0}see you", "Join us: autark://pair/\(tail)."] {
+            XCTAssertEqual(try ConnectionAddress.fromLink(ConnectionAddress.address(text)), opened, text)
+        }
+        for text in ["https://evil.example/?to=\(link)", "https://evil.example/ \(link)", "openautark.com/pair/#\(tail)", "https://", ""] {
+            XCTAssertNil(try ConnectionAddress.fromLink(ConnectionAddress.address(text)), text)
+        }
+        for cut in ["\(key.dropLast())#\(digits) see you", "\(key)\n#\(digits)", "\(key)#", "\(key)."] {
+            XCTAssertThrowsError(try ConnectionAddress.fromLink(ConnectionAddress.address("Join us: https://openautark.com/pair/#\(cut)")), cut) {
+                XCTAssertEqual(($0 as? AutarkError)?.message, "This link is not complete. Scan the QR code again.", cut)
+            }
+        }
+    }
+
+    /// What the code field takes as a number, whatever stands around it (Android's ConnectionAddressTest has the same texts).
+    func testANumberAsPeopleCopyIt() {
+        for number in ["811926419", "811 926 419", "811-926-419", "811\u{A0}926\u{202F}419", "\n811 926 419\r\n", "811\u{2013}926\u{2013}419", "\u{200E}811 926 419\u{202C}", "811\n926\n419", "811.926.419",
+                       "811926419.", "811 926 419,", "(811 926 419)", "\u{201E}811 926 419\u{201C}!", "**811.926.419**", "#811926419", "\u{1F60A} 811926419 \u{1F60A}", "811926419\0\u{FFFC}"] {
+            XCTAssertEqual(ConnectionAddress.number(number), "811926419", number)
+        }
+        for (text, digits) in [("811", "811"), ("5.", "5"), ("(4821)", "4821"), ("4821 1234", "48211234"), ("2026-12-25", "20261225"), ("\u{20AC} 1234", "1234"), ("", ""), (" -- ", ""), ("\u{1F60A}", "")] {
+            XCTAssertEqual(ConnectionAddress.number(text), digits, text)
+        }
+        for text in ["https://openautark.com/pair/#811926419", "My ID: 811 926 419", "811 926 419 see you", "a811926419", "ab",
+                     "+436601234", "(+43) 6601234", "811926419+", "0660 1234567", "8119264190", "4111 1111 1111 1111", "811 926 419\n147 902 985", "2026-12-25 21",
+                     "192.168.1.20", "48.2081743", "25.12.2026", "12.30", "1.234.567", "811.926", "811..926.419", "811.926 419", "811926.419", "1,234,567.89", "811,926,419", "811/926/419", "811_926_419", "811\u{2212}926\u{2212}419",
+                     "\u{FF18}\u{FF11}\u{FF11}\u{FF19}\u{FF12}\u{FF16}\u{FF14}\u{FF11}\u{FF19}", "\u{0668}\u{0661}\u{0661}\u{0669}\u{0662}\u{0666}\u{0664}\u{0661}\u{0669}", "811926419\u{0669}"] {
+            XCTAssertNil(ConnectionAddress.number(text), text)
+        }
+    }
+
+    /// The iPhone's field hands over its whole text, never the pasted piece alone.
+    func testWhatTheFieldHoldsAfterAPaste() {
+        for (shown, text, digits) in [("", "811 926 419", "811926419"), ("8", "8811 926 419", "811926419"), ("811 926", "811 926811 926 419.", "811926419"), ("482 913 076", "482 913 076811.926.419", "811926419"),
+                                      ("811", "811.926.419811", "811926419"), ("482 913 076", "811.926.419", "811926419"), ("482 9", "482 91234", "48291234"), ("482 9", "482 912345", "482912345"), ("482 913 076", "482 913 123", "482913123"), ("482 913 076", "482 913 0769", "482913076"),
+                                      ("482", "482a", "482"), ("482", "4a82", "482"), ("48", "4a82", "482"), ("482", "482.9", "4829"), ("482 913", "482 91", "48291"), ("482", "482 \u{1F60A}", "482"),
+                                      ("482 913 0769", "482 913 07695", "482913076"), ("482 913 0769", "482 913 0765", "482913076"), ("482-913-076", "482-913-0765", "482913076")] {
+            XCTAssertEqual(ConnectionAddress.entered(text, over: shown), digits, "\(text) over \(shown)")
+        }
+        for (shown, text) in [("", "8119264190"), ("482", "4824111 1111 1111 1111"), ("482 913 076", "+436601234"), ("482 913 076", "482 913 076+43660123"), ("482", "482ab"), ("482", "482My ID: 811 926 419"), ("482", "482192.168.1.20"),
+                              ("482 91", "482 91123456"), ("482 91", "123456482 91"), ("482 91", "482123456 91"), ("482 913 07", "482 913 0712"), ("482 913 076", "482 913 07612"), ("482 913 076", "482 913 1234"), ("482 913 0769", "482 913 076912"), ("482 913 0769", "482 913 07612")] {
+            XCTAssertNil(ConnectionAddress.entered(text, over: shown), "\(text) over \(shown)")
+        }
+    }
+
+    func testAVeryLongPastedWordIsReadAtOnce() {
+        let word = String(repeating: "a", count: 100_000), start = Date()
+        XCTAssertEqual(ConnectionAddress.address(word), word)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
+    func testOnlyOurPairLinksOpenTheApp() throws {
+        XCTAssertEqual(try ConnectionAddress.fromLink("https://openautark.com/pair/#147902985"), company)
+        XCTAssertEqual(try ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair/#147902985"), company)
+        XCTAssertEqual(try ConnectionAddress.fromLink("AUTARK://pair/341120624"), personal)
+        XCTAssertNil(try ConnectionAddress.fromLink("https://evil.example/pair/#147902985"))
+        XCTAssertNil(try ConnectionAddress.fromLink("https://evil.example/pair/#\(tail)"))
+        XCTAssertNil(try ConnectionAddress.fromLink("https://openautark.com/pair/#147902986"), "a typo opens nothing")
+        XCTAssertNil(try ConnectionAddress.fromLink("https://openautark.com/other"))
+        XCTAssertNil(try ConnectionAddress.fromLink(nil))
+    }
+
+    func testScannedQr() throws {
+        XCTAssertEqual(try ConnectionAddress.scanned("147 902 985"), company)
+        XCTAssertEqual(try ConnectionAddress.scanned("https://openautark.com/pair/#341120624"), personal)
+        XCTAssertNil(try ConnectionAddress.scanned("https://example.com"))
+        XCTAssertNil(try ConnectionAddress.scanned("WIFI:T:WPA;S:x;;"))
+        XCTAssertNil(try ConnectionAddress.scanned(""))
+        XCTAssertNil(try ConnectionAddress.scanned("12345"))
     }
 
     func testSameOrigin() {
@@ -265,10 +348,15 @@ final class ConnectionAddressTests: XCTestCase {
 }
 
 final class CompaniesTests: XCTestCase {
-    private func paired(_ fp: Character, name: String = "PC", company: Membership? = nil) -> Paired {
+    private func pc(_ fp: Character, name: String = "PC") -> Pc {
         let pub = Crypto.ed25519Public(seed: Bytes(repeating: UInt8(String(fp).unicodeScalars.first!.value), count: 32))
-        return Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(Crypto.newSeed()), deviceId: "dev_\(fp)",
-                      pcs: [Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: name, deviceId: "dev_pc\(fp)")], company: company)
+        return Pc(fingerprint: Crypto.fingerprint(pub), publicKey: Crypto.b64url(pub), name: name, deviceId: "dev_pc\(fp)")
+    }
+
+    /// `by`: the PC that answered the pairing (a stored one names none); `listed`: a PC its grant lists besides.
+    private func paired(_ fp: Character, name: String = "PC", company: Membership? = nil, by: Character? = nil, listed: Character? = nil) -> Paired {
+        Paired(relay: ConnectionAddress.defaultRelay, seed: Crypto.b64url(Crypto.newSeed()), deviceId: "dev_\(fp)",
+               pcs: [pc(fp, name: name)] + (listed.map { [pc($0)] } ?? []), company: company, by: by.map { pc($0).fingerprint })
     }
 
     func testEachCompanyGetsItsOwnFixedPort() {
@@ -303,7 +391,7 @@ final class CompaniesTests: XCTestCase {
         let c = Companies(store: MemoryStore())
         c.add(paired("a"))
         c.setCard(name: "Teydra Lab", avatar: "data:image/png;base64,AAAA", person: " Sam ", logo: "data:image/png;base64,BBBB")
-        let again = paired("a")
+        let again = paired("a", by: "a")
         XCTAssertEqual(c.add(again), "c1")
         XCTAssertEqual(c.count, 1)
         XCTAssertEqual(c.currentPaired?.seed, again.seed)
@@ -313,6 +401,29 @@ final class CompaniesTests: XCTestCase {
         XCTAssertNil(Json.str(list[0] as! JSONObject, "avatar"))
         XCTAssertNil(c.person("c1"))
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "logo"), "data:image/png;base64,BBBB")
+    }
+
+    /// A record without a company key (from before companies had one) is the same company only when the PC that answered now stands in it.
+    func testARecordWithoutACompanyKeyGoesByThePcThatAnswered() throws {
+        let home = FakeCompany(), away = FakeCompany(name: "Orchard")
+        let c = Companies(store: MemoryStore())
+        c.add(paired("a"))
+        XCTAssertEqual(c.add(paired("b", company: try XCTUnwrap(away.membership(phoneSeed: Crypto.newSeed())), by: "b", listed: "a")), "c2", "a PC the answer only lists proves nothing")
+        XCTAssertEqual(c.keys, [away.pub], "the record without a key is as it was")
+        XCTAssertEqual(c.add(paired("a", company: try XCTUnwrap(home.membership(phoneSeed: Crypto.newSeed())), by: "a")), "c1")
+        XCTAssertEqual(c.keys, [home.pub, away.pub], "and has its key from now on")
+        XCTAssertEqual(c.count, 2)
+    }
+
+    func testTheCompanyKeyDecidesOverASharedPc() throws {
+        let home = FakeCompany(), away = FakeCompany(name: "Orchard")
+        let c = Companies(store: MemoryStore())
+        c.add(paired("a", company: try XCTUnwrap(home.membership(phoneSeed: Crypto.newSeed())), by: "a"))
+        XCTAssertEqual(c.add(paired("a", company: try XCTUnwrap(away.membership(phoneSeed: Crypto.newSeed())), by: "a")), "c2", "the same PC, another company")
+        let again = paired("b", company: try XCTUnwrap(home.membership(phoneSeed: Crypto.newSeed())), by: "b", listed: "a")
+        XCTAssertEqual(c.add(again), "c1")
+        XCTAssertEqual(c.keys, [home.pub, away.pub])
+        XCTAssertEqual(c.currentPaired?.seed, again.seed)
     }
 
     func testTheCompanyIsKeptWithItsKeyBesideTheSeedAndPairingAgainWithItReplacesTheRecord() throws {

@@ -47,6 +47,14 @@ test('the lines: Important, up to three chats newest first, "… and N more in t
   ]);
 });
 
+test('the lines: an important message marked finished does not stand before the one that is still open', async () => {
+  const lines = await quickLines(fakeRpc([chat('a', 1, 10)], { a: [
+    { seq: 1, priority: 'important', body: 'Which address?', authorKind: 'agent', meta: { level: 'push' } },
+    { seq: 2, priority: 'important', body: '✅ The invoice is sent.', authorKind: 'agent', meta: { level: 'push', finished: true } },
+  ] }));
+  assert.equal(lines[1].text, '● Chat a · Which address?');
+});
+
 test('the lines: nothing unread says so, a failed list says so, Tasks is always there', async () => {
   assert.deepEqual(plain(await quickLines(fakeRpc([chat('a', 0, 1)]))).map((line: QuickLine) => line.text), ['Important', 'Nothing important unread.', 'Tasks']);
   assert.deepEqual(plain(await quickLines(fakeRpc(new Error('away')))).map((line: QuickLine) => line.text), ['Important', 'Not available right now.', 'Tasks']);

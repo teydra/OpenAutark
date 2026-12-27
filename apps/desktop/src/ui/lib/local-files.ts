@@ -1,10 +1,12 @@
 // Files chosen in a chat or task line belong to that field immediately. The draft and the outgoing
 // line use the same local id until the PC acknowledges them. A reconnect may mean a different PC.
+// An upload a lost connection stopped goes on with the next try (chunk-upload.ts), under the local id.
 // Owns: validation, upload sharing on one connection, cleanup, and what the field says of a file this device can't read or store. Never: sends a message or owns retries.
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { ChatTarget } from './chat-target.ts';
+import { forgetUpload } from './chunk-upload.ts';
 import { localAuthor } from './draft-author.ts';
-import { MAX_FILE_BYTES, MEDIA_MAX_BYTES, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
+import { maxFileBytes, tooLargeToSend, UploadRefused, toAttachment, uploadBlob, uploadMedia, uploadRef } from './files.ts';
 import { forgetPicked, isLocalFile, keepPicked, ownPick, pickedScope, readPicked, savedPicked, unreadPicked } from './local-file-store.ts';
 import { isPersonSession } from './people.ts';
 import { rpc, RpcError } from './rpc.ts';
@@ -17,7 +19,7 @@ export { isLocalFile, localFileBlob } from './local-file-store.ts';
 export function stageFile(file: File, options: { conversationId?: string; chatRef?: string; media?: boolean } = {}): Attachment {
   const { conversationId, chatRef } = options;
   const media = !!(conversationId && options.media && /^(audio|video)\//.test(file.type));
-  if (file.size > (media ? MEDIA_MAX_BYTES : MAX_FILE_BYTES)) throw new UploadRefused(`${file.name} is larger than ${media ? 300 : 20} MB.`);
+  if (file.size > maxFileBytes()) throw new UploadRefused(tooLargeToSend(file.name));
   if (iosStoreTextOnly() && isAudioUpload(file.type, file.name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const fileId = keepPicked({ blob: file, name: file.name, conversationId, chatRef, media });
   return { fileId, name: file.name, mime: file.type || 'application/octet-stream', size: file.size };
@@ -85,10 +87,10 @@ export async function uploadLocalFile(file: Attachment, target?: ChatTarget): Pr
     // Reading each slice is asynchronous. Never queue its bytes on a later connection.
     const beforeCall = () => checkLink(ticket);
     // `rpc` itself, no wrapper: a phone keeps the file it sent (lib/files.ts keepSent)
-    const uploaded = picked.media && chat ? await uploadMedia(picked.blob, picked.name, chat, undefined, rpc, beforeCall)
+    const uploaded = picked.media && chat ? await uploadMedia(picked.blob, picked.name, chat, undefined, rpc, beforeCall, id)
       // a person's device sends chunks only; without a chat they are for their own to-do (runtime/people/uploads.ts)
-      : toAttachment(!chat && isPersonSession() ? await uploadBlob(picked.blob, picked.name, undefined, rpc, undefined, undefined, beforeCall)
-        : await uploadRef(picked.blob, picked.name, rpc, undefined, { ...chat, beforeCall }));
+      : toAttachment(!chat && isPersonSession() ? await uploadBlob(picked.blob, picked.name, undefined, rpc, undefined, undefined, beforeCall, id)
+        : await uploadRef(picked.blob, picked.name, rpc, undefined, { ...chat, beforeCall, resume: id }));
     checkLink(ticket);
     return uploaded;
   })().catch((error: unknown) => {
@@ -105,6 +107,7 @@ export async function dropLocalFile(id: string, chatRef?: string): Promise<void>
   if (!ownPick(id, chatRef) || dropping.has(id)) return;
   dropping.add(id);
   if (uploads.get(id)?.target?.chatRef === chatRef) uploads.delete(id);
+  forgetUpload(id);
   try { await forgetPicked(id, chatRef); }
   finally { dropping.delete(id); }
 }

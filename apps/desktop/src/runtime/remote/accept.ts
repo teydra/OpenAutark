@@ -19,7 +19,7 @@ import type { TermsRecord } from '../../shared/model/terms.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import { GRANT_MAX, sealedLength, type Cert, type Removal, type RowDevice, type RowUser, type SignedRow } from '../../shared/company/index.ts';
-import { plainLabel } from '../../shared/text/device-label.ts';
+import { shownLabel } from '../../shared/text/device-label.ts';
 import type { Company } from '../company/index.ts';
 import { relationOf } from '../company/index.ts';
 import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
@@ -157,7 +157,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
     ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }),
   });
   if (length <= room) return;
-  const name = plainLabel(info.name) || 'this device';
+  const name = shownLabel(info.name) || 'this device';
   throw new WorkforceError('unavailable', length > GRANT_MAX
     ? `The company's lists of people and devices are too long to send to ${name}.`
     : `The answer for ${name} is too long for its version of Autark. Update Autark on it, then ask again.`);

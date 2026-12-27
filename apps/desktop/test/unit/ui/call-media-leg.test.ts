@@ -27,7 +27,7 @@ const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
 const ME = 'device:dev_ben';
 
-class FakeTrack { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } clone() { const copy = new FakeTrack(); copy.enabled = this.enabled; return copy; } }
+class FakeTrack extends EventTarget { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } clone() { const copy = new FakeTrack(); copy.enabled = this.enabled; return copy; } }
 class FakeStream {
   readonly tracks = [new FakeTrack()];
   getAudioTracks() { return this.tracks; }
@@ -534,6 +534,29 @@ test('media leg: a new microphone that is not used closes again – the swap is 
   assert.deepEqual([track(4).stopped, callMicrophone.peek()], [true, null], 'nothing stays open after the call');
 });
 
+for (const [how, end] of [['the call ends', (leg: MediaLeg) => leg.stop()], ['the person hangs up', (leg: MediaLeg) => leg.hangUp()]] as const) {
+  test(`media leg: ${how} in the very moment another microphone took the line – none goes on hearing (7.1.44)`, async () => {
+    for (let step = 0; step < 8; step++) {
+      const h = harness();
+      const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+      await leg.start();
+      const { swaps } = slowSender(h.peer);
+      const picked = leg.setInput('mic-2');
+      await settle();
+      swaps[0].done();
+      let moment = Promise.resolve();
+      for (let i = 0; i < step; i++) moment = moment.then(() => undefined);
+      await moment.then(() => end(leg));
+      await picked;
+      await settle();
+      const hearing = h.mics.map((mic) => mic.stream.tracks[0]).filter((track) => !track.stopped && track.enabled);
+      assert.equal(hearing.length, 0, `step ${step}: a microphone still hears after the end`);
+      leg.stop();
+      assert.deepEqual([h.mics.map((mic) => mic.stream.tracks[0].stopped), callMicrophone.peek()], [[true, true], null], `step ${step}: all closed`);
+    }
+  });
+}
+
 test('mouth: a second connection offers with the agentId, hears nobody, and plays on the same speaker', async () => {
   const kept = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
@@ -700,6 +723,19 @@ test('mouth: another microphone during the call – the mouth lets go of the old
   assert.notEqual(next[0], m.h.mics[1].stream.tracks[0]);
   m.leg.stop();
   assert.equal(next[0].stopped, true);
+});
+
+test('mouth: the call ends while another microphone is on its way to the mouth, and the browser never says how that went – its copy closes too (7.1.44)', async () => {
+  const m = await withMouths();
+  const coming: FakeTrack[] = [];
+  const { addTrack } = FakePeer.prototype;
+  FakePeer.prototype.addTrack = function (track) { return { ...addTrack.call(this, track), replaceTrack: (next: unknown) => { coming.push(next as FakeTrack); return new Promise<void>(() => undefined); } }; };
+  try { await m.mouth(AVA); } finally { FakePeer.prototype.addTrack = addTrack; }
+  await m.leg.setInput('mic-2');
+  await settle();
+  assert.deepEqual(coming.map((one) => [one.enabled, one.stopped]), [[false, false]]);
+  m.leg.stop();
+  assert.deepEqual([m.sent(1).stopped, coming[0].stopped], [true, true], 'neither holds the microphone after the call');
 });
 
 test('mouth: ignored where no WebRTC leg runs the call – another transport, or a leg that ended', async () => {
@@ -1008,3 +1044,103 @@ test('media leg: another microphone picked while the voice is renewed is the one
   m.leg.stop();
   assert.equal(next.stopped, true);
 });
+
+test('media leg: its microphone ends by itself (unplugged) – the choice is opened again, not after a hang-up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const unplug = async () => { h.mics.at(-1)!.stream.tracks[0].dispatchEvent(new Event('ended')); t.mock.timers.tick(2_000); for (let round = 0; round < 10; round++) await Promise.resolve(); };
+  await unplug();
+  assert.equal(h.mics.length, 2);
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0], 'what goes out is the new one');
+  await unplug();
+  assert.equal(h.mics.length, 3, 'the new one is watched too');
+  leg.hangUp(0);
+  await unplug();
+  assert.equal(h.mics.length, 3);
+});
+
+test('media leg: an ended microphone and none that opens keeps the choice; the next change of the devices brings it back', async (t) => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  const devices = new EventTarget();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: devices });
+  t.after(() => { Reflect.deleteProperty(navigator, 'mediaDevices'); Reflect.deleteProperty(globalThis, 'localStorage'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = async () => { t.mock.timers.tick(2_000); for (let round = 0; round < 20; round++) await Promise.resolve(); };
+  rememberAudio({ input: 'headset' });
+  const h = harness();
+  const open = h.deps.mic;
+  let none = false;
+  h.deps.mic = async (constraints) => { if (none) throw new Error('NotFoundError'); return open(constraints); };
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  none = true;
+  h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+  await run();
+  assert.equal(audioChoice().input, 'headset');
+  none = false;
+  devices.dispatchEvent(new Event('devicechange'));
+  await run();
+  assert.equal(h.mics.length, 2);
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0]);
+  leg.stop();
+});
+
+test('media leg: a microphone picked while the ended one is opened again stays', async (t) => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'localStorage'); });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => { for (let round = 0; round < 20; round++) await Promise.resolve(); };
+  rememberAudio({ input: 'headset' });
+  const h = harness();
+  const open = h.deps.mic;
+  let refuse: ((error: Error) => void) | undefined;
+  let gone = false;
+  h.deps.mic = (constraints) => (gone && (constraints.deviceId as { exact?: string } | undefined)?.exact === 'headset' ? new Promise<MediaStream>((_, no) => { refuse = no; }) : open(constraints));
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  gone = true;
+  h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+  t.mock.timers.tick(2_000);
+  await flush();
+  await leg.setInput('desk');
+  refuse!(new Error('NotFoundError'));
+  await flush();
+  assert.equal(audioChoice().input, 'desk');
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0], 'what goes out is the picked one');
+  assert.equal(h.mics.at(-1)!.stream.tracks[0].stopped, true, 'the late default is closed again');
+  leg.stop();
+});
+
+for (const fails of [false, true]) {
+  test(`media leg: ended timer waits for a slow microphone pick that ${fails ? 'fails' : 'succeeds'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const h = harness();
+    const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+    await leg.start();
+    const open = h.deps.mic;
+    let attempts = 0;
+    let resume!: () => void;
+    h.deps.mic = async (constraints) => {
+      if (++attempts === 1) {
+        await new Promise<void>((done) => { resume = done; });
+        if (fails) throw new Error('device busy');
+      }
+      return open(constraints);
+    };
+    h.mics[0].stream.tracks[0].dispatchEvent(new Event('ended'));
+    const picked = leg.setInput(undefined);
+    t.mock.timers.tick(2_000);
+    assert.equal(attempts, 1, 'no duplicate open while the picked device is pending');
+    resume();
+    if (fails) await assert.rejects(picked, /device busy/);
+    else await picked;
+    for (let round = 0; round < 20; round++) await Promise.resolve();
+    assert.equal(attempts, fails ? 2 : 1);
+    assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0]);
+    leg.stop();
+  });
+}

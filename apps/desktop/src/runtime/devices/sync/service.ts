@@ -1,7 +1,8 @@
 // The sync between linked devices, put together once by the runtime's composition root (main.ts): each device keeps one
 // change list and the others pull it (feed.ts, pull.ts) – `feed.pull` and `feed.changed` on the mesh, `feed.pull` by RPC for
 // a phone or browser (rpc/handlers/receipts.ts). Beside it: the numbers lists (sync.lists), the wakes for agents that run
-// elsewhere (on feed.changed), the pieces of files ('sync.file'), another PC's paths, live runs, the side pane's positions.
+// elsewhere (on feed.changed), the pieces of files ('sync.file'), another PC's paths, live runs, the side pane's positions,
+// and what an agent that runs here has had in a model call, for the ticks on the other PCs ('chat.had', had-ask.ts).
 // firstPulled says when a PC that was off has what the person's other PCs changed meanwhile (accounts/monitor.ts waits for it).
 // Owns: this wiring and that wait. Never: decides who may have what (access.ts) or logs content.
 
@@ -24,11 +25,13 @@ import { cancelRunHere } from '../../rpc/handlers/org.ts';
 import { UPDATE_METHOD, serveUpdate } from './update.ts';
 import { WAKE_NEAR_METHOD, serveWake } from './wake-near.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD, running } from './pull.ts';
+import { HAD_METHOD, serveHad } from './had-ask.ts';
 import { startLane } from './lane.ts';
 import { withFileTransfer } from './lane-activity.ts';
 import { syncKinds } from './kinds/index.ts';
 import { servePiece, type WatcherTap } from './kinds/files.ts';
 import { FOLDER_METHOD, pulledFolders, serveFolders } from './kinds/folders.ts';
+import { followLists, PLUGINS_METHOD, pulledPlugins, servePlugins } from './kinds/plugin-orders.ts';
 import { WakeHandOver, WAKES_METHOD } from './wakes.ts';
 import { LISTS_METHOD, receiveLists } from './lists.ts';
 import { isCeoPc } from './home.ts';
@@ -78,14 +81,17 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   core.onLists = settle;
   register(PULL_METHOD, (params, from) => core.serve(params, from), EVERY_LINK);
   register(CHANGED_METHOD, async (params, from) => core.notices.changed(params, from), EVERY_LINK);
+  register(HAD_METHOD, async (params, from) => { await core.agree(from); return serveHad(s, params, from); }, ['ceo', 'coceo']); // another CEO's PC: only for chats they read
   register(LISTS_METHOD, async (params, from) => receiveLists(core, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, (params, from) => wakes.receive(params, from), EVERY_LINK);
   register('sync.file', (params, from) => withFileTransfer(s, () => servePiece(s, params, from)), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
-  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); })];
+  register(PLUGINS_METHOD, (params, from) => servePlugins(core, params, from), EVERY_LINK);
+  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); })];
   running.set(s, core);
   offs.push(startLane(core));
   offs.push(tellRemovals(s, numbers, core));
+  offs.push(followLists(s, numbers, core));
   offs.push(sayRowsOnce(core));
   offs.push(s.bus.on('numbers.changed', ({ list, n }) => {
     settle(); // an entry that arrived or changed (a device's user, a user's role): the relations follow

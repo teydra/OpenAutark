@@ -16,7 +16,7 @@ import { staysOwn, untouched } from './own-room.ts';
 
 type Row = Record<string, unknown>;
 
-const taskRoom = (db: Db, id: string): boolean =>
+export const taskRoom = (db: Db, id: string): boolean =>
   Boolean(db.get("SELECT 1 FROM tasks WHERE id = ? UNION ALL SELECT 1 FROM feed WHERE kind = 'tasks' AND id = ?", [id, id]));
 
 /** Chat `id` was deleted and stays so: nothing is taken for it any more. */

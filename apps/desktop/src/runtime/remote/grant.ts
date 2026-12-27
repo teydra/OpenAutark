@@ -6,8 +6,8 @@
 // name becomes this company's (a fresh folder finishes its first run), and every PC of the list is dialed – each takes
 // this device by the row it shows in the hello (company/trust.ts). Sync brings everything else.
 // CEO 21.12.2026: nor one for a company another company folder on this PC holds already (already-here.ts).
-// Owns: checking and applying a grant on a PC. Never: applies a grant whose certificate or row does not hold, or one for
-// another key.
+// Owns: checking and applying a grant on a PC. Never: applies a grant whose certificate or row does not hold, one for
+// another key, or one of another company than the one asked.
 
 import type { Db } from '../db/database.ts';
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
@@ -53,12 +53,13 @@ export function joinRefusal(db: Db, company: Pick<Company, 'keys'>): string | un
   return linked && id ? `This device is in a company already (Company ID ${id}). To join another, use "+" in the profile menu.` : undefined;
 }
 
-/** Checks the grant from the device `holder` and applies it here. */
-export async function applyGrant(deps: GrantDeps, value: unknown, holder: JoinerInfo, name?: string): Promise<void> {
+/** Checks the grant from the device `holder` and applies it here. `asked`: the key of the company the request went to. */
+export async function applyGrant(deps: GrantDeps, value: unknown, holder: JoinerInfo, name?: string, asked?: string): Promise<void> {
   const grant = (value ?? {}) as { company?: { key?: { pub?: unknown }; name?: unknown }; cert?: unknown; row?: unknown; me?: { user?: unknown; device?: unknown }; users?: unknown; devices?: unknown; removed?: unknown; terms?: unknown; timezone?: unknown };
   const numbers = deps.numbers();
   if (!numbers) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   const companyPub = typeof grant.company?.key?.pub === 'string' ? grant.company.key.pub : '';
+  if (asked && companyPub !== asked) throw fail('it is of another company than the one asked');
   const there = companyPub ? deps.alreadyHere?.(companyPub) : undefined; // checked again here: nothing of it is kept
   if (there) throw new WorkforceError('conflict', there);
   const cert = await certOk(grant.cert, deps.company.selfKey);

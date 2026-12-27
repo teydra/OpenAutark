@@ -316,6 +316,20 @@ test('a plugin that offers nothing for another reason keeps its connection for a
   assert.equal(await w.key(), FIRST);
 });
 
+test('a plugin whose folder the store could not put back yet keeps its connection for an hour, and has it again once it is back', async () => {
+  const w = world();
+  await w.settle();
+  w.plug.waiting = ['corp'];
+  await w.remove();
+  await w.pass(50 * MINUTE);
+  assert.equal(await w.key(), FIRST);
+  await w.pass(20 * MINUTE);
+  assert.deepEqual([w.entry(), w.secrets()], [undefined, []]);
+  Object.assign(w.plug, { waiting: [], folders: ['corp'] });
+  await w.offers([plugin()]);
+  assert.equal(await w.key(), FIRST);
+});
+
 test('a restart keeps entry, key, account and yes, also before the plugin has said anything', async () => {
   const before = world();
   before.plug.answer = () => ({ value: FIRST, expiresAt: before.clock.now() + HOUR });

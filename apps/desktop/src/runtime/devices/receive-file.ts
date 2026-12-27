@@ -22,7 +22,8 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { unref } from './basics.ts';
 import { refuseAgentsOff } from './comm-only.ts';
 import { appendPiece, hashFile, placeFile, placeFolder } from './files/index.ts';
-import { clean, freeBytes, landing, sizeText } from './landing.ts';
+import { freeBytes, sizeText } from '../files/room.ts';
+import { clean, landing } from './landing.ts';
 
 const ID = /^[0-9a-f-]{36}$/;
 /** A transfer without a piece this long ended without its last piece (its sender or the link is gone). */

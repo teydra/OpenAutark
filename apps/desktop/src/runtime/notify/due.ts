@@ -6,6 +6,8 @@
 // open (within DUE_SHOW_MS) join it: each title once, the newest five, oldest first. An appointment that starts soon
 // ("Soon: Standup at 10:00") is no to-do: it has a notice of its own (tag soon:<its key>) that stays until it starts – the
 // phone apps close it then (Android and iOS at most 10 min, SOON_MS), so the reminder is still there when the phone is looked at.
+// A meeting's opens that meeting's screen, where the person joins; any other appointment opens the Tasks page. It names
+// no chat: a reminder is no message of it (an open chat must not swallow it, "sound off" there must not mute it).
 // Owns: the due and soon notices' text, tag, route and how long they stay. Never: decides what fell due (tasks/due.ts does)
 // or sends it (tasks/give.ts tell does).
 
@@ -19,8 +21,9 @@ export const DUE_SHOW_MS = 6_000;
 const DUE_ITEMS = 5;
 
 /** A to-do that fell due now, for whom (HUMAN_ID or a colleague's per_… id). An appointment (tasks/due.ts soon) has `lead`
- *  ("Soon" instead of "Due"), `startsAt` and `key` (calendar/noticed.ts noticeKey). `last`: what the notice says at its end (tasks/tell.ts). */
-export interface DueItem { who: string; title: string; body: string; last?: string; taskId?: string; lead?: string; startsAt?: number; key?: string }
+ *  ("Soon" instead of "Due"), `startsAt` and `key` (calendar/noticed.ts noticeKey), a meeting's also `meetingId` (its chat).
+ *  `last`: what the notice says at its end (tasks/tell.ts). */
+export interface DueItem { who: string; title: string; body: string; last?: string; taskId?: string; lead?: string; startsAt?: number; key?: string; meetingId?: string }
 
 /** The tag of an appointment's own notice: `soon:` and its notice key. */
 export const SOON_TAG = 'soon';
@@ -38,7 +41,8 @@ export class DueNotices {
       out.push({
         who: item.who,
         notice: {
-          kind: 'todo', tag: `${SOON_TAG}:${item.key ?? item.startsAt}`, closeAfterMs: Math.max(DUE_SHOW_MS, item.startsAt! - now), route: '#/tasks',
+          kind: 'todo', tag: `${SOON_TAG}:${item.key ?? item.startsAt}`, closeAfterMs: Math.max(DUE_SHOW_MS, item.startsAt! - now),
+          route: item.meetingId ? `#/meeting/${encodeURIComponent(item.meetingId)}` : '#/tasks',
           title: `${item.lead ?? 'Soon'}: ${item.title}`, body: item.body,
         },
       });

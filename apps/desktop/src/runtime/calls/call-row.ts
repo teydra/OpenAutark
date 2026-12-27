@@ -244,6 +244,9 @@ export function ownerPersonId(s: Pick<RuntimeServices, 'db'>): string {
 /** The one rule for a PC's person id (also on PCs that hear of it: the leg is named by the linked PC's own record, never by the note). */
 export const personOfPc = (pc: { id: string; user?: number }): string => (pc.user !== undefined ? `user:${pc.user}` : `pc:${pc.id}`);
 
+/** The user number in such an id; undefined for a PC without one and for a leg that proved nobody. */
+export const userOfPerson = (personId: string | undefined): number | undefined => { const n = /^user:(\d+)$/.exec(personId ?? '')?.[1]; return n === undefined ? undefined : Number(n); };
+
 /** This PC's device id (CallRecord.pc), undefined without a device record. */
 export const thisPc = (s: Pick<RuntimeServices, 'db'>) => quiet(() => new DevicesRepo(s.db).self()?.id, undefined);
 

@@ -698,7 +698,7 @@ public final class DraftSyncTest {
         File file = box.pick(cached);
         Phone phone = Phone.start();
         check(phone.sync.bindPick(A), "a pick pins the company before a connection");
-        phone.files.add(new TodoPost.Item(TodoPost.Item.FILE, file.getPath(), "image.png", "image/png", 3, 0, "private", true, "Review", null));
+        phone.files.add(new TodoPost.Item(TodoPost.Item.FILE, file.getPath(), "image.png", "image/png", 3, 0, "private", true, "Review", null, "original"));
         check(!phone.sync.bindPick(B), "a pick cannot switch companies");
         box.keepDraft(new Outbox.Draft("", 0, null, null, phone.sync.state()));
         check(!cached.exists() && file.isFile() && box.isEmpty(), "a pick leaves the cache, not a Send");
@@ -711,6 +711,9 @@ public final class DraftSyncTest {
         check(next.sync.offers(A, false) && !next.sync.offers(A, true) && !next.sync.offers(B, false),
                 "files behind Return to draft hold back only the words typed beside that button");
         BubbleNow.Row row = next.sync.destination(A, false);
+        BubbleNow.Row replacement = row.room(Json.map("id", "private", "chatRef", "replacement"));
+        check("original".equals(row.chatRef) && next.sync.picks(restarted, A, replacement, false).isEmpty(),
+                "the same number in another room never claims the file");
         check(row.task && row.id.equals("private") && row.title.equals("Review") && row.people, "safe offline recipient");
         check(next.sync.picks(restarted, B, row, false).isEmpty()
                 && next.sync.picks(restarted, A, row, true).isEmpty()
@@ -723,6 +726,7 @@ public final class DraftSyncTest {
         check(restarted.draft().sync.containsKey("picks") && file.isFile(), "other destinations preserve the copy");
         next.files.addAll(next.sync.picks(restarted, A, row, false));
         TodoPost.Item back = next.files.get(0);
+        check(!back.fits(replacement, false, null) && back.fits(row, false, null), "the file stays scoped after restore");
         check(back.name.equals("image.png") && back.pickChat.equals("private") && back.path.equals(file.getPath()), "a pick alone survives a restart");
         Pc other = new Pc();
         next.meet(other, B);
@@ -732,7 +736,11 @@ public final class DraftSyncTest {
         check(next.meet(pc, A) && file.isFile(), "offline keeps the file for retry");
         pc.up = true;
         next.sync.round((method, params) -> {
-            if (method.equals("files.uploadChunk")) equal("private", params.get("conversationId"), "staged in its chat");
+            if (method.equals("session.info")) return Json.map("chatRefs", true);
+            if (method.equals("files.uploadChunk")) {
+                equal("private", params.get("conversationId"), "staged in its chat");
+                equal("original", params.get("chatRef"), "also on background upload");
+            }
             return pc.call(method, params);
         }, A);
         check(back.pc != null && pc.files.isEmpty(), "staged for Send only, never on the shared Tasks line");

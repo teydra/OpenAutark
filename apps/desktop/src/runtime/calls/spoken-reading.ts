@@ -10,7 +10,7 @@
 import type { SpokenMeant } from '../../shared/model/call-spoken.ts';
 import { isRealIso, wallOf, wallTime } from '../../shared/text/when.ts';
 import { NAME_SOUND } from './spoken-name.ts';
-import { calling, FILLER, pieces, plain, RINGS, saidFirst, saysSo, soundOf, tellsAt, timePieces } from './spoken-words.ts';
+import { calling, FILLER, moonwalk, pieces, plain, RINGS, saidFirst, saysSo, soundOf, tellsAt, timePieces } from './spoken-words.ts';
 
 /** What the words can want. */
 export const WANTS = ['call', 'join', 'tell', 'add', 'task', 'note', 'stop', 'end', 'talk', 'unfinished'] as const;
@@ -23,6 +23,8 @@ export const MEANT = ['yes', 'no', 'unsure'] as const satisfies readonly SpokenM
 
 /** One place the words may be for: a chat (an agent, a group, a room) or an open task. */
 export interface SpokenPlace {
+  chatRef?: string;
+  taskCreatedAt?: number;
   kind: 'chat' | 'task';
   id: string;
   name: string;
@@ -129,12 +131,17 @@ const CALLED_SYSTEM = `The phone heard its name for certain: somebody said "Hey 
 
 called: the words at the very start that are this bent name, with what became of the "hey", copied as they stand. These words are thrown away, so a word of the request in them is lost for good, while a scrap of the name left in the request does no harm. Often the recognizer left the name out altogether, and the words begin with the request itself: then it is "". Test it by reading the words whole, from the first one: when they make a sentence somebody would say or have written down, with that first word as the one who does something or as what it is about ("Otto is coming at three, write that down", "She ordered new chairs, note that"), it is "", however alike the first word sounds. Only words that have no place in the sentence behind them are the bent name. It is never the "he" or "hey" alone with the rest of the name left standing. When nothing but the bent name was said, it is all of it.`;
 
-/** The instructions for one question. A phone that is not locked and heard its name in the words gets READING_SYSTEM as it is, the one its measurements are of. */
-export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string => [READING_SYSTEM, ...readingRules(ask)].join('\n\n');
+/** Only for words that call for it (spoken-words.ts moonwalk). A model that does not know the name read such an order as talk, or as a task it was not sure of, in 17 of 48 readings (27.12.2026). */
+const MOONWALK_SYSTEM = `"Moonwalk", which the recognizer also writes as "Moonwork", "Moon walk" or alike, is the name of the way the person's AI agents use a web page for them. The person says it, before or after the order, to have an agent do it that way. So these words are said to the phone: when they say what to open, click, type or look at, want is task and sure is high, also when they only point at it ("press the one up there", "mach das da auf") or ask politely. The name is no person and no place from the list. Everything else is read as ever: a time, somebody from the list who is to be told, a sentence that breaks off, and talk about a dance or a film.`;
+
+type RuledBy = Pick<ReadingAsk, 'locked' | 'doubt' | 'called'> & Partial<Pick<ReadingAsk, 'words'>>;
+
+/** The instructions for one question. A phone that is not locked and heard its name in the words gets READING_SYSTEM as it is, the one its measurements are of; only an order for Moonwalk brings its own rule. */
+export const readingSystem = (ask: RuledBy): string => [READING_SYSTEM, ...readingRules(ask)].join('\n\n');
 
 /** What a question needs besides READING_SYSTEM: a conversation that opens before its question is known (spoken-stand-in.ts) gets it with the question. */
-export const readingRules = (ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): string[] =>
-  [...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : ask.called ? [CALLED_SYSTEM] : [])];
+export const readingRules = (ask: RuledBy): string[] =>
+  [...(ask.words && moonwalk(ask.words) ? [MOONWALK_SYSTEM] : []), ...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : ask.called ? [CALLED_SYSTEM] : [])];
 
 /** The form that belongs to readingSystem. */
 export function readingSchema(ask: Pick<ReadingAsk, 'locked' | 'doubt' | 'called'>): Record<string, unknown> {

@@ -2,9 +2,8 @@
 // companyKey?} plus the current one; identity-sync P5: `company` is what the grant or a re-enrolment gave (Membership: certificate,
 // row, company key's public half, name, Company ID) and `companyKey` the company's private key, kept next to the device seed and
 // exactly like it (the keychain); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin
-// (and its own web storage); a new pairing of the same company (the same company key; a shared PC fingerprint where one of them has
-// no key yet, because one PC may hold several companies) replaces that company's record – its name and logo stay, the person's name
-// and picture do not: another person may have paired it (24.12.2026); the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
+// (and its own web storage); a new pairing of the same company replaces that company's record (its name and logo stay, the person's
+// name and picture do not: another person may have paired it, 24.12.2026): the same company key, or, for a record from before companies had a key, a PC of it that answered this pairing and proved its key (never one the grant only lists); the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // identity-sync P8: a phone has no token – the link names it; an old record's token goes at the next save. Ported from Companies.java
 // (without the 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a
 // dictionary in the host tests.
@@ -67,14 +66,13 @@ public final class Companies {
     public var count: Int { list.count }
 
     /// A finished pairing: the same company gets the new keys (same id, port, name and logo; the person's name and picture come
-    /// from the new page), else a new one; returns its id. It becomes current, unless `show` is off and another one is.
+    /// from the new page), else a new one; returns its id. It becomes current, unless `show` is off and another one is. The company key decides; only a record without one goes by the PC that answered (`by`).
     @discardableResult
     public func add(_ paired: Paired, show: Bool = true) -> String {
         let before = current
-        let same = list.firstIndex { row in
-            if let one = Companies.paired(row)?.company?.companyPub, let other = paired.company?.companyPub { return one == other }
-            return pcs(row).contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } }
-        }
+        var same: Int?
+        if let key = paired.company?.companyPub { same = list.firstIndex { Companies.paired($0)?.company?.companyPub == key } }
+        if same == nil, let by = paired.by { same = list.firstIndex { Companies.paired($0)?.company == nil && pcs($0).contains { $0.fingerprint == by } } }
         if let index = same {
             let old = list[index]
             var updated = record(id: Json.str(old, "id")!, port: Json.num(old, "port", Companies.firstPort), paired: paired)
@@ -104,10 +102,25 @@ public final class Companies {
         return (name, Json.str(row, "logo"))
     }
 
-    /// The person's name as the page of the company `id` gave it, else as any other company here has it.
+    /// The person's name in the company `id`, else in any other company here.
     public func person(_ id: String?) -> String? {
         let own = list.filter { Json.str($0, "id") == id }
-        return (own + list).lazy.compactMap { Json.str($0, "person") }.first { !$0.isEmpty }
+        return (own + list).lazy.compactMap { Companies.personIn($0) }.first
+    }
+
+    /// The names this phone has in its companies, each once.
+    public var people: [String] {
+        var out = [String]()
+        for name in list.compactMap({ Companies.personIn($0) }) where !out.contains(name) { out.append(name) }
+        return out
+    }
+
+    /// As the company's page gave it, which follows a rename, else as the pairing got it.
+    private static func personIn(_ row: JSONObject) -> String? {
+        let card = Membership.label(Json.str(row, "person"))
+        if !card.isEmpty { return card }
+        let kept = Membership.label((paired(row)?.company?.row["user"] as? JSONObject).flatMap { Json.str($0, "name") })
+        return kept.isEmpty ? nil : kept
     }
 
     @discardableResult

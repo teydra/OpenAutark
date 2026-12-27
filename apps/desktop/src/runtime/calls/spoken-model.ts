@@ -31,6 +31,17 @@ const DICTATED: ReadonlySet<Want> = new Set(['tell', 'add', 'task', 'note']);
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
 
+/** The same words are read once in one request: its one deadline has no room for a second reading of them. */
+export function readOnce(model: ReadSpoken): ReadSpoken {
+  const given = new Map<string, ReturnType<ReadSpoken>>();
+  return (ask) => {
+    const key = JSON.stringify({ ...ask, by: 0, now: 0 });
+    const reading = given.get(key) ?? model(ask);
+    given.set(key, reading);
+    return reading;
+  };
+}
+
 const PURPOSE = 'spoken';
 /** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
 export const TOTAL_MS = 9_000;
@@ -106,12 +117,12 @@ export function spokenPlaces(s: PlaceDeps, targets: readonly CallTarget[], words
   const chats = targets.map((target): SpokenPlace => {
     const role = roleOf(target.id);
     const label = target.label.replace(/^\d+\. /, '');
-    return { kind: 'chat', id: target.id, name: target.name, label: role ? `${label}, ${role}` : label, ...(target.people ? { people: true } : {}) };
+    return { kind: 'chat', id: target.id, ...(target.chatRef ? { chatRef: target.chatRef } : {}), name: target.name, label: role ? `${label}, ${role}` : label, ...(target.people ? { people: true } : {}) };
   });
-  const tasks = new Map<string, Pick<Task, 'title' | 'createdBy' | 'assigneeId'>>();
+  const tasks = new Map<string, Pick<Task, 'title' | 'createdBy' | 'assigneeId'> & { createdAt?: number }>();
   const add = (rows: readonly Pick<Task, 'id' | 'title' | 'createdBy' | 'assigneeId'>[]) => { for (const row of rows) if (!tasks.has(row.id)) tasks.set(row.id, row); };
   try {
-    if (s.db) add(relatedWork({ db: s.db, tasks: s.tasks }, words, TASKS_NAMED));
+    if (s.db) add(relatedWork({ db: s.db, tasks: s.tasks }, words, TASKS_NAMED).map((hit) => s.tasks?.get?.(hit.id) ?? hit));
     if (s.tasks) {
       add(s.tasks.list({ status: ['open', 'waiting'], limit: 200 }).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, TASKS_NEW));
       add(s.tasks.todos(TASKS_OWN));
@@ -119,5 +130,5 @@ export function spokenPlaces(s: PlaceDeps, targets: readonly CallTarget[], words
   } catch (error) {
     s.log?.warn('open tasks not read for spoken words', { error: error instanceof Error ? error.message : 'unknown' });
   }
-  return [...chats, ...[...tasks].map(([id, { title, createdBy, assigneeId }]): SpokenPlace => ({ kind: 'task', id, name: title, label: isPluginAuthor(createdBy) ? said(createdBy, title, TITLE_CHARS) : title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS), ...(isPersonId(assigneeId) ? { people: true } : {}) }))];
+  return [...chats, ...[...tasks].map(([id, { title, createdBy, assigneeId, createdAt }]): SpokenPlace => ({ kind: 'task', id, ...(createdAt !== undefined ? { taskCreatedAt: createdAt } : {}), name: title, label: isPluginAuthor(createdBy) ? said(createdBy, title, TITLE_CHARS) : title.replace(/\s+/g, ' ').trim().slice(0, TITLE_CHARS), ...(isPersonId(assigneeId) ? { people: true } : {}) }))];
 }

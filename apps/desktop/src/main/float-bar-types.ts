@@ -39,7 +39,7 @@ export interface FloatDeps {
   /** Shows the app window at a chat or task (desktop.ts: the window's navigate). */
   open(request: NavigateRequest): void;
   /** Starts the chat's call in the app's page; the window stays as it is (hidden, minimized or behind). */
-  call(conversationId: string): void;
+  call(conversationId: string, chatRef?: string): void;
   /** Ends the page's call in that chat. */
   endCall(conversationId: string): void;
   /** The bubble shows (true) or was hidden (false): the tray's Show/Hide entry. */
@@ -60,6 +60,8 @@ export interface FloatView {
   text: string;
   note?: string;
   done?: boolean;
+  /** A post is on its way: the field waits. */
+  sending?: true;
   /** The icon was clicked while it is out: pulse, so the person sees where it is. */
   here?: boolean;
   /** "Hey Autark" is on: the page listens and shows it (float-hey.ts). */
@@ -85,7 +87,7 @@ export type FloatAction =
   | { act: 'take'; on: boolean } // the page has a recording main has not heard yet, or no longer
   | { act: 'hear'; wav: string }
   | { act: 'unhear' }
-  | { act: 'send'; text: string; call?: boolean }
+  | { act: 'send'; text: string; call?: boolean; bare?: boolean } // bare: only the words (float-hey.ts)
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
   | { act: 'ear'; pcm: string } // a piece of the listening microphone (float-hey.ts), never a take

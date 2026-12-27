@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
+import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
 import { endPicture } from '../calls/AgentPicture.tsx';
@@ -38,7 +39,7 @@ import { ChatFace } from '../lib/chat-face.tsx';
 import { messagesFor } from '../lib/chat-lines.ts';
 import { personLabel } from '../lib/chat-naming.ts';
 import { backCell, Header, type HeaderCell } from '../lib/header.tsx';
-import { navigate, route } from '../lib/router.ts';
+import { back, isGoneScreen, leaveRemovedMeeting, navigate, route } from '../lib/router.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
@@ -73,7 +74,19 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
   // a room the chat list leaves out (agent-only, the company room before its first line) is fetched on demand
   const missing = !chat;
-  useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
+  useEffect(() => {
+    if (!missing) return;
+    let active = true;
+    const here = () => {
+      const at = route.peek();
+      return active && at.view === 'meeting' && at.chat === conversationId && !conversationMap.peek().has(conversationId);
+    };
+    // A native notification can point at an invitation withdrawn since it was sent.
+    void ensureConversation(conversationId).then(() => {
+      if (here() && isGoneScreen(route.peek())) leaveRemovedMeeting(conversationId);
+    }, (error: unknown) => { if (here()) toastError(error, 'Meeting not loaded'); });
+    return () => { active = false; };
+  }, [conversationId, missing]);
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
 
   const wanted = inviteTo.value === conversationId; // Invite on the Meetings page or in the meeting's settings
@@ -100,6 +113,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const notRoom = !!chat && !isMeeting(chat.settings);
   useEffect(() => { if (notRoom) navigate({ view: 'chat', id: conversationId }, { replace: true }); }, [notRoom, conversationId]);
   if (notRoom) return null;
+  if (missing) return <Header zone={phone ? 'phone' : 'main'} lead={backCell(back)} title="Meeting" />;
 
   const join = () => {
     setJoining(true);
@@ -134,11 +148,11 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   ];
   const lead: HeaderCell = phone && joined
     ? { id: 'shrink', icon: 'caret-down', label: 'Back to Meetings – you stay in', onClick: toList }
-    : { ...backCell(toList), label: 'Back to Meetings' };
+    : backCell(back);
 
   const miss = state && liveMiss.value?.conversationId === conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   const agents = scene.tiles.some((tile) => tile.kind === 'agent');
-  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId) : undefined;
+  const outside = joined && chat?.settings.outsideLink ? outsideLine(messagesFor(conversationId).value, callId, meetingLink(chat.settings.outsideLink)?.service) : undefined;
   // not joined: whom this device hears, Join, the chat to read or write before, and the meeting's outside link
   const notIn = joined ? undefined : notInLine(scene.count, heard.map((one) => one.name), peopleHeard.value.filter((one) => one.callId !== callId).map((one) => {
     const other = conversationMap.value.get(one.conversationId);

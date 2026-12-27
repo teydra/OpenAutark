@@ -13,7 +13,7 @@ import { LEFT } from '../../../src/runtime/devices/away.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { World, acceptOn, settle, type Dev } from './rig.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -22,7 +22,7 @@ const YEAR_2100 = Date.UTC(2100, 0, 1);
 async function join(world: World, holder: Dev, dev: Dev, code: string, name?: string): Promise<void> {
   await world.ask(dev, code, name);
   const row = holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0];
-  await holder.remote.decide(row.id, true);
+  await acceptOn(holder, row.id);
   for (let i = 0; i < 100 && dev.remote.state().outgoing?.status !== 'accepted'; i++) await settle(20); // a grant with many removals takes longer
   assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${dev.name} joined`);
 }

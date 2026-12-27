@@ -6,7 +6,9 @@
 // Owns: that comparison, the doors, and what was heard at them (`seen`). Never: a real account, key or voice of a person.
 
 import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { dialectOf } from './dialects.mjs';
 import { lowPort } from './stand-in.mjs';
 
@@ -137,6 +139,10 @@ export const recogniser = (sentences) => (samples) => {
   return { what, one: known.find(({ answer }) => answer) ?? known[0] };
 };
 
+/** Keeps the sentences of the calls as the recogniser got them, for the day one scores too low: heard-1.wav and so on in `folder`, named in
+ *  the log beside its score. `recogniser(sentences)(wavSamples(readFileSync(file)))` gives that very score again. */
+export const keeper = (folder) => { let no = 0; return (samples) => { const file = `heard-${++no}.wav`; writeFileSync(path.join(folder, file), wavOf(samples)); return file; }; };
+
 /** Cuts sentences out of what streams in: `began` when somebody speaks, `ended(samples)` after 800 ms without speech. `mine` counts how
  *  many milliseconds came and how many of them were loud. Returns the door for the samples, in pieces of any length. */
 export function listener(mine, { began, ended }) {
@@ -167,8 +173,8 @@ export function listener(mine, { began, ended }) {
 // ---- the service ----------------------------------------------------------------------------------------------------------------
 
 /** `sentences`: [{ text, samples, answer?: { text, samples } }]. `WebSocketServer`: of the package ws. `key`: the one it lets in.
- *  `seen`: per recording and per sentence of a call what arrived (seconds, how loud, how alike) and what it was taken for. */
-export async function voiceStandIn({ sentences, WebSocketServer, key, log, host = '127.0.0.1' }) {
+ *  `keep`: a keeper. `seen`: per recording and per sentence of a call what arrived (seconds, how loud, how alike) and what it was taken for. */
+export async function voiceStandIn({ sentences, WebSocketServer, key, log, keep, host = '127.0.0.1' }) {
   const seen = { dictated: [], calls: [] };
   const recognised = recogniser(sentences);
   const allowed = (request) => request.headers.authorization === `Bearer ${key}`;
@@ -202,7 +208,7 @@ export async function voiceStandIn({ sentences, WebSocketServer, key, log, host 
     const say = (type, more = {}) => ws.send(JSON.stringify({ type, event_id: `event_${++no}`, ...more }));
     let no = 0;
     const ended = (heard) => {
-      const id = `item_${++no}`, { what, one } = recognised(heard);
+      const id = `item_${++no}`, { what: is, one } = recognised(heard), what = { ...is, file: keep?.(heard) };
       mine.sentences.push(what); log(`   the voice service heard in the call: ${JSON.stringify(what)}`);
       say('input_audio_buffer.speech_stopped', { item_id: id });
       if (!one) return;

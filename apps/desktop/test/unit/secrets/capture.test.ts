@@ -15,7 +15,8 @@ import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { answerWithSecrets, captureSecrets, INSECURE, secretKind } from '../../../src/runtime/secrets/capture.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { OWNER, TODO_ONLY, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
+import { registerChatCapture } from '../../../src/runtime/secrets/chat-capture.ts';
+import { OWNER, TODO_ONLY, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 
 const host = {
   encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8'), (byte) => byte ^ 0x5a),
@@ -25,8 +26,10 @@ const host = {
 const SECURE_PHONE: ClientScope = { ...TODO_ONLY, secure: true } as ClientScope;
 const FORM = '```ui\n{"type":"form","title":"Login for the shop","fields":[{"name":"user","label":"User"},{"name":"password","label":"Password","kind":"secret","domain":"https://login.shop.example/"},{"name":"apiKey","label":"API key","kind":"secret"}]}\n```';
 
-function setup() {
-  const f = rpcFixture();
+function setup(chatCapture = false) {
+  const table = s1Table();
+  if (chatCapture) registerChatCapture(table);
+  const f = rpcFixture({ table });
   f.org.add(agent('ag_ava', 'Ava'));
   const vault = new SecretVault({ db: f.db, host, clock: f.clock });
   Object.assign(f.services, { secrets: vault });
@@ -149,4 +152,25 @@ test('a failing answer removes the secrets it added; a finished to-do\'s chat bl
   assert.equal(state.answered, true, 'answered in the For-you list: the chat form does not invite a second entry');
   assert.ok(state.summary);
   assert.equal(f.vault.list().length, 1);
+});
+
+test('chat capture checks the original chat before and after encryption', async (t) => {
+  const f = setup(true);
+  t.after(f.cleanup);
+  const { chat } = f.ask();
+  assert.ok(chat.chatRef);
+  const client = f.client(OWNER);
+  const input = { conversationId: chat.id, chatRef: chat.chatRef, value: 'sample', clientId: 'form_1' };
+  assert.equal((await client.request('secrets.capture', { ...input, chatRef: 'different' })).error?.code, 'unavailable');
+  const vault = new SecretVault({ db: f.db, clock: f.clock, host: { ...host, encrypt: async (value) => {
+    f.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['different', chat.id]);
+    return host.encrypt(value);
+  } } });
+  Object.assign(f.services, { secrets: vault });
+  assert.equal((await client.request('secrets.capture', input)).error?.code, 'unavailable');
+  assert.equal(vault.list().length, 0);
+  f.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [chat.chatRef, chat.id]);
+  Object.assign(f.services, { secrets: f.vault });
+  await client.call('secrets.capture', input);
+  assert.equal(f.vault.list()[0]?.conversationId, chat.id);
 });

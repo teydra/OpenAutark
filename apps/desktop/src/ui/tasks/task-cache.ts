@@ -6,6 +6,7 @@
 
 import { useState } from 'preact/hooks';
 import type { TaskView } from '../../shared/model/tasks.ts';
+import { foundGone } from '../lib/router.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { putTask, taskViews } from '../lib/task-map.ts';
 import { useLoad } from '../lib/use-load.ts';
@@ -20,7 +21,7 @@ export function fetchTask(id: string): Promise<TaskView | null> {
   if (!request) {
     request = rpc.call('tasks.get', { id })
       .then((view) => { putTask(view); return taskViews.peek().get(id) ?? view; }, (error: unknown) => {
-        if (error instanceof RpcError && error.code === 'not_found') return null;
+        if (error instanceof RpcError && error.code === 'not_found') { foundGone('task', id); return null; }
         throw error;
       })
       .finally(() => { loading.delete(id); });

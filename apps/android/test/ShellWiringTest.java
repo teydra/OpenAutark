@@ -133,7 +133,7 @@ public final class ShellWiringTest {
         check(linkKept.contains("if (code == null || moving) return;") && linkKept.contains("if (agents) { arrivals.drop(this::letLie); return; }") && linkKept.contains("(agents || waits == shells) && SystemClock.elapsedRealtime() - arrivals.since() <= LateLink.MS")
                 && linkKept.indexOf("arrivals.drop(this::letLie)") < linkKept.indexOf(".keep(code, "), "without a WebView a link on an agents' screen does not wait for the person either");
         String pairScreens = source("pair/PairScreens.java");
-        check(pairScreens.contains("if (level == CODE && entered != null) try { return ConnectionAddress.code(entered.getText().toString()); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
+        check(pairScreens.contains("if (level == CODE && entered != null) try { return opened.link(ConnectionAddress.code(entered.getText().toString())); }") && pairScreens.contains("digits = null; entered = null; level = 0;"), "the digits in the field are what waits, not the link's from before");
         // 2.1.145: waiting for the code keeps the steps on the page: Android sends a person back whose developer options are off
         String setup = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java")), StandardCharsets.UTF_8).replace("\r\n", "\n");
         check(setup.contains("else if (doing != null) {\n            text(doing, 18);\n            if (ShellPairing.waiting()) steps();\n        } else if (ShellState.paired(this) == 0"), "who comes back without the code finds the steps");
@@ -209,9 +209,16 @@ public final class ShellWiringTest {
         String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
         check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
         check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
-        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, tag));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
-        check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("link.call(\"messages.send\", Json.map(\"conversationId\", conversationId, \"body\", text.toString(), \"clientId\"")
-                && reply.contains("AppNotices.cancel(app, tag)"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
+        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
+        check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("NoticeLine.send(link.pinned(),")
+                && reply.contains("AppNotices.replied(app, tag, instance, end == NoticeLine.End.SENT ? null :"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
+        check(reply.contains("link.pinned(), intent.getStringExtra(REF), text.toString()") && notices.contains("chat != null && chatRef != null") && notices.contains("Json.str(data, \"chatRef\")")
+                && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)")
+                && notices.contains("setRemoteInputHistory("), "it goes with the chat's reference; not taken, the notice stays and shows the typed words");
+        check(reply.contains("setAction(\"autark.reply.\" + instance)") && notices.contains("builder.getExtras().putString(NoticeReply.INSTANCE, instance)")
+                && notices.contains("!instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))")
+                && notices.contains("manager.notify(UUID.randomUUID().toString(), FAILED_REPLY,"),
+                "an old action cannot change targets or touch the new notice; failures have a separate home");
         // Volume up + down together on the page: feedback, one key alone the volume.
         check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
         check(main.contains("if (port == null) return super.dispatchKeyEvent(event);") && !main.contains("NO_COMPANY"), "only the crash report's screen leaves the keys to Android; no screen asks for a company first");

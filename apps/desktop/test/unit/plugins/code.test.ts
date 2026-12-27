@@ -169,13 +169,14 @@ test('Autark ends during a restart of the plugin and starts again: its tools are
   assert.equal(again.up(), 0);
 });
 
-test('a dashboard asks its own plugin through the window, and reads an error with its place', { timeout: 240_000 }, async (t) => {
-  const more = "  autark.method('sum', ({ a, b }) => a + b);\n  autark.method('dry', () => { throw new Error('The well is dry.'); });\n";
+test('a dashboard asks its own plugin through the window: it reads the sentence the code threw as it stands, and a mistake in the code with its place', { timeout: 240_000 }, async (t) => {
+  const more = "  autark.method('sum', ({ a, b }) => a + b);\n  autark.method('dry', () => { throw new Error('The well is dry.'); });\n  autark.method('slip', (input) => input.town.name);\n";
   const w = world(t, { files: { 'dice/plugin.ts': version('one', more) } });
   await until('it runs', () => w.tools.has(TOOL));
   const person = new TestClient(w.fixture.server, { kind: 'owner', person: true, desktop: true } as never);
   assert.deepEqual(await person.call('plugins.call', { id: 'dice', name: 'sum', input: { a: 2, b: 3 } }), { value: 5 });
-  await assert.rejects(person.call('plugins.call', { id: 'dice', name: 'dry' }), /plugin\.ts, line 7: The well is dry\.$/);
+  await assert.rejects(person.call('plugins.call', { id: 'dice', name: 'dry' }), { message: 'The well is dry.' });
+  await assert.rejects(person.call('plugins.call', { id: 'dice', name: 'slip', input: {} }), /plugin\.ts, line 8: .*undefined/);
   assert.equal((await w.plugins.get('dice')).problem, undefined, 'an answer that is an error is no fault of the plugin');
 });
 

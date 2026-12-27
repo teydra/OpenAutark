@@ -30,6 +30,9 @@ public final class WaitingLinkTest {
 
         new WaitingLink(store(disk)).keep("123456789", tapped);
         check("123456789".equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "a new process finds the link");
+        String withKey = "WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI#811926419"; // desktop/test/fixtures/same-number-companies.json
+        new WaitingLink(store(disk)).keep(withKey, tapped);
+        check(withKey.equals(new WaitingLink(store(disk)).take(tapped + 60_000)), "with the company's key, when the link has it");
         check(new WaitingLink(store(disk)).take(tapped + 60_000) == null && disk.isEmpty(), "it is taken once and nothing of it stays");
 
         WaitingLink waiting = new WaitingLink(store(disk));
@@ -47,6 +50,8 @@ public final class WaitingLinkTest {
         waiting.keep("123456789", tapped);
         waiting.clear();
         check(waiting.take(tapped) == null, "a link followed meanwhile ends the wait");
+        disk.put("waitingLink", "WyaWn9C-L7uc#811926419 " + tapped);
+        check(waiting.take(tapped) == null && disk.isEmpty(), "half a key is no link");
         disk.put("waitingLink", "something else");
         check(waiting.take(tapped) == null && disk.isEmpty(), "what cannot be read is no link");
 

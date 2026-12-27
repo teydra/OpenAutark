@@ -3,6 +3,9 @@
 // which ones that means for the plugins there are is shared/model/plugins.ts.
 // Owns: these shapes. Never: behaviour.
 
+/** The one kind of device a plugin's dashboard is made for. */
+export type PluginDevices = 'pc' | 'phone';
+
 export interface PluginInfo {
   /** The folder's name in <data>/plugins. */
   id: string;
@@ -13,6 +16,8 @@ export interface PluginInfo {
   icon?: string;
   /** The HTML file it shows, from its folder; absent: a plugin without a picture of its own. */
   dashboard?: string;
+  /** plugin.json "devices": its dashboard shows on PCs only, or on phones only; absent: on both. Its program runs on a PC either way. */
+  devices?: PluginDevices;
   /** plugin.json "internet": its dashboard asks to load from the web. */
   internet: boolean;
   /** The web is held back from it because this company runs in Secure mode. */
@@ -20,6 +25,8 @@ export interface PluginInfo {
   paused: boolean;
   /** Its own code (plugin.ts or plugin.js), which can do on this PC what any program of the person can; absent: it has none. */
   code?: PluginCodeInfo;
+  /** Its plugin.json asks the person for something: the names of what is still missing, [] when all is there. Absent: it asks for nothing. */
+  needs?: string[];
   /** What is wrong with it, for whoever builds it: what and where, in one line. The last good version stays in use. */
   problem?: string;
   /** Its folder on the PC. */
@@ -67,16 +74,17 @@ declare module '../api/methods.ts' {
     'plugins.open': { params: { id: string }; result: { html: string; policy: string } };
     /** The same document at a short-lived address of this runtime, for a browser. */
     'plugins.link': { params: { id: string }; result: { url: string; expiresAt: number } };
-    /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. */
-    'plugins.look': { params: { id: string; width?: number; dark?: boolean }; result: PluginLook };
+    /** Pictures of a dashboard with its real data, for whoever builds it: 360 and 1200 px wide, light and dark, unless `width` or `dark` picks. `answers` holds a sample for each function it asks with wf.call, whose code a look does not run. */
+    'plugins.look': { params: { id: string; width?: number; dark?: boolean; answers?: Record<string, unknown> }; result: PluginLook };
     /**
      * Copies a plugin's folder from anywhere on the PC into <data>/plugins; a taken name gets a number. One with a program
      * (plugin.ts or plugin.js) is copied only with `program`: the person has read what that means. Without it nothing is
      * copied and the answer names the file.
      */
     'plugins.add': { params: { path: string; program?: boolean }; result: { id: string; program?: undefined } | { id?: undefined; program: string } };
-    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what it saved in Autark is deleted. */
-    'plugins.remove': { params: { id: string }; result: { ok: true } };
+    /** Takes a plugin away: its folder goes to the Recycle Bin (plugins/.removed on a computer without one); what it saved in Autark is deleted, and what the person
+     *  filled in for it. `kept`: the names of its keys that stay in the catalog, because another PC of the person may still use them. */
+    'plugins.remove': { params: { id: string }; result: { ok: true; kept?: string[] } };
     /** The person's yes to a plugin's code in Secure mode, for the files with this mark (PluginInfo.code.mark). Files that changed meanwhile: `conflict`. */
     'plugins.allow': { params: { id: string; mark: string }; result: { ok: true } };
     /** Calls a method the plugin's own code offers (autark.method), for its dashboard: wf.call. */
@@ -93,5 +101,7 @@ declare module '../api/events.ts' {
   interface EventMap {
     /** Something in <data>/plugins changed, or a plugin was paused, resumed or ran into an error (topic 'system'). */
     'plugins.updated': { plugins: PluginInfo[] };
+    /** What this plugin keeps (plugins.state) was written; the value is asked for. At most four a second for each plugin (topic 'system'). */
+    'plugins.kept': { id: string };
   }
 }

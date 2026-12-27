@@ -29,6 +29,7 @@ final class Gate: @unchecked Sendable {
 
 /// Records the calls; `failOn` refuses one method; `during` runs inside a call (to change things while a send runs).
 final class RecordingCaller: RpcCaller {
+    let chatCompany: String? = "demo"
     var calls = [(String, JSONObject)]()
     var failOn: String?
     var during: ((String) -> Void)?
@@ -37,6 +38,7 @@ final class RecordingCaller: RpcCaller {
         calls.append((method, params))
         during?(method)
         if method == failOn { throw AutarkError("refused") }
+        if method == "session.info" { return ["kind": "device"] as JSONObject }
         if method == "files.upload" { return ["id": "f\(calls.count)", "name": Json.str(params, "name") ?? "", "mime": Json.str(params, "mime") ?? "", "size": 3] as JSONObject }
         if method == "files.uploadChunk" {
             return params["final"] as? Bool == true ? ["received": 1, "file": ["id": "big", "name": "big.png", "mime": "image/png", "size": 5_000_000] as JSONObject] as JSONObject : ["received": 1] as JSONObject
@@ -62,7 +64,7 @@ final class ExplicitSendTests: XCTestCase {
     }
 
     private let image = OutFile(name: "shot.png", mime: "image/png", data: [1, 2, 3])
-    private let chat = ChatRef(id: "c_1", title: "Test chat")
+    private let chat = ChatRef(id: "c_1", title: "Test chat", company: "demo")
 
     private func postDir(_ box: ShareInbox, _ post: SharedPost) -> URL { box.folder.appendingPathComponent("inbox").appendingPathComponent(post.id) }
 
@@ -82,10 +84,10 @@ final class ExplicitSendTests: XCTestCase {
         let caller = RecordingCaller()
         let gate = Gate()
         try box.sendConfirmed(post, using: caller, allowed: { gate.ask() })
-        XCTAssertEqual(caller.methods, ["files.upload", "messages.send"])
-        XCTAssertEqual(Json.str(caller.calls[1].1, "clientId"), "ios-chat-1")
-        XCTAssertEqual(Json.str(caller.calls[1].1, "conversationId"), "c_1")
-        XCTAssertEqual(Json.str(caller.calls[1].1, "body"), "Hello")
+        XCTAssertEqual(caller.methods, ["session.info", "files.upload", "messages.send"])
+        XCTAssertEqual(Json.str(caller.calls[2].1, "clientId"), "ios-chat-1")
+        XCTAssertEqual(Json.str(caller.calls[2].1, "conversationId"), "c_1")
+        XCTAssertEqual(Json.str(caller.calls[2].1, "body"), "Hello")
         XCTAssertGreaterThanOrEqual(gate.asked, caller.calls.count, "asked at least before each call")
         XCTAssertEqual(box.posts(), [other], "only the selected post went")
     }
@@ -153,15 +155,15 @@ final class ExplicitSendTests: XCTestCase {
         let gate = Gate()
         caller.during = { method in if method == "files.upload" { gate.close() } }
         XCTAssertThrowsError(try box.sendConfirmed(post, using: caller, allowed: { gate.ask() })) { XCTAssertEqual($0 as? AutarkError, ShareInbox.notConfirmed) }
-        XCTAssertEqual(caller.methods, ["files.upload"], "the line never went")
+        XCTAssertEqual(caller.methods, ["session.info", "files.upload"], "the line never went")
         XCTAssertEqual(box.posts(), [post], "the post stays")
         XCTAssertEqual(storedBytes(box, post), before)
         // no queued retry: nothing runs by itself, and a later confirmed send starts again with the same client id
-        XCTAssertEqual(caller.calls.count, 1)
+        XCTAssertEqual(caller.calls.count, 2)
         let again = RecordingCaller()
         try box.sendConfirmed(post, using: again, allowed: { true })
-        XCTAssertEqual(again.methods, ["files.upload", "messages.send"])
-        XCTAssertEqual(Json.str(again.calls[1].1, "clientId"), "ios-stop")
+        XCTAssertEqual(again.methods, ["session.info", "files.upload", "messages.send"])
+        XCTAssertEqual(Json.str(again.calls[2].1, "clientId"), "ios-stop")
         XCTAssertEqual(box.posts(), [])
     }
 
@@ -183,7 +185,7 @@ final class ExplicitSendTests: XCTestCase {
         let caller = RecordingCaller()
         caller.failOn = "messages.send"
         XCTAssertThrowsError(try box.sendConfirmed(post, using: caller, allowed: { true }))
-        XCTAssertEqual(caller.methods, ["messages.send"], "one attempt, no queued retry")
+        XCTAssertEqual(caller.methods, ["session.info", "messages.send"], "one attempt, no queued retry")
         XCTAssertEqual(box.posts(), [post])
     }
 
@@ -228,7 +230,7 @@ final class ExplicitSendTests: XCTestCase {
         XCTAssertTrue(caller.calls.isEmpty)
         XCTAssertEqual(box.posts(), [post])
         try box.sendConfirmed(post, expectedFiles: [image], using: caller, allowed: { true })
-        XCTAssertEqual(caller.methods, ["files.upload", "messages.send"])
+        XCTAssertEqual(caller.methods, ["session.info", "files.upload", "messages.send"])
         XCTAssertEqual(box.posts(), [])
     }
 

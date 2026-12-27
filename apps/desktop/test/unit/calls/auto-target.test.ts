@@ -23,7 +23,7 @@ const chats = [
 ];
 
 function services(choose?: (options: string[], context: string) => string | undefined) {
-  const sent: { conversationId: string; body: string; silent?: boolean; authorKind?: string }[] = [];
+  const sent: { conversationId: string; chatRef?: string; body: string; silent?: boolean; authorKind?: string }[] = [];
   const asked: string[][] = [];
   const s = {
     chats: { send: (input: { conversationId: string; body: string; silent?: boolean; authorKind?: string }) => { sent.push(input); return {}; } },
@@ -44,6 +44,20 @@ test('5.1.22: the PC is removed while a model picks the chat: the words are post
   const { s, sent, asked } = services((options) => { here.abort(); return options.find((option) => option.includes('Programmers')); });
   assert.equal(await autoCall(s, 'Ich möchte mit den Entwicklern reden', chats, new Set(), undefined, here.signal), undefined);
   assert.deepEqual([asked.length, sent], [1, []]);
+});
+
+test('Auto returns the picked reference for the phone, even for a room where nothing was posted', async () => {
+  const { s, sent } = services((options) => options.find((option) => option.includes('Programmers')));
+  const targets = [
+    chat('1.2.3', 'Programmers', ['mila'], { chatRef: 'ref-group' }),
+    chat('1.2.4', 'Blue room', [], { settings: { room: true }, chatRef: 'ref-room' } as Partial<ConversationSummary>),
+  ];
+  const group = await autoCall(s, 'Call the developers', targets, new Set());
+  assert.deepEqual(group, { conversationId: '1.2.3', name: 'Programmers', chatRef: 'ref-group', why: 'the matter fits' });
+  assert.equal(sent[0].chatRef, 'ref-group');
+  const room = await autoCall(s, 'Join Blue room', targets, new Set());
+  assert.equal(room?.chatRef, 'ref-room');
+  assert.equal(sent.length, 1);
 });
 
 test('the candidates are the callable chats: no archive, no task room, no chat without an agent; a running call is a meeting', () => {

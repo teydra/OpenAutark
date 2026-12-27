@@ -56,6 +56,14 @@
 //             with a new one; the case ends there). `ref` counts from 1 here; a phone may count as it likes, the answer has the same.
 //             "connects" has no time: the wait before the next connection is spread by chance
 // - find      the answer of the server to `find` for the nine `digits`: the devices believed (`links`: how many lead to it), or null
+// - further   what goes over a line beside the list. `me` has a line with `peer` and somebody for the kinds in `handles`: one who
+//             "gives" the body back, "throws", or "waits" until a step `ends` it. "$1" is the first word `me` drew itself (the `n` of
+//             a ping or the `id` of an ask), "$2" the second: a phone draws its own, in `says` and `gets` it stands for that one. A step
+//             is at `at`: `line` (it is "gone", or a "new" one stands), `learns` (its list grew), `sends` (a message of its own, `went`:
+//             it went out), `asks` (with `ms` to answer), `refresh` (it asks for news and waits so many ms at most), `gets`. Out come
+//             `says`, `open`, `handled` (what somebody here was given, `ask`: an answer is waited for), `answers` (to its own asks, by their
+//             number: `body`, or `no` and why) and `news` (who was heard and who was not). At most 3 asks of one device are at work.
+//             A body has at most 524288 - 512 bytes as JSON, and a message costs one more for each whole 524288 bytes
 // Not in here: the new root after a no to `take` (it is drawn), joining (person-join-v1.json).
 // Owns: the order of the file and the meaning of its fields; the inputs stand in person-line-*.ts. Never: changes the code it runs.
 
@@ -65,6 +73,7 @@ import path from 'node:path';
 import { BEGIN, entriesOfFile, keysOfFile, lines, sketchesOfFile } from './person-line-base.ts';
 import { dial, draws, whom } from './person-line-links.ts';
 import { find, meeting } from './person-line-meeting.ts';
+import { further } from './person-line-further.ts';
 import { near } from './person-line-near.ts';
 import { digests, messages, patience } from './person-line-talk.ts';
 
@@ -74,7 +83,7 @@ export const LINE_VECTORS_FILE = path.join(path.dirname(fileURLToPath(import.met
 export async function lineVectors(): Promise<string> {
   const groups = {
     digests: digests(), messages: await messages(), patience: patience(), draws: draws(), whom: whom(), dial: await dial(), near: await near(),
-    meeting: await meeting(), find: await find(),
+    meeting: await meeting(), find: await find(), further: await further(),
   };
   return lines({ v: 1, begin: BEGIN, keys: keysOfFile(), entries: entriesOfFile(), sketches: sketchesOfFile(), ...groups }); // the keys and entries that the groups used
 }

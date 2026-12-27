@@ -27,6 +27,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { keyedQueue } from '../../../../shared/serial.ts';
 import { KvRepo } from '../../../store/kv.ts';
+import { indexedBlobs, NoteIds } from '../../../knowledge/memory-blobs.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { DevicesRepo } from '../../repo.ts';
 import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
@@ -62,6 +63,36 @@ const errorText = (error: unknown) => {
   return `${String((error as Error)?.message ?? error)}${cause ? ` – ${String(cause)}` : ''}`;
 };
 const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length) : '');
+
+/** The stored files named by one outgoing note. The memory watcher's index may lag the manifest (especially at start) and
+ *  has no row for a note without links; then look at just this note, through the same guard as servePiece. A different
+ *  version never lends its links to this one: while the note cannot be read as `sha` this throws, and it goes later, with
+ *  its cards. Unlike text in memory, a manifest's own sha is not a link. `read`: the bytes this look took from the disk. */
+export async function memoryLinks(s: RuntimeServices, key: string, sha: string): Promise<{ ids: string[]; read: number }> {
+  const none = { ids: [], read: 0 };
+  const rel = relOf(key);
+  if (!/^memory\/.+\.md$/i.test(rel) || !DATA.carries(rel)) return none;
+  const entry = new KvRepo(s.db).get<Seen>(NS, rel);
+  if (!entry || entry.sha !== sha) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
+  if (entry.size < 64) return none;
+  const indexed = indexedBlobs(s.db, rel.slice('memory/'.length), sha);
+  if (indexed) return { ids: indexed, read: 0 };
+  const guard = new Guard(DATA.base(s.paths, rel), DATA);
+  const file = path.join(guard.root, ...rel.split('/'));
+  const note = new NoteIds();
+  let read = 0;
+  while (read < entry.size && await guard.ok(rel)) {
+    const piece = await readPiece(file, read, { most: Math.min(256 * 1024, entry.size - read) });
+    if (piece?.size !== entry.size || !piece.data) break;
+    const bytes = Buffer.from(piece.data, 'base64');
+    if (!bytes.length) break;
+    note.add(bytes);
+    read += bytes.length;
+  }
+  const ids = read === entry.size ? note.verified(sha) : undefined;
+  if (!ids) throw new WorkforceError('unavailable', 'This note is not readable as it was listed.');
+  return { ids, read };
+}
 
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);

@@ -17,7 +17,7 @@ import type { StatusLine, StatusWord } from './status.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { cleanLabel } from '../accounts/plan-hold.ts';
 import { DevicesRepo, type DeviceRecord } from '../devices/repo.ts';
-import { sizeText } from '../devices/landing.ts';
+import { sizeText } from '../files/room.ts';
 import { linkQuality } from '../devices/link-quality.ts';
 import type { WaitingFile } from '../devices/sync/lane-files.ts';
 import { linkedPhones } from '../phone/linked.ts';

@@ -1,7 +1,7 @@
 // ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
 // monotonic seq), streaming agent lines, quiet status lines, read cursors (a person's with the device they read on: markRead's
 // `device`, send's `readOn` – a devices row id, for context/read-receipts.ts; a person's line keeps its key, speech-meta.ts withDevice), search and drafts. Archive, delete and
-// publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
+// publishing live in chat/lifecycle.ts, the list rows in summaries.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
 // Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
 // carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
@@ -30,6 +30,7 @@ import { ingressSnapshot } from '../store/run-initiator.ts';
 import { queueDelivery } from './delivery-recovery.ts';
 import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
+import { tellHad } from './had-line.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
@@ -38,6 +39,7 @@ import { deleteMessage, demoteMessage, editMessage, retitle } from './message-ed
 import { pickLead } from './lead.ts';
 import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
+import { settleQuotes } from './kept-quotes.ts';
 import { mentionCandidates } from './mentions.ts';
 import { agentBody, forColleaguesOnly, isGroupChat, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
 import { completeWrittenPaths } from './written-paths.ts';
@@ -46,13 +48,13 @@ import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { ChatLive, handedChat } from './live.ts';
+import { heldBack } from '../devices/sync/chat-hold.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
-import { isMeeting } from '../../shared/model/meeting.ts';
 import { assertKeepsAccess, joinsByPosting } from './membership-rules.ts';
 import '../contracts/people.ts';
 import '../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
-import { chatSection } from '../../shared/text/chat-sections.ts';
+import { buildSummaries, isHidden } from './summaries.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
 export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes' | 'numbers'>>;
@@ -92,7 +94,11 @@ export class ChatServiceImpl implements ChatService {
   }
 
   summary(id: string): ConversationSummary {
-    return buildSummaries([this.require(id)], this.repos())[0];
+    return this.summaries([this.require(id)])[0];
+  }
+
+  summaries(conversations: Conversation[]): ConversationSummary[] {
+    return buildSummaries(conversations, this.repos());
   }
 
   members(id: string): Member[] {
@@ -132,7 +138,11 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.require(id);
     const before = this.convs.members(id);
     const leadBefore = before.find(m => m.role === 'lead')?.memberId;
-    const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    const changed = this.s.db.tx(() => {
+      const lines = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+      settleQuotes(this.s, id); // one step with the change: nobody comes to words they may not read
+      return lines;
+    });
     if (this.s.wakes) reminderHolder({ chats: this, wakes: this.s.wakes }, id, before); // the pending nudge follows the lead, and leaves with no one
     const lines = options.quiet ? [] : changed; // a task's thread: its event line says it (tasks/thread.ts)
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
@@ -169,7 +179,7 @@ export class ChatServiceImpl implements ChatService {
     if (authorKind === 'agent' && !members.some(m => m.memberId === input.authorId)) {
       throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
     }
-    const candidates = mentionCandidates(members, input.authorId, (id) => this.nameOf(id), this.s.settings);
+    const candidates = mentionCandidates(members, input.authorId, (id) => this.nameOf(id), this.s.settings, this.s.org);
     const memberIds = new Set(members.map(m => m.memberId));
     const named = [...new Set([...(input.mentions ?? []).filter(id => memberIds.has(id)), ...findMentions(input.body, candidates)])];
     const quoted = input.replyTo ? this.msgs.get(input.replyTo) : undefined;
@@ -203,6 +213,7 @@ export class ChatServiceImpl implements ChatService {
       // Human posting into a room without them joins it (owner override, never hidden from the owner).
       if (joinsByPosting(this.s, conversation, members, message)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
+        settleQuotes(this.s, conversation.id); // with him in it, a room of agents can become the company's
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
       const inserted = this.msgs.insert(message);
@@ -246,7 +257,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   mentionsOf(conversationId: string, authorId: string, body: string): string[] {
-    const candidates = mentionCandidates(this.convs.members(conversationId), authorId, (id) => this.nameOf(id), this.s.settings);
+    const candidates = mentionCandidates(this.convs.members(conversationId), authorId, (id) => this.nameOf(id), this.s.settings, this.s.org);
     return findMentions(body, candidates);
   }
 
@@ -321,9 +332,8 @@ export class ChatServiceImpl implements ChatService {
     const moved = this.convs.advanceRead(conversationId, memberId, seq, device);
     // F-52: a person's unread too; an agent's cursor is the third tick of the person's lines (ui/chat/receipts.ts) – the window learns it moved
     if (!moved) return;
-    this.emitConversation(conversationId);
-    // A phone does not get the agent's cursor in a summary (its chats are its own store's): it reads "had it in a model call" per line from sync.receipts, so the ticks read again here (ui/chat/line-receipts.ts).
-    if (memberId !== HUMAN_ID && !isPersonId(memberId)) this.s.bus.emit('sync.seen', {});
+    if (!heldBack(this.s, conversationId)) this.emitConversation(conversationId);
+    if (memberId !== HUMAN_ID && !isPersonId(memberId)) tellHad(this.s.bus, conversationId, memberId);
   }
 
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {
@@ -409,36 +419,4 @@ export class ChatServiceImpl implements ChatService {
     const conversation = this.convs.get(id);
     if (conversation) this.s.bus.emit('conversation.upserted', buildSummaries([conversation], this.repos())[0]);
   }
-}
-
-export function buildSummaries(conversations: Conversation[], repos: { conversations: ConversationRepo; messages: MessageRepo }): ConversationSummary[] {
-  const ids = conversations.map(c => c.id);
-  const members = repos.conversations.membersOf(ids);
-  const openTasks = repos.conversations.openTasks(ids);
-  const drafts = repos.conversations.drafts(ids);
-  const rooms = repos.conversations.taskRooms(ids);
-  return conversations.map(conversation => {
-    const list = members.get(conversation.id) ?? [];
-    const human = list.find(m => m.memberId === HUMAN_ID);
-    const counts = human !== undefined && (isMeeting(conversation.settings) || chatSection({ settings: conversation.settings, members: list }) === 'main');
-    const last = repos.messages.last(conversation.id);
-    const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
-    const summary: ConversationSummary = {
-      ...conversation,
-      members: list,
-      unread: unread?.unread ?? 0,
-      openTasks: openTasks.get(conversation.id) ?? 0,
-    };
-    if (unread?.important) summary.importantUnread = unread.important;
-    if (last) summary.last = last; // whole: the client reads its preview from the chat's list, where it puts this row
-    if (rooms.has(conversation.id)) summary.task = true;
-    const draft = drafts.get(conversation.id);
-    if (draft) summary.draft = draft;
-    return summary;
-  });
-}
-
-/** Folded out of the default chats.list: team rooms and system chats (only 'main' stays). */
-export function isHidden(summary: ConversationSummary): boolean {
-  return chatSection(summary) !== 'main';
 }

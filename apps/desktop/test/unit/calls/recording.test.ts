@@ -1089,3 +1089,80 @@ test('only a streamed WebM without a length gets one; any other head stays as it
   assert.equal(headWithDuration(Uint8Array.from(Buffer.from('ID3 not a webm')), 1), undefined);
   assert.equal(headWithDuration(head.subarray(0, 30), 1), undefined, 'a head cut off in its Info');
 });
+
+test('a recovered recording waits locally for its own chat, never the next chat at its number', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.recordings.close();
+  await h.recordings.settled();
+  const original = h.chats.get(h.chat.id)!.chatRef!;
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['replacement', h.chat.id]);
+  const next = h.make();
+  await next.finishLeftOver();
+  await next.settled();
+  assert.deepEqual(h.posted(), []);
+  assert.deepEqual(h.left(), [id]);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [original, h.chat.id]);
+  await next.finishLeftOver();
+  await next.settled();
+  assert.deepEqual(h.posted().map((line) => line.meta.chatRef), [original]);
+  assert.deepEqual(h.left(), []);
+  next.close();
+}));
+
+test('a chat change while files are stored keeps the recording on disk', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const put = h.s.files.putPath.bind(h.s.files);
+  h.s.files.putPath = async (...args) => {
+    const file = await put(...args);
+    h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['replacement', h.chat.id]);
+    return file;
+  };
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.deepEqual(h.posted(), []);
+  assert.deepEqual(h.left(), [id]);
+}));
+
+test('an older log with only a chat number stays on disk, even when that number still exists', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  h.recordings.close();
+  const log = path.join(h.folder, id, 'log.jsonl');
+  const lines = readFileSync(log, 'utf8').split('\n');
+  const first = JSON.parse(lines[0]);
+  assert.ok(first.start.chatRef);
+  delete first.start.chatRef;
+  lines[0] = JSON.stringify(first);
+  writeFileSync(log, lines.join('\n'));
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 0);
+  await next.settled();
+  assert.deepEqual(h.posted(), []);
+  assert.deepEqual(h.left(), [id]);
+  next.close();
+}));
+
+test('recovery follows the original room to its new number and reads only that room for the transcript', () => within(async (h) => {
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(id, 'pc', webm());
+  h.recordings.close();
+  const ref = h.chats.get(h.chat.id)!.chatRef!;
+  const moved = h.chats.create({ title: 'Sales', agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', ['replacement', h.chat.id]);
+  h.db.run('UPDATE conversations SET chat_ref = ? WHERE id = ?', [ref, moved.id]);
+  h.say('From the replacement', callId);
+  h.chats.send({ conversationId: moved.id, body: 'From the meeting', silent: true, authorId: 'ag_jonas', authorKind: 'agent', mentions: [], meta: { call: { id: callId } } as never });
+  const next = h.make();
+  assert.equal(await next.finishLeftOver(), 1);
+  await next.settled();
+  assert.deepEqual(h.posted(), []);
+  const lines = h.chats.messages(moved.id, { limit: 20 }).filter((line) => line.meta.recording);
+  assert.deepEqual(lines.map((line) => line.meta.chatRef), [ref]);
+  const transcript = h.read(lines[0], /transcript/).toString();
+  assert.match(transcript, /From the meeting/);
+  assert.doesNotMatch(transcript, /From the replacement/);
+  assert.deepEqual(h.left(), []);
+  next.close();
+}));

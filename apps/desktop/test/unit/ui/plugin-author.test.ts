@@ -20,7 +20,7 @@ import { build, test } from '../../helpers/esbuild-gate.ts';
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const REAL = new RegExp(`(${[
   'chat/(MessageItem|PluginByline|ReplyQuote|TaskStart)\\.tsx', 'chat/(row-preview|message-rows|task-start)\\.ts', 'boot/plugin-authors\\.ts',
-  'lib/(avatar|ui)\\.tsx', 'lib/(store|chat-lines|chat-order|chat-naming|people|self-identity|task-map|day-store|app-card|member-page|plugin-author|format)\\.ts',
+  'lib/(avatar|ui)\\.tsx', 'lib/(store|chat-map|chat-lines|chat-order|chat-naming|people|self-identity|task-map|day-store|app-card|member-page|plugin-author|format)\\.ts',
   'plugins/(PluginIcon\\.tsx|icon-kind\\.ts)', 'tasks/(TaskFacts|TodoRow)\\.tsx', 'tasks/when-text\\.ts', 'team/(people-model|model)\\.ts',
 ].join('|').replaceAll('/', '[\\\\/]')})$`);
 const STUBS: Record<string, string> = {
@@ -29,6 +29,7 @@ const STUBS: Record<string, string> = {
   'session.ts': `import { signal } from '@preact/signals'; export const session = signal(null); export const can = () => true; export const loadSession = async () => {}; export const isOwner = () => true; export const sessionConfirmed = () => true;`,
   'platform.ts': `import { signal } from '@preact/signals'; export const isMobile = signal(false); export const bridge = undefined; export const platform = 'desktop';`,
   'router.ts': `import { signal } from '@preact/signals'; export const route = signal({ view: 'tasks' });
+    export const foundGone = () => {}, leaveRemovedMeeting = () => {}, thingGone = () => {}, thingHere = () => {};
     const to = (name) => (id) => { globalThis.went.push([name, id]); };
     export const go = { settings: to('settings'), agent: to('agent'), person: to('person'), chat: to('chat'), task: to('task') };`,
   'plugins.ts': `import { signal } from '@preact/signals'; export const plugins = signal(null); export const pluginsLoad = { hold: () => () => {} };`,

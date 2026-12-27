@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
-  'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
+  'lib/router.ts': `export const went = []; export const thingGone = () => {}; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
@@ -31,7 +31,8 @@ const STUBS: Record<string, string> = {
     export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
   'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',
   'lib/session.ts': `import { signal } from '@preact/signals'; export const can = () => false; export const canEditOwnerSettings = () => true; export const session = signal(null);
-    export const negotiated = signal(null); export const sessionConfirmed = () => false; export const sessionConnection = () => 0;`,
+    export const negotiated = signal(null); export const sessionConfirmed = () => false; export const sessionConnection = () => 0;
+    export const takesAnySize = () => false, takesUploadSize = () => false;`,
   'lib/limits.ts': `const none = () => undefined; export const countdown = () => ''; export const fiveHourOf = none; export const leftOf = none; export const NO_RESET = ''; export const planReset = none;
     export const nextCredit = none; export const quotaLabel = none; export const resetCount = none; export const resetsAvailableText = () => '';
     export const shortWait = () => ''; export const windowLabel = (name) => name;`,
@@ -40,7 +41,8 @@ const STUBS: Record<string, string> = {
   'settings/controls.tsx': `export const act = async () => undefined;
     export const TextField = () => null; export const useInline = () => ({});
     export const Row = () => null; export const useSubmit = () => ({ busy: false, error: '', submit: async () => {}, clear() {} });`,
-  'settings/ProfilePage.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/own-profile.tsx': 'export const pictureSteps = () => ({}); export const renameOwn = () => {};',
+  'settings/CompanyFields.tsx': 'export const CompanyPanel = () => null, useCompanyEditor = () => null;', // the company's name and logo: company-actions.test.ts
   'settings/DevicesGroup.tsx': 'export const useDevices = () => ({}); export const canRemove = () => false; export const deviceIcon = () => ""; export const removeQuestion = () => ({});',
   'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
@@ -392,6 +394,22 @@ test('Connect to an existing company asks for the other side\'s code and looks f
       ? { start: 'join', code: '482913076', profileId: 'other' } : { start: 'join', code: '482913076', name: 'Robin' }]]);
     assert.equal(it.closed(), 1);
   }
+});
+
+test('Connect to an existing company: a link that names the company goes on whole; one that is cut asks for the QR code again', async () => {
+  const it = connectForm(() => Promise.resolve({ ok: true }));
+  const key = 'A'.repeat(43);
+  it.type(it.user, 'Robin');
+  it.type(it.code, `https://openautark.com/pair/#${key.slice(9)}#482913076`);
+  assert.match(it.form.textContent, /This link is not complete\. Scan the QR code again\./);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.deepEqual(it.made(), []);
+  const link = `https://openautark.com/pair/#${key}#482913076`;
+  it.type(it.code, link);
+  it.fire(it.form, 'submit');
+  await settle(5);
+  assert.deepEqual(it.made(), [['remote.find', { code: link }], ['profiles.createCompany', { start: 'join', code: link, name: 'Robin' }]]);
 });
 
 test('Connect to an existing company: nobody answers the code – the reason shows, the code stays, nothing is made here', async () => {

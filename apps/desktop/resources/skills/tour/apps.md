@@ -3,7 +3,7 @@ description: "I open this when I show mail and connected apps, models and plans,
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Apps, models and the look
@@ -43,6 +43,8 @@ Autark looks are theirs to choose.
   AI, copied in as a folder, or found in the store of plugins by others, once its public list is there; author, files
   and access are shown before it installs. They can be paused or removed; in Secure mode a plugin's own program runs
   only after their yes there. I: `plugins.find`, `plugins.install`, `autark/plugins-store`.
+- **What a plugin needs from them**, such as a town or a key, goes in its form under Installed. I show them where;
+  a key belongs there, never in the chat. I: `autark/plugins`.
 - **All settings in one file:** `settings.json`, for people who like to edit or copy them.
 - **From other programs:** scripts can use Autark through its command line `wf`.
 - **Language:** the menus are in English; I answer in the language they write.

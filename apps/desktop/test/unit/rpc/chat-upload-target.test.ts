@@ -66,6 +66,19 @@ for (const change of ['number', 'membership', 'device'] as const) {
   });
 }
 
+test('the last chunk of a finished upload, sent again, names its file to its own chat only', async (t) => {
+  const { r, first, other } = await setup();
+  t.after(() => r.cleanup());
+  const uploads = new ChunkUploads({ temp: r.paths.temp, files: r.services.files, clock: r.clock });
+  const last = { ...chunk(newId('up'), 0, true), owner: 'owner' };
+  const done = await uploads.chunk({ ...last, ...first });
+  assert.ok(done.file);
+  assert.equal((await uploads.chunk({ ...last, ...first })).file?.id, done.file.id);
+  for (const target of [other, { ...first, chatRef: other.chatRef }, {}]) {
+    await assert.rejects(async () => uploads.chunk({ ...last, ...target }), { code: 'unavailable' });
+  }
+});
+
 test('a fresh upload after restart never inherits bytes from the old session', async (t) => {
   const { r, first, other } = await setup();
   t.after(() => r.cleanup());

@@ -18,7 +18,7 @@ import type { SideBrowserCall, SideBrowserResult } from '../model/side-browser.t
 import type { PointerPoint } from '../model/pointers.ts'; // B-055 F1
 import type { SideCastUpdate, SideCommand, SidePage } from '../model/side-view.ts'; // B-076
 import type { CompanyStart } from '../model/companies.ts'; // B-078
-import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
+import type { PreviewRequest, VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
@@ -44,7 +44,7 @@ export interface HostOps {
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
-  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string }; result: { clicked: boolean } };
+  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string; meetingId?: string }; result: { clicked: boolean } };
   /** 24.12.2026: takes back what still stands of the notifications with this tag, because their matter is over. */
   'notify.close': { args: { tag: string }; result: { ok: true } };
   openExternal: { args: { url: string }; result: { ok: true } };
@@ -72,7 +72,7 @@ export interface HostOps {
   /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number; adaptive?: boolean; startMs?: number; endMs?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */
@@ -83,7 +83,7 @@ export interface HostOps {
    */
   'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
-  'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
+  'media.preview': { args: PreviewRequest; result: VideoPreview };
   /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
   'company.open': { args: { id?: string | null; create?: boolean; start?: CompanyStart; background?: boolean }; result: { ok: true; id: string | null } };
   /**
@@ -139,7 +139,7 @@ export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdg
 export interface Keyframe { atMs: number; scene: boolean; data: Uint8Array; width: number; height: number; mime: 'image/jpeg' }
 
 /** MM4: the frames of one video in time order, with the video's duration and size. */
-export interface Keyframes { durationMs: number; width: number; height: number; frames: Keyframe[] }
+export interface Keyframes { durationMs: number; width: number; height: number; frames: Keyframe[]; sampled?: number; unchanged?: number }
 
 /**
  * B-058 G6: limits of `media.audio` – output rate, the longest span decoded per call (longer: partial), one job's

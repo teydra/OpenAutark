@@ -15,7 +15,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { chatSection } from '../../shared/text/chat-sections.ts';
+import { chatSection, hiddenWithPerson } from '../../shared/text/chat-sections.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { appTodosOf } from '../../shared/blocks/parse.ts';
 import type { Attachment, Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
@@ -28,6 +28,7 @@ import { OLD_READ, type ConversationRepo } from './conversation-repo.ts';
 import type { MessageRepo } from './message-repo.ts';
 import { OF_CHAT_MESSAGE, canReclaim, chatAppTakes, queueReclaim } from './reclaim.ts';
 import { KvRepo } from '../store/kv.ts';
+import { forgetHad } from './had-line.ts';
 
 export type ChatDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock'> & Partial<Pick<RuntimeServices, 'org' | 'delivery' | 'log' | 'files' | 'paths' | 'tasks'>>;
 
@@ -56,10 +57,12 @@ export function archiveConversation(core: ChatCore, conversation: Conversation):
   core.emitConversation(conversation.id);
 }
 
-/** Back into the person's list; `line` says why when the runtime does it (no line when the person does). */
+/** Back into the person's list, also when it was hidden from it; `line` says why when the runtime does it (no line when the person does). */
 export function unarchiveConversation(core: ChatCore, conversation: Conversation, line?: StatusLine): void {
-  if (conversation.archivedAt === undefined) return;
+  const hidden = hiddenWithPerson({ settings: conversation.settings, members: core.convs.members(conversation.id) });
+  if (conversation.archivedAt === undefined && !hidden) return;
   delete conversation.archivedAt;
+  if (hidden) conversation.settings = { ...conversation.settings, hiddenFromList: undefined };
   conversation.updatedAt = core.s.clock.now();
   core.convs.update(conversation);
   if (line) core.status(conversation.id, line); // its publish emits the summary
@@ -115,6 +118,7 @@ export function removeConversation(core: ChatCore, id: string): void {
     core.s.db.run(`UPDATE schedules SET conversation_id = NULL WHERE conversation_id = ? AND kind <> 'message' AND task_id IS NOT NULL`, [id]);
     if (canReclaim(core.s.files)) takes = chatAppTakes(core.s.db, id);
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) core.s.db.run(`DELETE FROM kv WHERE ns = ? AND ${OF_CHAT_MESSAGE}`, [ns, id]);
+    forgetHad(core.s.db, id);
     if (conversation?.chatRef) for (const ns of [OLD_GONE, OLD_READ]) new KvRepo(core.s.db).delete(ns, conversation.chatRef);
     core.convs.delete(id);
   });
@@ -225,13 +229,13 @@ async function storeOutputs(core: ChatCore, message: Message, refs: boolean, fil
   const stored: string[] = [];
   try {
     if (refs) {
-      const imported = await importOutputs(deps, { body, agentId: message.authorId }); // F-52: files its readers may see
+      const imported = await importOutputs(deps, { body, agentId: message.authorId, conversationId: message.conversationId }); // F-52: files its readers may see
       body = imported.body;
       notes.push(...imported.notes);
       stored.push(...imported.files.map((file) => file.id));
     }
     if (files) {
-      const result = await storeEngineFiles(deps, files);
+      const result = await storeEngineFiles(deps, files, message.conversationId);
       added.push(...result.attachments);
       for (const error of result.errors) s.log?.warn('engine file not stored', { messageId: message.id, error });
     }

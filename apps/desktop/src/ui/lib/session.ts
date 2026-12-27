@@ -40,6 +40,11 @@ export function supportsVoicedWindow(): boolean {
   return negotiated.peek() === session.peek() && negotiated.peek()?.voicedWindow === true;
 }
 
+/** This PC stores files of any size its disk has room for. Without a connection its last answer counts: what is picked now waits for that PC. */
+export function takesAnySize(): boolean { return (negotiated.peek() ?? session.peek())?.anySizeUpload === true; }
+/** Whether an upload may name its size on this link: an older PC refuses the unknown key. */
+export function takesUploadSize(): boolean { return negotiated.peek()?.anySizeUpload === true; }
+
 const allowed = computed(() => new Set<string>(session.value?.allowedMethods ?? []));
 const needsHttps = computed(() => new Set<string>(session.value?.insecure ?? []));
 

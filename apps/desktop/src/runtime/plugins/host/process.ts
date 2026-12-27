@@ -61,6 +61,10 @@ export interface PluginProcessDeps {
   onChange?(state: PluginRunState): void;
   /** Asked before every start, also the one after a rest or a crash; a text says why it stays off. */
   refuse?(): Promise<string | undefined>;
+  /** What the person gave it (autark.settings), read before every start; a text says why it stays off. */
+  settings?(): Promise<Record<string, unknown> | string>;
+  /** Takes the keys out of what it prints and of what its errors say. */
+  mask?(text: string): string;
   /** Tests: the program inside the process, and its times. */
   program?: string;
   times?: Partial<PluginTimes>;
@@ -120,6 +124,7 @@ export function pluginProgram(): string | undefined {
 export class PluginProcess {
   readonly id: string;
   readonly dir: string;
+  readonly data: string;
   readonly file: string;
   readonly log: PluginLog;
   private readonly deps: PluginProcessDeps;
@@ -132,14 +137,15 @@ export class PluginProcess {
   private stopping: Promise<void> | undefined;
   private asked = 0;
 
-  /** `file` is plugin.ts or plugin.js in `dir`. Nothing runs yet. */
-  constructor(plugin: { id: string; dir: string; file: string }, deps: PluginProcessDeps) {
+  /** `file` is plugin.ts or plugin.js in `dir`; `data` the folder for its files, which it makes itself. Nothing runs yet. */
+  constructor(plugin: { id: string; dir: string; data: string; file: string }, deps: PluginProcessDeps) {
     this.id = plugin.id;
     this.dir = plugin.dir;
+    this.data = plugin.data;
     this.file = plugin.file;
     this.deps = deps;
     this.times = { ...TIMES, ...deps.times };
-    this.log = new PluginLog(path.join(deps.logDir, `${plugin.id}.log`));
+    this.log = new PluginLog(path.join(deps.logDir, `${plugin.id}.log`), undefined, deps.mask);
   }
 
   get state(): PluginRunState { return this.now; }
@@ -179,14 +185,18 @@ export class PluginProcess {
 
   private begin(): void {
     this.set({ status: 'starting' });
-    if (!this.deps.refuse) { this.launch(); return; }
-    this.deps.refuse().catch(() => 'Its files could not be checked.').then((reason) => {
+    const { refuse, settings } = this.deps;
+    if (!refuse && !settings) { this.launch({}); return; }
+    // The files are checked last: the ones that start are the ones that were looked at.
+    void (async () => {
+      const given = await settings?.().catch(() => 'Its settings could not be read.') ?? {};
+      const why = typeof given === 'string' ? given : await refuse?.().catch(() => 'Its files could not be checked.');
       if (this.stopping) return;
-      if (reason === undefined) this.launch(); else this.leave({ message: reason });
-    });
+      if (why !== undefined) this.leave({ message: why }); else this.launch(given as Record<string, unknown>);
+    })();
   }
 
-  private launch(): void {
+  private launch(settings: Record<string, unknown>): void {
     let lease: Lease;
     try {
       const file = this.deps.program ?? pluginProgram();
@@ -205,7 +215,7 @@ export class PluginProcess {
     };
     this.run = run;
     this.listen(run);
-    this.write(run, { plugin: 'start', id: this.id, dir: this.dir, file: this.file, mark: run.mark, idleMs: this.times.idleMs, readyMs: this.times.readyMs });
+    this.write(run, { plugin: 'start', id: this.id, dir: this.dir, data: this.data, settings, file: this.file, mark: run.mark, idleMs: this.times.idleMs, readyMs: this.times.readyMs });
     run.detach = this.deps.attach({
       send: (frame) => this.reply(run, frame),
       close: () => undefined, // the process ends when its plugin does, not with the server
@@ -263,14 +273,14 @@ export class PluginProcess {
         if (!waiting) return;
         if (word.problem === undefined) waiting.take(word.result);
         else {
-          const { message, ...place } = readProblem(word.problem);
+          const { message, ...place } = readProblem(word.problem, this.deps.mask);
           waiting.fail(new WorkforceError('internal', message, { details: { plugin: this.id, ...place } }));
         }
         return;
       }
       case 'hear': run.ears.hear(Array.isArray(word.events) ? word.events.filter((event) => typeof event === 'string').slice(0, 200) : []); return;
-      case 'trouble': this.set({ problem: readProblem(word.problem) }); return;
-      case 'failed': this.broke(run, readProblem(word.problem), word.final === true); return;
+      case 'trouble': this.set({ problem: readProblem(word.problem, this.deps.mask) }); return;
+      case 'failed': this.broke(run, readProblem(word.problem, this.deps.mask), word.final === true); return;
       case 'stopped': run.stopped?.();
     }
   }

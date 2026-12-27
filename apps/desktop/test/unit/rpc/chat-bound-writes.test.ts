@@ -8,6 +8,7 @@ import type { ConversationSummary, Message } from '../../../src/shared/model/cha
 import { noteDriven, resetDriven } from '../../../src/runtime/chat/driven-input.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
+import { TestClient } from './s1-helpers.ts';
 import { peopleRig } from '../people/rig.ts';
 
 const waiting = { code: 'unavailable' };
@@ -101,6 +102,32 @@ test('the member variant accepts a bound send, keeps wake attribution and never 
   assert.equal((await send(input)).id, message.id);
   assert.deepEqual(evidence, [member.person.id]);
   await assert.rejects(owner.call('messages.send', input), waiting);
+});
+
+test('a paired member phone finds only its own chats and sends as that member', async (t) => {
+  const { join, server, target, chats } = setup(t);
+  const member = await join('Anna');
+  const phone = new TestClient(server, { kind: 'person', deviceId: member.scope.deviceId, secure: true, personId: member.person.id });
+  const direct = await phone.call<ConversationSummary>('chats.direct', { memberId: 'ag_research' });
+  assert.ok(direct.chatRef);
+  const lookup = (chatRef: string) => phone.call<ConversationSummary[]>('chats.list', { chatRef });
+  assert.deepEqual(await lookup(target.chatRef), []);
+  assert.deepEqual(await lookup(direct.chatRef), [await phone.call('chats.get', { id: direct.id })]);
+  assert.deepEqual(await member.client.call('chats.list', { chatRef: direct.chatRef }), []);
+  const input = { conversationId: direct.id, chatRef: direct.chatRef, body: 'From the bubble', via: 'phone', ultra: true, clientId: newId('msg') };
+  const send = (params: unknown) => phone.call<Message>('messages.send', params);
+  await assert.rejects(send({ ...input, conversationId: '9.9.999' }), waiting);
+  await assert.rejects(send({ ...input, chatRef: 'wrong' }), waiting);
+  await assert.rejects(send({ ...input, ...target }), { code: 'not_found' });
+  await assert.rejects(send({ ...input, via: 'other' }), { code: 'bad_request' });
+  await assert.rejects(member.client.call('messages.send', input), { code: 'bad_request' });
+  const sent = await send(input);
+  const saved = chats.message(sent.id);
+  assert.equal(saved?.authorId, member.person.id);
+  assert.equal(saved?.meta.chatRef, direct.chatRef);
+  assert.equal(saved?.meta.via, 'phone');
+  assert.equal(saved?.meta.ultra, true);
+  assert.equal((await send(input)).id, sent.id);
 });
 
 test('a refused replay cannot capture keys, even after the typing has expired', async (t) => {

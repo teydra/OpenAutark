@@ -46,10 +46,10 @@ export interface Pc {
   findable: boolean;
 }
 
-const noTimers: Timers = { set: () => 0, clear: () => {} }; // the mesh never retries on a timer here
+const noTimers: Timers = { set: () => 0, clear: () => {} }; // the mesh never retries on a timer here, unless a test gives it real ones
 const pcs = new Map<string, Pc>();
 
-export async function makePc(name: string, relayUrl?: string, more: Partial<MeetingDeps> = {}): Promise<Pc> {
+export async function makePc(name: string, relayUrl?: string, more: Partial<MeetingDeps> = {}, timers: Timers = noTimers): Promise<Pc> {
   const db = memoryDb();
   const { bus } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name });
@@ -63,7 +63,7 @@ export async function makePc(name: string, relayUrl?: string, more: Partial<Meet
     void target.mesh.accept(theirs).catch(() => undefined);
     return mine;
   };
-  pc.mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers: noTimers, dial });
+  pc.mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers, dial });
   pc.meeting = new Meeting({
     db, bus, log: silentLog, clock: systemClock, identity, mesh: pc.mesh,
     remote: {

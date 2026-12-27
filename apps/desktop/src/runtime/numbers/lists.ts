@@ -168,10 +168,10 @@ export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
 }
 
 /**
- * Numbers.put (P6, types.ts): one entry that won by the sync's version order. Returns the stamp ids that moved (for the
- * folder move) and announces every number that changed here, the arriving one too.
+ * Numbers.put (P6, types.ts): one entry that won by the sync's version order. settle hears the stamp ids that moved when a
+ * number did (for the folder move and the sync); then every number that changed here is announced, the arriving one too.
  */
-export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }, announce: Announce): Array<[string, string]> {
+export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }, announce: Announce, settle: (ids: Array<[string, string]>) => void): void {
   const changed: Array<['users' | 'devices', number]> = [];
   const ids = db.tx(() => {
     if (input.list === 'users') {
@@ -186,14 +186,14 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
       if (!mine) db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
       factsOf(db, entry.n, entry);
       changed.push(['users', entry.n]);
-      return restamp(db, moved, new Map()).moved;
+      return moved.size ? restamp(db, moved, new Map()).moved : undefined;
     }
     const { entry } = input;
     const keyed = entry.key ? deviceRow(db, 'public_key', entry.key) : undefined;
     // a phone paired again under its key has a row per pairing, as on the PC that paired it: what one says is nothing about
     // another, and no word of a pairing that ended brings it back (who may bring a later one: company/rules.ts)
     const place: ReturnType<typeof placeOf> = keyed && entry.kind === 'phone' && keyed.kind === 'phone' ? placeOf(db, entry, keyed) : { row: keyed ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined) };
-    if (!place) return new Map<string, string>();
+    if (!place) return undefined;
     const { row, ended, latest } = place;
     const holder = deviceRow(db, 'n', entry.n);
     const moved = new Map<number, number>();
@@ -211,10 +211,10 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     }
     writeSecurity(db, entry.n, pcSecurityOf(entry.security), entry.securityAt); // 2.1.83: absent (a PC before 151) keeps what the row says
     changed.push(['devices', entry.n]);
-    return restamp(db, new Map(), pcs).moved;
+    return pcs.size ? restamp(db, new Map(), pcs).moved : undefined;
   });
+  if (ids) settle([...ids]);
   for (const [list, n] of changed) announce(list, n);
-  return [...ids];
 }
 
 /**

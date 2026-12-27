@@ -3,7 +3,7 @@
 // 'from phone', which says where it came from and lets the AI see a file no chat links (media/repo.ts AGENT_SCOPE).
 // Tags the file already had stay. One file failing does not stop the others.
 // Owns: that order (store, then tag) and the per-file outcome. Never: shows anything (MediaLibrary toasts failures),
-// chooses which files are picked, or changes the 20 MB limit of uploadRef.
+// chooses which files are picked, or changes the size limit of uploadRef.
 
 import type { MediaInfo } from '../../shared/model/media.ts';
 import type { FileRef } from '../../shared/model/system.ts';

@@ -399,6 +399,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             late.opened(linked, theirs != null ? theirs : CompanyLink.waitingLink(this).take(System.currentTimeMillis()), came);
         }
         if (followed) follow(linked);
+        if (companies.screen() == null) sayIncomplete(intent);
         boolean own = OwnIntent.take(this, intent);
         if (myId != null && own && MyIdNotice.OPEN.equals(intent.getAction())) { myId.page.show(); return true; }
         String route = PhoneRoutes.opened(AppNotices.route(intent), own);
@@ -411,7 +412,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
-        if (route != null) { if (pageUp) toPage(route, came); else { pendingRoute = route; pendingSince = came; } }
+        if (route != null) { if (pageUp) toPage(route, came, false); else { pendingRoute = route; pendingSince = came; } }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         boolean upgrade = PhoneUseUpgrade.wanted(intent);
@@ -420,11 +421,20 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The page opens the place of an intent that came at `since`; when that calls a chat, the page asks the app whether it was the one
-     *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime). */
-    private void toPage(String asked, long since) {
+     *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime).
+     *  `loaded`: the page has only just loaded, so the place takes its start screen's place (PhoneRoutes.opening). */
+    private void toPage(String asked, long since, boolean loaded) {
         String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
         port.opening(route);
-        web.evaluateJavascript("location.hash='" + route + "'", null);
+        web.evaluateJavascript(loaded ? PhoneRoutes.opening(route) : "location.hash='" + route + "'", null);
+    }
+
+    /** A pair link whose key part is damaged opens nothing; the person hears why, once, as a good link opens once. */
+    private void sayIncomplete(Intent intent) {
+        String incomplete = ConnectionAddress.incomplete(intent.getDataString());
+        if (incomplete == null || !ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, false)) return;
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        Toast.makeText(this, incomplete, Toast.LENGTH_LONG).show();
     }
 
     static void incomingChanged() { on(MainActivity::showIncomingCall); }
@@ -862,6 +872,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         MAIN.post(() -> { MainActivity shown = alive(); step.accept(shown != null ? shown.offers : CompanyOffers.unseen(app)); });
     }
 
+    /** The screen that is open, for a dialog over the page (OfferCode); null: none. Main thread. */
+    static Activity front() { return alive(); }
+
     /** The activity that runs the app now (not the crash report's screen, not a destroyed one), else null. */
     private static MainActivity alive() {
         MainActivity shown = current;
@@ -1056,7 +1069,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         port.pageLoaded(view, url);
         pageUp = true;
         if (pendingShare != null) { port.share(pendingShare.text, pendingShare.files); pendingShare = null; }
-        if (pendingRoute != null) { toPage(pendingRoute, pendingSince); pendingRoute = null; }
+        if (pendingRoute != null) { toPage(pendingRoute, pendingSince, true); pendingRoute = null; }
     }
 
     /** The renderer crashed or was killed: a new WebView on the same place, or on the start page when that place ended it again (PageEnds). */
@@ -1479,6 +1492,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
+        OfferCode.again(alive());
         keys.removeCallbacks(asleep);
         awake.asleep(); // seen by the person from here
         inSight();
@@ -1523,11 +1537,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         out.putBoolean(SHELLS, waits == shells);
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (port != null) port.touched(event);
         if (myId != null) myId.touch(event);
         return super.dispatchTouchEvent(event);
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (port != null) port.touched(event);
         int code = event.getKeyCode(), action = event.getAction();
         if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
         if (port == null) return super.dispatchKeyEvent(event); // the crash report's screen
@@ -1571,6 +1587,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         keys.removeCallbacksAndMessages(null);
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again, or the code that stood there (HELD)
         PhoneUseCard.close();
+        OfferCode.gone(this); // the next screen shows it again
         FeedbackForm.close(this);
         PairScreens.stop();
         if (port != null) port.dispose();

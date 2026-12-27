@@ -90,6 +90,26 @@ test('75,000 waiting files: no question reads more than a stretch, and everythin
   for (const open of store.open(F)) assert.ok(open.size <= 502);
 });
 
+test('many small folders, one after another, hold nothing up together: everything else has its turn between them too', async (t) => {
+  const { store } = setup(t, ['a', 'b']);
+  const folders = Array.from({ length: 30 }, (_, i) => `small${i}`);
+  for (const folder of folders) {
+    for (const name of ['a', 'b']) store.setMember(folder, name, { name: folder, device: name, path: `C:\\${name}` });
+    store.setRow(folder, 'a', 'one.txt', row('s', { a: 1 }));
+  }
+  let time = 0, seen = 0, longest = 0, on = true;
+  t.mock.method(performance, 'now', () => time);
+  const { standing } = store;
+  store.standing = function* (...ask) { for (const one of standing.apply(store, ask)) { time += 15; yield one; } }; // each under the 20 ms alone
+  const turn = (): void => { longest = Math.max(longest, time - seen); seen = time; if (on) setImmediate(turn); };
+  setImmediate(turn);
+  const counts = new Counts(store);
+  try { for (const folder of folders) assert.equal((await counts.of(folder, ['a', 'b'])).waiting.get('b'), 1); } finally { on = false; }
+  await othersTurn();
+  assert.equal(time, 450);
+  assert.ok(longest <= 30, `everything else waited ${longest} ms`);
+});
+
 test('who asks while a folder is counted gets that count, and a long one stays the answer for a while', async (t) => {
   const { store, write } = setup(t, ['a', 'b', 'c']);
   write(waiting(2000));

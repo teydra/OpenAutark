@@ -329,10 +329,13 @@ public final class Speaker {
     }
 
     /** Whether `key` is another device of this person right now. Only such a one may ever be given a company. */
-    public synchronized boolean trusts(String key) {
+    public boolean trusts(String key) { return trustedList(key) != null; }
+
+    /** The very list that says both devices are in, or null. A ping needs its digest, not a second disk read. */
+    synchronized DeviceList trustedList(String key) {
         Mine mine = mine(read());
         DeviceList.Standing standing = mine.list.standing();
-        return standing.finished == null && !mine.me.key.equals(key) && standing.in.contains(mine.me.key) && standing.in.contains(key);
+        return standing.finished == null && !mine.me.key.equals(key) && standing.in.contains(mine.me.key) && standing.in.contains(key) ? mine.list : null;
     }
 
     /** What shows the meeting server and a new device that this one was let in; null: it is not in. */

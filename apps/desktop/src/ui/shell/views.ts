@@ -60,7 +60,7 @@ export interface PhoneView {
   pushed: boolean;
   /** The top row's title ('' when the body's own heading names it); a dashboard's opens its menu. */
   title: ComponentChildren;
-  /** The frame's row has Back: to where Settings was opened from (lib/router.ts leaveSettings), else to the Tasks page (the settings list) or to all settings (a page); pushed screens draw their own row with Back. */
+  /** The frame's row has Back (lib/router.ts back): to the screen before, else to the Tasks page (the settings list) or to all settings (a page); pushed screens draw their own row with Back. */
   back?: 'tasks' | 'settings';
   /** The body's header data – a nav's (Chats) or the Tasks page's: its search takes the place of the palette search. */
   header?: HeaderSource;

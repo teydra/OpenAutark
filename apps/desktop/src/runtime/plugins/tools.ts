@@ -7,7 +7,7 @@
 // * Size: an answer may have 8 MB, and the search for secrets in it (tools/outputs.ts) holds everything up for as long as it
 //   takes. So only its first ANSWER_CHARS go on, and the line above it says so.
 // * Secrets: no call here hands on a stored password or key: one with a secret:// handle anywhere in its arguments is refused
-//   before the code hears of it. A key it needs lies in a file outside its folder.
+//   before the code hears of it. A key it needs the person gives it in its settings (settings.ts).
 // * Who asks: the code gets the agent's id, the task's and the chat's; of a turn in another CEO's own chat (chat/own-pair.ts) not
 //   the chat's.
 // * Name: a folder may have any name, a tool may not. Accents go, camelCase is split, everything outside a-z and 0-9 is '_';
@@ -38,7 +38,7 @@ const HASH_CHARS = 6;
 const ANSWER_CHARS = 200_000;
 /** A secret up to this long that the cut goes through is masked, not halved. */
 const EDGE_CHARS = 8000;
-const NO_SECRETS = 'A plugin gets no stored passwords or keys, so it was not asked; a key it needs lies in a file outside its folder, which its own code reads.';
+const NO_SECRETS = 'A plugin gets no stored passwords or keys this way, so it was not asked. A key it needs is a "key" in the "settings" of its plugin.json: the person gives it in Settings › Plugins.';
 
 /** A name of the plugin in a sentence of Autark. */
 const shown = (name: string): string => cleanServerText(name, 80);

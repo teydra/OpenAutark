@@ -7,6 +7,8 @@
 // token in an answer or an error.
 
 import { isSeat } from '../../devices/sync/home.ts';
+import { meetingRows, timedMeetings } from '../../calendar/meetings.ts';
+import { ownChats } from '../../chat/own-pair.ts';
 import { personalCalendar } from '../../calendar/personal.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -16,6 +18,7 @@ import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
 import { bad, id, input, num, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { showsPerson } from '../page-client.ts';
 import { actorOf, personOf, readerDevice } from '../actor.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -76,7 +79,17 @@ export function register(table: HandlerTable): void {
     const from = num(o, 'from', { min: 0 });
     const to = num(o, 'to', { min: 0 });
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    const list = calendarOf(ctx).list(actorOf(ctx).id, from, to);
+    const who = actorOf(ctx);
+    const all = calendarOf(ctx).list(who.id, from, to);
+    // Every CEO's local appointments belong to human. A restricted meeting's row id names the invited CEO
+    // across PCs: a later CEO gets those by their own record, so a withdrawal removes the same row.
+    const invitesOnly = new Set(showsPerson(ctx.scope) ? timedMeetings(ctx.services.db, from, to).filter((meeting) => meeting.access === 'restricted').map((meeting) => meeting.id) : []);
+    const me = invitesOnly.size ? ownChats(ctx.services)?.me : undefined;
+    const events = me && me !== HUMAN_ID ? [
+      ...all.events.filter((row) => !row.meetingId || !invitesOnly.has(row.meetingId)),
+      ...meetingRows(ctx.services.db, me, from, to).filter((row) => invitesOnly.has(row.meetingId!)).map((row) => ({ ...row, ownerId: HUMAN_ID })),
+    ].sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id)) : all.events;
+    const list = { ...all, events: events.filter((row) => !row.meetingId || !who.others(row.meetingId)) }; // an agent: no invite-only meeting it is not in
     return ownCalendar(ctx) && !isSeat(ctx.services.db, 'ever') ? personalCalendar(ctx.services.host.app, list, from, to) : list;
   });
 

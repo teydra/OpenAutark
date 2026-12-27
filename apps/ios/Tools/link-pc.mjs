@@ -1,8 +1,8 @@
 // The company of the interop test (RealPcInteropTests.swift, Tools/interop-linux.sh): the REAL meeting server (services/remote-relay)
 // and the REAL headless runtime of apps/desktop (app/runtime-cli.mjs with the fake engine), started the way
 // apps/desktop/test/e2e/hosted-iphone.test.mjs starts them for the iPhone web app. It prints the person's My ID (the code the Swift phone
-// enters; AUTARK_LINK_CODE=company: the Company ID), accepts the phone's request the way the person does (remote.decide) and logs what
-// the runtime sees (the request and its 4 digits, the phone listed among the devices, messages in its chat). Nothing under apps/desktop
+// enters; AUTARK_LINK_CODE=company: the Company ID), accepts the phone's request the way the person does (remote.decide with the code the
+// phone shows) and logs what the runtime sees (the request, the phone listed among the devices, messages in its chat). Nothing under apps/desktop
 // is changed: the harness only imports its test helpers and talks to the runtime over its RPC (the owner token runtime-cli printed).
 // --bridge <port>: the Swift phone runs in WSL, which may not reach the Windows host (NAT and its firewall) while the host reaches WSL
 // (localhost forwarding) – the harness then keeps a few idle connections to 127.0.0.1:<port> (interop-linux.sh's forwarder in WSL);
@@ -11,8 +11,9 @@
 // usage: node link-pc.mjs <checkout-root> <out-dir> [--bridge <port>]
 //   <checkout-root> holds apps/desktop (built: `node scripts/build.mjs --only cli,ui`) and services/remote-relay.
 //   <out-dir>/pc.log   one JSON line per event: ready {relay, code, companyId, myId, chatId}, request, accepted, phone-listed, message …
+//   <out-dir>/typed-code the test writes the digits the phone shows into it: the harness types them on the PC and removes the file
 //   <out-dir>/stop     when it appears (or on SIGTERM), everything stops and the runtime's data folder goes.
-import { appendFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,8 @@ mkdirSync(out, { recursive: true });
 const logFile = path.join(out, 'pc.log');
 rmSync(logFile, { force: true });
 rmSync(path.join(out, 'stop'), { force: true });
+const typedFile = path.join(out, 'typed-code');
+rmSync(typedFile, { force: true });
 const say = (event, data = {}) => { const line = JSON.stringify({ at: new Date().toISOString().slice(11, 23), event, ...data }); appendFileSync(logFile, line + '\n'); console.log(line); };
 
 const desktop = path.join(root, 'apps', 'desktop');
@@ -88,6 +91,16 @@ const finish = async (why) => {
 process.on('SIGTERM', () => void finish('SIGTERM'));
 process.on('SIGINT', () => void finish('SIGINT'));
 const deadline = Date.now() + 20 * 60_000;
+/** The digits the phone shows, once the test has written them; in no log line. */
+const typedCode = async () => {
+  for (const until = Date.now() + 60_000; Date.now() < until && !existsSync(path.join(out, 'stop')); await new Promise((resolve) => setTimeout(resolve, 200))) {
+    if (!existsSync(typedFile)) continue;
+    const code = readFileSync(typedFile, 'utf8').trim();
+    rmSync(typedFile, { force: true });
+    return code;
+  }
+  throw new Error('nobody wrote the code the phone shows into typed-code');
+};
 const answered = new Set();
 const seen = new Set();
 while (!stopping) {
@@ -97,8 +110,8 @@ while (!stopping) {
     for (const request of (await owner.call('remote.state')).incoming ?? []) {
       if (answered.has(request.id)) continue;
       answered.add(request.id);
-      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, code: request.code });
-      await owner.call('remote.decide', { id: request.id, accept: true });
+      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName });
+      await owner.call('remote.decide', { id: request.id, accept: true, code: await typedCode() });
       say('accepted', { id: request.id });
     }
     const phones = (await owner.call('devices.list')).filter((device) => device.kind === 'phone');

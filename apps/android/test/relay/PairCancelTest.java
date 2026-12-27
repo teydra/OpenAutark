@@ -112,7 +112,7 @@ public final class PairCancelTest {
                 try { return pc.send(body, 0); } catch (java.io.IOException error) { return null; }
             };
             thread = new Thread(() -> {
-                try { PhonePairing.pair(server.url(), ID, "Pixel 8", pairing, (code, name, joining) -> {}); }
+                try { PhonePairing.pair(server.url(), PairTarget.company(COMPANY), "Pixel 8", pairing, (code, name, joining) -> {}); }
                 catch (java.io.IOException | RuntimeException error) { ending = String.valueOf(error); } // after cancel() nobody is shown it
             }, "pair-cancel-test");
             thread.setDaemon(true);

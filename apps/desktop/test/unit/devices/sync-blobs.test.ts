@@ -142,6 +142,33 @@ test('a stored file\'s bytes come from a CEO PC when first needed – checked by
   await assert.rejects(servePiece(a.s, { op: 'blob', id, offset: 0 }, 'dev_b'), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });
 
+test('a shared report-output.txt gets the full first-piece wait even when its card is old', async (t) => {
+  const pcs = new Map<string, Pc>();
+  const a = await makePc(pcs, 'dev_a', settingsOf('Lena', 300));
+  const b = await makePc(pcs, 'dev_b', settingsOf('', 260));
+  t.after(async () => { for (const pc of [a, b]) await rm(pc.root, { recursive: true, force: true }); });
+  a.repo.upsert(record('dev_b'));
+  b.repo.upsert(record('dev_a', { joinedAs: 'ceo' }));
+  const bytes = Buffer.from('a report saved by a person');
+  const id = createHash('sha256').update(bytes).digest('hex');
+  await mkdir(path.dirname(a.s.files.path(id)), { recursive: true });
+  await writeFile(a.s.files.path(id), bytes);
+  a.fileRows.add(id);
+  b.fileRows.add(id);
+  b.s.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?)',
+    [id, 'report-output.txt', 'text/plain', bytes.length, b.s.clock.now() - 4 * 86_400_000]);
+  // The holder answers after six seconds. Model the deadline without sleeping or depending on the runner.
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => ms <= 6_000 ? AbortSignal.abort() : real(ms));
+  const call = b.s.devices.call.bind(b.s.devices);
+  b.s.devices.call = async (peer, method, params, signal) => {
+    signal?.throwIfAborted();
+    return call(peer, method, params, signal);
+  };
+  assert.equal(await needBlob(b.s, id), true);
+  assert.deepEqual(await readFile(b.s.files.path(id)), bytes);
+});
+
 test('B-080: a CEO PC without a live link is asked too (devices.call dials it) – a gap in a flapping link no longer ends the pull', async (t) => {
   const pcs = new Map<string, Pc>();
   const a = await makePc(pcs, 'dev_a', settingsOf('Lena', 300));

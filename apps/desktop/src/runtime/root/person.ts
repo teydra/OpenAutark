@@ -16,7 +16,7 @@ import { homesIn, homesOf, otherCompanies } from '../accounts/company-homes.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { parseText } from '../settings/schema.ts';
 import { companyFolder, listCompanies } from './companies.ts';
-import { addRun, hadOwners, hasOwners, keepSeen, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
+import { addRun, hadOwners, hasOwners, keepSeen, keepStarted, readOwners, seenIn, withOwners, type Seen } from './home-owners.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { statFile, writeAtomic } from './text-doc.ts';
 
@@ -73,8 +73,8 @@ function written(app: App): Bound | undefined {
   return { id: shown ?? id, storeId: storeId ?? id, company, ...(start ? { start } : {}), ...(code ? { code } : {}), written: storeId ? 'whole' : 'older' };
 }
 
-/** Only an existing binding, including a committed first look at this exact old folder (before it first started).
- * A picker cannot start migration, infer ownership by name, or use an unrecorded fallback person. */
+/** Only an existing binding, or what the PC's record holds of this exact folder (an old one before its first start, any
+ * after it). A picker cannot start migration, infer ownership by name, or use an unrecorded fallback person. */
 export function verifiedBindings(app: App) {
   let seen: Seen | undefined;
   return (dataDir: string): Pick<Bound, 'id' | 'storeId'> | undefined => {
@@ -211,6 +211,7 @@ export function startPerson(app: App): Bound {
       let homes = new Set<string>();
       try { homes = ownHomes(app.dataDir); } catch { /* its own start says what is wrong with its database */ }
       for (const home of homes) addRun(db, home, person.id);
+      keepStarted(db, path.basename(app.dataDir), stampOf(app.dataDir), person);
       return person;
     });
   } catch {

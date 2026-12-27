@@ -3,7 +3,7 @@ description: "I open this when I show what the phone adds – the app, me using 
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # Their phone
@@ -15,8 +15,9 @@ the demonstration needs.
 ## Show these
 
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: Settings › Devices › "Add a device",
-  scan the code, compare four digits, accept. Needs: the Android app from openautark.com, or the iPhone app from the
-  App Store, and a PC that runs the company. `devices/phone-app`.
+  scan the QR code with the new phone, then type the code it shows on the first device and choose Accept.
+  Needs: the Android app from openautark.com or the iPhone app from the
+  App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble
   shows I am on it, with pause and stop. Try: "Open the weather app and tell me what tomorrow looks like." I:
   `phone.open`, `phone.ui_tree`, `phone.act`. It works during a call too, so they can talk to me and watch. Needs: the

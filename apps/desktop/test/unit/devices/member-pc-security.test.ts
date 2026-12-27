@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, settle, type Dev } from '../company/rig.ts';
+import { World, acceptOn, settle, type Dev } from '../company/rig.ts';
 import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { taken, type Self } from '../../../src/runtime/devices/sync/access.ts';
@@ -63,7 +63,7 @@ async function company() {
   await world.ask(member, ceo.company.ids().companyId!);
   await member.remote.joinAs('Lukas');
   await settle();
-  ceo.remote.decide(ceo.remote.state().incoming[0]!.id, true);
+  await acceptOn(ceo, ceo.remote.state().incoming[0]!.id);
   await settle(20);
   assert.equal(member.remote.state().outgoing?.status, 'accepted', 'Lukas\'s PC is in');
   const pc = member.numbers.self()!.device;

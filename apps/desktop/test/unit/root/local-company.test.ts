@@ -14,7 +14,7 @@ import { luhnDigit } from '../../../src/shared/model/remote.ts';
 import { homeKey } from '../../../src/runtime/accounts/company-homes.ts';
 import { knownHomes, recordHome } from '../../../src/runtime/accounts/home-access.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
-import { keepRemoved, removedIn } from '../../../src/runtime/root/home-owners.ts';
+import { keepRemoved, removedIn, seenIn } from '../../../src/runtime/root/home-owners.ts';
 import { createLocalUser, listLocalUsers, openLocalUser } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, owners, profileFile, readJson, recorded } from '../../../src/runtime/root/person.ts';
 import { createForLocalUser, createForProfile, dropHandedCode, handedCode, joinForLocalUser, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
@@ -39,7 +39,7 @@ function pc() {
 }
 
 test('a namesake gets an independent first company; reopening and making another keep that exact choice', () => {
-  const { app, dir, root, record, store, make, restart, rows } = pc();
+  const { app, dir, record, store, make, restart, rows } = pc();
   const host = randomUUID();
   mkdirSync(app.dataDir);
   writeFileSync(bindingFile(app.dataDir), JSON.stringify({ id: LEGACY, shown: host }));
@@ -59,8 +59,9 @@ test('a namesake gets an independent first company; reopening and making another
   }
   assert(profileLogins(app) === path.join(dir, 'logins'));
   assert(knownHomes(app).mine.has(homeKey(home)));
-  const files = [file, settings, bindingFile(app.dataDir), profileFile(dir, host), note, path.join(root, 'owners.db')];
+  const files = [file, settings, bindingFile(app.dataDir), profileFile(dir, host), note];
   const before = files.map((item) => readFileSync(item));
+  const older = recorded(app, seenIn);
   const person = createLocalUser(app, 'Dana Lane', photo);
   const first = make(person.id, '  Studio  ');
   const owner = bound(first)!;
@@ -83,6 +84,9 @@ test('a namesake gets an independent first company; reopening and making another
   assert.deepEqual(rows(person.id), ['company-2', 'company-3']);
   assert.equal(listLocalUsers(restart()).length, 2);
   assert(files.every((item, i) => readFileSync(item).equals(before[i])));
+  const started = recorded(app, seenIn);
+  assert.deepEqual(['company-2', 'company-3'].map((folder) => started.get(folder)?.id), [person.id, person.id], 'the record of this PC names the new companies as theirs');
+  assert.deepEqual(new Map([...started].filter(([folder]) => !/^company-[23]$/.test(folder))), older, 'and says of the first what it said');
   assert(knownHomes(restart()).mine.has(homeKey(home)));
 });
 
@@ -418,7 +422,7 @@ test('a missing user or malformed Connect handoff cannot reserve a folder', () =
   const { app, restart, rows } = pc();
   const user = createLocalUser(app, 'Dana');
   const input = connecting(user.id);
-  for (const change of [{ code: '' }, { code: 'invalid' }, { company: 'Studio' }, { start: 'new' }, { profileId: '' }]) {
+  for (const change of [{ code: '' }, { code: 'invalid' }, { code: ` ${input.code}` }, { code: `https://example.test/pair/#${input.code}` }, { company: 'Studio' }, { start: 'new' }, { profileId: '' }]) {
     const bad = { ...input, ...change } as typeof input;
     assert.throws(() => joinForLocalUser(restart(), bad), { code: 'bad_request' });
   }

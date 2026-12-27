@@ -226,6 +226,10 @@ const wf = {
   async call<T = unknown>(name: string, input?: Json): Promise<T> {
     return (await callTool(APP_TOOLS.call, { name, input: input ?? null })).result as T;
   },
+  /** A dashboard: what the person set for its plugin ("settings" in plugin.json), by name. A key is never among them; its own code has it. */
+  async settings<T = Record<string, string | number | boolean>>(): Promise<T> {
+    return (await callTool(APP_TOOLS.settings, {})).settings as T;
+  },
   /** A view in <data>/pages or a dashboard: `fn` hears one of the app's events. */
   async listen(event: string, fn: (data: unknown) => void): Promise<() => void> {
     const off = wf.on(`event/${event}`, fn);

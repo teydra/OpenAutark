@@ -3,12 +3,11 @@
 // server parses frames, runs every request independently (no head-of-line blocking) through
 // the handler table, replies `{id, result}` / `{id, error}` and pushes bus events to the
 // connections subscribed to the event's topic and allowed to see it, each with the payload its
-// scope may see (scopes.ts; a join request's code only the person's: join-codes.ts).
+// scope may see (scopes.ts).
 // Every handler runs as its caller (rpc/caller.ts: the scope) so code further down can narrow what that caller's answer may do (DEV5B).
 // Owns: dispatch, per-connection state (topics, abort signal, in-flight cap), event fan-out
 // (incl. `run.item` → `runs:<agentId>`, and `agent.activity` as chat/live.ts allActivity: each running run's step and
-// chats, the other PCs' runs added – F10), the KEPT events'
-// last state and closing connections of revoked devices.
+// chats, the other PCs' runs added – F10) and closing connections of revoked devices.
 // 04.12.2026: `agent.activity` also carries `open` – who stopped with work open (handlers/org.ts openWorkOf, derived from
 // idle/presence.ts): with the event, shortly after a turn's end, a Pause/Resume or a task change when it moved, and once to a
 // client that joins 'org' when someone has; a person's device (scope 'person') never gets it. Roles: the owner and the owner's paired phones (scope kind 'device', the CEO's) see everything their
@@ -17,11 +16,7 @@
 // seen from the person's perspective, and loses its connection when its token or person ends
 // (`person.upserted`) – or when the owner changed that person's rights, so the open app reconnects at
 // once with its new session.info (people/events.ts personRights).
-// Fest round 22.11.2026 (state, not messages): an event that is the whole current state of something no method reads
-// (KEPT: main's updater, update.state) is kept – heard from the start, with or without a connection (a restarted runtime
-// hears main's replay before any port connects) – and a phone's or browser's connection that joins its topic gets it at
-// once, so it knows after every (re)connect whether an update waits; the window has main's own, a CLI's `wf events`
-// hears only news.
+// What is kept for a connection that joins later: kept-events.ts (Fest round 22.11.2026).
 // 24.12.2026: what clients hear of the running work, whole (`agent.activity`) or as changes (agents.follow), is made in running-work.ts.
 // 25.12.2026: the pages open in a window are a client of their own on the window's connection (page-client.ts), made with their
 // first call and gone with the window; they hear and see what security/page-calls.ts gives them.
@@ -30,7 +25,7 @@
 // Never: business logic (handlers delegate to services), logging params (they may hold
 // secrets), or letting a slow/closed connection throw into the bus.
 
-import { topicOf, type EventName } from '../../shared/api/events.ts';
+import { topicOf, type EventMap, type EventName } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError, toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
@@ -39,12 +34,13 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
+import { callScope } from './call-scope.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { OwnEvents } from './own-events.ts';
+import { KeptEvents } from './kept-events.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
-import { joinEventFor } from './join-codes.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { settingsReply } from './settings-reply.ts';
 import { callSignalFor } from './call-signal.ts';
@@ -76,13 +72,6 @@ export interface RpcServerDeps {
 const MAX_INFLIGHT = 64;
 const NEVER = new AbortController().signal;
 
-/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
-function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
-  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
-}
-/** Events whose payload is the whole current state of something no method reads: the last one goes to every new subscriber. */
-const KEPT: ReadonlySet<EventName> = new Set(['update.state']);
-
 interface Client extends WorkClient {
   connection: RpcConnection;
   scope: ClientScope;
@@ -108,12 +97,10 @@ export class RpcServer {
   private readonly table: HandlerTable;
   private readonly clients = new Set<Client>();
   private readonly runAgents = new RunAgents((runId) => this.deps.services().runs.get(runId));
-  /** The last payload of each KEPT event. */
-  private readonly kept = new Map<EventName, unknown>();
-  private readonly offKept: Array<() => void> = [];
+  private readonly kept: KeptEvents;
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly ownEvents = new OwnEvents(() => this.deps.services());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services(), (runId) => this.runAgents.home(runId));
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,
@@ -127,10 +114,7 @@ export class RpcServer {
   constructor(deps: RpcServerDeps) {
     this.deps = deps;
     this.table = deps.table ?? createHandlerTable();
-    try {
-      const bus = deps.services().bus;
-      for (const event of KEPT) this.offKept.push(bus.on(event, (data: unknown) => { this.kept.set(event, data); }));
-    } catch { /* services without a bus (the repair runtime): nothing to keep */ }
+    this.kept = new KeptEvents(deps.services);
   }
 
   /** Number of attached connections (diagnostics). */
@@ -197,7 +181,7 @@ export class RpcServer {
   close(): void {
     for (const client of [...this.clients]) this.drop(client);
     this.releaseBus();
-    for (const off of this.offKept.splice(0)) off();
+    this.kept.close();
   }
 
   /** Detaches a client and closes its transport. */
@@ -261,18 +245,9 @@ export class RpcServer {
     if (before && via && !reply.error) reply.result = { ...(reply.result as object), open: [...client.open].map(({ id }) => id), sent: client.sent };
     this.send(client, reply);
     if (!before) return;
-    this.sendKept(client, before);
+    for (const [topic, event, data] of this.kept.joined(client, before)) this.deliver(client, topic, event, data);
     if (!before.has('org') && client.topics.has('org')) this.work.joined(client);
     this.ownSettings.look([client]);
-  }
-
-  /** The kept state of every topic a phone's or browser's client just joined (it had none of them in `before`). */
-  private sendKept(client: Client, before: ReadonlySet<Topic>): void {
-    if (client.scope.kind !== 'device' && client.scope.kind !== 'person') return; // the window has main's own state; a CLI's events stay news
-    for (const [event, data] of this.kept) {
-      const topic = topicOf(event, data);
-      if (!before.has(topic) && client.topics.has(topic)) this.deliver(client, topic, event, data);
-    }
   }
 
   private async dispatch(method: unknown, params: unknown, ctx: HandlerContext): Promise<unknown> {
@@ -347,7 +322,20 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
-    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    if (this.ownEvents.hides(client.scope, topic, event, data)) {
+      if (event === 'conversation.upserted' && !isPages(client)) {
+        const id = this.ownEvents.withdrawn(client.scope, data);
+        // With the chat's reference: a window removes only the chat it holds under that one.
+        const { chatRef } = data as { chatRef?: string };
+        if (id) this.send(client, { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } });
+      }
+      return;
+    }
+    const original = data;
+    if (event === 'calendar.upserted' || event === 'calendar.removed') {
+      data = this.ownEvents.calendar(client.scope, event, data);
+      if (!data) return;
+    }
     const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
     if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
@@ -363,14 +351,19 @@ export class RpcServer {
       this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls, this.ownEvents.theirsFor(client.scope)) } });
       return;
     }
+    if (event === 'chats.loaded') {
+      const seen = this.ownEvents.loaded(client.scope, data as EventMap['chats.loaded']);
+      if (seen.chats.length) this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
+      return;
+    }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
-      : seenBy(client.scope, event, event === 'agent.activity' ? work() : joinEventFor(client.scope, event, projected)); // a waiting row's code is the person's alone (rpc/join-codes.ts)
-    this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
+      : seenBy(client.scope, event, event === 'agent.activity' ? work() : projected);
+    this.send(client, seen === original ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */

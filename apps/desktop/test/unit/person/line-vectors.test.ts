@@ -26,7 +26,7 @@ test('the committed file is what the code gives today, to the letter, and small 
 
 test('no two cases of a group have the same name, and those that guard something are many', () => {
   const marks = { stranger: 0, 'locked-out': 0, cut: 0 } as Record<string, number>;
-  for (const group of ['messages', 'patience', 'whom', 'dial', 'near', 'meeting', 'find']) {
+  for (const group of ['messages', 'patience', 'whom', 'dial', 'near', 'meeting', 'find', 'further']) {
     const names = file[group].map((one: { name: string }) => one.name);
     assert.equal(new Set(names).size, names.length, group);
     for (const { guards } of file[group]) if (guards) marks[guards]!++;
@@ -48,6 +48,27 @@ test('second way: each key, the id of each entry and the digest of a list', () =
     const ids = list.map((n: number) => file.entries[n].id).sort((a: string, b: string) => (a < b ? -1 : 1));
     assert.equal(sha(ids.join('\n')).digest('base64url'), digest);
   }
+});
+
+test('second way: an answer goes only to an ask that came, once, and never to a device that is out', () => {
+  let looked = 0;
+  for (const { name, holds, peer, steps } of file.further) {
+    const open = new Set<string>();
+    let out = holds.some((n: number) => file.entries[n].entry.out?.includes(keys[peer]!.pub));
+    for (const { gets, learns, says } of steps) {
+      if (learns) out = learns.some((n: number) => file.entries[n].entry.out?.includes(keys[peer]!.pub));
+      const heard = gets && JSON.parse(gets);
+      if (heard && heard.t !== 'answer' && typeof heard.id === 'string') open.add(heard.id);
+      if (out) assert.deepEqual(says, [], name);
+      for (const { t, id, b, no } of says.map((one: string) => JSON.parse(one)) as Record<string, unknown>[]) {
+        if (t !== 'answer') continue;
+        assert.ok(open.delete(id as string), name);
+        assert.ok(b === undefined || no === undefined, name);
+        looked++;
+      }
+    }
+  }
+  assert.ok(looked >= 10);
 });
 
 const pairs = (a: string, b: string, turn: number): string => sha(`${a < b ? a : b}\n${a < b ? b : a}\n${turn}`).digest('hex');
