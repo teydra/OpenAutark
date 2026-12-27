@@ -222,7 +222,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     setBadgeCount: count => app.setBadgeCount(count),
     capture,
     media: {
-      analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
+      analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request, mediaPreview),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
     ...inCalls.asks, look: ask => looks.look(ask), macRights: macRights && (need => macRights.need(need)),

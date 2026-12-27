@@ -11,7 +11,8 @@
 // miss (file-miss.ts missText: the nearest folder's listing and the files of that name).
 // A stored video – also by a blob path – comes as keyframes, transcript and sounds (media-look.ts watchVideo; media.look,
 // whose fileId is now file, until 0.3.70). 27.12.2026: with start/end, or a reference's time span, as one part closely, with
-// its own sound for a model that hears; and a video file by its workspace path too (watchVideoFile).
+// its own sound for a model that hears; with video: true the complete video, piece by piece (media-piece.ts); and a video
+// file by its workspace path too (watchVideoFile).
 // Owns: the tool's arguments, refusals, caption and summary.
 // Never: shows media of chats the agent is not a member of or beyond its turn's reach (media-common.ts readableMedia),
 // sends an image to a model known not to see, or presents what an image
@@ -104,18 +105,18 @@ async function fileImage(ctx: ToolContext, given: string, video: VideoArgs): Pro
 
 export const mediaView = defineTool<{ file?: string; path?: string } & VideoArgs>({
   name: 'media.view',
-  description: `Shows me a picture: a stored image, a region of it, or an image file on this PC. It comes with its saved description and tags, the longest edge at most ${VISION_LIMITS.maxPx} px. A video, stored or a file on this PC, comes as keyframes with timestamps, any saved transcript and its sounds: the opening shot and the biggest scene changes first; the sounds are tags, not a description. With start and end I get that part. A model that hears gets the part's sound; a picture-only model gets sound tags and a motion preview (mostly tiny frames, skipping stills). Set frames for sharp pictures, evenly spaced in a part.`,
+  description: `Shows me a picture: a stored image, a region of it, or an image file on this PC. It comes with its saved description and tags, the longest edge at most ${VISION_LIMITS.maxPx} px. A video, stored or a file on this PC, comes as a preview: keyframes with timestamps (the opening shot and the biggest scene changes first), any saved transcript and tags of its sounds. With video: true I get the complete video, piece by piece from start to end: the video itself where my model takes video, else timed pictures (about one per second, fps for more) with the matching audio where my model hears, else pictures and sound tags. With start and end I get one part closely, for a model that hears with its own sound. A picture-only model gets mostly tiny frames, skipping stills; frames or fps gives sharp ones, evenly spaced.`,
   inputSchema: {
     type: 'object',
     properties: {
       file: { ...FILE_ID_PROPERTY, description: 'A stored image or video (the 64-character name at the end of the file\'s "stored at" path), or a media: reference from the chat, whose region is cut out.' },
       path: { type: 'string', minLength: 1, maxLength: 1024, description: 'An image or video file on this PC.' },
-      video: { type: 'boolean', description: 'Ask for the clip itself (up to 30 s from start, default 0) on a model with video input. Else timed frames and, where supported, sound.' },
-      fps: { type: 'number', minimum: 0.1, maximum: 30, description: 'With start and end, pictures per second instead of frames (up to 12 pictures per call).' },
+      video: { type: 'boolean', description: 'The complete video, from start (default 0) to its end, or to end: one piece per call, up to a minute long; next in the answer holds the arguments of the following piece.' },
+      fps: { type: 'number', minimum: 0.1, maximum: 30, description: `Pictures per second, instead of frames: for a closer look at fast action. With video: true (default about 1; more makes the pieces shorter), or for a part of up to ${KEYFRAME_LIMITS.frames} pictures.` },
       edge: { type: 'integer', minimum: KEYFRAME_LIMITS.minEdge, maximum: KEYFRAME_LIMITS.edge, description: 'Longest edge in pixels of the video frames.' },
       frames: { type: 'integer', minimum: 1, maximum: KEYFRAME_LIMITS.frames, description: `For a video; default up to ${KEYFRAME_LIMITS.defaultFrames}, up to ${KEYFRAME_LIMITS.frames} for short motion previews. Set for sharp pictures.` },
-      start: { type: 'number', minimum: 0, maximum: 86_400, description: 'For a part of a video, in seconds; default 0. A media: reference with a time span names the part itself.' },
-      end: { type: 'number', minimum: 0, maximum: 86_400, description: `Seconds; default ${LOOK_SOUND_MS / 1000} after start, the longest part that comes with its own sound.` },
+      start: { type: 'number', minimum: 0, maximum: KEYFRAME_LIMITS.maxDurationMs / 1000, description: 'For a part of a video, in seconds; default 0. A media: reference with a time span names the part itself.' },
+      end: { type: 'number', minimum: 0, maximum: KEYFRAME_LIMITS.maxDurationMs / 1000, description: `Seconds; default ${LOOK_SOUND_MS / 1000} after start (sound up to 30 s on long or large videos); with video: true the video's end.` },
     },
     additionalProperties: false,
   },

@@ -21,10 +21,11 @@ export interface HostMedia {
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV
    * whole up to 30 min; no span may end after minute 30 of a longer file – the decode holds all the sound from
-   * the start). Missing on hosts without app windows; callers go through runtime/media/hear-any.ts.
+   * the start). With `clip: true` the host first cuts just 0.1–30 s from a video at any offset.
+   * Missing on hosts without app windows.
    * Rejects with a user-safe WorkforceError (no sound track, format not supported, too long, timeout, busy).
    */
-  audio?(input: { fileId: string; mime?: string; startMs?: number; maxMs?: number }): Promise<DecodedAudio>;
+  audio?(input: HostOps['media.audio']['args']): Promise<DecodedAudio>;
   /**
    * B-058 G10: a stored image (JPEG, PNG, WebP, GIF, BMP, AVIF, ICO, SVG; EXIF rotation applied) as JPEG/PNG
    * ≤ maxPx on its longest edge (IMAGE_LIMITS; never scaled up, except SVG), optionally a region (fractions

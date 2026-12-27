@@ -6,6 +6,9 @@
 // waiting limit, own time, own failure texts).
 
 import { test } from 'node:test';
+import { existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { CLIP_LIMITS, type VideoPreview } from '../../../src/shared/model/video-preview.ts';
 import assert from 'node:assert/strict';
 import { AUDIO_DECODE_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -106,6 +109,38 @@ test('review fix: no job decodes more than 30 minutes from the start – a late 
       await rejectsWith(s.analyzer.audio({ fileId: mp3, mime: 'audio/mpeg', startMs, maxMs: 2000 }), 'bad_request', /Only the first 30 minutes of a recording can be decoded here/);
     }
     assert.deepEqual(FakeAudioContext.decoded, [], 'nothing was decoded');
+  } finally { s.temp.cleanup(); }
+});
+
+test('a late video piece decodes only its private cut, on the original timeline, with cleanup even on failure', async () => {
+  const s = analyzerSetup();
+  try {
+    const fileId = s.put(soundFile(sound({ durationMs: 90 * 60_000, size: 300_000 })));
+    const startMs = 60 * 60_000;
+    const input = { fileId, mime: 'video/mp4', startMs, maxMs: 2000, clip: true };
+    const clip = { startMs, endMs: startMs + input.maxMs };
+    const file = path.join(s.temp.dir, 'cut.tmp');
+    const maker = (patch: Partial<VideoPreview> = {}, noAudio = false) => ({
+      async preview(request: unknown): Promise<VideoPreview> {
+        assert.deepEqual(request, { fileId, mime: input.mime, clip });
+        const bytes = soundFile(sound({ durationMs: 2000, noAudio }));
+        writeFileSync(file, bytes);
+        return { file, size: bytes.length, clip, mime: 'video/webm', durationMs: 2000, width: 320, height: 240, ...patch };
+      },
+    });
+    await rejectsWith(s.analyzer.audio(input), 'unavailable');
+    FakeAudioContext.decoded.length = 0;
+    for (const patch of [{ clip: undefined }, { clip: { ...clip, startMs: 0 } }, { durationMs: 2001 }, { size: CLIP_LIMITS.bytes + 1 }, { size: 1234 }]) {
+      await rejectsWith(s.analyzer.audio(input, maker(patch)), 'unavailable');
+      assert.equal(existsSync(file), false);
+    }
+    assert.equal(s.windows.length, 0, 'a mismatched cut never reaches the decoder');
+    const result = await s.analyzer.audio(input, maker());
+    assert.deepEqual(FakeAudioContext.decoded, [40_000], 'only the small cut was decoded');
+    assert.deepEqual([result.startMs, result.durationMs, result.partial, result.pcm.byteLength], [startMs, clip.endMs, true, 2000 * 32]);
+    assert.equal(existsSync(file), false);
+    await rejectsWith(s.analyzer.audio(input, maker({}, true)), 'bad_request', /no sound/);
+    assert.equal(existsSync(file), false);
   } finally { s.temp.cleanup(); }
 });
 

@@ -160,7 +160,8 @@ test('media.view on a video: headless, a model that cannot see, other chats, not
 test('media.view is a read built-in with a 1–12 frame count for a video; clock() timestamps', () => {
   assert.ok(builtinTools().some((entry) => entry.name === 'media.view'));
   assert.equal(tool.category, 'read');
-  assert.match(tool.description, / A video, stored or a file on this PC, comes as keyframes with timestamps, any saved transcript and its sounds: /);
+  assert.match(tool.description, /A video, stored or a file on this PC, comes as a preview: keyframes with timestamps.*any saved transcript and tags of its sounds/);
+  assert.match(tool.description, /video: true.*complete video, piece by piece.*timed pictures.*matching audio/);
   assert.match((tool.inputSchema as { properties: { frames: { description: string } } }).properties.frames.description, /^For a video; default /);
   const schema = tool.inputSchema as { required?: string[]; properties: { frames: { minimum: number; maximum: number } } };
   assert.equal(schema.required, undefined, 'file or path, checked by run');
