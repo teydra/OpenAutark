@@ -6,7 +6,7 @@
 // waited 53 agent-hours, up to 90 min each, and the app died at 18:36 with Windows' commit charge used up):
 // - short memory is critical memory only (17.12.2026, no switch): Windows' commit or available RAM below its mark (short()),
 //   or the system's own critical signal on Linux/macOS (system/memory-reading.ts); merely low memory holds nothing;
-// - before any turn waits, Autark frees its own memory (relieve: idle engine processes, hidden browser tabs –
+// - before any turn waits, Autark frees its own memory (relieve: idle conversations, hidden browser tabs –
 //   agents/memory-relief.ts), every RELIEF_MS at most (PARKED_RELIEF_MS while only the budget holds parts), then checks the queue;
 // - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
 //   past LONG_WAIT_MS its live line says so in plain words with the biggest apps, and the log's warn puts a Memory line

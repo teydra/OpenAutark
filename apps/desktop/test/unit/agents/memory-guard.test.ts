@@ -128,7 +128,7 @@ test('Autark frees its own memory first: relief runs before a turn waits, once a
   await flush();
   assert.equal(reliefs, 1, 'not again within the minute');
   assert.deepEqual(f.started, ['first']);
-  f.state.free = 4 * 1024 * MIB; // the idle engine processes and hidden pages went
+  f.state.free = 4 * 1024 * MIB; // the idle conversations and hidden pages went
   freed();
   (await held)!();
   assert.deepEqual(f.started, ['first', 'held'], 'started by the relief itself, without waiting for the next re-check');
@@ -188,16 +188,16 @@ test('a long wait says so: its live line at each 5-minute step, a bare longWait 
 });
 
 test('the long line names what Autark\'s relief really closed, and the limit that holds the turn', async () => {
-  const f = gateWith({ relieve: async () => '2 idle engine processes' });
+  const f = gateWith({ relieve: async () => '2 idle conversations' });
   f.state.commit = 300 * MIB; // RAM free, commit used up (07.12.2026)
   const first = await f.run('first');
   const held = f.run('held');
   await flush();
   assert.equal(f.reports[0]?.short, 'commit');
   for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
-  assert.equal(f.reports.at(-1)?.line, 'Waiting 5 min for free memory – the PC where it works is full (0.3 GB free). Autark closed 2 idle engine processes. It starts by itself.',
+  assert.equal(f.reports.at(-1)?.line, 'Waiting 5 min for free memory – the PC where it works is full (0.3 GB free). Autark closed 2 idle conversations. It starts by itself.',
     'the GB of the commit that holds it, not the 8 GB of free RAM');
-  assert.equal(f.gate.state()?.relieved, '2 idle engine processes');
+  assert.equal(f.gate.state()?.relieved, '2 idle conversations');
   f.state.commit = 6 * 1024 * MIB;
   f.tick();
   (await held)!(); first!();
@@ -206,19 +206,19 @@ test('the long line names what Autark\'s relief really closed, and the limit tha
 });
 
 test('STATUS.md: a Memory line names the wait, its limit, what Autark freed and the biggest apps', () => {
-  const lines = statusLines({ problems: [], memory: { waiting: 3, waitedMs: 12 * 60_000, freeMiB: 1229, commitFreeMiB: 250, commitUsedPct: 98.9, short: 'commit', relieved: '2 idle engine processes, 3 hidden browser pages', apps: [CHROME] } });
-  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: "3 turns wait for free memory, the oldest 12 min (Windows' commit limit is nearly used up, 1.2 GB RAM free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle engine processes, 3 hidden browser pages; biggest other apps: chrome (2.4 GB) – computer.memory shows which stand unused" }]);
+  const lines = statusLines({ problems: [], memory: { waiting: 3, waitedMs: 12 * 60_000, freeMiB: 1229, commitFreeMiB: 250, commitUsedPct: 98.9, short: 'commit', relieved: '2 idle conversations, 3 hidden browser pages', apps: [CHROME] } });
+  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: "3 turns wait for free memory, the oldest 12 min (Windows' commit limit is nearly used up, 1.2 GB RAM free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle conversations, 3 hidden browser pages; biggest other apps: chrome (2.4 GB) – computer.memory shows which stand unused" }]);
 });
 
-test('relief: idle engine processes and hidden browser pages, each on its own, in one log line', async () => {
+test('relief: idle conversations and hidden browser pages, each on its own, in one log line', async () => {
   const logged: unknown[] = [];
   const s = {
     engines: { all: () => [{ releaseIdle: async () => 2 }, {}, { releaseIdle: async () => { throw new Error('broken'); } }] },
     host: { memory: { info: async () => ({ totalKb: 1, freeKb: 1 }), relieve: async () => ({ tabs: 3 }) } },
     log: { info: (_m: string, data: unknown) => logged.push(data), debug() {}, warn() {}, error() {} },
   } as unknown as Parameters<typeof relieveMemory>[0];
-  assert.equal(await relieveMemory(s), '2 idle engine processes, 3 hidden browser pages');
-  assert.deepEqual(logged, [{ processes: 2, tabs: 3 }]);
+  assert.equal(await relieveMemory(s), '2 idle conversations, 3 hidden browser pages');
+  assert.deepEqual(logged, [{ conversations: 2, tabs: 3 }]);
   const none = { ...s, engines: { all: () => [] }, host: {} } as unknown as Parameters<typeof relieveMemory>[0];
   assert.equal(await relieveMemory(none), undefined);
   assert.equal(logged.length, 1, 'a pass that freed nothing writes no line');

@@ -10,7 +10,7 @@
 //   (code-mode.ts reads its exec calls there) and is stored as 'chatgpt_hidden', so the Codex desktop app does not list it.
 //   A plan-image thread has image_generation as its one tool. An agent thread compacts near RUN_CEILING (agentLeanConfig).
 // - Opening waits THREAD_OPEN_MS, or for an agent turn until its signal (untilStopped, orStopped); a thread a late
-//   thread/start opened leaves the app-server again.
+//   thread/start opened leaves the app-server again, a pending thread/resume goes to the engine until it settles.
 // A Codex that refuses these settings fails the open with its own error – there is no plainer fallback.
 // Owns: these settings, the open limit and the open's end at the turn's signal. Never: reads CODEX_HOME files or replaces an
 // isolation key (isolation.ts) – the lean config is merged under it.
@@ -38,10 +38,10 @@ export function orStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
 /**
  * `rpc` for opening a turn's thread (engine.ts run): a request also ends when `signal` aborts – a Stop, the stall watch's cut,
  * or a helper call's own shorter time limit. A request after the signal ended is not sent; a thread a late thread/start
- * opened leaves the app-server again (nobody knows its id). `hold` (server.ts beginTurn) keeps the app-server from its idle
- * shutdown while the wait lasts.
+ * opened leaves the app-server again (nobody knows its id); `lateResume` holds a thread/resume still waiting for its answer. `hold`
+ * (server.ts beginTurn) keeps the app-server from its idle shutdown while the wait lasts.
  */
-export function untilStopped(rpc: Pick<RpcClient, 'request'>, signal: AbortSignal, hold?: () => () => void): Pick<RpcClient, 'request'> {
+export function untilStopped(rpc: Pick<RpcClient, 'request'>, signal: AbortSignal, hold?: () => () => void, lateResume?: (answer: Promise<unknown>) => void): Pick<RpcClient, 'request'> {
   return {
     request: <T = unknown>(method: string, params?: unknown, timeoutMs?: number) => {
       if (signal.aborted) return Promise.reject(new Error('The turn was stopped.'));
@@ -49,6 +49,7 @@ export function untilStopped(rpc: Pick<RpcClient, 'request'>, signal: AbortSigna
       const sent = rpc.request<T>(method, params, timeoutMs);
       return orStopped(sent, signal).catch((error: unknown) => {
         if (method === 'thread/start' && signal.aborted) void sent.then((late) => leaveLate(rpc, late), () => undefined);
+        if (method === 'thread/resume' && signal.aborted) lateResume?.(sent);
         throw error;
       }).finally(() => release?.());
     },
