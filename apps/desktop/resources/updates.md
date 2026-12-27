@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.1
+- Google Antigravity counts two weekly limits apart, one for Gemini models and one for Claude and GPT models (1.9.5). When one is used up, only its models wait and the others keep running. Until now the whole account was put on hold, for days. A hold from before lifts by itself where the stored limits show which of the two it was for. The model list shows both. Nothing to repair.
+
 ## 0.3.76
 - If a confirmation on your phone needs another tap, the request stays open. You can also confirm on your PC. Update both the phone and the PC. Nothing to repair.
 - If restoring a PC leaves two different chats with the same number, each PC now keeps its own chat and draft. Update all your PCs. Check both PCs for messages: this does not combine the histories or recover anything already lost.

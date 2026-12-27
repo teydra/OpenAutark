@@ -12,6 +12,7 @@
 
 import type { Account } from '../../../shared/model/providers.ts';
 import { accountOrder, blockedUntil, headroom, weeklyReset } from '../../../shared/model/account-order.ts';
+import { hasPools, POOLS } from '../../../shared/model/plan-quota.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { defineTool } from './util.ts';
@@ -35,12 +36,16 @@ export function orderText(accounts: readonly Account[], running: Record<string, 
   const providers = [...new Set(accounts.map((account) => account.provider))];
   return providers.map((provider) => {
     const rows = accountOrder(accounts.filter((account) => account.provider === provider), now).map((account, index) => {
-      const left = headroom(account, now);
+      const share = (model?: string): string | undefined => {
+        const left = headroom(account, now, model);
+        return left === undefined ? undefined : `${Math.round(left)} % left`;
+      };
+      const shares = hasPools(account.limits) ? POOLS.map(([name, model]) => `${name} ${share(model) ?? 'unknown'}`) : [share()];
       const reset = weeklyReset(account, now);
       const blocked = blockedUntil(account, now);
       const parts = [
         !account.enabled ? (account.hold ? billingHoldText(account, now) : 'switched off') : blocked !== undefined ? `waits, free again ${inWords(blocked - now)}` : account.state === 'error' && account.checkMessage ? `error: ${account.checkMessage}` : account.state,
-        left === undefined ? undefined : `${Math.round(left)} % left`,
+        ...shares,
         Number.isFinite(reset) ? `week resets ${inWords(reset - now)}` : undefined,
         running[account.id] ? `running now · ${running[account.id]} turn${running[account.id] === 1 ? '' : 's'}` : undefined,
         `priority ${account.priority}`,
