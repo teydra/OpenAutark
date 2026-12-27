@@ -726,8 +726,8 @@
    ]
   },
   "skills/memory/SKILL.md": {
-   "v": 8,
-   "sha256": "83fde35565190c0219de4a79a5f056fad5a1e2b474c834956234fabd29a4cfa3",
+   "v": 9,
+   "sha256": "1cda1a644b13d6be8d9846a85c9475b07b939c3f0671470f455b93ab7b1ea1bf",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
