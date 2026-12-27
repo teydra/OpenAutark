@@ -1,10 +1,10 @@
 // The last taps, for a device that was off. Only the holder says what it handed over, not its neighbours.
 // Owns: a short history in this profile, for each holder its own. Never: names a company user or carries a grant, a code or a folder.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { MyLoad } from '../../../shared/model/my-id.ts';
 import { isKey, MAX_DEVICES, standingOf } from '../../../shared/person/index.ts';
-import { writeAtomic } from '../../root/text-doc.ts';
+import { renameRetrying } from '../../root/text-doc.ts';
 import type { PersonStore } from '../store.ts';
 
 const DAYS_90 = 90 * 86_400_000;
@@ -12,7 +12,7 @@ const DAYS_90 = 90 * 86_400_000;
 const LIMIT = 50;
 const label = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && !!v.trim();
 
-interface Kept { root: string; me: string; has: ReadonlySet<string>; loads: MyLoad[] }
+interface Kept { root: string; me: string; has: ReadonlySet<string>; loads: MyLoad[]; text: string }
 
 function load(value: unknown, now: number): MyLoad | undefined {
   const { id, holder, person, at, company, name, on, silent, agent, unconfirmed } = (value ?? {}) as Partial<MyLoad>;
@@ -24,13 +24,29 @@ function load(value: unknown, now: number): MyLoad | undefined {
   return { id, holder, person, at: Math.min(at, now), company, name, on, silent, ...(agent ? { agent } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) };
 }
 
-/** The receipt settles an open one. Nothing opens a settled one again. The newest stands first. */
-function put(loads: MyLoad[], one: MyLoad): boolean {
-  const i = loads.findIndex(({ holder, id }) => holder === one.holder && id === one.id);
-  if (i >= 0 && (!loads[i]!.unconfirmed || one.unconfirmed)) return false;
-  if (i >= 0) loads.splice(i, 1);
-  loads.unshift(one);
-  return true;
+/** The newest stands first. One that is known stays where and as it is: it can only be settled, and nothing opens it again. */
+function put(loads: MyLoad[], one: MyLoad): void {
+  const was = loads.find(({ holder, id }) => holder === one.holder && id === one.id);
+  if (!was) loads.unshift(one);
+  else if (!one.unconfirmed) delete was.unconfirmed;
+}
+
+/** What stays, the newest first. A company given to the same device again and again pushes out no other one. */
+function last(loads: MyLoad[]): MyLoad[] {
+  loads.sort((a, b) => b.at - a.at);
+  const known = new Set<string>(), first: MyLoad[] = [], again: MyLoad[] = [];
+  for (const one of loads) {
+    const what = JSON.stringify([one.holder, one.person, one.company]);
+    (known.has(what) ? again : first).push(one);
+    known.add(what);
+  }
+  const count = new Map<string, number>();
+  const stays = new Set([...first, ...again].filter(({ holder }) => {
+    const n = (count.get(holder) ?? 0) + 1;
+    count.set(holder, n);
+    return n <= LIMIT;
+  }));
+  return loads.filter((one) => stays.has(one));
 }
 
 export class Loads {
@@ -50,25 +66,29 @@ export class Loads {
   #read(): Kept | undefined {
     const { is, root, me, list } = this.#store.look();
     if (is !== 'in' || !root || !me || !list) return;
-    const kept: Kept = { root, me, has: standingOf(list).in, loads: [] };
-    let text: string;
-    try { text = readFileSync(this.#file, 'utf8'); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? kept : undefined; }
+    const kept: Kept = { root, me, has: standingOf(list).in, loads: [], text: JSON.stringify({ root, me, loads: [] }) };
+    try { kept.text = readFileSync(this.#file, 'utf8'); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? kept : undefined; }
     try {
-      const was = JSON.parse(text);
+      const was = JSON.parse(kept.text);
       if (was.root === root && was.me === me) kept.loads = (was.loads as unknown[]).flatMap((raw) => load(raw, this.#now()) ?? []);
     } catch { /* a damaged history is empty; it can never give permission */ }
     return kept;
   }
 
-  #write({ root, me, loads }: Kept): void {
-    const count = new Map<string, number>();
-    const last = loads.sort((a, b) => b.at - a.at).filter(({ holder }) => {
-      const n = (count.get(holder) ?? 0) + 1;
-      count.set(holder, n);
-      return n <= LIMIT;
-    });
-    writeAtomic(this.#file, JSON.stringify({ root, me, loads: last }));
+  /** The whole new file or the old one, never half of it: text-doc.ts writeAtomic would write into a busy one. False: the old one stands. */
+  #write({ root, me, loads, text }: Kept): boolean {
+    const next = JSON.stringify({ root, me, loads: last(loads) });
+    if (next === text) return true;
+    const temp = `${this.#file}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temp, next, { mode: 0o600 });
+      renameRetrying(temp, this.#file);
+    } catch {
+      try { rmSync(temp, { force: true }); } catch { /* the next write takes its place */ }
+      return false;
+    }
     this.#changed();
+    return true;
   }
 
   all(): MyLoad[] { return this.#read()?.loads ?? []; }
@@ -82,19 +102,28 @@ export class Loads {
     const kept = this.#read();
     const one = load(value, this.#now());
     if (!kept || !one || one.holder !== kept.me) return false;
-    if (put(kept.loads, one)) this.#write(kept);
-    return this.mine().some(({ id }) => id === one.id);
+    put(kept.loads, one);
+    return this.#write(kept) && this.mine().some(({ id }) => id === one.id);
+  }
+
+  /** The device said that it arrived. A late word changes nothing else and brings no old one back. False: not now. */
+  settle(id: string): boolean {
+    const kept = this.#read();
+    if (!kept) return false;
+    const one = kept.loads.find((row) => row.holder === kept.me && row.id === id);
+    if (!one?.unconfirmed) return true;
+    delete one.unconfirmed;
+    return this.#write(kept);
   }
 
   /** What another own device says it gave. It says it again on its next line, so a busy file loses nothing. */
   hear(from: string, value: unknown): void {
     const kept = this.#read();
     if (!kept || from === kept.me || !kept.has.has(from) || !Array.isArray(value) || value.length > LIMIT) return;
-    let news = false;
     for (const raw of value.toReversed()) {
       const one = load(raw, this.#now());
-      if (one?.holder === from && put(kept.loads, one)) news = true;
+      if (one?.holder === from) put(kept.loads, one);
     }
-    if (news) this.#write(kept);
+    this.#write(kept);
   }
 }

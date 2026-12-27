@@ -35,6 +35,14 @@ export class Tickets<T = Request> {
     return held.current() ? held.value : denied();
   }
 
+  /** Used up once it is done. A try that is refused or fails leaves the ticket for the next one. */
+  use(ticket: string, folder: string, run: (value: T) => void): void {
+    const held = this.#open.get(ticket);
+    if (!held || held.folder !== folder || !held.current()) return denied();
+    run(held.value);
+    this.#open.delete(ticket);
+  }
+
   forget(ticket: string): void { this.#open.delete(ticket); }
   clear(): void { this.#open.clear(); }
 }

@@ -249,29 +249,48 @@ for (const removed of [false, true]) test('the company cannot be read once it ha
     renameSync(file, file + '.away');
     if (removed) line.list = ALONE;
   });
-  hooks.set('Two profiles.undoLoad', () => renameSync(file + '.away', file));
+  hooks.set('Two profiles.undoLoad done', () => renameSync(file + '.away', file));
   await one.hear('load', tap(pcLoad, two.company));
   assert.deepEqual(one.kinds(), removed ? ['wait'] : ['wait', 'loaded']);
   assert.deepEqual(one.notices().map(({ company, on, unconfirmed }) => [company, on, unconfirmed]), removed ? [] : [['Two', 'Another device', true]]);
   assert.equal(two.places()[0]?.removedAt !== undefined, removed);
 });
 
-test('a request id used again on a new line for another company hides nothing: two notices, and the receipt settles only its own', async (t) => {
+test('the company cannot remove the device just now: the same ticket takes the place back on the next try', async (t) => {
+  const { add, speak, tap, line, hooks, calls } = await pc(t);
+  const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
+  await one.start();
+  await two.start();
+  speak(one);
+  hooks.set('Two profiles.handOver done', () => { line.list = ALONE; });
+  const { company } = two.dev, remove = company.remove.bind(company);
+  let tries = 0;
+  t.mock.method(company, 'remove', ((...all) => {
+    if (!tries++) throw new Error('database is locked');
+    return remove(...all);
+  }) as typeof remove);
+  await one.hear('load', tap(pcLoad, two.company));
+  assert.deepEqual([tries, calls.filter((call) => call === 'Two profiles.undoLoad').length], [2, 2]);
+  assert.ok(two.places()[0]?.removedAt !== undefined);
+  assert.deepEqual([one.kinds(), one.notices()], [['wait'], []]);
+});
+
+for (const again of ['another', 'the same']) test(`a request id used again on a new line for ${again} company hides nothing: two notices, and a receipt settles only its own`, async (t) => {
   const { add, speak, tap } = await pc(t);
   const [one, two] = [await add(null, 'One'), await add('company-2', 'Two')];
   await one.start();
   await two.start();
-  const id = nonce();
-  const noted = () => Object.fromEntries(one.notices().map(({ company, unconfirmed }) => [company, !!unconfirmed]));
+  const id = nonce(), next = again === 'another' ? one : two;
+  const open = () => one.notices().map(({ company, unconfirmed }) => [company, !!unconfirmed]);
   speak(one);
   await one.hear('load', tap(pcLoad, two.company, id));
-  await one.hear('load.taken', { id });
-  assert.deepEqual(noted(), { Two: false });
   speak(one);
-  await one.hear('load', tap(pcLoad, one.company, id));
-  assert.deepEqual(noted(), { One: true, Two: false });
   await one.hear('load.taken', { id });
-  assert.deepEqual(noted(), { One: false, Two: false });
+  assert.deepEqual(open(), [['Two', true]], 'a receipt from the new line is not for the old one');
+  await one.hear('load', tap(pcLoad, next.company, id));
+  assert.deepEqual(open(), [[next.name, true], ['Two', true]]);
+  await one.hear('load.taken', { id });
+  assert.deepEqual(open(), [[next.name, false], ['Two', true]]);
 });
 
 test('no room here for one more device: the company that runs writes no place and says how to join instead', async (t) => {

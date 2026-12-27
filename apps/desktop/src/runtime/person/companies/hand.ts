@@ -11,7 +11,6 @@ import { askOk, type Load } from './ask.ts';
 export interface Given extends PcGrant { undo?: string }
 /** `label` and `undo` were settled before the place was written: afterwards the company may not be readable for a moment. */
 export interface Handed extends PcGrant { label: string; undo?(): Promise<unknown> }
-interface Out { load: Load; label: string; silent: string[] }
 export interface HandDeps {
   timers: Timers;
   me(): string | undefined;
@@ -24,20 +23,23 @@ export interface HandDeps {
   /** Undefined: no room. Otherwise it is kept until released. */
   reserve(load: Load): (() => void) | undefined;
   remember(load: Load): boolean;
-  /** `unconfirmed`: written before the pass goes out. The receipt only settles it. False: it does not stand on the disk. */
-  notice(load: Load, label: string, silent: string[], unconfirmed?: true): boolean;
+  /** Written before the pass goes out, as unconfirmed. False: it does not stand on the disk. */
+  notice(load: Load, label: string, silent: string[]): boolean;
+  /** The receipt: the notice of exactly this load is confirmed. False: not now. */
+  settle(load: Load): boolean;
   send(peer: string, kind: string, body: object): boolean;
   hold(): () => void;
 }
 
 const WAIT_MS = 15_000;
+const TRIES = 4;
 const LIMIT = 128;
 
 export class Hand {
   readonly #deps: HandDeps;
   readonly #busy = new Map<string, Load>();
   /** What each device asked for on its line now, and by request what went out there and waits for its receipt. */
-  readonly #seen = new Map<string, { n: string; wishes: Map<string, string>; sent: Map<string, Out> }>();
+  readonly #seen = new Map<string, { n: string; wishes: Map<string, string>; sent: Map<string, Load> }>();
   #closed = false;
   constructor(deps: HandDeps) { this.#deps = deps; }
   stop(): void { this.#closed = true; this.#seen.clear(); }
@@ -46,13 +48,10 @@ export class Hand {
   taken({ from, body, ask }: Told): void {
     const sent = this.#seen.get(from)?.sent;
     const id = (body as { id?: unknown } | null)?.id;
-    const held = ask || typeof id !== 'string' ? undefined : sent?.get(id);
-    if (!held) return;
-    sent!.delete(held.load.id);
+    const load = ask || typeof id !== 'string' ? undefined : sent?.get(id);
     const d = this.#deps;
-    if (d.trusts(from) && d.me() === held.load.holder && d.nonce(from) === held.load.n && !d.claim(from)) {
-      d.notice(held.load, held.label, held.silent);
-    }
+    if (!load || !d.trusts(from) || d.me() !== load.holder || d.nonce(from) !== load.n || d.claim(from)) return;
+    if (d.settle(load)) sent!.delete(load.id); // otherwise the next receipt does it: the asker sends a few
   }
 
   async hear({ from, body, ask }: Told): Promise<void> {
@@ -72,7 +71,7 @@ export class Hand {
     };
     const pause = () => new Promise<void>((resume) => d.timers.set(resume, 300));
     const reply = async (why: No) => {
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < TRIES; attempt++) {
         if (no(why)) return;
         await pause();
       }
@@ -84,7 +83,7 @@ export class Hand {
       return;
     }
     const before = this.#seen.get(from);
-    const seen = before?.n === n ? before : { n, wishes: new Map<string, string>(), sent: new Map<string, Out>() };
+    const seen = before?.n === n ? before : { n, wishes: new Map<string, string>(), sent: new Map<string, Load>() };
     const { wishes } = seen;
     const prior = wishes.get(id);
     const wish = load.sig + ':' + load.ref; // the ref is covered by the tie, not by sig
@@ -116,21 +115,30 @@ export class Hand {
       try {
         if (!wanted() || !d.remember(load)) return;
         // A load immediately after the first snapshot and wait can meet the line's plain-message pace.
-        for (let attempt = 0; attempt < 4; attempt++) {
+        for (let attempt = 0; attempt < TRIES; attempt++) {
           if (!wanted()) return;
           // On disk first: a lost line, a restart or a silent asker must not hide who got the company. Never a "no" for a
           // busy file: the place is written, and the asker must not take its key to another holder.
-          noted ||= d.notice(load, answer.label, silent, true);
+          noted ||= d.notice(load, answer.label, silent);
           if (noted && d.send(from, 'loaded', { id, grant: answer.grant, holder: answer.holder })) {
             sent = true;
-            seen.sent.set(id, { load, label: answer.label, silent });
+            seen.sent.set(id, load);
             return;
           }
           await pause();
         }
       } finally {
         // Never undo an existing link, or a retry on another live line. A broken connection alone is not a removal.
-        if (!sent && answer.undo && (!d.trusts(from) || d.claim(from))) await answer.undo();
+        const { undo, label } = answer;
+        const out = () => !d.trusts(from) || d.claim(from);
+        for (let left = TRIES; !sent && undo && out(); await pause()) {
+          try { await undo(); break; } catch (error) {
+            if (--left) continue;
+            // The place stands and nothing takes it back any more: then the person at least reads who has it.
+            if (!noted) d.notice(load, label, silent);
+            throw error;
+          }
+        }
       }
     } finally {
       if (timer !== undefined) d.timers.clear(timer);

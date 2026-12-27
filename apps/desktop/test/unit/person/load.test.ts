@@ -37,13 +37,12 @@ function rig() {
     },
     remember: () => { events.push('tie'); return true; },
     send: (_, kind, body) => { events.push(kind === 'no' ? (body as { reason: string }).reason : kind); return true; },
-    notice: ({ id }, label, silent, unconfirmed) => {
+    notice: (_, label, silent) => {
       assert.equal(label, 'Shop');
-      if (unconfirmed) { events.push('given to know, without ' + silent.join()); return true; }
-      told.push(id);
-      events.push('silent ' + silent.join());
+      events.push('given to know, without ' + silent.join());
       return true;
     },
+    settle: ({ id }) => { told.push(id); events.push('settled'); return true; },
     hold: () => { events.push('hold'); return () => events.push('end'); },
   };
   const hand = new Hand(deps);
@@ -58,10 +57,10 @@ test('one ask, one ticket, one notice with the silent devices; a second ask neve
   const receipt = { from: ask.person, ask: false, body: { id: ask.id } };
   hand.taken({ ...receipt, from: ask.holder });
   hand.taken({ ...receipt, body: { id: ask.n } });
-  assert.equal(events.includes('silent Desk'), false, 'a dropped grant is not a completed add');
+  assert.equal(events.includes('settled'), false, 'a dropped grant is not a completed add');
   hand.taken(receipt);
   hand.taken(receipt);
-  assert.deepEqual(events.slice(-2), ['end', 'silent Desk']);
+  assert.deepEqual(events.slice(-2), ['end', 'settled']);
   await hear(other({ kind: 'phone' }));
   assert.equal(events.filter((e) => e === 'link').length, 1);
 });
@@ -70,7 +69,7 @@ test('two adds one after the other: each receipt has its own notice, but none fr
   const { events, told, hear, hand, state } = rig();
   const second = other({ id: ask.n });
   const third = other({ id: ask.ref.padEnd(22, 'x').slice(0, 22) });
-  const taken = (id: string) => { hand.taken({ from: ask.person, ask: false, body: { id } }); return events.filter((e) => e === 'silent Desk').length; };
+  const taken = (id: string) => { hand.taken({ from: ask.person, ask: false, body: { id } }); return events.filter((e) => e === 'settled').length; };
   await hear();
   await hear(second);
   assert.equal(events.filter((e) => e === 'loaded').length, 2);
@@ -159,6 +158,51 @@ test('a pass is noted once, however often its line refuses it; without the note 
   deps.notice = (...all) => ++tries > 5 && notice(...all);
   await hear();
   assert.deepEqual(events.slice(-4), ['tie', NOTED, 'loaded', 'end'], 'a file that is busy for a moment costs one more try');
+});
+
+test('a receipt that cannot be written right now is not used up: the next one settles the notice, once', async () => {
+  const { deps, events, hear, hand } = rig();
+  const { settle } = deps;
+  const receipt = { from: ask.person, ask: false, body: { id: ask.id } };
+  await hear();
+  deps.settle = () => false;
+  hand.taken(receipt);
+  deps.settle = settle;
+  hand.taken(receipt);
+  hand.taken(receipt);
+  assert.deepEqual(events.slice(-2), ['end', 'settled']);
+});
+
+for (const [when, busy, after] of [
+  ['busy twice', 2, ['undo', 'undo', 'undo', 'end']],
+  ['busy for good', 9, ['undo', 'undo', 'undo', 'undo', NOTED, 'end']],
+  ['busy for good, and the pass was noted before', 9, [NOTED, 'loaded', 'undo', 'undo', 'undo', 'undo', 'end']],
+  ['busy once, and the person says it is theirs', 1, ['undo', 'end']],
+] as const) test('taking the place back from a device that is out, the company is ' + when, async () => {
+  const { deps, state, events, hear } = rig();
+  deps.timers = { ...realTimers, set: (fn, ms) => ms === 300 ? setTimeout(fn, 0) : realTimers.set(fn, ms) };
+  const { give, send } = deps;
+  const late = when.includes('noted before');
+  let left: number = busy;
+  deps.give = async (...all) => {
+    const got = await give(...all);
+    if (!late) state.claim = true;
+    if ('undo' in got) got.undo = async () => {
+      events.push('undo');
+      if (when.includes('theirs')) state.claim = false;
+      if (left-- > 0) throw new Error('busy');
+    };
+    return got;
+  };
+  deps.send = (peer, kind, body) => {
+    const went = send(peer, kind, body);
+    if (kind !== 'loaded') return went;
+    state.claim = true;
+    return false;
+  };
+  if (busy === 9) await assert.rejects(hear(), /busy/);
+  else await hear();
+  assert.deepEqual(events.slice(events.indexOf(late ? 'tie' : 'link') + 1), after, 'who still has a place is noted, and only once');
 });
 
 test('a refusal after wait retries on the same line, but an intervening warning withholds even the company code', async () => {

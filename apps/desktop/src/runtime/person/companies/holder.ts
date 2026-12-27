@@ -38,6 +38,8 @@ interface Home {
 
 const UNDO_MS = 90_000;
 const shown = (text: string | undefined, none: string): string => text?.trim().slice(0, 80) || none;
+/** The asker picks its request id, so the notice takes its own from all that was signed: an id used again hides no add. */
+const noticeId = (load: Load): string => createHash('sha256').update(loadText(load)).digest('base64url').slice(0, 22);
 
 export class LoadHolder {
   readonly #home: Home;
@@ -62,7 +64,8 @@ export class LoadHolder {
       reserve: (load) => companies.reserve(load.tie),
       remember: (load) => companies.remember(load.tie),
       send: (peer, kind, body) => myId.links?.send(peer, kind, body) ?? false,
-      notice: (load, label, silent, unconfirmed) => this.#notice(load, label, silent, unconfirmed),
+      notice: (load, label, silent) => this.#notice(load, label, silent),
+      settle: (load) => home.loads.settle(noticeId(load)),
     });
     const load = own.on('load', (message) => this.#hand.hear(message));
     const taken = own.on('load.taken', (message) => this.#hand.taken(message));
@@ -105,7 +108,7 @@ export class LoadHolder {
   }
 
   take(ticket: string, folder: string): Request { return this.#tickets.take(ticket, folder); }
-  undo(ticket: string, folder: string): void { this.#undos.take(ticket, folder)(); }
+  undo(ticket: string, folder: string): void { this.#undos.use(ticket, folder, (remove) => remove()); }
 
   /** In the company's own process. Even a call to ourselves comes back for a one-use ticket. */
   async admit(remote: Pick<RemoteService, 'keyReady'> & Partial<Pick<RemoteService, 'handOver'>>, ticket: string, folder: string): Promise<No | Given> {
@@ -130,9 +133,10 @@ export class LoadHolder {
         return { company, me, list, claim: claims.blocks(peer), ties: companies.ties(company) };
       },
       undoIfRemoved: (row, remove) => {
+        // Whether this still is that company, `remove` asks its own keys (give-load.ts): the file may be busy just now.
         const allowed = () => {
           const { me, is, list } = store.look();
-          return row.key === ask.device && is === 'in' && me === ask.holder && !!list && currentHere(app, person) === ask.company &&
+          return row.key === ask.device && is === 'in' && me === ask.holder && !!list &&
             (!standingOf(list).in.has(peer) || claims.waiting().some(({ key }) => key === peer));
         };
         const undo = this.#undos.keep(folder, remove, allowed);
@@ -142,17 +146,15 @@ export class LoadHolder {
     });
   }
 
-  #notice(load: Load, label: string, silent: string[], unconfirmed?: true): boolean {
+  #notice(load: Load, label: string, silent: string[]): boolean {
     const { myId, name, loads, now } = this.#home;
     const { cards } = myId.kept();
     return loads.note({
-      // The asker picks its request id, so the notice takes its own from all that was signed: an id used again hides no add.
-      id: createHash('sha256').update(loadText(load)).digest('base64url').slice(0, 22),
-      holder: load.holder, person: load.person, at: now(), name: load.name,
+      id: noticeId(load), holder: load.holder, person: load.person, at: now(), name: load.name,
       company: shown(label, UNNAMED_COMPANY), on: shown(name(), 'Another device'),
       silent: silent.map((key) => shown(cards[key]?.name, 'Another device')),
       ...(load.agent ? { agent: load.agent } : {}),
-      ...(unconfirmed ? { unconfirmed } : {}),
+      unconfirmed: true,
     });
   }
 

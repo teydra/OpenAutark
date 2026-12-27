@@ -88,3 +88,19 @@ test('the ticket fits just this company, once, and only while wanted', () => {
   one.clear();
   assert.throws(() => one.take(stale, 'company-2'));
 });
+
+test('a ticket to undo is used up only once it is done: a refusal, a wrong company or a failure leaves it', () => {
+  const one = new Tickets<number>();
+  const ran: number[] = [];
+  let allowed = false;
+  const ticket = one.keep('company-2', 5, () => allowed);
+  const use = (folder = 'company-2') => one.use(ticket, folder, (value) => { ran.push(value); });
+  assert.throws(() => use());
+  allowed = true;
+  assert.throws(() => use('company-3'));
+  assert.throws(() => one.use(ticket, 'company-2', () => { throw new Error('busy'); }), /busy/);
+  assert.deepEqual(ran, []);
+  use();
+  assert.throws(() => use());
+  assert.deepEqual(ran, [5]);
+});
