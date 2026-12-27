@@ -2,6 +2,7 @@
 // asked for again by its key, and whether the first run through it is still going on.
 // Owns: that record, what a pull starts with and goes on with after each answer. Never: asks another device or writes what it sent (pull.ts, apply.ts).
 
+import type { FilePage } from './after-files.ts';
 import { SHORT } from './agent-setup.ts';
 import { withdrawnAt } from './employee.ts';
 import type { Entry } from './feed.ts';
@@ -12,7 +13,7 @@ import type { UserEntry } from '../../numbers/types.ts';
 import type { KvRepo } from '../../store/kv.ts';
 import type { ChatsPlace } from './chats-first.ts';
 import { CALLS_CLEARED, CLEARED_LIST } from './kinds/calls-cleared.ts';
-import type { Peer } from './kinds/kind.ts';
+import type { Peer, Wire } from './kinds/kind.ts';
 import type { LackingCards } from './lacking-cards.ts';
 import type { Page } from './serve.ts';
 
@@ -30,12 +31,13 @@ export const POSITION_NS = 'sync.pos';
  * `agentSetup`: asked this CEO for the agents received without settings while a member.
  * `planTurn`: after a change of person ask for plans left on other PCs, even ones whose last change was made here.
  * `plans`: another PC of the same person was asked once for the plans whose choice an older app passed over (only-me.ts).
+ * `scan`: batches of file keys that arrived during a local scan (after-files.ts).
  * `chats`: how far that PC's chats are here, which go ahead of this position (chats-first.ts). `others`: a round through them
  * has ended and the other lines have the next answer (chats-run.ts), so they move on however much is written meanwhile –
  * kept here, as a link may break after every answer, until a run has started with them (othersNext).
  * `batches`: the numbers of the batches in which more to ask for again waits (afterPage).
  */
-export interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
+export interface Position { scan?: [head: number, tail: number]; after: number; epoch: string; retry: Array<[string, string]>; first: boolean; batches?: [head: number, tail: number]; ownRow?: true; cleared?: true; terms?: true; back?: true; deviceUse?: true; plans?: true; planTurn?: number; agentSetup?: boolean; chats?: ChatsPlace; others?: true }
 
 /**
  * A run starts with the other lines, and their turn is used up: when that answer never comes, the run after it starts with
@@ -89,13 +91,14 @@ export function positionOf(kv: KvRepo, peer: Peer, people: readonly string[], ow
 
 /** Never advance past a row without also saving every card we still need, including those beyond the next request. */
 export function savePage(db: Db, was: Position, page: Page, failed: Position['retry'], options: {
-  kv: KvRepo; at: number; most: number; lacking: LackingCards; own: UserEntry | undefined; from: Peer; chatsFirst?: boolean;
+  kv: KvRepo; at: number; most: number; lacking: LackingCards; own: UserEntry | undefined; from: Peer; chatsFirst?: boolean; held: Wire[]; files: FilePage;
 }): { next: Position; done: boolean } {
   const { kv, at, most, lacking, own, from, chatsFirst } = options;
   return db.tx(() => {
     const result = afterPage(was, page, failed, {
-      kv, at, most, lacking, chatsFirst, peer: from.id, samePerson: own?.n === from.user.n, still: stillAsked(own, from),
+      kv, at, most, lacking, chatsFirst: chatsFirst || options.files.batch, peer: from.id, samePerson: own?.n === from.user.n, still: stillAsked(own, from),
     });
+    options.files.save(result.next, at, most, options.held, failed);
     kv.set(POSITION_NS, from.id, result.next, at);
     return result;
   });

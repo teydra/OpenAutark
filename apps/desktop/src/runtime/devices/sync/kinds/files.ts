@@ -242,6 +242,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   return {
     name: 'file',
     async: true,
+    late: true,
     read: (key) => {
       const entry = kv.get<Seen>(NS, relOf(key));
       return entry?.sha ? { sha: entry.sha, size: entry.size } : undefined;

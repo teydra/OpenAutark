@@ -54,6 +54,8 @@ export interface Kind {
   async?: true;
   /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (again-in.ts leftAgainIn). */
   backsOff?: true;
+  /** Looked through by reading many files: that comes after the other kinds, and no other PC waits for it (looks.ts). */
+  late?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */

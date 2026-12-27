@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.1
+- When your PCs reconnect, a renewed sign-in can now reach the other PC while Autark is still checking files. Update both PCs. If a sign-in has already expired, you may need to sign in again.
 - On the same Wi-Fi the iPhone app now tries a known PC directly, even if the meeting server is slow, is off or does not list the PC. This also works after restarting the app if it has kept a reachable address for the PC. Once the chat is connected directly, the daily meeting server limit no longer shows for that connection. First pairing still needs the meeting server. Nothing to repair. If a paired iPhone cannot reach its PC at home, check that Autark may use the local network in Settings > Privacy & Security > Local Network.
 - On Android, a company that runs on the phone itself can open as soon as it starts, without waiting for the meeting server. If you add or remove a PC while the phone reconnects, it now tells the server about the change straight away. Nothing to repair.
 - If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
