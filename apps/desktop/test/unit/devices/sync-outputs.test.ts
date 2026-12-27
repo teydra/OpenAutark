@@ -203,6 +203,57 @@ test('a profile, a logo and a media tab without their cards: ask by file id, not
   assert.equal(asked(net, b, checksum), 0);
 });
 
+test('a full page of failed retries cannot keep a waiting file card out of every request after restart', async () => {
+  const { net, a, b } = pair({ pageSize: 2 });
+  await settle();
+  const report = store(a, 'waiting report', true);
+  await b.sync.catchUp(a.id);
+  assert.ok(!has(b, report));
+  const kv = new KvRepo(b.h.db), at = b.h.clock.now();
+  const blocked: Position['retry'] = [['files', idOf('blocked one')], ['files', idOf('blocked two')]];
+  kv.set(POSITION_NS, a.id, { ...position(b, a), retry: blocked }, at);
+  kv.set(POSITION_NS, 'cards/' + a.id + '/' + report, true, at);
+  const serve = a.handlers.get(PULL_METHOD)!;
+  let calls = 0;
+  a.handlers.set(PULL_METHOD, async (params, from) => {
+    if (++calls > 30) throw new Error('retried without backing off');
+    const page = await serve(params, from) as Page;
+    const unread = ((params as Ask).retry ?? []).filter(([, id]) => blocked.some(([, key]) => key === id));
+    return { ...page, skipped: [...(page.skipped ?? []), ...unread] };
+  });
+  net.calls.length = 0;
+  b.restart();
+  relink(net);
+  await settle();
+  for (let turn = 0; turn < 3; turn++) await b.sync.catchUp(a.id);
+  assert.ok(has(b, report), 'the waiting file card arrives');
+  assert.equal(asked(net, b, report), 1);
+  assert.deepEqual(position(b, a).retry.slice().sort(), blocked.slice().sort());
+  assert.ok(calls <= 30, 'backs off between pulls');
+  a.handlers.set(PULL_METHOD, serve);
+  await b.sync.catchUp(a.id);
+  assert.deepEqual(position(b, a).retry, []);
+  assert.equal(position(b, a).batches, undefined);
+});
+
+test('a new unread card after a full page of unread retries is still named when the position moves past it', async () => {
+  const { net, a, b } = pair({ pageSize: 2 });
+  await settle();
+  await b.sync.catchUp(a.id);
+  net.up = false;
+  const first = store(a, 'first'), second = store(a, 'second');
+  const after = a.sync.core.feed.latest();
+  const third = store(a, 'third');
+  const files = a.sync.core.kinds.get('files')!;
+  const read = files.read.bind(files);
+  files.read = (key) => { if ([first, second, third].includes(key)) throw new Error('temporarily unavailable'); return read(key); };
+  const who = whoOf(a.sync.core.peer(b.id)!, b.sync.core.peer(a.id)!);
+  const retry: Position['retry'] = [['files', first], ['files', second]];
+  const page = await a.sync.core.serve({ who, after, epoch: position(b, a).epoch, relist: true, retry }, b.id);
+  assert.ok(page.next >= a.sync.core.feed.get('files', third)!.seq);
+  assert.deepEqual(page.skipped, [...retry, ['files', third]]);
+});
+
 test('a full request of failed writes cannot displace a skipped note continuation or cause a busy loop', async () => {
   const { a, b } = pair({ pageSize: 2 });
   await settle();

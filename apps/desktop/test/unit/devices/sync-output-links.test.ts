@@ -287,6 +287,9 @@ test('a note that cannot be read just now stays behind without its row, then com
   assert.ok(without.next >= seq && !without.rows.some((row) => row.id === key || row.id === id));
   assert.deepEqual(without.skipped?.map(([kind, value]) => [kind, value.replace(/[a-f0-9]{64}/, 'sha')]), [['memory-links', '0:sha:' + key]]);
   renameSync(aside, file);
+  const tail = without.skipped![0][1].replace(/^0:/, '1000000:'); // seven digits: already past the last link
+  const last = await a.sync.core.serve({ who, epoch, after: without.next, retry: [['memory-links', tail]] }, b.id);
+  assert.ok(last.rows.some((row) => row.id === key), 'a large continuation still finishes its note');
   const page = await a.sync.core.serve({ who, epoch, after: without.next, retry: without.skipped }, b.id);
   const order = page.rows.map((row) => row.id);
   assert.ok(order.includes(id) && order.indexOf(id) < order.indexOf(key));

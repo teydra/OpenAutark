@@ -182,7 +182,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
   // The rest of a note first: one that fails there each time must not take the room of those that wait.
   for (const [kind, value] of again) {
-    const match = kind === MEMORY_LINKS ? /^(\d{1,6})(f?):([a-f0-9]{64}):(.+)$/.exec(value) : null;
+    const match = kind === MEMORY_LINKS ? /^(\d{1,10})(f?):([a-f0-9]{64}):(.+)$/.exec(value) : null;
     if (match && MEMORY_KEY.test(match[4])) await add('file', match[4], undefined, { at: Number(match[1]), failed: Boolean(match[2]), sha: match[3] });
   }
   for (const [kind, key] of again) if (kind !== MEMORY_LINKS) await add(kind, key, undefined, { at: 0, failed: true });
@@ -216,8 +216,9 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     const now = kv.get<Has>(HAS_NS, String(peer.device.n));
     if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: unread.length + unreadNotes } satisfies Has, sync.s.clock.now());
   }
-  // Keep the continuations even when unread lines alone fill a page. An older peer takes the first page of retries.
-  const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...unread.slice(0, sync.pageSize)];
+  // A PC batches retries (older versions take only the first page). Never drop a key while moving past its row:
+  // the asker cannot infer the cards a note named from its manifest. Keep continuations first for older PCs.
+  const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...(peer.device.kind === 'pc' ? unread : unread.slice(0, sync.pageSize))];
   return { rows, next, more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
 }
 

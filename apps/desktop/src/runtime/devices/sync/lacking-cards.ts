@@ -23,27 +23,26 @@ export class LackingCards {
     for (const [kind, id] of retry) if (kind === 'files') this.sought.add(id); // also on the first answer after a restart
   }
 
-  /** In the position's transaction: spend the places left by failed and skipped lines on older cards first. One key per
+  /** In the position's transaction: admit up to one batch of cards, older ones first, even if all retries failed. One key per
    *  waiting id keeps a large backlog out of both the position and the request; moving a batch never rewrites the rest. */
   next(rows: readonly Wire[], again: Position['retry'], most: number, at: number, samePerson: boolean) {
     for (const [kind, id] of again) if (kind === 'files') {
       this.sought.add(id);
-      this.kv.delete(POSITION_NS, this.prefix + id); // already in the next request
+      this.kv.delete(POSITION_NS, this.prefix + id); // already queued for retry
     }
-    const room = most - again.length;
     const retry: Position['retry'] = [];
     const missing = (id: string) => !this.db.get('SELECT 1 FROM files WHERE id = ?', [id]);
-    const waiting = room > 0 ? this.db.all<{ key: string }>(
+    const waiting = this.db.all<{ key: string }>(
       'SELECT key FROM kv WHERE ns = ? AND key >= ? AND key < ? ORDER BY key LIMIT ?',
-      [POSITION_NS, this.prefix + '0', this.prefix + 'g', room], // hex ids
-    ) : [];
+      [POSITION_NS, this.prefix + '0', this.prefix + 'g', most], // hex ids
+    );
     for (const { key } of waiting) {
       this.kv.delete(POSITION_NS, key);
       const id = key.slice(this.prefix.length);
       this.sought.add(id);
       if (missing(id)) retry.push(['files', id]); // the card may have arrived another way
     }
-    let left = room - waiting.length;
+    let left = most - waiting.length;
     for (const row of rows) {
       if (!row?.s) continue;
       for (const id of filesNamed(row, samePerson)) {

@@ -124,11 +124,12 @@ export function afterPage(was: Position, page: Page, failed: Position['retry'], 
   }
   const fresh = new Map([...failed, ...skipped].map((pair) => [JSON.stringify(pair), pair] as const));
   const lines = [...new Map([...pending.map((pair) => [JSON.stringify(pair), pair] as const), ...fresh]).values()];
+  // Queue missing cards with the other retries before paging. Even a full page of permanent failures must give them a turn.
+  const cards = lacking.next(page.rows, lines, most, at, samePerson);
+  lines.push(...cards.retry);
   for (let i = most; i < lines.length; i += most) kv.set(POSITION_NS, keyOf(tail++), lines.slice(i, i + most), at);
-  const again = lines.slice(0, most);
-  const cards = lacking.next(page.rows, again, most, at, samePerson);
   const next: Position = {
-    ...was, retry: [...again, ...cards.retry],
+    ...was, retry: lines.slice(0, most),
     ...(chats ? { chats, others: chats.next ? undefined : true } : { chats: was.chats?.epoch === page.epoch ? was.chats : undefined, others: deferred ? true : undefined, after: page.next, epoch: page.epoch, first: was.first && page.more }),
   };
   if (head < tail) next.batches = [head, tail]; else delete next.batches;
