@@ -146,6 +146,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
           noteBytes += read;
         } catch (error) { // never without its cards: it may be readable again by the time the asker takes its bytes
           sync.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
+          noteBytes += Number((error as WorkforceError)?.details?.read) || 0;
           unreadNotes++;
           later(start);
           continue;

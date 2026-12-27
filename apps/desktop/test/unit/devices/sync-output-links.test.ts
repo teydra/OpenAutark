@@ -74,7 +74,7 @@ test('an offline PC reuses a link: replacing the original note cannot lose the o
   await settle();
   assert.equal(getNotes(a.h.services, y).text, '');
   a.restart();
-  await a.sync.core.ready;
+  await a.sync.core.looked;
   await settle();
   assert.equal(await clean(a), 1, 'only the private output goes, even past the grace period for unjournalled outputs');
   assert.ok(!a.files.get(unused) && !existsSync(a.files.path(unused)));
@@ -278,7 +278,7 @@ test('a note that cannot be read just now stays behind without its row, then com
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, 'See /files/' + id);
   a.restart();
-  await a.sync.core.ready;
+  await a.sync.core.looked;
   await settle();
   const who = whoOf(a.sync.core.peer(b.id)!, b.sync.core.peer(a.id)!), epoch = a.sync.core.feed.epoch();
   const { seq } = a.sync.core.feed.get('file', key)!;
@@ -299,7 +299,7 @@ test('a note that cannot be read just now stays behind without its row, then com
 test('a folder renamed while the app was closed: its notes keep their times and still bring their cards', async (t) => {
   const { a, b } = pair(t);
   const id = await a.output('answer'), root = path.join(a.data, 'memory');
-  await a.sync.core.ready; // A closed app has no startup scan holding the folder open on Windows.
+  await a.sync.core.looked; // A closed app has no startup scan holding the folder open on Windows.
   mkdirSync(path.join(root, 'before'), { recursive: true });
   writeFileSync(path.join(root, 'before', 'note.md'), 'See /files/' + id);
   await scanChanged(a.h.db, root, Date.now() + 60_000); // the pass has seen all there is

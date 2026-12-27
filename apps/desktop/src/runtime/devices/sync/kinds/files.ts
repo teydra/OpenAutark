@@ -67,7 +67,8 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 /** The stored files named by one outgoing note. The memory watcher's index may lag the manifest (especially at start) and
  *  has no row for a note without links; then look at just this note, through the same guard as servePiece. A different
  *  version never lends its links to this one: while the note cannot be read as `sha` this throws, and it goes later, with
- *  its cards. Unlike text in memory, a manifest's own sha is not a link. `read`: the bytes this look took from the disk. */
+ *  its cards. Unlike text in memory, a manifest's own sha is not a link. `read`: the bytes this look took from the disk
+ *  (in the error's details when they were for nothing), so an answer someone waits for stays within its limit. */
 export async function memoryLinks(s: RuntimeServices, key: string, sha: string): Promise<{ ids: string[]; read: number }> {
   const none = { ids: [], read: 0 };
   const rel = relOf(key);
@@ -78,11 +79,14 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
   // Other PCs do not wait for the look through the files (looks.ts): until it comes here, the entry and the index can both
   // stand for an older text, and its cards are not this note's any more.
   const guard = new Guard(DATA.base(s.paths, rel), DATA);
-  const now = await look(guard.root, rel, entry, guard);
-  if (now === 'gone' || now === 'skip' || now.sha !== sha) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
-  const indexed = indexedBlobs(s.db, rel.slice('memory/'.length), sha);
-  if (indexed) return { ids: indexed, read: 0 };
   const file = path.join(guard.root, ...rel.split('/'));
+  const info = await guard.ok(rel) ? await lstat(file).catch(() => undefined) : undefined;
+  if (!info?.isFile() || info.size !== entry.size) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
+  // The index only for the very file the scanner saw. With another time (an entry without a ctime, a file moved away and
+  // back) the note itself is read, and only the listed text passes.
+  const same = entry.mtime === info.mtimeMs && entry.ctime === info.ctimeMs;
+  const indexed = same ? indexedBlobs(s.db, rel.slice('memory/'.length), sha) : undefined;
+  if (indexed) return { ids: indexed, read: 0 };
   const note = new NoteIds();
   let read = 0;
   while (read < entry.size && await guard.ok(rel)) {
@@ -94,7 +98,7 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
     read += bytes.length;
   }
   const ids = read === entry.size ? note.verified(sha) : undefined;
-  if (!ids) throw new WorkforceError('unavailable', 'This note is not readable as it was listed.');
+  if (!ids) throw new WorkforceError('unavailable', 'This note is not readable as it was listed.', { details: { read } });
   return { ids, read };
 }
 
