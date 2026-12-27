@@ -85,6 +85,14 @@ final class AppModel: ObservableObject {
 #else
     /// autark://shot asks first: any app or web page can open the link, so the newest screenshot goes only after the person's tap.
     @Published var confirmShot = false
+    /// The posts that wait for the person's own tap, oldest first (HeldPostsView).
+    @Published private(set) var heldPosts = [SharedPost]()
+    func refreshHeld() {
+        heldPosts = QuickCenter.inbox.held().filter { post in
+            guard let company = post.chat?.company ?? post.hold?.offer?.company else { return true }
+            return company == useLink?.chatCompany
+        }
+    }
 #endif
 
     /// The app's one model: the SwiftUI scene and the App Intents (which may launch the app in the background) share it.
@@ -213,6 +221,10 @@ final class AppModel: ObservableObject {
     func start(arguments: [String] = ProcessInfo.processInfo.arguments) {
         if started { return } // the scene's onAppear after an intent already started it (or a second appearance)
         started = true
+        if companies.currentPaired == nil { QuickCenter.selectChats(company: nil) }
+#if !APP_STORE
+        refreshHeld()
+#endif
         watchNetwork()
         DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25, execute: TempLeftovers.atLaunch()) // after the first page (24.12.2026)
         func argument(_ name: String) -> String? {
@@ -289,6 +301,12 @@ final class AppModel: ObservableObject {
         closeConnection()
         look.stop(paired)
         let companyId = companies.currentId
+        // This membership survives PC changes and re-enrolment, but not a fresh pairing (possibly another person).
+        let membership = Leaving.key(paired)
+        let chatCompany: String? = companyId.flatMap { id in
+            membership.isEmpty ? nil : Crypto.b64url(Crypto.sha256(Crypto.utf8(id + ":" + membership)))
+        }
+        QuickCenter.selectChats(company: chatCompany)
         let link = PhoneConnection(paired: paired, connector: connector, status: { [weak self] text, connected in
             onMain { self?.linkStatus(text, connected) }
         })
@@ -313,7 +331,7 @@ final class AppModel: ObservableObject {
             voiceLive = false
             bridge.link = link.pageLink
             bridge.load(origin: origin, gate: gate)
-            openUseLink(link, company: companyId)
+            openUseLink(link, company: companyId, chatCompany: chatCompany)
             screen = .page
             cancelable = false
             pushCompanies()
@@ -370,9 +388,9 @@ final class AppModel: ObservableObject {
 
     /// The app's own calls on the page's link (UseLink): the AI's questions on the Live Activity, the PCs attach lists, the device's
     /// notices, the tokens, the quick sends.
-    private func openUseLink(_ link: PhoneConnection, company: String?) {
+    private func openUseLink(_ link: PhoneConnection, company: String?, chatCompany: String?) {
         let bounds = UIScreen.main.nativeBounds
-        let use = UseLink(link: link.pageLink, model: AppModel.deviceModel(), screen: (Int(bounds.width), Int(bounds.height)))
+        let use = UseLink(link: link.pageLink, model: AppModel.deviceModel(), screen: (Int(bounds.width), Int(bounds.height)), chatCompany: chatCompany)
         let answering = PhoneUseResponder()
         answering.onReply = { [weak use] reply in use?.reply(reply) }
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
@@ -417,13 +435,22 @@ final class AppModel: ObservableObject {
 #else
             if aiConsent.agreed { QuickCenter.sendInbox(use) }
 #endif
-            spawn("autark-chat-list") { if let chats = try? QuickSend.fetchChats(use), !chats.isEmpty { QuickCenter.inbox.saveChats(chats) } }
+            spawn("autark-chat-list") {
+                guard use.chatCompany != nil, let chats = try? QuickSend.fetchChats(use) else { return }
+                onMain {
+                    guard self?.useLink === use else { return } // a late list must not replace the next company's pick
+                    QuickCenter.inbox.saveChats(chats)
+                }
+            }
         }
         LiveController.shared.tokens = tokens
         LiveController.shared.watchPush()
         liveTokens = tokens
         responder = answering
         useLink = use
+#if !APP_STORE
+        refreshHeld()
+#endif
         use.start()
     }
 
@@ -800,6 +827,7 @@ final class AppModel: ObservableObject {
 #endif
         bridge.unload()
         companies.remove(id)
+        QuickCenter.selectChats(company: nil)
         if let id = id { TalkCenter.shared.forget(company: id) }
         clearPage(key, port)
         connected = false
@@ -826,6 +854,11 @@ final class AppModel: ObservableObject {
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             TalkCenter.shared.opened(self)
+#if !APP_STORE
+            // what the share extension left while the link stayed up; a link that comes back sends it itself
+            refreshHeld()
+            if aiConsent.agreed, let use = useLink, use.isLinked { QuickCenter.sendInbox(use) }
+#endif
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
             if screen == .page, !voiceLive, ui.reloadDue { bridge.reload() }
             ui.resumed()

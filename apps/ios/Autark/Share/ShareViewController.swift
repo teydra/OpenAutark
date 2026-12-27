@@ -70,7 +70,7 @@ struct ShareCard: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(ShareCard.confirm, action: send).disabled(busy || chat == nil || inbox == nil || (text.isEmpty && files.isEmpty))
+                    Button(ShareCard.confirm, action: send).disabled(busy || chat == nil || inbox == nil || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
                 }
             }
             .task { await load() }
@@ -89,7 +89,7 @@ struct ShareCard: View {
     private func send() {
         guard let inbox = inbox, let chat = chat else { return }
         do {
-            try inbox.put(chat: chat, text: text, files: files)
+            try inbox.put(chat: chat, text: text.trimmingCharacters(in: .whitespacesAndNewlines), files: files)
             done()
         } catch {
             line = "Autark could not keep this: " + error.localizedDescription

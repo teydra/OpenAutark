@@ -15,7 +15,9 @@ public typealias Bytes = [UInt8]
 /// One error type for everything the relay core reports to the person: the text is shown as is.
 public struct AutarkError: Error, LocalizedError, CustomStringConvertible, Equatable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// The PC's word for why it refused ("not_found", "unavailable" …); nil: the error is not a PC's answer.
+    public let code: String?
+    public init(_ message: String, code: String? = nil) { self.message = message; self.code = code }
     public var errorDescription: String? { message }
     public var description: String { message }
 }

@@ -172,7 +172,10 @@ public final class PageLink {
     public func onUnlinked(_ listener: @escaping () -> Void) { lock.lock(); unlinkedListeners.append(listener); lock.unlock() }
 
     /// True while the page's frames have a channel.
-    public var linked: Bool { channels().map { !$0.isClosed } ?? false }
+    public var linked: Bool { current != nil }
+
+    /// The channel the page's frames are on right now; nil: none.
+    public var current: PeerChannel? { channels().flatMap { $0.isClosed ? nil : $0 } }
 
     // MARK: the device
 

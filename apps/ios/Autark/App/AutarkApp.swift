@@ -30,6 +30,7 @@ struct AutarkApp: App {
 #else
                 .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
                 .sheet(isPresented: $model.dictating) { DictationView(model: model) }
+                .modifier(HeldPostsPresenter(model: model))
 #endif
                 .overlay(alignment: .top) {
                     if let note = model.quickNote {
