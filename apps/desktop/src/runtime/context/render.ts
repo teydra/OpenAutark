@@ -190,7 +190,7 @@ function sizeText(bytes: number): string {
   return `${bytes} B`;
 }
 
-function mediaRow(ctx: RenderContext, fileId: string): ReturnType<MediaRepo['get']> {
+export function mediaRow(ctx: RenderContext, fileId: string): ReturnType<MediaRepo['get']> {
   try { return new MediaRepo(ctx.services.db).get(fileId); } catch { return undefined; }
 }
 
@@ -217,6 +217,7 @@ function recordingLines(ctx: RenderContext, file: Attachment, where: string, tex
   const duration = file.durationMs ?? info?.durationMs;
   const meta = [file.mime, sizeText(file.size), duration ? durationText(duration) : '', where ? `stored at ${where}` : ''].filter(Boolean).join(', ');
   const lines = [`[${kind === 'audio' ? 'Audio' : 'Video'}: ${file.name}] (${meta})`];
+  if (kind === 'video') lines[0] += ` (For the complete video use media.view with file: ${file.fileId} and video: true, then follow next. For more detail use fps; sound depends on the model.)`;
   const n = ctx.heard?.get(file.fileId);
   if (n !== undefined) return { lines: [...lines, `(recording ${n}: attached as audio – heard by me, so its transcript is left out here)`], pending: false }; // 2.1.84
   const heard = texts?.text(file);

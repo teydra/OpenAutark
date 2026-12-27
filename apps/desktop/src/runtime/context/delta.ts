@@ -28,6 +28,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { videosOf, type ChatVideo } from './video-input.ts';
 import { leftOutWords, voiceRecordings, type VoiceRecording } from './voice-input.ts';
 
 
@@ -52,6 +53,8 @@ export interface DeltaResult {
   shown?: string[];
   /** The recordings of the shown voice messages (owner 20.12.2026: a model that hears gets them as audio). */
   voice?: VoiceRecording[];
+  /** Videos on people's shown lines for a small automatic preview (video-input.ts). */
+  videos?: ChatVideo[];
 }
 
 export function renderContext(services: RuntimeServices, agentId: string): RenderContext {
@@ -182,6 +185,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   const said = new Set(visible.filter((message) => shown.includes(message.id)).map((message) => message.seq));
   // 2.1.84: each heard one carries the words its line leaves out, for wherever its sound does not go (voice-input.ts)
   const bySeq = new Map(visible.map((message) => [message.seq, message]));
+  const videos = videosOf(ctx, visible, said);
   const voice = recordings.filter((recording) => said.has(recording.seq)).map((recording) => {
     const message = recording.n === undefined ? undefined : bySeq.get(recording.seq);
     const words = message ? leftOutWords(ctx, message, texts).get(recording.fileId) : undefined;
@@ -190,6 +194,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   return {
     ...(brief ? { setupBrief: brief } : {}),
     text: [...(skippedNote ? [skippedNote] : []), ...kept, ...(asks ? [asks] : [])].join('\n'), images: freshLines.images, lastSeq, shown,
+    ...(videos.length ? { videos } : {}),
     ...(voice.length ? { voice } : {}),
   };
 }
