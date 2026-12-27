@@ -82,12 +82,35 @@ test('a colleague who joins a thread later never reads a line quoted there from 
   assert.deepEqual(r.kept(taskId), [PRIVATE], 'the agent\'s own to-do from his 1:1: whole');
   await r.services.tasks.give(taskId, anna.person.id, HUMAN_ID);
   assert.ok(r.chats.members(taskId).some((member) => member.memberId === anna.person.id && !member.leftAt), 'Anna joined the thread');
-  assert.deepEqual(r.kept(taskId), [LINE_ELSEWHERE], 'before she joined, the line gave way to its link');
+  assert.deepEqual(r.kept(taskId), [LINE_ELSEWHERE], 'the line gave way to its link');
   const quote = r.chats.messages(taskId, { limit: 50 }).find((message) => message.meta.status?.details?.quote)!.meta.status!.details!.quote as { messageId: string };
   assert.equal(quote.messageId, line.id, 'the link still names the line');
   const seen = await anna.client.call<unknown[]>('messages.list', { conversationId: taskId });
   assert.ok(seen.length > 0, 'she reads the thread');
   assert.ok(!JSON.stringify(seen).includes('PRIVAT'), 'her view holds none of his words');
+});
+
+test('the same whoever adds her to the room, however old the line is; a change that is refused takes no words back', async (t) => {
+  const r = rig(t);
+  const anna = await r.join('Anna');
+  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
+  r.chats.send({ conversationId: own.id, authorId: HUMAN_ID, body: PRIVATE });
+  const quoted = (id: string) => r.db.all<{ text: string }>(
+    `SELECT json_extract(meta, '$.status.text') AS text FROM messages WHERE conversation_id = ? AND json_extract(meta, '$.status.details.quote') IS NOT NULL`, [id]).map((row) => row.text);
+  const doors: [string, (id: string, add: string[]) => unknown][] = [
+    ['the owner', (id, add) => r.owner.call('chats.members', { id, add })],
+    ['an agent', async (id, add) => r.chats.setMembers(id, { add }, 'ag_research')], // where its chat.update ends
+  ];
+  for (const [who, door] of doors) {
+    const taskId = JSON.parse(await r.run('tasks.add', { title: `Intro aufnehmen: ${who}` }, r.ctx(own.id))).taskId as string;
+    for (let n = 0; n < 501; n += 1) r.chats.send({ conversationId: taskId, authorId: 'ag_research', body: `Take ${n}` });
+    await assert.rejects(async () => door(taskId, [anna.person.id, 'ag_nobody']), /Agent not found/);
+    assert.deepEqual(quoted(taskId), [PRIVATE], `${who}: refused, so nothing changed`);
+    await door(taskId, [anna.person.id]);
+    assert.ok(r.chats.members(taskId).some((member) => member.memberId === anna.person.id), `${who}: she is in the room`);
+    assert.deepEqual(quoted(taskId), [LINE_ELSEWHERE], who);
+    assert.equal(JSON.stringify(await anna.client.call('messages.list', { conversationId: taskId })).includes('PRIVAT'), false, who);
+  }
 });
 
 test('an agent\'s own task quotes the person\'s line too, but that is no request: its start keeps the agent\'s title', async (t) => {

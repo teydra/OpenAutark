@@ -10,6 +10,7 @@ import { compact, nul } from '../store/rows.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
 import { chatRefOf } from '../../shared/model/chat-ref.ts';
 import { toConversation, toMember } from '../../shared/model/from-row.ts';
+import { sharedSql } from './shared-rooms.ts';
 
 type Row = Record<string, unknown>;
 
@@ -261,12 +262,13 @@ export class ConversationRepo {
     );
   }
 
-  /** Which of `ids` are tasks' rooms: a task has that id (rebuild tasks P1 – never the id's form). */
-  taskRooms(ids: string[]): Set<string> {
-    const out = new Set<string>();
+  /** Which of `ids` are tasks' rooms, as their summary says it: a task has that id (rebuild tasks P1 – never the id's form); `shared`: two or more agents write in it (chat/shared-rooms.ts) – then with the task's title, as a window lists it and may hold no copy of an older task. */
+  taskRooms(ids: string[]): Map<string, { task: true; shared?: true; displayTitle?: string }> {
+    const out = new Map<string, { task: true; shared?: true; displayTitle?: string }>();
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500);
-      for (const row of this.db.all<Row>(`SELECT id FROM tasks WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk)) out.add(String(row.id));
+      const rows = this.db.all<Row>(`SELECT t.id, t.title, ${sharedSql('t.id')} AS shared FROM tasks t WHERE t.id IN (${chunk.map(() => '?').join(',')})`, chunk);
+      for (const row of rows) out.set(String(row.id), row.shared ? { task: true, shared: true, displayTitle: String(row.title) } : { task: true });
     }
     return out;
   }

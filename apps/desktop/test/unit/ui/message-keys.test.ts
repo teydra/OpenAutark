@@ -66,7 +66,8 @@ test('Save as secret and a marked piece call secrets.fromMessage; a send with ne
 
 test('the message shows the masked text and the line; the menu offers Save as secret for a marked piece; send notes stored keys', () => {
   const item = read('src/ui/chat/MessageItem.tsx');
-  assert.match(item, /<MessageBody message=\{visible\} \/>/);
+  assert.match(item, /const said = useMemo\(\(\) => \(finished \? \{ \.\.\.visible, body: finishedWords\(visible\.body\) \} : visible\)/);
+  assert.match(item, /<MessageBody message=\{said\} \/>/);
   assert.match(item, /keys\.length > 0 && !editing && <KeysLine/);
   assert.match(item, /class="text-button message-keys-show"/, 'Show and Hide share one fixed cell');
   assert.match(read('src/ui/chat/MessageActions.tsx'), /markedSecret\(message, selected\)[\s\S]{0,120}'Save as secret'/);

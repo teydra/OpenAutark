@@ -97,9 +97,9 @@ export function viewMessage(self: string, message: Message, nameOf?: (id: string
  * follow the person's cursor and visible time.
  */
 export function viewSummary(
-  self: string, summary: ConversationSummary, own: { unread: number; important?: number; from: number }, nameOf?: (id: string) => string | undefined,
+  self: string, summary: ConversationSummary, own: { unread: number; important?: number; finished?: true; from: number }, nameOf?: (id: string) => string | undefined,
 ): ConversationSummary {
-  const { draft: _draft, importantUnread: _important, ...rest } = summary; // the owner's counts are not the person's
+  const { draft: _draft, importantUnread: _important, finished: _finished, note: _note, ...rest } = summary; // the owner's counts are not the person's
   const view: ConversationSummary = {
     ...rest,
     createdBy: viewId(self, summary.createdBy),
@@ -111,6 +111,8 @@ export function viewSummary(
   if ((own.important ?? 0) > 0) view.importantUnread = own.important;
   if (summary.last && summary.last.createdAt >= own.from) view.last = viewMessage(self, summary.last, nameOf);
   else delete view.last;
+  if (own.finished) view.finished = true;
+  if (summary.note && summary.note.createdAt >= own.from) view.note = viewMessage(self, summary.note, nameOf);
   return view;
 }
 

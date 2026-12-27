@@ -19,6 +19,7 @@ import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Message } from '../../shared/model/chat.ts';
 import { previewable } from '../../shared/model/call.ts';
+import { isNote } from '../../shared/text/chat-marks.ts';
 import { rpc } from './rpc.ts';
 import { conversationMap, currentRef } from './chat-map.ts';
 import { session, sessionConfirmed } from './session.ts';
@@ -57,6 +58,14 @@ export function newestLine(conversationId: string): Message | undefined {
   const list = messages.get(conversationId)?.value;
   if (!list) return undefined;
   for (let i = list.length - 1; i >= 0; i--) if (previewable(list[i])) return list[i];
+  return undefined;
+}
+
+/** The newest silent message of an agent that came after that line: the list shows its words, while the row's time and place stay (shared/text/chat-marks.ts isNote). Reactive. */
+export function newestNote(conversationId: string): Message | undefined {
+  void listsVersion.value;
+  const list = messages.get(conversationId)?.value ?? [];
+  for (let i = list.length - 1; i >= 0 && !previewable(list[i]); i--) if (isNote(list[i])) return list[i];
   return undefined;
 }
 

@@ -71,20 +71,28 @@ export interface Conversation {
 
 /** List row projection: what the chat list needs without loading messages. */
 export interface ConversationSummary extends Conversation {
+  /** This viewer may read another CEO's chat by id but it never becomes one of their own. */
+  readOnly?: boolean;
   members: Member[];
   unread: number;
   /** B-041: how many of the unread messages are marked important (priority 'important'); left out when none. */
   importantUnread?: number;
+  /** The unread messages say "finished, nothing to do" (shared/text/chat-marks.ts onlyFinished): the list shows the green mark instead of the number. */
+  finished?: true;
   /**
    * Einfach-Runde 29.11.2026: the newest non-silent row of the chat, whole – the row `messages.list` returns. A client puts it
    * into the chat's line list and reads every preview from that list; it keeps no second copy of the line (ui/lib/store.ts).
    */
   last?: Message;
-  /** A task's room: a task with this id exists (computed by the runtime, chat/service.ts – never read from the id's form). */
+  /** The newest silent message of an agent (chat-marks.ts isNote) when it is newer than `last`: its first sentence is the preview; the row's time and place stay. */
+  note?: Message;
+  /** A task's room: a task with this id exists (computed by the runtime, chat/summaries.ts – never read from the id's form). */
   task?: true;
+  /** An agent-only task room two or more agents write in (runtime/chat/shared-rooms.ts): the window lists it under "Team activity". */
+  shared?: true;
   openTasks: number;
   draft?: string;
-  /** chats.list and chats.get only: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle). */
+  /** chats.list and chats.get: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle; a task's room: the task's title). A `shared` room always carries it. */
   displayTitle?: string;
 }
 
@@ -147,6 +155,7 @@ export interface MessageMeta {
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   level?: 'normal' | 'push' | 'quiet'; // an agent's line: the level it asked for (agents/chat-line.ts) – `silent` alone also marks a task room's normal line
+  finished?: boolean; // an agent's line that says its work is finished and nothing is left for the person (shared/text/chat-marks.ts)
   [key: string]: unknown;
 }
 

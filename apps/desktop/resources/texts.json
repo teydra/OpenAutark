@@ -455,9 +455,9 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 14,
-   "sha256": "993821a0cee58b4ad8e92ef21eccdf55c4990751758ca16c256e42f55d1bb10d",
-   "minApp": "0.3.75",
+   "v": 16,
+   "sha256": "f87836697d0d840144c46ef53efa3d3bff0e92fa887654faf6cf324324f33b20",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "chat.read",
     "chat.send",
@@ -466,9 +466,9 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 3,
-   "sha256": "5d603fdb55d82ac7cfd66aacf8e407c17903ab0f6a755e3b5e7fa1c827daa23c",
-   "minApp": "0.3.75",
+   "v": 4,
+   "sha256": "1ab9f186878be2c9ca95a72ac93af28f262f22aa8cbac5790bdc5b30e26c4bf1",
+   "minApp": "0.3.76-beta.11",
    "uses": [
     "agents.list",
     "agents.split",
@@ -476,11 +476,14 @@
     "call.leave",
     "call.ring",
     "call.show",
+    "chat.list",
     "chat.open",
+    "chat.send",
     "chat.update",
     "knowledge.open",
     "memory.write",
     "people.list",
+    "tasks.list",
     "tasks.save"
    ]
   },

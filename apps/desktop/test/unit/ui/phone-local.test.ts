@@ -143,6 +143,32 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the read mark arrived as a unit');
 });
 
+// 26.12.2026: the phone's Team activity lists a task's room two agents write in – by the PC's rule, over its own lines.
+test('a task\'s room is shared on the phone when it is on the PC: with the second agent\'s line', async (t) => {
+  asPhone(t);
+  const net = new Net();
+  const { a } = office(net);
+  const tom = agent('ag_tom', 'Tom', { deviceId: 'dev_a' });
+  a.h.org.add(tom);
+  new AgentRepo(a.h.db).save(tom);
+  const task = a.h.tasks.create({ title: 'Cut the launch video', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_mara' });
+  a.h.chats.create({ id: task.id, title: '', agentIds: ['ag_tom', 'ag_mara'], humans: false, createdBy: 'ag_mara' }); // the task's room (tasks/thread.ts)
+  const say = (authorId: string) => { a.h.clock.advance(1_000); a.h.chats.send({ conversationId: task.id, authorId, authorKind: 'agent', body: `A line from ${authorId}` }); };
+  say('ag_tom');
+  const units = phoneOn(net, a, memoryBackend());
+  await units.pull();
+  const page = new LocalPage(units);
+  t.after(() => page.stop());
+  await page.start();
+  const both = () => [conversationMap.peek().get(task.id)?.shared, a.h.chats.summary(task.id).shared];
+  assert.equal(conversationMap.peek().get(task.id)?.task, true);
+  assert.deepEqual(both(), [undefined, undefined], 'one agent wrote');
+  say('ag_mara');
+  await units.pull();
+  assert.deepEqual(both(), [true, true]);
+  assert.equal(conversationMap.peek().get(task.id)?.displayTitle, task.title);
+});
+
 // FCMXDOK0 (08.12.2026): "when I go into the chat and come out again, the 1 is still there; on the laptop it's gone" – the
 // phone showed its read only once the PC's 'reads' unit came back, and its sync link is often down for minutes.
 test('a chat read on the phone shows 0 there at once – also while the sync link is down; the PC gets the mark, and its unit changes nothing', async (t) => {

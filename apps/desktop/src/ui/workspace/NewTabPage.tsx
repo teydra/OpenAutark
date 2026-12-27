@@ -12,12 +12,14 @@
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { sidebarChat } from '../../shared/text/chat-sections.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
-import { shownConversationId, agents, conversations, isMobile } from '../lib/store.ts';
+import { shownConversationId, agents, conversationMap, conversations, isMobile } from '../lib/store.ts';
 import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { AgentAvatar, EmptyState, Icon, type IconName } from '../lib/ui.tsx';
@@ -64,10 +66,22 @@ function PcCells(props: { id: string; space: string }) {
   );
 }
 
+function notesChat(chat: ConversationSummary): boolean {
+  return sidebarChat(chat) && canOpenChat(chat.id) && !isTaskRoom(chat);
+}
+
 function ChatList(props: { id: string; space: string }) {
-  const chats = conversations.value.filter((chat) => canOpenChat(chat.id) && !isTaskRoom(chat)).sort(byActivity).slice(0, 40);
+  const viewer = session.value;
+  const chats = conversations.value.filter(notesChat).sort(byActivity).slice(0, 40);
   if (!chats.length) return <EmptyState><NotLoaded>No chats yet.</NotLoaded></EmptyState>;
-  return <ul class="new-tab-list">{chats.map((chat) => <Row key={chat.id} icon="file-text" label={chatTitle(chat)} onClick={() => openPanel({ kind: 'notes', conversationId: chat.id }, props.id, props.space)} />)}</ul>;
+  return <ul class="new-tab-list">{chats.map((chat) => {
+    const label = chatTitle(chat);
+    return <Row key={chat.id} icon="file-text" label={label} onClick={() => {
+      const now = conversationMap.peek().get(chat.id);
+      if (viewer !== session.peek() || !now || !notesChat(now) || chatTitle(now) !== label) return;
+      openPanel({ kind: 'notes', conversationId: now.id }, props.id, props.space);
+    }} />;
+  })}</ul>;
 }
 
 function AgentList(props: { id: string; space: string }) {

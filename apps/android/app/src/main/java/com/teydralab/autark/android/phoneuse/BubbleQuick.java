@@ -76,7 +76,7 @@ final class BubbleQuick {
         return count;
     }
 
-    /** messages.list's answer: the words of the newest important message someone else wrote (no silent, status or streaming line), or null. */
+    /** messages.list's answer: the words of the newest important message someone else wrote (no silent, status, streaming or finished line), or null. */
     static String newest(Object messages) {
         if (!(messages instanceof List)) return null;
         Map<?, ?> best = null;
@@ -85,6 +85,8 @@ final class BubbleQuick {
             Map<?, ?> message = (Map<?, ?>) entry;
             if (!"important".equals(message.get("priority")) || Boolean.TRUE.equals(message.get("silent"))) continue;
             if ("status".equals(message.get("kind")) || "human".equals(message.get("authorKind")) || "streaming".equals(message.get("state"))) continue;
+            Object meta = message.get("meta"); // marked finished: nothing in it is left for the person, and importantUnread does not count it
+            if (meta instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) meta).get("finished"))) continue;
             if (best == null || number(message.get("seq")) > number(best.get("seq"))) best = message;
         }
         if (best == null) return null;
