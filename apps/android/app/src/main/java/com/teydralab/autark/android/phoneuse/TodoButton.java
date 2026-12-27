@@ -6012,7 +6012,7 @@ final class TodoButton {
 
     /**
      * Auto (CEO 15.12.2026, chat #83): the PC picks the chat from the words in the draft (calls.auto) and posts them there;
-     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before – except
+     * the call then opens in that chat and the words leave the draft. An explicit no-pick: the head's chat, as before – except
      * for words that were said to Call (Stanislaus, 22.12.2026: "da will ich lieber sagen können, wen ich anrufen will"):
      * someone was named, so another chat would be the wrong person. Then the chooser asks back and Call listens again.
      */
@@ -6023,20 +6023,25 @@ final class TodoButton {
         say(null); // no line while the PC picks (20.12.2026: no explanations)
         try {
             quickWork.execute(() -> {
-                String[] picked = null;
+                BubbleTarget.AutoPick picked = BubbleTarget.REFUSED;
                 try {
                     picked = BubbleTarget.autoPick(link.request("calls.auto", Json.map("words", words), QUICK_MS));
                 } catch (UseLink.Refused refused) {
-                    picked = null;
+                    // A stale destination can refuse the post. Never call the head in its place.
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();
                 } catch (RuntimeException error) {
                     android.util.Log.w("autark", "bubble auto call failed: " + error.getClass().getName());
                 }
-                String[] chat = picked;
+                BubbleTarget.AutoPick chat = picked;
                 main.post(() -> {
                     seeking = false;
-                    if (closed) return;
+                    if (closed || link != UseLink.linked()) return;
+                    if (chat == BubbleTarget.REFUSED) {
+                        say("This chat cannot be called.");
+                        if (pick != null && pick.getVisibility() != View.VISIBLE && !locked()) togglePick();
+                        return;
+                    }
                     if (BubbleTarget.asksBack(spoken, chat)) {
                         if (words() != null && words.equals(currentText().trim())) setText(""); // else the next tap would not listen
                         say(BubbleTarget.whom(words));
@@ -6044,16 +6049,30 @@ final class TodoButton {
                         return;
                     }
                     if (chat != null) {
-                        headId = chat[0];
-                        if (chat[1] != null) headTitle = chat[1];
-                        headGone = false;
                         if (words() != null && words.equals(currentText().trim())) setText(""); // they are in that chat now
+                        callPicked(link, chat);
+                        return;
                     }
                     autoOnce = true;
                     call();
                 });
             });
         } catch (RuntimeException shutDown) { seeking = false; }
+    }
+
+    /** A later head selection may never replace the PC's pick, even if the phone locked during the lookup. */
+    private void callPicked(UseLink link, BubbleTarget.AutoPick chat) {
+        if (closed || busy || link != UseLink.linked() || chat.route == null) return;
+        spokenCall = false;
+        if (DotCall.PHONE.active()) { say("A call is already running."); return; }
+        if (locked()) {
+            say("Unlock the phone, then the call starts.");
+            whenOpen(() -> { if (root != null) callPicked(link, chat); });
+            return;
+        }
+        if (!Mic.allowed(service)) { withMic(() -> callPicked(link, chat)); return; }
+        if (!link.reachable()) { say(UseLink.UNLINKED); callFailure(link.origin(), chat.id, "device unreachable"); return; }
+        startCall(link, chat.id, chat.name, chat.route, look == Look.PANEL && !locked());
     }
 
     /**

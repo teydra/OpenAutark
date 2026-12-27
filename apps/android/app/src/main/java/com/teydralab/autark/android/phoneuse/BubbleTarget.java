@@ -15,6 +15,7 @@
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.PhoneRoutes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -94,17 +95,27 @@ public final class BubbleTarget {
         return touched > 0 && spokeAt <= 0 && now - touched >= CALL_CHOOSING_MS;
     }
 
-    /** calls.auto's answer {conversationId, name} as {id, name} (name may be null), or null: no pick. */
-    static String[] autoPick(Object answer) {
-        if (!(answer instanceof Map)) return null;
-        Object id = ((Map<?, ?>) answer).get("conversationId");
-        if (!(id instanceof String) || ((String) id).isEmpty()) return null;
-        Object name = ((Map<?, ?>) answer).get("name");
-        return new String[] { (String) id, name instanceof String && !((String) name).trim().isEmpty() ? ((String) name).trim() : null };
+    /** A pick keeps its route across unlock and microphone permission. Only a null answer means no pick. */
+    static final class AutoPick {
+        final String id, name, route;
+        AutoPick(String id, String name, String route) { this.id = id; this.name = name; this.route = route; }
+    }
+    static final AutoPick REFUSED = new AutoPick(null, null, null);
+
+    static AutoPick autoPick(Object answer) {
+        if (answer == null) return null;
+        if (!(answer instanceof Map)) return REFUSED;
+        Map<?, ?> picked = (Map<?, ?>) answer;
+        Object id = picked.get("conversationId"), name = picked.get("name"), ref = picked.get("chatRef");
+        if (!(id instanceof String) || (picked.containsKey("chatRef") && !(ref instanceof String))) return REFUSED;
+        String route = PhoneRoutes.spoken((String) id, (String) ref);
+        if (route == null) return REFUSED;
+        String title = name instanceof String ? ((String) name).trim() : "";
+        return new AutoPick((String) id, title.isEmpty() ? null : title, route);
     }
 
     /** Whether Call asks back instead of ringing the head's chat: the words were said to it, and they fit nobody it knows. */
-    static boolean asksBack(boolean spoken, String[] pick) {
+    static boolean asksBack(boolean spoken, AutoPick pick) {
         return spoken && pick == null;
     }
 

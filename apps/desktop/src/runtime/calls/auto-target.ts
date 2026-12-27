@@ -15,7 +15,7 @@ type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<
 
 /** `people`: somebody else than the person and their agents is in it. */
 export interface CallTarget { id: string; chatRef?: string; name: string; label: string; room?: boolean; people?: true }
-export interface AutoPick { conversationId: string; name: string; why: string }
+export interface AutoPick { conversationId: string; chatRef?: string; name: string; why: string }
 
 const PICK_TIMEOUT_MS = 8_000;
 const QUESTION = 'Which chat should this voice call go to?';
@@ -78,5 +78,5 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
   }
   if (!pick || here?.aborted) return undefined;
   if (!pick.room) s.chats.send({ conversationId: pick.id, ...(pick.chatRef ? { chatRef: pick.chatRef } : {}), body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
-  return { conversationId: pick.id, name: pick.name, why };
+  return { conversationId: pick.id, ...(pick.chatRef !== undefined ? { chatRef: pick.chatRef } : {}), name: pick.name, why };
 }
