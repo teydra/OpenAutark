@@ -34,10 +34,10 @@ export function memberName(s: NameDeps, id: string): string | undefined {
 }
 
 /** The title of chat `conversationId` for `viewerId` (see displayTitle); '' when the chat is unknown or nothing names it. */
-export function chatTitleFor(s: TitleDeps, conversationId: string, viewerId: string): string {
+export function chatTitleFor(s: TitleDeps, conversationId: string, viewerId: string, humanName?: string): string {
   const task = s.tasks?.get(conversationId); // a task's room: a task has its id (rebuild tasks P1)
   if (task) return task.title;
   const chat = s.chats.get(conversationId);
   if (!chat) return '';
-  return displayTitle(chat, s.chats.members(conversationId), viewerId, (id) => memberName(s, id));
+  return displayTitle(chat, s.chats.members(conversationId), viewerId, (id) => id === HUMAN_ID && humanName ? humanName : memberName(s, id));
 }
