@@ -391,3 +391,36 @@ for (const together of [true, false]) test(`deleting the shared task removes bot
   assert.equal(refOn(a, id), undefined);
   for (const pc of [a, b]) assert.equal(pc.h.db.get("SELECT 1 FROM kv WHERE ns = 'sync.room'"), undefined);
 });
+
+test('removing a message still reaches a PC that took the other opening of the same task', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b'), c = makePc(net, 'dev_c');
+  joinToday(a, b);
+  link(b, c);
+  link(a, c);
+  await settled();
+  net.up = false;
+  const { id } = b.h.tasks.create({ title: 'Paint', assigneeKind: 'human', createdBy: 'human' });
+  const task = await b.sync.core.itemOf('tasks', id);
+  assert.ok(task);
+  await a.sync.receive([task], b.id);
+  await c.sync.receive([task], b.id);
+  const first = threadOf(a.h.services, id);
+  const second = threadOf(b.h.services, id);
+  const message = say(b, id, 'Blue');
+  const room = await b.sync.core.itemOf('conversations', id);
+  const line = await b.sync.core.itemOf('messages', message.id);
+  const winner = await a.sync.core.itemOf('conversations', id);
+  assert.ok(room && line && winner);
+  await c.sync.receive([room, line], b.id);
+  assert.equal(refOn(c, id), second.chatRef);
+  await c.sync.receive([{ ...winner, l: winner.l + 100 }], a.id);
+  assert.equal(refOn(c, id), first.chatRef);
+  assert.deepEqual(said(c, id), ['Blue']);
+  await b.h.chats.removeMessage(message.id, 'human');
+  const { rows } = await b.sync.core.serve({ who: ['human:ceo', 'human:ceo'] }, c.id);
+  const drop = rows.find(row => row.k === 'messages' && row.id === message.id && !row.s);
+  assert.ok(drop);
+  await c.sync.receive([drop], b.id);
+  assert.deepEqual(said(c, id), []);
+});

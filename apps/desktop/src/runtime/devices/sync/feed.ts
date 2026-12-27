@@ -263,11 +263,13 @@ export class Feed {
       "DELETE FROM kv WHERE ns = 'sync.room' AND key = (SELECT chat_ref FROM conversations WHERE id = NEW.id);");
     trigger('feed_room_changed', 'AFTER UPDATE OF chat_ref ON main.conversations WHEN OLD.chat_ref <> NEW.chat_ref',
       "DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;");
+    // A standalone child removal needs the same proof as a cascade, even if the other PC
+    // has since adopted a different opening of this task.
+    const identity = (row: 'OLD' | 'c') => `'chat:' || ${row}.created_at || ':' || ${row}.chat_ref || COALESCE(
+      (SELECT ':' || created_at FROM tasks WHERE id = ${row}.id),
+      (SELECT ':' || value FROM kv WHERE ns = 'sync.room' AND key = ${row}.chat_ref), '')`;
     trigger('feed_chat_removal', 'BEFORE DELETE ON main.conversations',
-      `UPDATE feed SET h = 'chat:' || OLD.created_at || ':' || OLD.chat_ref || COALESCE(
-         (SELECT ':' || created_at FROM tasks WHERE id = OLD.id),
-         (SELECT ':' || value FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref), '')
-       WHERE kind = 'conversations' AND id = OLD.id;
+      `UPDATE feed SET h = ${identity('OLD')} WHERE kind = 'conversations' AND id = OLD.id;
        DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;`);
     for (const table of TABLES) {
       const key = table.key ?? 'id';
@@ -279,7 +281,7 @@ export class Feed {
       const removed = table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1);
       const chatMark = table.name === 'messages' || table.name === 'chat_notes'
         ? `UPDATE feed SET h = COALESCE(
-             (SELECT 'chat:' || created_at || ':' || chat_ref FROM conversations WHERE id = OLD.conversation_id),
+             (SELECT ${identity('c')} FROM conversations c WHERE c.id = OLD.conversation_id),
              (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
            WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
       trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + chatMark);
