@@ -115,12 +115,12 @@ for (const { body } of examples.loads as { body: Load }[]) {
     desk.numbers.put({ list: 'users', entry: { ...desk.numbers.user(user)!, ref: 'per_other00000', name: 'Other', role: 'member' } });
     const moved = place()!.user;
     assert.deepEqual([desk.numbers.user(user)?.ref, moved === user], ['per_other00000', false]);
-    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [user, ref]);
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [user, ref!]);
     assert.throws(state.undo!, /place changed/, 'it belongs to somebody else now');
-    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [99, ref]);
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [99, ref!]);
     assert.throws(state.undo!, /place changed/, 'nobody knows whose it is');
     assert.equal(place()!.removedAt, undefined);
-    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [moved, ref]);
+    desk.db.run('UPDATE devices SET user_n = ? WHERE id = ?', [moved, ref!]);
     state.undo!();
     assert.ok(place()!.removedAt !== undefined);
   });
@@ -131,10 +131,10 @@ for (const { body } of examples.loads as { body: Load }[]) {
     desk.db.run('CREATE TRIGGER stays BEFORE UPDATE OF revoked_at ON devices BEGIN SELECT RAISE(IGNORE); END');
     assert.throws(state.undo!, /still stands/);
     desk.db.run('DROP TRIGGER stays');
-    desk.db.run('UPDATE devices SET added_at = added_at + 1 WHERE id = ?', [place()!.ref]);
+    desk.db.run('UPDATE devices SET added_at = added_at + 1 WHERE id = ?', [place()!.ref!]);
     assert.throws(state.undo!, /place changed/, 'somebody added it again: that is not this place');
     assert.equal(place()!.removedAt, undefined);
-    desk.db.run('UPDATE devices SET added_at = added_at - 1 WHERE id = ?', [place()!.ref]);
+    desk.db.run('UPDATE devices SET added_at = added_at - 1 WHERE id = ?', [place()!.ref!]);
     state.undo!();
     assert.ok(place()!.removedAt !== undefined);
   });
