@@ -79,10 +79,10 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await go('#/settings/team');
     await page.waitForURL(/#\/settings\/team$/);
 
-    // "+": no "New agent" field, no name-only person – one row opens the small window with the Company ID
+    // New agent is separate from adding a person via the Company ID.
     const add = page.locator('.team-nav:visible').getByRole('button', { name: /^Add a person/ });
     await add.waitFor();
-    assert.equal(await page.getByLabel('New agent – its role').count(), 0, 'no New agent field');
+    await page.locator('.team-nav:visible').getByRole('button', { name: 'New agent', exact: true }).waitFor();
     assert.equal(await page.getByLabel('New person – their name').count(), 0, 'no name-only person field');
     assert.equal(await page.getByRole('dialog').count(), 0, 'nothing is open before the click');
     await add.click();

@@ -1,15 +1,15 @@
-// The renderer no longer offers manual topic/group creation. Keep the boundary narrow:
-// meetings still need a room, agents their tool, and direct callers their existing 1:1.
-// The desktop and phone window tests cover the rendered Chats list and command palette.
+// The list starts fresh chats; Message, meetings and the command palette keep their separate roles.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const source = (path: string) => readFileSync(new URL('../../../src/' + path, import.meta.url), 'utf8');
 
-test('manual chat commands are absent even for a session allowed to create rooms', () => {
+test('new chats start in the chat list, not in the palette or the details', () => {
+  assert.match(source('ui/chat/ChatList.tsx'), /<CreateButtons \/>/);
+  assert.match(source('ui/chat/CreateButtons.tsx'), /rpc\.call\('chats\.create'/);
   for (const path of [
-    'chat/ChatList.tsx', 'chat/details/Members.tsx', 'chat/direct.ts', 'shell/CommandPalette.tsx',
+    'chat/details/Members.tsx', 'chat/direct.ts', 'shell/CommandPalette.tsx',
     'shell/Shell.tsx', 'team/menus.ts', 'team/Profile.tsx', 'team/AgentView.tsx', 'team/PersonView.tsx',
   ]) {
     assert.doesNotMatch(source('ui/' + path), /New chat|Start a group with them|newChatOpen|mod\+n|['"]chats\.create['"]/, path);
