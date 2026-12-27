@@ -207,8 +207,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const keptBy = (text: string, reading: SpokenReading, target?: CallTarget, others: readonly CallTarget[] = []) => {
     if (!reading.back && !input.places) return '';
     const own = pieces(text), among = target ? [target] : [];
-    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0);
-    const order = orderForDraft(own, Math.max(0, from));
+    const from = own.findLastIndex((piece) => heardNames(plain(piece), among).length > 0), order = orderForDraft(own, Math.max(0, from));
     return !reading.back && (!order || saysMore(order, [...among, ...others])) ? text : keptOf(text, reading, target);
   };
   /** The call the model is sure of – unless nobody can hear which of two was meant. What they are to be told stays on the phone: "Call Thomas and tell him that the offer is ready." */
