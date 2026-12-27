@@ -15,7 +15,10 @@ import type { Links } from '../../../src/runtime/person/links.ts';
 import { OwnDevices } from '../../../src/runtime/person/own-devices.ts';
 import { DB_FILE } from '../../../src/runtime/portability/backup.ts';
 import { ANNA, BEN, folder, root } from './app.ts';
-import { net, people } from './lines-net.ts';
+import { userEntries } from '../../../src/runtime/numbers/entries.ts';
+import { selfNumbers } from '../../../src/runtime/numbers/store.ts';
+import { company, first } from '../numbers/rig.ts';
+import { net, people, site } from './lines-net.ts';
 import { meet, removes, type Pc } from './pcs.ts';
 
 function identity() {
@@ -209,4 +212,48 @@ test('removed here: the last rows and pictures go, even before the next round', 
   next.open();
   assert.equal(next.rows.size, 0);
   assert.equal(next.picture(row.digest!), undefined);
+});
+
+test('after laptop joins office by My ID, both offer their separate company, for a member and a second CEO', async (t) => {
+  const office = profile(t);
+  const laptop = profile(t);
+  // Before these PCs meet, each company has its own CEO and this person as its second human.
+  function separate(dir: string, role: 'member' | 'ceo') {
+    const key = identity().key;
+    const db = company({ self: first, pcs: [{ id: first, name: 'PC', personId: 'per_anna0001' }], phones: [] });
+    try {
+      db.run("UPDATE people SET scopes = json_set(scopes, '$.role', ?) WHERE id = 'per_anna0001'", [role]);
+      db.run("INSERT INTO kv VALUES ('company', 'key', ?, 1)", [JSON.stringify({ pub: key })]);
+      const mine = selfNumbers(db)!.user;
+      const users = userEntries(db, undefined, mine);
+      assert.equal(users.find(({ n }) => n === mine)?.role, role);
+      assert.equal(users.filter((user) => user.role === 'ceo').length, role === 'ceo' ? 2 : 1);
+      db.run('VACUUM INTO ?', [path.join(dir, DB_FILE)]);
+      return key;
+    } finally { db.close(); }
+  }
+  const a = separate(office.dataDir, 'member');
+  const b = separate(laptop.dataDir, 'ceo');
+  const pcs = await people(t, ['office'], ['laptop', 'office']);
+  const wire = net();
+  function open(pc: Pc, { app }: ReturnType<typeof profile>) {
+    const { store } = pc;
+    const own = new OwnDevices();
+    const { links, on } = site(t, wire, pc, own.kinds);
+    const timers = wire.time.timers;
+    own.attach({ app, timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => links });
+    on.noted = () => own.noted();
+    const myId = { links, sign: (data: Uint8Array) => pc.speaker.sign(data) };
+    const rows = new PersonCompanies({ own, timers, person: ANNA, app, store, myId, identity: identity() });
+    t.after(() => { rows.stop(); own.close(); });
+    return { links, menu: () => rows.menu().map(({ key, off }) => [key, !!off]) };
+  }
+  const left = open(pcs.office!, office);
+  const right = open(pcs.laptop!, laptop);
+  assert.deepEqual([left.menu(), right.menu()], [[], []]);
+  left.links.reach();
+  right.links.reach();
+  await wire.pass(10 * ROUND_MS);
+  assert.deepEqual(left.menu(), [[b, false]]);
+  assert.deepEqual(right.menu(), [[a, false]]);
 });
