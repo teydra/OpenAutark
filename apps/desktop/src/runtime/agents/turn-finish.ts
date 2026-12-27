@@ -2,9 +2,7 @@
 // the volatile sections and the person's lines it then holds – none after an engine compaction –, volatile-delta.ts), post what has to be posted at
 // the end, advance the agent's read cursors (the wake's chat – B-050 round 4: also over what the turn's chat.read showed of it,
 // chat/turn-reads.ts –, and every chat whose lines were folded into the turn: one context saw them), record the cost, take
-// the wakes a done turn has read already (agents/read-wakes.ts), run the ownership loop and close
-// the run. Cost (PR9, agents/turn-cost.ts): only a paid account's real charge is the run's costUsd and the agent's spend; a
-// plan turn keeps its notional list-price cost as notionalUsd, a paid turn without a price is 'unpriced'.
+// the wakes already read (read-wakes.ts), run the ownership loop and close the run. Only paid charges count as spend (turn-cost.ts).
 // 13.11.2026 (owner: output only where addressed): the turn's <chat> blocks were posted by its outbox as they came
 // (agents/chat-out.ts; turn.ts hands it the final text before this phase). What posts here: a call turn's answer – the blocks
 // to the call's chat (the outbox held them, mid-turn ones too), else the final text unless the call's voice answered the person
@@ -70,7 +68,7 @@ import { SessionStore } from './sessions.ts';
 import { boundKey } from './session-key.ts';
 import { recordTurn } from './native-turns.ts';
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
-import { forgetSent, recordSent, type Held } from './volatile-delta.ts'; // B-049 F6
+import { recordAttemptContext, type Held } from './volatile-delta.ts'; // B-049 F6
 import { recordBegin } from './stable-delta.ts';
 import { personLines } from '../context/orders.ts';
 import { markApplied } from './compact.ts';
@@ -183,8 +181,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
     if (turn.foldAt && stop === 'done') services.db.tx(() => { new SessionStore(services.db).removeOthers(agentId, thread, turn.engine.id); markApplied(services.db, agentId, thread, turn.foldAt!); });
-    if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
-    else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes), services.clock.now());
+    const held = stop === 'done' && !result.compacted && turn.volatileSent ? gotLines(services, plan, turn, request, result.session.ref, had, readTo, wholes) : undefined;
+    recordAttemptContext(services, plan, turn, result, held);
   }
 
   // What the turn said (summary, approach line): its text outside blocks, else its first block.

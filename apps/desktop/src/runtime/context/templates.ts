@@ -195,7 +195,7 @@ export class PromptTemplates {
   }
 
   /** Where an agent's own copy of a prompt lies (undefined without a data folder or for an id no folder can hold). */
-  agentFile(name: PromptName, agentId: string): string | undefined {
+  agentFile(name: PromptName | 'instructions', agentId: string): string | undefined {
     const data = this.options.data?.();
     return data && isCoreFolderName(agentId) ? path.join(agentFolder(data, agentId), ROOT_PROMPTS, `${name}.md`) : undefined;
   }

@@ -51,7 +51,7 @@ export function mainSkillsOf(services: RuntimeServices, agent: Agent): SkillInfo
 
 /** "My main skills: a, b, c." – the names only, read from the agent's folder at every build, so the line cannot go stale ('' without one). */
 export function mainSkillsLine(services: RuntimeServices, agent: Agent): string {
-  const names = mainSkillsOf(services, agent).map((skill) => skill.name);
+  const names = mainSkillsOf(services, agent).map((skill) => skill.name).filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name));
   const shown = names.slice(0, MAIN_SKILLS_IN_PROMPT);
   return shown.length ? `My main skills: ${shown.join(', ')}${names.length > shown.length ? ` and ${names.length - shown.length} more` : ''}.` : '';
 }

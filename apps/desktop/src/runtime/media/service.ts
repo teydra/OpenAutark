@@ -1,5 +1,5 @@
 // Media library service: keeps one `media` row (+ media_fts) per stored file, links it to the
-// working chat for a CEO's own 1:1 when there are several CEOs, otherwise the first chat
+// working chat for a CEO's own 1:1 or an invite-only meeting when there are several CEOs, otherwise the first chat
 // to show it (attachments and fileIds in its ```ui blocks,
 // e.g. agent outputs stored by media/outputs.ts), probes header facts in the background (image
 // size, duration, video size, PDF pages – one file at a time, event-driven), lists/searches media
@@ -23,6 +23,7 @@ import type { MediaUses } from '../../shared/model/media-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MediaApi } from '../rpc/extras.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 import { ownChats } from '../chat/own-pair.ts';
 import { FileRepo } from '../store/files.ts';
 import { deleteFile, usesOf } from './delete.ts';
@@ -114,11 +115,13 @@ export class MediaService implements MediaApi {
   onFileStored(file: FileRef, ctx?: { conversationId?: string }): void {
     try {
       if (this.previews.owns(file.id)) return; // a video's own preview copy is no medium of its own
-      // A tool copy may never appear in a message. Scope it before even its first event, but
-      // never turn a group's incidental copies into searchable media for every agent in it.
+      // A tool copy may never appear in a message. With several CEOs, scope one made in a chat that is not every CEO's
+      // (a CEO's own, an invite-only meeting) before even its first event, but never turn another group's incidental
+      // copies into searchable media for every agent in it.
       const id = ctx?.conversationId;
       const own = id ? ownChats(this.deps.services()) : undefined;
-      this.record(file, id && own?.several && own.inChat(id) ? id : undefined);
+      const closed = id && own?.several && (own.inChat(id) || isRestricted(this.deps.services().chats.get(id)?.settings ?? {}));
+      this.record(file, closed ? id : undefined);
     } catch (error) {
       this.safeLog('media row not recorded', { id: file.id, error: String(error) });
     }

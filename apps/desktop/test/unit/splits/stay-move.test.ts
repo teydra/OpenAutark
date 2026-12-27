@@ -1,16 +1,19 @@
 // Piece A: a part that stays while its agent moves to another PC (src/runtime/splits/runner.ts stopOne, stay-life.ts
 // freeEnded, handover.ts takeSplits). Its place is kept while the agent lives elsewhere and while its hand-over is on the way;
 // where the agent lives and the part does not go on, the place is free, else nobody would answer there. Ten days of turns do
-// not keep a part from going on at the new PC, nor its other results from coming along.
+// not keep a part from going on at the new PC, nor its other results from coming along. A person's Stop holds there too, also
+// when its agent moves before the stopped turn is over (stay-life.ts restForMove).
 // Owns: these assertions only. Never: which lines are read where the numbers differ (stay-two-pcs*.test.ts), an engine, real waiting.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isArriving, startMoves } from '../../../src/runtime/agents/move.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { MOVED_TEXT, splitsOf, stopForMove, takeSplits, type SplitsWire } from '../../../src/runtime/splits/handover.ts';
-import { PUT_BACKS } from '../../../src/runtime/splits/reconcile.ts';
+import { MOVED_NOTE, PUT_BACKS } from '../../../src/runtime/splits/reconcile.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
 import { agent } from '../chat/harness.ts';
 import { AVA, resting, stayWorld, type StayWorld } from './stay-world.ts';
@@ -57,6 +60,67 @@ test('its agent moves away and comes back without it: its place is kept meanwhil
   const wakes = w.wakeNotes('message');
   assert.equal(wakes.length, 1, 'the line its turn was cut at is the main part\'s now');
   assert.match(wakes[0]!.note!, new RegExp(`#${line.seq}\\b`));
+});
+
+/** Its second turn works, with a note and a line of the person. `before`: what happens in it first; `stop`: the person stops it there, and its lane has not reported the end yet. */
+function atWork({ stop, before }: { stop: boolean; before?: (w: StayWorld, id: string) => void }) {
+  const w = stayWorld();
+  twoPcs(w);
+  const { groupId, id } = resting(w);
+  w.lanes.usable = false;
+  w.splits.noteFor(id, 'The server moved to a new address.');
+  w.says('Did last night work?');
+  w.lanes.free();
+  assert.equal(w.starts(id), 2);
+  before?.(w, id);
+  if (stop) w.splits.stop({ conversationId: w.task }, HUMAN_ID, undefined, true);
+  assert.equal(w.row(groupId).status, 'running');
+  return { w, groupId, id };
+}
+
+/** The hand-over arrives at another PC, where the task has this world's own id. */
+function arrivesWith(wire: SplitsWire): StayWorld {
+  const next = stayWorld();
+  assert.equal(takeSplits(next.s, AVA, 'dev_old', { ...wire, stays: wire.stays!.map((stay) => ({ ...stay, conversationId: next.task, taskId: next.task })) }), 1);
+  return next;
+}
+const notesOf = (w: StayWorld) => w.lanes.turns.at(-1)!.notes.map((note) => note.text).join('\n');
+
+test('the person stops its turn, and its agent moves before that turn is over: it rests at the new PC, and the next line starts it', async () => {
+  const { w: old, groupId, id } = atWork({ stop: true });
+  const next = arrivesWith(await leaves(old));
+  assert.equal(next.starts(id), 0, 'what the person stopped does not run there');
+  assert.deepEqual([next.row(groupId).status, next.stay(id)!.rests, next.stay(id)!.notes], ['queued', true, []]);
+  next.says('And tonight?');
+  assert.equal(next.starts(id), 1);
+  assert.doesNotMatch(notesOf(next), /The server moved/);
+  assert.ok(!notesOf(next).includes(MOVED_NOTE), 'no word that its work goes on');
+});
+
+test('nobody stopped it, and its agent moves in the middle of its turn: it does that work at the new PC', async () => {
+  const { w: old, id } = atWork({ stop: false });
+  const next = arrivesWith(await leaves(old));
+  assert.equal(next.starts(id), 1);
+  assert.match(notesOf(next), /The server moved/);
+  assert.ok(notesOf(next).includes(MOVED_NOTE));
+});
+
+const endings: [string, (w: StayWorld, id: string) => void][] = [
+  ['it had ended itself in that turn', (w, id) => { journalAnswer(w.s, w.lanes.lanes.get(id)!.runId, 'The backups run by themselves now.', 'internal', undefined, { id: 'call_1', wake: true }); }],
+  ['its origin had called it back', (w, id) => { w.splits.callBack(id, true); }],
+];
+for (const [name, before] of endings) test(`${name}, then the person's Stop and the move: it does not rest at the new PC, its last turn is still to come`, async () => {
+  const { w: old, groupId, id } = atWork({ stop: true, before });
+  const next = arrivesWith(await leaves(old));
+  assert.equal(next.starts(id), 1);
+  assert.deepEqual([next.row(groupId).status, next.stay(id)!.rests], ['running', false]);
+});
+
+test('the person stops its turn, and its agent moves away and comes back without it: the main part does not get the stopped line', async () => {
+  const { w } = atWork({ stop: true });
+  await leaves(w);
+  await livesOn(w, 'dev_here');
+  assert.deepEqual(w.wakeNotes('message'), []);
 });
 
 test('its agent is back and the other PC has not answered yet: its place is kept until then, and free when the part does not come', async () => {

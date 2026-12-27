@@ -132,6 +132,21 @@ test('an incidental copy of existing unlinked bytes keeps their audience; new co
   assert.ok(added.every((one) => one.conversationId === theirs.id));
 });
 
+for (const user of [1, 2] as const) {
+  for (const invited of ['the first CEO', 'only the later CEO'] as const) {
+    test(`CEO ${user}: an incidental copy made in an invite-only meeting with ${invited} stays with the meeting`, async (t) => {
+      const { ctx, chats, registry, events, media } = await setup(t, user);
+      const seats = invited === 'the first CEO' ? {} : { humans: false, people: [SECOND.ref], createdBy: OTTO };
+      const meeting = chats.create({ agentIds: [OTTO], createdBy: 'human', ...seats, settings: { meeting: 'restricted' } });
+      ctx.conversationId = meeting.id;
+      await registry.call('test.rows', {}, ctx, 'one');
+      await media.idle();
+      assert.ok(events.length);
+      assert.ok(events.every((row) => row.conversationId === meeting.id));
+    });
+  }
+}
+
 test('a shared chat, no chat or one CEO: incidental tool copies stay unlinked', async (t) => {
   for (const users of [[FIRST, SECOND], [FIRST]]) {
     const { registry, ctx, mine, chats, events, media } = await setup(t, 1, users);

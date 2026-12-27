@@ -110,6 +110,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
       url: text(value.url, 'url', 8192, { min: 1 }),
       newTab: bool(value.newTab, 'newTab'),
       show: bool(value.show, 'show'),
+      asked: bool(value.asked, 'asked'),
       chat: text(value.chat, 'chat', 128, { min: 1 }),
       query: text(value.query, 'query', 200, { min: 1 }),
       full: bool(value.full, 'full'),

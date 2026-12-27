@@ -10,13 +10,17 @@
 // has the task's id), a person or a device changes, because every line of a running turn comes by here; where nothing is told
 // apart (a member's PC, or before the numbers are given) that is asked again each time.
 // A page in that window (rpc/page-client.ts) hears no more of it than the window does.
-// Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel, splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
-// (people/events.ts); an agent's own session hears what it did before.
+// A restricted meeting this PC's CEO is not in is kept from them on its own topic too.
+// Owns: that answer for one event, the chats a run tells of, and whether a caller may stop work for them (runs.cancel,
+// splits.stop). Never: says whose a chat is, what a call answers (rpc/actor.ts), or what an employee hears
+// (people/events.ts); an agent's own session hears what it did before, but nothing of a restricted meeting it is no member of.
 
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { AgentActivity, Run } from '../../shared/model/runs.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Actor } from './actor.ts';
@@ -90,14 +94,27 @@ export class OwnEvents {
   /** Whether this event stays away from a connection of `scope`. */
   hides(scope: ClientScope, topic: Topic, event: EventName, data: unknown): boolean {
     const inChat = topic.startsWith(CHAT);
-    if ((!inChat && !TELLS.has(event)) || !showsPerson(scope)) return false;
-    const own = this.own();
-    const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
-    if (!own || ((inChat || ordinary) && own.me === HUMAN_ID)) return false;
+    if (!inChat && !TELLS.has(event)) return false;
+    const agentId = scope.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
+    if (!agentId && !showsPerson(scope)) return false;
+    const own = agentId ? null : this.own();
+    if (!agentId && !own) return false;
     const chats = inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data);
-    if (!chats.some((chat) => !!chat && this.other(own, chat))) return false;
+    if (!own) return chats.some((chat) => !!chat && this.shut(agentId!, chat));
+    // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
+    const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
+    const mayRead = (inChat || ordinary) && own.me === HUMAN_ID;
+    if (!chats.some((chat) => !!chat && this.other(own, chat) && (!mayRead || this.restricted(chat)))) return false;
     const call = event === 'notify' ? (data as EventMap['notify']).call : undefined;
     return !call?.devices || !ringForDevice(this.services(), scope, call);
+  }
+
+  private restricted(id: string): boolean {
+    return isRestricted(this.services().chats.get(id)?.settings ?? {});
+  }
+
+  private shut(agentId: string, id: string): boolean {
+    return this.restricted(id) && !this.services().chats.members(id).some((member) => member.memberId === agentId && member.leftAt === undefined);
   }
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */

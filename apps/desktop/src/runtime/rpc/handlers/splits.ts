@@ -11,9 +11,24 @@ import '../../contracts/splits.ts'; // RuntimeServices.splits
 import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
 import { actorOf } from '../actor.ts';
 import { mayStop } from '../own-events.ts';
-import type { HandlerTable } from '../table.ts';
+import { showsPerson } from '../page-client.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
+import type { SplitGroupView } from '../../../shared/model/splits.ts';
+import { viewForReader } from '../../splits/views.ts';
 
 const LIST_MAX = 200;
+
+/** Calls and pushed events both need a known reader; a chat readable only by its explicit ID is not named here. */
+export function splitForReader(ctx: Pick<HandlerContext, 'scope' | 'services'>, group: SplitGroupView, actor?: ReturnType<typeof actorOf>): SplitGroupView {
+  const { scope } = ctx;
+  if (!scope || scope.kind === 'peer' || (scope.kind === 'owner' && !scope.agentId && !showsPerson(scope))) return group;
+  return viewForReader(ctx.services.db, group, (chat) => {
+    try {
+      const access = (actor ??= actorOf(ctx)).access(chat);
+      return !!access && !access.readOnly;
+    } catch { return false; } // an expired or unresolved reader gets only the generic words
+  });
+}
 
 export function register(table: HandlerTable): void {
   table.add('splits.list', { agent: 'open', params: {
@@ -38,7 +53,9 @@ export function register(table: HandlerTable): void {
     };
     const who = actorOf(ctx);
     const named = Boolean(query.groupId || query.parentRunId || query.conversationId); // as a chat by its id: the first CEO may look
-    return (ctx.services.splits?.list(query) ?? []).filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined));
+    return (ctx.services.splits?.list(query) ?? [])
+      .filter(({ conversationId: chat }) => !chat || !who.others(chat) || (named && who.access(chat) !== undefined))
+      .map((group) => splitForReader(ctx, group, who));
   });
 
   table.add('splits.get', { agent: 'open', params: {
@@ -52,7 +69,9 @@ export function register(table: HandlerTable): void {
     const found = ctx.services.splits?.get(splitId) ?? notFound('Split', { id: splitId });
     const who = actorOf(ctx);
     const chat = found.group.conversationId;
-    return chat && who.others(chat) && !who.access(chat) ? notFound('Split', { id: splitId }) : found;
+    if (chat && who.others(chat) && !who.access(chat)) return notFound('Split', { id: splitId });
+    const group = splitForReader(ctx, found.group, who);
+    return group === found.group ? found : { group, split: group.splits.find((part) => part.id === splitId)! };
   });
 
   table.add('splits.stop', { agent: 'open', params: {

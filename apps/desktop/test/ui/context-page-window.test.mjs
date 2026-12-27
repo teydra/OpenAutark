@@ -198,6 +198,36 @@ test('Context page: tool rows, stops for skills and models, a rail that tells th
       await shot(`${name}-5-chat`);
 
       if (theme === 'dark') continue;
+      // A jump holds its block while the text around it is laid out, and lets go once someone scrolls. Without a hand it goes back to its block.
+      const moved = await context.evaluate(async (view) => {
+        let box = view.parentElement;
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        const rail = view.querySelector('.ctx-rail'), tools = [...rail.querySelectorAll('.ctx-stop')].find((node) => node.textContent.startsWith('Tools'));
+        const frames = (left) => new Promise((done) => { const next = () => (left-- > 0 ? requestAnimationFrame(next) : done()); next(); });
+        const hands = {
+          nobody: () => {},
+          'a letter': () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })),
+          'the wheel over the rail': () => rail.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true })),
+          'the scrollbar': () => box.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
+          'a swipe on a button': () => tools.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })),
+          PageDown: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true })),
+        };
+        const out = {};
+        for (const [hand, does] of Object.entries(hands)) {
+          tools.click(); await frames(60);
+          const at = box.scrollTop;
+          tools.click(); does(); box.scrollTop = at + 300; await frames(60);
+          out[hand] = Math.round(box.scrollTop - at);
+        }
+        tools.click();
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        box.scrollTop = box.scrollHeight;
+        await frames(60);
+        return out;
+      });
+      await marks('Chat', 'End during a jump to Tools');
+      for (const hand of ['nobody', 'a letter']) check(Math.abs(moved[hand]) <= 2, `a jump holds its block (${hand}): ${moved[hand]} px beside it`);
+      for (const hand of ['the wheel over the rail', 'the scrollbar', 'a swipe on a button', 'PageDown']) check(moved[hand] >= 200, `${hand} has the say in a jump: ${moved[hand]} px of 300`);
       assert.deepEqual((await context.locator('.ctx-stop').allTextContents()).sort(), ['Chat', 'Models 5', 'Skills 17', 'System prompt', 'Tools 25'], 'every part has its named stop');
       assert.deepEqual(await context.locator('.ctx-name').evaluateAll((nodes) => nodes.slice(0, 2).map((node) => node.textContent)), ['request settings', 'billing header'], 'the technical lines stand folded');
       const plain = await context.locator('.ctx-block.plain .ctx-name').allTextContents();
