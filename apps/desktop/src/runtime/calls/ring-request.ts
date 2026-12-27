@@ -1,5 +1,5 @@
-// The policy has already chosen the devices. These are the request the ringing
-// PC receives and the result it returns. Never: decides who should ring.
+// The policy has already chosen the devices.
+// Owns: the ringing PC's request and result. Never: decides who should ring.
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 
 export interface RingRequest {
