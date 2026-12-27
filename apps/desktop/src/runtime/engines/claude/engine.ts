@@ -1,6 +1,6 @@
 // Claude Code engine: one `claude -p` stream-json process per active turn.
 // Owns: command line (session id/resume, model, effort, system prompt, MCP hub config,
-// bypassPermissions), limits, the reported context window and the answer (every main-thread text block, parser.answer()).
+// bypassPermissions), limits, the reported context window and the answer (main-thread text blocks, or just the final result on request).
 // turns.ts runs a turn's process: the stream → events mapping, interrupt/steer through stdin (a turn with
 // steered lines ends its input at the first result and waits for their answers or the CLI's end). B-080: while the CLI's own
 // background work runs (stream.ts state.background) a successful result ends nothing and the input stays open – the turn
@@ -70,7 +70,7 @@ import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
 import { deleteStale } from './stale.ts';
-import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, promptArgs } from './lean.ts';
+import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, noExactEffort, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -197,6 +197,7 @@ export class ClaudeEngine implements Engine {
     if (!kept) await this.files.mkdir(this.deps.tempDir);
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
+    if (input.exactEffort && (kept || input.effort === 'none')) return noExactEffort();
     if (kept) return this.keptTurn(exe, input);
     const resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
@@ -227,6 +228,8 @@ export class ClaudeEngine implements Engine {
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
+      // A concurrent listing can change noEffort after the caller checked the levels on its own account.
+      if (input.exactEffort && this.noEffort.has(input.model)) return noExactEffort();
       const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings), ...flags];
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
@@ -267,7 +270,7 @@ export class ClaudeEngine implements Engine {
     cli.seen(s.version, flags.includes(AGENT_ARGS[0]!), () => this.help(exe, input.account, 30_000));
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = {
-      text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,
+      ...parser.completion(input), usage: s.usage, contextTokens: s.contextTokens,
       contextWindow: parser.contextWindow(cliModel(ran.model)), session: { ref: s.sessionId ?? sessionId, generation },
     };
     if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
@@ -321,7 +324,7 @@ export class ClaudeEngine implements Engine {
     const line = await this.kept.say(ref, await userContent(this.files, input), emit, input.signal, input.beforeDispatch);
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
-    const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
+    const result: EngineTurnResult = { ...line.parser.completion(input), usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the call gate's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     const refused = this.refused(line.parser);

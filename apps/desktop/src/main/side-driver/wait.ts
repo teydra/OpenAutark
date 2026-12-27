@@ -10,6 +10,17 @@ import { SIDE_WAIT_MAX_MS, type SideBrowserCall } from '../../shared/model/side-
 import { urlMatcher } from '../../shared/text/url-match.ts';
 import type { SideTab } from './tab.ts';
 
+/** Waits (on page events) until the main document is parsed – or nothing loads any more – at most `ms`. */
+export function loaded(tab: SideTab, ms: number): Promise<boolean> {
+  const ready = () => !tab.contents.isLoading() || (tab.domReady && !tab.navigating);
+  if (ready()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (value: boolean) => { off(); clearTimeout(timer); resolve(value); };
+    const off = tab.onEvent(() => { if (ready()) done(true); });
+    const timer = setTimeout(() => done(ready()), ms);
+  });
+}
+
 const IDLE_MS = 500;
 const DEFAULT_MS = 10_000;
 

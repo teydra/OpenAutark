@@ -9,6 +9,7 @@
 - `runtime/accounts` - provider accounts with isolated CLI homes, sign-in, quota monitoring, failure handling, relogin tasks | worth a look: failure.ts:76-244 mixes failure recording, windows and account-usable checks; monitor.ts and relogin.ts overlap on signed-out state
 - `runtime/calendar` - calendar events per member plus connected sources (Google, Microsoft OAuth, ICS) | worth a look: Google writer rule split across writer.ts and writer-record.ts for one canWrite answer
 - `runtime/browser` - per-agent persistent Chrome/Edge profiles driven by Playwright, browser tools, live view and side view | worth a look: view.ts (CDP screencast) and side-view.ts both stream pages to other screens
+- `runtime/moonwalk` - turns a short job into checked steps in an agent browser tab and returns an answer with the page evidence or a reason to stop | browser/moon-tool.ts starts the job; shared/model/moon-engine.ts drives the tab
 - `runtime/computer` - computer use on a PC: screenshots, windows, UI automation tree, pointer/keyboard, input recordings, sign-in
 - `runtime/tasks` - quests and to-dos: service, giving work to owners, human flows, task threads, who hears changes | worth a look: give.ts, owners.ts and lifecycle.ts all decide who owns or hears a task change
 - `runtime/secrets` - encrypted secret store with handles, groups, catalog route files, password import, input-sequence secrets, keys the app keeps for one agent
