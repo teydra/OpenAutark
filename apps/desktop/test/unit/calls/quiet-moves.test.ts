@@ -109,6 +109,25 @@ test('7.1.35: the device with the sound left first and is in again, the quiet on
   }
 });
 
+/** The same tablet after a new press of Join on it: another stay. */
+const TABLET_AGAIN = { ...TABLET, stay: 'tablet-1b' };
+test('7.1.35: he pressed Join on the tablet after his phone had left, then it moves too: End on the phone leaves it in', (t) => {
+  for (const kind of ['two', 'group'] as const) for (const before of [false, true]) for (const there of [false, true]) {
+    const h = setup(t, kind), said = `${kind}, the tablet was ${before ? 'in quiet' : 'not in'} before, the phone is ${there ? 'there' : 'on its way'}`;
+    if (before) h.note(TABLET);
+    h.moved();
+    const joined = before ? TABLET_AGAIN : TABLET;
+    h.note(joined);
+    h.note({ ...joined, next: TABLET_2.stay }, { left: true });
+    if (there) h.note(ON_BEN2);
+    h.note(ON_BEN2, { left: true, hungUp: true });
+    assert.equal(h.over(), false, said);
+    h.note(TABLET_2);
+    h.pass(120);
+    assert.deepEqual([h.over(), h.legs()], [false, [AVA_LEG, 'dev_ben2/device:tablet']], said);
+  }
+});
+
 test('7.1.35: the quiet device holds the call, and End comes on the one with the sound before it is in by its next PC', (t) => {
   for (const kind of ['two', 'group', 'room'] as const) {
     const h = setup(t, kind), there = { ...ON_AVA3, stay: 'handset-2' };

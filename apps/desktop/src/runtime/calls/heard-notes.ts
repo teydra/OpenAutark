@@ -134,9 +134,11 @@ export class HeardNotes {
   /** Whether `device` is on its way into the call by `stay`: the PC it left said so, the one it is on did not yet. */
   awaits({ participant }: Pick<CallJoin, 'participant'>, stay: string | undefined): boolean { return stay !== undefined && this.awaited.has(`${participant} ${stay}`); }
 
-  /** Whether another device of the person is on its way with their sound: until it comes, the row gives the sound to one that sits in the call quiet. */
-  private loudOnWay({ participant, personId }: CallJoin, now: number): boolean {
-    return personId !== undefined && [...this.awaited].some(([key, one]) => one.personId === personId && !one.quiet && one.until > now && key !== `${participant} ${one.stay}`);
+  /** Whether another device of the person is on its way with their sound and this one was in beside it as it left: until it comes, the row gives the sound to one that sits in the call quiet. One they pressed Join on since is not quiet: they talk on it. */
+  private loudOnWay({ participant, personId, stay }: CallJoin, now: number): boolean {
+    if (personId === undefined || stay === undefined) return false;
+    const mine = [...(this.led.get(stay) ?? []), stay];
+    return [...this.awaited].some(([key, one]) => one.personId === personId && !one.quiet && one.until > now && key !== `${participant} ${one.stay}` && mine.some((was) => one.along.includes(was)));
   }
 
   /** `device`, which hangs up, is on its way with its person's sound: the stays that were in beside it as it left. undefined: it is not on its way, or it is quiet. */
