@@ -28,11 +28,16 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.PageLink;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class CallWatch extends NotificationListenerService {
     private static final String TAG = "AutarkCall";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CallWatchRule CALLS = new CallWatchRule(); // main thread only, where Android calls a listener
+    /** A dialer may take its notice down and post it again as its screen leaves: the call is over only once it stays away. */
+    private static final long GONE_MS = 1000;
+    private static final Map<String, Runnable> GOING = new HashMap<>(); // by notification key, main thread only
     private static boolean tellHere; // the listener connected and the PC has not heard which calls are on; main thread only
 
     /** Whether this build carries the listener at all. */
@@ -84,13 +89,16 @@ public final class CallWatch extends NotificationListenerService {
 
     @Override public void onNotificationPosted(StatusBarNotification posted) {
         if (posted == null) return;
+        Runnable back = GOING.remove(posted.getKey());
+        if (back != null) MAIN.removeCallbacks(back);
         try {
             Notification notice = posted.getNotification();
             Bundle extras = notice.extras;
             int type = extras == null ? 0 : extras.getInt("android.callType", 0);
-            if (!CallWatchRule.isCall(notice.category, type)) { send(CALLS.removed(posted.getKey())); return; }
+            boolean ongoing = (notice.flags & Notification.FLAG_ONGOING_EVENT) != 0;
+            if (!CALLS.follows(posted.getKey(), notice.category, type, ongoing)) { send(CALLS.removed(posted.getKey())); return; }
             CallWatchRule.Seen seen = new CallWatchRule.Seen(posted.getKey(), posted.getPackageName(), notice.category, type,
-                    (notice.flags & Notification.FLAG_ONGOING_EVENT) != 0, notice.fullScreenIntent != null,
+                    ongoing, notice.fullScreenIntent != null,
                     extras != null && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
                     (notice.flags & Notification.FLAG_GROUP_SUMMARY) != 0);
             send(CALLS.posted(seen, label(posted.getPackageName()), caller(extras)));
@@ -98,7 +106,12 @@ public final class CallWatch extends NotificationListenerService {
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification removed) {
-        if (removed != null) send(CALLS.removed(removed.getKey()));
+        if (removed == null || !CALLS.on(removed.getKey())) return;
+        String key = removed.getKey();
+        Runnable gone = () -> { GOING.remove(key); send(CALLS.removed(key)); };
+        Runnable before = GOING.put(key, gone);
+        if (before != null) MAIN.removeCallbacks(before);
+        MAIN.postDelayed(gone, GONE_MS);
     }
 
     private String label(String app) {

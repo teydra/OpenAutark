@@ -129,6 +129,62 @@ public final class CallWatchRuleTest {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    /** What system dialers posted on emulators with made-up numbers: ongoing flag set, one notice per call state, one key. */
+    private static CallWatchRule.Seen real(String dialer, String category, int type, boolean fullScreen, boolean timer) {
+        return new CallWatchRule.Seen("0|" + dialer + "|1|null|10100", dialer, category, type, true, fullScreen, timer, false);
+    }
+
+    private static CallWatchRule.Report post(CallWatchRule rule, CallWatchRule.Seen one) {
+        // As CallWatch does it: a notice the rule does not follow is treated as gone.
+        return rule.follows(one.key, one.category, one.callType, one.ongoing) ? rule.posted(one, "Phone", "555-0100") : rule.removed(one.key);
+    }
+
+    /** Android 10 and 14, com.android.dialer 23.0: no CallStyle, category and type dropped after the ring. */
+    private static void aospDialer() {
+        String app = "com.android.dialer";
+        CallWatchRule.Seen ringing = real(app, "call", 0, true, false);     // flags 0xea, "Incoming call"
+        CallWatchRule.Seen untimed = real(app, null, 0, false, false);      // 0x6a: "Incoming call" (call screen up), "Dialing", "On hold"
+        CallWatchRule.Seen timed = real(app, null, 0, false, true);         // 0x6a: "Ongoing call"
+        String key = ringing.key;
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report ring = post(rule, ringing);
+        check("ringing".equals(state(ring)) && ring.incoming, "AOSP ringing");
+        check(post(rule, untimed) == null, "AOSP call screen up while ringing: still ringing");
+        CallWatchRule.Report on = post(rule, timed);
+        check("active".equals(state(on)) && on.incoming && on.call.equals(ring.call), "AOSP answered");
+        check(post(rule, untimed) == null && post(rule, timed) == null, "AOSP on hold and back: still the same call");
+        CallWatchRule.Report end = rule.removed(key);
+        check("ended".equals(state(end)) && end.incoming && end.call.equals(ring.call), "AOSP hung up");
+        check(post(rule, untimed) == null && post(rule, timed) == null && rule.removed(key) == null, "AOSP outgoing under the same key never counts");
+        post(rule, ringing);
+        check("ended".equals(state(rule.removed(key))), "AOSP declined or missed");
+        check(post(new CallWatchRule(), untimed) == null && post(new CallWatchRule(), timed) == null, "no ring seen: nothing");
+        post(rule, ringing);
+        check(!rule.follows("0|other|1|null|10100", null, 0, true), "another notification of the same app is not the call");
+        check(!rule.follows(key, "msg", 0, true) && !rule.follows(key, "missed_call", 0, true), "another category is not the call");
+        check(rule.on(key), "AOSP the call is on under its key");
+        check("ended".equals(state(post(rule, new CallWatchRule.Seen(key, app, null, 0, false, false, false, false)))), "no longer ongoing: ended");
+        check(!rule.on(key), "AOSP nothing on once ended");
+        // Missed-call notices: AOSP has no category (own key), Google's has "missed_call".
+        check(!rule.follows("0|com.android.dialer|1|MissedCall_x|10100", null, 0, false), "AOSP missed-call notice");
+    }
+
+    /** Android 16, com.google.android.dialer 166: CallStyle. */
+    private static void callStyleDialer() {
+        String app = "com.google.android.dialer";
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report ring = post(rule, real(app, "call", CallWatchRule.INCOMING, true, false));
+        check("ringing".equals(state(ring)) && ring.incoming, "CallStyle ringing");
+        check(post(rule, real(app, null, CallWatchRule.INCOMING, false, false)) == null, "CallStyle call screen up: still ringing");
+        CallWatchRule.Report on = post(rule, real(app, "call", CallWatchRule.ONGOING, false, true));
+        check("active".equals(state(on)) && on.incoming && on.call.equals(ring.call), "CallStyle answered");
+        String key = real(app, "call", 0, false, false).key;
+        check("ended".equals(state(rule.removed(key))), "CallStyle ended");
+        CallWatchRule.Report out = post(rule, real(app, "call", 0, false, false));   // outgoing, before its CallStyle
+        check("active".equals(state(out)) && !out.incoming, "CallStyle outgoing: never incoming, the PC ignores it");
+        check(post(rule, real(app, "call", CallWatchRule.ONGOING, false, false)) == null, "CallStyle outgoing, dialing");
+    }
+
     private static void wiring() throws java.io.IOException {
         String manifest = source("app/src/main/AndroidManifest.xml"), lite = source("app/src/playLite/AndroidManifest.xml");
         check(manifest.contains("android:name=\".CallWatch\"") && manifest.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
@@ -148,6 +204,8 @@ public final class CallWatchRuleTest {
         waiting();
         sameKey();
         cut();
+        aospDialer();
+        callStyleDialer();
         wiring();
         System.out.println("CallWatchRuleTest PASS (" + assertions + " checks)");
     }

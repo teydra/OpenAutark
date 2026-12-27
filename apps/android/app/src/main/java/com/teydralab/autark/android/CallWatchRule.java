@@ -2,7 +2,8 @@
 // 'ended', one report per change, which call it is (an app may use one notification key for the next call too) and what the PC
 // has not taken yet (the latest per call, in memory only). The caller is left out of a report until the PC asks. A call is a
 // notification of category "call" or with a CallStyle type; Autark's own and missed-call notices are none. Without that type a
-// running time counts as answered, a full-screen request as ringing, anything else still going on as active.
+// running time counts as answered, a full-screen request as ringing, anything else still going on as active. A notice without
+// category and type under the key of a call seen ringing is still that call (a system dialer before CallStyle posts such).
 // Never: imports Android, reads a notification that is no call, or keeps anything on disk.
 package com.teydralab.autark.android;
 
@@ -70,8 +71,26 @@ final class CallWatchRule {
         return !"missed_call".equals(category) && ("call".equals(category) || callType != 0);
     }
 
-    private static String state(Seen seen, String before) {
-        if (seen.summary || seen.app.startsWith(OWN) || !isCall(seen.category, seen.callType)) return null;
+    /** Also the next word of a call: a notice without category and type, under the key of a call seen ringing, still going on.
+     *  A system dialer before CallStyle posts that once its call screen is up and when the call is answered. */
+    boolean follows(String key, String category, int callType, boolean ongoing) {
+        return isCall(category, callType) || continues(calls.get(key), category, ongoing);
+    }
+
+    private static boolean continues(Report before, String category, boolean ongoing) {
+        return category == null && ongoing && before != null && before.incoming;
+    }
+
+    /** Whether a call is on under this notification key. */
+    boolean on(String key) { return calls.containsKey(key); }
+
+    private static String state(Seen seen, Report last) {
+        if (seen.summary || seen.app.startsWith(OWN)) return null;
+        if (!isCall(seen.category, seen.callType)) {
+            if (!continues(last, seen.category, seen.ongoing)) return null;
+            return seen.timer ? ACTIVE : last.state; // the time runs: answered; else still ringing, or on hold
+        }
+        String before = last == null ? null : last.state;
         if (seen.callType == INCOMING || seen.callType == SCREENING) return RINGING;
         if (seen.callType == ONGOING || seen.ongoing && seen.timer) return ACTIVE;
         boolean going = seen.ongoing || seen.fullScreen;
@@ -83,7 +102,7 @@ final class CallWatchRule {
     /** A notification posted or changed: what to tell the PC, or null. */
     Report posted(Seen seen, String label, String caller) {
         Report before = calls.get(seen.key);
-        String state = state(seen, before == null ? null : before.state);
+        String state = state(seen, before);
         if (state == null) return removed(seen.key); // it no longer says there is a call
         if (before != null && before.state.equals(state)) return null;
         // Once answered, many apps title the notice "Ongoing call": the name from the ring stays.
