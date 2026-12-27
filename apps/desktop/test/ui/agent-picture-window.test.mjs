@@ -276,7 +276,8 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
         const got = await Promise.all(eyes.map(([, window, selector]) => rate(window, selector)));
         got.forEach((one, at) => console.log(`PROOF c ${JSON.stringify({ source, moving, at: eyes[at][0], screen: boards.screen, ...one })}`));
         for (const one of got) {
-          assert.ok(one.width >= 320 && one.height >= 180, `${source}: a picture of ${one.width} x ${one.height}`);
+          const sizeOK = source === 'screen' ? one.width >= 320 && one.height >= 180 : one.width === 300 && one.height === 200;
+          assert.ok(sizeOK, `${source}: a picture of ${one.width} x ${one.height}`);
           if (moving) assert.ok(one.fps >= 2, `${source}: ${one.fps} frames a second while it moves`);
         }
       }

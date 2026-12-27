@@ -12,6 +12,8 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { openInOwnChrome } from '../../../src/runtime/browser/own-chrome.ts';
+import type { LaunchProof } from '../../../src/runtime/computer/own-windows.ts';
 import { browserTools } from '../../../src/runtime/browser/tools.ts';
 import { isChallengeAnswer, isHumanCheck } from '../../../src/runtime/browser/human-check.ts';
 import { CHROME_HINT, pageText, whereHint } from '../../../src/runtime/browser/place.ts';
@@ -272,4 +274,29 @@ test("in the person's browser an act that changed most of the page shows the not
   answer = { changes: '+ text: Saved' };
   assert.match(await press(), /\+ text: Saved$/);
   await browser.close();
+});
+
+test('the launcher supplies the focused handle and checks the child is still alive at proof time', async () => {
+  for (const mode of ['live', 'exited', 'behind']) {
+    const fake = fakeComputer(win(9, 'chrome', 'Login – Google Chrome'));
+    fake.state.focused = mode !== 'behind';
+    let alive = true;
+    let checked = false;
+    fake.computer.inFront = async <T>(_caller: ComputerCaller | undefined, run: () => Promise<T>, proof?: LaunchProof) => {
+      const result = await run();
+      alive = mode !== 'exited';
+      assert.deepEqual(proof?.(), mode === 'live' ? { hwnd: 9, pid: 87 } : undefined);
+      checked = true;
+      return result;
+    };
+    await openInOwnChrome('https://x.test/', fake.computer, {}, {
+      env: env([CHROME]),
+      start: (_exe, _args, started) => {
+        fake.start();
+        started(() => alive ? 87 : undefined);
+        return () => undefined;
+      },
+    });
+    assert.equal(checked, true);
+  }
 });

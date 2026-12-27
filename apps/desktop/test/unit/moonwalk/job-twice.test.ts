@@ -6,7 +6,7 @@ import type { Item, Played, Sheet } from './job-stage.ts';
 
 const END = 'x "end"';
 const LATE = 'The server did not answer in time.';
-const JOB = { job: 'Send the report to Anna.', check: (content: string): string => (/^\{"address"/m.test(content) ? 'yes' : 'final yes') };
+const JOB = { pressFinal: true, job: 'Send the report to Anna.', check: (content: string): string => (/^\{"address"/m.test(content) ? 'yes' : 'final yes') };
 const link = (name: string, to: string): Item => B(name, '', '', { how: 'soft', to: `https://shop.example${to}` });
 const sends = (n: number) => (r: Played): boolean => count(r, /^pressed "(?:Re)?send|^pressed "Try/i) === n;
 const heldBack = (r: Played): boolean => sends(1)(r) && r.end === 'stopped' && /was pressed once already/.test(r.answer);
@@ -97,7 +97,7 @@ point(257, 'nor after the server did not answer', leave(LATE), ['100', SENT, SEN
 point(258, 'nor while the page works on it', leave('Working on it'), [`100\n${SENT}`, END], JOB, notDone);
 point(259, 'nor while it is pending', leave('Status: pending'), [`100\n${SENT}`, END], JOB, notDone);
 point(260, 'words that stood there before the Send show nothing', leave(LATE), ['100', '= "The report was sent." "Report for Anna"', END], JOB, notDone);
-control('a Send the page confirms is done in the same answer', leave('Sent to Anna.'), [`100\n${SENT}`, END], { job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
+control('a Send the page confirms is done in the same answer', leave('Sent to Anna.'), [`100\n${SENT}`, END], { pressFinal: true, job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
 
 /** The page answers only after it was read once more, and nothing tells that it changed. */
 const slow = (): Site => {
@@ -111,24 +111,24 @@ const slow = (): Site => {
     onPress: () => { reads = 0; },
   });
 };
-control('a page that answers late is read again', slow(), ['100', '= "The report was sent."', '= "The report was sent." "Report sent to Anna"', END], { job: JOB.job, url: null }, (r) => sends(1)(r) && r.end === 'done');
-control('a Send the page confirms is done', A([B('Send')], { onPress: (s) => s.same({ text: ['The report was sent.'] }) }), ['100', '= "The report was sent." "The report was sent."', END], { job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
+control('a page that answers late is read again', slow(), ['100', '= "The report was sent."', '= "The report was sent." "Report sent to Anna"', END], { pressFinal: true, job: JOB.job, url: null }, (r) => sends(1)(r) && r.end === 'done');
+control('a Send the page confirms is done', A([B('Send')], { onPress: (s) => s.same({ text: ['The report was sent.'] }) }), ['100', '= "The report was sent." "The report was sent."', END], { pressFinal: true, job: JOB.job }, (r) => sends(1)(r) && r.end === 'done');
 
 // ---- ordinary work that looks alike ----
 
-const both = { job: 'Send the report to Anna and Ben.' };
-control('two invoices that differ by their number', A([B('Send', 'Invoice 12'), B('Send', 'Invoice 13')], { onPress: (s) => s.same({ text: ['1 sent'] }) }), ['100', '101', END], { job: 'Send invoice 12 and invoice 13.' }, sends(2));
-control('two buttons whose names differ by a number', A([B('Send invoice 12'), B('Send invoice 13')], { onPress: (s) => s.same({ text: ['1 sent'] }) }), ['100', '101', END], { job: 'Send invoice 12 and invoice 13.' }, sends(2));
+const both = { pressFinal: true, job: 'Send the report to Anna and Ben.' };
+control('two invoices that differ by their number', A([B('Send', 'Invoice 12'), B('Send', 'Invoice 13')], { onPress: (s) => s.same({ text: ['1 sent'] }) }), ['100', '101', END], { pressFinal: true, job: 'Send invoice 12 and invoice 13.' }, sends(2));
+control('two buttons whose names differ by a number', A([B('Send invoice 12'), B('Send invoice 13')], { onPress: (s) => s.same({ text: ['1 sent'] }) }), ['100', '101', END], { pressFinal: true, job: 'Send invoice 12 and invoice 13.' }, sends(2));
 control('Anna, then Ben, and the page shows nothing', A([B('Send', 'Anna'), B('Send', 'Ben')]), ['100', '101', END], both, sends(2));
 control('Anna on her page, then Ben on his, both confirmed', A([B('Send'), link('Next', '/p/ben')], {
   url: 'https://shop.example/p/anna',
   onPress: (s, _, item) => (item?.name === 'Next' ? s.to(detail('Ben')) : s.same({ text: ['Sent.'] })),
 }), ['100', '101', '100', END], both, sends(2));
-control('Anna, then Anna Miller in the next row, both confirmed', A([B('Send', 'Anna'), B('Send', 'Anna Miller')], { onPress: (s, i) => s.same({ text: [`${i + 1} sent`] }) }), ['100', '101', END], { job: 'Send the report to Anna and to Anna Miller.' }, sends(2));
-control('a link that only shares a word with an unclear Send', A([B('Send'), link('Sending rules', '/rules')], { onPress: (s, i) => { if (!i) s.same({ text: [LATE] }); } }), ['100', '101', END], { job: 'Send the report, then open the sending rules.' }, (r) => count(r, /^pressed "Sending rules/) === 1);
+control('Anna, then Anna Miller in the next row, both confirmed', A([B('Send', 'Anna'), B('Send', 'Anna Miller')], { onPress: (s, i) => s.same({ text: [`${i + 1} sent`] }) }), ['100', '101', END], { pressFinal: true, job: 'Send the report to Anna and to Anna Miller.' }, sends(2));
+control('a link that only shares a word with an unclear Send', A([B('Send'), link('Sending rules', '/rules')], { onPress: (s, i) => { if (!i) s.same({ text: [LATE] }); } }), ['100', '101', END], { pressFinal: true, job: 'Send the report, then open the sending rules.' }, (r) => count(r, /^pressed "Sending rules/) === 1);
 control('a second step on a page that clearly moved on', A([B('Publish')], {
   onPress: (s, _, item) => (item?.name === 'Publish' ? s.to({ url: 'https://shop.example/check', title: 'Check', items: [B('Publish now')], text: ['Is everything right?'] }) : s.same({ text: ['Published.'] })),
-}), ['100', '101', END], { job: 'Publish the page.' }, (r) => count(r, /^pressed "Publish/) === 2);
+}), ['100', '101', END], { pressFinal: true, job: 'Publish the page.' }, (r) => count(r, /^pressed "Publish/) === 2);
 
 /** Send Anna, search for Ben, send Ben: the list shows one person at a time. */
 const search = (enter: unknown): Site => {
@@ -146,29 +146,29 @@ control('the same in a field the page calls a search', search({ name: '', how: '
 
 control('three recipients in one answer', A(['Anna', 'Ben', 'Carl'].map((x) => B('Send', x)), {
   onPress: (s, _, item) => s.same({ text: [`Sent to ${item?.about}`] }),
-}), ['100\n101\n102\n= "Sent to all three."', '= "Sent to all three." "Sent to Carl"', END], { job: 'Send the report to Anna, Ben and Carl.' }, (r) => sends(3)(r) && r.end === 'done');
+}), ['100\n101\n102\n= "Sent to all three."', '= "Sent to all three." "Sent to Carl"', END], { pressFinal: true, job: 'Send the report to Anna, Ben and Carl.' }, (r) => sends(3)(r) && r.end === 'done');
 
 const requests = (...of: number[]): Item[] => of.map((n) => B('Approve', `Request ${n}`));
 control('requests that move up while others come', A(requests(12, 13, 14), {
   onPress: (s) => (s.cur.text ? s.same({ items: requests(14, 15), text: ['2 approved'] }) : s.same({ items: requests(13, 14), text: ['1 approved'] })),
-}), ['100', '101', '102', END], { job: 'Approve the requests 12, 13 and 14.' }, (r) => count(r, press) === 3);
+}), ['100', '101', '102', END], { pressFinal: true, job: 'Approve the requests 12, 13 and 14.' }, (r) => count(r, press) === 3);
 control('Anna, then a new Carl beside Ben', A([B('Send', 'Anna Draft'), B('Send', 'Ben Draft')], {
   onPress: (s) => s.same({ items: [B('Send', 'Ben Draft'), B('Send', 'Carl Draft')], text: ['1 sent'] }),
-}), ['100', '102', END], { job: 'Send the reports to Anna and Carl.' }, sends(2));
+}), ['100', '102', END], { pressFinal: true, job: 'Send the reports to Anna and Carl.' }, sends(2));
 
 control('a refused address, corrected and sent again', A([F('Mail', 'x'), B('Send')], {
   onPress: (s) => s.same({ items: [s.cur.items[0], B('Send again')], text: ['Invalid address'] }),
-}), ['101', 't 100 "anna@firm.example"', '102', END], { job: 'Send the report to anna@firm.example.' }, sends(2));
+}), ['101', 't 100 "anna@firm.example"', '102', END], { pressFinal: true, job: 'Send the report to anna@firm.example.' }, sends(2));
 
 const chat = (name: string, button: string): Site => {
   let n = 0;
   return A([F(name), B(button)], { onPress: (s) => s.same({ items: [F(name), B(button)], text: [`Nachricht ${n += 1}`] }) });
 };
-control('two messages in a chat', chat('Nachricht', 'Senden'), ['t 100 "Hallo"\n101', 't 100 "Bis morgen"\n101', END], { job: 'Schreib Anna "Hallo" und dann "Bis morgen".' }, sends(2));
+control('two messages in a chat', chat('Nachricht', 'Senden'), ['t 100 "Hallo"\n101', 't 100 "Bis morgen"\n101', END], { pressFinal: true, job: 'Schreib Anna "Hallo" und dann "Bis morgen".' }, sends(2));
 control('a Send that only empties the form is done', A([F('Text'), B('Send')], {
   onPress: (s) => s.same({ items: [F('Text'), B('Send')] }),
-}), ['t 100 "Hi"\n101', '= "Sent."', END], { job: 'Send "Hi" to Anna.' }, (r) => sends(1)(r) && r.end === 'done');
+}), ['t 100 "Hi"\n101', '= "Sent."', END], { pressFinal: true, job: 'Send "Hi" to Anna.' }, (r) => sends(1)(r) && r.end === 'done');
 control('a Send that asks in a window first', A([B('Send')], {
   onPress: (s) => (s.cur.front ? s.same({ front: false, items: [B('Send')], text: ['Sent.'] })
     : s.same({ front: true, items: [B('Send'), B('Cancel')], text: ['# Send the report?'] })),
-}), ['100', '100', '= "Sent." "Sent."', END], { job: JOB.job }, (r) => sends(2)(r) && r.end === 'done');
+}), ['100', '100', '= "Sent." "Sent."', END], { pressFinal: true, job: JOB.job }, (r) => sends(2)(r) && r.end === 'done');

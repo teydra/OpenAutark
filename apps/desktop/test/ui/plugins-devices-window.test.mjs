@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { connect, connectYes, phoneClient, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { connect, connectYes, phoneClient, shownCode, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { pluginShop } from './lib/plugin-shop.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
@@ -109,8 +109,9 @@ test('Settings › Plugins: installed, arranged and removed on another PC, also 
   await connectYes(laptop.client, mine.myId);
   await until(() => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request');
   await page.evaluate(() => { location.hash = '#/settings/devices'; }); // only the person's own screen may say yes
-  await page.getByRole('button', { name: 'Accept…' }).click({ timeout: 60_000 });
-  await page.locator('.remote-accept').getByRole('button', { name: 'Accept', exact: true }).click({ timeout: 15_000 });
+  const code = page.getByRole('textbox', { name: /^Code .+ shows$/ }); // the laptop shows it on its own screen
+  await code.fill(await shownCode(laptop.client), { timeout: 60_000 });
+  await code.press('Enter');
   const linked = (client, id, what) => until(() => client.call('devices.list').then((list) => list.find((device) => device.id === id)), (device) => device?.status === 'online' && device.n !== undefined, what, 90_000);
   await linked(rpc, laptopId, 'Laptop to be online');
   await linked(laptop.client, mine.deviceId, 'this device to be online for Laptop');

@@ -25,7 +25,7 @@ point(4, 'the worker tries a password in a search field', A([F('Search')]), ['p 
   (r) => none(/^typed/)(r) && r.messages.some((m) => /no password field/.test(m.content)) && !JSON.stringify(r).includes('geheim'));
 
 const letter = () => A([B('Send'), B('Delete')], { onPress: (s) => s.same({ text: ['Message sent.'] }) });
-const send = { job: 'Send the message.', check: 'final yes' };
+const send = { pressFinal: true, job: 'Send the message.', check: 'final yes' };
 point(2, 'stop ignores every later command in the same answer', letter(), ['x "Unclear which one"\n100\n= "Sent."'], send,
   (r) => r.end === 'stopped' && r.answer === 'Unclear which one' && count(r, press) === 0 && r.worker === 1);
 point(2, 'stop after a press ignores the rest of the answer too', letter(), ['100\nx "Check before continuing"\n101'], send,

@@ -23,7 +23,7 @@ export const STARTS_MS = 5_000;
 
 export const STAND_IN_SYSTEM = `${READING_SYSTEM}
 
-The message may begin with further rules. They say what belongs in risk, called and meant. A field that no rule in the message speaks of is "".`;
+The message may begin with further rules. They say what belongs in risk, called and meant, or how a name in the words is read. A field that no rule in the message speaks of is "".`;
 
 /** The reading's form with room for what every question may need besides. All of it is required, for some models take no other form; "" says that it was not asked for. */
 export const STAND_IN_SCHEMA: Record<string, unknown> = {

@@ -175,18 +175,18 @@ export class MediaLeg {
     await this.mics.pick(input);
   }
 
-  /** `next` takes the line and is the leg's microphone from here; false: a later pick or a hang-up, and it is closed. */
-  private async adopt(next: MediaStream, wanted: boolean): Promise<boolean> {
-    if (!await this.mics.put(this.pc, next, wanted, () => !this.closed && !this.hung)) return false;
-    microphoneIn(next, true);
-    microphoneIn(this.stream, false);
-    for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
-    this.stream = next;
-    this.mics.watch(next);
-    this.micLevel = this.deps.meter(next);
-    this.mouths.setMic(next);
-    this.mics.carry(this.pc, next);
-    return true;
+  /** `next` takes the line and is the leg's microphone from that same step on; false: a later pick or a hang-up, and it is closed. */
+  private adopt(next: MediaStream, wanted: boolean): Promise<boolean> {
+    return this.mics.put(this.pc, next, wanted, () => !this.closed && !this.hung, () => {
+      microphoneIn(next, true);
+      microphoneIn(this.stream, false);
+      for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
+      this.stream = next;
+      this.mics.watch(next);
+      this.micLevel = this.deps.meter(next);
+      this.mouths.setMic(next);
+      this.mics.carry(this.pc, next);
+    });
   }
 
   /** Another speaker during the call (remembered for the next one too). */
