@@ -266,8 +266,9 @@ export class Plugins {
   private async read(id: string, folder: string): Promise<PluginInfo | undefined> {
     let known = await this.look(id, folder);
     for (let round = 0; known?.notes.length && round < 2; round++) {
-      const age = Date.now() - known.times.updatedAt;
-      if (age < 0 || age >= SETTLE_MS) break;
+      // A file clock can run ahead of Date.now(). Give even that write a chance, never more than one interval per look.
+      const age = Math.max(0, Date.now() - known.times.updatedAt);
+      if (age >= SETTLE_MS) break;
       await new Promise((resolve) => setTimeout(resolve, SETTLE_MS - age));
       known = await this.look(id, folder);
     }
