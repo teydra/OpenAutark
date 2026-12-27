@@ -1,7 +1,8 @@
 // Owns: noticing incoming phone and app calls for Meetings. Android binds it only after the person allows notification access;
 // it looks at call notifications alone (CallWatchRule decides what each means) and tells the PC with appCalls.report over the
 // phone's one link (UseLink). Without a link it opens the company's (MainActivity.linkBehind) and sends the latest word of each
-// call once the PC answered the attach. The playLite build takes it out of the manifest. It cannot hear a call's sound.
+// call once the PC answered the attach. The caller's name goes only when the PC asks for it. When the listener connects it also
+// says which calls are on (appCalls.here), so one that ended unnoticed is closed. The playLite build takes it out of the manifest. It cannot hear a call's sound.
 // Never: reads another notification further, keeps or logs what a call notice says, or writes anything to disk.
 package com.teydralab.autark.android;
 
@@ -26,11 +27,13 @@ import android.util.Log;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.PageLink;
 import java.util.Arrays;
+import java.util.Collections;
 
 public final class CallWatch extends NotificationListenerService {
     private static final String TAG = "AutarkCall";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CallWatchRule CALLS = new CallWatchRule(); // main thread only, where Android calls a listener
+    private static boolean tellHere; // the listener connected and the PC has not heard which calls are on; main thread only
 
     /** Whether this build carries the listener at all. */
     static boolean available(Context context) {
@@ -57,7 +60,10 @@ public final class CallWatch extends NotificationListenerService {
 
     /** The PC answered the link's attach: what it has not taken yet goes now. Any thread. */
     public static void linked(UseLink link) {
-        MAIN.post(() -> { for (CallWatchRule.Report report : CALLS.unsent()) deliver(link, report); });
+        MAIN.post(() -> {
+            for (CallWatchRule.Report report : CALLS.unsent()) deliver(link, report, false);
+            here(link);
+        });
     }
 
     @Override public void onListenerConnected() {
@@ -65,7 +71,10 @@ public final class CallWatch extends NotificationListenerService {
         try {
             StatusBarNotification[] shown = getActiveNotifications(); // a call that is on already
             if (shown != null) for (StatusBarNotification one : shown) onNotificationPosted(one);
-        } catch (SecurityException gone) { Log.w(TAG, "the listener went as it connected"); }
+        } catch (SecurityException gone) { Log.w(TAG, "the listener went as it connected"); return; }
+        tellHere = true;
+        UseLink link = UseLink.linked();
+        if (link != null) here(link);
     }
 
     @Override public void onListenerDisconnected() {
@@ -113,7 +122,7 @@ public final class CallWatch extends NotificationListenerService {
         if (report == null) return;
         UseLink link = UseLink.linked();
         if (link == null) openLink(); // it waits in CALLS; the attach answer brings linked()
-        else deliver(link, report);
+        else deliver(link, report, false);
     }
 
     private void openLink() {
@@ -122,11 +131,24 @@ public final class CallWatch extends NotificationListenerService {
         catch (RuntimeException failed) { Log.w(TAG, "no link for a call notice: " + failed.getClass().getName()); }
     }
 
-    private static void deliver(UseLink link, CallWatchRule.Report report) {
-        link.callAsync("appCalls.report", report.params(), new UseLink.Answer() {
-            @Override public void result(Object result) { MAIN.post(() -> CALLS.taken(report)); }
+    private static void deliver(UseLink link, CallWatchRule.Report report, boolean named) {
+        link.callAsync("appCalls.report", named ? report.named() : report.params(), new UseLink.Answer() {
+            @Override public void result(Object result) {
+                MAIN.post(() -> {
+                    if (!named && CallWatchRule.wantsCaller(result) && CALLS.current(report)) deliver(link, report, true);
+                    else CALLS.taken(report);
+                });
+            }
             // Not reachable: it waits for the next attach. A refusal (an older PC) is an answer too.
             @Override public void error(String message) { if (!PageLink.UNLINKED.equals(message)) MAIN.post(() -> CALLS.taken(report)); }
+        });
+    }
+
+    private static void here(UseLink link) {
+        if (!tellHere) return;
+        link.callAsync("appCalls.here", Collections.<String, Object>singletonMap("keys", CALLS.keys()), new UseLink.Answer() {
+            @Override public void result(Object result) { MAIN.post(() -> tellHere = false); }
+            @Override public void error(String message) { if (!PageLink.UNLINKED.equals(message)) MAIN.post(() -> tellHere = false); }
         });
     }
 }

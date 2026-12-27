@@ -1,5 +1,5 @@
-// RPC handlers: incoming phone and app calls in Meetings. appCalls.report comes only from a linked phone app (secure
-// transport, a paired phone row with its key) and counts for that phone's own person. list and set are the person's own
+// RPC handlers: incoming phone and app calls in Meetings. appCalls.report and .here come only from a linked phone app (secure
+// transport, a paired phone row with its key) and count for that phone's own person. list and set are the person's own
 // window or device. No agent and no guest reaches any of them.
 // Owns: param checks and who is asking. Never: decides what a call becomes (calls/app/).
 
@@ -12,7 +12,7 @@ import { listRules, setRule } from '../../calls/app/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { actorOf } from '../actor.ts';
-import { input, onlyKeys, oneOf, optText, text } from '../params.ts';
+import { input, onlyKeys, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 const refused = (): never => { throw new WorkforceError('forbidden', 'Only the person’s own window or phone can do this.'); };
@@ -37,28 +37,50 @@ function phoneOf(ctx: HandlerContext): string {
   return record.id;
 }
 
-const KEYS = ['key', 'app', 'label', 'caller', 'state'] as const;
+const KEYS = ['key', 'call', 'app', 'label', 'caller', 'state', 'incoming'] as const;
+/** How many calls one phone can say it shows at once. */
+const HERE_MAX = 100;
 
 export function register(table: HandlerTable): void {
   table.add('appCalls.report', {
     agent: 'open', secure: true, person: 'member',
     params: {
       type: 'object',
-      properties: { key: { type: 'string' }, app: { type: 'string' }, label: { type: 'string' }, caller: { type: 'string' }, state: { type: 'string', enum: [...APP_CALL_STATES] } },
-      required: ['key', 'app', 'label', 'state'], additionalProperties: false,
+      properties: {
+        key: { type: 'string' }, call: { type: 'string' }, app: { type: 'string' }, label: { type: 'string' },
+        caller: { type: 'string' }, state: { type: 'string', enum: [...APP_CALL_STATES] }, incoming: { type: 'boolean' },
+      },
+      required: ['key', 'call', 'app', 'label', 'state'], additionalProperties: false,
     },
   }, (params, ctx) => {
     const phone = phoneOf(ctx);
     const o = input(params);
     onlyKeys(o, KEYS);
     const caller = optText(o, 'caller', { max: APP_CALL_MAX.caller, allowEmpty: true })?.trim();
+    const incoming = optBool(o, 'incoming');
     return appCallsOf(ctx.services).report(askerOf(ctx), phone, {
       key: text(o, 'key', { max: APP_CALL_MAX.key }),
+      call: text(o, 'call', { max: APP_CALL_MAX.call }),
       app: text(o, 'app', { max: APP_CALL_MAX.app }),
       label: text(o, 'label', { max: APP_CALL_MAX.label }),
-      ...(caller ? { caller } : {}),
+      ...(caller === undefined ? {} : { caller }),
       state: oneOf(o, 'state', APP_CALL_STATES),
+      ...(incoming ? { incoming } : {}),
     });
+  });
+
+  table.add('appCalls.here', {
+    agent: 'open', secure: true, person: 'member',
+    params: { type: 'object', properties: { keys: { type: 'array', items: { type: 'string' } } }, required: ['keys'], additionalProperties: false },
+  }, (params, ctx) => {
+    const phone = phoneOf(ctx);
+    const o = input(params);
+    onlyKeys(o, ['keys']);
+    const { keys } = o;
+    if (!Array.isArray(keys) || keys.length > HERE_MAX || !keys.every((key) => typeof key === 'string')) {
+      throw new WorkforceError('bad_request', `keys must be a list of at most ${HERE_MAX} texts.`);
+    }
+    appCallsOf(ctx.services).here(phone, keys as string[]);
   });
 
   table.add('appCalls.list', {

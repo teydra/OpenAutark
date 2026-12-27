@@ -1,5 +1,5 @@
-// The calls a phone reports, as meetings: one meeting per call of an app the person switched on, a status line per step,
-// archived when the call ends. What is open lives in the database, so a restart neither doubles a meeting nor leaves one
+// The calls a phone reports, as meetings: one meeting per incoming call of an app the person switched on, a status line per
+// step, archived when the call ends. The caller's name is asked for only when it will be shown. What is open lives in the database, so a restart neither doubles a meeting nor leaves one
 // open: a call whose end never comes is closed after 6 hours.
 // Owns: the open calls (kv 'appcalls.open', one row per phone and key; no caller in it). Never: touches a call's sound.
 
@@ -28,7 +28,7 @@ function sourceKind(app: string): AppCallSource['kind'] {
   return app === 'com.discord' ? 'discord' : 'other';
 }
 
-interface OpenCall { personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number }
+interface OpenCall { call: string; personId: string; meetingId: string; phone: string; state: 'ringing' | 'active'; startedAt: number }
 
 export class AppCallMeetings {
   private timer: unknown;
@@ -55,6 +55,15 @@ export class AppCallMeetings {
       this.close(id, open, 'Call ended.');
       return { shown: true, meetingId: open.meetingId };
     }
+    if (open && open.call !== report.call) {
+      if (report.state === 'ringing') { // the next call under the same key: the one before is over
+        this.close(id, open, 'Call ended.');
+        open = undefined;
+      } else { // the phone app started anew during this call
+        open = { ...open, call: report.call };
+        kv.set(NS, id, open, this.s.clock.now());
+      }
+    }
     if (open) {
       if (!this.standing(open.meetingId)) return { shown: false }; // the person removed it: never a second one
       if (report.state === 'active' && open.state === 'ringing') {
@@ -65,7 +74,17 @@ export class AppCallMeetings {
     }
     const rule = sawApp(this.s, personId, report.app, report.label);
     if (rule.mode === 'off') return { shown: false };
+    if (report.state !== 'ringing' && !report.incoming) return { shown: false }; // the person's own outgoing call
+    if (!rule.title && report.caller === undefined) return { shown: false, wantsCaller: true };
     return { shown: true, meetingId: this.start(personId, deviceId, id, report, rule) };
+  }
+
+  /** The phone shows these calls now: the other open ones of that phone ended without a report. */
+  here(deviceId: string, keys: readonly string[]): void {
+    const shown = new Set(keys.map((key) => `${deviceId}/${key}`));
+    for (const { key, value } of new KvRepo(this.s.db).list<OpenCall>(NS)) {
+      if (key.startsWith(`${deviceId}/`) && !shown.has(key)) this.close(key, value, 'Call ended.');
+    }
   }
 
   stop(): void {
@@ -88,7 +107,7 @@ export class AppCallMeetings {
     const phone = new DevicesRepo(s.db).get(deviceId)?.name || 'your phone';
     const ringing = report.state === 'ringing';
     const startedAt = s.clock.now();
-    new KvRepo(s.db).set(NS, id, { personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt } satisfies OpenCall, startedAt);
+    new KvRepo(s.db).set(NS, id, { call: report.call, personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt } satisfies OpenCall, startedAt);
     this.line(meeting.id, `${ringing ? 'Ringing' : 'Call in progress'} on ${phone}. The sound of this call stays on that phone.`);
     if (ringing) announceCall(s, personId, deviceId, { id: meeting.id, title, body: `${report.label}: incoming call on ${phone}. The sound stays on that phone.` });
     this.arm();
@@ -126,12 +145,14 @@ export class AppCallMeetings {
     if (!started.length) return;
     const due = Math.min(...started) + APP_CALL_OPEN_MS - this.s.clock.now();
     this.timer = this.timers.set(() => {
+      let wait = 1_000;
       try {
         this.expire();
-        this.arm(1_000);
       } catch (error) {
+        wait = 60_000;
         this.s.log.warn('open app calls not closed', { error: String(error) });
       }
+      this.arm(wait);
     }, Math.max(due, atLeast));
   }
 }

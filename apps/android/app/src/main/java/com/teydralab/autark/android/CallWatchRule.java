@@ -1,5 +1,6 @@
 // Owns: what another app's notification says about an incoming or running call, for Meetings (CallWatch): 'ringing', 'active' or
-// 'ended', one report per change, and what the PC has not taken yet (the latest per call, in memory only). A call is a
+// 'ended', one report per change, which call it is (an app may use one notification key for the next call too) and what the PC
+// has not taken yet (the latest per key, in memory only). The caller is left out of a report until the PC asks. A call is a
 // notification of category "call" or with a CallStyle type; Autark's own and missed-call notices are none. Without that type a
 // running time counts as answered, a full-screen request as ringing, anything else still going on as active.
 // Never: imports Android, reads a notification that is no call, or keeps anything on disk.
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 final class CallWatchRule {
     static final String RINGING = "ringing", ACTIVE = "active", ENDED = "ended";
@@ -30,20 +32,31 @@ final class CallWatchRule {
     }
 
     static final class Report {
-        final String key, app, label, caller, state;
+        final String key, call, app, label, caller, state;
+        /** Seen ringing at some point. */
+        final boolean incoming;
 
-        private Report(String key, String app, String label, String caller, String state) {
-            this.key = key; this.app = app; this.label = label; this.caller = caller; this.state = state;
+        private Report(String key, String call, String app, String label, String caller, String state, boolean incoming) {
+            this.key = key; this.call = call; this.app = app; this.label = label; this.caller = caller; this.state = state;
+            this.incoming = incoming;
         }
 
-        /** The params of appCalls.report. */
+        /** The params of appCalls.report, without the caller. */
         Map<String, Object> params() {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("key", key);
+            out.put("call", call);
             out.put("app", app);
             out.put("label", label);
-            if (caller != null) out.put("caller", caller);
             out.put("state", state);
+            if (incoming) out.put("incoming", true);
+            return out;
+        }
+
+        /** The same with the caller, '' for none: only after the PC asked (wantsCaller). */
+        Map<String, Object> named() {
+            Map<String, Object> out = params();
+            out.put("caller", caller == null ? "" : caller);
             return out;
         }
     }
@@ -76,7 +89,10 @@ final class CallWatchRule {
         // Once answered, many apps title the notice "Ongoing call": the name from the ring stays.
         String name = state.equals(ACTIVE) && before != null && before.caller != null ? before.caller : cut(caller, CALLER_MAX);
         String app = seen.app;
-        Report now = new Report(shortKey(seen.key), app, cut(label, LABEL_MAX) == null ? app : cut(label, LABEL_MAX), name, state);
+        boolean next = before == null || state.equals(RINGING) && before.state.equals(ACTIVE); // ringing again: another call
+        Report now = new Report(shortKey(seen.key), next ? UUID.randomUUID().toString() : before.call, app,
+                cut(label, LABEL_MAX) == null ? app : cut(label, LABEL_MAX), name, state,
+                state.equals(RINGING) || !next && before.incoming);
         calls.put(seen.key, now);
         return queue(now);
     }
@@ -84,7 +100,7 @@ final class CallWatchRule {
     /** A notification went: 'ended' for a reported call, null for every other one. */
     Report removed(String key) {
         Report before = calls.remove(key);
-        return before == null ? null : queue(new Report(before.key, before.app, before.label, before.caller, ENDED));
+        return before == null ? null : queue(new Report(before.key, before.call, before.app, before.label, before.caller, ENDED, before.incoming));
     }
 
     /** The listener goes or lost its access: every reported call ends. */
@@ -92,6 +108,21 @@ final class CallWatchRule {
         List<Report> out = new ArrayList<>();
         for (String key : new ArrayList<>(calls.keySet())) out.add(removed(key));
         return out;
+    }
+
+    /** Whether this is still the last word on a call that goes on: only then is its caller worth sending. */
+    boolean current(Report report) { return calls.containsValue(report); }
+
+    /** The keys of the calls going on, for appCalls.here. */
+    List<String> keys() {
+        List<String> out = new ArrayList<>();
+        for (Report one : calls.values()) out.add(one.key);
+        return out;
+    }
+
+    /** Whether the PC's answer to a report asks for the caller. */
+    static boolean wantsCaller(Object answer) {
+        return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("wantsCaller"));
     }
 
     /** What waits for the PC, oldest first. */

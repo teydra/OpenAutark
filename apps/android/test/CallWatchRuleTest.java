@@ -24,17 +24,34 @@ public final class CallWatchRuleTest {
     private static void styled() {
         CallWatchRule rule = new CallWatchRule();
         CallWatchRule.Report ring = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Messenger", " Ava ");
-        check(ring.params().toString().equals("{key=k, app=" + APP + ", label=Messenger, caller=Ava, state=ringing}"), "the params: " + ring.params());
+        check(ring.params().toString().equals("{key=k, call=" + ring.call + ", app=" + APP + ", label=Messenger, state=ringing, incoming=true}"), "the params, no caller: " + ring.params());
+        check("Ava".equals(ring.named().get("caller")), "the caller when asked");
+        check(CallWatchRule.wantsCaller(java.util.Collections.singletonMap("wantsCaller", true)) && !CallWatchRule.wantsCaller(java.util.Collections.singletonMap("shown", true)) && !CallWatchRule.wantsCaller(null), "only when the PC says so");
         check(rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Messenger", "Ava") == null, "a repost says nothing");
         CallWatchRule.Report on = rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Messenger", "Ongoing call");
         check("active".equals(on.state) && "Ava".equals(on.caller), "answered, and the ring's name stays");
+        check(on.call.equals(ring.call) && on.incoming && rule.current(on) && !rule.current(ring), "the same call, incoming, the last word");
+        check(rule.keys().equals(java.util.Collections.singletonList("k")), "the calls on");
         CallWatchRule.Report end = rule.removed("k");
         check("ended".equals(end.state) && "Ava".equals(end.caller), "the notice goes: ended");
         check(rule.removed("k") == null && rule.removed("never") == null, "nothing reported, nothing ended");
         check("ringing".equals(state(rule.posted(seen("s", CallWatchRule.SCREENING, true, false), "Phone", null))), "screening rings");
-        check(!rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", " ").params().containsKey("caller"), "no name, no caller");
+        check("".equals(rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", " ").named().get("caller")), "no name: an empty caller");
         CallWatchRule.Seen noCategory = new CallWatchRule.Seen("c", APP, null, CallWatchRule.ONGOING, true, false, false, false);
         check("active".equals(state(rule.posted(noCategory, "Messenger", "Ava"))), "CallStyle without a category; active without a ring");
+    }
+
+    private static void again() {
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report first = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ava");
+        rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        CallWatchRule.Report second = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ben");
+        check(!second.call.equals(first.call) && "Ben".equals(second.caller), "ringing on an answered key: another call");
+        rule.removed("k");
+        CallWatchRule.Report third = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Cy");
+        check(!third.call.equals(second.call), "the key after its notice went: another call");
+        CallWatchRule.Report out = rule.posted(seen("out", CallWatchRule.ONGOING, true, false), "Phone", "Dee");
+        check(!out.incoming && !out.params().containsKey("incoming"), "never rang: outgoing");
     }
 
     private static void plain() {
@@ -112,6 +129,7 @@ public final class CallWatchRuleTest {
 
     public static void main(String[] args) throws Exception {
         styled();
+        again();
         plain();
         ignored();
         waiting();

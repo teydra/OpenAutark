@@ -9,18 +9,22 @@ export const APP_CALL_STATES = ['ringing', 'active', 'ended'] as const;
 export type AppCallState = (typeof APP_CALL_STATES)[number];
 
 /** Lengths in characters; `apps`: how many apps are remembered per person. */
-export const APP_CALL_MAX = { key: 200, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
+export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
 
 export interface AppCallReport {
-  /** Stable for one call on that phone. */
+  /** The call notification's key: stable for one call, but an app may use it again for the next. */
   key: string;
+  /** Made by the phone when it first sees a call, so two calls under one key stay two. */
+  call: string;
   /** The Android package. */
   app: string;
   /** The app's name. */
   label: string;
-  /** What the phone's call notification shows. */
+  /** What the phone's call notification shows ('' = nothing). Sent only when the PC asked for it (wantsCaller). */
   caller?: string;
   state: AppCallState;
+  /** The phone saw this call ringing. Only such a call gets a meeting: an outgoing one never rings here. */
+  incoming?: boolean;
 }
 
 export interface AppCallRule {
@@ -31,7 +35,8 @@ export interface AppCallRule {
   title?: string;
 }
 
-export interface AppCallResult { shown: boolean; meetingId?: string }
+/** `wantsCaller`: nothing was made yet; the phone sends the same report again with `caller`. */
+export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
 export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other'; label?: string }

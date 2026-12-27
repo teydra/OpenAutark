@@ -58,7 +58,10 @@ function rig(t: { after(fn: () => void): void }) {
   }
 
   const report = (client: TestClient, patch: Record<string, unknown> = {}) => client.call<AppCallResult>('appCalls.report',
-    { key: 'call-1', app: WHATSAPP, label: 'WhatsApp', caller: 'Caller One', state: 'ringing', ...patch });
+    { key: 'call-1', call: 'c1', app: WHATSAPP, label: 'WhatsApp', caller: 'Caller One', state: 'ringing', ...patch });
+  /** The phone's first send: no caller yet. */
+  const unnamed = (client: TestClient, patch: Record<string, unknown> = {}) => client.call<AppCallResult>('appCalls.report',
+    { key: 'call-1', call: 'c1', app: WHATSAPP, label: 'WhatsApp', state: 'ringing', ...patch });
   const on = (client: TestClient, mode = 'private', title?: string) =>
     client.call('appCalls.set', { app: WHATSAPP, mode, ...(title === undefined ? {} : { title }) });
   const lines = (id: string) => r.chats.messages(id).map((message) => message.body);
@@ -66,7 +69,7 @@ function rig(t: { after(fn: () => void): void }) {
   const seen = async (client: TestClient) => (await client.call<ConversationSummary[]>('chats.list')).map((chat) => chat.id);
   const stored = () => JSON.stringify(['appcalls.rules', 'appcalls.open'].map((ns) => new KvRepo(r.db).list(ns)));
 
-  return { ...r, times, notices, phoneRow, ownPhone, other, report, on, lines, chatCount, seen, stored };
+  return { ...r, times, notices, phoneRow, ownPhone, other, report, unnamed, on, lines, chatCount, seen, stored };
 }
 
 test('only the phone app reports, and no agent reads or sets the switches', async (t) => {
@@ -191,7 +194,7 @@ test('two phones of one person: two calls, ending one leaves the other', async (
   assert.equal(r.chats.get(b.meetingId!)!.archivedAt, undefined);
 });
 
-test('a meeting the person removed is not made again; an outgoing call arrives as active without a ring', async (t) => {
+test('a meeting the person removed is not made again for that call, but the next call under its key is shown', async (t) => {
   const r = rig(t);
   const phone = r.ownPhone();
   await r.on(r.owner);
@@ -201,10 +204,68 @@ test('a meeting the person removed is not made again; an outgoing call arrives a
   assert.deepEqual(await r.report(phone, { state: 'active' }), { shown: false });
   assert.equal(r.chatCount(), count);
 
+  const next = await r.report(phone, { call: 'c2', caller: 'Caller Two' });
+  assert.equal(next.shown, true);
+  assert.equal(r.chats.get(next.meetingId!)!.title, 'Caller Two');
+});
+
+test('an outgoing call makes no meeting; a call that rang but is heard of only once answered does', async (t) => {
+  const r = rig(t);
+  const phone = r.ownPhone();
+  await r.on(r.owner);
+  const count = r.chatCount();
+  assert.deepEqual(await r.report(phone, { state: 'active' }), { shown: false });
+  assert.equal(r.chatCount(), count);
   const rings = r.notified.length;
-  const out = await r.report(phone, { key: 'call-2', state: 'active' });
-  assert.match(r.lines(out.meetingId!).join('\n'), /Call in progress on My phone/);
+  const late = await r.report(phone, { key: 'call-2', state: 'active', incoming: true });
+  assert.match(r.lines(late.meetingId!).join('\n'), /Call in progress on My phone/);
   assert.equal(r.notified.length, rings, 'nothing rings');
+});
+
+test('the caller is asked for only when the app is on and has no name of its own', async (t) => {
+  const r = rig(t);
+  const phone = r.ownPhone();
+  const count = r.chatCount();
+  assert.deepEqual(await r.unnamed(phone), { shown: false }, 'off: never asked');
+  await r.on(r.owner);
+  assert.deepEqual(await r.unnamed(phone), { shown: false, wantsCaller: true });
+  assert.equal(r.chatCount(), count, 'nothing made before the answer');
+  const named = await r.report(phone, { caller: '' });
+  assert.equal(r.chats.get(named.meetingId!)!.title, 'WhatsApp call');
+  assert.deepEqual(await r.unnamed(phone), named, 'an open call asks nothing');
+  await r.on(r.owner, 'private', 'Phone meeting');
+  const fixed = await r.unnamed(phone, { key: 'call-2' });
+  assert.equal(r.chats.get(fixed.meetingId!)!.title, 'Phone meeting');
+});
+
+test('a second call under the same key ends the first; a restarted phone app keeps its call', async (t) => {
+  const r = rig(t);
+  const phone = r.ownPhone();
+  await r.on(r.owner);
+  const first = await r.report(phone);
+  await r.report(phone, { state: 'active' });
+  const second = await r.report(phone, { call: 'c2', caller: 'Caller Two' });
+  assert.notEqual(second.meetingId, first.meetingId);
+  assert.ok(r.chats.get(first.meetingId!)!.archivedAt);
+  assert.equal(r.chats.get(second.meetingId!)!.title, 'Caller Two');
+
+  assert.deepEqual(await r.report(phone, { call: 'c3', state: 'active' }), second, 'no ring: the same call');
+  assert.equal(r.chats.get(second.meetingId!)!.archivedAt, undefined);
+});
+
+test('what the phone no longer shows is closed, for that phone only', async (t) => {
+  const r = rig(t);
+  const first = r.ownPhone('dev_a', 'First phone');
+  const second = r.ownPhone('dev_b', 'Second phone');
+  await r.on(r.owner);
+  const gone = await r.report(first);
+  const kept = await r.report(first, { key: 'call-2' });
+  const other = await r.report(second);
+  await first.call('appCalls.here', { keys: ['call-2'] });
+  assert.ok(r.chats.get(gone.meetingId!)!.archivedAt);
+  assert.equal(r.chats.get(kept.meetingId!)!.archivedAt, undefined);
+  assert.equal(r.chats.get(other.meetingId!)!.archivedAt, undefined);
+  await assert.rejects(r.owner.call('appCalls.here', { keys: [] }), /phone app/);
 });
 
 test('after a restart the same call stays one meeting, and one without an end is closed after 6 hours', async (t) => {

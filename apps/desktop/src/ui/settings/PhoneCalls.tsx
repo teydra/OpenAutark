@@ -14,7 +14,7 @@ const MODES: Array<{ value: AppCallMode; label: string }> = [
   { value: 'company', label: 'Company' },
 ];
 
-const HINT = 'A call on your linked Android phone appears in Meetings and notifies your other devices. The sound stays on the phone: Android gives Autark no access to it. Autark needs “notification access” on the phone to notice calls.';
+const HINT = 'An incoming call on your linked Android phone appears in Meetings and notifies your other devices. The sound stays on the phone: Android gives Autark no access to it. Autark needs “notification access” on the phone to notice calls.';
 
 export function PhoneCalls() {
   return can('appCalls.list') ? <PhoneCallRows /> : null;
