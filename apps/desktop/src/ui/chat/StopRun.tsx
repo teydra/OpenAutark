@@ -5,6 +5,7 @@
 // 20.11.2026 (2F66178A): in a chat's line it names that line's agent and chat too, so the runtime stops what the line
 // shows even when its run id is a moment behind (rpc/handlers/org.ts stopShown). A Stop that went through while its line
 // still shows after AGAIN_MS offers Stop again (the button lives only while its run is shown: a run that goes takes it along).
+// 27.12.2026: a split part's line stops exactly that part (`part`: splits.stop) – its agent and the other parts go on.
 // Owns: that button. Never: stops another run than its own, or all agent work (shell/work-stop.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -16,7 +17,7 @@ import { Icon } from '../lib/ui.tsx';
 export const AGAIN_MS = 5_000;
 
 /** `shown`: the chat's line this Stop sits in (its agent and chat) – a run that is over by then stops that agent's run the chat shows now. */
-export function StopRun(props: { runId: string; name: string; class?: string; shown?: { agentId: string; chatId: string } }) {
+export function StopRun(props: { runId: string; name: string; class?: string; shown?: { agentId: string; chatId: string }; part?: string }) {
   const [stopping, setStopping] = useState(false);
   const again = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(again.current), []);
@@ -24,7 +25,8 @@ export function StopRun(props: { runId: string; name: string; class?: string; sh
     if (stopping) return;
     setStopping(true);
     try {
-      await rpc.call('runs.cancel', { runId: props.runId, ...props.shown });
+      if (props.part) await rpc.call('splits.stop', { id: props.part });
+      else await rpc.call('runs.cancel', { runId: props.runId, ...props.shown });
       again.current = setTimeout(() => setStopping(false), AGAIN_MS);
     } catch (err) { toastError(err, `Could not stop ${props.name}`); setStopping(false); }
   };

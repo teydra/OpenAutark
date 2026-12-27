@@ -258,8 +258,9 @@ type StopServices = Pick<HandlerContext['services'], 'runs' | 'dispatcher' | 'db
 
 /**
  * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the live bar's
- * Stop: its agent and chat) – when that run is over or unknown, the agent's run that chat's bar shows now, here or on
- * its PC; when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.
+ * Stop: its agent and chat) – when that run is over or unknown, the agent's run of the same job that chat's bar shows now,
+ * here or on its PC (27.12.2026: one agent has several jobs in a chat, and a late Stop of one never ends another);
+ * when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.
  */
 export async function stopShown(services: StopServices, runId: string, shown?: { agentId: string; chatId: string }): Promise<boolean> {
   const here = await cancelRunHere(services, runId);
@@ -270,9 +271,10 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
   const peer = sync?.deviceOf(runId);
   if (peer) targets.push({ runId, deviceId: peer });
   if (shown) {
-    for (const run of live?.of(shown.chatId) ?? []) {
-      if (run.agentId === shown.agentId && !run.split && run.runId !== runId) targets.push({ runId: run.runId, ...(run.deviceId ? { deviceId: run.deviceId } : {}) });
-    }
+    const now = (live?.of(shown.chatId) ?? []).filter((run) => run.agentId === shown.agentId && !run.split && run.runId !== runId);
+    const pressed = services.runs.get(runId) ?? live?.all().find((run) => run.runId === runId);
+    // the same job's next run, never another job of that agent; of a run nobody knows any more only the one there is
+    for (const run of pressed ? now.filter((run) => run.taskId === pressed.taskId) : now.length === 1 && !now[0]?.taskId ? now : []) targets.push({ runId: run.runId, ...(run.deviceId ? { deviceId: run.deviceId } : {}) });
   }
   let refused = false;
   for (const target of targets) {

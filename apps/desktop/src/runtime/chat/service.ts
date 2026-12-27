@@ -73,7 +73,7 @@ export class ChatServiceImpl implements ChatService {
     this.s = deps;
     this.convs = new ConversationRepo(deps.db);
     this.msgs = new MessageRepo(deps.db);
-    this.live = new ChatLive(deps.bus, options.liveGapMs, (activity) => handedChat(deps.db, activity));
+    this.live = new ChatLive(deps.bus, options.liveGapMs, (activity) => handedChat(deps.db, activity), () => deps.clock.now());
     this.unwatch = watchHumanTodos(this.core());
   }
 

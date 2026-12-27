@@ -20,7 +20,7 @@ import { SplitRepo } from '../store/splits.ts';
 import { TaskRepo } from '../tasks/repo.ts';
 import type { LiveStep, Message } from '../../shared/model/chat.ts';
 import { originChat } from '../../shared/model/origin.ts';
-import { runsFor, type AgentActivity, type RunItem } from '../../shared/model/runs.ts';
+import { runsFor, type AgentActivity, type RunGlance, type RunItem } from '../../shared/model/runs.ts';
 import { chatBlocks } from '../agents/chat-out.ts';
 import { firstSentence, oneLine, parsedArgs, reasoningHeadline, stepLabel, stepText, type StepKind } from '../../shared/text/step-label.ts';
 
@@ -73,8 +73,8 @@ export function stepOf(item: RunItem): string | undefined {
  *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
  *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last; `stepAt`: when `step` became its step
  *  (b1 G3: "19 Minuten den gleichen Kommand" – the same step again keeps its time); `waiting`: the call whose wait is the step; `waited`: the
- *  last wait that ended, and since when it had waited. */
-interface Work { step?: string; stepAt?: number; waiting?: string; waited?: { step: string; at: number }; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
+ *  last wait that ended, and since when it had waited; `glances`: its short progress line per chat and until when it holds (chat/glance.ts). */
+interface Work { step?: string; stepAt?: number; waiting?: string; waited?: { step: string; at: number }; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string; glances?: Map<string, { glance: RunGlance; until: number }> }
 
 /** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
@@ -125,14 +125,16 @@ export class ChatLive {
   private readonly bus: Bus;
   private readonly gapMs: number;
   private readonly handedOf?: HandedChat;
+  private readonly now: () => number;
   private timer?: ReturnType<typeof setTimeout>;
   private announcedAt = 0;
 
-  /** `gapMs`: the announcements' gap (tests pass 0); `handedOf`: where a run's work was given away from. */
-  constructor(bus: Bus, gapMs = GAP_MS, handedOf?: HandedChat) {
+  /** `gapMs`: the announcements' gap (tests pass 0); `handedOf`: where a run's work was given away from; `now`: the runtime's clock, for how long a progress line holds. */
+  constructor(bus: Bus, gapMs = GAP_MS, handedOf?: HandedChat, now: () => number = Date.now) {
     this.bus = bus;
     this.gapMs = gapMs;
     this.handedOf = handedOf;
+    this.now = now;
     lives.set(bus, this);
     this.offs = [
       bus.on('agent.activity', ({ active }) => this.see(active)),
@@ -155,9 +157,19 @@ export class ChatLive {
     return runsFor(this.all(), chatId);
   }
 
-  /** This PC's running runs with their step and chats, as they travel to the person's other PCs. */
+  /** This PC's running runs with their step and chats, as they travel to the person's other PCs – without the progress lines, which were made for a window here. */
   snapshot(): AgentActivity[] {
-    return this.local.map((run) => this.withWork(run));
+    return this.local.map((run) => this.withWork(run, false));
+  }
+
+  /** The short progress line of a run here in one chat (chat/glance.ts), held for `forMs`; undefined takes it off. Windows and phones hear a change, the other PCs do not. */
+  glance(runId: string, chatId: string, glance: RunGlance | undefined, forMs = 0): void {
+    const work = this.work.get(runId);
+    if (!work) return; // the run ended meanwhile
+    const before = JSON.stringify(work.glances?.get(chatId)?.glance);
+    if (glance) (work.glances ??= new Map()).set(chatId, { glance, until: this.now() + forMs });
+    else work.glances?.delete(chatId);
+    if (JSON.stringify(glance) !== before) this.announce();
   }
 
   /** `listener` hears every change of this PC's own running work (not the other PCs'); returns its off switch. */
@@ -258,10 +270,12 @@ export class ChatLive {
     if (run && !run.conversationId) this.changed();
   }
 
-  /** The run with its step and chats. */
-  private withWork(run: AgentActivity): AgentActivity {
+  /** The run with its step and chats, and – for the windows of this PC – the progress lines that still hold. */
+  private withWork(run: AgentActivity, here = true): AgentActivity {
     const work = this.work.get(run.runId);
-    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), ...(work?.step && work.waiting !== undefined ? { waiting: true as const } : {}), chats: chatsOf(run, work) };
+    const now = this.now();
+    const glances = here ? [...work?.glances?.values() ?? []].filter((entry) => entry.until > now).map((entry) => entry.glance) : [];
+    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), ...(work?.step && work.waiting !== undefined ? { waiting: true as const } : {}), ...(glances.length ? { glances } : {}), chats: chatsOf(run, work) };
   }
 
   /** The chat `run`'s work was given away from, when it is another than its own. */

@@ -174,6 +174,9 @@ for (const user of [1, 2] as const) {
     for (const id of ['mine', 'theirs', 'room', 'free']) {
       const expected = id === 'theirs' ? refused : undefined;
       const splitId = `${id}_part`;
+      if (id === 'theirs') {
+        for (const client of [at.window, at.phone]) assert.equal(await code(client, 'splits.note', { id: splitId, text: 'Change it' }), refused);
+      }
       assert.equal(await code(at.phone, 'splits.stop', { id: splitId }), expected);
       assert.equal(await code(at.window, 'splits.stop', { groupId: id }), expected);
       const runId = `run_${splitId}`;

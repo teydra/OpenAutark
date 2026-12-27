@@ -73,6 +73,36 @@ test('reads: the owner and every phone see every group, a gone chat\'s too (Einf
   assert.equal(await code(owner.call('splits.list', { limit: 0 })), 'bad_request');
 });
 
+test('splits.note: the person\'s words reach that one part – a working one at its next step, a waiting one at its start, an ended one not at all', async (t) => {
+  const { f, owner, phone } = setup();
+  t.after(f.cleanup);
+  const told: Array<{ runId: string; note: string }> = [];
+  const kept: Array<{ id: string; note: string }> = [];
+  let working = true;
+  let takes = true;
+  Object.assign(f.dispatcher, {
+    splitLanes: () => (working ? [{ agentId: 'ag_ava', splitId: 'sg_chat_p1', runId: 'rn_part' }, { agentId: 'ag_ava', splitId: 'sg_free_p1', runId: 'rn_other' }] : []),
+    tell: async (_agentId: string, runId: string, note: string) => { told.push({ runId, note }); return 'all'; },
+  });
+  Object.assign(f.services.splits!, { noteFor: (id: string, note: string) => { if (takes) kept.push({ id, note }); return takes; } });
+
+  assert.deepEqual(await owner.call('splits.note', { id: 'sg_chat_p1', text: ' Use the blue one.\nNot the red. ' }), { when: 'it reads it at its next step' });
+  assert.equal(told.length, 1, 'its sibling hears nothing');
+  assert.equal(told[0].runId, 'rn_part');
+  assert.match(told[0].note, /writes to me, this part, directly[\s\S]*\nUse the blue one\.\nNot the red\.$/);
+
+  working = false;
+  assert.deepEqual(await phone.call('splits.note', { id: 'sg_chat_p1', text: 'And the logo' }), { when: 'it reads it when it starts' });
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].id, 'sg_chat_p1');
+
+  takes = false;
+  assert.equal(await code(owner.call('splits.note', { id: 'sg_chat_p1', text: 'Too late' })), 'conflict', 'never "sent" when nobody took it');
+  assert.equal(await code(owner.call('splits.note', { id: 'sp_none', text: 'Hello' })), 'not_found');
+  assert.equal(await code(owner.call('splits.note', { id: 'sg_chat_p1', text: '   ' })), 'bad_request');
+  assert.equal(await code(owner.call('splits.note', { id: 'sg_chat_p1', text: 'x'.repeat(4001) })), 'bad_request');
+});
+
 test('splits.stop stops as the person, by split or by group – from every phone too', async (t) => {
   const { f, owner, phone, stops } = setup();
   t.after(f.cleanup);

@@ -94,7 +94,7 @@ export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { t
   // the client id, the widget is the runtime's, and the room that asked (tasks/create.ts CreateOptions)
   const room = request.chatId ?? request.taskId;
   const work = request.taskId ?? (runId ? madeThisTurn(s, request.agentId, runId) : undefined); // the work that waits – its lists say so while this to-do is open
-  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, askDetail: request.detail, ...(room ? { askedIn: room } : {}), ...(work ? { askedFor: work } : {}) };
+  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, askDetail: request.detail, ...(room ? { askedIn: room } : {}), ...(work ? { askedFor: work } : {}), ...(runId ? { askedRun: runId } : {}) };
   const question = questionOf(request);
   const view = s.tasks.create({
     title: question.length > 300 ? `${question.slice(0, 299)}…` : question, assigneeKind: 'human', widget: approvalWidget(request),

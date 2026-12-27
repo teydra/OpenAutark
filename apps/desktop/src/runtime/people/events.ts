@@ -200,7 +200,8 @@ export function personActivity(s: Services, self: string, active: readonly Agent
   const theirs = (chat: string | null | undefined): chat is string => Boolean(chat) && (chats.has(chat!) || (ceo && companyChat(s.db, chat!)));
   return active.filter((entry) => sees(s.org?.get(entry.agentId))).flatMap((entry) => {
     const visible = [...new Set([...(entry.chats ?? []), activityChat(s, entry)])].filter(theirs);
-    if (visible.length) return [{ ...entry, chats: visible, ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
+    const glances = entry.glances?.filter((glance) => visible.includes(glance.chatId)); // a progress line was written from the lines of its own chat
+    if (visible.length) return [{ ...entry, chats: visible, ...(entry.glances ? { glances } : {}), ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
     return entry.split ? [] : [{ agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt }];
   });
 }

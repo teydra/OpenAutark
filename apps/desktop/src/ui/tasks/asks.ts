@@ -3,15 +3,16 @@
 // first-day user thought the AI was stuck). The permission ask is the person's open to-do (runtime/tasks/approval-todo.ts)
 // and it names the work task (ledger.askedFor): that is the one source – no status is stored on the work task, and the
 // line goes with the to-do when it is answered, declined, released by a settings change or no longer waiting.
-// Owns: the line's words, which ask a task waits on, which ask a room holds and the one tap to its card. Never: stores or
+// Owns: the line's words, which ask a task waits on, which ask a room holds, whether a live run is held and the one tap to its card. Never: stores or
 // asks anything itself.
 
 import { computed } from '@preact/signals';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isAskTask } from '../blocks/ask.ts';
+import { activity } from '../lib/store.ts';
 import { taskViews, isOpenTask } from '../lib/task-map.ts';
 import { openTask } from './jump.ts';
-import { WAITS_FOR_YOU } from './waiting.ts';
+import { holdsRun, WAITS_FOR_YOU } from './waiting.ts';
 
 export { WAITS_FOR_YOU };
 
@@ -49,6 +50,15 @@ export function heldIn(roomId: string): TaskView | undefined {
 /** The pending ask's to-do for this work task, if its agent waits for the person now. */
 export function askFor(taskId: string): string | undefined {
   return asks.value.get(taskId);
+}
+
+/** The open permission asks, each with the run or the work it holds. */
+const steps = computed(() => [...taskViews.value.values()].filter((task) => (task.ledger?.askedRun ?? task.ledger?.askedFor) !== undefined && isOpenTask(task)));
+
+/** Whether a step of this live run waits for the person's click (waiting.ts holdsRun); a chat's own turn also by an ask in its chat that names no run. */
+export function isHeld(run: { runId?: string; taskId?: string; split?: object; chats?: readonly string[] }): boolean {
+  if (steps.value.some((ask) => holdsRun(ask, run, (id) => activity.value.some((one) => one.runId === id)))) return true;
+  return !run.split && !run.taskId && (run.chats ?? []).some((room) => { const ask = heldIn(room); return ask !== undefined && ask.ledger?.askedRun === undefined; });
 }
 
 /** One tap on the line: the ask's own view with its choice (Allow once · Always · Decline); in a room that shows the card itself, the card. */

@@ -7,7 +7,7 @@
 // another of the person's PCs keeps its journal there, so its box says so. The box keeps to the bottom while the
 // person has not scrolled up. 20.11.2026 (the working popover's rows moved here): the task the run works on is a link
 // beside "Watch live", and a split part's line lists its group's parts below its steps (splits/SplitRows.tsx – each opens
-// to its own steps; for whoever may read splits).
+// to its own steps; for whoever may read splits). 27.12.2026: "…" beside them is that one job's own menu.
 // Owns: that box. Never: loads anything while closed, or shows more than the run journaled.
 
 import { useEffect, useRef } from 'preact/hooks';
@@ -17,6 +17,10 @@ import { UNKNOWN_TASK, taskTitle } from '../lib/chat-naming.ts';
 import { can } from '../lib/session.ts';
 import { RunItemList, useRunItems } from '../team/run-items.tsx';
 import { SplitGroupRows } from '../splits/SplitRows.tsx';
+import { splitMenu } from '../splits/split-menu.ts';
+import { openContextMenu } from '../lib/context-menu.tsx';
+import { taskViews } from '../lib/task-map.ts';
+import { menuOfTask } from '../tasks/task-menu.ts';
 import { openTask } from '../tasks/jump.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
 import { useDevices } from '../lib/devices.ts';
@@ -30,6 +34,11 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
   const here = !run.deviceId;
   useDevices(); // 21.11.2026: the note names the PC the run is on
   const task = run.taskId && can('tasks.get') ? run.taskId : undefined;
+  const view = task ? taskViews.value.get(task) : undefined;
+  const { split } = run;
+  // what the person can do with this one job – a part's own menu (Write to it; on the PC it runs on), else its task's (Pause, Drop, Give to …)
+  const menu = split && here && can('splits.get') ? () => splitMenu({ id: split.id, agentId: run.agentId, title: split.title, status: 'running' })
+    : !split && view ? () => menuOfTask(view) : undefined;
   const { items, error } = useRunItems(run.runId, run.agentId, { enabled: here, live: true });
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -51,7 +60,7 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
           : <RunItemList items={items} live window={WINDOW} />}
       </div>
       {run.split && here && can('splits.list') && <div class="live-bar-parts"><SplitGroupRows groupId={run.split.groupId} /></div>}
-      {(here || task) && (
+      {(here || task || run.split) && (
         <div class="live-bar-actions">
           {here && (
             <button type="button" class="live-bar-watch" onClick={() => openAgentBrowser(run.agentId)} title={`Open ${name}'s area: what it does, live`}>
@@ -62,6 +71,12 @@ export function LiveBarMore(props: { run: AgentActivity; name: string }) {
           {task && (
             <button type="button" class="live-bar-task text-button" onClick={() => openTask(task)}>
               <Icon name="list-checks" size={14} /><span>{taskTitle(task) ?? UNKNOWN_TASK}</span>{/* a to-do in a quest too */}
+            </button>
+          )}
+          {menu && (
+            <button type="button" class="live-bar-dots" aria-label={`More for ${run.split?.title ?? (task && taskTitle(task)) ?? name}`} aria-haspopup="menu" title="Only this job"
+              onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, menu(), event.currentTarget); }}>
+              <Icon name="dots-three" size={14} />
             </button>
           )}
         </div>

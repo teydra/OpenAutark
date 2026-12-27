@@ -4,7 +4,7 @@
 // Owns: those texts (unit-tested in test/unit/ui/task-waiting.test.ts).
 // Never: imports the store, rpc or the DOM – names come in from the caller.
 
-import { isPaused, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type TaskView } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { listTime, plainPreview, time } from '../lib/format.ts';
 import { clockText, dateText } from './when-text.ts';
@@ -13,6 +13,25 @@ import { clockText, dateText } from './when-text.ts';
 export const WAITS_FOR_YOU = 'Waits for you: allow a step';
 
 type Waiting = Pick<TaskView, 'status' | 'waitingOn'>;
+
+/**
+ * Whether Pause is offered: work of an agent or the team that is not over and not paused (a person's own to-do has Later). Not while
+ * it waits on somebody or something outside: a pause takes that wait off the task and Resume does not bring it back (runtime/tasks/owners.ts).
+ */
+export function canPause(task: Pick<TaskView, 'status' | 'waitingOn' | 'assigneeKind'>): boolean {
+  if (isFinished(task.status) || isPaused(task) || task.assigneeKind === 'human') return false;
+  return task.status !== 'waiting' || task.waitingOn?.on === 'task';
+}
+
+/**
+ * Whether an open permission ask holds this run: the run it names, so a held split part never marks its agent's
+ * other work. Once that run is over (it asked and ended), or in an ask of an app before 27.12.2026, it is its task's run.
+ */
+export function holdsRun(ask: Pick<TaskView, 'ledger'>, run: { runId?: string; taskId?: string; split?: object }, live: (runId: string) => boolean): boolean {
+  const named = ask.ledger?.askedRun;
+  if (named !== undefined && named === run.runId) return true;
+  return !run.split && run.taskId !== undefined && ask.ledger?.askedFor === run.taskId && (named === undefined || !live(named));
+}
 
 /** A moment with its day: "Thu 26 Nov 21:20" (the agents' tasks.list form), "21:20" alone only today when `today` allows it. */
 export function sinceText(ms: number, now: number, zone?: string, today = true): string {
