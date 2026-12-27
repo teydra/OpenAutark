@@ -2,37 +2,15 @@
 // company on one of them. What that company sends goes through the one that holds the lines, by the real calls between companies.
 
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import { test } from 'node:test';
-import type { Told } from '../../../src/runtime/person/own-devices.ts';
-import type { callCompany } from '../../../src/runtime/root/companies.ts';
-import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
+import type { Told } from '../../../src/runtime/person/own-devices.ts';
 import { ONE, open, root, TWO, type Company } from './app.ts';
+import { between } from './between.ts';
 import { until } from './homes.ts';
 import { LIMITS, quick } from './joining-homes.ts';
 import { meetingServer } from './meeting-server.ts';
 
-/** The calls between the companies of one PC (root/companies.ts) without the network: the real handlers answer. */
-function between() {
-  const table = createHandlerTable();
-  const running = new Map<string, Company>();
-  const calls: string[] = [];
-  const call: typeof callCompany = async (dir, method, params) => {
-    const there = running.get(path.resolve(dir));
-    if (!there) throw new WorkforceError('unavailable', 'It does not run.', { details: { reachable: false } });
-    calls.push(method);
-    const ctx = { scope: { kind: 'owner' }, services: there.s, extras: {} } as unknown as HandlerContext;
-    return JSON.parse(JSON.stringify(await table.get(method)!.handler(JSON.parse(JSON.stringify(params)) as never, ctx))) as unknown;
-  };
-  return {
-    call, calls,
-    runs: (app: Company): Company => { running.set(path.resolve(app.dir), app); return app; },
-    ends: (app: Company): void => { running.delete(path.resolve(app.dir)); app.wiring.stop(); },
-  };
-}
 const door = (app: Company) => app.s.ownDevices!;
 /** Its only other device, once the line to it stands. */
 const online = (app: Company) => until('the line stands', () => door(app).devices().find((device) => device.online), 40_000);

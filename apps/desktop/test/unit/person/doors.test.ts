@@ -155,6 +155,8 @@ const KNOWN = [
   'calls/live/utterance.ts', // SAYS: the person's words in a call
   'computer/outside.ts', // asks only whether it is on, to note whose hands are on the screen
   'main.ts', // starts it, wakes it, stops it
+  'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
+  'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
