@@ -19,6 +19,7 @@ import { json, type Db } from '../../../db/database.ts';
 import { pairedLater, pairingOf, type Pairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { KvRepo } from '../../../store/kv.ts';
+import { settleAllQuotes } from '../../../chat/kept-quotes.ts';
 import { Feed } from '../feed.ts';
 import type { Kind, State } from './kind.ts';
 
@@ -132,6 +133,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     if (role === 'member') { setRow(user.ref, member.rights, member.manager, at); return; }
     keepRights(s.db, user.ref, at);
     setRow(user.ref, { ...CEO_SCOPES, role }, null, at);
+    settleAllQuotes(s);
   };
   const writeRights = (user: UserEntry, state: State, at: number): void => {
     const row = personRow(s.db, user.ref);
