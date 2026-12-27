@@ -60,7 +60,7 @@ test('Leave cancels a pending mouth immediately; a late answer cannot replace a 
   assert.equal(w.aborted(), true);
   assert.deepEqual(w.controls, [{ type: MOUTH, agentId: ben, open: false }]);
   assert.equal(w.entry.voices.has(ben), false);
-  await assert.rejects(w.mouth('late offer'), /no longer in the call/);
+  await assert.rejects(w.mouth('late offer'), /needs approval/, 'the preflight admission check already sees the departure');
   assert.equal(w.sessions.length, 2, 'a stale offer did not open an engine');
   w.join();
   await w.mouth('new seat');

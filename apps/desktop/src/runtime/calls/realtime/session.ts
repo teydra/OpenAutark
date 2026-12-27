@@ -288,7 +288,8 @@ export class RealtimeCalls {
         return writeHeard(this.s, session.conversationId, row, () => this.s.chats.send(row)); // 7-1.4: one utterance, one line
       }),
       said: (text, heard) => this.write(session, () => {
-        const agentId = heard.by ?? session.agentId; // the original agent may have left this shared voice
+        if (session.handle?.hub && !heard?.by) return; // refused answer or nobody left to speak for
+        const agentId = heard?.by ?? session.agentId; // the original agent may have left this shared voice
         return this.s.chats.send({
           conversationId: session.conversationId, body: text, authorId: agentId, authorKind: 'agent', silent: true,
           meta: { via: 'voice', model: session.handle?.model ?? session.model, call: call(`agent:${agentId}`, this.s.org.get(agentId)?.name ?? 'Agent', true) },

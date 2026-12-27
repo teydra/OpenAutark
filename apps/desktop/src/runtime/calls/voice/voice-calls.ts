@@ -356,6 +356,7 @@ export class VoiceCalls {
         const agentId = held.sink?.speakingAs ? held.sink.speakingAs() : held.agentId;
         if (held.own && agentId) args[1] = { ...(args[1] as object), by: agentId };
         if (agentId || held.seat) this.hangUps.event(held, name, args[0], agentId);
+        else if (held.goodbye?.left) this.hangUps.event(held, name, ''); // last tool exit: time playback, ignore the words
       } else this.hangUps.event(held, name, args[0]);
       if (name === 'heard' || (name === 'said' && held.seat)) held.heard?.(); // in a meeting what it says itself counts too
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
