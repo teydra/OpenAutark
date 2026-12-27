@@ -228,7 +228,7 @@ export class Priors {
         efforts: Array.isArray(value.efforts) ? normalizeEfforts(value.efforts) : undefined,
         defaultEffort: normalizeEffort(value.defaultEffort),
         strengths,
-        note: typeof value.note === 'string' ? value.note : undefined,
+        note: typeof value.note === 'string' ? withoutInputs(value.note) || undefined : undefined,
         ...prices,
         ...(smarts !== undefined ? { smarts } : {}),
       });
@@ -241,7 +241,7 @@ export class Priors {
     }
     const notes: Record<string, string> = Object.create(null);
     for (const [base, value] of Object.entries(raw.notes && typeof raw.notes === 'object' ? raw.notes : {})) {
-      const clean = /^[a-z0-9]{1,80}$/.test(base) ? noteText(value) : undefined;
+      const clean = /^[a-z0-9]{1,80}$/.test(base) ? noteText(typeof value === 'string' ? withoutInputs(value) : value) : undefined;
       if (clean) notes[base] = clean;
     }
     return new Priors({
@@ -297,6 +297,11 @@ function scoreValue(value: unknown): number | undefined {
 
 /** Longest note taken from the feed: it stands in one cell of the table the AI reads. */
 export const NOTE_MAX = 300;
+
+/** A feed text without what the maker's API takes (feeds up to 27.12.2026): what reaches the model on its route here can differ, and models/hears.ts says it. */
+function withoutInputs(note: string): string {
+  return note.split('; ').filter((part) => !/^(?:multimodal \([^)]*\)|text only)$/.test(part)).join('; ');
+}
 
 /** An effort note fit for one table cell: one line, no "|", at most NOTE_MAX characters – a longer one ends after its
  *  last whole part that fits (steps apart by " · ", the tests of a step or the boards of a firsts cell by "; "), else

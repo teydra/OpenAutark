@@ -1099,8 +1099,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   "# Where I am" splits into `whereSection` (the PC and companies) and `aroundSection` (identifiers and security rules).
   Selected folders, domains and apps stay apart as quoted data. "# Who and what is here" (`companySection`: people and agents,
   devices, folders, sign-ins, what needs a look, connected apps), "# Models"
-  (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
-  that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured; its column "takes in" says what reaches the model beside text on the
+  route its turn runs, `models/hears.ts takesIn`; `models.list` says the same, and no feed text does), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist

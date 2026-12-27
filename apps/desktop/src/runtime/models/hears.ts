@@ -1,5 +1,5 @@
-// What a model takes in besides text and images, and what really gets there on its route (22.12.2026, 2.1.100: agents saw
-// nowhere which model can take a recording). What a model can and what our engines hand over are two things: a recording
+// What a model takes in beside text, and what really gets there on its route (22.12.2026, 2.1.100: agents saw nowhere which
+// model can take a recording; 27.12.2026, Stanislaus: "multimodal" hid whether a model hears or only reads the words). What a model can and what our engines hand over are two things: a recording
 // goes out through the compatible chat adapter, Codex (localAudio) and an ACP agent that declares audio; Claude Code and the
 // Anthropic and OpenAI adapters write a note in its place. A video goes to no model on any engine – media.view shows its
 // frames and words –, so no text of ours names a model for video, also where the provider lists it.
@@ -40,17 +40,15 @@ export function listenEngine(model: Pick<ModelInfo, 'engine'>): EngineId {
   return OWN_AUDIO_ENGINES.has(model.engine) ? model.engine : 'compatible';
 }
 
-const HEARS = 'hears audio';
-
 /**
- * The word for what a turn on this model takes, where it is not the usual text and images: "hears audio", or "text only" for
- * one known to see no images (unknown stays unsaid). Nearly every model sees images, so that is no news in every prompt.
+ * What a turn on this model gets beside text, as its route hands it on – for the model table and models.list, so both say
+ * the same; undefined while nobody told whether it sees images and it hears nothing.
  */
-export function inputsTag(model: Hearing): string | undefined {
-  if (hearsInTurn(model)) return HEARS;
-  return model.caps.vision === false ? 'text only' : undefined;
+export function takesIn(model: Hearing): string | undefined {
+  const sees = model.caps.vision;
+  if (hearsInTurn(model)) return sees ? 'pictures, sound' : sees === false ? 'sound, no pictures' : 'sound';
+  return sees === undefined ? undefined : sees ? 'pictures' : 'text only';
 }
 
-/** What `HEARS` means, once above the rows that carry it; '' when none of `tags` does. */
-export const inputsLegend = (tags: ReadonlyArray<string | undefined>): string => (tags.some((tag) => tag?.startsWith(HEARS))
-  ? `"${HEARS}": takes a recording itself, the others get its words; a video reaches no model whole, only as frames and words (media.view).` : '');
+/** What `takesIn`'s words mean, once above the rows, and how to check a sound on a model that hears nothing. */
+export const INPUTS_LEGEND = '"takes in" = what reaches the model itself beside text; "sound": it hears a recording (tone, noise, music), the others read its words. No model gets a video whole: media.view gives frames, words and sound tags, media.listen lets a connected model that hears judge a recording or a video.';

@@ -157,10 +157,12 @@ routing.image  routing.video  routing.music  routing.sound
   to clients"}`, one line of up to 200 characters, 50 models at most (in `settings.update`, `null` as the text takes one out). Every agent reads it in its model table and in
   `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.
 
-What a model takes: text and images are the usual, so the model table and `models.list` name only what differs. "hears audio" – a
-recording reaches this model as sound, by the way its turn runs; "hears audio on API key" – only over that route. "text only" – it
-sees no images. Without a word it reads a recording as its words. No model gets a video whole here: `media.view` gives its frames and
-words, `media.listen` lets a hearing model listen for me.
+What a model takes: "takes in" in the model table and `models.list` says what reaches the model itself beside text, by the way its
+turn runs here, not what its maker's API could take. "sound" – it hears a recording, with tone, noise and music; without that word it
+reads only the words made from it. "pictures; sound on API key" – it hears only over that route. "text only" – it sees no images.
+"not known" – nobody has said yet whether it sees images. No model gets a video whole here: `media.view` gives its frames, its words
+and sound tags. So for a slip that only the ear finds (a wrong tone, a noise, a cut in the music) I take a model with "sound", or
+`media.listen`, where a connected model that hears judges a recording or a video's sound for me, whatever I run on.
 
 How I think about the pick:
 
