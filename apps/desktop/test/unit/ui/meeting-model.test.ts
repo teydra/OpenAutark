@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallMember } from '../../../src/shared/model/call.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
-import { gridColumns, gridLayout, invitedLine, meetingScene, notInLine, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
+import { gridColumns, gridLayout, invitedLine, meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
 import { cueGate, meetingCue } from '../../../src/ui/meeting/meeting-sound.ts';
 
 const NOW = 1_800_000_000_000;
@@ -195,4 +195,11 @@ test('guests are tiles like everybody, marked, after the people; who is muted sh
   const two = meetingScene(input({ guests: [guest], shareOrder: [shareKey('guest:jo'), shareKey('leg:Cleo')], pictures: [{ personId: 'guest:jo', kind: 'screen', stream: 'scr' }, { personId: 'leg:Cleo', kind: 'screen', stream: 'hers' }] }));
   assert.equal(two.stage?.guest, undefined);
   assert.equal(two.tiles.find((tile) => tile.kind === 'screen')?.guest, true);
+});
+
+test('a call whose seat is not in the outside meeting offers the link; one waiting at the door does not', () => {
+  const line = (outside: string) => ({ meta: { status: { type: 'note' as const, text: outside, details: { callId: 'c1', outside } } } });
+  assert.deepEqual(outsideLine([line('refused')], 'c1'), { text: 'refused', open: true });
+  assert.deepEqual(outsideLine([line('refused'), line('waiting')], 'c1'), { text: 'waiting', open: false });
+  assert.equal(outsideLine([line('refused')], 'c2'), undefined);
 });
