@@ -39,7 +39,7 @@ export function chatChanged(s: RuntimeServices, id: string): void {
   else if (held.left.has(id)) tell(s, held, [id]);
 }
 
-/** Rows here have other ids now (lists.ts renumber, old → new; chats among them): the chats kept back stay so under theirs. */
+/** Rows here have other ids now (lists.ts followMoves, old → new; chats among them): the chats kept back stay so under theirs. */
 export function chatsRenamed(s: RuntimeServices, ids: ReadonlyArray<readonly [from: string, to: string]>): void {
   if (!ids.length) return;
   const held = heldOf(s), now = new Map(ids);

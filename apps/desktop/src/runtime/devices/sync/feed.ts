@@ -12,7 +12,8 @@ import { movedSources, stampMover } from '../../../shared/stamp.ts';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { Kind } from './kinds/kind.ts';
-import { READ_WAITS, TABLES } from './tables.ts';
+import { waitsRenamed } from './read-marks.ts';
+import { TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
@@ -154,7 +155,7 @@ export class Feed {
   }
 
   /**
-   * Another PC's version `l` of the plan `id`, which stays as it is here: nothing is sent, but the next change made here goes above it.
+   * Another PC's version `l` of the plan `id` (or of a chat's read marks), which stays as it is here: nothing is sent, but the next change made here goes above it.
    * Kept as a line of its own below place 0, before every position, so no other device is ever told of it. Also when this list is
    * further already: a change of that plan from another PC of this person may still be behind `l` (apply.ts).
    */
@@ -192,17 +193,15 @@ export class Feed {
   }
 
   /**
-   * Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id, and a read mark that waits
-   * for its message waits on. A chat made at the very time of another one can stand on the other side of it by now, where a
-   * round through the chats (chats-first.ts) has passed already: its lines go out at the end of the list (bumpChat).
+   * Ids that moved to new numbers (runtime/numbers onMoved). Their lines have the new id already, at their place: the rewrite
+   * goes through this table too (restamp.ts). A read mark that waits for its message waits on (read-marks.ts). A chat made at
+   * the very time of another one can stand on the other side of it by now, where a round through the chats (chats-first.ts)
+   * has passed already: its lines go out at the end of the list (bumpChat).
    */
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
     this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
     if (!ids.length) return;
-    for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
-    const kv = new KvRepo(this.db), waiting = kv.list(READ_WAITS), now = stampMover(movedSources(ids)); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
-    for (const { key } of waiting) kv.delete(READ_WAITS, key); // all first: an old id can be another chat's new one
-    for (const { key, value, updatedAt } of waiting) kv.set(READ_WAITS, key.split('/').map(now).join('/'), now(String(value)), updatedAt);
+    waitsRenamed(this.db, stampMover(movedSources(ids))); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
     const arrived = new Set(ids.map(([, to]) => to));
     const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
     for (const { id } of twins) if (arrived.has(id)) this.bumpChat(id);

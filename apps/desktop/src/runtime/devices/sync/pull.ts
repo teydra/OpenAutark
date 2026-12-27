@@ -31,7 +31,7 @@ import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED, leftOut } from './kinds/assigned.ts';
 import { Unreadable, type Changed, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
-import { switchTo, takeLists } from './lists.ts';
+import { followMoves, switchTo, takeLists } from './lists.ts';
 import { Looks } from './looks.ts';
 import { moved, othersNext, POSITION_NS, positionOf, type Position } from './position.ts';
 import { sameWho, servePage, whoOf, wireOf, type Ask, type Page, type Who } from './serve.ts';
@@ -156,7 +156,7 @@ export class DeviceSync {
   /** Notes every change from now on and what is here already; returns the off switch. */
   attach(): () => void {
     this.stopped = false;
-    const offs = [this.feed.watch(), this.notices.attach()];
+    const offs = [this.feed.watch(), this.notices.attach(), followMoves(this)];
     dropDeletedChats(this.s, this.feed);
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {

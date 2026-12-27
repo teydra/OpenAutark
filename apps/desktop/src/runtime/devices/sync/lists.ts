@@ -14,6 +14,7 @@
 // whom (switch.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { onMoved } from '../../numbers/index.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
 import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
 import { joinCompany } from '../../company/joined.ts';
@@ -21,6 +22,7 @@ import { liveDevice, placeable } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { errorText } from '../basics.ts';
 import { endOfEarlier, mayHave, shapeOut } from './access.ts';
 import { chatsRenamed } from './chat-hold.ts';
 import { keepOne } from './keep-one.ts';
@@ -130,19 +132,27 @@ function joined(core: DeviceSync, id: string, answer: Join): boolean {
   return true;
 }
 
+/** Ids that moved with a number, whoever moved it (this exchange, a pairing, a join): the change list and the held chat list go on under the new ones. Returns the off switch. */
+export function followMoves(core: DeviceSync): () => void {
+  return onMoved(core.s.db, (ids) => {
+    try {
+      core.s.db.tx(() => core.feed.renamed(ids));
+      chatsRenamed(core.s, ids);
+    } catch (error) { core.s.log.warn('sync: moved ids not followed', { ids: ids.length, error: errorText(error) }); }
+  });
+}
+
 /**
- * Ids that moved keep their lines; the users and devices that moved are noted anew under their numbers. The others keep
+ * After a number moved (the ids that moved with it: followMoves): the users and devices that moved are noted anew under their numbers. The others keep
  * their lines: noted anew, an entry as it is here would win over what another device changed on it meanwhile (5.1.8).
  * `all`: a join – the lines of the company this PC had alone go.
  */
 export function renumber(core: DeviceSync, moved: Renumbered, all = false): void {
   if (!moved.users.length && !moved.devices.length && !moved.ids.length) return;
   core.s.db.tx(() => {
-    core.feed.renamed(moved.ids);
     if (all && (moved.users.length || moved.devices.length)) core.s.db.run("DELETE FROM feed WHERE kind IN ('users', 'devices')");
     else for (const kind of ['users', 'devices'] as const) for (const n of new Set(moved[kind].flat())) core.s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, String(n)]);
   });
-  chatsRenamed(core.s, moved.ids);
   // a number that an entry left can be another's now: that one's line comes from the device that has it
   const here = { users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) };
   for (const kind of ['users', 'devices'] as const) {

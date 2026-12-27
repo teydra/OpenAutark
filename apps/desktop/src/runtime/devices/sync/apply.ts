@@ -212,12 +212,20 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
     && Number.isFinite(wire.l) && Number.isFinite(wire.at) && typeof wire.by === 'string' && (wire.s === null || (typeof wire.s === 'object' && !Array.isArray(wire.s)));
 }
 
-/** An older state joins what is here (kind.ts `joins`); true when that moved something: its trigger noted it as a change of this device, so the others hear of it. */
-function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
+/**
+ * An older state joins what is here (kind.ts `joins`); true when that moved something. The others hear of it from this device, under
+ * the version it had: a newer one would say that this device knew all it holds by now when that was decided.
+ */
+function joined(sync: DeviceSync, { k, id, l, s: state }: Wire, ctx: Ctx, line: Entry): boolean {
   const kind = sync.kinds.get(k)!;
   if (!kind.joins || !state || line.gone || kind.skips?.(id, ctx, state) || !kind.has(id)) return false;
-  sync.s.db.tx(() => kind.write(id, state, ctx, true));
-  return sync.feed.get(k, id)?.seq !== line.seq;
+  return sync.s.db.tx(() => {
+    kind.write(id, state, { ...ctx, older: l }, true);
+    if (sync.feed.get(k, id)?.seq === line.seq) return false;
+    const self = selfId(sync.s.db); // a line goes to every device but the one it names (serve.ts), and may not beat that one's own
+    sync.feed.put(k, id, { l: line.l, at: line.by === self ? line.at : line.at - 1, by: self, h: hashState(kind, kind.read(id) as State) });
+    return true;
+  });
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
@@ -242,8 +250,12 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   }
   if (line?.gone && state === null) { if (!held) keep(null); return 'same'; }
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
-    // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
-    if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
+    // 'kept': what the kind kept here differs from what came, and goes back as this device's change. What only joins stays under its own version.
+    const kept = written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state));
+    if (kept && kind.joins && here && line && !line.gone) {
+      sync.feed.settle(k, id, hashState(kind, here));
+      sync.feed.past(id, l);
+    } else if (kept) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
     else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };

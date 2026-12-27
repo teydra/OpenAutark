@@ -2,7 +2,7 @@
 // once more (devices/sync/pull.ts), a chat whose new id stands on the other side of a chat of the very same time still arrives
 // whole (feed.ts renamed), a read mark that waits for its line waits on under the new ids of both, and the list stays held until
 // all is here, with the chats kept back under the ids they have now; only a chat that comes under the old id of another one here
-// is told at once (chat-hold.ts).
+// is told at once (chat-hold.ts), also when the numbers moved with a join and not with an answer of the sync (lists.ts followMoves).
 // Owns: these assertions, over the fake mesh (sync-net.ts). Never: who gives out numbers and when they change (numbers/*).
 
 import { test } from 'node:test';
@@ -10,11 +10,11 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { chatChanged, heldBack, holdChats } from '../../../src/runtime/devices/sync/chat-hold.ts';
-import { renumber } from '../../../src/runtime/devices/sync/lists.ts';
 import { PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import type { Page } from '../../../src/runtime/devices/sync/serve.ts';
+import { tellMoved } from '../../../src/runtime/numbers/index.ts';
 import { restamp } from '../../../src/runtime/numbers/restamp.ts';
-import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
 
 const LINES = 12;
 
@@ -39,11 +39,11 @@ function pair() {
   return { net, a, b, chat, fill, stamped };
 }
 
-/** The ids each device `from` made become ones of device `to`, as a new number does it (numbers/restamp.ts, lists.ts). */
+/** The ids each device `from` made become ones of device `to`, as a new number does it (numbers/restamp.ts, index.ts). */
 function move(pcs: Pc[], ...devices: Array<[from: number, to: number]>): void {
   for (const pc of pcs) {
     const { moved } = pc.h.db.tx(() => restamp(pc.h.db, new Map(), new Map(devices)));
-    renumber(pc.sync.core, { users: [], devices: [], added: { users: 0, devices: 0 }, restamped: 0, ids: [...moved] });
+    tellMoved(pc.h.db, [...moved]);
   }
 }
 
@@ -189,4 +189,27 @@ test('a chat that comes under the old id of one here is told at once, though the
   assert.deepEqual(told.slice(0, 2), [['loading', false], ['1.1.100 1.1.100', false]], 'whose id it is now, before its lines are here');
   assert.deepEqual(told.slice(2, -1).sort(), [['1.1.100 1.1.100', true], ['1.1.101 1.1.101', true]], 'and all else once, at the end');
   assert.deepEqual(told.at(-1), ['loaded', true]);
+});
+
+test('the numbers move with a join: the company\'s chat that comes under the old id of one here is told before the next answer is asked for', async () => {
+  const { net, a, b, chat, fill } = pair();
+  chat('1.1.100');
+  a.h.chats.update('1.1.100', { title: 'Company' }, 'human');
+  fill('1.1.100');
+  b.h.chats.create({ id: '1.1.100', agentIds: ['ag_mara'], createdBy: 'human', title: 'Local' });
+  let shown = 'Local';
+  b.h.bus.on('conversation.upserted', (one) => { if (one.id === '1.1.100') shown = one.title; });
+  b.h.bus.on('conversation.removed', (one) => { if (one.id === '1.1.100') shown = ''; });
+  const seen: string[] = [];
+  const call = b.h.services.devices.call.bind(b.h.services.devices) as (peer: string, method: string, params?: unknown) => Promise<unknown>;
+  b.h.services.devices.call = (async (peer: string, method: string, params?: unknown) => {
+    if (method === PULL_METHOD && b.h.chats.get('1.1.100')?.title === 'Company') seen.push(shown);
+    return call(peer, method, params);
+  }) as typeof b.h.services.devices.call;
+  joinToday(a, b);
+  assert.equal(b.h.chats.get('1.2.100')?.title, 'Local');
+  relink(net);
+  await settle();
+  assert.ok(seen.length > 0, 'it asked on after the chat was here');
+  assert.deepEqual([...new Set(seen)], ['Company']);
 });

@@ -30,6 +30,7 @@ import { CalendarRepo } from '../../calendar/repo.ts';
 import { chatChanged } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
+import { readWaits, takeMarks } from './read-marks.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { byAddress } from '../../accounts/address-home.ts';
@@ -39,7 +40,6 @@ import { keyWord } from '../../accounts/new-key.ts';
 import { onlyWord } from '../../accounts/only-me.ts';
 import { removedHere } from '../../accounts/removed-rows.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
-import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
@@ -53,8 +53,8 @@ import { toTask } from '../../../shared/model/from-row.ts';
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
 
-/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from. */
-export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string }
+/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made; `from`: the linked device it came from; `older`: kinds/kind.ts Ctx. */
+export interface Apply { s: RuntimeServices; first: boolean; marks?: boolean; at?: number; from?: string; older?: number }
 
 export interface Table {
   name: string;
@@ -131,18 +131,6 @@ export function compared(table: Table, row: Wire): Wire {
 
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
-/** Read cursors that named a message not here yet: `<chat>/<member>` → that message's id. */
-export const READ_WAITS = 'sync.read';
-
-/** A message just arrived: the read cursors that waited for it move onto it (it is the last one here, so none is further). */
-function readWaits(s: RuntimeServices, chat: string, messageId: string): void {
-  const kv = new KvRepo(s.db);
-  for (const { key } of s.db.all<{ key: string }>('SELECT key FROM kv WHERE ns = ? AND substr(key, 1, ?) = ? AND value = ?', [READ_WAITS, chat.length + 1, `${chat}/`, JSON.stringify(messageId)])) {
-    void new ConversationRepo(s.db).takeRead(chat, key.slice(chat.length + 1), messageId);
-    kv.delete(READ_WAITS, key);
-  }
-}
-
 // A stored file's metadata (id = the bytes' sha256, so a row never changes its content); its use count and text
 // cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
 const files: Table = {
@@ -179,7 +167,7 @@ const people: Table = {
 const conversations: Table = {
   name: 'conversations', skip: ['last_message_at', 'last_seq'], soft: ['updated_at'],
   // B-078: the owner's read cursor travels as `read_id` (the last message read; seqs are per PC), so a read on one of my
-  // devices clears the badge on all; one naming a message not here yet waits for it (messages.write, kv ns 'sync.read').
+  // devices clears the badge on all; one naming a message not here yet waits for it (read-marks.ts).
   // It is no edit of the chat: outside the compared row, merged by the furthest from every row that comes (`merged`).
   // Migration 150: the 'reads' unit (kinds/rows.ts) also brings where the person read (`read_on`, the row itself never) – a
   // cursor that waits for its message moves without it.
@@ -187,18 +175,7 @@ const conversations: Table = {
   merged: {
     strip: (row) => (Array.isArray(row.members) ? { ...row, members: (row.members as Wire[]).map(({ read_id: _read, ...member }) => member) } : { ...row }),
     part: (row) => (Array.isArray(row.members) ? (row.members as Wire[]) : []).flatMap((member) => (typeof member.read_id === 'string' ? [[member.member_id, member.read_id]] : [])),
-    take: (row, { s, at = s.clock.now() }) => {
-      const convs = new ConversationRepo(s.db);
-      let ahead = false;
-      for (const member of Array.isArray(row.members) ? (row.members as Wire[]) : []) {
-        if (typeof member.read_id !== 'string' || typeof member.member_id !== 'string') continue;
-        const taken = convs.takeRead(String(row.id), member.member_id, member.read_id, Array.isArray(member.read_on) ? member.read_on : undefined);
-        const waits = [READ_WAITS, `${row.id}/${member.member_id}`] as const; // the later one, when two wait
-        if (taken === 'missing' && !s.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ? AND updated_at > ?', [...waits, at])) new KvRepo(s.db).set(...waits, member.read_id, at);
-        ahead ||= taken === 'ahead';
-      }
-      return ahead;
-    },
+    take: takeMarks,
   },
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;

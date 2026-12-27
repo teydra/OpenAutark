@@ -1,8 +1,9 @@
 // B-078 read cursors between my own PCs (devices/sync/tables.ts conversations, chat/conversation-repo.ts syncMembers /
 // takeRead): the owner's cursor travels as the id of the last message read, lands on that message's own seq on the
 // other PC (seqs are per PC), never moves back, and waits for a message that is not there yet (same batch: chats go
-// before messages). Of two marks made apart the further one counts on both, whichever is the newer change, and two PCs that hold
-// the lines in another order do not answer each other for ever. A person's cursor stays per PC, and the owner's never reaches an employee's PC. Migration 150: the device
+// before messages). Of two marks made apart the further one counts on both, whichever is the newer change (the older one never
+// over a line its PC could not know, sync/read-marks.ts), and two PCs that hold the lines in another order do not answer each
+// other for ever. A person's cursor stays per PC, and the owner's never reaches an employee's PC. Migration 150: the device
 // the cursor moved on travels with it by its key and lands as that device's row here, over the same lines at this PC's seqs.
 // Owns: these assertions only. Never: a real mesh.
 
@@ -97,7 +98,7 @@ for (const asksFirst of ['earlier', 'further']) test(`the further of two marks c
   const first = asksFirst === 'further' ? b : a;
   const held = gate(), serve = first.handlers.get(PULL_METHOD)!;
   first.handlers.set(PULL_METHOD, async (params, from) => { await held.passed; return serve(params, from); }); // it answers once it has the other one's mark
-  const markOf = () => first.sync.core.feed.get('reads', chat)!.seq, before = markOf();
+  const markOf = () => `${first.sync.core.feed.get('reads', chat)!.seq} ${first.sync.core.feed.passed(chat)}`, before = markOf(); // it moved, or it noted the other one's time
   const through = together();
   for (let i = 0; i < 1_000 && markOf() === before; i++) await new Promise((resolve) => setTimeout(resolve, 1));
   held.open();
@@ -133,6 +134,59 @@ test('two PCs that hold two lines in another order, both read to the end: each s
   reads(b, chat);
   await settle();
   assert.deepEqual([readTo(a), readTo(b)], ['Line 3', 'Line 3'], 'and the next mark goes over as ever');
+});
+
+for (const comes of ['with its line', 'before its line']) test(`an older mark that comes ${comes} reads no line that was written here since, though that line stands before the one it names`, async () => {
+  const { net, a, b, chat, other, says, reads, together } = await twoPcs();
+  net.part(a, b);
+  const x = says(a, chat, 'X');
+  reads(a, chat);
+  for (let i = 0; i < 8; i++) says(b, other, 'More');
+  reads(b, chat); // only 'Line 1' is here
+  const mark = a.sync.core.feed.get('reads', chat)!;
+  assert.ok(b.sync.core.feed.get('reads', chat)!.l > mark.l, 'the mark on X is the older change');
+  says(b, chat, 'Y');
+  if (comes === 'before its line') {
+    await b.sync.receive([{ k: 'reads', id: chat, l: mark.l, at: mark.at, by: a.id, s: { reads: [['human', x.id]] } }], a.id);
+    assert.deepEqual(b.h.db.all<{ value: string }>("SELECT value FROM kv WHERE ns = 'sync.read'").map((row) => JSON.parse(row.value) as unknown), [[x.id, mark.l]], 'it waits with its time');
+  }
+  await together();
+  assert.deepEqual(b.h.chats.messages(chat).map((line) => line.body), ['Line 1', 'Y', 'X']);
+  assert.ok(b.h.chats.summary(chat).unread > 0, 'nobody has seen Y');
+  assert.equal(a.h.chats.summary(chat).unread, 1, 'and on the other PC neither');
+  reads(b, chat);
+  await settle();
+  assert.deepEqual([a, b].map((pc) => pc.h.chats.summary(chat).unread), [0, 0], 'read here, it is read there too');
+});
+
+test('three PCs in a row: the further mark of the first reaches the last one through the middle, and they come to rest', async () => {
+  const net = new Net();
+  const [a, b, c] = ['dev_a', 'dev_b', 'dev_c'].map((id) => makePc(net, id));
+  const all = [a, b, c];
+  for (const pc of all) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
+  const tick = () => { for (const pc of all) pc.h.clock.advance(1_000); };
+  const says = (pc: typeof a, id: string, body: string) => { tick(); pc.h.chats.send({ conversationId: id, authorId: 'ag_mara', authorKind: 'agent', body }); };
+  const reads = (pc: typeof a, id: string) => { tick(); pc.h.chats.markRead(id, 'human', pc.h.chats.messages(id).at(-1)!.seq); };
+  const [chat, other] = [0, 1].map(() => { tick(); return a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' }).id; });
+  for (const id of [chat, other]) says(a, id, 'Line 1');
+  link(a, b);
+  link(b, c);
+  for (let i = 0; i < 3; i++) await settle();
+  net.part(a, b);
+  says(a, chat, 'Line 2');
+  reads(a, chat);
+  for (let i = 0; i < 8; i++) says(b, other, 'More');
+  reads(b, chat);
+  await settle();
+  assert.ok(b.sync.core.feed.get('reads', chat)!.l > a.sync.core.feed.get('reads', chat)!.l, 'the mark on the earlier line is the newer change');
+  net.together(a, b);
+  a.sync.core.online(b.id);
+  b.sync.core.online(a.id);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual(all.map((pc) => [pc.h.chats.messages(chat).at(-1)!.body, pc.h.chats.summary(chat).unread]), all.map(() => ['Line 2', 0]));
+  const calls = net.calls.length;
+  await settle();
+  assert.equal(net.calls.length, calls, 'nothing goes to and fro');
 });
 
 test('a PC that joins later shows the dots of the one it learns from: neither more nor fewer, and it clears none there', async () => {
