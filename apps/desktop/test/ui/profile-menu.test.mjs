@@ -546,11 +546,19 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
   await t.test('the phone: the account in the same sheet; the PC that answers it has a Remove too', async () => {
     const { page, errors, menu, account, button, gear, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     await open();
-    const before = await barBox(page);
+    // The sheet stands on the screen's foot. The list is short since the plans and Settings went to the top row, so the account
+    // may need more room: then the sheet grows upwards, and in it the bar, the picture and the gear stay where they are (popover.tsx Menu).
+    const inSheet = async () => {
+      const sheet = await page.locator('.popover').boundingBox();
+      return { foot: Math.round(sheet.y + sheet.height), height: sheet.height, bar: (await barBox(page)).map((box) => ({ ...box, y: Math.round(box.y - sheet.y) })) };
+    };
+    const before = await inSheet();
     await gear.click();
     await account.waitFor({ timeout: 5000 });
     await button('Remove Laptop').waitFor({ timeout: 5000 });
-    assert.deepEqual(await barBox(page), before, 'the bar, the picture and the gear stay where they are');
+    const after = await inSheet();
+    assert.deepEqual([after.foot, after.bar], [before.foot, before.bar], 'the sheet keeps its foot, its bar, picture and gear their places in it');
+    assert.ok(after.height >= before.height, 'the account never makes the sheet shorter');
     assert.equal(await page.locator('.popover').count(), 1, 'one sheet');
     assert.deepEqual(await inside(page), [], 'nothing runs out of the sheet');
     assert.match(await account.innerText(), /Test Phone\s+This device/);

@@ -98,7 +98,13 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     await page.addScriptTag({ content: script.text });
     await page.evaluate((given) => window.show(given), plans);
     await page.locator('.mobile-top').waitFor();
-    const shoot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+    const theme = (value) => page.evaluate((given) => { document.documentElement.dataset.theme = given; }, value);
+    await theme('light');
+    const shoot = async (name) => {
+      if (!shots) return;
+      for (const look of ['light', 'dark']) { await theme(look); await page.screenshot({ path: path.join(shots, `${name}-${look}.png`) }); }
+      await theme('light');
+    };
     return { page, errors, shoot };
   };
 
@@ -130,6 +136,39 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       await shoot(`details-${width}`);
       await rings.tap();
       await list.waitFor({ state: 'hidden' });
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  const unread = { readAt: NOW, windows: [{ name: '5h', windowMinutes: 300 }] };
+  const MANY = [
+    ...PLANS,
+    plan('a5', 'claude', 'Studio', 77),
+    plan('a6', 'claude', 'Travel', 5),
+    plan('a7', 'codex', 'Night', 55),
+    plan('a8', 'gemini-cli', 'Lab', 83, { active: true }),
+  ];
+  const CASES = [['one', [PLANS[0]], 1], ['many', MANY, 7], ['unknown', [plan('u1', 'claude', 'Studio', undefined, { limits: unread })], 0]];
+  for (const [kind, plans, arcs] of CASES) {
+    await t.test(`${kind}: every plan is in the list`, async () => {
+      const { page, errors, shoot } = await start(plans, 320);
+      const rings = page.getByRole('button', { name: /^Plans:/ });
+      await rings.waitFor();
+      await fits(page, 320);
+      assert.ok(await page.locator('.plan-rings .plan-ring-arc').count() <= arcs, 'no arc without a share');
+      await shoot(`header-${kind}`);
+      await rings.tap();
+      const list = page.getByRole('dialog', { name: 'Plans' });
+      await list.waitFor();
+      assert.equal(await list.locator('.plan-row').count(), plans.length);
+      await shoot(`list-${kind}`);
+      const box = await list.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 740.5, 'the list stays on the screen');
+      const last = list.locator('.plan-row > button').last();
+      await last.scrollIntoViewIfNeeded();
+      await last.tap();
+      await list.locator('.usage-card').waitFor();
+      if (kind === 'many') for (const name of ['Studio 1', 'Studio 2']) assert.ok(await list.getByText(name, { exact: true }).count() >= 1, name);
       assert.deepEqual(errors, []);
     });
   }
