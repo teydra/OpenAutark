@@ -146,13 +146,40 @@ test('returning on the other PC restores host admission only while that PC is in
   assert.equal(granted(a.s, chat, call, 'agent', ben), false);
 });
 
+function colleague({ s, clock }: ReturnType<typeof pc>, id = 'per_lee000001') {
+  s.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at)
+    VALUES (?, ?, 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`, [id, id === 'per_lee000001' ? 'Lee' : 'Ali']);
+  return 'user:' + giveUser(s.db, id, 'human', clock.now());
+}
+
+for (const ack of ['empty', 'lost', 'late']) {
+  test('a take needs a confirmed history of offers: ' + ack, async t => {
+    const { a, b, call, sync, take, receive } = pair(t, undefined, false, true);
+    const who = colleague(a);
+    assert.equal(who, colleague(b));
+    assert.equal(take().kind, 'take');
+    sync(true);
+    assert.equal(a.sent.length, 1, 'confirm even an empty history');
+    if (ack === 'empty') await receive();
+    b.clock.set(b.clock.now() + 16_000);
+    if (ack === 'late') await receive();
+    let matches = 0;
+    async function discuss() {
+      roomSpeech(b.s, { conversationId: chat, callId: call, personId: b.device.personId,
+        text: 'Which engineer can advise on a new water sensor?' }, async () => { matches++; return [who]; });
+      await flushRoomSpeech(b.s, call);
+    }
+    await discuss();
+    assert.equal(matches, 0, 'taking does not reset the one-minute rate limit');
+    b.clock.set(b.clock.now() + 45_000);
+    await discuss();
+    assert.equal(matches, ack === 'empty' ? 1 : 0);
+    assert.equal(!!topicFor(b.s, chat, call, who)?.offer, ack === 'empty');
+  });
+}
+
 test('an open room keeps a declined offer dismissed when the same person moves to a second PC', async t => {
   const { a, b, call, sync, take, receive } = pair(t, undefined, false, true);
-  function colleague({ s, clock }: typeof a, id = 'per_lee000001') {
-    s.db.run(`INSERT INTO people (id, name, title, status, scopes, created_at, updated_at)
-      VALUES (?, ?, 'Engineer', 'active', '{"spaces":"all","role":"ceo"}', 0, 0)`, [id, id === 'per_lee000001' ? 'Lee' : 'Ali']);
-    return 'user:' + giveUser(s.db, id, 'human', clock.now());
-  }
   const who = colleague(a);
   assert.equal(who, colleague(b));
   const other = colleague(a, 'per_ali000002');

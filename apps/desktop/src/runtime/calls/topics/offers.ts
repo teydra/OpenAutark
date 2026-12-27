@@ -22,6 +22,7 @@ interface Batch {
   retry: Map<string, number>;
   until: Map<string, number>;
   next: number;
+  awaitingHistory?: boolean;
   cursor: { agent: number; person: number };
   match: typeof matchRoom;
   timer?: ReturnType<typeof setTimeout>;
@@ -47,19 +48,25 @@ function batchOf(s: object, call: string): Batch {
 
 // Only the authenticated same-user transfer uses these. Never transfer an offer,
 // speech, a decision, or permission to listen. Silence survives a change of PC.
-export function alreadyOffered(s: object, call: string, roster: Current['roster']): string[] {
-  const seen = batches.get(s)?.get(call)?.seen;
+export function alreadyOffered(s: object, call: string, roster: Current['roster']): string[] | undefined {
+  const batch = batches.get(s)?.get(call);
+  if (batch?.awaitingHistory) return; // A second take cannot turn an unknown history into an empty one.
+  const seen = batch?.seen;
   return seen?.size ? roster.map(c => key(c.kind, c.id)).filter(k => seen.has(k)).slice(0, LIMIT) : [];
 }
 
-export function holdOffers(s: object, call: string, until: number): void {
+export function holdOffers(s: RuntimeServices, call: string): void {
   const batch = batchOf(s, call);
-  batch.next = Math.max(batch.next, until);
+  // Don't restart the model budget when moving between PCs. A lost handoff
+  // is not permission to approach the same people again on this call.
+  batch.next = Math.max(batch.next, s.clock.now() + INTERVAL);
+  batch.awaitingHistory = true;
 }
 
 export function skipPriorOffers(s: object, call: string, roster: Current['roster'], prior: unknown): void {
-  if (!Array.isArray(prior) || !prior.length || prior.length > LIMIT) return;
+  if (!Array.isArray(prior) || prior.length > LIMIT || !prior.every(k => typeof k === 'string')) return;
   const batch = batchOf(s, call);
+  delete batch.awaitingHistory;
   for (const { kind, id } of roster) {
     const k = key(kind, id);
     if (prior.includes(k) && !full(batch)) batch.seen.add(k);
@@ -72,7 +79,7 @@ export function stopOffers(s: object, call: string, ended = true): void {
   // A paused room discards every word and outstanding offer, but not who already got one.
   if (ended) batches.get(s)?.delete(call);
   else batches.get(s)?.set(call, {
-    seen: batch.seen, retry: batch.retry, next: batch.next, cursor: batch.cursor,
+    seen: batch.seen, retry: batch.retry, next: batch.next, cursor: batch.cursor, awaitingHistory: batch.awaitingHistory,
     lines: [], pending: new Map(), until: new Map(), match: matchRoom,
   });
   for (const { cancel } of batch.pending.values()) cancel.abort();
@@ -120,7 +127,7 @@ export function roomSpeech(s: RuntimeServices, line: RoomSpeech, match = matchRo
   // The clock may have advanced while this PC was asleep, before timers run.
   for (const { cancel, until } of batch.pending.values()) if (until <= now) cancel.abort();
   for (const [k, after] of batch.retry) if (after <= now) batch.retry.delete(k);
-  if (full(batch)) return;
+  if (full(batch) || (batch.awaitingHistory && now >= batch.next)) return;
   if (!batch.lines.length) batch.match = match;
   // Do not lose the rest of the discussion during the one-minute rate limit.
   // Keep at most one prompt, not one prompt's worth of words per speaker.
@@ -180,7 +187,7 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
   const active = batch.active = new AbortController();
   try {
     const room = currentRoom(s, chat, call);
-    if (!room?.matching || full(batch)) return;
+    if (batch.awaitingHistory || !room?.matching || full(batch)) return;
     const valid = lines.filter(line => line.expires > s.clock.now() && speaking(room, line));
     const words = valid.map(line => line.text).join('\n').slice(-1800);
     if (words.length < 20) return;

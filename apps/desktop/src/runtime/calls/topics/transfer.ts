@@ -47,7 +47,7 @@ export function prepareTransfer(s: RuntimeServices, row: Message, prior: CallRec
     const room = s.chats.get(chat);
     if (!room?.chatRef || (roomEntry(room) !== 'ask' && !canMatchRoom(room.settings))) return;
     const nonce = randomUUID(), until = s.clock.now() + 15_000;
-    if (canMatchRoom(room.settings)) holdOffers(s, prior.id, until);
+    if (canMatchRoom(room.settings)) holdOffers(s, prior.id);
     takes.set(prior.id, { chat, ref: room.chatRef, from, person, nonce, holder: callHolder(next),
       at: prior.startedAt, until });
     next.roomTake = nonce;
@@ -72,10 +72,11 @@ export function sendTransfer(s: RuntimeServices, row: Message, next: CallRecord,
       if ((role === 'in' || role === 'listening') && allowed.has(id) && granted(s, chat, call, 'agent', id)) seats.push({ id, role });
     }
     if (roomEntry(room) !== 'ask') seats.length = 0;
-    const seen = canMatchRoom(room.settings) ? alreadyOffered(s, call, roster) : [];
-    if (!seats.length && !seen.length) return;
+    // An empty history is an acknowledgement too. A missing one must stay missing.
+    const seen = canMatchRoom(room.settings) ? alreadyOffered(s, call, roster) : undefined;
+    if (!seats.length && !seen) return;
     seats.sort((a, b) => Number(b.id === live.lead) - Number(a.id === live.lead));
-    const note = { call, ref: room.chatRef, nonce: next.roomTake, seats, ...(seen.length ? { seen } : {}) };
+    const note = { call, ref: room.chatRef, nonce: next.roomTake, seats, ...(seen ? { seen } : {}) };
     void s.devices.call(to, METHOD, note, AbortSignal.timeout(4_000), 4_000).catch(() => undefined);
   }, undefined);
 }
