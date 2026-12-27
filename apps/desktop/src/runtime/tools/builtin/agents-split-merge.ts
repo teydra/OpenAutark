@@ -9,7 +9,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { SPLIT_LIMITS, SPLIT_TERMINAL, type SplitView } from '../../../shared/model/splits.ts';
+import { SPLIT_TERMINAL, type SplitView } from '../../../shared/model/splits.ts';
 import '../../contracts/splits.ts'; // services.splits
 import { splitRecordOf, type WorktreeRecord } from '../../git/records.ts';
 import { mergeSplit, splitStat } from '../../git/split-worktree.ts';
@@ -42,7 +42,7 @@ const splitMergeTool = defineTool<Args>({
     type: 'object',
     properties: {
       group: { type: 'string', minLength: 1, maxLength: 64, description: "The group's id, as agents.split returned it and agents.split_results shows it." },
-      part: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: "The part's number." },
+      part: { type: 'integer', minimum: 1, description: "The part's number." },
       action: { type: 'string', enum: ['merge', 'discard'] },
     },
     required: ['group', 'part', 'action'], additionalProperties: false,

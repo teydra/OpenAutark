@@ -92,6 +92,20 @@ test('another page in the same entry (the computer\'s page list): Back still ret
   assert.deepEqual(route.value, { view: 'calls' });
 });
 
+for (const start of [{ view: 'settings', section: 'plugins' }, { view: 'settings', section: 'plugins', entry: 'discover' }] as Route[]) {
+  test(`switching between the two plugin pages (opened at ${formatRoute(start)}) keeps one Back to the chat`, (t) => {
+    const seen = phone(t, { view: 'chat', id: 'ch_b' });
+    navigate(start);
+    navigate({ view: 'settings', section: 'plugins', entry: 'discover' }, { replace: true });
+    navigate({ view: 'settings', section: 'plugins' }, { replace: true });
+    navigate({ view: 'settings', section: 'plugins', entry: 'discover' }, { replace: true });
+    assert.equal(settingsOriginBehind(route.value), true);
+    assert.equal(autarkBack(), true);
+    assert.deepEqual(route.value, { view: 'chat', id: 'ch_b' });
+    assert.equal(seen.entries.length, 1);
+  });
+}
+
 test('the computer\'s Back from Settings adds no entry, so closing the meeting\'s settings then shows the list', (t) => {
   const seen = phone(t, { view: 'calls' });
   navigate({ view: 'calls', settings: 'ch_a' });
