@@ -16,6 +16,10 @@ export type AppCallAction = (typeof APP_CALL_ACTIONS)[number];
 /** Lengths in characters; `apps`: how many apps are remembered per person. */
 export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
 
+/** How a call's id begins when the phone app can answer about its buttons (PhoneStep 'call'). An older app knows no such step,
+ *  and asking it would look to it like an agent's step, so it is never asked. */
+export const APP_CALL_ACTS = 'b-';
+
 export interface AppCallReport {
   /** The call notification's key: stable for one call, but an app may use it again for the next. */
   key: string;

@@ -207,6 +207,35 @@ public final class CallWatchRuleTest {
         }
     }
 
+    /** A second caller under the key of a ringing call is another call with its own id. */
+    private static void secondCaller() {
+        CallWatchRule rule = new CallWatchRule();
+        CallWatchRule.Report a = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ava");
+        check(a.call.startsWith(CallWatchRule.ACTS) && a.call.length() <= 64 && rule.ringing("k", a.call), "the id says it has buttons");
+        CallWatchRule.Report b = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ben");
+        check(b != null && !b.call.equals(a.call) && rule.find("k", a.call) == null && !rule.ringing("k", a.call), "no button of the first call");
+        CallWatchRule.Report late = rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", null);
+        check(rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", "Ava") == null, "a name that comes later: the same call");
+        check(!rule.posted(seen("n", CallWatchRule.INCOMING, true, true), "Phone", "Ben").call.equals(late.call), "then another name is another call");
+        check(rule.again("n") != null && rule.again("x") == null, "the last word once more");
+    }
+
+    /** Call waiting under one key: a button of the call that rang never acts on the call that was on. */
+    private static void waitingCall() {
+        CallWatchRule rule = new CallWatchRule();
+        rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        CallWatchRule.Report b = rule.posted(seen("k", CallWatchRule.INCOMING, true, true), "Phone", "Ben");
+        CallWatchRule.Report end = rule.posted(seen("k", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        check("ended".equals(state(end)) && end.call.equals(b.call) && rule.find("k", b.call) == null, "declined, the first call is back: ended");
+        rule.posted(seen("j", CallWatchRule.ONGOING, true, false), "Phone", "Ava");
+        CallWatchRule.Report c = rule.posted(seen("j", CallWatchRule.INCOMING, true, true), "Phone", "Ben");
+        CallWatchRule.Report on = rule.posted(seen("j", CallWatchRule.ONGOING, true, false), "Phone", "Ongoing call");
+        check("active".equals(state(on)) && on.call.equals(c.call) && !rule.ownButtons("j"), "nobody named: no button");
+        rule.posted(seen("j", CallWatchRule.ONGOING, true, false), "Phone", "Ben");
+        check(rule.ownButtons("j"), "its own caller named: its buttons");
+        check("ended".equals(state(rule.posted(seen("j", CallWatchRule.ONGOING, true, false), "Phone", "Ava"))), "swapped back to the first call");
+    }
+
     public static void main(String[] args) throws Exception {
         styled();
         again();
@@ -218,6 +247,8 @@ public final class CallWatchRuleTest {
         aospDialer();
         callStyleDialer();
         otherAppsNotice();
+        secondCaller();
+        waitingCall();
         wiring();
         System.out.println("CallWatchRuleTest PASS (" + assertions + " checks)");
     }

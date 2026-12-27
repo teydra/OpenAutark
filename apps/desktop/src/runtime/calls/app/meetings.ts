@@ -75,7 +75,7 @@ export class AppCallMeetings {
         kv.set(NS, id, { ...open, state: 'active' }, this.s.clock.now());
         this.line(open.meetingId, `Call answered on ${open.phone}.`);
         this.learn(id);
-      }
+      } else if (report.state === open.state && !open.can?.length) this.learn(id); // the phone says it again: buttons came
       return { shown: true, meetingId: open.meetingId };
     }
     const rule = sawApp(this.s, personId, report.app, report.label);
@@ -90,7 +90,7 @@ export class AppCallMeetings {
   /** The person's tap in the meeting: the phone does it with the call's own notification, and reports what became of the call. */
   async act(personId: string, meetingId: string, action: AppCallAction): Promise<void> {
     const found = new KvRepo(this.s.db).list<OpenCall>(NS).find(({ value }) => value.meetingId === meetingId && value.personId === personId);
-    if (!found) throw new WorkforceError('not_found', 'This call is over.');
+    if (!found) throw new WorkforceError('not_found', 'This call is over, or the phone reports it to another computer.');
     if (!found.value.can?.includes(action)) throw new WorkforceError('conflict', 'This can only be done on the phone itself.');
     await this.ask(found.key, found.value, action);
   }
@@ -104,7 +104,7 @@ export class AppCallMeetings {
   /** Asks the phone what it can do with the call now. Without an answer (an older app, no link) the meeting offers nothing. */
   private learn(id: string): void {
     const open = new KvRepo(this.s.db).get<OpenCall>(NS, id);
-    if (!open) return;
+    if (!open?.call.startsWith(APP_CALL_ACTS)) return;
     void Promise.resolve()
       .then(() => this.ask(id, open, 'can'))
       .then((answer) => {

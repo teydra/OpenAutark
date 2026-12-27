@@ -44,6 +44,8 @@ public final class CallWatch extends NotificationListenerService {
     private static final CallWatchRule CALLS = new CallWatchRule(); // main thread only, where Android calls a listener
     /** A dialer may take its notice down and post it again as its screen leaves: the call is over only once it stays away. */
     private static final long GONE_MS = 1000;
+    /** How long an answered call has to stop ringing before the person is told it still does. */
+    private static final long ANSWER_MS = 4000;
     private static final Map<String, Runnable> GOING = new HashMap<>(); // by notification key, main thread only
     private static boolean tellHere; // the listener connected and the PC has not heard which calls are on; main thread only
     /** The buttons of the call notices on now, by notification key, in the order of ACTIONS; null where a notice has none. Main thread only. */
@@ -90,14 +92,16 @@ public final class CallWatch extends NotificationListenerService {
         MAIN.post(() -> {
             Object args = request.get("args");
             Map<?, ?> in = args instanceof Map ? (Map<?, ?>) args : Collections.emptyMap();
-            String key = CALLS.find(String.valueOf(in.get("key")), String.valueOf(in.get("call")));
-            if (key == null) { reply.error("not_found", "This call is over."); return; }
-            PendingIntent[] buttons = BUTTONS.get(key);
+            String call = String.valueOf(in.get("call"));
+            String key = CALLS.find(String.valueOf(in.get("key")), call);
             Object action = in.get("action");
+            // A notice that just went may be another call's by now: nothing is pressed with it.
+            if (key == null || GOING.containsKey(key) && !"can".equals(action)) { reply.error("not_found", "This call is over."); return; }
+            PendingIntent[] buttons = CALLS.ownButtons(key) ? BUTTONS.get(key) : null;
             List<String> can = new ArrayList<>();
             for (int i = 0; buttons != null && i < ACTIONS.length; i++) {
                 if (buttons[i] == null) continue;
-                if (ACTIONS[i].equals(action)) { press(app, buttons[i], reply); return; }
+                if (ACTIONS[i].equals(action)) { press(app, buttons[i], "answer".equals(action) ? key : null, call, reply); return; }
                 can.add(ACTIONS[i]);
             }
             if ("can".equals(action)) reply.result(Collections.singletonMap("can", can));
@@ -105,15 +109,33 @@ public final class CallWatch extends NotificationListenerService {
         });
     }
 
-    private static void press(Context context, PendingIntent button, PageLink.Reply reply) {
+    /** `answered`: the notification key when the button answers a call, else null. */
+    private static void press(Context context, PendingIntent button, String answered, String call, PageLink.Reply reply) {
         try {
             if (Build.VERSION.SDK_INT >= 34) { // Android 14: the sender says that the call app may open its screen
                 ActivityOptions options = ActivityOptions.makeBasic();
                 options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
                 button.send(context, 0, null, null, null, null, options.toBundle());
             } else button.send();
-            reply.result(Collections.emptyMap());
-        } catch (PendingIntent.CanceledException gone) { reply.error("not_found", "This call is over."); }
+        } catch (PendingIntent.CanceledException gone) {
+            reply.error("not_found", "This call is over.");
+            return;
+        } catch (RuntimeException failed) { // another app's button must not take Autark down
+            Log.w(TAG, "a call button failed: " + failed.getClass().getName());
+            reply.error("conflict", "The phone could not do this. Use the phone itself.");
+            return;
+        }
+        if (answered == null) { reply.result(Collections.emptyMap()); return; }
+        // Android may drop, without a word, a call screen that an app in the background opens: only the notice shows the answer.
+        MAIN.postDelayed(() -> {
+            if (CALLS.ringing(answered, call)) reply.error("conflict", "The call still rings. Answer it on the phone.");
+            else reply.result(Collections.emptyMap());
+        }, ANSWER_MS);
+    }
+
+    private static boolean any(PendingIntent[] buttons) {
+        for (int i = 0; buttons != null && i < buttons.length; i++) if (buttons[i] != null) return true;
+        return false;
     }
 
     private static PendingIntent[] buttons(Bundle extras) {
@@ -152,12 +174,18 @@ public final class CallWatch extends NotificationListenerService {
             int type = extras == null ? 0 : extras.getInt("android.callType", 0);
             boolean ongoing = (notice.flags & Notification.FLAG_ONGOING_EVENT) != 0;
             if (!CALLS.follows(posted.getKey(), notice.category, type, ongoing)) { BUTTONS.remove(posted.getKey()); send(CALLS.removed(posted.getKey())); return; }
-            BUTTONS.put(posted.getKey(), buttons(extras)); // before the report goes: the PC asks about them at once
             CallWatchRule.Seen seen = new CallWatchRule.Seen(posted.getKey(), posted.getPackageName(), notice.category, type,
                     ongoing, notice.fullScreenIntent != null,
                     extras != null && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
                     (notice.flags & Notification.FLAG_GROUP_SUMMARY) != 0);
-            send(CALLS.posted(seen, label(posted.getPackageName()), caller(extras)));
+            boolean had = CALLS.ownButtons(posted.getKey()) && any(BUTTONS.get(posted.getKey()));
+            CallWatchRule.Report report = CALLS.posted(seen, label(posted.getPackageName()), caller(extras));
+            if (CALLS.on(posted.getKey())) { // before the report goes: the PC asks about them at once
+                PendingIntent[] found = buttons(extras);
+                BUTTONS.put(posted.getKey(), found);
+                if (report == null && !had && CALLS.ownButtons(posted.getKey()) && any(found)) report = CALLS.again(posted.getKey());
+            } else BUTTONS.remove(posted.getKey());
+            send(report);
         } catch (RuntimeException unreadable) { Log.w(TAG, "a call notice could not be read: " + unreadable.getClass().getName()); }
     }
 
