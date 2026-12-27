@@ -21,6 +21,7 @@ import { syncedId } from '../numbers/index.ts';
 import { callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import { audioEpoch } from '../../shared/model/call-audio.ts';
 import { askedKind, attachOrRefuse, quietHolder, soundOnOther, type Attached, type AttachKind, type Taken } from './call-attach.ts';
+import { admittedNote, requireRoom } from './topics/admission.ts';
 import { admit, isRunning, refuseElsewhere, runningCall, type ListedCall } from './call-door.ts';
 import { dropLeg, handOn, hushOut, lateRow, leaveBeside, leaveGuest, lose, uncounted, writeNoted, type LeaveWays } from './call-leave.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
@@ -115,6 +116,7 @@ export class CallLog {
     admit(this.s, conversationId);
     const { record, state } = this.row(conversationId, callId);
     if (this.ended(callId, record, device.stay)) throw new WorkforceError('conflict', 'This device hung up already.', { details: { callId } }); // a Join that comes late
+    if (state === 'running') requireRoom(this.s, conversationId, callId, record, device.personId);
     if (options.there) refuseElsewhere(this.s, record, state, callId, device);
     const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff), past = earlierStay(this.s, record, device);
     const joined = kind === 'join' ? this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) : undefined;
@@ -339,15 +341,14 @@ export class CallLog {
     const note = deviceNote(conversationId, callId, device, left, hungUp, handoff, says); // Team-Call: to another person's PC holding the call by the mesh (its sync takes no system rows)
     try { if (!noteByPeer(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, device, left, hungUp, handoff)) this.s.chats.send(note); } catch (error) { this.s.log.warn('call join note not stored', { callId, error: String(error) }); }
   }
-
   /** A device of this PC starts or stops recording its call (calls/recording.ts): the PC holding the call writes the sign into the row, which every screen reads. */
   tellRecording(conversationId: string, callId: string, device: CallDevice, recording: RecordingNote): void { recordingToHolder(this.s, this.record(conversationId, callId)?.pc, conversationId, callId, this.entry(device), recording); }
-
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message, again = false): void {
     const noted = notedHere(this.s, message);
     if (!noted || noted.dropped) return noted && (!again || noted.device.stay) ? this.dropStart(noted.callId, phoneKey(this.s, noted.device) ?? '', noted.device.stay, message.conversationId) : undefined; // the PC with that leg writes its own leave; said again it means a stay it names, else a newer leg could go
     const held = this.calls.get(noted.callId), call = held?.conversationId === message.conversationId ? held : undefined;
+    if (call && (!noted.left || noted.device.next) && !admittedNote(this.s, call.conversationId, call.id, this.record(call.conversationId, call.id), noted.device)) return;
     if (call ? !call.notes?.hear(this.s, this.record(call.conversationId, call.id), noted, message, again) : again) return call && uncounted(this.leave, call, noted, (holder) => this.end(call.id, holder, false, holder !== undefined)); // a call held elsewhere remembers no notes: only a new line moves it
     const phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp, along = call !== undefined && writeNoted(this.leave, call, noted, message);
     if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone, noted.device.stay, noted.device.next);

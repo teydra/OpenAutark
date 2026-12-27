@@ -45,7 +45,7 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; room?(call: LiveCall): Notice | undefined }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -89,6 +89,8 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
     ],
   }));
   const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId) && call.conversationId !== context.meeting).map((call): Notice => {
+    const room = context.room?.(call);
+    if (room) return room;
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
     // Another person's call – this device joins them, it takes nobody's place
@@ -124,7 +126,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 }
 
 /** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
-export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
+export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking']; room?: CallNoticeContext['room'] }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // People in a call hear each other in every view
@@ -136,6 +138,6 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   return registerNotice(() => {
     void ringClock.value;
     const at = route.value;
-    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
+    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, room: header.room, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
   });
 }

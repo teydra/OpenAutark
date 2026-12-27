@@ -130,6 +130,9 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
     throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
   }
+  if ((patch.calls === null || Object.hasOwn(patch.calls ?? {}, 'roomDefaults')) && (!isPersonScope(ctx.scope) || asideScope(ctx.scope) || takesCompanyCard(services.db))) {
+    throw new WorkforceError('forbidden', 'Only a CEO can set entry for new meetings on a company device.');
+  }
   checkCompanyCard(services, patch.profile);
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)

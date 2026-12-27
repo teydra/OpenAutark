@@ -93,6 +93,16 @@ export class CallMouths {
     this.shut(entry, agentId);
   }
 
+  /** A deliberate exit: unlike a lost mouth, no queued word should follow it to the shared voice. */
+  left(entry: LiveEntry, agentId: string): void {
+    const talk = this.talks.get(entry);
+    if (talk) {
+      talk.waiting = talk.waiting.filter((words) => words.agentId !== agentId);
+      talk.told.delete(agentId);
+    }
+    if (entry.voices.has(agentId)) this.shut(entry, agentId);
+  }
+
   /** A mouth ended (sick, lost, its slot taken, out of turn): what is still to be said of it goes to the shared voice. */
   closed(entry: LiveEntry, key: string): void {
     const talk = this.talks.get(entry);

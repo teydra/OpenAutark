@@ -23,6 +23,7 @@ import { ActionButton, Group, Row, Segmented, TextField, Toggle } from '../setti
 import { chooseGuests, guestAccess } from './guest-host.ts';
 import { lengthOptions, meetingTimeText, timeDraft, whenFromInput } from './meeting-time.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
+import { RoomControls } from './RoomControls.tsx';
 
 export function MeetingSettings(props: { conversationId: string }) {
   const { conversationId } = props;
@@ -104,6 +105,7 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
       </Group>
+      <RoomControls key={chat.id} chat={chat} />
       <Members chat={chat} rows={visibleMemberRows(chat)} heading={restricted ? 'Invited people and AI agents' : 'People and AI agents'} />
       <Group>
         {can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}

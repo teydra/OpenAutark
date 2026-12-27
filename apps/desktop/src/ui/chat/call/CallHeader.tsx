@@ -17,9 +17,11 @@ import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { callTap, joinRoomPath } from '../../calls/join-room.ts';
+import { roomDoor, useRoomTopics } from '../../meeting/room-topics.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { offeredCalls } from './call-notices.ts';
+import { callLinkLost } from './call-link.ts';
 import { stopShare } from './call-view.ts';
 import { stopRealtime, talking } from './realtime-call.ts';
 import { startOnce } from './start-turn.ts';
@@ -110,8 +112,18 @@ function CallLeave(props: { chat: ConversationSummary }) {
 /** The header's call cell: Call → End in the same box (busy while it starts); Answer / Join while this chat's call rings or runs elsewhere. */
 export function useCallCell(chat: ConversationSummary): HeaderCell {
   const [busy, setBusy] = useState(false);
-  const live = offeredCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
+  const meeting = isMeeting(chat.settings);
+  const current = () => {
+    const offer = offeredCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
+    if (offer || !meeting || callLinkLost.value) return offer;
+    const local = liveInChat(chat.id);
+    return local?.state === 'running' ? local : undefined;
+  };
+  const live = current();
+  // A phone bubble's Call uses this same tap. Open the meeting to ask; approval never retries a tap.
+  const review = meeting && (callLinkLost.value || (live?.state === 'running' && roomDoor(chat, live.callId, useRoomTopics()) !== 'Join'));
   const start = (chatRef?: string) => {
+    if (review || (meeting && current()?.callId !== live?.callId)) { navigate({ view: 'meeting', chat: chat.id }); return; }
     setBusy(true);
     // A room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
     void startOnce(chat.id, () => {
@@ -141,6 +153,6 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   // A chat with a standing voice room is joined directly, without opening the ringing call sheet.
   const group = joinsDirectly(chat);
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
-  const label = live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
+  const label = review ? 'Open meeting' : live ? (live.state === 'ringing' ? 'Answer' : 'Join') : group ? 'Join' : 'Call';
   return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: () => start() };
 }

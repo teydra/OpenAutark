@@ -52,6 +52,11 @@ import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { registerRoomTopics } from './calls-topics.ts';
+import { registerRoomEnd } from './calls-end-room.ts';
+import { registerRoomVisibility } from './chats-room-visibility.ts';
+import { registerRoomSpeech } from './calls-room-speech.ts';
+import { roomSpeech } from '../../calls/topics/room.ts';
 import { registerSaid } from './calls-said.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
@@ -213,6 +218,10 @@ export function register(table: HandlerTable): void {
     return answer(taken.callId, opening?.say, live);
   });
   registerSaid(table, callDevice);
+  registerRoomTopics(table);
+  registerRoomEnd(table);
+  registerRoomVisibility(table);
+  registerRoomSpeech(table, roomSpeech, callDevice);
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
     description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',

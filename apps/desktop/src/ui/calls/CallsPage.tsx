@@ -27,6 +27,7 @@ import { demo, inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
 import { canInvite, isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
+import { RoomEntryButton, RoomOffer } from '../meeting/RoomOffers.tsx';
 import { MeetingSettings } from '../meeting/MeetingSettings.tsx';
 import { stillAhead, upcomingKey, upcomingLine } from '../meeting/meeting-time.ts';
 import { newMeeting, NewMeeting } from '../meeting/NewMeeting.tsx';
@@ -68,7 +69,7 @@ function openEntry(conversationId: string, itemId: string | undefined): void {
 
 /** Calls the chat again – the call sheet's main button's path (this device talks in that chat's call). */
 function callAgain(conversationId: string): void {
-  if (isRoom(conversationId)) { openMeeting(conversationId, { join: true }); return; } // 3.1.184: a meeting has its own screen
+  if (isRoom(conversationId)) { openMeeting(conversationId); return; } // 3.1.184: a meeting has its own screen
   void startOnce(conversationId, () => startScoped({ conversationId }).then(() => undefined)).catch((error: unknown) => toastError(error, 'Call not started'));
 }
 
@@ -99,6 +100,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
     return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
   }
   if (trail === 'join') {
+    if (isRoom(id)) return <button type="button" class="calls-pill join" onClick={() => openMeeting(id)}>Open</button>;
     const join = () => { void startOnce(id, () => joinRoom(id, live?.callId ?? entry.last.callId)); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
@@ -164,7 +166,8 @@ function Uncalled(props: { chat: ConversationSummary }) {
 function Room(props: { chat: ConversationSummary; time?: string }) {
   const { chat } = props;
   const title = meetingName(chat);
-  const who = whoIsIn(runningMeeting(chat.id).members, tileKey);
+  const { callId, members } = runningMeeting(chat.id);
+  const who = whoIsIn(members, tileKey);
   const joined = inCallHere(chat.id);
   return (
     <li class={`meeting-card${who.length ? ' live' : ''}`} data-chat={chat.id}>
@@ -186,8 +189,9 @@ function Room(props: { chat: ConversationSummary; time?: string }) {
       <span class="meeting-card-actions">
         <OutsideLink chat={chat} short />
         {canInvite() && chat.settings.guests !== 'off' && <button type="button" class="meeting-invite" aria-label={`Invite guests to ${title}`} title="Make a guest link: no app or account needed" onClick={() => openMeeting(chat.id, { invite: true })}>Invite</button>}
-        <button type="button" class="calls-pill join" aria-label={`${joined ? 'Open' : 'Join'} ${title}`} onClick={() => openMeeting(chat.id, { join: !joined })}>{joined ? 'Open' : 'Join'}</button>
+        <RoomEntryButton chat={chat} callId={callId} joined={joined} />
       </span>
+      {!joined && <RoomOffer chat={chat} callId={callId} />}
       <MeetingLink chat={chat} />
     </li>
   );

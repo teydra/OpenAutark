@@ -88,8 +88,8 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     title: 'Meetings', scope: 'user', about: 'your own Teams, Zoom or Google Meet addresses', file: SETTINGS_FILE, keys: ['meetings'], methods: [],
   },
   team: {
-    title: 'Team', scope: 'company', about: 'the company\'s name and logo, its people and agents (agents: the tools agents.*)',
-    file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId'], methods: ['companies.list'],
+    title: 'Team', scope: 'company', about: 'the company\'s name and logo, entry for new meetings, its people and agents (agents: the tools agents.*)',
+    file: SETTINGS_FILE, keys: ['profile.company', 'profile.logoFileId', 'calls.roomDefaults'], methods: ['companies.list'],
   },
   models: {
     title: 'Models', scope: 'company', about: 'plans, API keys and local servers, which model does what, voice and calls, how the AI works',

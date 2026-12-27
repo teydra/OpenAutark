@@ -3,7 +3,7 @@
 //   pick – the picked agents in (the first is the lead), nobody listening; in this chat when every pick is a member of it,
 //          else in the standing "Calls" chat. Picked people are rung into the call (ring-person.ts ringColleague).
 //   system – the "Calls" chat; the lead (the personal manager) in as switchboard, every other active agent listening.
-// A meeting (a room) opens with every member agent listening; the gate or the floor brings one in.
+// A meeting (a room) opens with every admitted member agent listening; the gate or the floor brings one in.
 // A ring the person answers starts with the ringing agent and the ones that joined its ring (or came `with` it) in.
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
 // An agent that joins the chat while the call runs takes the seat a member had at the start (lateSeat); when the lead leaves,
@@ -12,6 +12,7 @@
 // (call-log.ts) or the roles' state (the hub).
 
 import { quiet } from '../call-row.ts';
+import { agentAdmitted } from '../topics/admission.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
@@ -56,18 +57,19 @@ export function startPlace(services: Services, requested: string, scope: CallSco
 }
 
 /**
- * Who is seated when this PC opens a call's live state, of the chat's agents `ids`: a call that came here keeps who was in;
+ * Who is seated when this PC opens a call's live state: among admitted agents a call that came here keeps who was in;
  * else those brought in and, outside a room, the lead (a rung call's agent, else the chat's voice) – in a room only the
  * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
  */
-export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, ids: readonly string[]): { lead: string; ins: string[] } {
+export function openingSeats(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, members: readonly string[]): { lead: string; ins: Set<string>; listened: Set<string> } {
   const room = isMeetingChat(services, conversationId);
+  const ids = members.filter((id) => agentAdmitted(services, conversationId, callId, id));
   const kept = record?.present?.filter((id) => ids.includes(id));
   const caller = record?.ring?.by;
   const lead = kept?.[0] ?? (kept && !room ? '' : voiceLead(services, conversationId, ids, caller) ?? '');
-  if (kept) return { lead, ins: kept };
   const first = room ? (caller && ids.includes(caller) ? caller : undefined) : lead;
-  return { lead, ins: [...(first ? [first] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))] };
+  const ins = new Set(kept ?? [...(first ? [first] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))]);
+  return { lead, ins, listened: new Set(ids.filter((id) => !ins.has(id))) };
 }
 
 /**
@@ -75,8 +77,8 @@ export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, c
  * lets nobody else in; in a room it listens, and leads when the call has none yet (a room's voice adds its lead just
  * after the call opened); elsewhere it listens, or comes in and leads a call of people only.
  */
-export function lateSeat(services: Pick<RuntimeServices, 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'scope' | 'lead'>): { role: CallRole; lead: boolean } {
-  if (state.scope === 'pick') return { role: 'out', lead: false };
+export function lateSeat(services: Pick<RuntimeServices, 'db' | 'chats'>, state: Pick<CallLiveState, 'conversationId' | 'callId' | 'scope' | 'lead'>, agentId: string): { role: CallRole; lead: boolean } {
+  if (state.scope === 'pick' || !agentAdmitted(services, state.conversationId, state.callId, agentId)) return { role: 'out', lead: false };
   if (isMeetingChat(services, state.conversationId)) return { role: 'listening', lead: !state.lead };
   return state.lead ? { role: 'listening', lead: false } : { role: 'in', lead: true };
 }

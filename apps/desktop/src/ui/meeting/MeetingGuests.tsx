@@ -16,7 +16,8 @@ import { NOTICE_PRIORITY, type Notice } from '../shell/notices.ts';
 import { admitGuest, chooseGuests, declineGuest, endGuests, guestAccess, guestKey, guestRoom, guestsAsking, sawGuestLines, sayToGuests, startGuests } from './guest-host.ts';
 import { MAX_GUEST_TEXT } from './guest-link.ts';
 import { GUEST_HINT, guestChoices } from './MeetingSettings.tsx';
-import { canInvite, joinMeeting, meetingName } from './open-meeting.ts';
+import { canInvite, joinMeeting, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
+import { roomDoor, useRoomTopics } from './room-topics.ts';
 import { LiveChat } from './stage.ts';
 
 async function copyLink(link: string): Promise<void> {
@@ -50,8 +51,16 @@ export function MeetingLink(props: { chat: ConversationSummary }) {
 
 /** Lets a guest in, and joins the meeting first when this device is not in it: guests are never in there alone. */
 export function letIn(conversationId: string, id: string): void {
+  const chat = conversationMap.peek().get(conversationId);
+  const { callId } = runningMeeting(conversationId);
+  const joined = inCallHere(conversationId);
+  if (!joined && (!chat || roomDoor(chat, callId, useRoomTopics()) !== 'Join')) {
+    openMeeting(conversationId);
+    pushToast({ title: 'Join the meeting before letting guests in.' });
+    return;
+  }
   admitGuest(conversationId, id);
-  if (!inCallHere(conversationId)) void joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
+  if (!joined) void joinMeeting(conversationId, callId).catch((error: unknown) => toastError(error, 'Meeting not joined'));
 }
 
 export function GuestSheet(props: { conversationId: string; open: boolean; onClose(): void }) {

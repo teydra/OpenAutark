@@ -105,6 +105,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (!mic) storeHeard(hub, entry, words, source);
       hub.heard(entry, words, source, undefined, shown);
     },
+    speakingAs: () => (live() && !refused ? speaking() : undefined),
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
       if (key === SHARED_VOICE) sightSaid(hub, entry, text, heard.unasked === true);

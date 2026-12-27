@@ -1,7 +1,7 @@
 // Who is in a call over its course. While it runs the roster follows the call's chat: an agent added to the chat takes the
 // seat a member had at the start (start-scope.ts lateSeat), one that left goes out – and is no longer the agent the voice
 // speaks as (voiceAgent) –, and when the lead left the next one leads (leadAfter). A room's voice adds its lead just after
-// the call opened, and that agent must hear the call like any member. At the end the call's summary on its row: who was
+// the call opened, and that agent needs admission like any member. At the end the call's summary on its row: who was
 // in, who only listened, the voice engine and its cost.
 // Owns: reading the chat's agents against the call's last view of them, the voices' brief after such a change, and that
 // summary. Never: the roles' state (the hub's applyRole), which seat an agent gets (start-scope.ts) or the call row's
@@ -45,7 +45,7 @@ export function followMembers(hub: CallLive, entry: LiveEntry): void {
     if (entry.members.has(agent.id)) continue;
     const seated = entry.state.agents.find((one) => one.agentId === agent.id);
     if (seated && seated.role !== 'out') continue; // already brought in, or listening
-    const seat = lateSeat(s, entry.state);
+    const seat = lateSeat(s, entry.state, agent.id);
     if (seat.lead) entry.state = { ...entry.state, lead: agent.id };
     changed = hub.applyRole(entry, agent.id, seat.role, 'chat', 'joined the chat during the call') || changed;
   }
