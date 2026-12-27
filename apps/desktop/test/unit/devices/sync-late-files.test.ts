@@ -138,6 +138,37 @@ test('an offline deletion does not overwrite a newer change from the other PC', 
   assert.deepEqual([a.text(), b.text()], ['changed there', 'changed there']);
 });
 
+test('a later link does not give a queued scan the time of a setting that already came from A', async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  a.pc.h.clock.advance(3_600_000);
+  a.save('changed there', 0);
+  a.start();
+  await a.pc.sync.core.looked;
+  a.pc.h.services.settings.update({ profile: { name: 'After edit' } } as never);
+
+  const scanned = gate(), end = gate();
+  const c = makePc(net, 'dev_c');
+  t.after(() => { end.open(); c.detach(); });
+  net.part(a.pc, c);
+  b.pc.restart(undefined, [
+    filesKind(b.pc.h.services, { tap: () => () => {} }),
+    slow('home', { late: true, keys: () => [], refresh: () => { scanned.open(); return end.passed; } }),
+  ]);
+  await scanned.passed; // The startup scan already passed the unchanged file. A's scan will find its removal.
+  b.remove();
+  meet(net, a.pc, b.pc);
+  await waiting(a.pc, b.pc);
+  await until(() => b.store.current.profile.name === 'After edit');
+  assert.equal(b.store.current.profile.name, 'After edit');
+  link(b.pc, c);
+  await b.pc.sync.core.ready;
+  end.open();
+  await b.pc.sync.core.looked;
+  await until(() => b.text() === 'changed there');
+  await settled();
+  assert.deepEqual([a.text(), b.text()], ['changed there', 'changed there']);
+});
+
 test('a file deleted here while Autark was closed goes on the other PC too when nothing changed it there', async (t) => {
   const { net, a, b } = await sharedOnce(t);
   b.remove();
@@ -161,7 +192,7 @@ test('ordinary settings overtake more files than fit in retries; all files arriv
   t.after(() => { a.detach(); b.detach(); end.open(); });
   withSettings(a, { profile: { name: 'Owner' } });
   const store = withSettings(b, { profile: { name: 'Owner' } });
-  const keys = Array.from({ length: 49 }, (_, n) => `data:memory/notes/${n}.md`);
+  const keys = Array.from({ length: 49 }, (_, n) => `data:prompts/${n}.md`);
   const written = new Set<string>();
   const take = slow('file', {
     late: true, keys: () => [...written], has: (key) => written.has(key),
@@ -198,7 +229,7 @@ test('only what is read through many files is looked through late: logins, secre
   for (const kind of kinds.values()) assert.equal(kind.late === true, ['file', 'home'].includes(kind.name), kind.name);
 });
 
-test('a removal acknowledged during the file scan still lands after the sender prunes old lines', async (t) => {
+for (const locked of [false, true]) test('a removal acknowledged during the scan survives pruning' + (locked ? ', a locked file and a restart' : ''), async (t) => {
   const { net, a, b } = await sharedOnce(t);
   a.remove();
   a.start();
@@ -207,7 +238,15 @@ test('a removal acknowledged during the file scan still lands after the sender p
   assert.ok(removed?.gone);
 
   const end = gate();
-  b.start(end.passed);
+  const files = filesKind(b.pc.h.services, { tap: () => () => {} });
+  let attempts = 0;
+  b.pc.restart(undefined, [{
+    ...files, refresh: async (changed) => { await end.passed; await files.refresh!(changed); },
+    drop: (key, ctx) => {
+      if (locked) { attempts++; throw new Error('in use'); }
+      return files.drop(key, ctx);
+    },
+  }]);
   meet(net, a.pc, b.pc);
   assert.ok(await b.pc.sync.core.pull(a.pc.id));
   assert.ok(net.calls.some(({ from, to, method, params }) => from === a.pc.id && to === b.pc.id && method === 'rows'
@@ -220,9 +259,19 @@ test('a removal acknowledged during the file scan still lands after the sender p
   a.pc.h.services.settings.update({ profile: { name: 'After removal' } } as never);
   assert.ok(a.pc.sync.core.feed.latest() > removed.seq);
   pruneGone(a.pc.h.db, a.pc.numbers, removed.at + KEEP_GONE_MS + 1);
+  assert.equal(a.line(), undefined);
   end.open();
   await b.pc.sync.core.looked;
   assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  if (locked) {
+    assert.ok(attempts > 0);
+    assert.equal(b.text(), 'as it was');
+    net.part(a.pc, b.pc);
+    b.start();
+    meet(net, a.pc, b.pc);
+    await b.pc.sync.core.looked;
+    assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  }
   await settled();
   assert.deepEqual([a.text(), b.text()], [undefined, undefined]);
 });
@@ -230,7 +279,7 @@ test('a removal acknowledged during the file scan still lands after the sender p
 test('a later link to C does not keep files from A waiting after B finished the scan for A', async (t) => {
   const net = new Net();
   const first = gate(), next = gate();
-  const key = `data:${REL}`;
+  const key = 'data:prompts/a.md';
   const written = new Set<string>();
   let scans = 0;
   const a = makePc(net, 'dev_a', { more: [slow('file', { late: true, keys: () => [key] })] });
@@ -263,7 +312,7 @@ test('a later link to C does not keep files from A waiting after B finished the 
 test('a permanently unwritable file does not take every turn from a later file', async (t) => {
   const net = new Net();
   const end = gate();
-  const keys = ['data:memory/notes/first.md', 'data:memory/notes/second.md'];
+  const keys = ['data:prompts/first.md', 'data:prompts/second.md'];
   const written = new Set<string>();
   const a = makePc(net, 'dev_a', { pageSize: 1, more: [slow('file', { late: true, keys: () => keys })] });
   const b = makePc(net, 'dev_b', { pageSize: 1, more: [slow('file', {
