@@ -446,18 +446,17 @@ test('a swipe counts only away from the edges, clearly sideways and long enough'
   assert.ok(OWNS_SIDEWAYS.includes('[role="application"]') && OWNS_SIDEWAYS.includes('.browser-touch'), 'a drag in the mirrored PC browser stays with the page');
 });
 
-test('F30: a swipe towards the right that starts on a message replies to it while the area is closed; everything else stays', () => {
-  assert.equal(chatSwipe('messages', 'msg_1', false), 'reply', 'on a message, the messages showing: reply');
-  assert.equal(chatSwipe('messages', 'msg_1', true), 'messages', 'the area open: back to the messages, as before');
-  assert.equal(chatSwipe('area', 'msg_1', false), 'area', 'towards the left: the area, as before');
-  assert.equal(chatSwipe('messages', undefined, false), 'messages', 'not on a message (a status line, a task card, empty room): no reply');
+test('F30: a swipe towards the right that starts on a message replies to it, also under an open area; everything else stays', () => {
+  assert.equal(chatSwipe('messages', 'msg_1'), 'reply', 'on a message: reply – the messages show with the area open too (1.10.5)');
+  assert.equal(chatSwipe('area', 'msg_1'), 'area', 'towards the left: the area, as before');
+  assert.equal(chatSwipe('messages', undefined), 'messages', 'not on a message (the area, a status line, a task card, empty room): the area closes');
   assert.equal(SWIPED_MESSAGE, 'article.message[data-message-id]', 'only a text message\'s row (status lines and task cards are no article)');
   const item = readFileSync(new URL('../../../src/ui/chat/MessageItem.tsx', import.meta.url), 'utf8');
   assert.match(item, /<article class=\{`message /, 'a text message is an article.message');
   assert.match(item, /<div class="message task-message" data-message-id/, 'a task card is not');
   assert.match(item, /<div class=\{kind\} data-message-id=\{message\.id\}[ >]/, 'a status line is not');
   const shell = readFileSync(new URL('../../../src/ui/shell/MobileShell.tsx', import.meta.url), 'utf8');
-  assert.match(shell, /if \(message && chatSwipe\(to, message\.id, isChatAreaOpen\(chatId\)\) === 'reply' && reply\(message\)\) \{ buzz\(\); return; \}\s*setChatArea\(chatId, to === 'area'\);/, 'the reply with a tick, else the area as before');
+  assert.match(shell, /if \(message && chatSwipe\(to, message\.id\) === 'reply' && reply\(message\)\) \{ buzz\(\); return; \}\s*setChatArea\(chatId, to === 'area'\);/, 'the reply with a tick, else the area as before');
 });
 
 test('the Android app is told by its user agent', () => {

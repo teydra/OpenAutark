@@ -33,7 +33,7 @@ import { canReply, reply } from '../chat/message-tools.ts';
 import { buzz } from '../lib/context-menu.tsx';
 import { watchPullRefresh } from '../pwa/pull-refresh.ts';
 import { refresh, rpc } from '../lib/rpc.ts';
-import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
+import { setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
@@ -82,19 +82,19 @@ function TopRow(props: { view: PhoneView }) {
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
-/** A sideways swipe in a chat (workspace/phone-swipe.ts): F30 towards the right on a message, the area closed, replies to it with
- *  a tick; otherwise the area or the messages. */
+/** A sideways swipe in a chat (workspace/phone-swipe.ts): F30 towards the right on a message replies to it with a tick;
+ *  otherwise the area or the messages. */
 function swiped(chatId: string, to: 'area' | 'messages', messageId?: string): void {
   const message = messageId ? messagesFor(chatId).peek().find((entry) => entry.id === messageId) : undefined;
-  if (message && chatSwipe(to, message.id, isChatAreaOpen(chatId)) === 'reply' && reply(message)) { buzz(); return; }
+  if (message && chatSwipe(to, message.id) === 'reply' && reply(message)) { buzz(); return; }
   setChatArea(chatId, to === 'area');
 }
 
-/** R10: the messages a reply swipe pulls along – those it would reply to (the area closed, a message this connection may answer). */
+/** R10: the messages a reply swipe pulls along – those it would reply to (a message this connection may answer). */
 const replyPullCheck = {
   can: (chatId: string, messageId: string) => {
     const message = messagesFor(chatId).peek().find((entry) => entry.id === messageId);
-    return !!message && !isChatAreaOpen(chatId) && canReply(message);
+    return !!message && canReply(message);
   },
 };
 

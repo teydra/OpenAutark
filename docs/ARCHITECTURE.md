@@ -3370,8 +3370,9 @@ row, menus, panels – read the space from `space.ts`, and every command in `pag
   chat directly above its messages, the first child of the chat column under the chat header; a fixed clamp height, so
   header cells and composer never move; the chat's own surface colour, pill tabs and one 1 px line
   (`styles/chat-area.css`) – visibly part of the chat, not like the global pane. The chat header's "Chat tabs" cell
-  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it fills the
-  chat body above the composer. Chat details (`ChatPanel`) is details only.
+  toggles it (pressed state and a dot); open per chat (`lib/shell-state.ts` `wf.chatAreas`). On the phone it takes
+  42 % of the chat column and gives way first when the keyboard is up, the messages stay readable under it; its menu's
+  Full view gives it the chat body above the composer, as on a computer. Chat details (`ChatPanel`) is details only.
 * **An agent's own area** (space `agent:<id>`, kept by the agent): the lower half of the agent page's Browser view
   (`team/AgentBrowser.tsx`, two fixed halves), under the live view of the agent's own browser.
 
