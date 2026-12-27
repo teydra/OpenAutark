@@ -21,7 +21,7 @@ import { userEntries } from '../../../src/runtime/numbers/entries.ts';
 import { selfNumbers } from '../../../src/runtime/numbers/store.ts';
 import { company, first } from '../numbers/rig.ts';
 import { net, people, site } from './lines-net.ts';
-import { meet, removes, type Pc } from './pcs.ts';
+import { joins, meet, pc, removes, type Pc } from './pcs.ts';
 
 function identity() {
   const keys = generateEd25519();
