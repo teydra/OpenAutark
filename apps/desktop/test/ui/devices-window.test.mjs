@@ -27,6 +27,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect, shownCode, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { shownLabel } from '../../src/shared/text/device-label.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -62,6 +63,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request accept
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const towerName = (await tower.client.call('remote.state')).self.name;
+  const askingName = shownLabel(towerName); // before it is accepted: a PC called ip-10-0-140-227 shows dots for its digits
   const row = (label) => devices.locator('.set-row', { has: page.locator('.set-row-label', { hasText: label }) });
 
   await page.evaluate(() => { location.hash = '#/settings/remote'; }); // the old link opens Devices
@@ -128,14 +130,14 @@ test('Settings › Devices: Company ID and My ID with their QR, a request accept
   // Tower enters My ID: the request row takes the code Tower shows; Accept makes Tower a device row.
   const out = await tower.client.call('remote.connect', { code: myId }).catch((error) => { t.diagnostic(`Tower found nobody: ${error.message}`); return undefined; });
   if (out) {
-    const request = row(`${towerName} asks to join`);
+    const request = row(`${askingName} asks to join`);
     await request.waitFor({ timeout: 15_000 });
     await request.locator('.set-row-hint', { hasText: '’s device' }).waitFor({ timeout: 5_000 });
     const code = await shownCode(tower.client);
     assert.match(code, /^\d{8}$/, 'Tower shows eight digits after a typed My ID');
     assert.equal(await request.locator('.remote-code-big').count(), 0, 'no code to copy here');
     assert.equal(await request.getByRole('textbox').count(), 1, 'CEO 16.12.2026: no name is typed when a device is accepted, only its code');
-    const field = request.getByRole('textbox', { name: `Code ${towerName} shows` });
+    const field = request.getByRole('textbox', { name: `Code ${askingName} shows` });
     const accept = request.getByRole('button', { name: 'Accept', exact: true });
     assert.equal(await request.getByRole('button', { name: 'Decline' }).count(), 1);
     assert.equal(await accept.isDisabled(), true, 'off until the code is whole');
