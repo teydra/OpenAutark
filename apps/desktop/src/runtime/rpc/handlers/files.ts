@@ -20,6 +20,7 @@ import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
 import { personOf } from '../actor.ts';
+import { roomTake } from '../../calls/topics/speech.ts';
 import { checkChatTarget } from '../chat-target.ts';
 import { pluginIn } from '../plugin-writes.ts';
 import { mayFetchFile, personFileView } from '../../people/access.ts';
@@ -227,6 +228,7 @@ export function register(table: HandlerTable): void {
     checkChatTarget(ctx.services, conversationId, chatRef);
     const result = await uploads(ctx.services).chunk({ ...chunk, conversationId, chatRef, mime: optText(o, 'mime', { max: 120 }), owner: ownerKey(ctx) });
     checkChatTarget(ctx.services, conversationId, chatRef);
+    if (chatRef && result.file && chunk.name === 'Utterance.wav') roomTake(ctx.signal, conversationId, chatRef, result.file.id);
     return result;
   });
 

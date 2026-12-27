@@ -19,6 +19,7 @@ import { heardWords, legDevice, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
+import { beginLive } from '../topics/speech.ts';
 import { micTurns } from './mic-turns.ts';
 import type { HeardLine } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
@@ -87,6 +88,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
   const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
+  let finishSpeech: ReturnType<typeof beginLive>;
   const by = session ?? key;
   if (hears()) turns('person-mic'); // from the start: the first turn may be here before its words are
   return {
@@ -95,6 +97,8 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (words) hub.heardPartial(entry, words, source, turns(source)?.partial(words, by));
     },
     heard: (text, source) => {
+      const finish = finishSpeech;
+      finishSpeech = undefined;
       if (!hears() || !text.trim()) return;
       const mic = turns(source);
       const words = heardWords(hub.services(), text.trim());
@@ -104,6 +108,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const shown = mic?.final(words, by);
       if (!mic) storeHeard(hub, entry, words, source);
       hub.heard(entry, words, source, undefined, shown);
+      if (source === 'person-mic') finish?.(words);
     },
     speakingAs: () => (live() && !refused ? speaking() : undefined),
     said: (text, heard) => {
@@ -119,7 +124,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       hub.parts?.answered(entry);
     },
     // barge-in: the engine cuts its own audio; the person's words follow as transcripts – and they hold the floor (rule 0)
-    speechStarted: () => { if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() }); },
+    speechStarted: () => {
+      finishSpeech = session && hears() && entry.session === session
+        ? beginLive(hub.services(), entry.state.callId, entry.state.media.holder, session) : undefined;
+      if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() });
+    },
     answerStarted: () => {
       if (!live()) return;
       refused = !hub.mouths.admit(entry, key);

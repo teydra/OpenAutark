@@ -54,7 +54,7 @@ export class VoiceSessions {
   private reading: Reading | null = null;
   private transcribing = false;
   private hearing: Chat | undefined; // whose take is transcribed, while transcribing: another chat may listen meanwhile
-  private held: { chat: Chat; fileId: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
+  private held: { chat: Chat; fileId: string; ticket?: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
   private live = new Set<string>(); // the calls in the PC's newest list
   private cancelMissing: (() => void) | undefined;
@@ -167,28 +167,31 @@ export class VoiceSessions {
   }
 
   /** One utterance the page cut and uploaded: transcribed, then sent in the chat that listened when it was cut (`session`, else the one that listens now); one said while the last is heard or a reply is read is the next line. */
-  async utterance(micId: string, fileId: string, session = this.chats[0]?.id): Promise<void> {
+  async utterance(micId: string, fileId: string, session = this.chats[0]?.id, ticket?: string): Promise<void> {
     const chat = this.chats.find((one) => one.id === session);
     if (micId !== this.micId || !chat) return;
-    if (this.transcribing || this.reading) { this.held.push({ chat, fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
-    await this.hear(micId, chat, fileId);
+    if (this.transcribing || this.reading) { this.held.push({ chat, fileId, ticket }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
+    await this.hear(micId, chat, fileId, ticket);
     await this.drainHeld(micId);
   }
 
   /** The takes that waited, in the order they were said, until a reply is read again (then the reading's end drains them). */
   private async drainHeld(micId: string): Promise<void> {
-    while (micId === this.micId && !this.reading && !this.transcribing && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
+    while (micId === this.micId && !this.reading && !this.transcribing && this.held.length) {
+      const { chat, fileId, ticket } = this.held.shift()!;
+      await this.hear(micId, chat, fileId, ticket);
+    }
   }
 
   /** A take belongs to the chat that listened when it was said: if that call ended meanwhile, its words go nowhere (never to another chat). */
-  private async hear(micId: string, chat: Chat, fileId: string): Promise<void> {
+  private async hear(micId: string, chat: Chat, fileId: string, ticket?: string): Promise<void> {
     this.transcribing = true;
     this.hearing = chat;
     this.hint = undefined;
     this.publish();
     try {
       const language = languageHint(this.deps.language?.());
-      const heard = await this.deps.rpc.call('voice.transcribe', { fileId, live: true, ...(language ? { language } : {}) }, TRANSCRIBE_TIMEOUT_MS, chat);
+      const heard = await this.deps.rpc.call('voice.transcribe', { fileId, live: true, ...(ticket && chat.callId ? { roomTicket: ticket } : {}), ...(language ? { language } : {}) }, TRANSCRIBE_TIMEOUT_MS, chat);
       if (micId !== this.micId) return;
       const text = typeof heard?.text === 'string' ? heard.text.trim() : '';
       this.transcribing = false;
@@ -196,6 +199,10 @@ export class VoiceSessions {
       if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
       const lately = chat.lately?.values() ?? []; understood(chat);
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
+      if (ticket && chat.callId && (heard.by === 'plan' || heard.by === 'local')) {
+        const { conversationId, callId } = chat;
+        void this.deps.rpc.call('calls.roomSpeech', { conversationId, callId, ticket, action: 'final', fileId }, undefined, chat).catch(() => undefined);
+      }
       this.submit(chat, text);
     } catch (error) {
       if (micId !== this.micId) return;
