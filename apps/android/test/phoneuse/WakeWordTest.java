@@ -448,7 +448,7 @@ public final class WakeWordTest {
         check(line.contains("vibrator.vibrate(how, PURPOSE);") && line.contains("setUsage(AudioAttributes.USAGE_ASSISTANT)") && line.split("vibrator\\.vibrate\\(", -1).length == 2,
                 "it is no touch feedback, which Android drops when that is off or the battery is saved");
         String called = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java"), "    void called(Runnable sure, Runnable wrong, boolean always) {", "\n    }");
-        check(called.contains("int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();") && called.contains("ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));"),
+        check(called.contains("int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();") && called.contains("after = hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS);") && called.contains("ear.humming(hit, after);"),
                 "the take knows where the vibration lies in it, also when the listener had only just opened, or took its time to make sure");
         check(part(button, "    private void wakeWrong(", "    }").contains("wakeGone();") && part(button, "    private void wakeDictate() {", "\n    }").contains("if (dictation == null) wakeGone();")
                 && button.contains("private void wakeGone() { if (!wakeAny) WakeLine.gone(service); }"), "a phone that let the take go says so");
@@ -484,7 +484,7 @@ public final class WakeWordTest {
                 && heard.contains("if (check.ends(now, began, spokeAt)) end();") && !heard.contains("WakeCheck.quiet("),
                 "the quiet end waits for the check's answer");
         // 22.12.2026 (2.1.99): a pause is when nobody near speaks, not when it is quiet
-        check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;")
+        check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) {") && heard.contains("spokeAt = now;")
                 && dictation.contains("ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));"), "a take from the words listens for a voice");
         // the phone locks while a name is said or shown (second review, 23.12.2026): the voice stops, its queue goes, and the panel shows none
         String late = part(talk, "    private void voiceLate() {", "\n    }");

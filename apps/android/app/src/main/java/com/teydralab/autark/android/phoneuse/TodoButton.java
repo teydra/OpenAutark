@@ -3820,7 +3820,8 @@ final class TodoButton {
         closeCamera(); // a running video is kept
         cameraOnAttach = false;
         if (sendAfter == null) leaveCallTake(); // closed while it listened for whom: no call, the words wait in the draft; a waiting Send goes on
-        if (talk != null || dictation != null && dictation == wakeWords) finishDictation(); // "Hey Autark" may be a false start
+        // "Hey Autark" may be a false start: folding ends its take, unless more than those words was heard (not on a locked phone)
+        if ((talk != null || dictation != null && dictation == wakeWords) && (guarded() || dictation == null || !dictation.wentOn())) finishDictation();
         stopAudio(true);
         show(Look.DOT);
     }
@@ -5973,6 +5974,7 @@ final class TodoButton {
         int take = dictation == null || transcribing ? 0 : wakeHushed ? 2 : 1;
         if (take == takeShown || dot == null || tabBar == null) return;
         takeShown = take;
+        if (root != null) root.post(this::dodgeAgent); // under the AI's bubble a recording dot shows, an idle one steps away
         int color = take == 2 ? Color.GRAY : RED;
         dotRound.setStroke(take > 0 ? dp(3) : 0, take > 0 ? color : Color.TRANSPARENT);
         dotMark.setImageResource(take > 0 ? R.drawable.ic_todo_mic : R.drawable.ic_stat_autark);
