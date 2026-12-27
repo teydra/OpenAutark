@@ -8,6 +8,7 @@
 // Owns: these assertions only. Never: a real microphone, recorder, speech engine or runtime.
 
 import { test, type TestContext } from 'node:test';
+import { shareHere } from '../../../src/ui/chat/call/room-speech.ts';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
@@ -74,7 +75,7 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
         if (method === 'chats.get' && options.holdChat) await new Promise<void>((resolve) => { heldChats.push(resolve); });
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, chatRef: options.serverRef ?? 'original', title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe' && options.unheard) throw new Error('Try audio.');
-        if (method === 'voice.transcribe') return { text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
+        if (method === 'voice.transcribe') return { by: 'plan', text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
         if (method === 'calls.start' && (options.holdStart || options.lost?.includes('late answer'))) {
           await new Promise<void>((resolve) => { heldStarts.push(resolve); });
           breaks('late answer');
@@ -964,4 +965,28 @@ test('7.1.19: such a chat that the PC stayed away from: its call is left as one 
   rpc.status.value = 'open';
   await tick(12);
   assert.deepEqual(ends(f), [['call_ch_1', true]]);
+});
+
+test('topic sharing uses one dictation, never a take already started before the tap', async (t) => {
+  for (const before of [true, false]) {
+    const f = setup();
+    t.after(() => f.conversation.stopAll());
+    await f.conversation.start('ch_1');
+    await tick();
+    const on = () => shareHere({ conversationId: 'ch_1', ticket: 'my_private_ticket' });
+    let off = before ? on() : undefined;
+    f.samples(loud, 1100);
+    off ??= on();
+    t.after(off);
+    f.samples(loud, 1500);
+    f.samples(silent, 2700);
+    await tick();
+    off();
+    const transcribe = f.calls.filter((c) => c.method === 'voice.transcribe');
+    assert.equal(transcribe.length, 1);
+    assert.equal(transcribe[0]!.params.roomTicket, before ? 'my_private_ticket' : undefined);
+    const finals = f.calls.filter((c) => c.method === 'calls.roomSpeech').map((c) => c.params);
+    assert.deepEqual(finals, before ? [{ conversationId: 'ch_1', callId: 'call_ch_1', ticket: 'my_private_ticket', action: 'final', fileId: 'f'.repeat(64) }] : []);
+    f.conversation.stopAll();
+  }
 });

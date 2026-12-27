@@ -34,7 +34,8 @@ const BARGE_PRE_ROLL_BYTES = bytesOf(PRE_ROLL_MS + BARGE_IN.holdMs);
 /** Where captured speech goes: the page's conversation loop. */
 export interface CaptureSink {
   /** One uploaded utterance, said to the conversation that listened when it was cut (`listening`). */
-  utterance(micId: string, fileId: string, session?: string): Promise<void>;
+  utterance(micId: string, fileId: string, session?: string, ticket?: string): Promise<void>;
+  roomTicket?(): string | undefined;
   /** The conversation that listens now: an upload can take longer than it does (7.1.6). */
   listening?(): string | undefined;
   /** A take's speech ended at `at` (its upload starts now). */
@@ -74,6 +75,9 @@ export class ConversationCapture {
   private mic: CallMicrophone | null = null;
   private take: Uint8Array[] | null = null; // the running take's 16 kHz PCM16
   private preRoll: Uint8Array[] = [];
+  private previousTicket?: string;
+  private ticket?: string;
+  private eligible = 0;
   private preBytes = 0;
   private encoder: Pcm16Encoder | null = null;
   private rate = 0;
@@ -122,8 +126,15 @@ export class ConversationCapture {
     const micId = this.micId;
     if (this.closed || !micId) return;
     if (callMuted.peek()) { this.discard(); this.detector.reset(); return; } // B-085 mute: a block is silence, a take in progress goes
+    const fresh = !this.encoder;
     if (!this.encoder || rate !== this.rate) { this.encoder = new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); this.rate = rate; }
     const pcm = this.encoder.push(samples);
+    // Require uninterrupted consent for the whole take, including pre-roll.
+    // The encoder can carry a sample over, so skip the first block after a change.
+    const ticket = this.sink.roomTicket?.();
+    this.eligible = !ticket ? 0 : ticket === this.previousTicket ? this.eligible + 1 : Number(fresh);
+    this.previousTicket = ticket;
+    if (this.ticket !== ticket) this.ticket = undefined;
     this.take?.push(pcm);
     this.keepPreRoll(pcm);
     const sounding = this.deps.speaking?.();
@@ -172,13 +183,14 @@ export class ConversationCapture {
     let from = this.preRoll.length - 1;
     for (let bytes = 0; from > 0 && bytes < before;) bytes += this.preRoll[--from].byteLength;
     this.take = this.preRoll.slice(from);
+    this.ticket = this.take.length <= this.eligible ? this.previousTicket : undefined;
   }
 
   private finish(): void {
     const take = this.take;
     this.take = null;
     this.barged = false;
-    if (take) this.send(new Blob([pcm16Wav(take, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }));
+    if (take) this.send(new Blob([pcm16Wav(take, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }), this.ticket);
   }
 
   /** Drops a running take. */
@@ -188,7 +200,7 @@ export class ConversationCapture {
   }
 
   /** Uploads the take at once; it reaches the sink after the takes before it. */
-  private send(blob: Blob): void {
+  private send(blob: Blob, ticket?: string): void {
     const micId = this.micId;
     if (this.closed || !micId || !blob.size) return;
     this.sink.spoke?.(micId, this.deps.now());
@@ -198,7 +210,10 @@ export class ConversationCapture {
     this.handing = this.handing.then(async () => {
       try {
         const ref = await upload;
-        if (!this.closed) await this.sink.utterance(micId, ref.id, session);
+        if (!this.closed) {
+          if (ticket && ticket === this.sink.roomTicket?.()) await this.sink.utterance(micId, ref.id, session, ticket);
+          else await this.sink.utterance(micId, ref.id, session);
+        }
       } catch (error) {
         if (!this.closed) this.onFailure(error, session);
       }

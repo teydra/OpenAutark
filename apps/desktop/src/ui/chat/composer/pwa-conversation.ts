@@ -21,6 +21,7 @@ import { CALL_LOST, VoiceSessions, VoiceTargetChanged, type VoiceSource } from '
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { chatTarget, checkChatTarget, waitForChatTarget, type ChatTarget } from '../../lib/chat-target.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
+import { speechTicket } from '../call/room-speech.ts';
 import { startLeft } from '../call/start-turn.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
@@ -272,7 +273,12 @@ export class PageConversation {
     const problem = this.deps.microphoneProblem();
     if (problem) throw new Error(problem);
     const capture = new ConversationCapture(
-      { utterance: (micId, fileId, session) => this.sessions.utterance(micId, fileId, session), listening: () => this.sessions.sessions()[0]?.id, bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
+      {
+        utterance: (micId, fileId, session, ticket) => this.sessions.utterance(micId, fileId, session, ticket),
+        roomTicket: () => speechTicket(() => this.chats()[0]),
+        listening: () => this.sessions.sessions()[0]?.id,
+        bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at),
+      },
       (error, session) => { if (this.capture === capture) this.takeLost(error instanceof Error ? error.message : 'The utterance could not be sent.', session); },
       { ...this.deps.capture, upload: (blob, name) => {
         const chat = this.chats()[0]; // the same synchronous cut as listening() above, not the listener at retry
