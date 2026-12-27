@@ -12,6 +12,7 @@ import '../../contracts/people.ts'; // services.people (module augmentation)
 import { chatWakeKey } from '../../chat/delivery.ts';
 import { NO_CALLS_HERE, whileHere } from '../../devices/removed-here.ts';
 import { busyNote, type Rings } from '../ring.ts';
+import { otherIn } from './call-people.ts';
 import { mayJoin } from './calls-chat.ts';
 import { callHub } from './hub-of.ts';
 import { planRing, type RingWorld } from './ring-policy.ts';
@@ -55,7 +56,8 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
   if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
   const known = quiet(() => services.people?.nameOf(member.memberId), undefined);
-  const isIn = (person: CallPersonState): boolean => person.state === 'in' && (person.id === member.memberId || person.name === known); // on a leg they go by their name (call-people.ts)
+  const user = quiet(() => services.numbers?.userOf(member.memberId)?.n, undefined);
+  const isIn = (person: CallPersonState): boolean => (person.state === 'in' && person.id === member.memberId) || otherIn([person], { n: user, name: known });
   if (call.people.some(isIn)) return { why: 'already in the call' };
   const here = whileHere(services.db);
   const own = await ownKey(services).catch(() => undefined);

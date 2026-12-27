@@ -12,7 +12,7 @@ import { splitThread } from '../../shared/model/splits.ts';
 import { scopeRuns } from './recent-actions.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
-import { cutText, deviceOf } from '../tools/outputs.ts';
+import { cutText, deviceOf, outputPath } from '../tools/outputs.ts';
 import { byItem, readFold } from '../agents/compact.ts';
 import { stayOf } from '../splits/stays.ts';
 import { messageRef } from './message-ref.ts';
@@ -31,7 +31,8 @@ export const itemRef = (item: ContextItem): string => (item.message ? messageRef
 
 const CHATS = 20;
 const LINES_PER_CHAT = 60;
-const RUNS = 60;
+/** So many of its newest runs a thread's context is built from, however old they are (privacy/traces.ts keeps them for it). */
+export const CONTEXT_RUNS = 60;
 const MAX_ITEMS = 300;
 const ORIGINAL_CHARS = 24_000;
 /** The tools about the context itself are no part of it. */
@@ -71,9 +72,9 @@ function callItems(rows: RunItem[]): ContextItem[] {
 
 function runItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
   const own = (run: Run) => threadKey(run.splitId ? { split: run.splitId } : {}) === thread;
-  // The newest RUNS of this thread alone (research 47): other threads' runs never push its results out.
+  // The newest CONTEXT_RUNS of this thread alone (research 47): other threads' runs never push its results out.
   const splitId = thread === MAIN_THREAD ? undefined : thread.slice(splitThread('').length);
-  return scopeRuns(services, { agentId, splitId }, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
+  return scopeRuns(services, { agentId, splitId }, CONTEXT_RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
 }
 
 /** The newest `perChat` lines of a chat: those up to `read` and the agent's own. */
@@ -162,7 +163,7 @@ export function wholeOutput(services: Pick<RuntimeServices, 'files' | 'numbers'>
     return blobs.map((blob) => {
       const stored = services.files!.path(blob);
       const text = readFileSync(stored, 'utf8');
-      return text.length > cap ? cutText(text, stored, here, cap) : text;
+      return text.length > cap ? cutText(text, outputPath(services.files!, blob), here, cap) : text;
     }).join('\n');
   } catch {
     const output = `${outputText(data)}${blobs.length ? '\n(the full output is no longer stored)' : ''}`;

@@ -32,11 +32,13 @@
 // environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { keyWaits } from '../../../shared/model/charge.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { isPageOrPlugin } from '../../security/page-calls.ts';
-import { inTrustMode, isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
+import { tapAgain } from '../../security/person-click.ts';
+import { inTrustMode, isPersonClick, isPersonScope, notTheirClick } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent, offersFor, offersOnly, plansOwner, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
@@ -171,7 +173,7 @@ function creditsByPerson(ctx: HandlerContext, accountId: string, swapped: boolea
   if (isPersonClick(ctx.scope) || paidAllowed(ctx.services.settings)) return;
   if (!swapped && ctx.services.accounts.list().some((account) => account.id === accountId && account.credits)) return;
   const name = personName(ctx.services, HUMAN_ID) ?? 'the person';
-  throw new WorkforceError('forbidden', `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
+  throw notTheirClick(ctx.scope, `Paid use is off, and this mark lets agents work on the key all the same, so only ${name} sets it: Settings › Models, the switch "Plan credits" at the key. What I can do is prepare it: look in the provider's Console whether the organisation has no payment method and what credit is left, and give ${name} that finding with the key's name. Nothing was changed.`);
 }
 
 /** A refresh asks providers / the catalog again: the owner and their phones may, a page and a plugin's code (security/page-calls.ts) read what is known. */
@@ -255,6 +257,12 @@ export function register(table: HandlerTable): void {
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; patch.ceos = optBool(o, 'ceos'); } // ceos: only a word beside it
+    // "Let agents use it" (AccountRow) sends just On for a key already on. Ask for the person's tap before saving.
+    const again = enabled === true && apiKey === undefined && Object.keys(patch).length === 1 && isPersonScope(ctx.scope) ? tapAgain(ctx.scope) : undefined;
+    if (again && !paidAllowed(ctx.services.settings)) {
+      const account = ctx.services.accounts.get(id(o));
+      if (account && keyWaits(account)) throw new WorkforceError('forbidden', again);
+    }
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     const saved = ctx.services.accounts.update(id(o), patch);
     if (!isPersonClick(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
@@ -272,7 +280,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const key = text(o, 'key', { max: 300 });
     // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
-    if (key.startsWith('device:') && !isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    if (key.startsWith('device:') && !isPersonClick(ctx.scope)) throw notTheirClick(ctx.scope, 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
     return ctx.services.accounts.useFound?.(key, optBool(o, 'everyone') === true) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
@@ -296,7 +304,9 @@ export function register(table: HandlerTable): void {
   table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, everywhere: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
     const o = input(params);
     // 23.12.2026: a plan is its person's – only their own click takes it from all their companies and PCs, an agent's Remove from this one
-    const everywhere = optBool(o, 'everywhere') === true && plansOwner(ctx);
+    const asked = optBool(o, 'everywhere') === true, everywhere = asked && plansOwner(ctx);
+    const again = asked && !everywhere && isPersonScope(ctx.scope) ? tapAgain(ctx.scope) : undefined;
+    if (again) throw new WorkforceError('forbidden', again); // on their phone right after an agent's step: not half of it, they tap again
     const account = ctx.services.accounts.get(id(o));
     if (account && anothersPlan(account, ctx.services.numbers)) throw new WorkforceError('forbidden', 'Only the person who signed in to this plan can remove it. To stop using it in this company, switch it off.');
     await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});

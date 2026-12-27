@@ -44,7 +44,7 @@ export interface HostOps {
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
-  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string }; result: { clicked: boolean } };
+  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string; meetingId?: string }; result: { clicked: boolean } };
   /** 24.12.2026: takes back what still stands of the notifications with this tag, because their matter is over. */
   'notify.close': { args: { tag: string }; result: { ok: true } };
   openExternal: { args: { url: string }; result: { ok: true } };

@@ -102,10 +102,25 @@ public final class Companies {
         return (name, Json.str(row, "logo"))
     }
 
-    /// The person's name as the page of the company `id` gave it, else as any other company here has it.
+    /// The person's name in the company `id`, else in any other company here.
     public func person(_ id: String?) -> String? {
         let own = list.filter { Json.str($0, "id") == id }
-        return (own + list).lazy.compactMap { Json.str($0, "person") }.first { !$0.isEmpty }
+        return (own + list).lazy.compactMap { Companies.personIn($0) }.first
+    }
+
+    /// The names this phone has in its companies, each once.
+    public var people: [String] {
+        var out = [String]()
+        for name in list.compactMap({ Companies.personIn($0) }) where !out.contains(name) { out.append(name) }
+        return out
+    }
+
+    /// As the company's page gave it, which follows a rename, else as the pairing got it.
+    private static func personIn(_ row: JSONObject) -> String? {
+        let card = Membership.label(Json.str(row, "person"))
+        if !card.isEmpty { return card }
+        let kept = Membership.label((paired(row)?.company?.row["user"] as? JSONObject).flatMap { Json.str($0, "name") })
+        return kept.isEmpty ? nil : kept
     }
 
     @discardableResult

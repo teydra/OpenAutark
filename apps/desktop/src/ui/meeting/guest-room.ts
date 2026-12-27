@@ -12,7 +12,7 @@ import type { MediaRelay } from '../../shared/model/media-relay.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
 import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
-import type { PeerMedia } from '../chat/call/people-media.ts';
+import { handheld, type PeerMedia } from '../chat/call/people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
@@ -29,6 +29,8 @@ export interface GuestMedia {
   /** `relays`: the media relay's servers, for somebody there is no direct way to. */
   peer(relays: readonly MediaRelay[]): PeerLike;
   videoCodecs(): unknown[];
+  /** This device sends and takes a camera in 720p (not a phone). */
+  readonly large: boolean;
   /** Plays what `key` sends (null: stops). */
   play(key: string, stream: MediaStream | null): void;
   meter(stream: MediaStream): (() => number) | null;
@@ -173,12 +175,14 @@ export class GuestRoom {
       relayed: () => this.relays.length > 0,
       state: (id, state) => {
         if (!state || state === 'connected') this.links.delete(id); else this.links.set(id, state);
+        this.count();
         this.changed();
       },
       mic: () => Promise.resolve(voice),
       play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
       media: (id, media) => this.received(id, media),
       videoCodecs: () => this.media.videoCodecs(),
+      large: this.media.large,
       send: (to, data) => Promise.resolve(this.session?.signal(to, data) ?? false),
     });
     this.audio = audio;
@@ -194,6 +198,13 @@ export class GuestRoom {
   /** `late`: the relay came after the first connections began, so they are offered again with it. */
   private follow(late = false): void {
     this.audio?.update(this.you, this.state.people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })), late);
+    this.count();
+  }
+
+  /** One device at the other end gets this camera large (people-audio.ts); one that cannot be reached is sent nothing and does not count. */
+  private count(): void {
+    const ends = this.state.people.filter((person) => person.media && person.id !== this.you && this.links.get(person.id) !== 'failed');
+    this.audio?.setAlone(this.media.large && ends.length === 1);
   }
 
   /** Another login than before, too: the PC that relayed is gone, and whoever has no connection now gets one over the next. */
@@ -338,6 +349,7 @@ export function browserMedia(): GuestMedia {
     openScreen: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
     peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
+    large: !handheld(),
     play(key, stream) {
       const player = players.get(key) ?? (stream ? new Audio() : undefined);
       if (!player) return;

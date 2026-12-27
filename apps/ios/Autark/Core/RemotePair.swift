@@ -56,9 +56,14 @@ public final class RemotePair {
     static let notReachable = "The other device is not reachable."
     static let nameOrEarlier = "The name you join with may be taken there, or an earlier request of this device still waits. Try another name, wait a minute, or use the QR code."
     static let refused = "The other device refused the request. Try again, or use the QR code."
+    /// It runs an Autark that takes no name (before 0.3.67) and would make a person called like this iPhone.
+    static let takesNoName = "Update Autark on the other device, then try again."
 
     /// The other device did not take this phone's way back (its goodbye) and ended the request: it may be asked once more, as a new device.
     struct AskAgain: Error {}
+
+    /// A Company ID and nobody named, or a name the company does not take (`note`: its reason): the person says who joins (Pairing.whoJoins).
+    struct Nameless: Error { let company: String; let note: String? }
 
     /// What the phone shows while a person decides on a device of the company.
     public final class Asked {
@@ -86,6 +91,9 @@ public final class RemotePair {
         let session: String
         let key: Bytes
         let transcript: Bytes
+        /// The other device took the name of who joins with remote2; `fresh`: a new person's.
+        var named = false
+        var fresh = false
 
         init(code: String, types: Bool, last: String?, pc: JSONObject, kind: String, user: Int, company: String, person: String, companyKey: String, ends: Int64, session: String, key: Bytes, transcript: Bytes) {
             self.code = code; self.types = types; self.last = last
@@ -96,10 +104,10 @@ public final class RemotePair {
             self.companyKey = companyKey; self.ends = ends; self.session = session; self.key = key; self.transcript = transcript
         }
 
-        /// "Joining Teydra Lab as Ana's device" (a My ID, or a Company ID with the person this phone named) or "Joining Teydra Lab as a new person".
+        /// "Joining Teydra Lab as Ana's device" (a My ID, or a Company ID with someone who is there), "… as Ana" (a new one) or "… as a new person" (nobody named).
         public var joining: String {
             let into = "Joining " + (company.isEmpty ? "the company" : CodeWords.unproven(company))
-            if !person.isEmpty { return into + " as \(CodeWords.unproven(person))'s device" }
+            if !person.isEmpty { return into + " as " + CodeWords.unproven(person) + (fresh ? "" : "'s device") }
             return into + (kind == "personal" ? " as a device of person \(user)" : " as a new person")
         }
     }
@@ -117,6 +125,7 @@ public final class RemotePair {
     private let mark: String?
     private let back: JSONObject?
     private let person: String
+    private let fresh: Bool
     let info: JSONObject
     /// Nine typed digits or an opened link name the company, no key this phone can rely on does.
     let digitsAlone: Bool
@@ -130,13 +139,13 @@ public final class RemotePair {
 
     /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key; `have`: the
     /// keys of the companies this phone holds already, `mark`: its device mark, `back`: its goodbye from before (AboutPhone);
-    /// `person`: who joins with a Company ID, someone who is in that company already (without it the device there cannot accept);
+    /// `person`: who joins with a Company ID (without it the device there cannot accept), `fresh`: a new person, never someone who is in that company already;
     /// `digitsAlone`: the person typed nine digits or another app opened the link, and no key vouches for the company.
-    public convenience init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, digitsAlone: Bool, have: [String] = [], mark: String? = nil, back: JSONObject? = nil, person: String? = nil) {
-        self.init(transport: transport, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone, have: have, mark: mark, back: back, person: person, limitMs: RemotePair.requestMs)
+    public convenience init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, digitsAlone: Bool, have: [String] = [], mark: String? = nil, back: JSONObject? = nil, person: String? = nil, fresh: Bool = false) {
+        self.init(transport: transport, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone, have: have, mark: mark, back: back, person: person, fresh: fresh, limitMs: RemotePair.requestMs)
     }
 
-    init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, digitsAlone: Bool, have: [String] = [], mark: String? = nil, back: JSONObject? = nil, person: String? = nil, limitMs: Int64) {
+    init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, digitsAlone: Bool, have: [String] = [], mark: String? = nil, back: JSONObject? = nil, person: String? = nil, fresh: Bool = false, limitMs: Int64) {
         self.limitMs = limitMs
         self.digitsAlone = digitsAlone
         self.transport = transport
@@ -145,6 +154,7 @@ public final class RemotePair {
         self.mark = mark
         self.back = back
         self.person = Membership.label(person)
+        self.fresh = fresh
         var label = ""
         var units = 0
         for scalar in (name ?? "").unicodeScalars {
@@ -191,22 +201,32 @@ public final class RemotePair {
         var proof: JSONObject = ["kind": "remote2", "session": session, "nb": Crypto.b64url(nb), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))]
         if last != nil { proof["digits"] = 8 } // whether this phone was there before follows once that device returned the digits
         else if back != nil { proof["back"] = true } // the device asks its person once it has read the goodbye (remote3's about)
-        if kind == "company", !person.isEmpty {
+        let names = kind == "company" && !person.isEmpty
+        if names {
             proof["name"] = person
-            proof["new"] = false
-            proof["mac"] = RemotePair.mac(key: key, label: "remote-name", parts: [session, person, false])
+            proof["new"] = fresh
+            proof["mac"] = RemotePair.mac(key: key, label: "remote-name", parts: [session, person, fresh])
         }
         revealed = true
         let from = Clock.steadyMs() // the request lives there from remote2 on
-        let second = try step(proof, RemotePair.stepMs)
+        let answer = try transport(proof, RemotePair.stepMs)
+        let second: JSONObject
+        do { second = try checked(answer) } catch let error as AutarkError {
+            // to remote2 a `conflict` is about the name alone (requests.ts onReveal)
+            if names, (answer["error"] as? JSONObject).flatMap({ Json.str($0, "code") }) == "conflict" { throw Nameless(company: cert.company, note: error.message) }
+            throw error
+        }
         guard let na = RemotePair.bytes(Json.str(second, "na"), 16), let sig = Json.str(second, "sig"),
               RemotePair.commitment(ephA: ephA, ephB: eph.pub, na: na) == commit,
               Crypto.verify(publicKey: pcPub, message: RemotePair.signed("A", t), signature: Crypto.fromB64url(sig)) else {
             throw AutarkError("The other device could not prove its identity – or one of the two runs an older Autark: update both.")
         }
-        return Asked(code: RemotePair.code(t: t, na: na, nb: nb), types: types, last: last, pc: pc, kind: kind, user: user, company: Membership.label(Json.str(first, "company")),
+        let asked = Asked(code: RemotePair.code(t: t, na: na, nb: nb), types: types, last: last, pc: pc, kind: kind, user: user, company: Membership.label(Json.str(first, "company")),
                      person: kind == "personal" ? Membership.label(Json.str(first, "person")) : person, companyKey: cert.company, ends: from + limitMs,
                      session: session, key: key, transcript: t)
+        asked.named = names && second["named"] as? Bool == true
+        asked.fresh = names && fresh
+        return asked
     }
 
     /// remote3 until a person decides on a device of the company (each wait ≤ 55 s there) or its request is over; accepted: the grant, opened

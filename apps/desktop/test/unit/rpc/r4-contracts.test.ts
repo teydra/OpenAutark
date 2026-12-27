@@ -32,7 +32,8 @@ function fixture() {
     },
   } as unknown as RpcExtras;
   const table = createHandlerTable();
-  const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
+  const services = { db: { all: () => [] } } as unknown as RuntimeServices; // no meeting is kept from the caller: the media list asks (rpc/actor.ts theirs)
+  const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services, extras, topics: new Set(), signal: new AbortController().signal };
   const call = async (method: string, params?: unknown) => table.get(method)!.handler(params as never, ctx);
   const last = () => calls.at(-1);
   return { table, call, calls, last };

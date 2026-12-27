@@ -44,6 +44,13 @@ export const VIDEO_CAPS: Record<CallShareKind, VideoCap> = {
   camera: { width: 640, height: 360, fps: 15, bitrate: 600_000 },
   screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
 };
+/** A camera's caps while it goes to one other person alone, whose window takes it (people-audio.ts LARGE). */
+export const CAMERA_LARGE: VideoCap = { width: 1280, height: 720, fps: 30, bitrate: 1_700_000 };
+
+/** A phone or tablet, in the app or a browser: it neither sends nor takes the large picture, what that costs it is not measured. */
+export function handheld(userAgent = globalThis.navigator?.userAgent ?? '', touch = globalThis.matchMedia?.('(pointer: coarse)').matches === true): boolean {
+  return touch || /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
 
 /** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
 export const vp8Codecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [];
@@ -66,6 +73,10 @@ export class PeerSlots {
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
+  private large = false;
+  private sendingLarge: boolean | undefined; // undefined: this track has not taken its size yet
+  private closed = false;
+  private retry?: ReturnType<typeof setTimeout>;
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
@@ -115,7 +126,11 @@ export class PeerSlots {
       for (const kind of ['camera', 'screen'] as const) {
         const track = kind === 'camera' ? camera : screen;
         const slot = this[kind];
-        if (this.sent[kind] !== track && slot) { await slot.sender.replaceTrack?.(track); this.sent[kind] = track; }
+        if (this.sent[kind] !== track && slot) {
+          await slot.sender.replaceTrack?.(track);
+          this.sent[kind] = track;
+          if (kind === 'camera') this.sendingLarge = undefined; // even the same cap may need a different scale
+        }
       }
       await this.cap();
     }).catch(() => undefined); // a connection closed meanwhile
@@ -128,18 +143,50 @@ export class PeerSlots {
     return this.queue;
   }
 
+  /** Whether the camera goes out in CAMERA_LARGE from now on. */
+  enlarge(on: boolean): void {
+    if (this.large === on) return;
+    this.large = on;
+    void this.tune();
+  }
+
+  /** No outstanding size change belongs to the next peer. */
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.retry);
+  }
+
   private async cap(): Promise<void> {
+    clearTimeout(this.retry);
+    if (this.closed) return;
+    try {
+      await this.applyCap();
+    } finally {
+      // If the sender refused the new size, no later look or track change need come: a third device stops
+      // the line watcher, and one that says large says so once. Try again on the same queue, with fresh parameters.
+      const video = this.out.video;
+      if (!this.closed && video?.kind === 'camera' && !video.cap && this.sent.camera === video.track && this.sendingLarge !== this.large) {
+        this.retry = setTimeout(() => { void this.tune(); }, 1_000);
+      }
+    }
+  }
+
+  private async applyCap(): Promise<void> {
     const video = this.out.video;
     const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
-    const cap = video.cap ?? VIDEO_CAPS[video.kind];
+    const cap = video.cap ?? (video.kind === 'camera' && this.large ? CAMERA_LARGE : VIDEO_CAPS[video.kind]);
+    // What the browser cut from a picture that was too much for the line (down to 320x180, 10 a second) it keeps through a new
+    // size, and drops when the preference changes into or out of balanced mode: so a large camera that has to go back starts afresh.
+    const degradationPreference = video.kind === 'screen' && !video.cap ? 'maintain-resolution' : cap === CAMERA_LARGE ? 'maintain-framerate' : 'balanced';
     const scaleResolutionDownBy = scaleDown(video.kind, video.size ?? video.track.getSettings?.() ?? {}, cap);
     await sender.setParameters({
       ...parameters,
-      degradationPreference: video.kind === 'screen' && !video.cap ? 'maintain-resolution' : 'balanced',
+      degradationPreference,
       encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
     });
+    if (video.kind === 'camera') this.sendingLarge = cap === CAMERA_LARGE;
   }
 
   /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */

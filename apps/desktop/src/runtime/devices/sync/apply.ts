@@ -28,7 +28,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
-import { noteAgain, settledChat } from './chat-ref.ts';
+import { noteAgain, noteRoom, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -65,6 +65,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
   for (const wire of wires) if (isStamp(wire.id)) sync.numbers.atLeast(wire.id);
+  const differentChat = otherChat(s.db);
   const failed: Array<[string, string]> = [];
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const news: Array<() => void> = []; // told once all is written, in this order
@@ -89,6 +90,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
+      if (differentChat(took.wire)) continue;
       if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
         sync.feed.past(took.wire.id, wire.l);
         continue;
@@ -275,7 +277,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Ta
     sync.feed.put(k, id, version);
     if (agentOrigin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, agentOrigin, sync.s.clock.now());
   };
-  const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark });
+  const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark || removedChatMark(wire, sync.feed) });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */
   const readable = async () => {
     try { return await kind.read(id); } catch (error) { if (error instanceof Unreadable) return undefined; throw error; }
@@ -316,6 +318,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Ta
       return 'applied' as const;
     }
     const written = kind.write(id, state, ctx, existed) as Written;
+    if (k === 'conversations' && ctx.marks) noteRoom(sync.s.db, wire);
     if (k === 'messages' && !existed && (person || scoped)) queueDelivery(sync.s.db, id, scoped ? sync.s.clock.now() : undefined);
     return after(written, kind.read(id) as State | undefined);
   });

@@ -6,6 +6,7 @@
 // person's own Teams, Zoom and Google Meet addresses (settings/MeetingsPage.tsx).
 
 import { useEffect, useState } from 'preact/hooks';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { isMeeting, isRestricted, whenOf, type MeetingWhen } from '../../shared/model/meeting.ts';
 import { meetingLink } from '../../shared/model/outside-meeting.ts';
@@ -73,7 +74,7 @@ function Rows(props: { chat: ConversationSummary }) {
         <Row label="Name" hint={name}>
           {editable && <ActionButton label="Rename" onClick={() => void rename(chat, { title: 'Rename meeting', label: 'Meeting name', value: name })} />}
         </Row>
-        <TimeRow chat={chat} editable={editable} />
+        <TimeRow key={chat.id} chat={chat} />
         {editable && <Row label="Image"><ActionButton label="Change" onClick={() => void changeImage(chat)} /></Row>}
         {editable && (
           <Row label="Notifications" hint="New messages in this meeting's chat">
@@ -113,8 +114,11 @@ function Rows(props: { chat: ConversationSummary }) {
 }
 
 /** The meeting's start and end: shown to everyone who has one, set, moved and removed by whoever may change the meeting. */
-function TimeRow(props: { chat: ConversationSummary; editable: boolean }) {
-  const { chat, editable } = props;
+function TimeRow({ chat }: { chat: ConversationSummary }) {
+  // In a member's view HUMAN_ID is themselves, for both createdBy and the member list.
+  const method = can('chats.update') ? 'chats.update' : 'meetings.reschedule';
+  const editable = method === 'chats.update' || (can('meetings.reschedule') && chat.createdBy === HUMAN_ID
+    && chat.members.some((member) => member.memberId === HUMAN_ID && member.leftAt === undefined));
   const when = whenOf(chat.settings.when);
   const [draft, setDraft] = useState<{ start: string; minutes: number } | null>(null);
   const [problem, setProblem] = useState('');
@@ -125,7 +129,7 @@ function TimeRow(props: { chat: ConversationSummary; editable: boolean }) {
   const save = async (next: MeetingWhen | null) => {
     setBusy(true);
     try {
-      await rpc.call('chats.update', { id: chat.id, ...(chat.chatRef ? { chatRef: chat.chatRef } : {}), when: next });
+      await rpc.call(method, { id: chat.id, ...(chat.chatRef ? { chatRef: chat.chatRef } : {}), when: next });
       close();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Time not saved');

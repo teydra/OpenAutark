@@ -430,9 +430,9 @@ public final class WakeWordTest {
                 && opener.contains("if (opening) wakePanel = callWake;") && opener.indexOf("show(Look.PANEL);") < opener.indexOf("wakePanel = callWake;")
                 && !app.contains("show(Look.PANEL)") && !part(button, "    private void checkCall() {", "\n    }").contains("show(Look.PANEL)"),
                 "a call that fails opens the panel as it was: the words' own, or his");
-        check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("waitAlone(company, request.text, "),
+        check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, recipient, request.at);") && !alone.contains("draftSent()") && alone.contains("waitAlone(company, request.text, "),
                 "it stays, with its files, and a note that could not go waits as an entry of its own");
-        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = request.hold || people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),
+        check(alone.contains("boolean people = request.to != null && (request.to.people || request.to.needsRoom());") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = request.hold || people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),
                 "another person gets the words alone: no picture, no word about one");
         check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
         // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap
@@ -496,7 +496,7 @@ public final class WakeWordTest {
                 && button.contains("private void wakeGone() { if (!wakeAny) WakeLine.gone(service); }"), "a phone that let the take go says so");
         check(hotword.contains("BACK_MS = 2_500") && WakeCheck.HIT_MS == 2_500 && hotword.contains("also when it was wrong"), "so much from before the words goes along, also after a wrong reaction");
         String unseen = part(button, "    private void sendLocked(", "    // ----");
-        check(unseen.contains("new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), request.to, request.at)"), "a request from there goes with the note, or waits");
+        check(unseen.contains("new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), recipient, request.at)"), "a request from there goes with the note, or waits");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
         int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);");
@@ -546,8 +546,14 @@ public final class WakeWordTest {
         check(part(button, "        @Override public boolean goes() {", "\n        }").contains("main.post(TodoButton.this::sync);"), "the bubble ends that turn itself");
         // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
         String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
+        check(host.contains("if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(),"),
+                "words before a call on the locked phone wait with the company of that take");
         check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");
         String byVoice = part(button, "    private void callByVoice(", "    private void callUnheard(");
+        check(talk.contains("host.call(chat, chatRef, name, before)") && host.contains("callByVoice(link, chat, chatRef, name, dark)")
+                && byVoice.contains("String route = PhoneRoutes.spoken(chat, chatRef);") && byVoice.contains("startCall(now, chat, name, route, true)")
+                && button.contains("startCall(began.link, order.chat, order.name, PhoneRoutes.spoken(order.chat, order.chatRef), true)"),
+                "both wake and panel keep the spoken chat reference; unlock uses that route too");
         check(byVoice.contains("if (callOff || DotCall.PHONE.active()") && byVoice.indexOf("if (callOff ||") < byVoice.indexOf("startCall(now, chat"), "\"Stopp\" before the call began: it never does");
         check(part(button, "    private void endCall() {", "    private void hangUp() {").contains("endStopWord();"), "the call's end ends the listening");
         check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),

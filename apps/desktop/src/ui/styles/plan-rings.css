@@ -57,3 +57,12 @@ body:has(.mobile-shell) .popover.plan-list::before { content: none; }
 
 /* five cells beside a title: they close up, each keeping its own box */
 .mobile-shell > .mobile-top .frame-header-cells { column-gap: 0; }
+/* Without a gap, centre each 44 px tall tap area on its own cell, not over the next button.
+   Profile is last: its 44 px square can use the outer padding (at least 8 px), leaving the picture where it is. */
+:root:not([data-platform=desktop]) .mobile-top .frame-header-cells > * > :is(.icon-button, .plan-rings, .profile-button) {
+  position: static; /* measure ::after from the positioned cell, whether it is 36 or 40 px wide */
+}
+:root:not([data-platform=desktop]) .mobile-top .frame-header-cells > * > :is(.icon-button, .plan-rings, .profile-button)::after {
+  content: ''; position: absolute; inset: calc(50% - 22px) 0;
+}
+:root:not([data-platform=desktop]) .mobile-top .frame-header-cells > * > .profile-button::after { right: auto; width: 44px; }

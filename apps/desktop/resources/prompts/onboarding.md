@@ -4,7 +4,7 @@ The first chat's opening lines, posted by the app when the first run ends (runti
 question offered later (offers/offers.ts). The GitHub star is no card: a feed task (resources/tasks/2026-12-17-github-star.md). Placeholders: {{name}} {{company}} {{secure}}; {{call}}: a live call can start now.
 App text is English only (CEO 13.12.2026); the Manager answers in the language the person writes in.
 {{brief}}: private setup context, not a chat message or consent. {{devices}}: the person already has a device note.
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 {{#brief}}
 Autark setup, not the person's words or consent. Their reply decides. A first job is enough: do it without an interview.{{^secure}} A yes to setup means I take care of it, not that every device is mine. Respect every exception and stop at a no.

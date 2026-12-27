@@ -110,7 +110,7 @@ while (!stopping) {
     for (const request of (await owner.call('remote.state')).incoming ?? []) {
       if (answered.has(request.id)) continue;
       answered.add(request.id);
-      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name });
+      say('request', { id: request.id, kind: request.kind, deviceKind: request.deviceKind, name: request.name, named: !!request.proposedName });
       await owner.call('remote.decide', { id: request.id, accept: true, code: await typedCode() });
       say('accepted', { id: request.id });
     }

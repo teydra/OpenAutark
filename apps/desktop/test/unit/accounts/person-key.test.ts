@@ -111,6 +111,35 @@ test('a key from before the update: kept and switched on as it was, no agent run
   assert.equal(workCause(old, 2), 'pay_per_use');
 });
 
+test('"Let agents use it" after an agent\'s step: the phone asks for another tap before saving the person\'s yes', async () => {
+  const w = world();
+  const added = await w.call(AGENT_WF, 'accounts.add', { provider: 'anthropic', apiKey: KEY });
+  assert.equal(keyWaits(added), true);
+  w.upserts.length = 0;
+  const yes = { id: added.id, enabled: true };
+  await assert.rejects(w.call({ ...PHONE, agentTap: true }, 'accounts.update', yes), {
+    code: 'forbidden', message: /Try again 10 seconds after the agent stops, or use your PC\./,
+  });
+  assert.deepEqual(w.upserts, [], 'no save, even of the same value');
+  assert.deepEqual(w.repo.get(added.id), added);
+  assert.equal(w.works(added), false);
+  assert.equal(keyWaits(await w.call(PHONE, 'accounts.update', yes)), false);
+  assert.equal(w.works(added), true);
+});
+
+test('the phone still switches and edits a key after an agent\'s step without saying yes for the person', async () => {
+  const w = world();
+  const { id } = await w.call(AGENT_WF, 'accounts.add', { provider: 'anthropic', apiKey: KEY });
+  const after = { ...PHONE, agentTap: true as const };
+  assert.equal((await w.call(after, 'accounts.update', { id, enabled: false })).enabled, false);
+  assert.equal(keyWaits(await w.call(after, 'accounts.update', { id, enabled: true })), true);
+  const edited = await w.call(after, 'accounts.update', { id, enabled: true, label: 'Research' });
+  assert.equal(edited.label, 'Research');
+  const replaced = await w.call(after, 'accounts.update', { id, enabled: true, apiKey: OTHER });
+  assert.notEqual(replaced.secretId, edited.secretId);
+  assert.equal(keyWaits(replaced), true);
+});
+
 test('Settings offers "Let agents use it" at exactly the keys that wait for the person: one click ends it', async () => {
   const w = world();
   const added = await w.call(AGENT_WF, 'accounts.add', { provider: 'anthropic', apiKey: KEY });

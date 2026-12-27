@@ -1,7 +1,8 @@
 // Measures a meeting of two people in this checkout's Autark, line by line, and keeps everything raw for score.py:
 //   node test/e2e/meeting-quality/run.mjs <work folder> <out folder> good slow-1000 slow-1000
 // a is the host in the app, b a guest without it; b sits on the shaped line, as one person in a real meeting would. Both
-// speak and show the same as in every other run (input.py). Each line gets a meeting of its own, joined on the good line.
+// speak and show the same as in every other run (input.py). Each line gets a meeting of its own, joined on the good line: it
+// changes under two people who already see each other. slow-1000-start and the like have it from before they meet.
 // With MEET_LINK set both are guests in that Google Meet instead: a browser of ours, signed in elsewhere, has it open, lets them
 // in and then leaves, so that two people are left there too: a third one changes what Meet sends. Same files, line and measure().
 // Needs setup.sh and input.py first and the built app; .github/workflows/meeting-quality.yml does all of it.
@@ -33,6 +34,7 @@ function run(command, args) {
   if (done.status !== 0) throw new Error(`${command} ${args.join(' ')}: ${done.status} ${done.stderr}`);
   return done.stdout.trim();
 }
+const fromStart = (name) => name.endsWith('-start');
 const line = (person, name) => run('bash', [path.join(here, 'line.sh'), person, name]);
 const ended = (child) => new Promise((resolve) => { if (child.exitCode !== null || child.signalCode) resolve(child.exitCode); else child.once('exit', resolve); });
 
@@ -149,7 +151,7 @@ async function google(folder) {
 
 /** The part every product shares: the line, the voices, what is shown and what the connections say. */
 async function measure(name, folder, { pages, errors }) {
-  line('b', name);
+  if (!fromStart(name)) line('b', name); // set a second time it would lose what is on its way
   await wait(SETTLE_MS - 3_000);
   for (const person of PEOPLE) await pages[person].screenshot({ path: path.join(folder, `window-${person}-before.png`) });
   await wait(3_000); // a screenshot holds the page up for a moment
@@ -161,8 +163,8 @@ async function measure(name, folder, { pages, errors }) {
   for (const person of PEOPLE) {
     const seen = await pages[person].evaluate(() => {
       window.meeting.on = false;
-      const { begin, shown, tiles, stats, errors: wrong, videos } = window.meeting;
-      return { begin, end: Date.now(), shown, tiles, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
+      const { begin, shown, tiles, before, stats, errors: wrong, videos } = window.meeting;
+      return { begin, end: Date.now(), shown, tiles, before, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
     });
     writeFileSync(path.join(folder, `seen-${person}.json`), JSON.stringify(seen));
     say(name, person, 'pictures announced', seen.shown.length, 'videos', seen.videos, 'offer/answer characters', JSON.stringify(seen.sdp), seen.errors.slice(0, 3).join(' | '));
@@ -190,7 +192,7 @@ let failed = 0;
 for (const [at, name] of lines.entries()) {
   const folder = path.join(out, `${product}-${name}.${lines.slice(0, at + 1).filter((one) => one === name).length}`);
   mkdirSync(path.join(folder, 'pictures'), { recursive: true });
-  line('b', 'good');
+  line('b', fromStart(name) ? name : 'good');
   const dark = cameras(folder);
   await wait(1_500);
   let meeting;

@@ -218,6 +218,14 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
   };
 }
 
+/** Queue the exact chat chosen before the page loaded; never look its number up again here. */
+export function pageCall(window: { load(): void }, renderer: { sendWhenLoaded(channel: string, ...args: unknown[]): void }): FloatDeps['call'] {
+  return (conversationId, chatRef) => {
+    window.load();
+    renderer.sendWhenLoaded(IPC.navigate, { conversationId, call: true, ...(chatRef !== undefined ? { chatRef } : {}) } satisfies NavigateRequest);
+  };
+}
+
 interface DisplayAt { id: number; workArea: Rect }
 
 /**
@@ -258,7 +266,7 @@ export function startFloatBar(
     },
     ...keptPlace(deps.file, deps.oldFile),
     open: (request: NavigateRequest) => { window.show(); renderer.sendWhenLoaded(IPC.navigate, request); },
-    call: (conversationId) => { window.load(); renderer.sendWhenLoaded(IPC.navigate, { conversationId, call: true } satisfies NavigateRequest); },
+    call: pageCall(window, renderer),
     endCall: (conversationId) => renderer.sendWhenLoaded(IPC.bubbleEnd, conversationId), // after a navigate still queued for a loading page
     shownChanged: (shown) => { deps.tray.setBubble(shown); renderer.send(IPC.bubbleState, { available: true, out: shown }); }, // and the rail icon (0.3.20)
     primaryArea: () => screen.getPrimaryDisplay().workArea,

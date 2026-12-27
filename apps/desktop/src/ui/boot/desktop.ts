@@ -35,7 +35,7 @@ import { saveLineNow } from '../tasks/line-sync.ts';
 import { fetchTask } from '../tasks/task-cache.ts';
 import { startSignInBack } from '../settings/sign-in-back.ts';
 import { showMyIdRequest, startMyIdRequests } from '../shell/my-id/state.ts';
-import { noticeOpens } from '../shell/toast-open.ts';
+import { noticeOpens, openMeetingNotice } from '../shell/toast-open.ts';
 import { stopFieldTake } from '../tasks/use-dictation.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 
@@ -48,6 +48,7 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
 export async function openTarget(request: NavigateRequest): Promise<void> {
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }
+  if (request.meeting && request.conversationId) { await openMeetingNotice(request.conversationId); return; }
   if (request.taskId && !request.conversationId) {
     await fetchTask(request.taskId).catch(() => undefined);
     openTask(request.taskId);
@@ -71,7 +72,7 @@ export async function openTarget(request: NavigateRequest): Promise<void> {
     return;
   }
   navigate({ view: 'chat', id: conversationId });
-  if (request.call) callRequest.value = conversationId; // the floating to-do button's Call (CallHeader.tsx starts it)
+  if (request.call) callRequest.value = { conversationId, ...(request.chatRef !== undefined ? { chatRef: request.chatRef } : {}) }; // the floating to-do button's Call (CallHeader.tsx starts it)
   if (messageId) focusMessage.value = { conversationId, messageId };
 }
 
@@ -105,7 +106,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
 
 /** The floating bubble's End: this page's call in that chat ends (and a call still asked for does not start). */
 export function endCallHere(conversationId: string): void {
-  if (callRequest.peek() === conversationId) callRequest.value = null;
+  if (callRequest.peek()?.conversationId === conversationId) callRequest.value = null;
   stopRealtime(conversationId);
   void stopVoice(conversationId);
 }

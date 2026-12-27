@@ -1,13 +1,16 @@
 // Open on a status-line toast (26.12.2026): a message leads to the person's own chat, never a peek into
 // Team activity or a colleague's chat. A notice may outlive membership, or beat the chat's summary here.
 // A to-do has its own door even if its source chat is no longer ours. Voice and call buttons are separate.
+// A meeting's reminder opens the meeting screen: a company meeting for everyone, an invite-only one for the invited.
 // Owns: the toast's Open action, and whether a notice of Windows may open its chat. Never: filters delivery, opens an unrelated chat or changes read access.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { appAddress, navigate, route, type Route } from '../lib/router.ts';
+import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import { conversationMap, ensureConversation, roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -32,6 +35,29 @@ function ownChat(chat: ConversationSummary): boolean {
 export async function noticeOpens(id: string): Promise<boolean> {
   const chat = conversationMap.peek().get(id) ?? await ensureConversation(id).catch(() => undefined);
   return !chat || chat.task === true || chatSection(chat) === 'system' || viewerIn(chat);
+}
+
+/** A later CEO can be invited by their own person id, not the shared human row. Only the runtime
+ * knows which seat is ours. An active person makes the button possible; chats.get decides at the click. */
+function meetingButton(chat: ConversationSummary): boolean {
+  return !chat.readOnly && isMeeting(chat.settings) && (!isRestricted(chat.settings) ||
+    chat.members.some((m) => m.kind === 'human' && m.leftAt === undefined));
+}
+
+/** The Windows notice and the in-app reminder use the same check. Ignore a late answer after navigation or removal. */
+export async function openMeetingNotice(id: string, current = () => true): Promise<void> {
+  const viewer = session.peek(), here = route.peek(), held = conversationMap.peek().get(id);
+  const chat = await (held && isRestricted(held.settings) ? rpc.call('chats.get', { id }) : ensureConversation(id))
+    .catch(() => undefined);
+  if (!current() || session.peek() !== viewer || route.peek() !== here) return;
+  const live = conversationMap.peek().get(id);
+  if (chat && chat.id === id && live && live.chatRef === chat.chatRef && (!held || held.chatRef === live.chatRef)
+    && meetingButton(live) && meetingButton(chat)) {
+    navigate({ view: 'meeting', chat: id });
+    return;
+  }
+  navigate({ view: 'calls' });
+  pushToast({ title: 'This meeting is no longer open to you' });
 }
 
 function destination(toast: Toast): Route | undefined {
@@ -62,6 +88,15 @@ export function toastOpen(toast: Toast): (() => Promise<void>) | undefined {
   const taskId = target.view === 'tasks' ? target.task : toast.taskId;
   const viewer = session.value;
   const current = () => viewer === session.peek() && toasts.peek().includes(toast);
+  if (target.view === 'meeting') {
+    const known = conversationMap.value.get(target.chat);
+    if (known && !meetingButton(known)) return undefined;
+    return async () => {
+      if (!current()) return;
+      await openMeetingNotice(target.chat, current);
+      if (current()) dismissToast(toast.id);
+    };
+  }
   const resolve = (chat?: ConversationSummary): Route | undefined => {
     if (chat && ownChat(chat)) return chat.task ? taskDestination(chat.id) : target;
     if (taskId) return taskDestination(taskId);

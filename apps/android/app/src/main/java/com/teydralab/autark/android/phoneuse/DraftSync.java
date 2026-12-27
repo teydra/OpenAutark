@@ -352,6 +352,7 @@ final class DraftSync {
         Map<String, Object> pick = Json.map("file", new File(item.path).getName(), "kind", item.kind,
                 "name", item.name, "mime", item.mime, "size", item.bytes, "chat", item.pickChat,
                 "task", item.pickTask, "title", item.pickTitle);
+        if (item.pickRef != null) pick.put("chatRef", item.pickRef);
         if (item.pc != null) pick.put("pc", item.pc);
         return pick;
     }
@@ -369,7 +370,7 @@ final class DraftSync {
         String id = Json.str(first, "chat"), title = Json.str(first, "title");
         if (id == null || id.isEmpty()) return null; // new task
         return new BubbleNow.Row(Boolean.TRUE.equals(first.get("task")), id, title == null ? "" : title, "",
-                0, false, 0, false, false, true, false);
+                0, false, 0, false, false, true, false, Json.str(first, "chatRef"), 0);
     }
 
     /** Only the active company's open destination may claim these private copies. */
@@ -380,12 +381,14 @@ final class DraftSync {
             Map<String, Object> pick = it.next();
             String kind = Json.str(pick, "kind"), name = Json.str(pick, "name"), chat = Json.str(pick, "chat");
             boolean task = Boolean.TRUE.equals(pick.get("task"));
+            String ref = Json.str(pick, "chatRef");
+            if (!java.util.Objects.equals(ref, row == null ? null : row.chatRef)) continue;
             if (!(row == null ? "" : row.id).equals(chat) || task != (row != null && row.task)) continue;
             File file = outbox.picked(Json.str(pick, "file"), Json.num(pick, "size", -1));
             it.remove();
             if (file == null || name == null || !(TodoPost.Item.FILE.equals(kind) || TodoPost.Item.PHOTO.equals(kind))) continue;
             TodoPost.Item item = new TodoPost.Item(kind, file.getPath(), name, Json.str(pick, "mime"), file.length(), 0,
-                    chat, task, Json.str(pick, "title"), null);
+                    chat, task, Json.str(pick, "title"), null, ref);
             if (pick.get("pc") instanceof Map) item.pc = object(pick.get("pc"));
             here.add(item);
         }
@@ -589,11 +592,20 @@ final class DraftSync {
         private void upload(TodoPost.Item item) throws Outbox.Waiting, Outbox.Refused, InterruptedException {
             File file = new File(item.path);
             String id = null;
+            boolean chat = item.pickChat != null && !item.pickChat.isEmpty();
             try (InputStream in = new FileInputStream(file)) {
+                if (chat) {
+                    if (item.pickRef == null || item.pickRef.trim().isEmpty()) throw new Stop();
+                    try { Outbox.checkLink(wire); }
+                    catch (Outbox.Refused unavailable) { throw new Stop(); }
+                }
                 id = Outbox.store((method, piece) -> {
                     words();
                     if (!on(() -> isFor(at) && line.files().contains(item) && (item.pickChat == null || !line.held()))) throw new Stop();
-                    if (item.pickChat != null && !item.pickChat.isEmpty()) piece.put("conversationId", item.pickChat);
+                    if (chat) {
+                        piece.put("conversationId", item.pickChat);
+                        BubbleNow.target(piece, item.pickRef);
+                    }
                     try { return wire.call(method, piece); }
                     catch (Outbox.Refused refused) { throw new Stop(); }
                 }, in, file.length(), item.name, item.mime);

@@ -6,7 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { doSpoken, heyOnPc, PcEar, type HeyBar } from '../../../src/main/float-hey.ts';
+import { pageCall } from '../../../src/main/float-bar-window.ts';
 import { spokenCommand } from '../../../src/runtime/calls/spoken-command.ts';
+import { IPC } from '../../../src/shared/api/desktop.ts';
 import type { FloatDeps, FloatView } from '../../../src/main/float-bar-types.ts';
 import type { SpokenAsk, SpokenCommand } from '../../../src/shared/model/call-spoken.ts';
 import { clips, net, pcm } from '../voice/hey-clips.ts';
@@ -131,13 +133,16 @@ function bar(draft = '', sends = true, shows: Partial<FloatView> = {}, shown = t
 async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
   const rig = bar(draft, sends, shows, shown), called: string[] = [], notes: string[] = [], methods: string[] = [], added: string[] = [], params: Record<string, unknown>[] = [];
   const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return command; } } as unknown as FloatDeps['rpc'];
-  const question = await doSpoken(words, { rpc, bar: rig.value, call: (id) => called.push(id), allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
-  return { called, notes, methods, added, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
+  const queued: unknown[][] = [];
+  const call = pageCall({ load: () => queued.push(['load']) }, { sendWhenLoaded: (...args) => queued.push(args) });
+  const question = await doSpoken(words, { rpc, bar: rig.value, call: (id, ref) => { called.push(id); call(id, ref); }, allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
+  return { called, queued, notes, methods, added, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
 }
 
 test('what the words do: a call starts, a message is a draft the person sends', async () => {
   const call = await spoken('call Peter', { kind: 'call', conversationId: 'c1', name: 'Peter' });
   assert.deepEqual([call.called, call.acts], [['c1'], []]);
+  assert.deepEqual(call.queued, [['load'], [IPC.navigate, { conversationId: 'c1', call: true }]]);
   assert.deepEqual(call.params, { words: 'call Peter', final: true, places: true, tasksDestination: true, draft: false });
   const send = await spoken('tell Peter I am late mission complete', { kind: 'send', text: 'I am late', to: { kind: 'chat', id: 'c1', name: 'Peter' } });
   assert.deepEqual([send.called, send.acts, send.text], [[], ['text', 'open'], 'tell Peter I am late']);
@@ -148,6 +153,33 @@ test('what the words do: a call starts, a message is a draft the person sends', 
   assert.deepEqual(ask.called, []);
   const locked = await spoken('call Peter', { kind: 'call', conversationId: 'c1', name: 'Peter' }, { allowed: false });
   assert.deepEqual([locked.called, locked.acts], [[], []]);
+});
+
+test('spoken calls and joins queue the original chat reference while the window loads', async () => {
+  const chatRef = 'A_~.:-9'.padEnd(200, 'z');
+  for (const kind of ['call', 'join'] as const) {
+    for (const conversationId of ['1.2.3', 'ch_legacy']) {
+      const rig = await spoken(kind + ' Peter', { kind, conversationId, chatRef, name: 'Peter' });
+      assert.deepEqual(rig.queued, [['load'], [IPC.navigate, { conversationId, chatRef, call: true }]]);
+      assert.deepEqual(rig.notes, []);
+    }
+  }
+});
+
+test('no spoken call or join by number alone or with a malformed reference; the draft stays', async () => {
+  for (const kind of ['call', 'join'] as const) {
+    const command = { kind, conversationId: '1.2.3', name: 'Peter' };
+    const missing = await spoken('buy milk, ' + kind + ' Peter', { ...command, text: 'buy milk' }, { draft: 'First' });
+    assert.deepEqual([missing.queued, missing.sent, missing.text], [[], [], 'First buy milk']);
+    assert.match(missing.notes[0]!, /No call started/);
+    for (const conversationId of ['1.2.3', 'ch_legacy']) {
+      for (const chatRef of ['', ' leading', 'a/b', 'x'.repeat(201), null, 123]) {
+        const bad = await spoken(kind + ' Peter', { ...command, conversationId, chatRef } as SpokenCommand, { draft: 'First' });
+        assert.deepEqual([bad.queued, bad.sent, bad.text, bad.acts], [[], [], 'First', ['open']]);
+        assert.match(bad.notes[0]!, /No call started/);
+      }
+    }
+  }
 });
 
 test('the page listens only when the setting is on and the PC is unlocked', () => {
@@ -202,10 +234,10 @@ test('the order to send to Tasks sends the draft and what was said, and only tha
 });
 
 test('the answer to "Which one?" goes back with the question, and the waiting words are for that one', async () => {
-  const among = [{ conversationId: 'a', name: 'Sam A' }, { conversationId: 'b', name: 'Sam B' }];
+  const among = [{ conversationId: 'a', name: 'Sam A', chatRef: 'one' }, { conversationId: 'b', name: 'Sam B', chatRef: 'two' }];
   const first = await spoken('tell Sam the offer is ready', { kind: 'ask', action: 'tell', text: 'the offer is ready', among });
-  assert.deepEqual(first.question, { action: 'tell', among: ['a', 'b'], text: 'the offer is ready' });
-  const to = { kind: 'chat' as const, id: 'b', name: 'Sam B' };
+  assert.deepEqual(first.question, { action: 'tell', among: ['a', 'b'], chatRefs: ['one', 'two'], names: ['Sam A', 'Sam B'], text: 'the offer is ready' });
+  const to = { kind: 'chat' as const, id: 'moved', name: 'Sam B', chatRef: 'two' };
   const second = await spoken('Sam B', { kind: 'send', text: 'the offer is ready', to }, { draft: first.text, asked: first.question });
   assert.deepEqual([second.params.asked, second.text, second.sent, second.question], [first.question, 'the offer is ready @Sam B', [], undefined]);
   const call = await spoken('Sam B', { kind: 'call', conversationId: 'b', name: 'Sam B', text: 'the offer is ready' }, { draft: first.text, asked: first.question });

@@ -271,12 +271,6 @@ export class MemoryTree {
     return info ? parseEntry(rel, read.text, info.mtimeMs) : undefined;
   }
 
-  /** The file's text as it is on disk, undefined when it cannot be read. */
-  raw(rel: string): string | undefined {
-    const read = readText(this.abs(rel), { maxBytes: FILE_MAX_BYTES });
-    return read.kind === 'ok' ? read.text : undefined;
-  }
-
   /** Writes the entry; the file's time is `entry.updated`, so its time and its `updated` line tell one story. A rewrite within
    *  one clock tick gets the next millisecond: search tells a changed file by its time. */
   write(rel: string, entry: Omit<MemoryEntry, 'path'>): void {

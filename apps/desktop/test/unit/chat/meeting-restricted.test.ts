@@ -128,6 +128,9 @@ test('an employee can open a meeting alone, and company rooms stay open to all',
   assert.ok((await f.listed(anna.client)).includes(own.id));
   await shut(f, ben.client, own.id, 'another employee');
   await shut(f, ceo, own.id, 'a later CEO');
+  await shut(f, r.owner, own.id, 'the first CEO before user numbers are ready');
+  const events = new OwnEvents(() => services);
+  assert.equal(events.hides({ kind: 'owner', person: true }, 'chats', 'conversation.upserted', own), true);
 
   const room = await r.owner.call<ConversationSummary>('chats.create', { title: 'Lobby', access: 'company' });
   assert.equal(services.chats.get(room.id)!.settings.room, true);
@@ -197,6 +200,8 @@ test('with one CEO too, a meeting the CEO is not invited to stays shut, also on 
   await shut(f, r.owner, id, 'the CEO');
   assert.ok(personMayJoin(services, id), 'no call for the CEO');
   assert.equal(new OwnEvents(() => services).theirsFor({ kind: 'owner', page: true })?.(id), true, 'nor any event');
+  const working: AgentActivity[] = [{ agentId: 'ag_research', runId: 'run_1', note: 'reads', startedAt: 1, conversationId: id, chats: [id] }];
+  assert.deepEqual(new OwnEvents(() => services).work({ kind: 'owner', page: true }, { active: working }).active, [{ agentId: 'ag_research', runId: 'run_1', note: '', startedAt: 1 }], 'nor where the agent works');
   const phone = { user: FIRST, device: { n: 2, user: 1, kind: 'phone', name: 'Phone', key: 'key_2', commOnly: true, addedAt: 0 } } as unknown as Peer;
   const wire = { k: 'messages', id: 'm1', by: 'x', s: { conversation_id: id } } as unknown as Parameters<NonNullable<ReturnType<typeof phoneChats>>['give']>[0];
   const given = phoneChats(services, phone);

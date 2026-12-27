@@ -250,4 +250,6 @@ test('with the real notifications: the chat level decides pushes and toasts of m
     ['plain default', false], ['@Gerd default mention', false], ['plain all', true],
     ['plain mentions', false], ['@Gerd mentions mention', true], ['@Gerd off mention', false],
   ]);
+  assert.ok(t.chat.chatRef);
+  assert.deepEqual([...new Set(t.of('notify').map((note) => note.chatRef))], [t.chat.chatRef], 'a reply from the notice can name its chat');
 });

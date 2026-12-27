@@ -5,7 +5,7 @@
 // row that names no homes is at home on all own PCs); a state that cannot be put in is
 // dropped after three tries and the profile's own state goes then; a home that was off hears a sign-out; a leave sends the
 // open profile's state; a piece goes only to one of the agent's homes; nothing of it reaches a log or a unit; a browser that
-// never answers does not hold back the states that come.
+// never answers does not hold back the states that come; a late answer does not overtake a close.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,9 +14,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { ContextLike, StorageStateLike } from '../../../src/runtime/browser/page.ts';
 import { BrowserSessions, profileHooks } from '../../../src/runtime/browser/sessions.ts';
+import { browserKind, digestOf } from '../../../src/runtime/devices/sync/kinds/browser.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { homesNow } from '../../../src/runtime/devices/sync/kinds/homes.ts';
-import { Net, link, unitCalls } from './sync-net.ts';
+import { Net, gate, link, unitCalls } from './sync-net.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, tmp, until, type HomePc } from './home-rig.ts';
 
 const SECRET = 'session-token-4711';
@@ -164,6 +165,49 @@ test('a leave sends the open browser\'s state now; a piece goes only to one of t
   await assert.rejects(servePiece(a.h.services, { op: 'browser', agentId: MARA, sha: 'not-kept', offset: 0 }, 'B'), /not here/);
 });
 
+/** Let file work finish while setTimeout is mocked, but fail if the expected call never comes. */
+async function turnsUntil(done: () => boolean, what: string) {
+  for (let turn = 0; turn < 100_000 && !done(); turn++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(done(), what);
+}
+
+test('a late put-in finishes before a close saves the next change as the base', async (t) => {
+  const { a, b } = await pair();
+  // Drive the write ourselves, without the background announcements, to see exactly when it returns.
+  const source = browserKind(a.h.services);
+  const target = browserKind(b.h.services);
+  await hooks(a).closing(sessionOf(profile(state(cookie('sid', 'one')))));
+  const incoming = await source.read(MARA);
+  assert.ok(incoming);
+  const onB = profile(state());
+  const session = sessionOf(onB);
+  const answer = gate();
+  const put = onB.setStorageState!;
+  onB.setStorageState = async (next) => { await put(next); await answer.passed; };
+  await hooks(b).opened(session);
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ctx = { s: b.h.services, first: false, from: b.sync.core.peer(a.id)!, at: b.h.clock.now() };
+  let returned = false;
+  const writing = Promise.resolve(target.write(MARA, incoming, ctx, false));
+  const mark = () => { returned = true; };
+  void writing.then(mark, mark);
+  await turnsUntil(() => onB.sets === 1 || returned, 'the put-in started');
+  if (returned) await writing; // surface a failed transfer here
+  assert.equal(onB.sets, 1);
+  t.mock.timers.tick(20_000); // the write stops waiting, not the put-in
+  await turnsUntil(() => returned, 'the write gave the sync its turn back');
+  assert.equal(await writing, undefined);
+
+  onB.state = state(cookie('sid', 'two'));
+  const closing = hooks(b).closing(session);
+  answer.open();
+  await turnsUntil(() => b.logged.some((line) => line.includes('browser state put in')), 'the late answer arrived');
+  await closing;
+  assert.equal(waiting(b), false);
+  assert.equal((await target.read(MARA))?.d, digestOf(onB.state), 'the close kept the newer sign-in');
+});
+
 for (const [call, says] of [['storageState', 'browser state not kept'], ['setStorageState', 'browser state not put in']] as const) {
   test(`a browser that never answers (${call}) ends its job: the next state is still written here`, async (t) => {
     const { a, b } = await pair();
@@ -178,7 +222,7 @@ for (const [call, says] of [['storageState', 'browser state not kept'], ['setSto
     (onB as unknown as Record<string, unknown>)[call] = () => { asked++; return new Promise(() => {}); };
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const hook = call === 'storageState' ? hooks(b).closing(sessionOf(onB)) : hooks(b).opened(sessionOf(onB));
-    while (!asked) await new Promise((resolve) => setImmediate(resolve));
+    await turnsUntil(() => asked > 0, call);
     t.mock.timers.tick(ANSWER_MS - 1);
     await hook; // whoever opens or closes the browser waited for less than that
     assert.ok(!b.logged.some((line) => line.includes(says)), 'a slow browser keeps its whole time');

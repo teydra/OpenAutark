@@ -21,7 +21,7 @@ function world() {
   const bus = new Bus();
   const now = clock.now();
   db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('ch_1', 'One', 'human', ?, ?)`, [now, now]);
-  const chats = { get: (id: string) => (id === 'ch_1' ? { id } : undefined) };
+  const chats = { get: (id: string) => (id === 'ch_1' ? { id, settings: {} } : undefined), members: () => [] };
   const updates: unknown[] = [];
   bus.on('notes.updated', (event) => updates.push(event));
   const services = { db, clock, bus, chats } as unknown as RuntimeServices;

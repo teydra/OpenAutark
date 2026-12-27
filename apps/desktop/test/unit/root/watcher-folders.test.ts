@@ -4,6 +4,7 @@
 // - events are named below <data> as by the one tree watch; nothing is named while a handle is created;
 // - a folder's watch follows it (armed when it comes, closed when it goes or its owner leaves); a folder handle's
 //   error stops the watcher, which is armed again with its folders;
+// - watches() is true for a folder with its own watch or one that is not there, false for one that is there without a watch;
 // - with the real fs.watch: an edit in an owned folder and in a file entry arrive, the app's own write does not.
 // Owns: these assertions only.
 
@@ -61,8 +62,12 @@ test('without a native tree watch: <data> itself plus one recursive watch per ow
     assert.deepEqual(heard.sort(), ['agents:ag_1/SYSTEM.md', 'settings.json:'], 'named below <data> as by the one tree watch; nothing named while a handle was created');
 
     heard.length = 0;
+    assert.ok(root.watches('agents'));
+    assert.ok(root.watches('secrets'), 'not there: its coming is reported');
     mkdirSync(path.join(data, 'secrets'));
+    assert.equal(root.watches('secrets'), false, 'there, but without a watch of its own');
     fake.last('data').fire('secrets'); // the folder came
+    assert.ok(root.watches('secrets'));
     rmSync(path.join(data, 'agents'), { recursive: true });
     fake.last('data').fire('agents'); // the folder went
     assert.deepEqual(fake.open(), ['data', 'secrets (recursive)']);
@@ -76,6 +81,7 @@ test('without a native tree watch: <data> itself plus one recursive watch per ow
 
     fake.last('agents').fail();
     assert.equal(root.active, false, "a folder handle's error stops the watcher");
+    assert.equal(root.watches('agents'), false);
     assert.deepEqual(fake.open(), []);
     time.advance(REARM_MS + 1);
     root.ensure();

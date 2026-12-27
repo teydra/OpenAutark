@@ -237,7 +237,7 @@ final class VoiceInboxTests: XCTestCase {
         let sound = OutFile(name: "sound.wav", mime: "audio/wav", data: madeUpWav())
         XCTAssertThrowsError(try QuickSend.post(caller, text: "", files: [sound], clientId: "ios-1"))
         XCTAssertThrowsError(try QuickSend.store(caller, sound, chat: nil))
-        XCTAssertThrowsError(try QuickSend.send(caller, chat: "c_1", text: "", files: [sound], clientId: "ios-1"))
+        XCTAssertThrowsError(try QuickSend.send(caller, chat: ChatRef(id: "c_1", title: "Alex"), text: "", files: [sound], clientId: "ios-1"))
         let shared = ShareInbox(folder: newBox().folder)
         XCTAssertThrowsError(try shared.put(chat: nil, text: "", files: [sound]))
         XCTAssertTrue(caller.calls.isEmpty)

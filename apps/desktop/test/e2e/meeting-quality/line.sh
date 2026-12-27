@@ -5,8 +5,9 @@
 #   slow-300   the same with 300 kbit/s
 #   loss-5     5 % of the packets lost at random, 100 ms round trip, each way 50 ms ± 20
 #   burst-10   10 % lost in bursts of 4 on average, the same delay
+# With -start behind it (slow-1000-start) it is the same line; run.mjs then sets it before the two meet.
 set -euo pipefail
-person=$1 name=$2
+person=$1 name=${2%-start}
 shape() { # <device> <how to reach it …>
   local device=$1; shift
   sudo "$@" tc qdisc del dev "$device" root 2>/dev/null || true

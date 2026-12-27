@@ -60,7 +60,7 @@ export interface EventMap {
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices); `sourceId`: it was one of a connected calendar. */
-  'calendar.removed': { id: string; ownerId: string; taskId?: string; sourceId?: string };
+  'calendar.removed': { id: string; ownerId: string; taskId?: string; sourceId?: string; meetingId?: string };
   /** B-041: a member's connected calendars changed – read them with calendar.sources (topic 'system', owner only). */
   'calendar.sources': { ownerId: string };
   /** A connector was added, changed (status, tools) or removed – read them with apps.list
@@ -128,6 +128,8 @@ export interface EventMap {
    *  long (the due notice, runtime/notify/due.ts). */
   'notify': {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
+    /** The lasting reference of `conversationId` (shared/model/chat-ref.ts): a reply from the notice names it (messages.send). */
+    chatRef?: string;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: PhoneRing; route?: string; tag?: string; closeAfterMs?: number;
     /** A one-tap ask's answers: the Android app shows them as buttons, a tap answers the to-do (tasks.finish). */

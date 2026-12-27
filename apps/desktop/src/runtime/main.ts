@@ -26,6 +26,7 @@ import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
+import { settleAllQuotes } from './chat/kept-quotes.ts';
 import { startOldLines } from './chat/old-lines.ts';
 import { recordStart } from './system/install-record.ts';
 import { clearBrowserTmp } from './secrets/browser-copy.ts';
@@ -152,6 +153,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   links.lap('agents');
   const reconcileAt = Date.now();
   const steps = laps();
+  settleAllQuotes(s); // after startSync: a change to an older room travels to PCs that already have that line
+  steps.lap('quotes');
   const stopped = s.chats.reconcileStreaming();
   steps.lap('streaming');
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels

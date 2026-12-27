@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as router from '../../../src/ui/lib/router.ts';
 import { readToken } from '../../../src/ui/lib/rpc-token.ts';
-import { allAgents, conversations, removeById, route, upsertById } from '../../../src/ui/lib/store.ts';
+import { allAgents, conversations, removeById, removeChat, route, upsertById } from '../../../src/ui/lib/store.ts';
 import { dropTask } from '../../../src/ui/lib/task-map.ts';
 import { dropPerson } from '../../../src/ui/lib/people.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
@@ -314,6 +314,20 @@ test('several removed chats in a row are one Back, also where each step lands la
   land();
   assert.equal(here(), '#/chats');
   assert.equal(view.seen.at, 1);
+});
+
+test('a withdrawn meeting closes on its removal event, not on a late removal for a previous room', (t) => {
+  webView(t);
+  const id = 'ch_invitation';
+  upsertById(conversations, { id, chatRef: 'now', settings: { meeting: 'restricted' } } as never);
+  navigate({ view: 'calls' });
+  navigate({ view: 'meeting', chat: id });
+  navigate({ view: 'meeting', chat: id, settings: true });
+  removeChat(id, 'previous');
+  assert.equal(here(), '#/meeting/ch_invitation/settings');
+  removeChat(id, 'now');
+  assert.equal(here(), '#/calls');
+  assert.deepEqual(walk(), ['#/tasks']);
 });
 
 test('a removed chat between two visits of a list leaves no Back that seems dead', (t) => {

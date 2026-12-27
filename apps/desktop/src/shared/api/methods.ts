@@ -110,9 +110,10 @@ export interface Methods {
   'runs.cancel': { params: { runId: string; agentId?: string; chatId?: string }; result: { ok: true } };
 
   // ----------------------------------------------------------------- chats
-  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
+  'chats.list': { params: { includeHidden?: boolean; search?: string; rooms?: boolean; chatRef?: string } | void; result: ConversationSummary[] }; // rooms: also the newest tasks' rooms agents share (ConversationSummary.shared)
   'chats.get': { params: { id: string }; result: ConversationSummary };
   'chats.create': { params: { title?: string; agentIds: string[]; spaceId?: string; firstMessage?: string; people?: string[]; room?: true; access?: 'company' | 'restricted'; outsideLink?: string; when?: { start: number; end: number } }; result: Conversation }; // people (F-52): person ids; room: a meeting, outsideLink: its own Meet, Teams or Zoom link; when: a meeting's time
+  'meetings.reschedule': { params: { id: string; chatRef?: string; when: { start: number; end: number } | null }; result: { ok: true } }; // a member's own meeting; null clears its time
   'meetings.upcoming': { params: { limit?: number; until?: number } | undefined; result: { meetings: UpcomingMeeting[] } }; // meetings with a time that has not ended, soonest first, only what the caller may see
   'chats.update': { params: { id: string; chatRef?: string; title?: string; pinned?: boolean; settings?: Partial<ConversationSettings>; when?: { start: number; end: number } | null }; result: Conversation }; // when: a meeting's time, null takes it off
   'chats.members': { params: { id: string; add?: string[]; remove?: string[]; lead?: string }; result: Member[] };

@@ -95,17 +95,22 @@ function whoExists(all: Array<{ id: string; name: string }>, first: string | und
 }
 
 /** The member ids `raws` name, once each – every one a member an agent may add (util.ts memberRefusal) – or why not. */
-export function namedMembers(ctx: ToolContext, raws: readonly string[]): string[] | string {
-  const choices = namedChoices(ctx, raws);
+export function namedMembers(ctx: ToolContext, raws: readonly string[], restricted = false): string[] | string {
+  const choices = namedChoices(ctx, raws, restricted);
   return typeof choices === 'string' ? choices : [...new Set(choices.map(({ id }) => id))];
 }
 
 /** Keep the spelling beside each checked id: chat.open and chat.update distinguish a CEO's name from "human". */
-export function namedChoices(ctx: ToolContext, raws: readonly string[]): Array<{ id: string; said: string }> | string {
+export function namedChoices(ctx: ToolContext, raws: readonly string[], restricted = false): Array<{ id: string; said: string }> | string {
   const choices: Array<{ id: string; said: string }> = [];
   let all: ReturnType<typeof directory> | undefined;
   const names = () => (all ??= directory(ctx));
   for (const raw of raws) {
+    // Never guess a restricted invitation from the name after an unknown id prefix.
+    const value = raw.trim();
+    if (restricted && ID_LIKE.test(value) && !isPersonId(value) && !ctx.services.org.get(value)) {
+      return `Unknown member id "${value}". Use an exact id or an unambiguous name.`;
+    }
     const id = resolveName(ctx, raw, names);
     if (typeof id !== 'string') return id.refused;
     const why = memberRefusal(ctx, id);

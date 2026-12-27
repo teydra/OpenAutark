@@ -9,7 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { POSITION_NS } from '../../../src/runtime/devices/sync/pull.ts';
+import { restamp } from '../../../src/runtime/numbers/restamp.ts';
+import { LISTS_METHOD } from '../../../src/runtime/devices/sync/lists.ts';
+import { POSITION_NS, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { syncHealth } from '../../../src/runtime/devices/sync/health.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
@@ -17,14 +19,18 @@ import type { FeedPage } from '../../../src/shared/api/methods-receipts.ts';
 import { link, makePc, Net, record, settle, type Pc } from './sync-net.ts';
 
 /** A chat on `pc` with three lines; the middle one cannot be read there while `broken.on`. */
-function threeLines(pc: Pc) {
+function threeLines(pc: Pc, stamp?: string) {
   pc.h.org.add(agent('ag_mara', 'Mara'));
   const chat = pc.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
   const [, bad] = ['one', 'two', 'three'].map((body) => pc.h.chats.send({ conversationId: chat.id, authorId: 'human', body }));
+  if (stamp) { // This harness makes msg_ ids. Give the waiting line an id that moves, as in sync-ids-move.
+    for (const table of ['feed', 'messages']) pc.h.db.run(`UPDATE ${table} SET id = ? WHERE id = ?`, [stamp, bad.id]);
+  }
+  const keyOfBad = stamp ?? bad.id;
   const kind = pc.sync.core.kinds.get('messages')!;
   const read = kind.read.bind(kind);
   const broken = { on: true };
-  kind.read = (key) => { if (broken.on && key === bad.id) throw new Error('the row does not parse'); return read(key); };
+  kind.read = (key) => { if (broken.on && key === keyOfBad) throw new Error('the row does not parse'); return read(key); };
   return { chat, bad, broken };
 }
 
@@ -58,6 +64,40 @@ test('PC to PC: the lines after an unreadable one arrive, it is kept, counted an
   assert.deepEqual(retry(), [], 'nothing left to ask for');
   assert.equal(syncHealth(a.h.services)[0].unread, undefined, 'and nothing counted');
   assert.equal(statusLines({ sync: syncHealth(a.h.services), problems: [] })[0].word, 'ok');
+});
+
+test('a line that waits to be asked for again still arrives after the number of the PC that wrote it moved', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  b.h.org.add(agent('ag_mara', 'Mara'));
+  const stamp = '1.1.203';
+  const { broken } = threeLines(a, stamp);
+  a.repo.upsert(record('dev_phone', { kind: 'phone' }));
+  a.numbers.know({ list: 'devices', entry: { n: 3, user: 1, kind: 'phone', name: 'Pixel', key: 'key_dev_phone', commOnly: false, addedAt: a.h.clock.now() } });
+  link(a, b);
+  await settle();
+  const bodies = () => b.h.db.all<{ body: string }>('SELECT body FROM messages').map((row) => row.body).sort();
+  const listId = async (peer: string, relist = true) => (await a.sync.core.serve({ relist }, peer) as Page).epoch;
+  const lists = () => net.calls.filter((call) => call.from === 'dev_b' && call.method === LISTS_METHOD).length;
+  assert.deepEqual(bodies(), ['one', 'three']);
+  const [pcId, phoneId, older] = [await listId('dev_b'), await listId('dev_phone'), await listId('dev_b', false)];
+
+  // Both learn that the PC has another number now (two had taken the same one) and rewrite what carries it.
+  assert.deepEqual(new KvRepo(b.h.db).get<{ retry: unknown[] }>(POSITION_NS, 'dev_a')?.retry, [['messages', stamp]]);
+  const number = Number(stamp.split('.')[1]);
+  for (const pc of [a, b]) pc.sync.core.feed.renamed([...pc.h.db.tx(() => restamp(pc.h.db, new Map(), new Map([[number, 6]]))).moved]);
+
+  broken.on = false;
+  const before = lists();
+  await b.sync.core.pull('dev_a');
+  await settle();
+  assert.deepEqual(bodies(), ['one', 'three', 'two'], 'it came under its new id, and no other line stands here twice');
+  assert.notEqual(await listId('dev_b'), pcId, 'a PC reads the list from its start again');
+  assert.equal(await listId('dev_b', false), older, 'an older PC cannot take the lists first and gets no replay');
+  assert.equal(await listId('dev_phone'), phoneId, 'a phone keeps its rows by id and is not sent them again');
+  assert.ok(lists() > before, 'the number lists first: a PC that had not moved its rows yet does so before they come');
+  assert.deepEqual(new KvRepo(b.h.db).get<{ retry: unknown[] }>(POSITION_NS, 'dev_a')?.retry, [], 'nothing left to ask for');
 });
 
 test('PC to phone: the phone keeps an unreadable line, asks for it again with every pull, and gets it once it reads', async () => {

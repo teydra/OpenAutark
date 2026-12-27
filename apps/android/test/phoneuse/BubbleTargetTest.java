@@ -188,13 +188,23 @@ public final class BubbleTargetTest {
         check("call_auto.dev1".equals(BubbleTarget.autoKey("dev1")) && BubbleTarget.autoKey("") == null, "Auto is kept per paired company");
         check(BubbleTarget.forgetKeys(java.util.List.of("target.dev1", "call_auto.dev1", "call_auto.dev2"), "dev1", null).equals(java.util.List.of("target.dev1", "call_auto.dev1")), "a Forget drops that company's Auto choice only");
         check(BubbleTarget.asksAuto(true, " Call Paula ") && !BubbleTarget.asksAuto(true, "  ") && !BubbleTarget.asksAuto(true, null) && !BubbleTarget.asksAuto(false, "Call Paula"), "only Auto with words asks the PC whom");
-        String[] picked = BubbleTarget.autoPick(Map.of("conversationId", "c1", "name", " Programmers ", "why", "x"));
-        check(picked != null && "c1".equals(picked[0]) && "Programmers".equals(picked[1]), "the PC's pick is taken with its name");
-        check(BubbleTarget.autoPick(null) == null && BubbleTarget.autoPick(Map.of("name", "x")) == null && BubbleTarget.autoPick(Map.of("conversationId", "c1"))[1] == null, "no pick: the head's chat rings");
+        BubbleTarget.AutoPick picked = BubbleTarget.autoPick(Map.of("conversationId", "c1", "name", " Programmers ", "why", "x"));
+        check(picked != null && "c1".equals(picked.id) && "Programmers".equals(picked.name) && "#/chat/c1?call=1".equals(picked.route), "the PC's pick is taken with its name");
+        check(BubbleTarget.autoPick(null) == null && BubbleTarget.autoPick(Map.of("conversationId", "c1")).name == null, "only an explicit no-pick allows the draft to use the head");
+        BubbleTarget.AutoPick bound = BubbleTarget.autoPick(Map.of("conversationId", "1.1.3", "chatRef", "ref:old"));
+        check("#/chat/1.1.3?spoken=ref:old".equals(bound.route), "the opening carries the selected identity even for a room");
+        check(BubbleTarget.autoPick(Map.of("conversationId", "1.1.3")).route == null, "a number without a reference never rings");
+        check(BubbleTarget.autoPick(Map.of("name", "x")).route == null, "a broken reply is not a no-pick");
+        for (Object bad : new Object[] { "", 9, "a&call=1" }) {
+            check(BubbleTarget.autoPick(Map.of("conversationId", "c1", "chatRef", bad)).route == null, "a malformed proof never falls back to the unbound chat");
+        }
         check("Call: say whom, or Paula".equals(BubbleTarget.callLine(true, "c1", false, "Paula")) && "Call: say whom".equals(BubbleTarget.callLine(true, null, false, null)) && "Call Paula".equals(BubbleTarget.callLine(false, "c1", false, "Paula")), "the line says Auto");
         String auto = method(button, "private void callAuto(UseLink link, String words)");
         check(call.contains("BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())") && call.indexOf("asksAuto") < call.indexOf("seekFirst"), "Call in Auto with words asks first");
-        check(auto.contains("link.request(\"calls.auto\", Json.map(\"words\", words)") && auto.contains("autoOnce = true;") && auto.contains("call();") && auto.contains("headId = chat[0]"), "the pick becomes the call's chat, once, and no pick still calls the head's");
+        check(auto.contains("link.request(\"calls.auto\", Json.map(\"words\", words)") && auto.contains("autoOnce = true;") && auto.contains("call();") && auto.contains("callPicked(link, chat);") && auto.contains("BubbleTarget.REFUSED") && auto.contains("link != UseLink.linked()"), "a pick is not a retry by number; a changed company and a failed lookup do not call the head");
+        String dial = method(button, "private void callPicked(");
+        check(dial.contains("whenOpen(") && dial.contains("withMic(") && dial.contains("callPicked(link, chat)") && dial.contains("link != UseLink.linked()")
+                && dial.contains("startCall(link, chat.id, chat.name, chat.route,") && !dial.contains("headId") && !dial.contains("call();"), "unlock and permission retry the same route on the original link");
         check(method(button, "private void renderPick(List<String[]> rows, String problem)").contains("BubbleTarget.AUTO_ROW, this::chooseAuto"), "the chooser offers Auto");
         String chose = method(button, "private void choose(String id, String title)");
         check(chose.contains("putBoolean(BubbleTarget.autoKey(device), now && autoOn(device))"), "a chosen chat turns Auto off – unless it was tapped while Call listened (a one-off)");
@@ -248,7 +258,7 @@ public final class BubbleTargetTest {
         check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
         // Stanislaus, 22.12.2026: words said to Call that fit nobody ask back – the head's chat would be the wrong person
-        String[] thomas = { "ch_t", "Thomas" };
+        BubbleTarget.AutoPick thomas = BubbleTarget.autoPick(Map.of("conversationId", "ch_t", "name", "Thomas"));
         check(BubbleTarget.asksBack(true, null) && !BubbleTarget.asksBack(true, thomas), "said and nobody found: asked back; found: called");
         check(!BubbleTarget.asksBack(false, null), "a written draft without a pick calls the head's chat, as before");
         check(BubbleTarget.whom(" call Tomas ").equals("“call Tomas” – whom do you mean?") && BubbleTarget.whom(null).equals("Whom do you mean?"), "the question shows what was understood");

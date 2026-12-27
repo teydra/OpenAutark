@@ -8,6 +8,9 @@
 // The credits mark of a key, the other way round the lock, is refused where it is set (rpc/handlers/providers.ts).
 // 23.12.2026: an agent in Trust AI mode uses Autark's own app on its second screen (docs/PHONE_SECOND_SCREEN.md), and its taps look
 // like a finger to the app. So a yes to paid use counts only from the app on the phone's own screen; the app marks the others (`aside`).
+// 26.12.2026: on the phone's own screen an agent and the person take turns. After the agent's step a finger on the glass counts at once.
+// During the step, or for ten seconds afterwards without a clear touch (TalkBack, a mouse, a mirrored phone), the app may ask for another
+// tap (`agentTap`; the phone's app knows it, LastTap.java, and for a press over ADB the PC that sent it).
 // Owns: the click's rule, its words for the agent and what it does. Never: makes, holds or ends a request (service.ts).
 
 import type { ClientScope } from '../../shared/api/protocol.ts';
@@ -32,6 +35,16 @@ export const ASIDE_CLICK = 'Paid use is switched on by the person\'s own tap: in
 /** True for a call of the phone's app while it was on another display than the phone's own (shared/api/protocol.ts). */
 export const asideScope = (scope: ClientScope | undefined): boolean => (scope?.kind === 'device' || scope?.kind === 'person') && scope.aside === true;
 
+/** What a yes hears that came right after an agent's step on the same screen; the person reads it, and it says what to do. */
+export const AGENT_TAP = 'Autark could not tell whether you or an agent tapped. Nothing was changed. Try again 10 seconds after the agent stops, or use your PC.';
+
+/** AGENT_TAP for a call of the phone's app right after an agent's step there (shared/api/protocol.ts `agentTap`); undefined beside the phone's own screen, where a second tap would not help. */
+export const tapAgain = (scope: ClientScope | undefined): string | undefined =>
+  (scope?.kind === 'device' || scope?.kind === 'person') && scope.agentTap === true && !asideScope(scope) ? AGENT_TAP : undefined;
+
+/** Why a tap in the phone's app is not taken as the person's own click; undefined when it is, and for every other caller. */
+export const tapRefusal = (scope: ClientScope | undefined): string | undefined => asideScope(scope) ? ASIDE_CLICK : tapAgain(scope);
+
 /** What a declared click still needs now: nothing once paid use is on. */
 export function clickDue(click: ClickNeed | undefined, settings: Pick<SettingsService, 'get'> | undefined): ClickNeed | undefined {
   return click && !paidAllowed(settings) ? click : undefined;
@@ -48,7 +61,8 @@ export function clickRefusal(click: ClickNeed, asks: boolean, name: string): str
 export function checkClickAnswer(answer: ApprovalAnswer, scope: ClientScope | undefined, isPerson: (scope: ClientScope) => boolean): void {
   if (answer === 'decline') return;
   if (answer !== 'once') throw new WorkforceError('bad_request', 'Paid use is switched on with "Allow paid use"; this request has no "Always".');
-  if (asideScope(scope)) throw new WorkforceError('forbidden', ASIDE_CLICK);
+  const refused = tapRefusal(scope);
+  if (refused) throw new WorkforceError('forbidden', refused);
   if (scope && !isPerson(scope)) throw new WorkforceError('forbidden', 'Paid use is switched on by the person whose Autark this is.');
 }
 

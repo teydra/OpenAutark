@@ -15,13 +15,14 @@
 // Owns: those four and the words of an agent's wake. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { deadlineAnswer } from '../../shared/blocks/catalog.ts';
 import { nextRepeat, repeatText } from '../../shared/model/repeat.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { isFinished, isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
-import type { RuntimeServices } from '../contracts.ts';
-import { homeElsewhere, TURN_MS, turnOf } from '../devices/sync/home.ts';
+import type { NotificationInput, RuntimeServices } from '../contracts.ts';
+import { fromCompany } from '../devices/sync/own-room.ts';
+import { employeeMeetingTurn, homeElsewhere, TURN_MS, turnOf } from '../devices/sync/home.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import { DueNotices, DUE_SHOW_MS, SOON_TAG, type DueItem } from '../notify/due.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
@@ -52,7 +53,8 @@ export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' |
 
 // A mark travels between PCs, but only the PC that sent a reminder replaces it when its time changes.
 const OPEN_MEETINGS = 'open-meeting-notices';
-type OpenMeeting = { id: string; who: string; start: number };
+type Coming = { event: CalendarEvent; from: number; pcOnly: boolean };
+type OpenMeeting = { id: string; who: string; start: number; pcOnly?: boolean };
 
 export class TaskTimes implements ClockSource {
   private readonly s: DueDeps;
@@ -152,34 +154,47 @@ export class TaskTimes implements ClockSource {
   private settled(): number { return this.backAt === undefined ? 0 : this.backAt + SETTLE_MS; }
 
   /** When this PC handles a piece that came due at `at`: after the sync if it was away then, and in its turn. Undefined: never. */
-  private mine(key: string, at: number, changedAt = 0): number | undefined {
-    const turn = turnOf(this.s, key);
+  private mine(key: string, at: number, changedAt = 0, order = turnOf): number | undefined {
+    const turn = order(this.s, key);
     if (!turn) return undefined;
     const ready = this.backAt !== undefined && at < this.backAt ? Math.max(at, this.settled()) : at;
     return turn.ahead ? Math.max(ready, changedAt) + turn.ahead * TURN_MS : ready;
   }
 
   /** The persons' appointments and meetings still ahead and not yet noticed; declined ones never. */
-  private coming(now: number): Array<{ event: CalendarEvent; from: number }> {
+  private coming(now: number): Coming[] {
     const marks = new NoticedMarks(this.s.db);
-    // a meeting with a time reminds each person in it, a company meeting too (its calendar row is the company's)
-    const meetings = timedMeetings(this.s.db, now).filter((m) => m.start > now).flatMap((m) => m.persons.map((person) => meetingRow(m, person)));
-    return [...new CalendarRepo(this.s.db).personalFrom(now), ...meetings].flatMap((event) => {
-      if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return [];
-      const from = this.mine(noticeKey(event), event.startAt - SOON_MS, event.updatedAt);
-      return from === undefined ? [] : [{ event, from: Math.min(from, event.startAt - 60_000) }]; // before it starts, even out of turn
-    });
+    const coming: Coming[] = [];
+    const consider = (event: CalendarEvent, pcOnly: boolean) => {
+      if (event.meeting?.response === 'declined' || marks.has(noticeKey(event))) return;
+      const at = event.startAt - SOON_MS;
+      const from = this.mine(noticeKey(event), at, event.updatedAt, pcOnly ? employeeMeetingTurn : turnOf);
+      // Only company reminders have a last-minute fallback. For local copies it would
+      // wake all the employee's PCs together, before their sync or their turn.
+      if (from !== undefined) coming.push({ event, from: pcOnly ? from : Math.min(from, event.startAt - 60_000), pcOnly });
+    };
+    for (const event of new CalendarRepo(this.s.db).personalFrom(now)) consider(event, false);
+    for (const meeting of timedMeetings(this.s.db, now)) {
+      if (meeting.start <= now) continue;
+      // The company handles every member's phone. A synced employee copy is for this desktop
+      // alone: 'human' is the employee here, and their notice mark travels only to their own PCs.
+      const pcOnly = fromCompany(this.s.db, meeting.id);
+      for (const person of meeting.persons) if (!pcOnly || person === HUMAN_ID) consider(meetingRow(meeting, person), pcOnly);
+    }
+    return coming;
   }
 
   /** A move within the window already replaced the notice in soon(). Otherwise replace it with a short
    *  correction under the same tag. Never repeat a title after someone loses access. */
   private replaceMoved(now: number): void {
-    for (const [key, { id, who, start }] of this.open) {
+    for (const [key, { id, who, start, pcOnly }] of this.open) {
       if (start > now) {
         const meeting = timedMeeting(this.s.db, id);
         if (meeting?.start === start && meeting.persons.includes(who)) continue;
-        tell(this.s, who, { kind: 'todo', tag: `${SOON_TAG}:${key}`, title: 'Meeting reminder withdrawn',
-          body: 'The time or invitation changed.', route: '#/tasks', closeAfterMs: DUE_SHOW_MS }, 'always');
+        const notice: NotificationInput = { kind: 'todo', tag: `${SOON_TAG}:${key}`, title: 'Meeting reminder withdrawn',
+          body: 'The time or invitation changed.', route: '#/tasks', closeAfterMs: DUE_SHOW_MS };
+        if (pcOnly) this.s.notifications?.notify(notice, { pcOnly: true });
+        else tell(this.s, who, notice, 'always');
       }
       this.open.delete(key);
       new KvRepo(this.s.db).delete(OPEN_MEETINGS, key);
@@ -187,22 +202,24 @@ export class TaskTimes implements ClockSource {
   }
 
   private soon(now: number, rings: DueItem[]): void {
-    for (const { event, from } of this.coming(now)) {
+    const local: DueItem[] = [];
+    for (const { event, from, pcOnly } of this.coming(now)) {
       if (from > now) continue;
       try {
         new NoticedMarks(this.s.db).mark(event, now); // stamped first, as a to-do is
         const key = event.meetingId ? `meeting/${encodeURIComponent(event.ownerId)}/${encodeURIComponent(event.meetingId)}` : noticeKey(event);
         if (event.meetingId) {
-          const notice = { id: event.meetingId, who: event.ownerId, start: event.startAt };
+          const notice = { id: event.meetingId, who: event.ownerId, start: event.startAt, pcOnly };
           this.open.set(key, notice);
           new KvRepo(this.s.db).set(OPEN_MEETINGS, key, notice, now);
         }
-        rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
-          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key });
+        (pcOnly ? local : rings).push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
+          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160), startsAt: event.startAt, key, ...(event.meetingId ? { meetingId: event.meetingId } : {}) });
       } catch (error) {
         this.s.log?.warn('appointment not noticed – tried again', { eventId: event.id, error: String(error) });
       }
     }
+    for (const { notice } of this.notices.notices(local, now)) this.s.notifications?.notify(notice, { pcOnly: true });
   }
 
   /** Tasks whose time is reached (or is today's work start) and not yet handled, with when this PC does it. */

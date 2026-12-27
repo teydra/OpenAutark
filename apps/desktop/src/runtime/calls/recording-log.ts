@@ -11,7 +11,7 @@ import type { Why } from './recording-text.ts';
 const LOG = 'log.jsonl';
 export const SOUND = 'sound.webm';
 
-export interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
+export interface Start { id: string; conversationId: string; chatRef?: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 /** A speaker's own file beside the mix; it began `at` ms into the recording. `lastAt`: when its last sound came; `cut`: it is not whole (no
  *  more is written), because it grew too big, the disk too full or not all of it arrived. */
 export interface Track { n: number; name: string; at: number; bytes: number; lastAt: number; cut?: Cut }

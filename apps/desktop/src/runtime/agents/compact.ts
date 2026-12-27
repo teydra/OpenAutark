@@ -77,7 +77,7 @@ Then call compact again with what should change, any of (an id is as the list be
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
 - done: ids of the person's lines that are finished – they no longer stay; their chat keeps them.
 - replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
-The changes apply from my next turn. Nothing is lost by it: context.restore {id} reads any original, chat.read with query finds older lines, both as long as the chat keeps them.`;
+The changes apply from my next turn. Nothing I keep or rewrite is lost: context.restore {id} reads its original. Of an older tool output I only hid, just the beginning may be left. chat.read with query finds older lines. A chat line can be read as long as its chat keeps it.`;
 
 export interface Fold {
   /** When it last changed; a turn starts fresh until a session has taken it (applied). */

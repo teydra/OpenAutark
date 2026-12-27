@@ -95,9 +95,168 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.screen, .start, "a foreign link does nothing")
     }
 
-    /// A link that brings its company's key asks for a device of that company, and the code shows at once: four digits when this app was started
+    /// First visit, no other account here. A code is no substitute for a name.
+    private func nameNewPerson(_ model: AppModel, _ pc: FakeRelay.Pc) async throws {
+        await waitFor("a name before the code") { model.who != nil }
+        let question = try XCTUnwrap(model.who)
+        XCTAssertTrue(question.naming)
+        XCTAssertTrue(question.accounts.isEmpty)
+        XCTAssertNil(model.waiting.code)
+        XCTAssertFalse(model.waiting.asks)
+        model.who?.typed("   ")
+        model.joinAs("   ", fresh: true)
+        XCTAssertNotNil(model.who)
+        model.who?.typed("Ana Berg")
+        model.joinAs(try XCTUnwrap(model.who?.name), fresh: true)
+        XCTAssertNil(model.who)
+        await waitFor("the PC receives a named request") { model.waiting.code != nil || model.waiting.asks }
+        XCTAssertEqual(pc.remote.joins, "new Ana Berg")
+    }
+
+    func testTheNameStepInEnglishAndGerman() {
+        let known = WhoJoins(accounts: ["Ana"])
+        XCTAssertEqual(known.title, "Who joins this company?")
+        XCTAssertEqual(known.create, "Create new account")
+        let reason = "Someone called Ana is already in this company. Use another name – or My ID, if that is you."
+        let english = WhoJoins(accounts: [], note: reason)
+        XCTAssertEqual(english.note, reason)
+        XCTAssertEqual(english.title, "Create new account")
+        XCTAssertEqual(english.join, "Join")
+        var german = WhoJoins(accounts: ["Ana"], before: Joiner(name: "Ana", fresh: true), note: reason, german: true)
+        XCTAssertEqual(german.title, "Neues Konto erstellen")
+        XCTAssertEqual(german.name, "Ana")
+        XCTAssertTrue(german.note.contains("schon jemanden"))
+        XCTAssertEqual(german.join, "Beitreten")
+        german.typed("Anna")
+        XCTAssertTrue(german.note.isEmpty)
+        XCTAssertTrue(german.back())
+        XCTAssertEqual(german.title, "Wer tritt dieser Firma bei?")
+        XCTAssertTrue(WhoJoins(accounts: [], note: RemotePair.nameOrEarlier, german: true).note.contains("QR-Code"))
+    }
+
+    func testAnOfferAndALinkCannotTakeEachOthersName() throws {
+        for linkFirst in [true, false] {
+            let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+            model.start(arguments: [])
+            let link = Pairing(), offer = Pairing()
+            model.screen = .waiting
+            model.running = link
+            model.adding = ("other", "Orchard", offer)
+            let first = linkFirst ? link : offer
+            let second = linkFirst ? offer : link
+            model.askWho(first, note: nil)
+            model.who?.typed("Ana")
+            model.askWho(second, note: nil)
+            XCTAssertTrue(second.cancelled)
+            XCTAssertFalse(first.cancelled)
+            XCTAssertTrue(model.asker?.run === first)
+            XCTAssertEqual(model.who?.name, "Ana")
+            XCTAssertEqual(model.running == nil, !linkFirst)
+            XCTAssertEqual(model.adding == nil, linkFirst)
+            model.backFromWho()
+            XCTAssertTrue(first.cancelled)
+            XCTAssertNil(model.who)
+            XCTAssertNil(model.asker)
+            XCTAssertNil(model.running)
+            XCTAssertNil(model.adding)
+        }
+    }
+
+    func testTakenNameComesBackToEditThenThePcGetsTheCorrection() async throws {
+        let w = world()
+        w.pc.remote.takenName = "Ana"
+        let model = AppModel(store: MemoryStore(), connector: w.relay)
+        model.start(arguments: [])
+        XCTAssertTrue(model.scanned("https://openautark.com/pair/#\(company.pub)#\(company.companyId)"))
+        await waitFor("the field") { model.who != nil }
+        model.who?.typed("Ana")
+        model.joinAs("Ana", fresh: true)
+        await waitFor("the company did not take that name") { model.who?.note.isEmpty == false }
+        let again = try XCTUnwrap(model.who)
+        XCTAssertTrue(again.naming)
+        XCTAssertEqual(again.name, "Ana")
+        XCTAssertNil(model.waiting.code)
+        model.who?.typed("Anna")
+        XCTAssertEqual(model.who?.note, "")
+        model.joinAs("Anna", fresh: true)
+        await waitFor("the code after correcting the name") { model.waiting.code != nil }
+        XCTAssertEqual(w.pc.remote.joins, "new Anna")
+        model.backFromLevel()
+        XCTAssertNil(model.asker)
+    }
+
+    func testJoiningWithAnAccountFromAnotherCompanyIsAChoice() async throws {
+        let w = world()
+        let model = AppModel(store: MemoryStore(), connector: w.relay)
+        model.start(arguments: [])
+        let home = FakeCompany(name: "Orchard")
+        let seed = Bytes(repeating: 0x31, count: 32)
+        let other = FakeRelay.Pc(seed: Bytes(repeating: 0x24, count: 32), company: home)
+        model.companies.add(Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phone",
+                                   pcs: Paired.pcsOf([other.attachRow] as [Any]), company: home.membership(phoneSeed: seed)))
+        model.companies.setCard(name: home.name, avatar: nil, person: "Ana Berg")
+        model.showCode()
+        model.typed = company.companyId
+        model.connectTyped()
+        await waitFor("the choice") { model.who != nil }
+        let question = try XCTUnwrap(model.who)
+        XCTAssertEqual(question.accounts, ["Ana Berg"])
+        XCTAssertFalse(question.naming)
+        XCTAssertTrue(w.pc.remote.digits.isEmpty)
+        model.who?.opensField()
+        model.backFromWho()
+        XCTAssertEqual(model.who, question)
+        model.joinAs(try XCTUnwrap(question.accounts.first), fresh: false)
+        await waitFor("the PC hears the account") { model.waiting.asks }
+        XCTAssertEqual(w.pc.remote.joins, "Ana Berg")
+        model.backFromLevel()
+    }
+
+    func testLosingTheCurrentCompanyWhileNamingEndsTheQuestionToo() throws {
+        let model = AppModel(store: MemoryStore(), connector: FakeRelay())
+        model.start(arguments: [])
+        let home = FakeCompany(name: "Orchard")
+        let seed = Bytes(repeating: 0x31, count: 32)
+        let other = FakeRelay.Pc(seed: Bytes(repeating: 0x24, count: 32), company: home)
+        let id = model.companies.add(Paired(relay: "wss://relay.test/autark", seed: Crypto.b64url(seed), deviceId: "dev_phone",
+                                            pcs: Paired.pcsOf([other.attachRow] as [Any]), company: home.membership(phoneSeed: seed)))
+        let link = Pairing()
+        model.screen = .waiting
+        model.running = link
+        model.askWho(link, note: nil)
+        model.who?.opensField()
+        model.who?.typed("Ana")
+        XCTAssertEqual(model.who?.name, "Ana")
+        model.forgetLocally(id, note: nil)
+        XCTAssertTrue(link.cancelled)
+        XCTAssertNil(model.who)
+        XCTAssertNil(model.asker)
+        XCTAssertNil(model.running)
+        XCTAssertEqual(model.screen, .start)
+    }
+
+    func testBackFromTheScannedCompanyNameFieldCancelsBeforeAskingThePC() async throws {
+        let w = world()
+        let model = AppModel(store: MemoryStore(), connector: w.relay)
+        model.start(arguments: [])
+        model.showScanner()
+        let qr = "https://openautark.com/pair/#\(company.pub)#\(company.companyId)"
+        XCTAssertTrue(model.scanned(qr))
+        await waitFor("who joins") { model.who != nil }
+        model.backFromWho()
+        XCTAssertNil(model.who)
+        XCTAssertNil(model.running)
+        XCTAssertEqual(model.screen, .scan)
+        XCTAssertTrue(w.pc.remote.digits.isEmpty)
+        XCTAssertTrue(model.scanned(qr))
+        try await nameNewPerson(model, w.pc)
+        XCTAssertEqual(model.waiting.code?.count, 4)
+        model.backFromLevel()
+    }
+
+    /// A link with the key asks for a device of that company. After the name: four digits when this app was started
     /// with it, eight when another app opened it. The system hands the second # over as %23.
-    func testALinkWithTheCompanysKeyShowsTheCodeWithNothingToType() async throws {
+    func testALinkWithTheCompanysKeyAsksForANameThenShowsTheCode() async throws {
         let part = "\(company.pub)#\(company.companyId)"
         for link in ["https://openautark.com/pair/#\(part)", "autark://pair/#\(part)", "autark://pair/\(company.pub)%23\(company.companyId)"] {
             for opened in [true, false] {
@@ -115,13 +274,14 @@ final class AppModelTests: XCTestCase {
                 } else {
                     model.start(arguments: ["-AutarkConnect", link])
                 }
+                try await nameNewPerson(model, w.pc)
                 await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
                 let code = try XCTUnwrap(model.waiting.code)
                 XCTAssertEqual(code.count, opened ? 8 : 4)
                 XCTAssertEqual(String(code.prefix(4)), w.pc.remote.code)
                 XCTAssertTrue(model.waiting.there)
                 XCTAssertFalse(model.waiting.asks)
-                XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub])
+                XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub, company.pub])
                 model.backFromLevel()
             }
         }
@@ -138,8 +298,9 @@ final class AppModelTests: XCTestCase {
         model.typed = company.companyId
         XCTAssertNil(model.linkNote)
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
-        XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [nil])
+        XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [nil, nil])
         model.backFromLevel()
     }
 
@@ -172,9 +333,10 @@ final class AppModelTests: XCTestCase {
             XCTAssertNotNil(model.linkNote)
             XCTAssertEqual(w.relay.connects, 0, "a link alone asks nobody")
             model.connectTyped()
+            try await nameNewPerson(model, w.pc)
             await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
             XCTAssertEqual(model.waiting.code?.count, 8)
-            XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub])
+            XCTAssertEqual(w.relay.finds.map { Json.str($0, "company") }, [company.pub, company.pub])
             model.backFromLevel()
         }
     }
@@ -316,6 +478,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(receipt.matches(first, company: "company-B"))
         XCTAssertFalse(receipt.matches(otherChat, company: "company-A"))
         XCTAssertFalse(receipt.matches(otherText, company: "company-A"))
+        let held = SharedPost(id: first.id, chat: first.chat, text: first.text, files: first.files, at: first.at, clientId: first.clientId,
+                              hold: HeldLine(why: "“Work” was not found."))
+        XCTAssertFalse(receipt.matches(held, company: "company-A"), "a held post is looked at again before it goes")
         XCTAssertNotEqual(receipt, try StoreDraftApproval(post: first, company: "company-A", files: [changedPhoto]))
     }
 #endif
@@ -368,6 +533,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         XCTAssertEqual(model.screen, .waiting)
         await waitFor("the question for the other device's code") { model.waiting.asks }
         XCTAssertEqual(model.waiting, PairRun.Wait(line: PairRun.question, code: nil, asks: true), "the code itself is not given out")
@@ -425,6 +591,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitFor("the code") { model.waiting.code != nil }
         let shown = try XCTUnwrap(model.waiting.code)
         XCTAssertEqual(shown.count, 8)
@@ -442,6 +609,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
         model.backFromLevel()
         XCTAssertEqual(model.screen, .code)
@@ -457,11 +625,13 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped() // run 1
+        try await nameNewPerson(model, w.pc)
         await waitFor("the first code") { model.waiting.code != nil }
         let first = model.waiting.code
         model.backFromLevel()
         await waitFor("the other device told") { w.pc.remote.wasCancelled }
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitFor("the second code") { model.waiting.code != nil && model.waiting.code != first }
         let code = model.waiting.code
         model.pairingDone(1, nil, "Too late.")
@@ -486,6 +656,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
         for _ in 1...3 {
             XCTAssertEqual(model.screen, .waiting)
@@ -509,6 +680,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
+        try await nameNewPerson(model, w.pc)
         await waitForDetailed("the question", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.asks }
         model.answer = w.pc.remote.code
         model.sendAnswer()

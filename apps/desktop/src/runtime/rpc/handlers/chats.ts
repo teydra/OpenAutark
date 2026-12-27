@@ -128,10 +128,19 @@ function named(services: HandlerContext['services'], who: Actor, summary: Conver
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- chats
-  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 }, rooms: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
+  table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { chatRef: { type: 'string', maxLength: 128 }, includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 }, rooms: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
     const search = optText(o, 'search', { max: 200, allowEmpty: true });
+    // The phone's outbox also needs rooms outside the sidebar. A reference supplies no access of its own.
+    if (o.chatRef !== undefined) {
+      const paired = ctx.scope.kind === 'person' && ctx.scope.secure && ctx.scope.tokenId === undefined;
+      if (ctx.scope.kind !== 'device' && !paired) return [];
+      const row = ctx.services.db.get<{ id: string }>('SELECT id FROM conversations WHERE chat_ref = ?', [text(o, 'chatRef', { max: 128 })]);
+      const access = row && who.access(row.id);
+      if (!access || access.readOnly) return [];
+      return who.listed([ctx.services.chats.summary(access.chat.id)]).map(chat => named(ctx.services, who, chat));
+    }
     const chats = who.person ? personChats(ctx.services, who.person) // their chats with their counts, never an app-owned one
       : who.listed(ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search }));
     const roomIds = optBool(o, 'rooms') ? sharedRooms(ctx.services.db, SHARED_ROOMS, {
@@ -222,6 +231,29 @@ export function register(table: HandlerTable): void {
     }
     return ctx.services.chats.update(conversationId, { title: optText(o, 'title', { max: 120 }), pinned: optBool(o, 'pinned'), settings: changed }, HUMAN_ID);
   });
+  // A person's own meeting, not general access to chats.update. Reading as a CEO is not membership.
+  table.add('meetings.reschedule', { agent: 'person', person: 'member', params: {
+    type: 'object',
+    description: 'A member of the organisation sets, moves or clears the time of a meeting they started and still belong to.',
+    properties: {
+      id: { type: 'string', maxLength: 128 },
+      chatRef: { type: 'string', maxLength: 128 },
+      when: { type: ['object', 'null'], properties: { start: { type: 'number' }, end: { type: 'number' } }, required: ['start', 'end'], additionalProperties: false },
+    },
+    required: ['id', 'when'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    if (!who.person) throw new WorkforceError('forbidden', 'Only organisation members use this method.');
+    const o = input(params);
+    const { chat, member } = who.reads(id(o));
+    checkChatTarget(ctx.services, chat.id, o.chatRef);
+    if (!member || chat.createdBy !== who.id) throw new WorkforceError('forbidden', 'Only the person who started the meeting can change its time here.');
+    if (!isMeeting(chat.settings)) throw new WorkforceError('bad_request', 'Only a meeting has a time.');
+    const when = meetingWhen(o.when, ctx.services.clock.now());
+    ctx.services.chats.update(chat.id, { settings: { when } }, who.id);
+    return { ok: true };
+  });
   table.add('meetings.upcoming', { ...PEOPLE, params: {
     type: 'object',
     description: 'the meetings with a time that have not ended, soonest first: only those the caller reads. until: only ones that start before it (epoch ms).',
@@ -256,12 +288,16 @@ export function register(table: HandlerTable): void {
   table.add('chats.thread', { ...PEOPLE, params: {
     type: 'object',
     description: 'a task\'s room – found, or made with the task\'s people (runtime/tasks/thread.ts); its id is the task\'s (rebuild tasks P6: message threads are gone).',
-    properties: { taskId: { type: 'string', maxLength: 128 } },
+    properties: { taskId: { type: 'string', maxLength: 128 }, taskCreatedAt: { type: 'integer', minimum: 0 } },
     required: ['taskId'],
     additionalProperties: false,
   } }, (params, ctx) => { // a task's room (one the caller reads – a person joins it), its id the task's
     const who = actorOf(ctx);
-    return who.summary(ctx.services.chats.summary(threadOf(ctx.services, id(input(params), 'taskId'), who.id).id));
+    const taskId = id(input(params), 'taskId');
+    if (params.taskCreatedAt !== undefined && params.taskCreatedAt !== ctx.services.tasks.get(taskId)?.createdAt) {
+      throw new WorkforceError('unavailable', 'Waiting for the task list to refresh.');
+    }
+    return who.summary(ctx.services.chats.summary(threadOf(ctx.services, taskId, who.id).id));
   });
   table.add('chats.threadNews', { ...PEOPLE, params: { type: 'object', description: 'The tasks whose room holds lines the caller has not read – the dot on a task.' } }, (_params, ctx) => threadNews(ctx.services, actorOf(ctx).id));
   table.add('chats.members', { ...PEOPLE, params: {

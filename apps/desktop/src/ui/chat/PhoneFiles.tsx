@@ -102,8 +102,8 @@ function useOnAsk(fileId: string) {
     const off = onFileKept((id) => { if (id === fileId) look(); }); // sent from this phone a moment ago
     return () => { alive = false; off(); };
   }, [fileId]);
-  // Asked for once, it comes: also when the connection was away meanwhile.
-  useEffect(() => {
+  // Register before Stop can be tapped: a deferred effect could start the load *after* Stop.
+  useLayoutEffect(() => {
     if (!asked || url) return undefined;
     let alive = true;
     const load = () => {

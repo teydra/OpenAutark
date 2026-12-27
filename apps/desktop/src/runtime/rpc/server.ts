@@ -34,6 +34,7 @@ import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import { chatEvent } from './chat-target.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
+import { callScope } from './call-scope.ts';
 import { withCaller } from './caller.ts';
 import { OwnDevices } from './own-devices.ts';
 import { OwnEvents } from './own-events.ts';
@@ -71,11 +72,6 @@ export interface RpcServerDeps {
 const MAX_INFLIGHT = 64;
 const NEVER = new AbortController().signal;
 
-/** Who makes this one call: the client's scope, with the phone app's mark when its page was on another display (protocol.ts `aside`). It only ever takes something away. */
-function callScope(scope: ClientScope, request: RpcRequest): ClientScope {
-  return request.aside === true && (scope.kind === 'device' || scope.kind === 'person') ? { ...scope, aside: true } : scope;
-}
-
 interface Client extends WorkClient {
   connection: RpcConnection;
   scope: ClientScope;
@@ -104,7 +100,7 @@ export class RpcServer {
   private readonly kept: KeptEvents;
   private offBus: (() => void) | undefined;
   private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
-  private readonly ownEvents = new OwnEvents(() => this.deps.services());
+  private readonly ownEvents = new OwnEvents(() => this.deps.services(), (runId) => this.runAgents.home(runId));
   private readonly ownSettings = new OwnSettings<Client>(() => this.deps.services(), (client, news) => this.send(client, news));
   private readonly work = new RunningWork<Client>({
     clients: this.clients,
@@ -326,7 +322,20 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
-    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    if (this.ownEvents.hides(client.scope, topic, event, data)) {
+      if (event === 'conversation.upserted' && !isPages(client)) {
+        const id = this.ownEvents.withdrawn(client.scope, data);
+        // With the chat's reference: a window removes only the chat it holds under that one.
+        const { chatRef } = data as { chatRef?: string };
+        if (id) this.send(client, { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } });
+      }
+      return;
+    }
+    const original = data;
+    if (event === 'calendar.upserted' || event === 'calendar.removed') {
+      data = this.ownEvents.calendar(client.scope, event, data);
+      if (!data) return;
+    }
     const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
     if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
@@ -354,7 +363,7 @@ export class RpcServer {
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;
     const seen = event === 'settings.updated' ? settingsReply(data as Settings, client.scope)
       : seenBy(client.scope, event, event === 'agent.activity' ? work() : projected);
-    this.send(client, seen === data ? (shared.frame ??= { event, data }) : { event, data: seen });
+    this.send(client, seen === original ? (shared.frame ??= { event, data }) : { event, data: seen });
   }
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */

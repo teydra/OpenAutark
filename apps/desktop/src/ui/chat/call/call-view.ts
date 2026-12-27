@@ -23,11 +23,15 @@ import { negotiated, session, sessionConnection } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { chatUploadGuard, recordKey } from '../composer/record-take.ts';
 import { callLinkLost } from './call-link.ts';
+import { liveCalls } from './call-notices.ts';
+import { memberSeat } from './member-camera.ts';
 import { changed, fingerprint, outSize, PRINT, sourceRect, type Cut } from './call-view-model.ts';
 import { canSharePhoneScreen, openPhoneScreen, type PhoneScreen } from './phone-screen.ts';
 
 interface Binding {
   conversationId: string; callId: string; chatRef: string; author: string; scope: string;
+  /** A camera only for the people of a meeting held on another PC, not an agent share. */
+  seat?: NonNullable<ReturnType<typeof memberSeat>>;
 }
 /** `phone`: the phone app's own capture behind the stream. */
 interface Share extends Binding {
@@ -48,23 +52,37 @@ let round = 0;
 let opening: string | undefined;
 
 /** During a refresh two calls can briefly have the same address. Neither one can inherit a stream. */
-function runningCall(conversationId: string): string | undefined {
-  const calls = liveStates.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
-  return calls.length === 1 ? calls[0].callId : undefined;
+function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'callId' | 'seat'> | undefined {
+  const local = liveStates.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
+  const calls = liveCalls.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
+  if (calls.length > 1 || local.length > 1) return undefined;
+  if (local.length) {
+    const callId = local[0].callId;
+    return calls.some((one) => one.others || one.callId !== callId) ? undefined : { callId };
+  }
+  if (!camera || !calls[0]?.others) return undefined;
+  const seat = memberSeat(conversationId, calls[0].callId);
+  return seat ? { callId: seat.callId, seat } : undefined;
 }
 
 /** A short link break keeps the capture, never the right to announce it, take a picture or send it. */
 export function shareState(binding: Binding): 'gone' | 'paused' | 'ready' {
   const { conversationId, callId, author, scope, chatRef } = binding;
   const who = session.value;
+  const call = runningCall(conversationId, !!binding.seat);
   if (!who?.chatRefs || !callId || !author || !scope || !chatRef || pickedScope() !== scope
     || chatTarget(conversationId)?.chatRef !== chatRef || recordKey(conversationId) !== author
-    || runningCall(conversationId) !== callId) return 'gone';
+    || call?.callId !== callId || call.seat !== binding.seat) return 'gone';
   return callLinkLost.value || negotiated.value !== who ? 'paused' : 'ready';
 }
 
 /** Check the original share again after a wait, including a wait for somebody else's video. */
 export function showing(share: Share, callId: string): boolean {
+  return !share.seat && showingToPeople(share, callId);
+}
+
+/** A linked member sends directly to the meeting, without registering a share on the holder. */
+export function showingToPeople(share: Share, callId: string): boolean {
   return share.callId === callId && callShare.peek() === share && shareState(share) === 'ready';
 }
 
@@ -87,15 +105,15 @@ export async function toggleShare(conversationId: string, kind: CallShareKind): 
 /** A phone's other camera (front or back) in place of the one it shows. */
 export async function flipCamera(conversationId: string): Promise<void> {
   const share = callShare.peek();
-  if (share?.conversationId !== conversationId || share.kind !== 'camera' || !showing(share, share.callId)) return;
+  if (share?.conversationId !== conversationId || share.kind !== 'camera' || !showingToPeople(share, share.callId)) return;
   facing = facing === 'user' ? 'environment' : 'user';
   stopShare(conversationId); // a phone opens one camera at a time
   await startShare(conversationId, 'camera');
 }
 
 async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
-  const callId = runningCall(conversationId), chatRef = chatTarget(conversationId)?.chatRef;
-  const binding = { conversationId, callId: callId ?? '', chatRef: chatRef ?? '', author: recordKey(conversationId), scope: pickedScope() };
+  const call = runningCall(conversationId, kind === 'camera'), chatRef = chatTarget(conversationId)?.chatRef;
+  const binding = { conversationId, ...(call ?? { callId: '' }), chatRef: chatRef ?? '', author: recordKey(conversationId), scope: pickedScope() };
   if (shareState(binding) !== 'ready') {
     toastError(new Error('Waiting for this call to reconnect.'), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
     return;
@@ -174,7 +192,7 @@ function printOf(canvas: HTMLCanvasElement): number[] {
  */
 export async function shownWith(conversationId: string, chatRef?: string): Promise<Attachment[]> {
   const share = callShare.peek();
-  if (!chatRef || !share || share.conversationId !== conversationId || share.chatRef !== chatRef || !share.author) return [];
+  if (!chatRef || !share || share.seat || share.conversationId !== conversationId || share.chatRef !== chatRef || !share.author) return [];
   const target = { conversationId, chatRef };
   const mine = chatUploadGuard(conversationId);
   const cut = callCut.peek() ?? undefined;

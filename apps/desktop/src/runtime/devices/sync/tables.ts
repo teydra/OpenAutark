@@ -18,7 +18,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
-import { mayReadMessage, mayReadTask } from '../../people/access.ts';
+import { linkQuote, settleAllQuotes, settleQuotes } from '../../chat/kept-quotes.ts';
+import { isCeo, mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { writeChat } from './chat-ref.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
@@ -27,6 +28,7 @@ import { TaskRepo } from '../../tasks/repo.ts';
 import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { cardCame } from '../../files/tool-outputs.ts';
 import { chatChanged, chatReplaced } from './chat-hold.ts';
 import { chatStands } from './deleted-chats.ts';
 import { Feed } from './feed.ts';
@@ -43,7 +45,7 @@ import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { holdsDevice } from '../../company/rules.ts';
 import { selfId, syncedFrom } from './home.ts';
 import { tellAgain } from './came-again.ts';
-import { planFrom } from './employee.ts';
+import { planFrom, withdrawnMeeting } from './employee.ts';
 import { whose } from './plan-owner.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -137,9 +139,12 @@ export function compared(table: Table, row: Wire): Wire {
 const exists = (db: Db, table: string, id: unknown) => typeof id === 'string' && Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 
 // A stored file's metadata (id = the bytes' sha256, so a row never changes its content); its use count and text
-// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files.
+// cache are this PC's. Its bytes come when first needed (blobs.ts); each PC clears its own unused files. Another card for
+// bytes that are only a tool's answer here keeps them here, also one that is older than this PC's and is not written.
 const files: Table = {
   name: 'files', skip: ['refs', 'text_preview'], dropsHere: true,
+  write: (row, { s }) => { cardCame(s.db, row); upsert(s.db, 'files', row); },
+  again: (row, { s }) => cardCame(s.db, row),
   drop: () => {},
   emit: () => {},
 };
@@ -157,7 +162,9 @@ const people: Table = {
   write: ({ scopes, manager_id, ...row }, { s }, existed) => {
     const known = existed ? undefined : s.numbers?.userOf(String(row.id));
     if (known && (known.role === 'ceo') !== (json<{ role?: unknown }>(String(scopes), {}).role === 'ceo') && known.ref !== HUMAN_ID) throw new Error('their role was decided anew: the row comes again with it');
+    const wasCeo = existed && isCeo(s.db, String(row.id));
     upsert(s.db, 'people', existed ? row : { ...row, scopes, manager_id });
+    if (!wasCeo && isCeo(s.db, String(row.id))) settleAllQuotes(s);
   },
   // People are revoked; F14: one who never joined is removed – here as on my other PC (row, tokens, open code; person.removed).
   // Removed there while a device was given to them apart (company/give.ts): they are in, so the row stays and goes back.
@@ -185,11 +192,12 @@ const conversations: Table = {
   write: (row, { s }, existed) => {
     const { members, ...conversation } = row;
     const stays = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    // A withdrawal takes no retention preference from here: that local edit could outrank the next invitation.
     const here = existed && !stays ? s.db.get<{ at: number; chat_ref: string }>('SELECT created_at AS at, chat_ref FROM conversations WHERE id = ?', [sqlValue(row.id)]) : undefined;
     const later = !stays && writeChat(s.db, conversation, existed, (chat) => {
       upsert(s.db, 'conversations', chat);
       if (here && here.chat_ref !== chat.chat_ref) s.db.afterCommit(() => chatReplaced(s, String(row.id)));
-    });
+    }, !withdrawnMeeting(row));
     if (here && Number(row.created_at) > Number(here.at)) new Feed(s.db, () => s.clock.now()).bumpChat(String(row.id));
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
@@ -201,6 +209,7 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
+    settleQuotes(s, String(row.id));
     return stays || later ? 'kept' : undefined;
   },
   drop: (id, { s }) => s.chats.remove(id),
@@ -355,15 +364,18 @@ const messages: Table = {
         msgs.moveToSeq(message.id, message.seq);
         convs.advanceReadIfCaughtUp(here.conversationId, message.authorId, message.seq);
       }
+      const linked = linkQuote(s, message, here);
       msgs.update(message);
-      return;
+      return linked ? 'kept' : undefined;
     }
     message.seq = convs.nextSeq(chat.id, Math.max(message.createdAt, chat.lastMessageAt ?? 0), { quiet: message.silent }); // a fresh seq of this PC; a silent line moves no row here either
+    const linked = linkQuote(s, message);
     msgs.insert(message);
     readWaits(s, chat.id, message.id);
     if (ctx.first) s.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND read_seq = ? AND member_id <> ?', [message.seq, chat.id, message.seq - 1, ctx.marks ? HUMAN_ID : '']); // with `marks` the owner's own say what was read
     else if (message.authorKind === 'human') convs.advanceRead(chat.id, message.authorId, message.seq);
     else convs.advanceReadIfCaughtUp(chat.id, message.authorId, message.seq);
+    return linked ? 'kept' : undefined;
   },
   drop: (id, { s }) => {
     const msgs = new MessageRepo(s.db);

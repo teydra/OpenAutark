@@ -24,6 +24,12 @@ export interface Wire {
   o?: string;
   /** A company PC relaying an agent tracks and withholds copies missing their setup. */
   agentSetup?: true;
+  /** A read mark, note or removal can arrive separately from its chat. Not part of the stored row. */
+  chatRef?: string;
+  chatCreatedAt?: number;
+  /** Between a person's PCs: the task behind a room, or the room behind a task. Null: none here. */
+  roomTaskAt?: number | null;
+  roomRef?: string | null;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
   /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */
@@ -46,7 +52,7 @@ export interface Kind {
   name: string;
   /** The kind reads and writes asynchronously (keychain, files): its writes run outside a transaction, one look per key at a time. */
   async?: true;
-  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (pull.ts leftAgainIn). */
+  /** What could not be written or read of it is asked for ever more rarely, not at the link's pace (again-in.ts leftAgainIn). */
   backsOff?: true;
   /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;

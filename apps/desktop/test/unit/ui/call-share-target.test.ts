@@ -7,7 +7,11 @@ import { batch } from '@preact/signals';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
-import { callShare, lookFrames, shownNow, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
+import type { LiveCall } from '../../../src/shared/model/call.ts';
+import { liveCalls } from '../../../src/ui/chat/call/call-notices.ts';
+import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
+import { videoFor, watchPeopleAudio } from '../../../src/ui/chat/call/people-call.ts';
+import { callShare, lookFrames, shownNow, shownWith, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { lastLook, watchShare } from '../../../src/ui/chat/call/share-link.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -20,7 +24,7 @@ const OTHER = 'call_b';
 const chat = (id = CHAT, chatRef = 'ref:a') => ({ id, chatRef }) as (typeof conversations.value)[number];
 const live = (callId: string) => putLive({ callId, conversationId: CHAT, state: 'running', seq: 1 } as CallLiveState);
 const connect = (person = 'per_a', device = 'device_a') => loadSession(async () => ({
-  kind: 'person', secure: true, allowedMethods: [], chatRefs: true, person: { id: person }, device,
+  kind: 'person', secure: true, allowedMethods: ['calls.peers'], chatRefs: true, person: { id: person }, device,
 }) as unknown as SessionInfo);
 const flush = () => new Promise<void>((done) => setImmediate(done));
 
@@ -36,8 +40,14 @@ async function page(t: TestContext) {
   const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
   const announcements: string[] = [];
   const answers: unknown[] = [];
+  const seats: ((joined: boolean | string) => void)[] = [];
+  let relay: Promise<unknown> | undefined;
   let look: (ask: unknown) => void = () => undefined;
   rpc.call = (async (method: string, params: { kind?: string; callId: string }) => {
+    if (method === 'calls.relay' && relay) return relay;
+    if (method === 'calls.peers') return new Promise<unknown>((resolve) => seats.push((joined) => resolve({
+      me: 'momo/device:pc', audio: false, peers: joined ? [{ id: typeof joined === 'string' ? joined : 'kim/device:pc', name: 'Kim' }] : [],
+    })));
     if (method === 'calls.share' && params.kind) announcements.push(params.callId);
     if (method === 'calls.lookFrame') answers.push(params);
     return method === 'calls.share' ? { device: 'pc' } : { taken: true };
@@ -50,7 +60,7 @@ async function page(t: TestContext) {
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   let opened = 0;
   const getUserMedia = async () => { opened++; return stream; };
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Chrome', mediaDevices: { getUserMedia } } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Chrome', mediaDevices: { getUserMedia, getDisplayMedia: getUserMedia } } });
   rpc.status.value = 'open';
   await connect();
   conversations.value = [chat()];
@@ -67,11 +77,161 @@ async function page(t: TestContext) {
     Object.defineProperty(globalThis, 'navigator', navigator);
   });
   return {
-    announcements, answers, track, opened: () => opened,
+    announcements, answers, seats, track, waitForRelay: (p: Promise<unknown>) => { relay = p; }, opened: () => opened,
     start: () => toggleShare(CHAT, 'camera'),
     ask: async (frames = 1) => { look({ callId: CALL, requestId: 7, device: 'pc', by: 'Ava', frames }); await flush(); },
   };
 }
+
+async function member(t: TestContext, kind: SessionInfo['kind'] = 'person', company = false) {
+  const p = await page(t);
+  if (kind !== 'person') await loadSession(async () => ({
+    kind, secure: true, device: 'device_a', chatRefs: true, allowedMethods: ['calls.peers'],
+  }) as SessionInfo);
+  dropLive(CALL);
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+  Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class {} });
+  const updates = t.mock.method(PeopleAudio.prototype, 'update', () => undefined); // no sockets or real media
+  const calls = liveCalls as unknown as { value: LiveCall[] };
+  const row: LiveCall = { callId: CALL, conversationId: CHAT, state: 'running', rowId: 'm', others: true };
+  const meeting = { ...chat(), settings: company ? { room: true } : { meeting: 'restricted' as const }, members: [{ memberId: 'human' }] } as typeof conversations.value[number];
+  conversations.value = [meeting];
+  calls.value = [row];
+  const off = watchPeopleAudio(liveCalls, () => true);
+  t.after(() => {
+    off(); calls.value = [];
+    if (old) Object.defineProperty(globalThis, 'RTCPeerConnection', old);
+    else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
+  });
+  const reply = async (joined: boolean | string) => { p.seats.shift()!(joined); await flush(); };
+  return { ...p, reply, calls, row, meeting, updates };
+}
+
+test('a linked meeting member sends camera to people without announcing or attaching it for agents', async (t) => {
+  const p = await member(t);
+  await p.start();
+  assert.equal(p.opened(), 0, 'seeing the meeting is not a seat');
+  await p.reply(true);
+  await p.start();
+  assert.equal(p.opened(), 1);
+  assert.deepEqual(videoFor(CHAT, CALL), { kind: 'camera', track: p.track });
+  assert.equal(videoFor(CHAT, OTHER), null);
+  await p.ask();
+  assert.deepEqual(p.announcements, []);
+  assert.deepEqual(p.answers, []);
+  assert.equal(await shownNow(CHAT), undefined);
+  assert.deepEqual(await shownWith(CHAT, 'ref:a'), []);
+  assert.deepEqual(await lookFrames(CHAT, 1), []);
+  assert.equal(drawn, 0);
+  p.calls.value = [{ ...p.row, device: 'another device' }];
+  await p.reply(true);
+  assert.equal(videoFor(CHAT, CALL)?.kind, 'camera', 'refresh of the same leg');
+  p.calls.value = [p.row];
+  await p.reply(false);
+  assert.equal(p.track.stopped, true);
+  assert.equal(videoFor(CHAT, CALL), null);
+  await p.start();
+  assert.equal(p.opened(), 1, 'a refusal is not a new seat');
+});
+
+test('a linked seat permits neither a screen nor a camera on conflicting holder state', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  await toggleShare(CHAT, 'screen');
+  live(OTHER);
+  await p.start();
+  assert.equal(p.opened(), 0);
+  assert.deepEqual(p.announcements, []);
+});
+
+test('a linked camera permission expires with the connection that confirmed membership', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  const started = p.start();
+  sessionDisconnected();
+  await connect();
+  await started;
+  assert.equal(p.track.stopped, true);
+  assert.equal(videoFor(CHAT, CALL), null);
+  await p.start();
+  assert.equal(p.opened(), 1);
+});
+
+test('a stale peer list and the old camera permission cannot cross losing and regaining an invitation', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  const started = p.start();
+  p.calls.value = [{ ...p.row, device: 'new list' }];
+  conversations.value = [{ ...p.meeting, members: [] }];
+  conversations.value = [p.meeting];
+  await p.reply(true); // old list
+  await started;
+  assert.equal(p.track.stopped, true);
+  await p.start();
+  assert.equal(p.opened(), 1);
+  assert.equal(callShare.peek(), null);
+  await p.reply(true); // fresh list
+  await p.start();
+  assert.equal(p.opened(), 2);
+});
+
+for (const kind of ['owner', 'device'] as const) {
+  test(`a restricted ${kind} cannot carry camera consent through removal and immediate re-invitation`, async (t) => {
+    const p = await member(t, kind);
+    await p.reply(true);
+    const started = p.start();
+    conversations.value = [{ ...p.meeting, members: [] }];
+    conversations.value = [p.meeting];
+    await started;
+    assert.equal(p.track.stopped, true);
+    assert.equal(videoFor(CHAT, CALL), null);
+    await p.reply(false); // revocation
+    await p.reply(true); // the new invitation
+    await p.start();
+    assert.equal(p.opened(), 2);
+    assert.equal(videoFor(CHAT, CALL)?.kind, 'camera');
+    conversations.value = [{ ...p.meeting, settings: { ...p.meeting.settings, ownOf: 'per_b' } }];
+    assert.equal(videoFor(CHAT, CALL), null, 'the human row changed owners');
+  });
+}
+
+test('a company meeting drops the old camera recipient before waiting for a relay', async (t) => {
+  const p = await member(t, 'owner', true);
+  await p.reply(true);
+  assert.ok(p.updates.mock.calls.some((c) => c.arguments[1]!.some((peer) => peer.id === 'kim/device:pc')));
+  const relay = Promise.withResolvers<void>();
+  p.waitForRelay(relay.promise.then(() => ({})));
+  const before = p.updates.mock.callCount();
+  try {
+    p.calls.value = [{ ...p.row, device: 'old list' }];
+    await p.reply(true); // Kim's old list waits on the same relay
+    p.calls.value = [{ ...p.row, device: 'new list' }];
+    await p.reply('alex/device:pc');
+    await p.start();
+    assert.equal(videoFor(CHAT, CALL)?.kind, 'camera');
+    assert.ok(p.updates.mock.callCount() > before, 'drop Kim now, before Alex connects');
+    assert.deepEqual(p.updates.mock.calls[before]!.arguments[1], []);
+  } finally {
+    relay.resolve();
+    await flush();
+  }
+  const peers = p.updates.mock.calls.slice(before).flatMap((c) => c.arguments[1]!.map((peer) => peer.id));
+  assert.deepEqual(peers, ['alex/device:pc'], 'the late relay cannot bring Kim back');
+});
+
+test('two running calls at a linked address cannot inherit a camera, nor can a replacement', async (t) => {
+  const p = await member(t);
+  await p.reply(true);
+  await p.start();
+  const next = { ...p.row, callId: OTHER };
+  p.calls.value = [p.row, next];
+  assert.equal(p.track.stopped, true);
+  await p.start();
+  p.calls.value = [next];
+  await p.start();
+  assert.equal(p.opened(), 1);
+  assert.equal(videoFor(CHAT, OTHER), null);
+});
 
 test('call B replaces call A at the same number without ever getting A’s camera', async (t) => {
   const p = await page(t);

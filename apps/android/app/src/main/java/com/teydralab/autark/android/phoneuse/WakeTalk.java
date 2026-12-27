@@ -38,7 +38,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         void replaces(String before, String now);
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
          *  call, for "Stopp", until over(). */
-        void call(String chat, String name, String before);
+        void call(String chat, String chatRef, String name, String before);
         /** SpokenTurn.Phone's two for a call wanted on the locked phone. */
         BubbleLock.Calls calls();
         void askCalls();
@@ -147,7 +147,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
-    @Override public void look(boolean last, String action, List<String> among, String about, String after) {
+    @Override public void look(boolean last, String action, List<String> among, List<String> chatRefs, List<String> names, String about, String after) {
         int look = turn.looks();
         boolean amid = turn.amid();
         boolean begun = take.soFar(amid, (words) -> {
@@ -168,6 +168,8 @@ final class WakeTalk implements SpokenTurn.Phone {
             if (!doubt && from == 0 && action == null && after == null && take.hidden()) params.put("called", true);
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
+                if (!chatRefs.isEmpty()) asked.put("chatRefs", chatRefs);
+                if (!names.isEmpty()) asked.put("names", names);
                 if (!about.isEmpty()) asked.put("text", about);
                 params.put("asked", asked);
             }
@@ -258,7 +260,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void sure() { take.meant(); }
 
-    @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
+    @Override public void call(String chat, String chatRef, String name, String before) { host.call(chat, chatRef, name, before); }
 
     @Override public BubbleLock.Calls calls() { return host.calls(); }
 

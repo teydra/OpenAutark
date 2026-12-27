@@ -16,6 +16,9 @@ import { waitsRenamed } from './read-marks.ts';
 import { markEarlier } from './agent-setup.ts';
 import { TABLES } from './tables.ts';
 
+/** Only PCs that exchange lists again before taking renamed rows get this suffix (serve.ts). */
+export const moveOf = (epoch: string): string | undefined => epoch.split('.moved.')[1];
+
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
 export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
 
@@ -158,6 +161,22 @@ export class Feed {
     this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
   }
 
+  /**
+   * The row of `id` went here and no other device needs to hear of it: its line goes too. Only the newest number has to stay
+   * in the list, because a device may hold it as its position; such a line stays as `hereOnly` leaves it. Call it in the
+   * transaction that removes the row, before anything else is noted.
+   */
+  forget(kind: string, id: string): void {
+    const line = this.get(kind, id);
+    if (!line) return;
+    // Where the removal moved the line to a new end, the number before it was the newest: some other line must hold that one.
+    const held = line.gone
+      ? this.db.get('SELECT 1 FROM feed WHERE seq = ?', [line.seq - 1])
+      : this.db.get('SELECT 1 FROM feed WHERE seq > ? LIMIT 1', [line.seq]);
+    if (held) this.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, id]);
+    else this.hereOnly(kind, id);
+  }
+
   /** What hung on `id` here went with it, and `id` is back: the lines of `kinds` stay, but whatever another PC has for them now wins, also under the version they had. */
   giveWay(kinds: readonly string[], id: string): void {
     for (const kind of kinds) this.db.run("UPDATE feed SET gone = 0, l = -1, at = 0, by = '', h = '' WHERE kind = ? AND id = ?", [kind, id]);
@@ -213,6 +232,16 @@ export class Feed {
   }
 
   /**
+   * What a PC's list id ends in once lines took new ids here (serve.ts). A line that PC waits to ask for again is named by
+   * its old id (position.ts), and a renamed line keeps its place: only a read from the start still brings it. Not for a
+   * phone, which keeps its rows by id and would show a renamed one twice.
+   */
+  movedMark(): string {
+    const mark = new KvRepo(this.db).get<string>('sync.feed', 'moved');
+    return mark ? `.moved.${mark}` : '';
+  }
+
+  /**
    * Ids that moved to new numbers (runtime/numbers onMoved). Their lines have the new id already, at their place: the rewrite
    * goes through this table too (restamp.ts). A read mark that waits for its message waits on (read-marks.ts). A chat made at
    * the very time of another one can stand on the other side of it by now, where a round through the chats (chats-first.ts)
@@ -221,6 +250,7 @@ export class Feed {
   renamed(ids: ReadonlyArray<readonly [string, string]>): void {
     this.moves++; // also when nothing here stands under an old id yet: an answer on its way can still name one
     if (!ids.length) return;
+    new KvRepo(this.db).set('sync.feed', 'moved', randomUUID(), this.now()); // also distinct after restoring a backup
     waitsRenamed(this.db, stampMover(movedSources(ids))); // by the numbers: the line a mark waits for is no row here, so `ids` does not name it
     const arrived = new Set(ids.map(([, to]) => to));
     const twins = this.db.all<{ id: string }>('SELECT id FROM conversations WHERE created_at IN (SELECT created_at FROM conversations GROUP BY created_at HAVING COUNT(*) > 1)');
@@ -239,6 +269,24 @@ export class Feed {
       names.push(name);
     };
     const changed = (columns: readonly string[]) => columns.map((column) => `OLD."${column}" IS NOT NEW."${column}"`).join(' OR ');
+    // A removal carries no row. Keep the identity in its feed line (note preserves h), also for
+    // cascades: by the time a child goes, the parent row has already gone but its line is still here.
+    // A task and its room can arrive or leave in either order. Only the gap needs a separate mark.
+    trigger('feed_room_waits', 'BEFORE DELETE ON main.tasks',
+      `INSERT OR REPLACE INTO kv (ns, key, value, updated_at)
+       SELECT 'sync.room', chat_ref, OLD.created_at, feed_now() FROM conversations WHERE id = OLD.id;`);
+    trigger('feed_task_here', 'AFTER INSERT ON main.tasks',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = (SELECT chat_ref FROM conversations WHERE id = NEW.id);");
+    trigger('feed_room_changed', 'AFTER UPDATE OF chat_ref ON main.conversations WHEN OLD.chat_ref <> NEW.chat_ref',
+      "DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;");
+    // A standalone child removal needs the same proof as a cascade, even if the other PC
+    // has since adopted a different opening of this task.
+    const identity = (row: 'OLD' | 'c') => `'chat:' || ${row}.created_at || ':' || ${row}.chat_ref || COALESCE(
+      (SELECT ':' || created_at FROM tasks WHERE id = ${row}.id),
+      (SELECT ':' || value FROM kv WHERE ns = 'sync.room' AND key = ${row}.chat_ref), '')`;
+    trigger('feed_chat_removal', 'BEFORE DELETE ON main.conversations',
+      `UPDATE feed SET h = ${identity('OLD')} WHERE kind = 'conversations' AND id = OLD.id;
+       DELETE FROM kv WHERE ns = 'sync.room' AND key = OLD.chat_ref;`);
     for (const table of TABLES) {
       const key = table.key ?? 'id';
       const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
@@ -246,7 +294,15 @@ export class Feed {
       const columns = all.filter((column) => !skipped.has(column));
       trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
       if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
-      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1));
+      const removed = table.dropsHere ? hereOnly(`'${table.name}'`, `OLD.${key}`) : note(table.name, `OLD.${key}`, 1);
+      // A task can be deleted without ever opening its room. Its own beginning survives in the removal.
+      const taskMark = table.name === 'tasks' ? `UPDATE feed SET h = 'task:' || OLD.created_at WHERE kind = 'tasks' AND id = OLD.id;` : '';
+      const chatMark = table.name === 'messages' || table.name === 'chat_notes'
+        ? `UPDATE feed SET h = COALESCE(
+             (SELECT ${identity('c')} FROM conversations c WHERE c.id = OLD.conversation_id),
+             (SELECT h FROM feed WHERE kind = 'conversations' AND id = OLD.conversation_id AND h GLOB 'chat:*'), '')
+           WHERE kind = '${table.name}' AND id = OLD.${key};` : '';
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, removed + taskMark + chatMark);
       // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
       const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
       this.db.run(

@@ -26,7 +26,7 @@ import { appRanges, findKeys, inHandle } from '../../shared/secrets/token-patter
 import { ownChats, type OwnDeps } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { actorOf } from '../rpc/actor.ts';
-import { checkChatTarget, screenAuthor } from '../rpc/chat-target.ts';
+import { checkChatTarget, screenAuthor, screenReceipt } from '../rpc/chat-target.ts';
 import { id, input, optText } from '../rpc/params.ts';
 import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
@@ -180,15 +180,20 @@ export function addKeysSaved<M extends 'messages.send' | 'messages.edit'>(table:
     const agents = ctx.scope.kind === 'owner' && (ctx.scope.agentId !== undefined || ctx.scope.plugin !== undefined); // a plugin's line is its own too
     // Only the owner's own lines (his window, his phones): a person of the organisation's text never goes into his catalog.
     if (agents || (ctx.scope.kind !== 'owner' && ctx.scope.kind !== 'device') || typeof o.body !== 'string' || !findKeys(o.body).length) return handler(params, ctx);
+    if (method === 'messages.send' && o.chatRef !== undefined && typeof o.conversationId === 'string') {
+      const receipt = screenReceipt(ctx, o.conversationId, o.chatRef, o.clientId);
+      actorOf(ctx).mayAct(o.conversationId);
+      if (receipt) return receipt;
+    }
     const edited = method === 'messages.edit' && typeof o.id === 'string' ? ctx.services.chats.message(o.id) : undefined;
     if (method === 'messages.edit' && !(edited && personalText(edited) && edited.authorId === HUMAN_ID)) return handler(params, ctx);
     const conversationId = edited?.conversationId ?? (typeof o.conversationId === 'string' ? o.conversationId : undefined);
     if (!conversationId || !ctx.services.chats.get(conversationId)) return handler(params, ctx);
     const chatRef = method === 'messages.send' ? o.chatRef : undefined;
     const check = () => {
-      actorOf(ctx).mayAct(conversationId); // another CEO's own chat takes no line from here
-      checkChatTarget(ctx.services, conversationId, chatRef);
       if (chatRef !== undefined) screenAuthor(ctx, chatRef, o.clientId);
+      checkChatTarget(ctx.services, conversationId, chatRef);
+      actorOf(ctx).mayAct(conversationId); // another CEO's own chat takes no line from here
     };
     check();
     return saveKeysIn(ctx.services, o.body, conversationId, chatRef === undefined ? undefined : check).then(({ text }) => {
