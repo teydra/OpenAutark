@@ -9,7 +9,7 @@ import { effect } from '@preact/signals';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { chosenAudio, inputConstraints, microphonePicks, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
-import { GONE_FOR_MS } from './gone-devices.ts';
+import { GONE_FOR_MS, whenEnded } from './gone-devices.ts';
 
 export type OpenMicrophone = (constraints: MediaTrackConstraints) => Promise<Microphone>;
 
@@ -82,11 +82,11 @@ export class ChosenMicrophone {
     const old = this.mic;
     this.mic = next;
     microphoneIn(next.stream, true);
-    next.stream.getAudioTracks?.()[0]?.addEventListener('ended', () => setTimeout(() => {
+    whenEnded(next.stream, () => {
       if (this.closed || this.mic !== next) return;
       this.ended = true;
       void this.follow();
-    }, this.backMs), { once: true });
+    }, this.backMs);
     if (!old) return;
     microphoneIn(old.stream, false);
     old.close();

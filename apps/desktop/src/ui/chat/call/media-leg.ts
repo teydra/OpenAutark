@@ -20,6 +20,7 @@ import { ARRIVAL, CUT_MAX_MS, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
+import { whenEnded } from './gone-devices.ts';
 import type { LegAudio, LegChannel, LegEvents, LegPeer, LevelReader, MediaLegDeps } from './leg-peer.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { MicLine } from './mic-line.ts';
@@ -124,6 +125,7 @@ export class MediaLeg {
     });
     this.going();
     microphoneIn(this.stream, true);
+    this.watchMic(this.stream);
     const pc = d.peer();
     this.pc = pc;
     const audio = d.audio();
@@ -161,6 +163,15 @@ export class MediaLeg {
     void this.deps.call('calls.voiceEvents', { callId: this.callId, events: [event] }).catch(() => undefined); // an older PC drops it
   }
 
+  /** Its microphone ended by itself: the choice is opened again, the default when that one is gone. */
+  private watchMic(stream: MediaStream): void {
+    whenEnded(stream, () => {
+      if (this.stream !== stream || this.closed || this.hung) return;
+      const input = audioChoice().input;
+      void this.setInput(input).catch(() => (input ? this.setInput(undefined) : undefined)).catch(() => undefined);
+    });
+  }
+
   /** Another microphone during the call (remembered for the next one too). */
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
@@ -172,6 +183,7 @@ export class MediaLeg {
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
+    this.watchMic(next);
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
     this.mics.carry(this.pc, next);

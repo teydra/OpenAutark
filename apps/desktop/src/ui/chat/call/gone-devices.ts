@@ -1,12 +1,18 @@
 // During a call, a chosen microphone or speaker that was unplugged gives way to the default, for the agents and the people
 // alike: left alone, it would stay silent. Only what is missing twice, GONE_FOR_MS apart, is unplugged.
-// Owns: that decision, once per change of the devices. Never: the list or the choice (audio-devices.ts), or the switch itself
+// Owns: that decision, once per change of the devices, and hearing that an open microphone ended. Never: the list or the choice (audio-devices.ts), or the switch itself
 // (media-leg.ts setInput / setOutput).
 
 import type { AudioChoice } from './audio-devices.ts';
 
 /** A device that is missing this long is unplugged: a headset leaves the list for a moment when it changes its mode. */
 export const GONE_FOR_MS = 1_000;
+
+/** A microphone that ends by itself (unplugged, or the system's default changed under it) stays silent: `again` runs after a
+ *  moment, longer than leaveGoneDevices takes to go back to the default for a chosen one that stays gone. */
+export function whenEnded(stream: MediaStream, again: () => void, backMs = 2 * GONE_FOR_MS): void {
+  stream.getAudioTracks?.()[0]?.addEventListener?.('ended', () => setTimeout(again, backMs), { once: true });
+}
 
 export interface GoneDeps {
   /** This window talks in a call. */

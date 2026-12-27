@@ -27,7 +27,7 @@ const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
 const ME = 'device:dev_ben';
 
-class FakeTrack { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } clone() { const copy = new FakeTrack(); copy.enabled = this.enabled; return copy; } }
+class FakeTrack extends EventTarget { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } clone() { const copy = new FakeTrack(); copy.enabled = this.enabled; return copy; } }
 class FakeStream {
   readonly tracks = [new FakeTrack()];
   getAudioTracks() { return this.tracks; }
@@ -1007,4 +1007,20 @@ test('media leg: another microphone picked while the voice is renewed is the one
   assert.equal(next.stopped, false);
   m.leg.stop();
   assert.equal(next.stopped, true);
+});
+
+test('media leg: its microphone ends by itself (unplugged) – the choice is opened again, not after a hang-up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const unplug = async () => { h.mics.at(-1)!.stream.tracks[0].dispatchEvent(new Event('ended')); t.mock.timers.tick(2_000); for (let round = 0; round < 10; round++) await Promise.resolve(); };
+  await unplug();
+  assert.equal(h.mics.length, 2);
+  assert.equal(h.peer.replaced.at(-1), h.mics[1].stream.tracks[0], 'what goes out is the new one');
+  await unplug();
+  assert.equal(h.mics.length, 3, 'the new one is watched too');
+  leg.hangUp(0);
+  await unplug();
+  assert.equal(h.mics.length, 3);
 });
