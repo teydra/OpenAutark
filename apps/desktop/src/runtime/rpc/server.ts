@@ -346,7 +346,15 @@ export class RpcServer {
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
-    if (this.ownEvents.hides(client.scope, topic, event, data)) return; // another CEO's own chat
+    if (this.ownEvents.hides(client.scope, topic, event, data)) {
+      if (event === 'conversation.upserted' && !isPages(client)) {
+        const id = this.ownEvents.withdrawn(client.scope, data);
+        // With the chat's reference: a window removes only the chat it holds under that one.
+        const { chatRef } = data as { chatRef?: string };
+        if (id) this.send(client, { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } });
+      }
+      return;
+    }
     const work = () => this.ownEvents.work(client.scope, data as { active: AgentActivity[] });
     if (isPages(client)) { if (pageHears(event, data)) this.send(client, { event, data: seenBy(client.scope, event, event === 'agent.activity' ? work() : data) }); return; } // security/page-calls.ts
     if (event === 'agent.activity' && client.follow) return; // it hears activity.changed (running-work.ts)
