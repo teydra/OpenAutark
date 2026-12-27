@@ -4,6 +4,7 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
+import { isMeeting } from '../../../shared/model/meeting.ts';
 import type { HeaderCell } from '../../lib/header.tsx';
 import { cellClass } from '../../lib/header-model.ts';
 import { callRequest, navigate } from '../../lib/router.ts';
@@ -56,7 +57,8 @@ export function hangUp(conversationId: string, callId?: string): void {
   stopShare(conversationId); // what this device shows ends with its call at the tap
   if (demo) {
     if (!callId) return;
-    if (conversationMap.value.get(conversationId)?.settings.room) demoSeat(callId, false); // a room's meeting goes on for the others
+    const chat = conversationMap.value.get(conversationId);
+    if (chat && isMeeting(chat.settings)) demoSeat(callId, false); // a meeting goes on for the others
     else dropLive(callId);
     return;
   }
@@ -90,13 +92,14 @@ function CallLeave(props: { chat: ConversationSummary }) {
   const button = useRef<HTMLButtonElement>(null);
   const live = liveInChat(props.chat.id);
   const end = () => hangUp(props.chat.id, live?.callId);
-  const endLabel = props.chat.settings.room ? 'Leave meeting' : 'End voice';
+  const meeting = isMeeting(props.chat.settings);
+  const endLabel = meeting ? 'Leave meeting' : 'End voice';
   return (
     <>
       <button ref={button} type="button" class={`icon-button ${LEAVE_CLASS}`} aria-label={endLabel} title={endLabel} onClick={end}>
         <Icon name="phone-disconnect" size={18} />
       </button>
-      {!live && !props.chat.settings.room && <CallCard chat={props.chat} anchor={button} onHangUp={end} />} {/* 3.1.184: a room's meeting has its screen and bar */}
+      {!live && !meeting && <CallCard chat={props.chat} anchor={button} onHangUp={end} />} {/* 3.1.184: a meeting has its screen and bar */}
     </>
   );
 }

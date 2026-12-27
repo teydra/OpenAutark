@@ -5,6 +5,7 @@
 // Owns: that rule and reading its facts. Never: the row's writing, the devices or transport.
 
 import { AUDIO_PORT_LEG, isNobodysKey, isNobodysLeg, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { OpenCall } from './call-members.ts';
 import { quiet } from './call-row.ts';
@@ -35,7 +36,7 @@ export function notedLeave(record: Pick<CallRecord, 'participant' | 'personId' |
 
 export function leaveChat(s: Pick<RuntimeServices, 'chats'>, conversationId: string): LeaveChat {
   return {
-    room: quiet(() => s.chats.get(conversationId)?.settings.room === true, false),
+    room: quiet(() => isMeeting(s.chats.get(conversationId)?.settings ?? {}), false),
     people: quiet(() => s.chats.members(conversationId), []).filter((member) => member.kind === 'human' && member.leftAt === undefined).length,
   };
 }

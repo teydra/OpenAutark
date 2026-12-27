@@ -9,6 +9,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { isSeat } from '../devices/sync/home.ts';
 import { fromCompany } from '../devices/sync/own-room.ts';
+import { isRestricted } from '../../shared/model/meeting.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'bus' | 'log'>;
 
@@ -21,7 +22,8 @@ const missing = (s: Services, id: string): string[] => s.db.all<{ id: string }>(
 
 function invite(s: Services, id: string): void {
   try {
-    if (!s.chats.get(id)?.settings.everyone || (isSeat(s.db) && fromCompany(s.db, id))) return;
+    const settings = s.chats.get(id)?.settings;
+    if (!settings?.everyone || isRestricted(settings) || (isSeat(s.db) && fromCompany(s.db, id))) return;
     const add = missing(s, id);
     if (add.length) s.chats.setMembers(id, { add }, SYSTEM_ID, { quiet: true });
   } catch (error) {

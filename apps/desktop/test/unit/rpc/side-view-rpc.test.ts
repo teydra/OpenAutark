@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from '../../../src/runtime/rpc/handlers/side-view.ts';
+import { register as registerTabs } from '../../../src/runtime/rpc/handlers/side-tabs.ts';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -28,7 +29,8 @@ function linked(company = false) {
 }
 
 const TAB = 'web-2222';
-const OWNER: ClientScope = { kind: 'owner' } as ClientScope;
+const OWNER: ClientScope = { kind: 'owner', person: true };
+const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_bo' };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 const code = (error: unknown) => (error as { code?: string }).code;
 
@@ -94,6 +96,22 @@ test('bad input never leaves this PC; a reply without a state is refused', async
   await assert.rejects(r.run('side.nav', { device: 'dev_b', tab: TAB, url: 'a', action: 'back' }), (error: unknown) => code(error) === 'bad_request');
   assert.equal(r.calls.length, 0);
   await assert.rejects(r.run('side.pull', { device: 'dev_b', tab: TAB }), (error: unknown) => code(error) === 'unavailable');
+});
+
+test("an agent's wf neither steers nor closes a side tab with side.input, side.nav or tabs.set: not here, not on a linked PC", async () => {
+  const r = rig();
+  registerTabs(r.table);
+  const calls: Array<[string, unknown]> = [
+    ['side.input', { tab: TAB, input: { kind: 'key', key: 'w', mods: { ctrl: true } } }],
+    ['side.input', { device: 'dev_b', tab: TAB, input: { kind: 'text', text: 'hi' } }],
+    ['side.nav', { tab: TAB, url: 'example.com' }],
+    ['side.nav', { device: 'dev_b', tab: TAB, action: 'back' }],
+    ['tabs.set', { closed: [TAB] }],
+  ];
+  const token: ClientScope = { kind: 'owner' }; // runtime.json's launch token: no agent named, still not the person
+  for (const scope of [AGENT, token]) for (const [method, params] of calls) await assert.rejects(r.run(method, params, scope), (error: unknown) => code(error) === 'forbidden', method);
+  assert.equal(r.calls.length + r.navs.length, 0, 'nothing ran');
+  await r.run('side.pull', { tab: TAB }, AGENT); // watching stays open to it
 });
 
 test('the owner and a phone on a secure transport reach side.*; a plain LAN phone, a person or a peer do not', () => {

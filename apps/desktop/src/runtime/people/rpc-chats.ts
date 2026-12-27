@@ -60,10 +60,10 @@ function addable(ctx: HandlerContext, person: Person, viewIds: readonly string[]
 }
 
 /** chats.create by a person: whom the new chat holds (see the header) – 'forbidden' without the right to start chats. */
-export function personNewChat(ctx: HandlerContext, person: Person, o: Obj): { agentIds: string[]; humans: boolean; people: string[]; spaceId: undefined } {
+export function personNewChat(ctx: HandlerContext, person: Person, o: Obj, meeting = false): { agentIds: string[]; humans: boolean; people: string[]; spaceId: undefined } {
   if (!person.scopes.startChats) throw new WorkforceError('forbidden', NO_START);
-  const members = addable(ctx, person, [...ids(o, 'agentIds', 50), ...(optIds(o, 'people', 50) ?? [])]);
-  if (!members.agents.length && !members.people.length && !members.owner) bad('agentIds', 'at least one agent or person');
+  const members = addable(ctx, person, [...((meeting ? optIds(o, 'agentIds', 50) : ids(o, 'agentIds', 50)) ?? []), ...(optIds(o, 'people', 50) ?? [])]);
+  if (!meeting && !members.agents.length && !members.people.length && !members.owner) bad('agentIds', 'at least one agent or person');
   return { agentIds: members.agents, humans: members.owner, people: [person.id, ...members.people], spaceId: undefined };
 }
 
