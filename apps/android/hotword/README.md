@@ -259,6 +259,11 @@ The soft calls went through it the same way, with the German recognizer. Of the 
 the words were read, and 23 in doubt; none is lost. Before, 4 of those in doubt counted as certain and one that is certain now did not: the 4 were written down as the
 bare name. When the PC says a clear no to every one it is asked about, 22 of the 309 show nothing at all; before, 20 of the 71 looked at folded away again.
 
+The small recognizer (Canary 180M, the English one of the table), set to German, loses a few: 238 at once, 44 after the look, 22 in doubt, and 5 show nothing although
+the PC is only unsure; before, these 5 started in doubt. With a clear no 27 show nothing, where 27 folded away before. For 4 of the 5 it wrote nothing but single
+letters. Taking such a text as not heard would keep those 4, and would start the phone at 4 more of the 24 breaths and coughs (15 instead of 11); neither the net's
+score nor the voice in the sound tells the two apart. So it stays as it is: a very soft call can be said again, a breath must not start the phone.
+
 0.93 was chosen on these recordings, so they are no test of it; each half of them taken by itself gives the same value (at 0.90, 5 of the 45 "Autark" alone would be answered
 at once instead of 1; at 0.95, 18 more soft calls would have to be looked at first). It belongs to this net, like the numbers above.
 
