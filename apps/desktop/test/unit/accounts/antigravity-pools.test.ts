@@ -11,6 +11,7 @@ import { CheckReadings } from '../../../src/runtime/accounts/check-result.ts';
 import { normalizeAntigravityUsage } from '../../../src/runtime/accounts/limits.ts';
 import { includedAgainAt, withinPlan } from '../../../src/runtime/accounts/paid-lock.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
+import { limitMessage } from '../../../src/runtime/accounts/try-turn.ts';
 import { AccountServiceImpl, type AccountServiceDeps } from '../../../src/runtime/accounts/service.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -101,6 +102,16 @@ test('with paid use off, an empty pool locks only its own models', () => {
   assert.deepEqual([GEMINI, CLAUDE, undefined].map((model) => allowed(reading(100, 100), model)), [false, false, false]);
   assert.equal(includedAgainAt(plan({ limits: reading(100, 23) }), T0, CLAUDE), undefined);
   assert.equal(includedAgainAt(plan({ limits: reading(23, 100) }), T0, CLAUDE), T0 + 5 * DAY);
+  assert.equal(includedAgainAt(plan({ limits: reading(100, 100, T0 + 5 * DAY, T0 + 2 * DAY) }), T0), T0 + 2 * DAY, 'no model named: back with the first pool');
+  assert.equal(includedAgainAt(plan({ limits: { ...reading(23, 23), overageUntil: T0 + HOUR } }), T0, GEMINI), T0 + HOUR);
+});
+
+test('a failed try without a reset of its own names the reset of the pool its model counts against', () => {
+  const said = (limits: Account['limits'], model: string) => limitMessage({ accounts: { get: () => plan({ limits }) } as never, clock: new ManualClock(T0) }, 'acc_agy', {}, model);
+  const both = reading(100, 100, T0 + 2 * HOUR, T0 + 4 * HOUR);
+  assert.notEqual(said(both, GEMINI), said(both, CLAUDE));
+  assert.equal(said(both, GEMINI), said(reading(100, 23, T0 + 2 * HOUR), GEMINI));
+  assert.equal(said(reading(100, 23), CLAUDE), 'Plan limit reached', 'the other pool\'s reset is not this one\'s');
 });
 
 test('a limit the stored reading does not show yet holds the pool of the model that ran, not the account, also after a restart', () => {
