@@ -1,4 +1,5 @@
 // Receipts and questions only. Remove always opens the normal review of this device.
+// Owns: the notices under the person's devices. Never: removes a device by itself.
 import type { MyDevice, MyId } from '../../../shared/model/my-id.ts';
 import { Button } from '../../lib/ui.tsx';
 import { loadedText, loadNews, mine, missedText, warningText } from '../../settings/company-load.ts';

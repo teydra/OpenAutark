@@ -1,5 +1,6 @@
 // A tap waits for exactly one answer on one line. A new line, even to the same holder,
 // needs a new request. No unsolicited grant reaches the folder.
+// Owns: the open asks and their end. Never: chooses a holder or writes a folder.
 import { randomBytes } from 'node:crypto';
 import { codeLink } from '../../../shared/company/index.ts';
 import type { MyLoadNo } from '../../../shared/model/my-id.ts';

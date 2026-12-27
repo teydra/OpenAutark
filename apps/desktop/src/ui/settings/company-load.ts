@@ -1,5 +1,6 @@
 // The PC menu's own-device notices and the words for a press. Names are for display,
 // never for choosing who to ask. No grant or device secret reaches this view.
+// Owns: what the window says about a load, before, during and after it. Never: decides who gets in.
 import { signal } from '@preact/signals';
 import type { MyId, MyLoad, MyLoadResult, MyLoads } from '../../shared/model/my-id.ts';
 import { askMyId } from '../shell/my-id/door.ts';

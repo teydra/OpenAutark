@@ -1,5 +1,6 @@
 // One local press, one company. Only followCompany may create or replace the folder.
 // A new speaker can continue a recent press, never start one from another device's words.
+// Owns: the press from this window to its result. Never: answers another device or joins by code.
 import { followMarkAt, loadingOf, type FollowMark } from '../../../host/company-loading.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { MyLoadNo, MyLoadResult } from '../../../shared/model/my-id.ts';

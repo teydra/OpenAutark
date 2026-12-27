@@ -58,7 +58,6 @@ export class MyIdService {
     onlyAPress(press);
     await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#holder.take({ wait: true })); });
   }
-
   /** Give a tap a short head start over a voluntary change of speaker. Never delay a removal. */
   holdLoad(): () => void {
     const id = Symbol();

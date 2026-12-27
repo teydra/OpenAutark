@@ -1,5 +1,6 @@
 // An agent on this PC gets the same press as the window, not a way to ask for a
 // company key, join code or grant. A name must identify a single offered company.
+// Owns: companies.load_mine. Never: presses where the person's own rule for agents says no.
 import { defineTool } from '../tools/builtin/util.ts';
 import { failure, json, localAgentId, type ToolDef } from '../tools/types.ts';
 import { agentRule, agentsMay } from './agents.ts';
