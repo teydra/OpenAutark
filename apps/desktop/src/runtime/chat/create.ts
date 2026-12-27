@@ -3,7 +3,8 @@
 // (chat/lead.ts pickLead: the explicit choice, else by rule), the initial settings (cleaned – a
 // hidden or app-owned chat is so from its first event on) and the member rows, the person as
 // 'owner' when they started it, and F-52 the people it names (a person who started it as its 'owner'),
-// in one transaction. With several CEOs, a chat one of them starts with one agent names that CEO (own-pair.ts).
+// in one transaction. With several CEOs, a chat one of them starts with one agent names that CEO (own-pair.ts), and so does a
+// restricted meeting with them in it.
 // Owns: those writes. Never: emits events (the chat service announces the new chat).
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -18,6 +19,7 @@ import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { ownChats, type OwnDeps } from './own-pair.ts';
+import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { activePerson } from '../people/repo.ts';
 
 interface CreateDeps {
@@ -42,8 +44,9 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   }
   if (!agentIds.length && !withHuman && !people.length) throw new WorkforceError('bad_request', 'A chat needs at least one member.');
   const title = input.title?.trim() ?? '';
-  // A given id is a task's thread and a voice room is open to all: the company's, nobody's own.
-  const own = withHuman && agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !input.settings?.room
+  // A given id is a task's thread and a voice room is open to all: the company's, nobody's own. A restricted meeting with a
+  // `human` row always says which CEO that is (shared/model/meeting.ts inMeeting).
+  const own = withHuman && (isRestricted(input.settings ?? {}) || (agentIds.length === 1 && !people.length && input.createdBy === HUMAN_ID && input.id === undefined && !input.settings?.system && !isMeeting(input.settings ?? {})))
     ? ownChats(deps) : undefined;
   const id = input.id ?? syncedId(deps.db, 'ch', now, input.createdBy); // identity-sync P4: a new chat's id is a stamp
   const conversation: Conversation = {

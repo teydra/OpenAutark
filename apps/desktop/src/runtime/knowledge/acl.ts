@@ -6,7 +6,7 @@
 // Owns: that rule. Never: ranking or writing.
 
 import type { Db } from '../db/database.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { keepsPrivateNotes } from '../../shared/model/agent-kind.ts';
 
 /** Branch and chat memberships of an agent. */
@@ -44,6 +44,46 @@ function mateRows(db: Db, agentId: string): MateRow[] {
   }));
 }
 
+/**
+ * Every chat and task that comes from a restricted meeting, each with that meeting: the meeting itself, the tasks made in
+ * it, their parts and the tasks made in their rooms, at any depth (a task's room has the task's id). Only an ask's to-do
+ * keeps its chat in `conversation_id`; every other one names it in `source` ('chat:<id>'), and a security request names
+ * the room that asked in its ledger (`askedIn`).
+ */
+const FROM_MEETINGS = `WITH RECURSIVE held(id, meeting) AS (
+    SELECT id, id FROM conversations WHERE json_extract(settings, '$.meeting') IS NOT NULL
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.source = 'chat:' || held.id
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.conversation_id = held.id
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.parent_id = held.id
+    UNION SELECT t.id, held.meeting FROM held JOIN tasks t ON t.created_by = '${SYSTEM_ID}'
+      AND held.id = CASE WHEN json_valid(t.ledger) THEN json_extract(t.ledger, '$.askedIn') END)`;
+/** SQL: the ids of fromMeetings, for a `NOT IN (…)`. */
+export const FROM_MEETING_IDS = `${FROM_MEETINGS} SELECT id FROM held`;
+
+/**
+ * SQL over `runs`: not made in a restricted meeting, one of its tasks or a part of one. A run of a deleted chat no longer
+ * says where it was: whoever writes turns down for others leaves those out too (knowledge/tagger.ts).
+ */
+export const NOT_FROM_MEETING = `COALESCE(conversation_id, '') NOT IN (${FROM_MEETING_IDS})
+  AND COALESCE(task_id, '') NOT IN (${FROM_MEETING_IDS})
+  AND COALESCE(split_id, '') NOT IN (SELECT s.id FROM splits s JOIN split_groups g ON g.id = s.group_id
+    WHERE g.conversation_id IN (${FROM_MEETING_IDS}) OR g.task_id IN (${FROM_MEETING_IDS}))`;
+
+/** The ids of every chat and task that comes from a restricted meeting. */
+export function fromMeetings(db: Db): Set<string> {
+  return new Set(db.all<{ id: string }>(FROM_MEETING_IDS).map((row) => String(row.id)));
+}
+
+/**
+ * A restricted meeting (shared/model/meeting.ts) the agent was not invited to, or a task's room that comes from one and
+ * the agent is not in: what was said or done there is not for it. Without an agent: any of these – what is written down
+ * for everybody.
+ */
+export function shutMeeting(db: Db, chatId: string, agentId = ''): boolean {
+  return db.get(`${FROM_MEETINGS} SELECT 1 FROM held WHERE id = ?
+    AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id IN (held.id, held.meeting) AND m.member_id = ? AND m.left_at IS NULL)`, [chatId, agentId]) !== undefined;
+}
+
 /** The columns of a run (table `runs`) that say whose it is. */
 export interface RunPlace { agent_id: string; conversation_id: string | null; task_id: string | null; split_id: string | null }
 
@@ -58,16 +98,18 @@ export function runReach(db: Db, agentId: string): (run: RunPlace) => string | u
   const mates = namesOf(mateRows(db, agentId).filter((row) => !row.secluded));
   const mySpace = db.get<{ space_id: string | null }>('SELECT space_id FROM agents WHERE id = ?', [agentId])?.space_id;
   const shut = new Set(db.all<{ id: string }>("SELECT id FROM spaces WHERE kind = 'private'").map((row) => row.id).filter((id) => id !== mySpace));
+  const held = fromMeetings(db); // read once: a search asks about many chats and tasks
+  const uninvited = (id: string) => held.has(id) && shutMeeting(db, id, agentId);
   const known = new Map<string, boolean>();
   const once = (key: string, look: () => boolean) => { let open = known.get(key); if (open === undefined) known.set(key, open = look()); return open; };
   const outside = (space: string | null) => space === null || !shut.has(space);
   const chat = (id: string | null) => id === null || once(`chat ${id}`, () => {
     const row = db.get<{ space_id: string | null }>('SELECT space_id FROM conversations WHERE id = ?', [id]);
-    return row !== undefined && outside(row.space_id);
+    return row !== undefined && outside(row.space_id) && !uninvited(id);
   });
   const task = (id: string | null) => id === null || once(`task ${id}`, () => {
     const row = db.get<{ space_id: string | null; conversation_id: string | null }>('SELECT space_id, conversation_id FROM tasks WHERE id = ?', [id]);
-    return row !== undefined && outside(row.space_id) && chat(row.conversation_id);
+    return row !== undefined && outside(row.space_id) && chat(row.conversation_id) && !uninvited(id);
   });
   const part = (id: string | null) => id === null || once(`part ${id}`, () => {
     const row = db.get<{ conversation_id: string | null; task_id: string | null }>('SELECT g.conversation_id, g.task_id FROM splits s JOIN split_groups g ON g.id = s.group_id WHERE s.id = ?', [id]);

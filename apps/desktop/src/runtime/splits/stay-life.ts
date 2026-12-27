@@ -17,7 +17,8 @@
 //                  read: the person saw it and said stop. A pause, or all work stopped, cuts it too, but there nobody said no
 //                  to that work: its lines and notes stay unread, work that goes on from a handover still does, its commands
 //                  end, and the next start has all of that (toPause). Either holds as well where the turn ended by itself
-//                  just before the cut reached it (stop.ts metBy).
+//                  just before the cut reached it (stop.ts metBy). A part that goes on resting after a Stop does so on the PC
+//                  its agent moves to as well, also when that turn is not over yet (restForMove).
 // Owns: those rules and the kv rows 'split.left' (what its ended stays add to a part's result). Never: starts, stops or
 // ends a part (runner.ts and reconcile.ts act on the answers).
 
@@ -34,6 +35,7 @@ import { MOVED_TEXT } from './handover.ts';
 import { endedItself } from './results.ts';
 import { endStay, readAlong, type StayEnd } from './stay-end.ts';
 import { STAY_WAIT, beginStay, dropStay, fellBack, hadRead, quietAt, retask, stayOf, stays, turnRead, type Stay, type StayNote } from './stays.ts';
+import { runsBySplit } from './views.ts';
 
 const LEFT = 'split.left';
 /** One place the part has left. */
@@ -142,6 +144,23 @@ export function toRest(core: SplitCore, split: Split, read?: number): void {
     core.repo.updateSplit(split.id, { status: 'queued', attempts: 0, error: STAY_WAIT });
   });
   if (!core.commands.open(split.id)) core.rest(split); // unloading a session ends what its engine still runs for it
+}
+
+/**
+ * Its agent moves away (`why`) before a turn that a person stopped is over. The other PC hears of the move only and would
+ * run that turn again, so the Stop is settled here first, as after a crash: what the turn was given at its start is read, and
+ * it goes along resting. Its session stays until its lane ends (runner.ts onRunEnd). One that was to end with that turn does
+ * not rest: called back, ended by itself just before, or its place gone. The move takes it along as if nobody had stopped it.
+ */
+export function restForMove(core: SplitCore, split: Split, why: string): void {
+  if (why !== MOVED_TEXT || split.status !== 'running') return;
+  const stay = stayOf(core.deps.db, split.id);
+  if (stay?.stopped === undefined || stay.called !== undefined || placeOf(core, stay) !== 'open') return;
+  if (endedItself(core.deps.runs, runsBySplit(core.deps.runs, [split.id]).get(split.id)?.at(-1))) return;
+  core.deps.db.tx(() => {
+    readUp(core, split.id, undefined, 'rests');
+    core.repo.updateSplit(split.id, { attempts: 0 }); // no turn of it is to run again there (handover.ts takeSplits)
+  });
 }
 
 /** Its turn came to nothing: it has all it had, and rests as before. One on its first piece of work, or on the work of a handover, has that still to do. */

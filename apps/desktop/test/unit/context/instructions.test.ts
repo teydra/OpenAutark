@@ -8,7 +8,7 @@ import { fixture, route } from './fixture.ts';
 import { Context } from '../../../src/runtime/context/service.ts';
 import { promptKey } from '../../../src/runtime/agents/session-key.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
-import { agentPrompt, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
+import { agentPrompt, setAgentText, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
 
 function setup(t: TestContext) {
   const { services, vid, manager, org } = fixture();
@@ -147,4 +147,64 @@ test('legacy overrides remain the bodies; the template never rewrites SYSTEM.md'
   assert.match(prompt().stable, /^# Rules\nPersonal rules\./);
   assert.match(preview(), /# Person\nPersonal role\./);
   assert.equal(services.org.instructions(vid.id), legacy);
+});
+
+test('agent files isolate invalid edits, empty layouts and session keys; deleting resumes inheritance', (t) => {
+  const { dir, services, vid, manager, templates, prompt, preview, view, save } = setup(t);
+  const own = (text: string | null) => setAgentText(services, vid.id, 'instructions', text);
+  const file = templates.agentFile('instructions', vid.id)!;
+  const original = prompt();
+  save('Team');
+  const inherited = promptKey(prompt());
+  const shared = promptKey(prompt(manager));
+  assert.equal(view().agentInstructions!.level, 'company');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{{bad}}');
+  assert.match(view().agentInstructions!.problem!, /inherited/);
+  assert.equal(prompt().stable, 'Team');
+  mkdirSync(path.join(dir, 'includes'));
+  writeFileSync(path.join(dir, 'includes', 'note.md'), 'Literal {{me}}');
+  own('Mine: {{file:note.md}}');
+  assert.equal(readFileSync(file, 'utf8'), 'Mine: {{file:note.md}}\n');
+  const key = promptKey(prompt());
+  assert.notEqual(key, inherited);
+  assert.equal(promptKey(prompt(manager)), shared);
+  assert.equal(view().instructions!.text, 'Team');
+  assert.equal(view().agentInstructions!.level, 'agent');
+  assert.equal(preview(), 'Mine: Literal {{me}}');
+  assert.throws(() => own('{{bad}}'));
+  writeFileSync(file, '{{bad}}');
+  setAgentText(services, manager.id, 'instructions', 'Other');
+  save('New team');
+  assert.equal(preview(manager), 'Other');
+  assert.equal(promptKey(prompt()), key);
+  assert.equal(preview(), 'Mine: Literal {{me}}');
+  assert.match(view().agentInstructions!.problem!, /last valid/);
+  own('');
+  assert.equal(prompt().stable, '');
+  assert.equal(preview(manager), 'Other');
+  own(null);
+  assert.equal(preview(), 'New team');
+  writeFileSync(file, '{{bad}}');
+  assert.equal(preview(), 'New team');
+  own(null);
+  save(null);
+  assert.equal(prompt().stable, original.stable);
+  assert.equal(view().agentInstructions!.level, 'standard');
+  assert.equal(preview(manager), 'Other');
+});
+
+test('agent layout refuses a linked agent folder and does not read local includes there', (t) => {
+  const { dir, services, vid, templates, preview, save } = setup(t);
+  save('Company');
+  const folder = path.dirname(path.dirname(templates.agentFile('instructions', vid.id)!));
+  mkdirSync(path.dirname(folder), { recursive: true });
+  const other = path.join(dir, 'other');
+  mkdirSync(path.join(other, 'prompts'), { recursive: true });
+  writeFileSync(path.join(other, 'prompts', 'instructions.md'), 'Wrong');
+  symlinkSync(other, folder, 'junction');
+  assert.equal(preview(), 'Company');
+  assert.throws(() => setAgentText(services, vid.id, 'instructions', 'Changed'), /real folders/);
+  assert.throws(() => setAgentText(services, vid.id, 'instructions', null), /real folders/);
+  assert.equal(readFileSync(path.join(other, 'prompts', 'instructions.md'), 'utf8'), 'Wrong');
 });
