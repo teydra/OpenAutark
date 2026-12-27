@@ -77,7 +77,7 @@ export function NewMeeting() {
     setBusy(true);
     const agentIds = picked.filter((id) => agents.value.some((agent) => agent.id === id));
     const people = picked.filter((id) => !agentIds.includes(id));
-    const who = access === 'company' ? { agentIds: [], room: true } : { access, agentIds, ...(people.length ? { people } : {}) };
+    const who = access === 'company' ? { access, agentIds: [] } : { access, agentIds, ...(people.length ? { people } : {}) };
     try {
       const chat = await rpc.call('chats.create', { title: title.trim(), ...who, ...(outsideLink ? { outsideLink } : {}) });
       const summary = await rpc.call('chats.get', { id: chat.id }).catch(() => null);

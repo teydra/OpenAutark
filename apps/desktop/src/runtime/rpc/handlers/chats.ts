@@ -153,7 +153,8 @@ export function register(table: HandlerTable): void {
     const members = who.person ? personNewChat(ctx, who.person, o, meeting) : { agentIds: (meeting ? optIds(o, 'agentIds', 50) : ids(o, 'agentIds', 50)) ?? [], spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
     const title = optText(o, 'title', { max: 120, allowEmpty: true });
     if (restricted && !title?.trim()) throw new WorkforceError('bad_request', 'An invite-only meeting needs a title.', { details: { param: 'title' } });
-    const marks: Partial<ConversationSettings> = { ...(room ? { room: true } : {}), ...(restricted ? { meeting: 'restricted' } : {}), ...(link ? { outsideLink: link } : {}) };
+    const everyone = access === 'company'; // chat/everyone.ts: each person is in it and lists it, also who joins later
+    const marks: Partial<ConversationSettings> = { ...(room ? { room: true } : {}), ...(everyone ? { everyone } : {}), ...(restricted ? { meeting: 'restricted' } : {}), ...(link ? { outsideLink: link } : {}) };
     const conversation = chats.create({ title, ...members, createdBy: who.id, ...(meeting ? { settings: marks } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) saidHere(ctx.services, ctx.scope, chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) }));

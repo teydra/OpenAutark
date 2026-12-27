@@ -10,6 +10,7 @@ import { FakeNumbers, OWNER as FIRST } from '../devices/sync-net.ts';
 import { personMayJoin } from '../../../src/runtime/calls/live/calls-chat.ts';
 import { OwnEvents } from '../../../src/runtime/rpc/own-events.ts';
 import { closedBy, meetingUrlOf } from '../../../src/runtime/calls/outside/rights.ts';
+import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -150,4 +151,17 @@ test('the outside link of an invite-only meeting is closed to agents who are not
   assert.equal(closedBy([chat], url, 'ag_in'), undefined);
   assert.equal(closedBy([chat], url, 'ag_out'), chat);
   assert.equal(closedBy([chat], url, 'ag_left'), chat);
+});
+
+test('a new company meeting holds every person, so each one lists it – also who joins later', async () => {
+  const f = await setup();
+  const { r, anna, ben, carla, holds } = f;
+  const off = keepEveryoneIn(f.services);
+  const { id } = await r.owner.call<ConversationSummary>('chats.create', { title: 'All hands', access: 'company', agentIds: [] });
+  for (const person of [anna, ben, carla]) assert.ok(holds(id, person.person.id), person.person.name);
+  assert.ok((await f.listed(anna.client)).includes(id), 'an employee lists it');
+  assert.ok((await f.listed(f.ceo)).includes(id), 'a later CEO lists it');
+  const late = await r.join('Dora Lind');
+  assert.ok(holds(id, late.person.id), 'who joins later');
+  off();
 });

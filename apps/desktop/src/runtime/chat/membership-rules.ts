@@ -2,14 +2,14 @@
 // Owns: the join-by-posting rule and the rule that a meeting's access stays as it was made.
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Conversation, ConversationMember, Message } from '../../shared/model/chat.ts';
+import type { Conversation, Member, Message } from '../../shared/model/chat.ts';
 import { heardThroughPort } from '../../shared/model/call.ts';
 import { isRestricted } from '../../shared/model/meeting.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { invited, type OwnDeps } from './own-pair.ts';
 
 /** Refuses a person who may not post here; true when the line makes its author a member. */
-export function joinsByPosting(s: OwnDeps, conversation: Conversation, members: readonly ConversationMember[], message: Message): boolean {
+export function joinsByPosting(s: OwnDeps, conversation: Conversation, members: readonly Member[], message: Message): boolean {
   if (message.authorKind !== 'human') return false;
   const member = members.some((m) => m.memberId === message.authorId);
   const restricted = isRestricted(conversation.settings);

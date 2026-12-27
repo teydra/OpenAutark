@@ -17,7 +17,7 @@ export function mayJoinOutside(settings: Pick<ConversationSettings, 'outsideAgen
 export const meetingUrlOf = (link: string): string | null => meetingLink(outsideLinkOf(link) ?? link)?.url ?? null;
 
 /** A meeting as closedBy reads it. */
-export interface OutsideChat { id: string; settings?: ConversationSettings; members?: readonly { memberId: string; leftAt?: string }[] }
+export interface OutsideChat { id: string; title?: string; settings?: ConversationSettings; members?: readonly { memberId: string; leftAt?: number }[] }
 
 /** An invite-only meeting this agent is not in: not even its name is for them. */
 export const uninvited = (chat: OutsideChat, agentId: string): boolean =>
