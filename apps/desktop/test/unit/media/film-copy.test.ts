@@ -30,7 +30,6 @@ function setup(t: TestContext, kind: (typeof KINDS)[number]) {
   const files = new Blobs({ db, clock, blobs: paths.blobs, timers, log: s.log });
   t.after(() => { files.cleanup.dispose(); h.cleanup(); });
   const media = new MediaService({ services: () => s });
-  s.media = media;
   s.files = withMediaHook(files, (file, ctx) => media.onFileStored(file, ctx), s.log);
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
