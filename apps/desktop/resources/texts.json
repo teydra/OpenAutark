@@ -79,8 +79,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 4,
-   "sha256": "5f54a7e17b590987e4d292350e8e3d0a036c0b77ed2fed67bb64e2c2b29c2dbf",
+   "v": 5,
+   "sha256": "42ce8ccd05de82d9dbc532b9a0e78e0a78aaadc483f247972bdf01a21faf8c3c",
    "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
@@ -845,9 +845,9 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 4,
-   "sha256": "35829dc5382ce089c7d14a16208426becbbf62ce36cfea8aead40db8338adb78",
-   "minApp": "0.3.76",
+   "v": 5,
+   "sha256": "280d8c5f6219e02764794c86da4e2966674cdfb551f188a1406555407367b866",
+   "minApp": "0.3.77",
    "uses": [
     "agents.split",
     "browser.act",
@@ -871,9 +871,9 @@
    ]
   },
   "skills/skills/pages-and-notepad.md": {
-   "v": 1,
-   "sha256": "e9b8910b851d69f4ca7ef31a41e5413cce6d78849e80ed4ecc388b89995ce9c2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "74ed3eb52e505ddf14c9986b299a8e716fdb397fe30b5c70085a9520a965102b",
+   "minApp": "0.3.77",
    "uses": [
     "knowledge.find",
     "knowledge.open",

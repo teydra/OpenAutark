@@ -32,8 +32,32 @@ function world(t: { after(fn: () => void): void }, rows: Row[]) {
     h.db.run(`INSERT OR REPLACE INTO agents (id, name, avatar, manager_id, person_manager_id, template, mode, created_by, created_at, updated_at)
       VALUES (?, ?, '{}', ?, ?, ?, ?, 'human', ?, ?)`, [row.id, row.id, row.manager ?? null, row.person ?? null, row.template ?? null, row.mode ?? 'general', now, now]);
   }
-  return { h, knowledge };
+  return { h, knowledge, skills: services.skills };
 }
+
+test('the next search finds the corrected method by its own words and no longer finds the discarded one', async (t) => {
+  const { knowledge, skills } = world(t, [{ id: 'ag_head' }, { id: 'ag_else' }]);
+  const by = { agentId: 'ag_head' };
+  const id = 'skill:team/handover';
+  const page = { name: 'team', page: 'handover', ownerAgentId: by.agentId,
+    lesson: { when: 'Resuming interrupted assignments', except: 'A new project kickoff', check: 'A second reader finished without a question.' } };
+  const saved = skills.savePage!({ ...page, text: 'Start with the trailhead.' });
+  const hits = async (term: string, reader = by) => (await knowledge.search(term, 8, reader)).map(hit => hit.id);
+  assert.ok((await hits('trailhead')).includes(id));
+  assert.ok(!(await hits('trailhead', { agentId: 'ag_else' })).includes(id), 'not another branch’s overlay');
+  const hint = (text: string, reader = by) => knowledge.hint(text, { ...reader, conversationId: 'test' });
+  assert.ok((await hint('resuming interrupted assignments'))?.includes(id));
+  assert.ok(!(await hint('resuming interrupted assignments', { agentId: 'ag_else' }))?.includes(id));
+  assert.ok(!(await hint('new project kickoff'))?.includes(id), 'exception is not a trigger');
+  assert.ok(!(await hint('second reader finished'))?.includes(id), 'the check is not a trigger');
+  const next = { ...page.lesson, revises: saved.lessonRevision, when: 'Continuing paused migrations' };
+  skills.savePage!({ ...page, text: 'Start with the checkpoint.', lesson: next });
+  assert.ok(!(await hits('trailhead')).includes(id));
+  assert.ok((await hits('checkpoint')).includes(id));
+  assert.ok(!(await hint('resuming interrupted assignments'))?.includes(id), 'old scope retired');
+  assert.ok((await hint('continuing paused migrations'))?.includes(id));
+  assert.match(knowledge.open(by.agentId, id).text, /A new project[\s\S]*checkpoint[\s\S]*A second reader/);
+});
 
 test('the two team pages are found from the words a person would use', async (t) => {
   const { knowledge } = world(t, [{ id: 'ag_boss', template: 'manager', mode: 'manager' }]);

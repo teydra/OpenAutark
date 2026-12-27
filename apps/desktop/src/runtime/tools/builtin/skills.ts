@@ -13,6 +13,7 @@
 // Never: lets skills grant tool rights or writes into the built-in folder.
 
 import type { ToolContext, ToolDef } from '../types.ts';
+import type { SkillLesson } from '../../contracts.ts';
 import type { SkillInfo } from '../../../shared/model/knowledge.ts';
 import { isCoreFolderName } from '../../agent-core/layout.ts';
 import '../../contracts/agent-core.ts';
@@ -41,16 +42,26 @@ function sharedSkill(args: Record<string, unknown>, skill: ((name: string) => Sk
   return info && info.source !== 'agent' && !info.readOnly ? info.path : undefined;
 }
 
-const saveSkill = defineTool<{ name: string; description?: string; text: string; page?: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
+const saveSkill = defineTool<{ name: string; description?: string; text: string; page?: string; lesson?: SkillLesson; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }>({
   name: 'skills.save',
   oldFields: { body: 'text' },
-  description: "Saves a way of working as my own skill, which my reports see too: for work that comes again, how it is done here and where it goes wrong. The skill named skills shows what makes one steer well. With page, the text becomes one page of the skill instead – my notepad for an exact text, a command or a way that worked – in no prompt, opened by knowledge.open <name>/<page>; beside a built-in or a colleague's skill it is my own page, and their text stays. The same name updates mine, or makes my copy of a built-in or a colleague's skill. With from, a shared entry's documents come along (.md .txt .json .yaml .yml .toml .csv); the answer lists what was left out. Its scripts only with scripts: true, because they are a stranger's code: the security setting asks, and each file's sha256 comes back. A shared skill grants nothing: its front matter (allowed-tools and the rest) is not written, only my own.",
+  description: "Saves a way of working as my own skill, which my reports see too: for work that comes again, how it is done here and where it goes wrong. The skill named skills shows what makes one steer well. With page, the text becomes one page of the skill instead – my notepad for an exact text, a command or a way that worked – in no prompt, opened by knowledge.open <name>/<page>; beside a built-in or a colleague's skill it is my own page, and their text stays. With page and lesson, I keep a checked method as I learn it: text says what failed, what worked and why. I open the same page to improve it. The same skill name without page updates mine, or makes my copy of a built-in or a colleague's skill. With from, a shared entry's documents come along (.md .txt .json .yaml .yml .toml .csv); the answer lists what was left out. Its scripts only with scripts: true, because they are a stranger's code: the security setting asks, and each file's sha256 comes back. A shared skill grants nothing: its front matter (allowed-tools and the rest) is not written, only my own.",
   inputSchema: {
     type: 'object',
     properties: {
-      name: { type: 'string', minLength: 2, maxLength: 64, description: 'lowercase-hyphen.' }, description: { type: 'string', maxLength: 1024, description: 'What it is for and when; written for me when left out. With page: when to open that page.' },
+      name: { type: 'string', minLength: 2, maxLength: 64, description: 'lowercase-hyphen.' }, description: { type: 'string', maxLength: 1024, description: 'What it is for and when; written for me when left out. With page: when to open it. With lesson: the kind of work for a new parent skill.' },
       text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'Markdown, in my own words; with page, stored word for word.' },
       page: { type: 'string', minLength: 1, maxLength: 64, description: 'lowercase-hyphen: the text becomes this page of the skill (a missing skill is made).' },
+      lesson: {
+        type: 'object', additionalProperties: false, required: ['when', 'except', 'check'],
+        description: 'With page. A reusable method, not a preference or a project decision. Its scope shows up on opening the skill.',
+        properties: {
+          when: { type: 'string', minLength: 1, maxLength: 180, description: 'What tells me this case fits.' },
+          except: { type: 'string', minLength: 1, maxLength: 180, description: 'A similar case where it would be wrong.' },
+          check: { type: 'string', minLength: 1, maxLength: 600, description: 'How I verified the result and can check it again.' },
+          revises: { type: 'string', minLength: 16, maxLength: 16, description: 'To improve a lesson: the revision from knowledge.open name/page.' },
+        },
+      },
       modes: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, maxItems: 30, description: 'The modes that list it; [] is all; left out keeps them.' },
       main: { type: 'boolean', description: "true: a main skill in my folder's skills/, always listed in my prompt." },
       from: { type: 'string', minLength: 1, maxLength: 80, description: 'The id of a shared entry it builds on (library:<id>; knowledge.find with public and no query lists them); its documents come along and derived-from records it.' },
@@ -75,6 +86,7 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
   async run(args, ctx) {
     if (inPrivateCall(ctx)) return failure('This is a private phone call, and a skill outlives it for others to read: none is saved from here.');
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(args.name)) return failure('name must be lowercase words joined by hyphens.');
+    if (args.lesson !== undefined && (!args.page || !args.lesson)) return failure('A lesson needs a page and the method I checked.');
     if (args.page !== undefined) return savePage(ctx, args);
     const existing = ctx.services.skills.get(args.name, ctx.agent.id);
     if (args.modes) {
@@ -109,15 +121,15 @@ const saveSkill = defineTool<{ name: string; description?: string; text: string;
 });
 
 /** 2.1.89: skills.save with page – one page of the skill, in my own copy's folder or beside the one I see (skills/service.ts savePage). */
-function savePage(ctx: ToolContext, args: { name: string; description?: string; text: string; page?: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }) {
+function savePage(ctx: ToolContext, args: { lesson?: SkillLesson; name: string; description?: string; text: string; page?: string; modes?: string[]; main?: boolean; from?: string; scripts?: boolean }) {
   const page = (args.page ?? '').trim().replace(/\.md$/i, '');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(page)) return failure('page must be lowercase words joined by hyphens.');
-  if (args.main || args.from || args.scripts || args.modes) return failure('page goes with name, text and description only; main, modes and from belong to the skill itself.');
+  if (args.main || args.from || args.scripts || args.modes) return failure('page goes with name, text and optional description or lesson; main, modes and from belong to the skill itself.');
   const store = ctx.services.skills.savePage?.bind(ctx.services.skills);
   if (!store) return failure('Pages cannot be saved in this runtime.');
   try {
-    const saved = store({ name: args.name, page, text: args.text, description: args.description, ownerAgentId: ctx.agent.id });
-    return json({ ok: true, name: saved.skill, page: saved.name, file: saved.file, opens: `knowledge.open ${saved.skill}/${saved.name}`, ...(saved.created ? { created: `the skill ${saved.skill} was new and is now mine` } : {}) });
+    const saved = store({ name: args.name, page, text: args.text, description: args.description, ownerAgentId: ctx.agent.id, ...(args.lesson ? { lesson: args.lesson } : {}) });
+    return json({ ok: true, name: saved.skill, page: saved.name, file: saved.file, ...(saved.lessonRevision ? { revision: saved.lessonRevision } : {}), opens: `knowledge.open ${saved.skill}/${saved.name}`, ...(saved.created ? { created: `the skill ${saved.skill} was new and is now mine` } : {}) });
   } catch (error) {
     return failure((error as Error).message);
   }

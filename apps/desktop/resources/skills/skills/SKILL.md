@@ -9,7 +9,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77
 -->
 
 # Writing skills, memories and briefs
@@ -22,6 +22,15 @@ That reader continues my text: every word of mine stands in its context for all 
 right ones move it to where the typical mistake is not made; a vague one – "good", "careful", "high quality" – moves
 it nowhere, because the middle is where it was going anyway. So before I write I ask what this reader would do without
 my text, and I write for the difference.
+
+## While I work
+A correction shows me what I missed. I fix the job first. If I can show why a different method works, I keep
+that improvement while the evidence is in front of me. What would let another reader get the next case right
+without asking again? I look for the skill and page first. With `skills.save`, `name` names the work, `page`
+the case, `text` the mistake and the better method with its reason. `lesson` holds `when` it fits, `except`
+where it doesn't and `check` how I proved it. Example and revisions: `knowledge.open skills/pages-and-notepad`.
+Next time I open the matching page, compare the reason with today's case and check the new result. A better
+answer replaces the old one on that page. A different case can live beside it.
 
 ## What steers well
 - How the mistake happens, so the reader catches it itself. A capable reader that knows why its usual version goes
@@ -89,9 +98,9 @@ comes back, my text has not said it yet.
 
 **Memories** are the record: facts, references, what happened – written often, short and dated, so the next turn knows
 what this one learned. A description is optional and helps the reader choose when there is a lot to choose from; a short
-note needs none. A lesson I checked and will meet again gets one note – when it comes up, what went wrong, how I check
-it, with its source – and the next lesson on it updates that note. A correction for one job stays in its chat (the
-chat's tagged notes keep it findable); one the person states for good goes to their references (`knowledge.open memory/references`).
+note needs none. A fact or preference gets one note with its source, updated as it changes. A decision about
+one project stays with that project, a correction for one job in its chat. What the person states for good goes
+to their references (`knowledge.open memory/references`). I strip private details out of reusable methods.
 
 Where it lives decides who sees it: my own folder reaches me and everyone below me, the shared one everybody.
 
