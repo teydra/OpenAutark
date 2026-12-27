@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen, closeFloating } from '../../../src/ui/lib/back-layers.ts';
-import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, thingHere, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { chatPanel, openMemberProfile, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
@@ -213,6 +213,7 @@ test('removing a person goes back to the directory behind the profile, never twi
 });
 test('removal after native Back clears only the removed profile’s Settings return', (t) => {
   const { back } = phoneHistory(t, { view: 'calls' }, { android: true });
+  thingHere('person', 'per_one'); // a person again: the test above removed them
   go.person('per_one');
   go.settings();
   back(closeSettings);

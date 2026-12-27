@@ -24,12 +24,12 @@ import type { Account, ModelInfo, UsageSummary } from '../../shared/model/provid
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { desktopPort, rpc, RpcError } from './rpc.ts';
-import { route } from './router.ts';
+import { foundGone, route, thingGone, thingHere } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow, endOfToday } from '../../shared/model/todo-later.ts';
-import { loadPeople, personName } from './people.ts';
+import { loadPeople, people, personName } from './people.ts';
 import { pluginLabel } from './plugin-author.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
@@ -121,7 +121,15 @@ export function upsertById<T extends { id: string }>(list: Signal<T[]>, item: T)
 
 export function removeById<T extends { id: string }>(list: Signal<T[]>, id: string): void {
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
+  // a removed chat or agent: Back passes its screens from now on (router.ts)
+  if ((list as unknown) === conversations) thingGone('chat', id);
+  else if ((list as unknown) === allAgents) thingGone('agent', id);
 }
+
+// whatever a list holds is there, however it came in (an event, a load, the phone's copy): joined again, it opens again
+effect(() => { for (const chat of conversations.value) thingHere('chat', chat.id); });
+effect(() => { for (const agent of allAgents.value) thingHere('agent', agent.id); });
+effect(() => { for (const person of people.value) thingHere('person', person.id); });
 
 /** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
 export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
@@ -165,7 +173,7 @@ export function ensureConversation(id: string): Promise<ConversationSummary | un
   if (!request) {
     request = rpc.call('chats.get', { id })
       .then((chat) => upsertChat(chat), (error: unknown) => {
-        if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
+        if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) { foundGone('chat', id); return undefined; }
         throw error;
       })
       .finally(() => { fetching.delete(id); });

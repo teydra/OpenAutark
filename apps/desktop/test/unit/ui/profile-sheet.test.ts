@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
   'lib/store.ts': `import { signal } from '@preact/signals';
     export const isMobile = signal(true); export const settings = signal({ profile: { name: 'Sam' } }); export const usage = signal([]);
     export const agents = signal([]); export const knownAgentMap = signal(new Map());`,
-  'lib/router.ts': `export const went = []; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
+  'lib/router.ts': `export const went = []; export const thingGone = () => {}; export const go = { settings: (section) => went.push(section ?? 'settings') };`,
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';

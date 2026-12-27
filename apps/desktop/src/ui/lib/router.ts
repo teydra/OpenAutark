@@ -20,7 +20,8 @@
 // Back is the browser's history (back): every screen the person was on stays behind the next one, so one Back – the system's,
 // a header arrow – shows the screen they came from. Only with none behind (a link into a page just opened, a restart) Back
 // walks one step up instead (upFrom), in place, until the Tasks page, where nothing is left. A screen whose thing is gone (a
-// deleted chat) leaves the history right behind too (leaveGone).
+// deleted chat) leaves the history right behind too (leaveGone), and one further back is stepped over when Back reaches it
+// (thingGone, foundGone).
 // Owns: the current route signal, parsing/formatting, navigation, in-app link clicks and back.
 // Never: loads data – views react to the route themselves.
 
@@ -162,6 +163,58 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
   return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
 }
 
+/** What a screen can be about that may go away: a chat (its meeting too), a task, an agent, a person. */
+export type Thing = 'chat' | 'task' | 'agent' | 'person';
+const goneThings = new Set<string>(); // 'chat:<id>', …: deleted, left or no longer this person's to see
+
+/** True for a screen of a thing this window knows to be gone. */
+export function isGoneScreen(at: Route): boolean {
+  const is = (kind: Thing, id: string | undefined) => id !== undefined && goneThings.has(`${kind}:${id}`);
+  switch (at.view) {
+    case 'chat': return is('chat', at.id);
+    case 'meeting': return is('chat', at.chat);
+    case 'calls': return is('chat', at.chat) || is('chat', at.settings);
+    case 'tasks': return is('task', at.task);
+    case 'team': return is('agent', at.agentId) || is('person', at.personId);
+    default: return false;
+  }
+}
+
+/** It was removed (the company's word, or this window's own step): Back passes its screens from now on. The one shown stays. */
+export function thingGone(kind: Thing, id: string): void { goneThings.add(`${kind}:${id}`); }
+
+/** It is there (again): joined once more, restored, or only now received. */
+export function thingHere(kind: Thing, id: string): void { goneThings.delete(`${kind}:${id}`); }
+
+/** A screen asked for it and there is none. News to the window: a Back that has just landed there goes on. */
+export function foundGone(kind: Thing, id: string): void {
+  if (goneThings.has(`${kind}:${id}`)) return;
+  thingGone(kind, id);
+  if (cameFrom !== undefined && isGoneScreen(route.value)) passOn();
+}
+
+let cameFrom: string | undefined; // the screen the last Back left; undefined after any other way to the screen shown
+let passing = false; // a Back is under way over entries that are not to be shown
+
+/** The history moved to an entry of ours: show it, unless its thing is gone. */
+function traveled(): void {
+  const at = parseRoute(location.hash);
+  if (leaving !== undefined) { if (!isGoneScreen(at)) route.value = at; return; } // leaveGone takes its own steps
+  cameFrom = passing ? cameFrom : formatRoute(route.value);
+  // after a step over a gone screen, the screen the Back left would seem like no Back at all
+  if (isGoneScreen(at) || (passing && formatRoute(at) === cameFrom)) passOn();
+  else { passing = false; route.value = at; }
+}
+
+/** One more Back; with nothing behind, the nearest step up that is neither gone nor the screen the Back left. */
+function passOn(): void {
+  if (canGoBack()) { passing = true; history.back(); return; }
+  const left = cameFrom;
+  let up = upFrom(parseRoute(location.hash));
+  while (up && (isGoneScreen(up) || formatRoute(up) === left)) up = upFrom(up);
+  navigate(up || { view: 'tasks' }, { replace: true });
+}
+
 /** A new screen: its own history entry, so Back returns to this one. `replace` shows it in this entry's place. */
 export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
   const next = requested.view === 'settings' ? settingsRoute(requested.section, requested.entry)
@@ -169,6 +222,8 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
     : requested;
   const hash = formatRoute(next);
   const current = route.value;
+  cameFrom = undefined;
+  passing = false;
   if (current.view !== 'settings') lastWorkRoute = current;
   if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
   // the screen already shown, also by the bare start address: a second entry would make one Back seem dead
@@ -230,17 +285,22 @@ export function leaveGone(to: Route, isGone: (at: Route) => boolean): void {
   const state = history.state as Record<string, unknown> | null;
   if (state && state === leaving) return; // told twice (the click and the company's update): one step back is under way
   const behind = typeof state?.[BEHIND] === 'string' ? state[BEHIND] : undefined;
-  const leave = state?.['autark-layer'] === true || (behind !== undefined && (behind === formatRoute(to) || isGone(parseRoute(behind))));
-  if (!leave || !canGoBack()) { navigate(to, { replace: true }); return; }
+  const before = behind === undefined ? undefined : parseRoute(behind);
+  const leave = state?.['autark-layer'] === true || (before !== undefined && (behind === formatRoute(to) || isGone(before) || isGoneScreen(before)));
+  if (!leave || !canGoBack()) { leaving = undefined; navigate(to, { replace: true }); return; }
   // after the router's and the layers' own listeners: route.value is the entry gone back to
-  window.addEventListener('popstate', () => { if (formatRoute(route.value) !== formatRoute(to)) leaveGone(to, isGone); }, { once: true });
+  window.addEventListener('popstate', () => {
+    if (formatRoute(route.value) === formatRoute(to)) leaving = undefined;
+    else leaveGone(to, isGone);
+  }, { once: true });
   leaving = state;
   history.back();
 }
-let leaving: unknown; // the entry leaveGone is stepping back from
+let leaving: unknown; // the entry leaveGone is stepping back from, until it has arrived
 
 /** Removal can finish on the profile or after Back has already opened Settings. */
 export function personRemoved(personId: string): void {
+  thingGone('person', personId);
   const current = route.value;
   if (current.view === 'team' && current.personId === personId) leaveGone(teamDirectory(), (at) => at.view === 'team' && at.personId === personId);
   if (lastWorkRoute.view === 'team' && lastWorkRoute.personId === personId) lastWorkRoute = lastWorkspace;
@@ -249,7 +309,7 @@ export function personRemoved(personId: string): void {
 /** Goes back where that place is right behind: a second entry for it would make its own Back or × open Settings again. */
 export function closeSettings(): void {
   if (route.value.view === 'settings' && canGoBack() && (history.state as Record<string, unknown>)[WORK_BEHIND] === formatRoute(lastWorkRoute)) history.back();
-  else navigate(lastWorkRoute.view === 'settings' ? { view: 'tasks' } : lastWorkRoute);
+  else navigate(lastWorkRoute.view === 'settings' || isGoneScreen(lastWorkRoute) ? { view: 'tasks' } : lastWorkRoute);
 }
 
 export function toggleSettings(): void {
@@ -326,12 +386,20 @@ function arrived(from = ''): void {
 export function startRouter(): void {
   takeCallRoute(location.hash);
   if (!history.state) history.replaceState({ [ENTRY]: true }, '', location.hash);
-  window.addEventListener('popstate', () => { route.value = parseRoute(location.hash); });
+  // an entry without a mark is new (a link); Back and Forward land on marked ones
+  window.addEventListener('popstate', () => {
+    if (history.state) { traveled(); return; }
+    cameFrom = undefined;
+    passing = false;
+    route.value = parseRoute(location.hash);
+  });
   window.addEventListener('hashchange', (event) => {
     takeCallRoute(location.hash);
-    // an entry without a mark is new; Back and Forward land on marked ones
-    if (!history.state) arrived((event as { oldURL?: string } | undefined)?.oldURL?.match(/#.*/)?.[0]);
-    route.value = parseRoute(location.hash);
+    const opened = !history.state;
+    if (opened) arrived((event as { oldURL?: string } | undefined)?.oldURL?.match(/#.*/)?.[0]);
+    const at = parseRoute(location.hash);
+    // what a tap opens is shown, gone or not (the screen says so); a gone entry of the history is not
+    if (opened || (!passing && !isGoneScreen(at))) route.value = at;
   });
 }
 

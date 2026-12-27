@@ -9,10 +9,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as router from '../../../src/ui/lib/router.ts';
 import { readToken } from '../../../src/ui/lib/rpc-token.ts';
-import { route } from '../../../src/ui/lib/store.ts';
+import { allAgents, conversations, removeById, route, upsertById } from '../../../src/ui/lib/store.ts';
+import { dropTask } from '../../../src/ui/lib/task-map.ts';
+import { dropPerson } from '../../../src/ui/lib/people.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
+import { addBackLayer, closeBackLayer } from '../../../src/ui/lib/back-layers.ts';
 
-const { back: headerBack, canGoBack, formatRoute, go, leaveGone, navigate, parseRoute, personRemoved, showsChat, startRouter, teamDirectory } = router;
+const { back: headerBack, canGoBack, closeSettings, formatRoute, foundGone, go, leaveGone, navigate, parseRoute, personRemoved, showsChat, startRouter, teamDirectory } = router;
 
 const source = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
 /** PhoneRoutes.opening: the script the Android app runs for a link its page has only just loaded for. */
@@ -260,4 +263,139 @@ test('with nothing behind, an agent\'s activity, context and split go up to the 
   for (const at of ['#/team/ag_1/activity', '#/team/ag_1/context', '#/team/ag_1/split/sp_1']) {
     assert.equal(formatRoute(router.upFrom(parseRoute(at)) || parseRoute('')), '#/team/ag_1', at);
   }
+});
+
+// A thing that goes while its screen lies further back than directly behind: each through the door the app takes, from an
+// event or from this window's own step (store.ts removeById, task-map.ts dropTask, people.ts dropPerson).
+const further: { kind: string; show: (id: string) => void; path: (id: string) => string; remove: (id: string) => void }[] = [
+  { kind: 'chat', show: (id) => go.chat(id), path: (id) => `#/chat/${id}`, remove: (id) => removeById(conversations, id) },
+  { kind: 'meeting', show: (id) => navigate({ view: 'meeting', chat: id }), path: (id) => `#/meeting/${id}`, remove: (id) => removeById(conversations, id) },
+  { kind: 'task', show: (id) => navigate({ view: 'tasks', task: id }), path: (id) => `#/tasks/${id}`, remove: (id) => dropTask(id) },
+  { kind: 'agent', show: (id) => go.agent(id), path: (id) => `#/team/${id}`, remove: (id) => removeById(allAgents, id) },
+  { kind: 'person', show: (id) => navigate({ view: 'team', personId: id }), path: (id) => `#/team/person/${id}`, remove: (id) => dropPerson(id) },
+];
+
+for (const { kind, show, path, remove } of further) {
+  for (const [how, press] of [['the system\'s Back', autarkBack], ['a header arrow', headerBack]] as const) {
+    test(`${how} steps over a ${kind} removed further back, never showing it`, (t) => {
+      const view = webView(t);
+      const id = kind === 'task' ? `task_gone${press.name.toLowerCase()}00` : `gone_${kind}_${press.name}`; // a task's address takes a task id only
+      navigate({ view: 'chats' });
+      show(id);
+      go.settings('devices');
+      navigate({ view: 'calls' });
+      assert.equal(view.seen.hashes[2], path(id));
+      remove(id);
+      assert.deepEqual(walk(press), ['#/settings/devices', '#/chats', '#/tasks']);
+      assert.equal(view.seen.left, 0);
+    });
+  }
+}
+
+/** A browser goes back only after the caller is done: the steps of one Back land one by one. */
+function later(view: ReturnType<typeof webView>): () => void {
+  const real = view.history.back;
+  const queued: (() => void)[] = [];
+  view.history.back = () => { queued.push(real); };
+  return () => { for (let step = queued.shift(); step; step = queued.shift()) step(); };
+}
+
+test('several removed chats in a row are one Back, also where each step lands later', (t) => {
+  const view = webView(t);
+  const land = later(view);
+  navigate({ view: 'chats' });
+  go.chat('ch_row1');
+  go.chat('ch_row2');
+  go.chat('ch_row3');
+  removeById(conversations, 'ch_row1');
+  removeById(conversations, 'ch_row2');
+  assert.equal(autarkBack(), true);
+  assert.equal(here(), '#/chat/ch_row3', 'nothing removed is shown on the way');
+  land();
+  assert.equal(here(), '#/chats');
+  assert.equal(view.seen.at, 1);
+});
+
+test('a removed chat between two visits of a list leaves no Back that seems dead', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_twice');
+  navigate({ view: 'chats' });
+  removeById(conversations, 'ch_twice');
+  assert.deepEqual(walk(), ['#/tasks']);
+});
+
+test('the chat the app started on, removed since, is replaced by the step up: Back never leaves the app on the way', (t) => {
+  const view = webView(t, '#/chat/ch_first');
+  go.settings('devices');
+  removeById(conversations, 'ch_first');
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+  assert.equal(view.seen.left, 0);
+});
+
+test('a removal this window never heard of: Back goes on as soon as the screen learns that there is nothing', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_unheard');
+  go.settings('devices');
+  assert.equal(autarkBack(), true);
+  assert.equal(here(), '#/chat/ch_unheard');
+  foundGone('chat', 'ch_unheard'); // store.ts ensureConversation: not_found or forbidden
+  assert.equal(here(), '#/chats');
+  assert.deepEqual(walk(), ['#/tasks']);
+});
+
+test('a removed chat that a tap asks for is shown, to say that it is gone; only Back passes it', (t) => {
+  const view = webView(t);
+  navigate({ view: 'chats' });
+  removeById(conversations, 'ch_tapped');
+  view.link('#/chat/ch_tapped'); // an old notification
+  assert.equal(here(), '#/chat/ch_tapped');
+  foundGone('chat', 'ch_tapped');
+  assert.equal(here(), '#/chat/ch_tapped');
+  go.settings('devices');
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+});
+
+test('leaving the chat on screen passes an earlier removed one behind it too', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_behind');
+  go.chat('ch_shown');
+  removeById(conversations, 'ch_behind');
+  removeById(conversations, 'ch_shown');
+  leaveGone({ view: 'tasks' }, showsChat('ch_shown'));
+  assert.equal(here(), '#/tasks');
+  assert.deepEqual(walk(), ['#/chats', '#/tasks']);
+});
+
+test('closing Settings after its chat was removed does not open it again', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_closed');
+  go.settings();
+  removeById(conversations, 'ch_closed');
+  closeSettings();
+  assert.equal(here(), '#/chats');
+});
+
+test('joined again, a chat is behind Back again', (t) => {
+  webView(t);
+  navigate({ view: 'chats' });
+  go.chat('ch_again');
+  go.settings('devices');
+  removeById(conversations, 'ch_again');
+  upsertById(conversations, { id: 'ch_again', kind: 'group', title: 'Again', memberIds: [] } as never);
+  t.after(() => { conversations.value = []; });
+  assert.deepEqual(walk(), ['#/chat/ch_again', '#/chats', '#/tasks']);
+});
+
+test('the header\'s search field is under what lies over it: one Back closes the menu, the next the search', (t) => {
+  const open = new Set(['search', 'menu']);
+  t.after(addBackLayer({ open: () => open.has('search'), close: () => { open.delete('search'); }, under: true }));
+  t.after(addBackLayer({ open: () => open.has('menu'), close: () => { open.delete('menu'); } }));
+  closeBackLayer();
+  assert.deepEqual([...open], ['search']);
+  closeBackLayer();
+  assert.deepEqual([...open], []);
 });
