@@ -92,6 +92,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
       };
       window.app = { deviceList, people, route, session, settings, usage, companyList };
       if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); isMobile.value = true; }
+    window.narrowWindow = () => { isMobile.value = true; }; // a PC window narrow enough for the phone's frame
       rpc.status.value = 'open';
       window.show = () => render(h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}), h(PanelHost, {})), document.getElementById('root'));
     ` },
@@ -493,6 +494,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await none.button('Add a company').count(), 0);
     assert.equal(await none.page.getByRole('menuitem', { name: /^Settings/ }).count(), 1);
     await none.shoot('pc-no-list');
+    await none.page.evaluate(() => window.narrowWindow()); // its gear has no room at 400 px (plan-rings.css): the row stays
+    assert.equal(await none.page.getByRole('menuitem', { name: /^Settings/ }).count(), 1);
     assert.deepEqual(none.errors, []);
 
     // On a real PC the list always has the open company; while it is read, or when that failed, the plus is there all the same.

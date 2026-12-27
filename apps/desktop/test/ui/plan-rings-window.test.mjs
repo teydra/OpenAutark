@@ -16,7 +16,7 @@ const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : 
 /** What the frame draws besides its top row, as stand-ins. */
 const FRAME = {
   './views.ts': `import { h } from 'preact';
-    const TITLES = { chats: 'Chats', calls: 'Calls', settings: 'Settings' };
+    const TITLES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' }; // the longest real title
     export const phoneView = (at) => ({ key: at.view, pushed: false, title: TITLES[at.view] ?? 'Chats', back: at.view === 'settings' ? 'tasks' : undefined,
       header: at.view === 'calls' ? () => ({ cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
@@ -40,6 +40,8 @@ const frame = {
     esbuild.onLoad({ filter: /.*/, namespace: 'frame' }, ({ path: at }) => ({ contents: FRAME[at], loader: 'js', resolveDir: root }));
   },
 };
+
+const NAMES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' };
 
 test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }, async (t) => {
   const bundle = (options) => build({
@@ -183,13 +185,26 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       await page.evaluate((to) => { window.hasPane = true; window.go(to); }, view);
       // the words themselves are what an ellipsis cuts, not the box around them
       const title = page.locator('.mobile-top .frame-header-text');
-      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, view[0].toUpperCase() + view.slice(1));
+      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES[view]);
       if (view !== 'settings') await page.getByRole('button', { name: 'Browser' }).waitFor();
       await shoot(`title-${view}`);
       await fits(page, 360);
       assert.ok(await title.evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
       assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), rings);
       assert.equal(await page.locator('.mobile-top [data-cell=settings]').count(), gear);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // the phone without its PC's tabs: the Meetings row has its own New call cell and the plans, the longest title there is
+  for (const width of [390, 360, 320]) {
+    await t.test(`meetings without a PC: the title is whole at ${width}px`, async () => {
+      const { page, errors, shoot } = await start(PLANS, width);
+      await page.evaluate(() => window.go('calls'));
+      await page.getByRole('button', { name: 'New call' }).waitFor();
+      await shoot(`meetings-${width}`);
+      await fits(page, width);
+      assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'the title is not cut');
       assert.deepEqual(errors, []);
     });
   }
@@ -205,7 +220,7 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
         window.go(to);
       }, view);
       await page.getByRole('button', { name: 'Browser' }).waitFor();
-      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, view[0].toUpperCase() + view.slice(1));
+      await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES[view]);
       await shoot(`desktop-400-${view}`);
       await fits(page, 400 - 138);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
@@ -216,6 +231,7 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
         return [b.left + b.width / 2 - a.left - a.width / 2, b.top + b.height / 2 - a.top - a.height / 2];
       });
       assert.ok(off.every((by) => Math.abs(by) <= 0.5), `the picture is off by ${off} px`);
+      assert.equal(await page.getByRole('button', { name: 'Settings', exact: true }).count(), 0); // in the account menu there
       assert.deepEqual(errors, []);
     });
   }

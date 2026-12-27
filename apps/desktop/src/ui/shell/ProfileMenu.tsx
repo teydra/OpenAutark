@@ -281,7 +281,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           <BarLine onAdd={my.top ? undefined : add} />
         </>}
         view={account ? <AccountView onBack={my.back} onUsers={onUsers} onJoin={onJoin} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
-        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(isMobile.value ? [] : [settingsSection()])]}
+        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(isMobile.value && platform !== 'desktop' ? [] : [settingsSection()])]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}
