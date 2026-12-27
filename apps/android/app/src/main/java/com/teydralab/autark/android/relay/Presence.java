@@ -10,8 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class Presence {
-    /** fingerprint → raw Ed25519 key of each pinned PC, in the app's order. */
-    private final Map<String, byte[]> pins;
+    /** fingerprint → raw Ed25519 key of each pinned PC, in the app's order; for My ID the person's devices, which change while the connection stands. */
+    private Map<String, byte[]> pins;
     /** The company key whose certificate an unpinned device must show (null: pins only). */
     private final String company;
     /** Box keys of the devices online now (pinned and mates). */
@@ -26,6 +26,15 @@ final class Presence {
 
     /** The pinned fingerprints, in the app's order (the hello's `peers`). */
     synchronized java.util.List<Object> pinned() { return new java.util.ArrayList<>(pins.keySet()); }
+
+    /** Others are pinned from now on: true when one that is not any more was online. */
+    synchronized boolean pin(Map<String, byte[]> next) {
+        pins = new LinkedHashMap<>(next);
+        return boxes.keySet().removeIf(fp -> !pins.containsKey(fp) && !mates.containsKey(fp));
+    }
+
+    /** The raw key of a pinned device, else null. */
+    synchronized byte[] pinnedKey(String fp) { return fp == null ? null : pins.get(fp); }
 
     /** An online entry {fp, box, boxSig, pub?, cert?}: true when that device is news (it was not online before). */
     synchronized boolean seen(Map<String, Object> entry) {

@@ -179,6 +179,10 @@
 .meeting-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 0 1 auto; gap: 8px; }
 .meeting-card-actions > .meeting-outside { max-width: 120px; margin-right: -8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* two words side by side: their own padding is the gap, so all three fit the narrow list */
 .meeting-card-settings { flex: none; color: var(--secondary); }
+/* the meeting's link, a row of its own at the card's end */
+.meeting-link { display: flex; flex: 1 0 100%; align-items: center; gap: 8px; min-width: 0; padding: 0 0 8px 10px; }
+.meeting-link-words { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.meeting-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .meeting-settings .set-group { margin-bottom: 8px; }
 
 /* the calls below the meetings: one line per row where it fits */

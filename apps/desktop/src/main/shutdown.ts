@@ -7,18 +7,21 @@
 // starts and the due start is written whatever failed or took long before, the runtime's stop and the due start each with
 // a time limit of their own. A start that comes while a rest or a person's quit is ending would find this process still there
 // and end itself, so the company starts anew once this one has ended, with a window when a person asked; a later quit takes that off.
+// 27.12.2026, Linux: systemd ends this app with a SIGTERM, which arrives here as a quit like the person's. So it is asked whether it does.
 import type { QuitBy } from '../shared/model/launch.ts';
 import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
 import type { DesktopUpdates } from './updates-wiring.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 
-export const SESSION_END_LINE = 'the system ends the session (restart, shutdown or sign-out)';
+export const SESSION_END_LINE = 'the system ends this app (restart, shutdown, sign-out; Linux: systemd ends its unit)';
 
 interface DesktopStop extends TimerHooks {
   marks: Pick<RunStateMarks, 'by' | 'quit' | 'mayResumeRest'>;
   updates: Pick<DesktopUpdates, 'phase' | 'commitQuit'>;
   installLockTime(): number | undefined;
+  /** Linux: the unit systemd ends right now, with this app in it (linux-service.ts). */
+  systemdEnds?(): string | undefined;
   now?(): number;
   cleanup: readonly (() => void)[];
   flushDrafts(ms: number): Promise<boolean>;
@@ -180,7 +183,10 @@ export function desktopStop(deps: DesktopStop) {
       event.preventDefault();
       const update = nativeUpdate;
       nativeUpdate = false;
-      requestStop(update ? 'update' : 'person');
+      if (update) return requestStop('update');
+      const unit = !marks.by || marks.by === 'rest' ? deps.systemdEnds?.() : undefined;
+      if (unit) log.lineNow(`systemd ends ${unit}`);
+      requestStop(unit ? 'system' : 'person');
     },
   };
 }

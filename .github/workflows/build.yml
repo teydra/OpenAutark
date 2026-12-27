@@ -43,10 +43,11 @@ jobs:
           python3 .github/release-ci/desktop-snapshot.py "$RUNNER_TEMP/desktop-copy.zip"
           cmp "$RUNNER_TEMP/desktop.zip" "$RUNNER_TEMP/desktop-copy.zip"
   # The one required status for Linux (branch protection names "check"): green only when all three jobs below are. It must run
-  # always – GitHub counts a skipped required check as passed.
+  # after a red or cancelled job too – GitHub counts a skipped required check as passed. Only when the whole round is cancelled
+  # it ends as cancelled, which is not passed: with always() it kept its place in the queue, and the next push waited for it.
   check:
     needs: [unit, suite, window]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -90,15 +91,16 @@ jobs:
       - name: 'Real RTC (Node: PC to PC and the guards; no WebRTC on phones since 02.12.2026)'
         run: npm run test:real-rtc
 
-  # The test part of apps/desktop's npm run check. Same glob and concurrency as npm test; Node
-  # distributes files round-robin. One failed shard can be rerun without repeating the others.
+  # The test part of apps/desktop's npm run check. Same files and concurrency as npm test, spread over the shards by
+  # measured time (apps/desktop/test/shards/test-shards.mjs; each file's seconds are in the log). One failed shard can be
+  # rerun without repeating the others.
   suite:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     defaults:
       run:
         working-directory: apps/desktop
@@ -117,10 +119,14 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ strategy.job-total }}
-        run: node --test --test-concurrency=2 --test-shard="$SHARD/$TOTAL" "test/unit/**/*.test.ts"
+        run: |
+          list="$(node test/shards/test-shards.mjs suite "$SHARD" "$TOTAL")"
+          mapfile -t files <<< "$list"
+          node --test --test-concurrency=2 --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/shards/test-file-times.mjs --test-reporter-destination=stdout "${files[@]}"
 
-  # Every window test in test/ui, in real Electron windows, split by file. A new *.test.mjs file is
-  # picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models),
+  # Every window test in test/ui, in real Electron windows, split by file and by measured time (as in `suite`). A new
+  # *.test.mjs file is picked up by itself. Skipped here (they say so in the log): b058-dictation (real recordings and models),
   # video-preview (a private video) and linux-keyring-appimage (a built AppImage).
   window:
     runs-on: ubuntu-24.04
@@ -167,18 +173,11 @@ jobs:
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
             bash ../../.github/release-ci/secret-service-ready.sh
             printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
-            # The real waits alone take over six minutes. Give that file the last runner;
-            # spread every other file over the rest, one window at a time per display.
-            shopt -s globstar nullglob
-            all=(test/ui/**/*.test.mjs)
-            files=()
-            for i in "${!all[@]}"; do
-              part=$((i % (TOTAL - 1) + 1))
-              if [[ ${all[i]} == test/ui/wait-line-window.test.mjs ]]; then part=$TOTAL; fi
-              if (( part == SHARD )); then files+=("${all[i]}"); fi
-            done
-            (( ${#files[@]} > 0 ))
-            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec "${files[@]}"
+            # One window at a time per display.
+            list="$(node test/shards/test-shards.mjs window "$SHARD" "$TOTAL")"
+            mapfile -t files <<< "$list"
+            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./test/shards/test-file-times.mjs --test-reporter-destination=stdout "${files[@]}"
           '
 
   native-tcp-windows:
@@ -225,11 +224,6 @@ jobs:
         run: node --test test/unit/git/itself.test.ts test/unit/git/exec.test.ts
       - name: Prepare three cloud machines while a Windows process still holds the folder open (real Git, no upload)
         run: node --test test/unit/cloud/job-bundle.test.ts
-      - name: Slim wake helper (real AutarkWakeHelper.exe against a stand-in meeting server and app) and the broker's supervisor
-        run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test --test-concurrency=1 test/unit/computer/wake-helper.test.ts test/unit/computer/waker.test.ts
       - name: Recycle Bin behind files.delete (real Electron on throwaway folders; nothing the bin refuses is deleted)
         run: |
           node node_modules/electron/install.js
@@ -241,3 +235,25 @@ jobs:
           node scripts/build.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test --import ./test/ui/lib/env.mjs --test-reporter=spec test/ui/backup-second-company-window.test.mjs
+
+  # The longest Windows step, on a machine of its own so that the steps above finish sooner.
+  wake-helper-windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - run: npm ci --no-fund --no-audit
+      - name: Slim wake helper (real AutarkWakeHelper.exe against a stand-in meeting server and app) and the broker's supervisor
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test --test-concurrency=1 test/unit/computer/wake-helper.test.ts test/unit/computer/waker.test.ts

@@ -7,6 +7,7 @@
 
 import type { MotionStyle } from './pointer-motion.ts';
 import type { ExpectedTarget, TargetRead } from './commit-target.ts';
+import type { MoonAnswer, MoonCall } from './moon-call.ts';
 
 export const SIDE_TEXT_MAX = 24_000;
 export const SIDE_STEPS_MAX = 20;
@@ -24,8 +25,11 @@ export const SIDE_ACT_BUDGET_MS = 35_000;
  */
 export const SIDE_CALL_MAX_MS = 120_000;
 
-/** `describe` (Browser-Ask, 05.12.2026): reads what the one step in `steps` would act on (`target`), runs nothing. */
-export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'describe' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait';
+/**
+ * `describe` (Browser-Ask, 05.12.2026): reads what the one step in `steps` would act on (`target`), runs nothing.
+ * `moon` (26.12.2026): one call of a Moonwalk job (side-driver/moon-jobs.ts).
+ */
+export type SideAction = 'tabs' | 'open' | 'close' | 'snapshot' | 'find' | 'act' | 'describe' | 'screenshot' | 'text' | 'console' | 'network' | 'eval' | 'wait' | 'moon';
 
 export type SideStepAction =
   | 'click' | 'double_click' | 'right_click' | 'hover' | 'fill' | 'type' | 'press' | 'select' | 'check' | 'uncheck'
@@ -63,6 +67,8 @@ export interface SideBrowserCall {
   agent: { id: string; name: string };
   /** The chat the agent works for (the opener of a tab it opens). */
   chat?: string;
+  /** close: the person asked for this tab to be closed, although it is not this agent's own. */
+  asked?: boolean;
   url?: string;
   /**
    * open: true – a tab of its own; false – the tab named, else the space's tab; left out – the agent's preview tab in
@@ -87,6 +93,8 @@ export interface SideBrowserCall {
   region?: { x: number; y: number; width: number; height: number };
   maxEdge?: number;
   motion?: MotionStyle;
+  /** moon: which job of this agent, and what it asks. `tab` counts at its beginning; from there it goes where the page leads. */
+  moon?: { job: string; call: MoonCall };
   /** The person's `pointer.pace` setting for a human move (pointer-pace.ts; undefined: the side browser's default). */
   pace?: number;
   /**
@@ -102,7 +110,8 @@ export interface SideBrowserCall {
 export interface SideWeb { sites: string[] }
 export const SIDE_WEB_SITES_MAX = 500;
 
-export interface SideTabInfo { id: string; url: string; title: string; active: boolean; by?: string }
+/** `mine`: this agent opened it and nobody else took it over, so it is its to close. */
+export interface SideTabInfo { id: string; url: string; title: string; active: boolean; by?: string; mine?: boolean }
 
 export interface SideBrowserResult {
   ok: boolean;
@@ -121,6 +130,8 @@ export interface SideBrowserResult {
   timeUp?: boolean;
   image?: { data: string; mime: string; width: number; height: number };
   tabs?: SideTabInfo[];
+  /** open: the agent's other tabs still open in that space, to close when no longer needed. */
+  leftovers?: string[];
   /** The page asks for a human check (captcha). */
   humanCheck?: boolean;
   /** open: whether the person sees the tab now (its pane shows it and the window is on screen); missing: unknown. 6A2/8-1.13 */
@@ -129,4 +140,5 @@ export interface SideBrowserResult {
   personActive?: boolean;
   /** describe: what the step's element is (null: nothing there to read, e.g. no focused element). */
   target?: TargetRead | null;
+  moon?: MoonAnswer;
 }

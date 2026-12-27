@@ -46,7 +46,7 @@ function readEntry(item: unknown): SideEntry | undefined {
   if (typeof item.panel === 'string') return item.panel !== 'new' && JSON.stringify(item).length <= PANEL_MAX ? item as SideEntry : undefined;
   const url = typeof item.url === 'string' ? savedUrl(item.url) : undefined;
   if (!ID.test(item.id) || !url) return undefined;
-  return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by } : {}) };
+  return { id: item.id, url, ...(typeof item.by === 'string' && item.by.length <= 120 ? { by: item.by, used: item.used !== false } : {}) };
 }
 
 /** A saved file as spaces, checked one by one (anything unreadable is left out); undefined when it is no tab file at all. */
@@ -161,6 +161,16 @@ export class PersonalTabs {
     return this.webs().find((tab) => tab.id === id)?.by;
   }
 
+  /** The person took over a tab an agent opened (a click or a key in it, an address of their own, kept): it is theirs too (kept in the file). */
+  use(id: string): boolean {
+    const tab = this.webs().find((web) => web.id === id);
+    if (!tab?.by || tab.used) return false;
+    tab.used = true;
+    return true;
+  }
+
+  usedOf(id: string): boolean { return this.webs().some((tab) => tab.id === id && tab.used === true); }
+
   /** The tab a space shows. */
   shownOf(space: string): string | undefined {
     return this.spaces[space]?.shown;
@@ -171,7 +181,7 @@ export class PersonalTabs {
     this.restored.delete(id);
     if (this.webs().some((tab) => tab.id === id)) return;
     const target = (this.spaces[space] ??= { tabs: [] });
-    target.tabs.push({ id, ...(by ? { by } : {}) });
+    target.tabs.push({ id, ...(by ? { by, used: false } : {}) }); // used: false said outright – a file without it counts as used
   }
 
   /** B-055: a live tab gave its page up (memory saver): an entry again at `url`, loaded when shown. */
@@ -257,7 +267,7 @@ export class PersonalTabs {
     if (text === this.lastSaved) { this.seen = text; return undefined; } // what this holds already, so no edit waiting: a save goes on
     const next = readSpaces(text);
     if (!next) return undefined;
-    const before = new Set(this.ids());
+    const before = new Set(this.ids()), used = new Set(this.webs().filter((tab) => tab.used).map((tab) => tab.id));
     const shared = new Map(Object.values(readSpaces(this.lastSaved) ?? {}).flatMap((space) => space.tabs.filter(isWeb).map((tab) => [tab.id, tab.url] as const))); // the last version both sides saw
     const mine = Object.entries(this.spaces).flatMap(([key, space]) => space.tabs.filter((tab) => isWeb(tab) && !shared.has(tab.id)).map((tab) => ({ key, tab }))); // opened here since: the writer never saw them
     const navigate: TabsReload['navigate'] = [];
@@ -268,6 +278,7 @@ export class PersonalTabs {
       const asleep = before.has(tab.id) && this.restored.has(tab.id);
       if (!before.has(tab.id) || (asleep && url !== shared.get(tab.id))) { this.restored.set(tab.id, url); this.known.set(tab.id, url); } // a sleeping tab whose entry did not change keeps its whole address
       else if (!asleep && url !== shared.get(tab.id) && this.known.get(tab.id) !== url) { navigate.push({ id: tab.id, url }); this.asked.set(tab.id, url); this.known.set(tab.id, url); } // an address the writer changed; one only moved here stays (the next save writes it)
+      if (used.has(tab.id)) tab.used = true; // a writer's copy from before the person's click keeps the mark
       before.delete(tab.id);
     }
     for (const { key, tab } of mine) if (before.delete(tab.id)) ((this.spaces[key] ??= { tabs: [] }).tabs).push(tab);
@@ -286,7 +297,7 @@ export class PersonalTabs {
       for (const tab of space.tabs) {
         if (!isWeb(tab)) { tabs.push(tab); continue; }
         const url = this.asked.get(tab.id) ?? savedUrl(live.get(tab.id) ?? '') ?? savedUrl(this.restored.get(tab.id) ?? '') ?? this.known.get(tab.id);
-        if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by } : {}) });
+        if (url) tabs.push({ id: tab.id, url, ...(tab.by ? { by: tab.by, used: tab.used === true } : {}) });
       }
       if (tabs.length) out[key] = { ...shownIn({ shown: space.shown, tabs }), tabs };
     }

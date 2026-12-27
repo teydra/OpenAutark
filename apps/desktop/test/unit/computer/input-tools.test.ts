@@ -107,6 +107,7 @@ function setup(options: { works?: () => boolean; recorder?: () => string; pathFa
     windows: async () => windowsOverride ?? windows(),
     setRecording: (on) => { recording.push(on); },
     platform: 'win32',
+    own: { passing: (_caller, run) => run() },
   };
   const services = { db, secrets: vault, settings: { get: () => ({ profile: {} }) }, devices: { self: () => ({ id: 'dev_desk', name: 'Desk PC' }), list: () => [] } } as unknown as RuntimeServices;
   const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;

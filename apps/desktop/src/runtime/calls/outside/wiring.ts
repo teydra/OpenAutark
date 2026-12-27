@@ -6,6 +6,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import type { CallParts } from '../wiring.ts';
 import { voiceCallsOf } from '../voice/wiring.ts';
+import { createEngineRunner } from '../../decision/engine-runner.ts';
+import { assistWith, type Assist } from './assist.ts';
 import { Bridges } from './bridge.ts';
 import { OutsideSeats } from './seats.ts';
 
@@ -15,8 +17,10 @@ export function wireOutside(services: RuntimeServices, { log }: CallParts): void
   const meeting = services.host?.meeting?.bind(services.host);
   if (!meeting) return; // a headless host has no window to send
   const warn = (text: string, details: Record<string, unknown>) => { try { services.log.warn(text, details); } catch { /* no log */ } };
-  const seats = new OutsideSeats({ log, meeting, voice: () => voiceCallsOf(services), warn, stay: () => whileHere(services.db) });
-  all.set(services, { seats, bridges: new Bridges(services, { log, meeting, warn, alone: (callId, url) => seats.giveWay(callId, url) }) });
+  let helper: Assist | undefined; // made when a page first needs it
+  const assist: Assist = (view) => (helper ??= assistWith(createEngineRunner(services), () => services.decisions.available()))(view);
+  const seats = new OutsideSeats({ log, meeting, voice: () => voiceCallsOf(services), warn, assist, stay: () => whileHere(services.db) });
+  all.set(services, { seats, bridges: new Bridges(services, { log, meeting, warn, assist, alone: (callId, url) => seats.giveWay(callId, url) }) });
 }
 
 /** The agents' seats and the calls' bridges of this runtime; undefined: it has no windows. */

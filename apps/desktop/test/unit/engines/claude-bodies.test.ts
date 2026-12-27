@@ -9,9 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { clearBodies } from '../../../src/runtime/engines/claude/bodies.ts';
+import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { CORE_TOOLS } from '../../../src/runtime/engines/claude/lean.ts';
-import { turnInput, type SpawnCall } from './fakes.ts';
-import { claudeAccount, claudeSetup, until, TEMP } from './claude-fixture.ts';
+import { fakeFinder, fakeSpawn, helpAnswered, memoryFiles, testSupervisor, turnInput, type SpawnCall } from './fakes.ts';
+import { BASE_ENV, claudeAccount, claudeSetup, until, TEMP } from './claude-fixture.ts';
 
 type Setup = ReturnType<typeof claudeSetup>;
 const started = { type: 'stream_event', event: { type: 'message_start', message: { usage: { input_tokens: 1 } } } };
@@ -152,10 +153,44 @@ test("claude bodies: a Claude Code that writes none leaves the app's own record,
   await h.engine.dispose();
 });
 
-test('claude bodies: a turn that never reached the model records nothing; one nobody records asks for no bodies', async () => {
-  const h = claudeSetup();
+for (const init of [false, true]) test(`claude bodies: result after exit ${init ? "with" : "without"} prior init records the app request once`, async () => {
+  const { files, removed } = memoryFiles();
+  const cli = fakeSpawn((call) => {
+    if (helpAnswered(call)) return;
+    const { child } = call;
+    child.onLine = (message) => {
+      if (message.type !== 'user') return;
+      if (init) child.send({ type: 'system', subtype: 'init', session_id: 'session' });
+      child.exitCode = 0;
+      child.emit('exit', 0, null);
+      setImmediate(() => {
+        child.send(ok('session'));
+        child.stdout.end();
+        child.emit('close', 0, null);
+      });
+    };
+  });
+  const engine = new ClaudeEngine({ supervisor: testSupervisor(cli.spawn), finder: fakeFinder({ claude: '/fake-bin/claude' }), files, tempDir: TEMP, env: BASE_ENV });
   const { input, records } = turn();
-  await h.engine.run(input);
+  assert.equal((await engine.run(input)).stop, 'done');
+  assert.deepEqual(records.map(([boundary]) => boundary), ['engine']);
+  assert.equal(records[0][1].stdin.message.content.at(-1).text, 'hello');
+  assert.ok(removed.includes(folderOf(cli.calls.at(-1)!)));
+  await engine.dispose();
+});
+
+test('claude bodies: a successful result without a stream still prefers the provider request to the app record', async () => {
+  const h: Setup = claudeSetup({ turn: (call, session) => { writes(h, call, 'a.request.json', agents('provider input')); return [ok(session)]; } });
+  const { input, records } = turn();
+  assert.equal((await h.engine.run(input)).stop, 'done');
+  assert.deepEqual(records, [seen('provider input')]);
+  await h.engine.dispose();
+});
+
+test('claude bodies: a turn that never reached the model records nothing; one nobody records asks for no bodies', async () => {
+  const h = claudeSetup({ turn: () => [] }); // exits after init without a stream or a result
+  const { input, records } = turn();
+  assert.equal((await h.engine.run(input)).stop, 'error');
   assert.deepEqual(records, []);
   await h.engine.run(turn({ onRequest: undefined }).input);
   assert.equal(h.cli.of('turn')[1].options.env?.OTEL_LOG_RAW_API_BODIES, undefined);

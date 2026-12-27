@@ -1,12 +1,7 @@
-// One "always" rule (B-078 D12): what always stands in the main AI's prompt is one set – the skills marked
-// `metadata.always: true` (skills/service.ts alwaysFor) and the memory files in a pinned/ folder (knowledge/service.ts
-// pinned) – under one cap, ALWAYS_CHARS: a short text whole, a long one by its description with where to read it, and a
-// line past the cap as its pointer – its name or title and where to read it (B-080, live 07.11.2026: the newest pinned
-// note was missing from all five agents' prompts). So every pinned note and always-skill stands, whole or by its title.
-// Order is fixed (skills alphabetical, then the notes oldest first), so the same set gives the same text. It is rendered in the
-// volatile "pinned" section (context/prompt-volatile.ts): a pinned note belongs to a chat and carries the day it was saved,
-// and a change to one renews no native session (the stable prefix stays as it is, B-059).
-// Owns: the set, its cap and its lines. Never: anything else from memory, a body longer than its cap, or a member of the set left out.
+// The quoted "# My notes" block holds short always-skill bodies and pinned notes. The separate skill catalogue
+// lists every always-skill by name and description, so a long or over-budget skill needs no second copy here.
+// One cap (B-078 D12), skills alphabetical, then pinned notes oldest first. Past it each note keeps its pointer.
+// Owns: these lines and their cap. Never: other memory, a body over its cap, or a pinned note left out.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -34,12 +29,10 @@ export function alwaysSet(services: RuntimeServices, agent: Agent, mode: ModeInf
   return { skills: [...skills].sort((a, b) => a.name.localeCompare(b.name)), notes };
 }
 
-function skillLine(services: RuntimeServices, agent: Agent, skill: SkillInfo): AlwaysLine {
+function skillBody(services: RuntimeServices, agent: Agent, skill: SkillInfo): string {
   let body = '';
   try { body = services.skills.get(skill.name, agent.id)?.body.trim() ?? ''; } catch { body = ''; }
-  const pointer = `- ${skill.name} (skill – knowledge.open ${skill.name})`;
-  if (body && body.length <= WHOLE_CHARS) return { full: `- ${skill.name} (skill): ${body.replace(/\s*\n\s*/g, ' ')}`, pointer };
-  return { full: `- ${skill.name} (skill) – ${excerpt(skill.description, DESCRIPTION_CHARS)} (knowledge.open ${skill.name} before that kind of work)`, pointer };
+  return body && body.length <= WHOLE_CHARS ? `- ${skill.name} (skill): ${body.replace(/\s*\n\s*/g, ' ')}` : '';
 }
 
 function noteLine(item: KnowledgeItem, now: number, zone: string | undefined): AlwaysLine {
@@ -50,12 +43,19 @@ function noteLine(item: KnowledgeItem, now: number, zone: string | undefined): A
   return { full: `- ${item.title} – ${excerpt(item.description || item.body, DESCRIPTION_CHARS)} (${where}; ${saved})`, pointer };
 }
 
-/** The set's lines: each whole or described while it fits ALWAYS_CHARS, else its pointer line – none is left out (B-080). */
+/** Short skill bodies while they fit, then every pinned note whole, described or by pointer (B-080). */
 export function alwaysLines(services: RuntimeServices, agent: Agent, set: AlwaysSet, zone: string | undefined): string[] {
   const now = services.clock.now();
   const lines: string[] = [];
   let used = 0;
-  for (const { full, pointer } of [...set.skills.map((skill) => skillLine(services, agent, skill)), ...set.notes.map((item) => noteLine(item, now, zone))]) {
+  for (const skill of set.skills) {
+    const line = skillBody(services, agent, skill);
+    if (!line || used + line.length + 1 > ALWAYS_CHARS) continue;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  for (const item of set.notes) {
+    const { full, pointer } = noteLine(item, now, zone);
     const line = used + full.length + 1 <= ALWAYS_CHARS ? full : pointer;
     used += line.length + 1;
     lines.push(line);

@@ -19,6 +19,7 @@
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import { RpcError, type RpcClient } from './rpc.ts';
+import { codexAnswer } from './answer.ts';
 import { followTurn } from './interrupt.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import type { CodexServer } from './server.ts';
@@ -152,7 +153,7 @@ export function generatedImage(item: Record<string, unknown>, n: number): Engine
 }
 
 /** In front of the turn's input, never a chat message: a standing update the thread did not take as a developer message (engine.ts
- *  withStanding), marked as the system's (shared.ts standingText), then the live context (shared.ts contextText). */
+ *  withDeveloper), marked as the system's (shared.ts standingText), then what the thread has not of the live context (shared.ts contextText). */
 export function inputHead(standing: string | undefined, volatile: string | undefined): Array<Record<string, unknown>> {
   return [standingText(standing), contextText(volatile)].filter(Boolean).map((text) => ({ type: 'text', text, text_elements: [] }));
 }
@@ -171,7 +172,7 @@ export function reasoningText(summary: unknown): { text?: string } {
 
 /**
  * Runs a turn on an already started/resumed thread. `control` is filled for steer(); `context` (the live context) is sent in front
- * of the input on every turn, `standing` (an update the thread did not take as `developer`, engine.ts withStanding) before it
+ * of the input on every turn, `standing` (an update the thread did not take as `developer`, engine.ts withDeveloper) before it
  * (inputHead); `developer` joins the turn's record; `access` (default 'full') is the turn's sandbox (isolation.ts turnAccess); `summary`
  * (D5) asks for reasoning summaries ('auto' for agent turns, 'none' for helper turns); `helper` (engine.ts) arms the cut of a structured turn the model never answers.
  */
@@ -184,7 +185,7 @@ export async function runCodexTurn(args: {
   const emit = (event: EngineEvent) => { try { input.onEvent(args.secure ? args.secure.gate.waited.stamp(event) : event); } catch { /* UI listener errors never break a turn */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
   control.emit = emit; // B-080: setTurnModel reports the switch into this turn
   const texts = new Map<string, string>(); // agentMessage itemId → text (deltas, replaced by completed text)
-  const done = new Set<string>(); // B-080: agentMessage items Codex completed – a sampling it dropped for a steered line or a stream retry never completes
+  const done = new Map<string, string>(); // B-080: agentMessage items Codex completed – a sampling it dropped for a steered line or a stream retry never completes
   const commentary = new Set<string>();
   const images = new Map<string, EngineFile>(); // imageGeneration itemId → generated image
   const usage: NonNullable<EngineTurnResult['usage']> = { inputTokens: 0, outputTokens: 0 }; // cachedInputTokens once Codex reports it
@@ -255,7 +256,7 @@ export async function runCodexTurn(args: {
           if (item.phase === 'commentary') commentary.add(id);
           if (note.method === 'item/completed' && typeof item.text === 'string') {
             texts.set(id, item.text);
-            done.add(id);
+            done.set(id, item.text);
             if (commentary.has(id) && item.text.trim()) emit({ type: 'commentary', text: item.text });
           }
         }
@@ -394,19 +395,15 @@ export async function runCodexTurn(args: {
     if (input.signal.aborted) onAbort();
     const { status, error } = await completed;
     code.flush(); // B-049 F9: a script call still open ends with what it printed
-    // B-080: the completed answers (as Codex keeps them in its thread); the streamed deltas only when none completed
-    // A helper turn has no tools, so a model that wrote its whole answer as a commentary message (18.11.2026, a call's voice:
-    // the line went unanswered and nothing was passed on) answered with it.
-    const final = [...texts.entries()].filter(([id]) => !commentary.has(id));
-    const answers = args.helper && !final.some(([, part]) => part.trim()) ? [...texts.entries()] : final;
-    const kept = answers.some(([id]) => done.has(id)) ? answers.filter(([id]) => done.has(id)) : answers;
-    const text = kept.map(([, part]) => part).filter(Boolean).join('\n\n');
+    const text = codexAnswer({ texts, done, commentary }, { helper: !!args.helper, completedOnly: !!input.finalResultOnly });
     const result: EngineTurnResult = { text, stop: 'done', usage, contextTokens, contextWindow, session };
     if (images.size) result.files = [...images.values()];
     if (compacted) result.compacted = true;
     if (code.hostMissing !== undefined) return { ...result, stop: 'error', error: { ...ERR.unavailable(hostMissingText(code.hostMissing)), details: { codeHost: true } } };
     if (code.hostFull) return { ...result, stop: 'error', error: { ...ERR.unavailable(hostFullText), details: { codeCells: true } } }; // R63: runs again (healsItself)
     if (status === 'completed') {
+      if (input.finalResultOnly && !text.trim()) return { ...result, stop: 'error',
+        error: { ...ERR.unavailable('Codex did not complete an answer.'), details: { local: true } } };
       if (input.outputSchema) result.structured = tryJson(text.trim());
       return result;
     }

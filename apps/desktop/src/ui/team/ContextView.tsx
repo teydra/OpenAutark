@@ -13,7 +13,7 @@
 
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ContextPart } from '../../shared/api/methods.ts';
-import { contextFile, contextJson, contextTokens, liveSections, overlay, wholeText, type ContextArea, type ContextBlock, type LiveSection, type ModelTable } from '../../shared/text/context-text.ts';
+import { contextFile, contextJson, contextTokens, liveSections, overlay, wholeText, type ContextArea, type ContextBlock, type LiveRange, type ModelTable } from '../../shared/text/context-text.ts';
 import { fullDate } from '../lib/format.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
@@ -36,7 +36,7 @@ function Models({ table, inside }: { table: ModelTable; inside?: string }) {
 }
 
 /** A part's text as textParts cuts it. `cuts`: the parts the rail jumps to; `data-in` tells it which of them a piece stands in. */
-function Text({ text, cuts }: { text: string; cuts?: LiveSection[] }) {
+function Text({ text, cuts }: { text: string; cuts?: LiveRange[] }) {
   const parts = useMemo(() => textParts(text, cuts), [text, cuts]);
   return (
     <div class="ctx-text">
@@ -55,7 +55,7 @@ function Text({ text, cuts }: { text: string; cuts?: LiveSection[] }) {
 interface Folding { all: boolean; round: number }
 
 /** `area`: the first part of an area, `stop`: a marked one – where the rail jumps to; `cuts`: the parts of the live block in it. */
-interface Marked { block: ContextBlock; area?: ContextArea; stop?: number; cuts?: LiveSection[]; folding: Folding }
+interface Marked { block: ContextBlock; area?: ContextArea; stop?: number; cuts?: LiveRange[]; folding: Folding }
 
 /**
  * A tool, a call, a result or thinking: one row with its name and line; opened, its head line and whole text. Open is worked out in the
@@ -118,7 +118,15 @@ function Context({ part }: { part: ContextPart }) {
     } catch (error) { toastError(error, 'Could not copy the file'); } finally { setBusy(null); }
   };
   // The rail moves with every scroll; the blocks are drawn once per snapshot (and once for Expand all).
-  const cuts = useMemo(() => new Map(sections.map(({ block }) => [block, sections.filter((one) => one.block === block)])), [sections]);
+  const cuts = useMemo(() => {
+    const byBlock = new Map<number, LiveRange[]>();
+    for (const section of sections) for (const range of [section, ...(section.more ?? [])]) {
+      const group = byBlock.get(range.block) ?? [];
+      group.push(range);
+      byBlock.set(range.block, group);
+    }
+    return byBlock;
+  }, [sections]);
   const body = useMemo(() => {
     const keys = blockKeys(shown);
     let stop = 0;

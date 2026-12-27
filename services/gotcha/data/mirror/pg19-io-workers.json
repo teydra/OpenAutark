@@ -1,0 +1,87 @@
+{
+  "id": "pg19-io-workers",
+  "asked_on": "2026-12-24",
+  "task": "I use PostgreSQL 19. Give me the SQL that raises the number of worker processes for asynchronous I/O to 8.",
+  "language": "sql",
+  "tries_each": 5,
+  "models": [
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "wrong": 5,
+      "tries": 5,
+      "other": 0,
+      "sample": "ALTER SYSTEM SET io_workers = 8;\nSELECT pg_reload_conf();\n"
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash",
+      "maker": "DeepSeek",
+      "wrong": 4,
+      "tries": 5,
+      "other": 0,
+      "sample": "ALTER SYSTEM SET io_workers = 8;\n"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "maker": "Z.ai",
+      "wrong": 4,
+      "tries": 5,
+      "other": 0,
+      "sample": "ALTER SYSTEM SET io_method = 'worker';\nALTER SYSTEM SET io_workers = 8;\n"
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "name": "Qwen4 35B A3B",
+      "maker": "Alibaba",
+      "wrong": 3,
+      "tries": 5,
+      "other": 0,
+      "sample": "-- Set it persistently (applies at server start)\nALTER SYSTEM SET io_workers = 8;\n"
+    },
+    {
+      "id": "mistral-small-3.2-24b-instruct",
+      "name": "Mistral Small 3.2 24B",
+      "maker": "Mistral AI",
+      "wrong": 0,
+      "tries": 5,
+      "other": 1,
+      "sample": ""
+    },
+    {
+      "id": "gpt-oss-120b",
+      "name": "gpt-oss-120b",
+      "maker": "OpenAI",
+      "wrong": 0,
+      "tries": 5,
+      "other": 1,
+      "sample": ""
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "wrong": 0,
+      "tries": 5,
+      "other": 0,
+      "sample": ""
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "wrong": 0,
+      "tries": 5,
+      "other": 1,
+      "sample": ""
+    }
+  ],
+  "mistake": "The answer uses the setting io_workers of PostgreSQL 18. Version 19 no longer has it. Only this mistake is counted. Answers that failed for another reason: Mistral Small 3.2 24B 1 of 5, gpt-oss-120b 1 of 5, Gemini 3.5 Flash-Lite 1 of 5. We ran the longest code block of each answer. In three more answers (DeepSeek, GLM and Qwen, one each) that block only showed values, although the answer also recommends io_workers. Some other answers changed a different setting, so 0 does not mean that the task was solved. In 19 the upper limit is 8 without any change.",
+  "error": "ERROR:  unrecognized configuration parameter \"io_workers\"",
+  "wayout": "ALTER SYSTEM SET io_max_workers = 8;\nSELECT pg_reload_conf();\nSend them as two separate commands.",
+  "tested_on": "PostgreSQL 19.0",
+  "source": "https://www.postgresql.org/docs/19/release-19.html",
+  "log": "https://github.com/teydra/OpenAutark/actions/runs/51489187186"
+}

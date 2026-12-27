@@ -47,6 +47,7 @@ public final class PlayWayOutTest {
             case "AndroidManifest.xml": return line.equals("<action android:name=\"android.intent.action.VIEW\" />")
                     || line.contains("android:host=\"openautark.com\" android:pathPrefix=\"/pair\"");
             case "shortcuts.xml": return line.startsWith("<intent android:action=\"android.intent.action.VIEW\" android:targetPackage=");
+            case "ScanCode.java": return line.equals("private static final String START = \"https://openautark.com/my-id/#id1.\";"); // local QR text, never opened
             case "ConnectionAddress.java": return line.equals("private static final String MY_ID_CODE = \"https://openautark.com/my-id/#id1.\";") // reject this QR at company join
                     || line.matches("static final String (META_|OLD_)?PAIR_LINK = \"https://(openautark\\.com|metajarvis\\.teydralab\\.com/autark)/pair/?#\";");
             case "PhoneSignIn.java": return line.contains("intent://openautark.com/pair#Intent;scheme=https;package=")

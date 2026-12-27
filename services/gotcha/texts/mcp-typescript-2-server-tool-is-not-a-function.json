@@ -1,0 +1,29 @@
+{
+  "language": "en",
+  "kind": "gotcha",
+  "topic": "code",
+  "title": "MCP for TypeScript 2: TypeError: server.tool is not a function (@modelcontextprotocol/server)",
+  "short": "Use server.registerTool(name, { description, inputSchema: z.object({...}) }, callback). Version 2 also lives in new packages; \"npm install @modelcontextprotocol/sdk\" still gives you version 1.",
+  "way": "use registerTool(name, {inputSchema: z.object(...)}, callback)",
+  "expected": "server.tool(\"add\", { a: z.number() }, callback) registers a tool.",
+  "got": "TypeError: server.tool is not a function\nWith the old import path and without the old package: Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@modelcontextprotocol/sdk'",
+  "why": "Version 2 (end of July 2026) split the one package into @modelcontextprotocol/server, /client and /core and removed the short forms tool, prompt and resource. The old name is still at 1.x (1.32.3 in December 2026), so asking npm for its latest version does not show that there is a version 2.",
+  "fix": "npm install @modelcontextprotocol/server zod\n\nimport { McpServer } from '@modelcontextprotocol/server';\nimport { StdioServerTransport } from '@modelcontextprotocol/server/stdio';\nimport { z } from 'zod';\n\nconst server = new McpServer({ name: 'demo', version: '1.0.0' });\nserver.registerTool('add', { description: 'Add', inputSchema: z.object({ a: z.number(), b: z.number() }) },\n  async ({ a, b }) => ({ content: [{ type: 'text', text: String(a + b) }] }));\nawait server.connect(new StdioServerTransport());\n\nThe await at the top needs an ES module: a file ending in .mjs, or \"type\": \"module\" in package.json. Take zod 4.2 or later. With zod 3 the server starts, but tools/list answers with an error, so a client sees no tools; zod 4.0 loses the descriptions of the fields. For an existing project the makers offer a tool that rewrites most of it: npx @modelcontextprotocol/codemod@latest v1-to-v2 . It changes the files and package.json in place, so commit first, and run npm install after it.",
+  "check": "npm ls @modelcontextprotocol/sdk @modelcontextprotocol/server   shows which of the two your project has.",
+  "applies": "@modelcontextprotocol/server 2.0.0 and later. Run on 2.6.0 with zod 4.6.7, 4.1.13, 4.0.17 and 3.25.76, Node 22.24.0, Linux; for 2.0.0 read in the source. Not @modelcontextprotocol/sdk 1.x.",
+  "how": "did",
+  "sources": [
+    "https://github.com/modelcontextprotocol/typescript-sdk/blob/main/skills/mcp-typescript-sdk-upgrade-to-v2/SKILL.md",
+    "https://github.com/modelcontextprotocol/typescript-sdk/blob/main/skills/mcp-typescript-sdk-upgrade-to-v2/references/server-registration.md",
+    "https://github.com/modelcontextprotocol/typescript-sdk/blob/main/skills/mcp-typescript-sdk-upgrade-to-v2/references/imports-transports.md"
+  ],
+  "missing": "We ran the codemod on one small server file only. For 2.0.0 we read the source.",
+  "tags": [
+    "mcp",
+    "model-context-protocol",
+    "typescript",
+    "nodejs",
+    "npm",
+    "since:2026-07"
+  ]
+}

@@ -4,7 +4,8 @@
 // signature (Proofs.cert; a changed byte, key or number fails), the sealed grant (it opens to exactly the plain text with the session
 // key and transcript, seals back to the same bytes, and opens with no other key), the role texts, what a grant gives the phone
 // (Membership: checked, stored without the private key, read back), and the one frame set: the phone's frames sealed under the
-// session keys are the desktop's bytes, the PC's frames open to its JSON.
+// session keys are the desktop's bytes, the PC's frames open to its JSON. And that neither a certificate nor a leave counts with a
+// signature on which libraries do not all agree (odd).
 // Never: a network test.
 import Foundation
 import XCTest
@@ -54,6 +55,24 @@ final class CompanyVectorTests: XCTestCase {
         #else
         _ = inputs
         #endif
+    }
+
+    /// Signatures on which the libraries do not all agree: no check takes one, whichever library this phone has.
+    func testNoCheckTakesASignatureTheLibrariesDoNotAgreeOn() throws {
+        let keys = part("keys"), phone = try XCTUnwrap(Json.str(keys, "phone")), pc = try XCTUnwrap(Json.str(keys, "pc"))
+        let leave = try XCTUnwrap(part("leave")["value"] as? JSONObject)
+        XCTAssertTrue(Proofs.leaves(leave, own: phone, pins: [pc]), "a PC's leave that names this phone counts")
+        let certs = try XCTUnwrap(part("odd")["certs"] as? [Any]), leaves = try XCTUnwrap(part("odd")["leaves"] as? [Any])
+        XCTAssertFalse(certs.isEmpty || leaves.isEmpty)
+        for one in certs {
+            let made = try XCTUnwrap(one as? JSONObject)
+            XCTAssertNil(Proofs.cert(made["value"], key: phone), Json.str(made, "why") ?? "")
+        }
+        for one in leaves {
+            let made = try XCTUnwrap(one as? JSONObject), value = try XCTUnwrap(made["value"] as? JSONObject)
+            let by = try XCTUnwrap(Json.str(value, "by"))
+            XCTAssertFalse(Proofs.leaves(value, own: phone, pins: [by]), Json.str(made, "why") ?? "")
+        }
     }
 
     func testTheTextsThisPhoneSignsAreTheDesktops() throws {

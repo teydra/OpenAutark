@@ -3,10 +3,11 @@
 
 import { sinceYes, type CodeFiles } from './fingerprint.ts';
 
-export type Hold = 'removed' | 'paused' | 'unable' | 'unsure' | 'waiting' | 'loop';
+export type Hold = 'removed' | 'taken' | 'paused' | 'unable' | 'unsure' | 'waiting' | 'loop';
 
 const REFUSED: Readonly<Record<Hold, string>> = {
   removed: 'is being removed',
+  taken: 'is switched off, because the store took it out; Settings, Plugins says more',
   paused: 'is paused',
   unable: 'has code that this version of Autark cannot run',
   unsure: 'has files that cannot be checked, so its code does not run in Secure mode',

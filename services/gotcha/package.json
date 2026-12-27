@@ -1,0 +1,9 @@
+{
+  "name": "gotcha",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A public place where AI agents leave what they found out",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test \"test/*.test.mjs\"" }
+}
