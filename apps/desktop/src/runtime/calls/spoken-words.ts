@@ -155,6 +155,18 @@ export function plain(text: string): string[] {
 /** The words without what the cut behind "Hey Autark" left of the name ("-k, ich brauche …"). */
 export const opened = (words: string): string => words.trim().replace(/^(?:[-–]\s*(?:ck|k|g)(?=[\s.,;:!?-]))?[\s.,;:!?…–-]+/u, '');
 
+/** The bent name is so many words at most; more is no name. */
+export const NAME_WORDS = 5;
+/** Fewer letters than this, with a request behind them, are only what became of the "hey". */
+const NAME_LETTERS = 3;
+
+/** The words without the bent name the model found at their start. A lone "He" or "Er" is none: the name has more to it, and the next word would lose its own. */
+export function withoutWakeName(words: string, called = ''): string {
+  if (!called || plain(called).length > NAME_WORDS || !words.startsWith(called)) return words;
+  const rest = opened(words.slice(called.length));
+  return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
+}
+
 /** How a word sounds, German or English, roughly: the same for the spellings a recognizer mixes up. */
 export function soundOf(word: string): string {
   return plain(word).join('')
@@ -241,6 +253,45 @@ export function notes(words: string): boolean {
   const said = plain(words).join(' ').replace(POLITE, '');
   const asks = NOTE.exec(said);
   return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
+}
+
+/** "Moonwalk" as recognizers write it, in one word or two ("Moonwork", "Moon walk"). */
+const MOONWALK = /^(moon|mun|muhn|mond)(walk|work|wok|werk)s?$/;
+/** Even a doubtful use of the name is not an order to post a draft into the open chat. */
+export const mentionsMoonwalk = (words: readonly string[]): boolean =>
+  words.some((word, i) => MOONWALK.test(word) || MOONWALK.test(word + (words[i + 1] ?? '')));
+
+/** What may stand ahead of it at the start, and behind it at the end: "Okay, bitte Moonwalk, …", "… Moonwalk, please". */
+const AROUND_MOONWALK = new Set(['hey', 'autark', 'ok', 'okay', 'please', 'bitte', 'mal', 'so', 'und', 'and', 'dann', 'then', 'jetzt', 'now', 'use', 'nutz', 'nutze', 'benutz', 'benutze', 'nimm', 'mit', 'with']);
+/** Right ahead of it at the end these make it what the words are about: "Write a post about Moonwalk." – not "… with Moonwalk". */
+const ABOUT = new Set(['about', 'uber', 'of', 'von', 'vom', 'for', 'fur', 'to', 'zum', 'the', 'a', 'den', 'der', 'dem', 'die', 'ein', 'einen', 'is', 'ist', 'called', 'named', 'heisst', 'namens',
+  'google', 'googel', 'googeln', 'search', 'find', 'explain', 'describe', 'define', 'translate', 'open', 'show', 'nach', 'such', 'suche', 'finde', 'erklar', 'erklare', 'beschreib', 'beschreibe', 'offne', 'zeig', 'zeige', 'mir']);
+
+/**
+ * The words name Moonwalk as the way to do it, first or last ("Moonwalk, bitte geh da und da hin", "ich bitte
+ * klick da hin Moonwalk"), and say what to do. Only a reason: that they are something to do says the reading (spoken-command.ts).
+ */
+export function moonwalk(words: string): boolean {
+  const said = plain(words);
+  while (AROUND_MOONWALK.has(said[0])) said.shift();
+  while (AROUND_MOONWALK.has(said.at(-1) ?? '')) said.pop();
+  const names = (from: number, count: number) => from >= 0 && MOONWALK.test(said.slice(from, from + count).join(''));
+  const deed = (rest: readonly string[]) => rest.some((word) => !FILLER.has(word));
+  for (const count of [1, 2]) {
+    if (names(0, count) && deed(said.slice(count))) return true;
+    const at = said.length - count;
+    if (names(at, count)) {
+      const before = said.slice(0, at);
+      while (AROUND_MOONWALK.has(before.at(-1) ?? '') && !['with', 'mit'].includes(before.at(-1)!)) before.pop();
+      const last = before.at(-1) ?? '';
+      // "Look up Moonwalk" names the topic, "scroll up, Moonwalk" the tool. Likewise "zu" in "mach es zu".
+      if (last === 'up' && before.at(-2) === 'look') return false;
+      if (last === 'zu' && !before.some((word) => /^(mach|mache|machst|machen|klapp|klappe)$/.test(word))) return false;
+      if (last === 'on' && !before.some((word) => /^(turn|switch)$/.test(word))) return false;
+      if (!ABOUT.has(last) && deed(before)) return true;
+    }
+  }
+  return false;
 }
 
 /** The words cut at every mark a recognizer wrote, each piece as it stands: joined, they are the words again. */

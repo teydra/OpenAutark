@@ -3,7 +3,8 @@
 // When it takes some for the words, that one utterance is read by this PC's own speech model (voice.hearWake: nothing is
 // stored, nothing leaves the PC) and only the words "Hey Autark" at its start count (shared/voice/wake-words.ts).
 // What follows is read by calls.said as on the phone: a call starts; anything else becomes the bubble's draft, which
-// the person sends. Only the spoken order to send to Tasks sends it by voice. The answer to "Which one?" comes with the
+// the person sends. Two things send by voice: the spoken order to send to Tasks, and "Moonwalk, …", which an agent does
+// (runtime/calls/spoken-words.ts moonwalk). The answer to "Which one?" comes with the
 // next "Hey Autark". A locked PC hears nothing.
 // Owns: when the PC listens, where an utterance ends and what its words do. Never: opens a microphone, draws, or posts.
 
@@ -383,13 +384,17 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     // The answer to "Which one?": the waiting words are for this one. What was said beside the name stays too.
     await draft(command.byModel ? `@${command.to.name} ${words}` : `@${command.to.name}`);
   } else if (toTasks(command)) {
-    const said = toTasks(command)!.text;
+    const send = toTasks(command)!, said = send.text;
+    const alone = send.kind === 'note' && !send.done; // the PC asks for a final reading: only "send to Tasks" over a draft marks a note done
     const old = deps.bar.view().text.trim();
     const whole = [old, said].filter(Boolean).join(' ');
     const seen = (deps.seen ?? true) && inSight(deps.bar.view());
     if (deps.bar.view().sending) {
       if (said) await draft(said);
       deps.say('Still sending the last one. The draft waits.');
+    } else if (old && said && alone) { // "Moonwalk, …" goes by itself, but says nothing about an older draft
+      await draft(said);
+      deps.say('Your draft is still open. Say “send to Tasks” to send all of it.');
     } else if (!whole) {
       deps.say('Nothing to send to your tasks.');
     } else if (old && !seen) { // nothing goes out that nobody has in sight
@@ -397,7 +402,7 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
       else { await deps.bar.act({ act: 'open' }); deps.redraw(); }
       deps.say('Your draft was not in sight. Say “send to Tasks” again to send all of it.');
     } else {
-      const bare = !seen; // a screenshot or a recording nobody sees does not go along
+      const bare = alone || !seen; // no old screenshot or recording goes along with a Moonwalk order
       await deps.bar.act({ act: 'text', text: whole });
       if (said) deps.add?.(said); // a field being typed in gets them before the post
       const sending = deps.bar.act({ act: 'send', text: whole, bare });
