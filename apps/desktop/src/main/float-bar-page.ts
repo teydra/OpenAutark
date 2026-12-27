@@ -142,6 +142,7 @@ function render(next) {
     shown.classList.add('here');
   }
   const field = $('text');
+  if (view.done && !view.text) { clearTimeout(typed); field.value = ''; } // sent, also by voice: nothing typed before comes back
   if (document.activeElement !== field || field.value === '') field.value = view.text || '';
   if (view.look !== 'panel' && document.activeElement !== field) field.value = view.text || '';
   if (view.add && view.add.n !== added) {

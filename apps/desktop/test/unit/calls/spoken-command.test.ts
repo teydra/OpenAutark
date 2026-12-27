@@ -965,8 +965,10 @@ test('asked "Ana 6 or Ana 2?": a corrected name wins, never the old one, and nob
 });
 
 test('"send to task" alone is no task; a list to be sent is content', async () => {
-  for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks']) assert.equal(bareOrder(words), true, words);
+  for (const words of ['Send to task.', 'Schick das an die Tasks', 'Send it to my tasks', 'Send it to my list']) assert.equal(bareOrder(words), true, words);
   for (const words of ['Schick mir die Liste.', 'Send me the task list.', 'Send the list.']) assert.equal(bareOrder(words), false, words);
+  // a list named before the place is what to send
+  for (const words of ['Send the list to my tasks', 'Send my list to my tasks', 'Schick die Liste an meine Aufgaben', 'Schick meine Liste zu den Aufgaben']) assert.equal(bareOrder(words), false, words);
 });
 test('"send to task" alone over a draft the phone shows takes that draft; never an order, a locked phone or a half sentence', async () => {
   const ask = { words: 'Send to task.', tasksDestination: true, draft: true };

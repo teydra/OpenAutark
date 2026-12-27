@@ -83,11 +83,14 @@ const POINTS = new Set(['it', 'that', 'this', 'my', 'es', 'ihn', 'mir', 'meine',
 /** The word that makes the tasks the place to send to. Without one, "me" or a list makes the words content: "send me the task list". */
 const TOWARDS = new Set(['to', 'in', 'into', 'onto', 'on', 'zu', 'zur', 'zum', 'an', 'auf']);
 
+/** A list is something one sends as well as a place: "send the list to my tasks" names one to be sent, "send it to my list" does not. */
+const list = (word: string): boolean => word.startsWith('list');
+
 /** An order to send to the tasks and nothing to send: "send to task" on its own is no task of those words. */
 export function bareOrder(words: string): boolean {
   const said = plain(words);
   const towards = said.findIndex((word) => TOWARDS.has(word));
-  return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards : !said.some((word) => word === 'me' || word === 'mir' || word.startsWith('list'))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || FILLER.has(word) || POINTS.has(word));
+  return said.length <= COMMAND_WORDS && said.some(sends) && said.some(tasks) && (towards >= 0 ? said.findLastIndex(tasks) > towards && !said.slice(0, towards).some(list) : !said.some((word) => word === 'me' || word === 'mir' || list(word))) && said.every((word) => sends(word) || tasks(word) || TOWARDS.has(word) || FILLER.has(word) || POINTS.has(word));
 }
 
 const PURPOSE = 'spoken closing';

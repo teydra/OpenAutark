@@ -3,10 +3,11 @@
 // When it takes some for the words, that one utterance is read by this PC's own speech model (voice.hearWake: nothing is
 // stored, nothing leaves the PC) and only the words "Hey Autark" at its start count (shared/voice/wake-words.ts).
 // What follows is read by calls.said as on the phone: a call starts; anything else becomes the bubble's draft, which
-// the person sends – nothing is sent by voice from the PC. A locked PC hears nothing.
+// the person sends. Only the spoken order to send to Tasks sends it by voice. The answer to "Which one?" comes with the
+// next "Hey Autark". A locked PC hears nothing.
 // Owns: when the PC listens, where an utterance ends and what its words do. Never: opens a microphone, draws, or posts.
 
-import { END_WORD, type SpokenCommand } from '../shared/model/call-spoken.ts';
+import { END_WORD, type SpokenAsk, type SpokenCommand } from '../shared/model/call-spoken.ts';
 import { pcm16Wav } from '../shared/voice/wav.ts';
 import { afterWords, heardWords } from '../shared/voice/wake-words.ts';
 import { WordEar } from '../shared/voice/word-ear.ts';
@@ -22,6 +23,7 @@ const LONGEST = 600; // 12 s
 const WAIT_SPEECH = 300; // 6 s for the request after a bare "Hey Autark"
 const VOICE = 250; // the least loudness (rms of 16-bit samples) that counts as somebody speaking
 const NOTE_MS = 10_000;
+const ASK_MS = 60_000; // how long a question back waits for its answer
 const ENDS = new RegExp(`[\\s,;:]*${END_WORD}[\\s.!?]*$`, 'i'); // the end word is no part of a draft
 
 export interface PcEarDeps {
@@ -201,7 +203,7 @@ export interface HeyBar {
   readonly shown: boolean;
   readonly inHand: boolean;
   view(): FloatView;
-  act(action: { act: 'open' } | { act: 'close' } | { act: 'text'; text: string }): Promise<unknown>;
+  act(action: { act: 'open' } | { act: 'close' } | { act: 'text' | 'send'; text: string }): Promise<unknown>;
 }
 
 export interface HeyDeps {
@@ -233,6 +235,15 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
   let added: { n: number; words: string } | undefined;
   const add = (words: string) => { added = { n: (added?.n ?? 0) + 1, words }; };
   let told = false; // why it cannot read is said once, not at every sound the net takes for the words
+  let question: SpokenAsk | undefined;
+  let forget = () => {};
+  const remember = (ask?: SpokenAsk) => {
+    forget();
+    question = ask;
+    if (ask) forget = (deps.after ?? timer)(ASK_MS, () => { question = undefined; });
+  };
+  // of words that were sent or deleted meanwhile no answer is taken
+  const pending = () => (question && (!question.text || bar.view().text.includes(question.text)) ? question : undefined);
   const ear = new PcEar({
     net: hey.net, allowed, log: deps.log,
     hear: async (wav) => {
@@ -245,7 +256,7 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
     },
     // The panel opens, so that the person sees the PC heard them and waits for the rest.
     listening: (on) => { say(on ? 'Listening…' : undefined); if (on) open(); },
-    said: (words) => doSpoken(words, { rpc: deps.rpc, bar, call: deps.call, allowed, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add }),
+    said: async (words) => remember(await doSpoken(words, { rpc: deps.rpc, bar, call: deps.call, allowed, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add, asked: pending() })),
   });
   return {
     seen: (view) => ({ ...view, ...(allowed() ? { ear: true } : {}), ...(added ? { add: added } : {}), ...(note && !view.note ? { note } : {}) }),
@@ -258,16 +269,18 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
 
 const timer = (ms: number, fn: () => void): (() => void) => { const id = setTimeout(fn, ms); id.unref?.(); return () => clearTimeout(id); };
 
-/** The words after "Hey Autark", as calls.said reads them for this person. */
-export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar: HeyBar; call(conversationId: string): void; allowed(): boolean; say(note: string): void; log(line: string): void; redraw(): void; add?(words: string): void }): Promise<void> {
+/** The words after "Hey Autark", as calls.said reads them for this person. `asked`: the question back they may answer; the result is the one that is open now. */
+export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar: HeyBar; call(conversationId: string): void; allowed(): boolean; say(note: string): void; log(line: string): void; redraw(): void; add?(words: string): void; asked?: SpokenAsk }): Promise<SpokenAsk | undefined> {
   let command: SpokenCommand | undefined;
   try {
-    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true }, 30_000);
+    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, draft: !!deps.bar.view().text.trim(), ...(deps.asked ? { asked: deps.asked } : {}) }, 30_000);
     if (answer.kind !== 'named' && answer.kind !== 'other') command = answer;
   } catch (error) {
     deps.log(`"Hey Autark": the words were not read: ${error instanceof Error ? error.message : 'error'}`); // they become the draft
   }
   if (!deps.allowed()) return; // locked while they were read
+  const about = deps.asked?.text; // what a question back was about stands in the draft already
+  const fresh = (text?: string) => (text && text !== about ? text : undefined);
   const draft = async (text: string) => {
     await deps.bar.act({ act: 'text', text: [deps.bar.view().text.trim(), text].filter(Boolean).join(' ') });
     deps.add?.(text); // before the panel opens: what is typed meanwhile must not overwrite them
@@ -277,14 +290,29 @@ export async function doSpoken(words: string, deps: { rpc: FloatDeps['rpc']; bar
   };
   if (command?.kind === 'call' || command?.kind === 'join') {
     deps.call(command.conversationId);
-    if (command.text) await draft(command.text); // what was said before "call …" is not lost
+    const before = fresh(command.text);
+    if (before) await draft(before); // what was said before "call …" is not lost
   } else if (command?.kind === 'stop') {
-    if (command.text) await draft(command.text); // the words stay for later
+    const before = fresh(command.text);
+    if (before) await draft(before); // the words stay for later
     await deps.bar.act({ act: 'close' });
   } else if (command?.kind === 'ask') {
-    if (command.text) await draft(command.text); // the message waits while he says whom
+    const message = fresh(command.text);
+    if (message) await draft(message); // the message waits while he says whom
     await deps.bar.act({ act: 'open' });
     deps.say(`Which one: ${command.among.map((one) => one.name).join(', ')}? Say “Hey Autark” and the full name.`);
+    return { action: command.action, among: command.among.map((one) => one.conversationId), ...(command.text ? { text: command.text } : {}) };
+  } else if (command?.kind === 'send' && command.to && about && command.text === about) {
+    await draft(`@${command.to.name}`); // the answer to "Which one?": the waiting words are for this one
+  } else if ((command?.kind === 'send' || command?.kind === 'note') && command.tasks && !command.hold) {
+    const whole = [deps.bar.view().text.trim(), command.text].filter(Boolean).join(' ');
+    await deps.bar.act({ act: 'text', text: whole });
+    await deps.bar.act({ act: 'send', text: whole });
+    if (deps.bar.view().text.trim()) { // not sent: it waits in sight, with the bar's own line why
+      if (command.text) deps.add?.(command.text);
+      await deps.bar.act({ act: 'open' });
+    }
+    deps.redraw();
   } else {
     // A dictation for the tasks loses its end word; words for a chat keep the name of whom they are for.
     await draft((command?.kind === 'send' || command?.kind === 'note') && !command.to && command.text ? command.text : words.replace(ENDS, ''));
