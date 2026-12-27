@@ -19,6 +19,7 @@ import { personalAssistant } from '../day/assistant.ts';
 import { mayUseAgent } from '../people/access.ts';
 import { KvRepo } from '../store/kv.ts';
 import { namesFor } from '../tasks/names.ts';
+import { roomOf } from '../tasks/thread.ts';
 import { peopleHere, type PeopleListsDeps } from './people-lists.ts';
 
 export type TodoCareDeps = PeopleListsDeps & Pick<RuntimeServices, 'db'>;
@@ -60,16 +61,22 @@ function standIn(s: TodoCareDeps, agents: readonly Agent[], who: string): string
       || a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0]?.id;
 }
 
-/** The newest spoken line in a to-do's own chat (silent agent lines – its notes – are none). A part's chat is its quest's, so none. */
+/**
+ * The newest spoken line about a to-do (silent agent lines – its notes, and a question that mentions nobody – are none: the
+ * person never saw them). A part's chat is its quest's: there an agent's line counts when it carries the part, and a person's
+ * line after it counts too, as their answer may carry no task.
+ */
 function lastLine(s: TodoCareDeps, task: Task): { author: string; at: number } | undefined {
-  if (task.parentId) return undefined;
-  return s.db.all<{ author: string; at: number }>(
-    `SELECT author_kind AS author, created_at AS at FROM messages WHERE conversation_id = ? AND kind = 'text' AND state = 'final'
-       AND (silent = 0 OR author_kind = 'human') ORDER BY seq DESC LIMIT 1`,
-    [task.id],
+  const room = roomOf(task);
+  const newest = (where: string, args: Array<string | number>) => s.db.all<{ author: string; at: number; seq: number }>(
+    `SELECT author_kind AS author, created_at AS at, seq FROM messages WHERE conversation_id = ? AND kind = 'text' AND state = 'final'
+       AND ${where} ORDER BY seq DESC LIMIT 1`,
+    [room, ...args],
   )[0];
+  if (!task.parentId) return newest("(author_kind = 'human' OR (silent = 0 AND (task_id IS NULL OR task_id = ?)))", [task.id]);
+  const about = newest("task_id = ? AND (silent = 0 OR author_kind = 'human')", [task.id]);
+  return about?.author === 'agent' ? newest("author_kind = 'human' AND seq > ?", [about.seq]) ?? about : about;
 }
-
 /** The open to-dos left open long enough that `agentId` keeps, the longest untouched first. */
 function staleFor(s: TodoCareDeps, agentId: string): Stale[] {
   const now = s.clock.now();
@@ -127,14 +134,15 @@ export function todoCareSection(s: TodoCareDeps, agentId: string, zone: string):
     const giver = giverOf(task);
     const from = giver === who ? 'their own' : `from ${giver === agentId ? 'me' : names.nameOf(giver)}`;
     return `- ${task.id} · ${said(task.createdBy, task.title, 80)} · for ${names.nameOf(who)} · ${from}`
-      + ` · open ${Math.floor((now - task.createdAt) / DAY)} days, unchanged ${Math.floor((now - touched) / DAY)}${asked ? ' · asked, no answer' : ''}`;
+      + `${task.repeat ? ` · repeats ${task.repeat}` : ''} · open ${Math.floor((now - task.createdAt) / DAY)} days, unchanged ${Math.floor((now - touched) / DAY)}${asked ? ' · asked, no answer' : ''}`;
   });
   const text = [TODO_CARE_HEADER,
     'Open to-dos of people I work for that nothing has happened on for a while. Besides what this turn is about, I look at each and keep '
-    + 'their list true: ask in its chat (chat.send to its id), update it, give it a later time (at), or drop it with the reason '
+    + 'their list true: ask in its chat (chat.send to its id, with @ and their name so they see it; at night or in a call that waits), '
+    + 'update it, give it a later time they named (at), or drop it with the reason '
     + '(they see why and can reopen it). Still needed: tasks.save {id, fact: "…"} and it leaves this list. One they made themselves '
     + 'I close only on their word.',
-    ...(shown.some((item) => item.asked) ? ['Asked, no answer: I don\'t ask again – I drop it with the reason if it is moot, else leave it.'] : []),
+    ...(shown.some((item) => item.asked) ? ['Asked, no answer: I don\'t ask again – I drop it with the reason if it is moot and not their own, else leave it.'] : []),
     ...lines].join('\n');
   return { text, once: true, given: () => tell(s, agentId, shown.map((item) => item.task.id)) };
 }

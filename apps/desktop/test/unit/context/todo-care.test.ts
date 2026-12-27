@@ -10,6 +10,7 @@ import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
 import { peopleRig } from '../people/rig.ts';
@@ -140,7 +141,7 @@ test('checked as still needed with a fact, or closed: it leaves the list; a drop
   assert.deepEqual(h.ids('ag_manager'), sorted(keep), 'left open again for a week, it comes back; the dropped one does not');
 });
 
-test('the section is in the agent\'s turn context once, and a part\'s turn does not carry it', async () => {
+test('the section is in the agent\'s turn context once', async () => {
   const h = await setup();
   (h.s as { settings: unknown }).settings = new SettingsStore({ db: h.s.db, bus: h.s.bus, clock: h.s.clock, env: { locale: 'en-US', timezone: 'UTC' } });
   h.todo('Renew the domain');
@@ -151,6 +152,40 @@ test('the section is in the agent\'s turn context once, and a part\'s turn does 
   assert.equal(first!.once, true);
   first!.given!();
   assert.equal(section(), undefined);
+});
+
+test('a question asked with chat.send counts once the person can see it, also for a part of a quest', async () => {
+  const h = await setup();
+  (h.s as { settings: unknown }).settings = new SettingsStore({ db: h.s.db, bus: h.s.bus, clock: h.s.clock, env: { locale: 'en-US', timezone: 'UTC' } });
+  const quest = h.todo('Plan the fair', { createdBy: 'ag_research' });
+  const part = h.todo('Book the stand', { createdBy: 'ag_research', parentId: quest.id });
+  const single = h.todo('Order the flyers', { createdBy: 'ag_research' });
+  h.later(8);
+  assert.match(h.section('ag_research'), /with @ and their name so they see it/);
+  const chat = h.s.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
+  const ctx: ToolContext = {
+    agent: h.s.org.get('ag_research')!, runId: 'run_1', conversationId: chat.id, mode: 'general',
+    services: h.s, signal: new AbortController().signal, status: () => {},
+  };
+  const send = async (to: string, text: string) => {
+    const out = await chatTools.find((tool) => tool.name === 'chat.send')!.run({ to, text } as never, ctx);
+    assert.notEqual(out.isError, true, String((out.content[0] as { text?: string }).text));
+  };
+  await send(single.id, 'Still needed?'); // mentions nobody: they never see it
+  assert.doesNotMatch(h.section('ag_research'), /asked, no answer/);
+  await send(single.id, '@CEO are the flyers still needed?');
+  await send(part.id, '@CEO is the stand still needed?');
+  h.later(8);
+  assert.deepEqual(h.ids('ag_research'), [], 'both questions are out: not asked again (a quest itself is no to-do)');
+  h.later(23);
+  const late = h.section('ag_research');
+  assert.match(late, /Book the stand .* · asked, no answer$/m);
+  assert.match(late, /Order the flyers .* · asked, no answer$/m);
+  // They answer in the quest's chat: the part is touched, not waiting on them any more.
+  h.s.chats.send({ conversationId: threadId(h.s, quest.id), authorId: HUMAN_ID, authorKind: 'human', body: 'Yes, keep it.' });
+  assert.doesNotMatch(h.section('ag_research'), /Book the stand/);
+  h.later(8);
+  assert.match(h.section('ag_research'), /Book the stand(?!.*asked).*$/m);
 });
 
 function threadId(s: RuntimeServices, taskId: string): string {
