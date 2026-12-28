@@ -14,7 +14,7 @@ import type { MyId } from '../../../shared/model/my-id.ts';
 import { platform } from '../../lib/platform.ts';
 import { desktopPort, rpc } from '../../lib/rpc.ts';
 import { inNativeApp } from '../../pwa/native.ts';
-import { askNative, consumeNative, nativeCan, onNative } from '../../pwa/native-port.ts';
+import { askNative, consumeNative, nativeCan, onNative, sendNative } from '../../pwa/native-port.ts';
 import { phoneStatus } from '../../pwa/phone-companies.ts';
 import { readAnswer, readMyId } from './phone-answers.ts';
 
@@ -114,3 +114,8 @@ export function onMyIdChange(fn: (anew: boolean) => void): () => void {
 export function onShowRequest(fn: () => void): () => void {
   return onNative('myId.show', () => { consumeNative('myId.show'); fn(); });
 }
+
+/** A pad made by the app. The page names its place and the entry it shows, never the source of a press. */
+export const ownPad = (): boolean => myIdHere() && onPhone() && nativeCan('myIdPad');
+export const tellPad = (where: Record<string, unknown>) => sendNative({ t: 'myId.pad', ...where });
+export const onPad = (fn: (msg: Record<string, unknown>) => void) => onNative('myId.pressed', fn);

@@ -170,6 +170,20 @@ test('the phone app’s answers: only the known fields, and nothing a request ca
   for (const half of [{ number: '12345678' }, { number: 482913076 }, { devices: 'none' }, { news: undefined }]) assert.equal(readMyId({ ...whole, ...half }), undefined, 'half an answer is none: what stood there stays');
 });
 
+test('the phone pad follows just its current entry, including a wait or a committed try', () => {
+  const group = 'a'.repeat(32);
+  const waiting = 'b'.repeat(32);
+  const read = (entry: unknown) => readMyId({
+    is: 'in', devices: [], companies: 1, news: [], asking: { count: 1, kind: 'pc', until: 9, entry },
+  })?.asking?.entry;
+  for (const known of [{ group }, { group, waiting }, { group, checking: true }]) {
+    assert.deepEqual(read({ ...known, name: 'not shown', digits: 'not kept' }), known);
+  }
+  for (const bad of [null, {}, { group: '' }, { group: 4 }, { group: ' ' }, { group: 'a'.repeat(65) },
+    { group, waiting: '' }, { group, waiting: 4 }, { group, waiting: 'b'.repeat(65) },
+    { group, checking: 'true' }, { group, waiting, checking: true }]) assert.equal(read(bad), undefined);
+});
+
 test('the phone app may say every state of the contract, also that this device is a copy', () => {
   for (const is of EVERY_IS) assert.equal(readMyId({ is, devices: [], companies: 0, news: [] })?.is, is);
   assert.equal(readMyId({ is: 'mine', devices: [], companies: 0, news: [] }), undefined);

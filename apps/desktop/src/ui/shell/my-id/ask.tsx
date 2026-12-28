@@ -12,7 +12,8 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { ShowButton, whole } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
 import { plainDigits } from './digits.ts';
-import { askMyId, onPhone } from './door.ts';
+import { askMyId, onPhone, ownPad } from './door.ts';
+import { PhonePad } from './pad.tsx';
 import { andLoad, myId } from './state.ts';
 import { askElsewhere, askTitle, enteredLine, enterLine, NOT_YOURS, tooMany } from './words.ts';
 
@@ -112,7 +113,8 @@ export function AskView(props: { asking?: MyIdAsking; asked: Asked; onAdded: (de
       {full ? <p class="my-id-lead">{whole(many)}</p>
         : unavailable && !submitting ? asking && <p class="my-id-lead">This request can’t be answered here. Reopen My ID on the device that received it.</p> : <>
         <p class="my-id-lead" role="status">{busy ? 'Checking…' : enterLine(asked)}</p>
-        <TwoDigits value={typed} label="The two numbers" busy={busy} onType={type} />
+        {ownPad() ? <PhonePad mode="enter" group={group} busy={busy || !group} press={(_, digits) => void type(digits)} />
+          : <TwoDigits value={typed} label="The two numbers" busy={busy} onType={type} />}
       </>}
       <p class="my-id-error" role="alert">{whole(problem)}</p>
       {!busy && (full || suggestsScan) && asked.kind !== 'pc' && props.onQr && <Button onClick={props.onQr}>Open the QR code</Button>}

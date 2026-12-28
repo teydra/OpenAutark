@@ -212,7 +212,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
    *  `late`: the app has not said its 'status' yet, window.online() says it. `code`: My ID has a QR code in this build.
    *  `clock`: page.clock can move the time on. */
-  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false }) => {
+  const start = async ({ phone = false, mine, falls, on = true, code = true, can = true, pad = false, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -260,13 +260,13 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       };
       window.toPage = (message) => port1.postMessage(JSON.stringify(message)); // the app sends JSON strings
       window.postMessage('autark-port', location.origin, [port2]);
-      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true } : {}) });
+      window.online = () => window.toPage({ t: 'status', connected: true, leave: true, offers: true, ...(given.can ? { myId: true, myIdPad: given.pad } : {}) });
       if (!given.late) window.online();
       window.toPage({ t: 'companies', list: [
         { id: 'harbor', name: 'Harbor Lab', current: true, person: given.name, avatar: me, logo: harbor },
         { id: 'north', name: 'Northlight Studio', person: given.name, avatar: me, logo: north },
       ] });
-    }, { phone, mine, falls, on, code, can, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
+    }, { phone, mine, falls, on, code, can, pad, rows, name, at, late, made: { number: MINE, url: 'https://example.test/my-id', qr } });
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; window.show(); });
     const button = (label) => page.getByRole('button', { name: label, exact: true });
     const popover = page.locator('.popover.profile-menu');
@@ -1300,14 +1300,14 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await page.keyboard.type('7');
     await see('That did not match. Tap New numbers on the new device.');
     await page.waitForFunction(() => document.querySelector('.my-id-digits input').value === '', undefined, { timeout: 5000 });
-    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ ...(phone ? {} : { group: 'typed' }), digits: '17' }]);
+    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ group: 'typed', digits: '17' }]);
     await hasFocus(field, 'the next pair can be typed at once');
     await shoot(`${at}-asks-wrong`);
     await clean();
     await answer('enter', { result: { no: 'scan' } });
     await page.keyboard.type(inScript('18', '۰')); // Persian digits
     await waitCalls('enter', 2);
-    assert.deepEqual((await calls('enter')).at(-1).params, { ...(phone ? {} : { group: 'typed' }), digits: '18' });
+    assert.deepEqual((await calls('enter')).at(-1).params, { group: 'typed', digits: '18' });
     await see('That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.'); // a new PC has no camera of ours
     assert.doesNotMatch(await text(), /scan/i);
 
@@ -1536,6 +1536,124 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await page.locator('.first-run-field .remote-error').waitFor({ state: 'detached', timeout: 5000 });
       assert.deepEqual(errors, []);
     }
+  });
+
+  await t.test('Android: My ID is typed and scanned on the native keys, and only a press of the pad on show counts', async () => {
+    const last = (page, wanted) => page.waitForFunction((want) => {
+      const pad = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return pad && Object.entries(want).every(([key, value]) => (pad[key] ?? null) === value) ? pad : false;
+    }, wanted, { timeout: 5000 }).then((found) => found.jsonValue());
+    const press = (page, id, call, value) => page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call, value });
+
+    const first = await start({ phone: true, pad: true, mine: none('ask') });
+    await first.open();
+    await first.button('No, connect it to my other device').click();
+    const { id, x, y, width, height, from, to } = await last(first.page, { mode: 'connect', scan: true, busy: false, instead: false });
+    assert.equal(await first.popover.getByRole('textbox').count(), 0, 'the page has no field of its own: the app would refuse its digits');
+    for (const name of ['Connect', 'Scan']) assert.equal(await first.button(name).count(), 0, name);
+    await first.settled();
+    await first.fits('the place for the keys');
+    assert.ok(width > 200 && height === 312 && x >= 0 && y >= 0, 'room for the keys');
+    assert.ok(from <= 0 && to >= height, 'and all of it can be seen');
+    // Android draws the keys, not the page. The picture gets a plain sheet where the app was told to put them.
+    if (shots) {
+      const sheet = await last(first.page, { id });
+      await first.page.evaluate(({ x, y, width, height }) => {
+        const keys = document.body.appendChild(document.createElement('div'));
+        keys.id = 'stand-in';
+        keys.textContent = 'The app draws its number keys here';
+        keys.style.cssText = `position:fixed;z-index:9999;left:${x}px;top:${y}px;width:${width}px;height:${height}px;box-sizing:border-box;border:2px dashed #888;display:grid;place-items:center;font:14px sans-serif;color:#666`;
+      }, sheet);
+      await first.shoot('phone-pad-connect');
+      await first.page.evaluate(() => document.getElementById('stand-in').remove());
+    }
+    await press(first.page, 'another', 'connect', MINE);
+    await press(first.page, id, 'enter', MINE.slice(0, 2));
+    await press(first.page, id, 'connect', `${MINE.slice(0, 8)}${(Number(MINE[8]) + 1) % 10}`);
+    await first.see(/A digit is off|This is a Company ID/);
+    assert.deepEqual(await first.calls('connect', 'enter', 'scan', 'again'), [], 'an old pad, another key and a wrong number ask for nothing');
+    await press(first.page, id, 'connect', MINE);
+    await first.waitCalls('connect', 1);
+    assert.deepEqual((await first.calls('connect')).map(({ params }) => params), [{ number: MINE }]);
+    await first.page.getByRole('img', { name: 'Your two numbers: 4 8' }).waitFor({ timeout: 5000 });
+    await last(first.page, { mode: null }); // the keys leave with their view
+    assert.deepEqual(first.errors, []);
+
+    // A device that gives up its My ID says so with each press: the app compares it with its own key.
+    for (const [call, value, params] of [['connect', OTHER, { number: OTHER, instead: true }], ['scan', '', { instead: true }]]) {
+      const second = await start({ phone: true, pad: true, mine: inOne() });
+      await second.open();
+      await second.button('Your account').click();
+      await second.button('Use another My ID').click();
+      await second.button('No, connect it to my other device').click();
+      const pad = await last(second.page, { mode: 'connect', scan: true, busy: false, instead: true });
+      await press(second.page, pad.id, call, value);
+      await second.waitCalls(call, 1);
+      assert.deepEqual((await second.calls('connect', 'scan')).map(({ params: said }) => said), [params]);
+      assert.deepEqual(second.errors, []);
+    }
+  });
+
+  await t.test('Android: the retry label follows the instruction, the key still asks for another try', async () => {
+    const mine = none('left', { joining: { stop: 'late' } });
+    const { page, errors, open, put, see, calls, waitCalls } = await start({ phone: true, pad: true, code: false, mine });
+    const pad = async (label) => {
+      const current = await page.waitForFunction((wanted) => {
+        const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+        return last?.mode === 'again' && last.newNumbers === wanted && !last.busy ? last.id : false;
+      }, label, { timeout: 5000 });
+      return current.jsonValue();
+    };
+    await open();
+    await see(/Tap New numbers to try again/);
+    const first = await pad(true);
+    await put({ joining: { stop: 'nobody' } });
+    await pad(false);
+    await put({ joining: { stop: 'late' } });
+    const current = await pad(true);
+    assert.notEqual(current, first);
+    await page.evaluate((id) => window.toPage({ t: 'myId.pressed', id, call: 'again' }), current);
+    await waitCalls('again', 1);
+    assert.equal((await calls('again')).length, 1);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('Android: the native keys follow the current entry, a wait, and a committed try', async () => {
+    const group = 'a'.repeat(32);
+    const waiting = 'b'.repeat(32);
+    const asking = asks({ entry: { group } });
+    const { page, errors, open, put, answer, calls, waitCalls, see, button } = await start({ phone: true, pad: true, mine: inOne({ asking }) });
+    const pad = async (busy) => {
+      const current = await page.waitForFunction(([expected, held]) => {
+        const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+        return last?.mode === 'enter' && last.group === expected && last.busy === held ? last.id : false;
+      }, [group, busy], { timeout: 5000 });
+      return current.jsonValue();
+    };
+    await open();
+    await see('Enter its two numbers.');
+    const id = await pad(false);
+    await answer('enter', { result: { no: 'none' } });
+    await page.evaluate(([id, value]) => {
+      window.holds['myId.enter'] = new Promise((done) => { window.release = done; });
+      window.toPage({ t: 'myId.pressed', call: 'enter', id, value });
+    }, [id, MINE.slice(0, 2)]);
+    await waitCalls('enter', 1);
+    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ digits: MINE.slice(0, 2), group }]);
+    await put({ asking: asks({ entry: { group, waiting } }) });
+    await button('Cancel').waitFor({ timeout: 5000 });
+    await pad(true);
+    await answer('cancel', { state: { asking }, result: inOne({ asking }) });
+    await button('Cancel').click();
+    await waitCalls('cancel', 1);
+    assert.deepEqual((await calls('cancel')).map(({ params }) => params), [{ waiting }]);
+    await page.evaluate(() => window.release());
+    await pad(false);
+    await put({ asking: asks({ entry: { group, checking: true } }) });
+    await see('Checking…');
+    await pad(true);
+    assert.equal(await button('Cancel').count(), 0);
+    assert.deepEqual(errors, []);
   });
 
   await t.test('the PC: only a waiting entry has Cancel, also after full; a scan needs both digits afresh', async () => {

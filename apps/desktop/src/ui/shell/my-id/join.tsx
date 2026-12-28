@@ -14,7 +14,8 @@ import { useSubmit } from '../../settings/controls.tsx';
 import { TwoDigits } from './ask.tsx';
 import { BackRow, Choices, whole } from './bar.tsx';
 import { plainDigits } from './digits.ts';
-import { canScan, qrOn } from './door.ts';
+import { canScan, ownPad, qrOn } from './door.ts';
+import { PhonePad } from './pad.tsx';
 import { connectTo, digitsSince, newNumbers, scanTo, usePassed } from './state.ts';
 import { companiesLine, givesUp, nothingArrives, SET_UP_AGAIN, stopOf, TYPE_THEM } from './words.ts';
 
@@ -43,13 +44,18 @@ function NumberForm(props: { state: MyId; said?: string }) {
     <form class="my-id-form" onSubmit={(event) => { event.preventDefault(); connect(); }}>
       {props.said && <p role="alert">{whole(props.said)}</p>}
       {warning && <p>{whole(warning)}</p>}
-      <div class="my-id-field">
+      {ownPad() ? <PhonePad mode="connect" instead={instead} busy={form.busy} press={(call, value) => {
+        if (call === 'scan') { void form.submit(() => scanTo(instead)); return; }
+        const { number } = readMyNumber(value);
+        setTyped(value); form.clear();
+        if (number) void form.submit(() => connectTo(number, instead));
+      }} /> : <div class="my-id-field">
         <input data-first class="input" autoComplete="off" inputMode="numeric" aria-label="Type My ID" placeholder="Type My ID" value={typed} disabled={form.busy}
           onInput={(event) => { const field = event.currentTarget; const shown = typedCode(plainDigits(field.value)); field.value = shown; setTyped(shown); form.clear(); }} />
         {canScan() && !typed
           ? <Button key="scan" disabled={form.busy} onClick={() => void form.submit(() => scanTo(instead))}>Scan</Button>
           : <Button key="connect" type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>}
-      </div>
+      </div>}
       <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
     </form>
   );
@@ -75,10 +81,11 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean 
   return (
     <div class="my-id-stopped">
       <p data-first tabIndex={-1} role="alert">{whole(line)}</p>
-      <div class="my-id-buttons">
+      {ownPad() ? <PhonePad mode="again" instead={props.instead} newNumbers={button === 'New numbers'} busy={form.busy || waits}
+        press={(call) => void form.submit(call === 'scan' ? () => scanTo(props.instead) : newNumbers)} /> : <div class="my-id-buttons">
         {canScan() && <Button disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
         <Button variant="primary" busy={form.busy} disabled={waits} onClick={() => void form.submit(newNumbers)}>{button}</Button>
-      </div>
+      </div>}
       {form.error && <p class="my-id-error" role="alert">{form.error}</p>}
     </div>
   );
