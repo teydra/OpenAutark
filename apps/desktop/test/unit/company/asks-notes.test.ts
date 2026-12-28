@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { againstOf, MAX_AGAINST } from '../../../src/runtime/company/contests.ts';
 import { noteBrought } from '../../../src/runtime/company/heard.ts';
+import { Removed } from '../../../src/runtime/company/removed.ts';
+import { deviceEntryOf } from '../../../src/runtime/company/rows.ts';
 import { fingerprintOf, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { clearRemovedHere, removedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import type { Removal } from '../../../src/shared/company/index.ts';
@@ -176,4 +178,19 @@ test('a removal in question is not told to the meeting server', async () => {
   later(HOUR, ...devs);
   await tells(e, c);
   assert.deepEqual([how(c, keyOf(b)), toldOn(c, keyOf(d)), told()], ['held', false, false]);
+});
+
+test('a phone taken out by a word that turns out not to stand is not waited for, to be told of it', async () => {
+  const devs = await start();
+  const [, b, c, , e] = devs;
+  const phone = new Fresh('dev_phone000001');
+  c.numbers.take({ users: c.numbers.users(), devices: [deviceEntryOf(phone.row(b, b, 'phone').device)] });
+  noteBrought(c.db, c.numbers, phone.key, [keyOf(b)], c.clock.now());
+  await hears(c, saysOut(b, phone.key));
+  const removed = new Removed({ s: c, company: c.company, mesh: c.mesh, endWork: () => undefined } as unknown as ConstructorParameters<typeof Removed>[0]);
+  const waited = (): boolean => removed.pins().some((one) => one.pub === phone.key);
+  assert.deepEqual([waited(), removed.unsaid(phone.key)], [true, false]);
+  later(HOUR, ...devs);
+  await tells(e, c);
+  assert.deepEqual([how(c, keyOf(b)), waited(), removed.unsaid(phone.key)], ['out', false, true]);
 });

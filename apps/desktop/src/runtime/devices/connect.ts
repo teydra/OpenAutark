@@ -69,7 +69,7 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
-import { PhoneLinks, phoneGone, phoneHeld, phoneScope } from './phones/index.ts';
+import { PhoneLinks, phoneGone, phoneHeld, phoneRemoved, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
@@ -288,6 +288,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap), create: (deviceId, ask) => offers.createForPhone(deviceId, ask),
     mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
+    removed: (key, claimedId) => !removedHere(s.db) && !company.removed.unsaid(key) && phoneRemoved({ ...whose, mergedAway: (of) => entries.marks.mergedAway(of) }, key, claimedId),
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now(), s.host.app.companies) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });

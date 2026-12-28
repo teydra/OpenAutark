@@ -22,7 +22,8 @@
 // PC of the company) – never on a close code.
 // {t:'removed'} (23.12.2026): a linked phone's rights here ended – removed, its person's access ended, or given to somebody this
 // PC does not serve. Its channels hear it before they close (phones/link.ts); the app lets the company's plan login go. Only
-// with gone:true did the company let the phone go: then the app says so and offers adding it again (2.1.199).
+// with gone:true did the company let the phone go: then the app says so and offers adding it again (2.1.199). 28.12.2026: a
+// phone that was off then hears it at its next link: its key is let through the handshake for this one frame, then refused (4003).
 // The bytes per phone and path are counted (phone-traffic.ts; what they were: phone-kinds.ts) for Settings › Devices, the
 // daily log line and one STATUS.md line when a phone goes over its daily share of the meeting server's tunnel budget.
 // Owns: accepting a phone's channel on a tunnel or direct socket and the enrol answer. Never: gives a phone the owner
@@ -65,6 +66,8 @@ export interface PhoneBridgeDeps {
   version?(): string | undefined;
   /** The leave kept here that names the phone with this key (base64url; runtime/company/leave.ts naming). */
   left?(key: string): Leave | undefined;
+  /** Whether the company let the phone with this key (base64url) go, which says it has this device id (devices/phones/scope.ts phoneRemoved). */
+  removed?(key: string, claimedId: string): boolean;
 }
 
 /** How long a live phone has to answer that it heard the leave (an older app does not answer). */
@@ -128,7 +131,7 @@ export class PhoneBridge {
   }
 
   private async acceptedOrRow(pub: Uint8Array, id: string, rows: unknown[]): Promise<string | undefined> {
-    return this.accepted(pub) ?? this.named(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined);
+    return this.accepted(pub) ?? this.named(pub) ?? (rows.length && await this.deps.admit?.(rows, Buffer.from(pub).toString('base64url'), id) ? this.accepted(pub) : undefined) ?? this.gone(pub, id);
   }
 
   /** Bytes per phone and path today, the way each phone's channel runs now, and whether it is over its tunnel share. */
@@ -181,6 +184,9 @@ export class PhoneBridge {
     return this.deps.left?.(record.publicKey) ? record.id : undefined;
   }
 
+  /** The device id of a phone the company let go (it links only to hear {t:'removed', gone:true}). */
+  private gone(pub: Uint8Array, id: string): string | undefined { return this.deps.removed?.(keyOf(pub), id) ? id : undefined; }
+
   private async serve(socket: SocketLike, path: PhonePath, trust: Trust, only?: (key: string) => boolean): Promise<SecureChannel> {
     let done: (() => void) | undefined;
     const known: Trust = async (pub, id, rows) => {
@@ -199,7 +205,7 @@ export class PhoneBridge {
     const channel = await acceptSecure(measured, this.deps.identity, known);
     // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only –,
     // and so is one whose door closed meanwhile
-    if (only?.(keyOf(channel.peerPub)) === false || (this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
+    if (only?.(keyOf(channel.peerPub)) === false || (this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) ?? this.gone(channel.peerPub, channel.peerId) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
       throw new Error('The phone was removed, or its door closed, during the handshake');
     }
@@ -217,6 +223,12 @@ export class PhoneBridge {
       if (!channel.closed) await channel.send({ t: 'left', left }).catch(() => undefined);
       measured.close(REFUSED_CLOSE, 'left');
       throw new Error('The phone\'s person left the company');
+    }
+    if (this.gone(channel.peerPub, channel.peerId)) { // it was off when the company let it go: it hears it now, then is refused
+      this.deps.log.info('a phone the company removed linked: it hears it', { deviceId: channel.peerId });
+      if (!channel.closed) await channel.send({ t: 'removed', gone: true }).catch(() => undefined);
+      measured.close(REFUSED_CLOSE, 'removed');
+      throw new Error('The phone was removed from the company');
     }
     meter.id = channel.peerId;
     this.traffic.add(channel.peerId, path, meter.early);

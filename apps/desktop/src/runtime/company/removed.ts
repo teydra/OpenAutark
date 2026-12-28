@@ -8,6 +8,7 @@
 // not out itself by then (state.ts takeOwn). An older app would take the text for a broken
 // handshake and dial again every half minute, so it gets the plain close.
 // On the removed PC: running turns, commands and calls stop, no agent and no call starts, its links end and none is made (devices/removed-here.ts).
+// A removed phone hears it from any PC it pins, in one frame at its next link (devices/rendezvous/phone.ts), and is kept pinned as long.
 // Not told: a row that ended as another entry of the same device (devices/marks.ts), a goodbye, a PC never known here, one only held (held-links.ts).
 // Owns: these texts, the pins and what a believed removal of this device does. Never: deletes anything here, or signs.
 
@@ -17,6 +18,7 @@ import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { clearRemovedHere, REMOVED_REASON, removedHere, setRemovedHere } from '../devices/removed-here.ts';
 import { versionOrder } from '../system/update-note.ts';
 import type { Removal } from '../../shared/company/index.ts';
+import { endedLate, inQuestion } from './heard.ts';
 import type { Company } from './index.ts';
 import { listedDevice, mayRemove } from './rules.ts';
 import { STATE_METHOD, type PassedOn } from './state.ts';
@@ -70,17 +72,24 @@ export class Removed {
     return said && { ...said, ...(word?.through ? { words: [word] } : {}) }; // whose word it was first: it may know that one to be out
   }
 
-  /** The PCs removed lately, for the meeting server (rendezvous/service.ts syncPeers), each until its own time. */
+  /** A phone's removal that is told on by no way, as in index.ts relay(): it is in question here, or its word does not stand. */
+  unsaid(key: string): boolean {
+    const { db, numbers } = this.deps.s;
+    return inQuestion(numbers).has(key) || (numbers !== undefined && endedLate(db, numbers, key));
+  }
+
+  /** The PCs and phones removed lately, for the meeting server (rendezvous/service.ts syncPeers), each until its own time. */
   pins(): { fp: string; pub: string; until: number }[] {
     const { s, company } = this.deps;
     const { numbers } = s;
-    if (!numbers || removedHere(s.db) || mayRemove(numbers, company.selfKey)) return [];
+    if (!numbers || removedHere(s.db)) return [];
     const now = s.clock.now();
-    return this.kept()
-      .flatMap((entry) => {
-        const heard = company.state.heardAt(entry); // it can have come long after it was signed
-        return Math.abs(now - heard) < KEEP_MS && !listedDevice(numbers, entry.key) ? [{ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: heard + KEEP_MS }] : [];
-      });
+    const pcs = mayRemove(numbers, company.selfKey) ? [] : this.kept().map((entry) => ({ key: entry.key, at: company.state.heardAt(entry) })); // it can have come long after it was signed
+    // a phone's removal is not always signed (rules.ts saysRemoved): its row says it, the latest one of a key
+    const phones = new Map(numbers.devices({ withRemoved: true }).flatMap((entry) => (entry.kind === 'phone' && entry.key && entry.removedAt !== undefined && !this.unsaid(entry.key) ? [[entry.key, entry.removedAt] as const] : [])));
+    return [...pcs, ...[...phones].filter(([key]) => !this.deps.mergedAway?.(key)).map(([key, at]) => ({ key, at }))]
+      .filter((entry) => Math.abs(now - entry.at) < KEEP_MS && !listedDevice(numbers, entry.key))
+      .map((entry) => ({ fp: fingerprintOf(fromB64url(entry.key)), pub: entry.key, until: entry.at + KEEP_MS }));
   }
 
   /**
