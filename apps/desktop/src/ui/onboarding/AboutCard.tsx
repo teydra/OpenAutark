@@ -145,7 +145,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title={known ? 'Your new company' : 'About you'} status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : model && !home && `Your Manager answers with ${model}.`)} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
+    <Card id="first-run-about" title={known ? 'Your new company' : 'About you'} status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : (model && !home ? `Your Manager answers with ${model}.` : undefined))} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>

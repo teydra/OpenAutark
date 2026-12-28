@@ -61,7 +61,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   };
 
   const mine = companyItems(all.filter((entry) => !entry.current && !!me && entry.profile?.id === me));
-  const tiles = offered && offerRows.value.length ? <CompanyTiles rows={offerRows.value} close={nothing} /> : undefined;
+  const tiles = offered && offerRows.value?.length ? <CompanyTiles rows={offerRows.value} close={nothing} /> : undefined;
   const sections: MenuSection[] = [
     ...(my.request ? [{ above: my.request, items: [] }] : []),
     { items: mine, ...(tiles ? { below: tiles } : mine.length ? {} : { above: <p class="home-none">No company yet</p> }) },
