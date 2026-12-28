@@ -369,7 +369,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
     return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
   }
-  const first = /^(task|note|stop)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid && (input.final || reading.done) ? rungFirst(words, all, reading.want === 'stop') : [];
+  const first = /^(task|note|stop|tell)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid ? rungFirst(words, all, reading) : [];
   if (first.length) return ask(kindOf(first[0], 'call'), first, words); // a question costs a yes, a silent note costs the call
   switch (reading.want) {
     case 'call':
