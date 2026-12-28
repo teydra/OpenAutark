@@ -728,7 +728,7 @@ public final class PcRunTest {
         @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void grant(String line) { grants.add(line); }
         volatile String peerOf;
-        @Override public void peer(int port, String fp) { peers.add(port); peerOf = fp; }
+        @Override public void peer(int port, String fp) { peerOf = fp; peers.add(port); } // the port last: who waits for it reads both
         @Override public void due(long at) { dues.add(at); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }
