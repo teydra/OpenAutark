@@ -126,13 +126,14 @@ const patch = (runtime: Runtime, params: unknown) =>
 
 /**
  * How many rows each table holds, and every stored key by its name instead of their number. Ids drawn at random are left out
- * of a name, and so is the push key: it is written whenever its random pair is ready, not at a step of the start.
+ * of a name, and so are the push key and this PC's report on its plugins: each is written whenever it is ready, not at a step
+ * of the start.
  */
 function everything({ services: { db } }: Runtime): string[] {
   const tables = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", []);
-  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"${name === 'feed' ? " WHERE kind <> 'vapid'" : ''}`, [])!.n}`);
-  const keys = db.all<{ ns: string; key: string }>("SELECT ns, key FROM kv WHERE ns <> 'pwa' ORDER BY ns, key", [])
-    .map(({ ns, key }) => `${ns}/${key}`.replace(/acc_\w+|(?<=^plugin-reports\/)[\w-]+/, '…'));
+  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"${name === 'feed' ? " WHERE kind NOT IN ('vapid', 'plugin_reports')" : ''}`, [])!.n}`);
+  const keys = db.all<{ ns: string; key: string }>("SELECT ns, key FROM kv WHERE ns NOT IN ('pwa', 'plugin-reports') ORDER BY ns, key", [])
+    .map(({ ns, key }) => `${ns}/${key}`.replace(/acc_\w+/, '…'));
   return [...rows, ...keys];
 }
 

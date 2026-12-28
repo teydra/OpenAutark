@@ -64,7 +64,8 @@ async function ask(round: number): Promise<void> {
     else {
       // No answer yet: the next question may go out. This one still counts while nothing newer was asked or pressed.
       if (next === undefined) void answer.then((late) => { if (late && mine === asked && at === turn && round === deskRound.peek()) put(late); });
-      if (!again && !myId.peek()) myIdUnread.value = true;
+      // Silence is said at once, also when somebody has asked again meanwhile: that answer may stay out just as long.
+      if ((next === undefined || !again) && !myId.peek()) myIdUnread.value = true;
     }
   } while (again);
 }

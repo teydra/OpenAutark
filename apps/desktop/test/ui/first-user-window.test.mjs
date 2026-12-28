@@ -216,6 +216,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await alone('the menu');
     for (const words of ['Alex Berger', 'No company yet']) await page.locator('.home-menu').getByText(words, { exact: true }).waitFor({ timeout: 5000 });
     for (const label of [/New company/, /Connect to an existing company/, /Import a company/, /Settings/]) assert.equal(await item(label).count(), 1, `${label} stands there once`);
+    assert.equal(await page.locator('.home-menu').evaluate((one) => getComputedStyle(one).overflowX), 'clip', 'the line under the user bar ends at the menu’s edge');
     await shoot('3-menu');
     await page.keyboard.press('Escape');
     await menu();
@@ -473,6 +474,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await item(/Connect to an existing company/).click();
     await title('Connect to an existing company');
     const field = page.getByRole('textbox', { name: 'Code' });
+    await page.locator('input[readonly]').waitFor({ timeout: 5000 }); // the card asks for itself
     assert.equal(await field.evaluate((one) => one.readOnly), true);
     await page.evaluate(() => { window.starting = false; window.asks(undefined); });
     await page.getByText('On a device of that company: Company ID under Team, +. Enter it here.').waitFor({ timeout: 5000 });
@@ -582,12 +584,14 @@ test('the first start asks for the user, then shows the menu without a company',
   });
 
   await t.test('a folder with a company keeps its frame before the settings are here; a search left open does not stay over a first start', async (test) => {
-    const { page, errors, title, alone, settings } = await start(test, { unset: true, company: true });
+    const { page, errors, title, alone, settings, asked, answer } = await start(test, { unset: true, company: true, slow: ['myId.get'] });
     await page.locator('.rail').waitFor({ timeout: 10_000 });
     assert.equal(await page.locator('.first-run-hold').count(), 0);
     await page.keyboard.press('Control+k');
     await page.getByRole('dialog').waitFor({ timeout: 5000 });
     await page.evaluate((given) => { window.app.settings.value = given; }, settings); // the hint was wrong
+    await asked('myId.get', 1);
+    await answer('myId.get', 0, nobody());
     await title('Who uses this device?');
     assert.equal(await page.getByRole('dialog').count(), 0);
     await alone('the question');
