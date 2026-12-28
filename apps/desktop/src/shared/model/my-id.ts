@@ -30,6 +30,12 @@ export const MY_ID_QR_ON: boolean = false;
 /** Same gate in main, runtime and wf. An isolated fixture can stand in for the two build switches. */
 export const userHomes = { on: homeOn() };
 
+/** Whoever takes their last company off this PC stays, in a home with their own id (main/company-remove.ts). */
+const STAY_ON: boolean = false;
+/** Counts only while userHomes.on does: ask staysHome(). */
+export const lastCompany = { on: STAY_ON };
+export const staysHome = (): boolean => userHomes.on && lastCompany.on;
+
 /** The tag of the one notification that a new device asks to join: it carries no id and no name, and a tap opens the request. */
 export const MY_ID_TAG = 'my-id';
 

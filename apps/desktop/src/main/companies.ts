@@ -20,9 +20,9 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
-import { homeIn, pendingHome, userOfFolder } from '../host/home-folder.ts';
+import { bindingIn, homeIn, pendingHome, userOfFolder } from '../host/home-folder.ts';
 import { homeOf } from '../host/user-home.ts';
-import { userHomes } from '../shared/model/my-id.ts';
+import { staysHome, userHomes } from '../shared/model/my-id.ts';
 import { loadingOf } from '../host/company-loading.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
@@ -34,7 +34,7 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
-import { firstHome } from './first-home.ts';
+import { firstHome, lastPerson } from './first-home.ts';
 import { startAfterQuit } from './app-relaunch.ts';
 import { BACKGROUND_FLAG, REST_ONLY_FLAG, readRunState } from './launcher.ts';
 
@@ -119,6 +119,24 @@ export function ourFolders(companies: Places, from: string): Array<string | null
   });
 }
 
+/** A company that can open now: no home, and none that is still being added. */
+export function isReady(companies: Places, id: string | null): boolean {
+  const dir = place(companies, id);
+  return isCompany(dir) && !homeIn(dir) && !loadingOf(dir) && !(id !== null && pendingHome(dir));
+}
+
+/** What this very id has here, lowest first. Stricter than ourFolders, where all ids from before the registrations are one
+ * user: My ID follows the id itself. A folder whose binding cannot be read is nobody's. */
+export function foldersOf(companies: Places, user: string): { ready: Array<string | null>; homes: Array<string | null> } {
+  const theirs = folderIds(companies).filter((id) => {
+    try {
+      const bound = bindingIn(place(companies, id));
+      return bound?.user === user && !bound.reserved;
+    } catch { return false; }
+  });
+  return { ready: theirs.filter((id) => isReady(companies, id)), homes: theirs.filter((id) => homeIn(place(companies, id))) };
+}
+
 /** Ready in the caller's order, then the user's home, then a loading folder so a plain start still shows a window. */
 export function toOpen(companies: Places, ids: Array<string | null>): string | null | undefined {
   const homes: { id: string | null; dir: string; user: string }[] = [];
@@ -153,7 +171,11 @@ export function startingCompany(flag: string | null, companies: Places, restOnly
   const home = !removed && homeIn(first);
   if (wake) return removed || home ? undefined : null; // never redirect an automatic wake
   if (!removed && !home && !loadingOf(first)) return null;
-  return toOpen(companies, ourFolders(companies, first)) ?? null;
+  const next = toOpen(companies, ourFolders(companies, first));
+  const last = staysHome() ? lastPerson(companies.dir) : undefined;
+  if (last === undefined || (next !== undefined && isReady(companies, next))) return next ?? null;
+  const theirs = foldersOf(companies, last); // no company to open: whoever took their last one off this PC is back in their own place
+  return [...theirs.ready, ...theirs.homes, next ?? null][0]!;
 }
 
 /** Complete the choice before Electron takes the lock: a removed first folder must not itself open again. */
