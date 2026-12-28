@@ -8,6 +8,7 @@ import type { CallTarget } from './auto-target.ts';
 import { ask as askChoices, toOf } from './spoken-choices.ts';
 import { heardNames } from './spoken-names.ts';
 import { own, uncalled } from './spoken-whom.ts';
+import { heldBack, otherAnswer, somebodyElse } from './spoken-whose.ts';
 import { asksToRing, calling, ended, FILLER, givenUp, later, NO_ABROAD, notRung, pieces, plain, saidFirst, saysSo, stops, tellsAt, tellsBehind, verb } from './spoken-words.ts';
 
 /** Speech recognizers often give neither quotation marks nor a colon. Look for an introduction to
@@ -326,6 +327,8 @@ function checked(input: Turn, all: readonly CallTarget[], command: SpokenJudged)
   const text = input.words;
   if (command.meant && command.meant !== 'yes') return command;
   if (command.kind === 'stop') {
+    // "Sag Clara, der Schlüssel liegt draußen, aber schick es noch nicht ab" was taken for a stop, and the words were gone: they wait.
+    if (!asksToRing(plain(text)) && heldBack(text, undefined, false)) return input.final || input.closingOnly ? { kind: 'request', text: [input.asked?.text, text].filter(Boolean).join(' ') } : { kind: 'more' };
     // The model stopped at "Never mind" and discarded "Buy milk." Keep both as a draft.
     return command.text === undefined && !stops(text) && (fresh(pieces(text)) || withdrawnCall(text, true)) ? { kind: 'stop', text } : command;
   }
@@ -368,6 +371,16 @@ function checked(input: Turn, all: readonly CallTarget[], command: SpokenJudged)
   }
   const ask = input.places && !input.amid && !input.closingOnly;
   const prior = input.asked;
+  // An order or an answer for "Clara's brother" is not one for Clara, and "but not yet" leaves it a draft.
+  const ring = command.kind === 'call' || command.kind === 'join', doubt = !prior && command.kind === 'ask' && command.action === 'tell' && command.among.length === 1;
+  const id = ring ? command.conversationId : doubt ? command.among[0].conversationId : sending && command.to?.kind === 'chat' ? command.to.id : undefined;
+  const whom = all.find((one) => one.id === id), held = whom && heldBack(text, whom, ring);
+  if (whom && (held || (prior ? otherAnswer : somebodyElse)(text, whom, all, ring))) {
+    const action = ring ? command.kind : 'tell', kept = prior?.text && !(sending && command.text !== prior.text) ? `${prior.text} ${text}` : text; // a message of its own leaves the old one out
+    const again = prior?.action === action && prior.among.length === 1 && prior.among[0] === whom.id; // "Call Clara?" – "Clara's brother.": not asked twice
+    if (held !== 'yes' && ask && !again) return { ...askChoices(action, [whom], kept), ...(prior ? { byModel: true } : {}) };
+    return rest.kind === 'request' ? { ...rest, text: kept } : rest;
+  }
   const corrected = (original?: string): SpokenJudged => {
     if (!sending || command.to?.kind !== 'chat') return rest;
     const body = payload(command.text, all, !!original);
