@@ -15,7 +15,7 @@ import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
-import { companyPeople, keptCeo } from '../../../src/runtime/people/company-people.ts';
+import { companyPeople, keptCeo, keptPeople } from '../../../src/runtime/people/company-people.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -402,7 +402,7 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
   assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 },
-    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 }, ceo: { name: "Laptop's person", avatar: null }, ceoAt: { l: 0, at: 0 } }, "and not the owner's own note");
+    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 }, ceo: { name: "Laptop's person", avatar: null }, ceoAt: { l: 0, at: 0 }, people: [] }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));
@@ -487,13 +487,13 @@ const person = (id: string, name: string, role?: 'ceo'): Person => ({
   ...(role ? { role } : {}), scopes: { spaces: 'all', startChats: true, assignAgents: true }, createdAt: 1, updatedAt: 1,
 });
 /** Both PCs hold the company's numbered lists, and the member's PC joined it as Ben. */
-function listed(a: Node, b: Node, others: Person[] = []): void {
-  for (const one of [person('human', 'Olga'), person('per_ben', 'Ben'), ...others]) new PeopleRepo(a.db).save(one);
+function listed(a: Node, b: Node, others: Person[] = [], self = 'per_ben'): void {
+  for (const one of [person('human', 'Olga'), person(self, 'Ben'), ...others]) new PeopleRepo(a.db).save(one);
   const company = createNumbers({ db: a.db, clock: a.clock, stampIds: true });
   new PeopleRepo(b.db).save(person('human', 'Ben'));
   const member = createNumbers({ db: b.db, clock: b.clock, stampIds: true });
   const devices = company.devices();
-  member.join({ users: company.users(), devices }, { user: company.userOf('per_ben')!.n, device: devices.find((device) => device.ref === idOf(b))!.n });
+  member.join({ users: company.users(), devices }, { user: company.userOf(self)!.n, device: devices.find((device) => device.ref === idOf(b))!.n });
   join(b, a);
 }
 /** The CEO as the member's PC lists them: the name, and the picture's file or what is drawn instead. */
@@ -620,6 +620,197 @@ test("a PC of the company that was off does not bring the CEO's older name back"
   studio.settings.update({ profile: { name: 'Olga Later' } });
   await quiet();
   assert.equal(keptCeo(b.db)?.name, 'Olga Later');
+});
+
+// 5.1.59: everyone else's picture goes the same way, from every PC of the company. Ids as the app makes them.
+const URSULA = 'per_ursula00';
+const VIKTOR = 'per_viktor00';
+const image = (value: string): Person['avatar'] => ({ kind: 'image', value });
+const colleague = (id: string, name: string, avatar: Person['avatar'] = { kind: 'initials', value: '' }): Person => ({ ...person(id, name), avatar });
+/** A colleague as the member's PC lists them: the picture's file, or what is drawn instead. */
+const faceOn = (member: Node, id: string) => {
+  const one = companyPeople(member.db).find((other) => other.id === id);
+  return one ? (one.avatar.kind === 'image' ? one.avatar.value : one.avatar.kind) : undefined;
+};
+/** A PC of the company draws a colleague anew. */
+function redraw(company: Node, id: string, avatar: Person['avatar']): void {
+  const repo = new PeopleRepo(company.db);
+  repo.save({ ...repo.get(id)!, avatar });
+  company.bus.emit('person.upserted', repo.get(id)!);
+}
+
+test("a member's PC draws each colleague as the company's PC does, follows each change, and keeps them while that PC is off", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  const face = await company.files.put(png(6, 700_000), 'ursula.png', 'image/png'); // several pieces
+  listed(a, b, [colleague(URSULA, 'Ursula', image(face.id)), colleague(VIKTOR, 'Viktor', { kind: 'emoji', value: '🦊' })]);
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [face.id, 'emoji']);
+  assert.equal(Buffer.compare(await member.files.read(face.id), Buffer.from(png(6, 700_000))), 0, 'the picture itself is there');
+  const told = b.events.filter((heard) => heard.event === 'person.upserted').map((heard) => heard.data as Person).filter((one) => one.id === URSULA).at(-1);
+  assert.deepEqual(told?.avatar, image(face.id), 'the open app hears it');
+
+  const next = await company.files.put(png(7), 'viktor.png', 'image/png');
+  redraw(a, VIKTOR, image(next.id));
+  await quiet();
+  assert.equal(faceOn(b, VIKTOR), next.id, 'at once');
+  redraw(a, URSULA, { kind: 'initials', value: 'U' });
+  await quiet();
+  assert.equal(faceOn(b, URSULA), 'initials', 'a picture taken away is gone there too');
+
+  const repo = new PeopleRepo(a.db);
+  redraw(a, URSULA, image(face.id));
+  await quiet();
+  assert.equal(faceOn(b, URSULA), face.id);
+  repo.save({ ...repo.get(URSULA)!, status: 'revoked' });
+  a.bus.emit('person.upserted', repo.get(URSULA)!);
+  await quiet();
+  assert.equal(keptPeople(b.db).get(URSULA)?.avatar, null, 'access withdrawn, row still present');
+
+  repo.remove(URSULA); // not in the company's table any more
+  a.bus.emit('person.removed', { id: URSULA });
+  await quiet();
+  assert.deepEqual([keptPeople(b.db).has(URSULA), keptPeople(b.db).has(VIKTOR)], [false, true]);
+
+  a.mesh.unlink(); b.mesh.unlink();
+  await settle();
+  lists(b);
+  await quiet();
+  assert.equal(faceOn(b, VIKTOR), next.id, "also while the company's PC is off");
+});
+
+test('a picture already there is not sent again, one that two colleagues share comes once, and the member’s own is not taken', async (t) => {
+  const { a, b, company, member, quiet, relink } = await pair(t, { seat: false });
+  const shared = await company.files.put(png(6), 'team.png', 'image/png');
+  const own = await company.files.put(png(7), 'ben.png', 'image/png');
+  const ben = 'per_benjamin0';
+  listed(a, b, [colleague(URSULA, 'Ursula', image(shared.id)), colleague(VIKTOR, 'Viktor', image(shared.id))], ben);
+  new PeopleRepo(a.db).save(colleague(ben, 'Ben', image(own.id)));
+  const sent: string[] = [];
+  const local = company.files.local.bind(company.files);
+  company.files.local = (id) => { sent.push(id); return local(id); };
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [shared.id, shared.id]);
+  assert.deepEqual(sent, [shared.id]);
+  assert.deepEqual([member.files.get(own.id), keptPeople(b.db).has(ben)], [undefined, false], 'their own profile draws them');
+  company.settings.update({ profile: { company: 'Northlight & Co' } }); // the card changes, the pictures do not
+  await quiet();
+  await relink();
+  assert.equal(member.profile().company, 'Northlight & Co');
+  assert.deepEqual(sent, [shared.id]);
+});
+
+test('a picture that does not come leaves the one before, keeps none of the others back and is asked for again', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  const first = await company.files.put(png(6), 'first.png', 'image/png');
+  listed(a, b, [colleague(URSULA, 'Ursula', image(first.id)), colleague(VIKTOR, 'Viktor')]);
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(faceOn(b, URSULA), first.id);
+
+  const late = await company.files.put(png(7), 'second.png', 'image/png');
+  const other = await company.files.put(png(8), 'viktor.png', 'image/png');
+  await rm(company.files.path(late.id)); // its bytes are still on another PC of the CEO
+  const repo = new PeopleRepo(a.db);
+  repo.save({ ...repo.get(URSULA)!, avatar: image(late.id) });
+  redraw(a, VIKTOR, image(other.id)); // one card names both
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [first.id, other.id]);
+  assert.equal(member.waits.length, 1, 'asked for again');
+  await company.files.put(png(7), 'second.png', 'image/png');
+  member.waits.splice(0)[0]!.fn();
+  await quiet();
+  assert.equal(faceOn(b, URSULA), late.id);
+  assert.equal(member.waits.length, 0);
+});
+
+test('a company PC from before the colleagues’ pictures leaves the kept ones; what names no person or no picture file is not taken', async (t) => {
+  const { a, b, member, quiet } = await pair(t, { seat: false });
+  listed(a, b, [colleague(URSULA, 'Ursula')]);
+  let answer: Record<string, unknown> = { company: 'Northlight Studio', logo: null, people: [{ id: URSULA, avatar: { kind: 'emoji', value: '🦊' }, l: 1, at: 1 }] };
+  a.mesh.register('company.card', async () => answer, ['employee']);
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(faceOn(b, URSULA), 'emoji');
+  answer = { company: 'Northlight & Co', logo: null };
+  await a.mesh.call(idOf(b), 'company.card.changed', {});
+  await quiet();
+  assert.deepEqual([member.profile().company, faceOn(b, URSULA)], ['Northlight & Co', 'emoji']);
+  answer = { company: 'Northlight & Co', logo: null, people: [null, 5, 'x', { id: '../ceo', avatar: { kind: 'emoji', value: '🐙' } }, { id: URSULA, avatar: image('../../secret') }] };
+  await a.mesh.call(idOf(b), 'company.card.changed', {});
+  await quiet();
+  assert.deepEqual([...keptPeople(b.db).keys()], [URSULA]);
+  assert.equal(faceOn(b, URSULA), 'initials');
+  assert.equal(member.waits.length, 0, 'nothing to ask for again');
+});
+
+test("an older picture from a PC of the company that was off does not come back; once the PC that gave one is out, it does not hold", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  const current = await company.files.put(png(6), 'ursula.png', 'image/png');
+  const only = await company.files.put(png(7), 'viktor.png', 'image/png');
+  listed(a, b, [colleague(URSULA, 'Ursula', image(current.id)), colleague(VIKTOR, 'Viktor', image(only.id))]);
+  const said = (node: Node, l: number, at: number): void => new Feed(node.db, () => 0).put('people', URSULA, { l, at, by: idOf(node) });
+  said(a, 50, 5_000);
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [current.id, only.id]);
+
+  const { c, studio } = await otherPc(t, b);
+  const old = await studio.files.put(png(8), 'old.png', 'image/png');
+  new PeopleRepo(c.db).save(colleague(URSULA, 'Ursula', image(old.id)));
+  said(c, 40, 4_000);
+  c.bus.emit('person.upserted', new PeopleRepo(c.db).get(URSULA)!);
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [current.id, only.id], 'an older one, and one it never had stays');
+  said(c, 60, 8_000);
+  const next = await studio.files.put(png(9), 'next.png', 'image/png');
+  redraw(c, URSULA, image(next.id));
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [next.id, only.id]);
+
+  b.db.run('UPDATE devices SET revoked_at = ? WHERE id = ?', [b.clock.now(), idOf(a)]); // the PC that gave Viktor's
+  lists(b);
+  await quiet();
+  assert.deepEqual([faceOn(b, URSULA), faceOn(b, VIKTOR)], [next.id, 'initials']);
+});
+
+test("the company's PC hands out the pictures of the people it lists and nothing else: no other file, no path, nothing that is no picture or too large", async (t) => {
+  const { a, b, company, member } = await pair(t, { seat: false });
+  const face = await company.files.put(png(6), 'ursula.png', 'image/png');
+  const secret = await company.files.put(png(3), 'contract.png', 'image/png');
+  const paper = await company.files.put(new TextEncoder().encode('%PDF-1.7 a contract'), 'contract.pdf');
+  const huge = await company.files.put(png(2, 25 * 1024 * 1024 + 1), 'huge.png', 'image/png');
+  listed(a, b, [colleague(URSULA, 'Ursula', image(face.id)), colleague(VIKTOR, 'Viktor', image(paper.id)), colleague('per_walter00', 'Walter', image(huge.id)), colleague('per_xaver000', 'Xaver', image('../contract.png'))]);
+  company.card.start();
+  member.card.start();
+  const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
+  const card = (await ask({})) as { people: Array<{ id: string; avatar: unknown }> };
+  assert.deepEqual(card.people.find((one) => one.id === URSULA), { id: URSULA, avatar: image(face.id), l: 0, at: 0 }, 'an id and a picture, nothing else of the person');
+  assert.equal(card.people.find((one) => one.id === 'per_xaver000')?.avatar, null, 'a picture that names no stored file is not passed on');
+  assert.ok(await ask({ picture: face.id, offset: 0 }));
+  for (const params of [{ picture: secret.id, offset: 0 }, { picture: paper.id, offset: 0 }, { picture: huge.id, offset: 0 }, { picture: `${face.id}/../x`, offset: 0 }, { picture: URSULA, offset: 0 }, { logo: face.id, offset: 0 }]) {
+    assert.equal(await ask(params), null, JSON.stringify(params));
+  }
+});
+
+test('a company with very many people names at most 2000 of them, far below what one message may weigh', async (t) => {
+  const { a, b, company } = await pair(t);
+  const repo = new PeopleRepo(a.db);
+  a.db.tx(() => { for (let n = 0; n < 2100; n++) repo.save(colleague(`per_${String(n).padStart(8, '0')}`, `Colleague ${n}`, image('a'.repeat(64)))); });
+  company.card.start();
+  const card = (await b.mesh.call(idOf(a), 'company.card', {})) as { people: unknown[] };
+  assert.equal(card.people.length, 2000);
+  assert.ok(JSON.stringify(card).length < 1_000_000);
 });
 
 test('the devices module starts it on every PC and stops it with the rest', () => {
