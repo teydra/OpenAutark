@@ -41,6 +41,7 @@ import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
 import { createPhoneNets, usePhoneNets } from './devices/phone-nets.ts';
+import { PHONE_CLI_ENV } from './accounts/phone-install.ts';
 import { adbAlone } from './phone/adb-here.ts';
 import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
 import { checkOwnFolder, linkOwnPhone, readFounder, startOwn, tellPeerPort } from './remote/own-company.ts';
@@ -130,7 +131,7 @@ async function main(): Promise<void> {
   }
   if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
-  if (phone) Object.assign(process.env, await adbAlone()); // before anything here can start adb
+  if (phone) Object.assign(process.env, await adbAlone(), PHONE_CLI_ENV); // before anything here can start adb or a plan's program
   const nets = attended ? createPhoneNets(() => say({ nets: true })) : undefined;
   usePhoneNets(nets); // before anything looks for this device's addresses
   const host = createNodeHost({

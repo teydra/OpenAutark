@@ -1,18 +1,19 @@
-// Settings › Devices › "Claude Code" and "Codex" beneath "Run agents on this phone" (2.1.101, docs/PHONE_RUNTIME.md stage 3): whether
+// Settings › Devices › the plans' programs beneath "Run agents on this phone" (2.1.101, docs/PHONE_RUNTIME.md stage 3): whether
 // each is in this phone's Linux, and the button that gets it. The app asks its own runtime (lib/phone-pc.ts), so the rows mean this phone
 // also while the page is connected to a PC. They are there while that runtime runs and only where it says something about them (an
 // older app or runtime says nothing).
-// Owns: the two rows. Never: a download of its own, or the sign-in (a plan's login comes from the person's PCs, or from Settings › Models).
+// Owns: these rows. Never: a download of its own, or the sign-in (a plan's login comes from the person's PCs, or from Settings › Models).
 
-import { getPhoneProgram, PHONE_PROGRAMS, type PhonePcState, type PhoneProgram, type PhoneProgramId } from '../lib/phone-pc.ts';
+import { PHONE_CLIS, type PhoneCli } from '../../shared/model/providers.ts';
+import { getPhoneProgram, type PhonePcState, type PhoneProgram } from '../lib/phone-pc.ts';
 import { Row, useInline } from './controls.tsx';
 import { cliName, installQuestion, phoneProgramHint } from './phone-clis.ts';
 
-async function get(id: PhoneProgramId): Promise<void> {
+async function get(id: PhoneCli): Promise<void> {
   if (!getPhoneProgram(id)) throw new Error('The app did not answer. Close Autark and open it again.');
 }
 
-function ProgramRow({ id, program }: { id: PhoneProgramId; program: PhoneProgram }) {
+function ProgramRow({ id, program }: { id: PhoneCli; program: PhoneProgram }) {
   const inline = useInline();
   const { title, body, confirmLabel } = installQuestion(id, program);
   return (
@@ -25,5 +26,5 @@ function ProgramRow({ id, program }: { id: PhoneProgramId; program: PhoneProgram
 
 export function PhoneProgramRows({ state }: { state: PhonePcState }) {
   if (state.phase !== 'on' || !state.here) return null;
-  return <>{PHONE_PROGRAMS.map((id) => { const program = state.programs[id]; return program && <ProgramRow key={id} id={id} program={program} />; })}</>;
+  return <>{PHONE_CLIS.map((id) => { const program = state.programs[id]; return program && <ProgramRow key={id} id={id} program={program} />; })}</>;
 }

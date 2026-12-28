@@ -25,7 +25,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type PhoneCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { keySwapped, keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
@@ -252,6 +252,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
+      if (provider === 'copilot') await this.installs.forPlan(provider);
       return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
@@ -357,7 +358,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** AF-024 (Autark-Plus #24): answers once the CLI is there; the rescan (every CLI's status and ACP start) runs behind it. */
-  async install(provider: InstallableCli): Promise<void> { await this.installs.ensure(provider); }
+  async install(provider: InstallableCli | PhoneCli): Promise<void> { await this.installs.ensure(provider); }
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 

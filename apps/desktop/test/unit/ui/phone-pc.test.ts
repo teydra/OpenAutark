@@ -34,7 +34,7 @@ test('the row follows the app\'s message, off by default, and ignores anything m
   assert.equal(state({ state: 'setup', on: true, done: 5, total: 0 }).percent, undefined, 'a server that names no size');
 });
 
-test('Claude Code and Codex: a row only for what the app says, with the size before and how far it is', async () => {
+test('the plans\' programs: a row only for what the app says, with the size before and how far it is', async () => {
   assert.deepEqual(state().programs, {}, 'an older app says nothing, so there is no row');
   const { programs } = state({ on: true, state: 'on', programs: { claude: { state: 'missing', done: 0, total: 0, fetchMb: 160, keepMb: 330 }, codex: { state: 'melting' }, other: { state: 'there' } } });
   assert.deepEqual(Object.keys(programs), ['claude']);
@@ -44,6 +44,7 @@ test('Claude Code and Codex: a row only for what the app says, with the size bef
   assert.equal(hint({ state: 'downloading' }), 'Getting Codex… · You can leave the app');
   assert.equal(hint({ state: 'downloading', done: 40e6, total: 155e6 }), 'Getting Codex: 40 of 155 MB · You can leave the app');
   assert.match(hint({}), /^On this phone\..*ChatGPT plans$/);
+  assert.match(phoneProgramHint('copilot', { state: 'missing', done: 0, total: 0, fetchMb: 180, keepMb: 250 }), /your GitHub Copilot plans here$/);
   assert.equal(hint({ state: 'failed', error: 'No room.' }), 'No room.');
   assert.match(hint({ state: 'failed' }), /Try again/);
 

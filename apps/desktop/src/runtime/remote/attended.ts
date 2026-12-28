@@ -2,7 +2,7 @@
 // phone's own PC (apps/android, docs/PHONE_RUNTIME.md). The two talk over the runtime's own pipes, one JSON line each way:
 //   app → runtime (stdin)      {"join":"AJ1-…"}   join that company; {"reconnect":true}  the phone changed network;
 //                              {"leave":true}     say goodbye to the company's PCs, which then drop this device
-//                              {"get":"claude"}   fetch Claude Code or Codex (phone-programs.ts, with the lines that answer)
+//                              {"get":"claude"}   fetch a plan's program (phone-programs.ts, with the lines that answer)
 //   runtime → app (stdout)     {"ready":true,"port":n}, {"company":"<id>"|null}  once, in this order;
 //                              {"join":"joined"|"already"|"failed","why"?}, {"left":true}, {"awake":true|false}
 // 23.12.2026, for a company that lives only on this phone and for a key the app keeps (own-company.ts):

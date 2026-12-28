@@ -27,8 +27,21 @@ export interface FoundLogin {
 export interface NotMyPc { device: string; name: string }
 /** What fetching a CLI into Autark's Linux on a phone takes, in MB: over the network, and kept on the phone. */
 export interface CliDownload { fetchMb: number; keepMb: number }
-/** Task 2.1.101: measured 22.12.2026 (Claude Code 2.1.354, Codex 0.179.0, arm64), for the question before the first install on a phone. */
-export const PHONE_CLI_DOWNLOADS: Readonly<Partial<Record<ProviderId, CliDownload>>> = { claude: { fetchMb: 160, keepMb: 330 }, codex: { fetchMb: 155, keepMb: 415 } };
+/**
+ * The plan programs that run in Autark's Linux on a phone, in the order they are offered. Google Antigravity is not one of them: its
+ * maker builds it for glibc, and its installer refuses that Linux's musl (1.6.4, 28.12.2026). Google's models answer there with an API key.
+ */
+export const PHONE_CLIS = ['claude', 'codex', 'copilot', 'grok-cli', 'kimi-cli', 'gemini-cli'] as const;
+export type PhoneCli = (typeof PHONE_CLIS)[number];
+export const isPhoneCli = (provider: unknown): provider is PhoneCli => (PHONE_CLIS as readonly unknown[]).includes(provider);
+/**
+ * For the question before the first install on a phone, arm64. Measured 22.12.2026: Claude Code 2.1.354, Codex 0.179.0; 28.12.2026:
+ * Copilot CLI 1.0.129, Grok Build 1.0.116, Kimi Code 2.11.1, Gemini CLI 0.74.1.
+ */
+export const PHONE_CLI_DOWNLOADS: Readonly<Record<PhoneCli, CliDownload>> = {
+  claude: { fetchMb: 160, keepMb: 330 }, codex: { fetchMb: 155, keepMb: 415 }, copilot: { fetchMb: 180, keepMb: 250 },
+  'grok-cli': { fetchMb: 56, keepMb: 190 }, 'kimi-cli': { fetchMb: 17, keepMb: 60 }, 'gemini-cli': { fetchMb: 25, keepMb: 125 },
+};
 /** A CLI on its way into a phone's Linux (event 'account.installing'): bytes so far and in all (0: not known yet), then how it ended. */
 export interface CliInstalling { provider: ProviderId; state: 'downloading' | 'unpacking' | 'done' | 'failed'; done: number; total: number; error?: string }
 
@@ -41,7 +54,7 @@ export interface DetectionReport {
   found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
   notMine?: NotMyPc[]; // absent while there is none
   tailscale?: { running: boolean; dnsName?: string };
-  /** Task 2.1.101: this runtime is Autark's Linux on a phone – of the plan programs only those in PHONE_CLI_DOWNLOADS run there. */
+  /** Task 2.1.101: this runtime is Autark's Linux on a phone – of the plan programs only those in PHONE_CLIS run there. */
   phone?: true;
   checkedAt: number;
 }

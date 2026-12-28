@@ -99,12 +99,12 @@ export class AcpPlans {
    * one opens the browser again; otherwise a running one is left as it is. `away`: from the phone, finished there.
    */
   async login(account: Account, options: SignInOptions = {}): Promise<SignInStart> {
-    const { page = false, away = false, fresh = false, returns, device } = options;
+    const { page = false, away = false, fresh = false, returns, inside, device } = options;
     const spec = acpProvider(account.provider);
     if (!spec) return { started: false };
     await this.claim(account, 'signed in');
     if (away) await this.restart(account);
-    if (away || spec.signIn === 'terminal') return this.deps.signIns.login(account, page, away, away && fresh, { returns, device });
+    if (away || spec.signIn === 'terminal') return this.deps.signIns.login(account, page, away, away && fresh, { returns, inside, device });
     if (this.deps.signIns.busy(account.id)) { // the one started on the phone
       if (!fresh) return { started: true };
       await this.deps.signIns.cancel(account.id);

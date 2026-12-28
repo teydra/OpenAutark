@@ -9,7 +9,7 @@
 // resolution to the real `.exe`/script, and a cache: what was found stays while its files exist (checked at every find;
 // 11.12.2026: a program removed meanwhile is looked for again), "not found" only for NOT_FOUND_MS (07.12.2026: a
 // program installed meanwhile stayed "not installed" until a restart).
-// 22.12.2026: Autark's own copies of Claude Code and Codex (accounts/programs.ts, FinderEnv.programs) come before every
+// 22.12.2026: Autark's own copies of the plan CLIs (accounts/programs.ts, FinderEnv.programs) come before every
 // other copy, the newest first, none that is retired (also one found before it was: dropped at its next use), a Codex only
 // with its code-mode helper; findInstalled looks past them
 // (the copy on this PC as the person or another app keeps it), forget drops one CLI's lookup after a change.
@@ -20,7 +20,7 @@ import { promises as fsp, constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { freshPath } from './fresh-path.ts';
-import { cliFolder, compareVersions, ownPrograms, RELEASE, RETIRED_FILE } from './programs.ts';
+import { cliFolder, compareVersions, isOwnCli, ownExecutable, ownPrograms, RELEASE, RETIRED_FILE } from './programs.ts';
 
 export type CliId = 'codex' | 'claude' | 'gemini' | 'agy' | 'copilot' | 'kimi' | 'grok' | 'tailscale' | 'npm' | 'node';
 
@@ -120,7 +120,7 @@ export class ExecutableFinder {
     if (!programs) return false;
     const paths = platform === 'win32' ? path.win32 : path.posix;
     const parts = paths.relative(programs, executable.path).split(paths.sep);
-    if (parts.length < 3 || (parts[0] !== 'claude' && parts[0] !== 'codex') || !RELEASE.test(parts[1] ?? '')) return false;
+    if (parts.length < 3 || !isOwnCli(parts[0]) || !RELEASE.test(parts[1] ?? '')) return false;
     const dir = cliFolder(programs, parts[0], platform);
     return fs.stat(paths.join(dir, parts[1]!, RETIRED_FILE)).then((s) => s.isFile(), () => false);
   }
@@ -143,7 +143,7 @@ export class ExecutableFinder {
   /** The newest of Autark's own copies of a CLI that is not retired (a Codex only with its helper beside it). */
   private async ownCopy(id: CliId): Promise<Executable | null> {
     const { programs, platform, fs } = this.deps;
-    if (!programs || (id !== 'claude' && id !== 'codex')) return null;
+    if (!programs || !isOwnCli(id)) return null;
     const folder = cliFolder(programs, id, platform);
     const join = platform === 'win32' ? path.win32.join : path.posix.join;
     const versions = (await fs.readdir(folder).catch(() => []))
@@ -156,7 +156,7 @@ export class ExecutableFinder {
       for (const exe of ownPrograms(dir, id, platform, this.deps.arch ?? process.arch)) {
         if (!(await isFile(exe))) continue;
         if (id === 'codex' && platform === 'win32' && !(await isFile(path.win32.join(path.win32.dirname(exe), CODEX_HELPER)))) continue;
-        return { command: exe, prefixArgs: [], path: exe };
+        return ownExecutable(exe);
       }
     }
     return null;

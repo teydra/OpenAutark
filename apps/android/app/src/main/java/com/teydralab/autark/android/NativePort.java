@@ -37,7 +37,7 @@
 // 22.12.2026 (AgentsHere, the website's whole version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
-// {on:false}, {remove:true}, {get:'claude'|'codex'} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
+// {on:false}, {remove:true}, {get:'claude'} (a plan's program) or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged. On an agents' screen
 // (AgentScreen) a runtime that is another company's stays as it is.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is

@@ -95,7 +95,7 @@ export interface EventMap {
   'account.removed': { id: string; twinOf?: string };
   /** AF-024 (Autark-Plus #24): an agent's own sign-in ended with its refusal (Gemini CLI: Google no longer serves personal accounts). */
   'account.sign_in_failed': { id: string; message: string };
-  /** Task 2.1.101: Claude Code or Codex is being fetched into a phone's Linux (accounts/phone-install.ts). */
+  /** Task 2.1.101: a plan's program is being fetched into a phone's Linux (accounts/phone-install.ts). */
   'account.installing': CliInstalling;
   'usage.updated': UsageSummary[];
   'models.updated': ModelInfo[];

@@ -11,7 +11,7 @@
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { PROVIDER_NAMES, type Account, type CliDownload, type InstallableCli, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type CliDownload, type ModelInfo, type PhoneCli, type ProviderId } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
 import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
@@ -154,7 +154,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   };
   const cli = account.auth === 'cli';
   const getting = props.download ? installingText(cliInstalls.value[account.provider]) : undefined;
-  const install = (size: CliDownload) => void run(async () => { if (await getCli(account.provider as InstallableCli, size)) props.onInstalled?.(); }, 'Could not install it');
+  const install = (size: CliDownload) => void run(async () => { if (await getCli(account.provider as PhoneCli, size)) props.onInstalled?.(); }, 'Could not install it');
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
   // 2.1.118: the other plans have bars once their CLI said something (one too old for it, or a plan without a share, never does)
   const plan = cli && (isPlanProvider(account.provider) || (readsUsage(account.provider) && limitSlots(account.limits, Date.now()).some((slot) => slot.left !== undefined)));

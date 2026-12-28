@@ -96,12 +96,12 @@ test('from the phone the CLI\'s own login runs and its page comes back; one wait
   const account = await h.service.add('antigravity', 'Google plan', { page: true, fresh: true });
   assert.equal(h.auths.length, 1, 'the PC\'s sign-in waits in its browser');
 
-  const away = { page: true, away: true, fresh: true, returns: true, device: 'dev_1' };
+  const away = { page: true, away: true, fresh: true, returns: true, inside: true, device: 'dev_1' };
   const added = await h.service.add('antigravity', 'Google plan', away);
   assert.deepEqual([added.id, added.signInUrl, added.returns], [account.id, 'https://accounts.google.com/o/oauth2/auth', true], 'the same one account, with the page for the phone');
   assert.equal(h.stops(), 1, 'the one at the PC ended');
   assert.equal(h.auths.length, 1, 'no authenticate for the phone: it would open the PC\'s browser');
-  assert.deepEqual(h.phone.asked, [[true, true, true, { returns: true, device: 'dev_1' }]]);
+  assert.deepEqual(h.phone.asked, [[true, true, true, { returns: true, inside: true, device: 'dev_1' }]], 'inside: on a phone alone its own browser reaches the CLI');
 
   assert.deepEqual(await h.service.login(account), { started: true }, 'an agent\'s call…');
   assert.deepEqual([h.auths.length, h.phone.cancelled], [1, 0], '…leaves the phone\'s');
