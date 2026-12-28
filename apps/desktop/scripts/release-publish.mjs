@@ -89,12 +89,41 @@ const refuseFiles = (tag, problems) => {
   if (problems.length) refuse(`The files of ${tag} are not complete: ${problems.slice(0, 10).join('; ')}${problems.length > 10 ? `; and ${problems.length - 10} more` : ''}`);
 };
 
-/** The files a list names, with their size: ui.json by their hash, an updater's latest*.yml by their name. */
-function namedIn(list, text) {
-  if (list !== 'ui.json') {
-    return String(text).split(/^ *- url: */m).slice(1).map((part) => ({ name: part.split('\n')[0].trim().replace(/^(['"])(.*)\1$/, '$2'), size: Number(/^ +size: *(\d+)/m.exec(part)?.[1]) }));
+/** Exactly the files each updater's list must name: a list without the .deb leaves every .deb install without its update. */
+const FEEDS = {
+  'latest.yml': ['autark-windows-x64.exe'],
+  'latest-linux.yml': ['autark-linux-x64.AppImage', 'autark-linux-x64.deb'],
+  'latest-mac.yml': ['autark-mac-universal-notarized.zip'],
+};
+
+/** The phones' lists and the APK each one is for (apps/android UpdateRelease.java reads them). */
+const PHONE_FEEDS = { 'latest-android.json': 'autark-android.apk', 'latest-android-lite.json': 'autark-android-lite.apk' };
+
+/** The entries under `files:` of an updater's list, their keys in any order; null when a line there is none the build writes. */
+function feedEntries(text) {
+  const lines = String(text).split(/\r?\n/);
+  const start = lines.findIndex((line) => /^files: *$/.test(line));
+  const entries = [];
+  for (const line of start === -1 ? [] : lines.slice(start + 1)) {
+    if (!line.trim()) continue;
+    if (!/^[ -]/.test(line)) break;
+    const [, item, key, value] = /^ *(- +)?(\w+): *(.*?) *$/.exec(line) ?? [];
+    if (!key || (!item && !entries.length)) return null;
+    if (item) entries.push({});
+    entries.at(-1)[key] = value.replace(/^(['"])(.*)\1$/, '$2');
   }
-  try { return Object.values(JSON.parse(text).files).map((f) => ({ name: f.sha256, size: f.bytes })); } catch { return []; }
+  return entries;
+}
+
+/** The files a list names, with their size: ui.json by their hash, the others by their name. null: it cannot be read. */
+function namedIn(list, text, tag) {
+  if (FEEDS[list]) return feedEntries(text)?.map(({ url, size }) => ({ name: url, size: /^\d+$/.test(size) ? Number(size) : size })) ?? null;
+  try {
+    const json = JSON.parse(text);
+    if (list === 'ui.json') return Object.values(json.files).map((f) => ({ name: f.sha256, size: f.bytes }));
+    const here = `https://github.com/${REPOSITORY}/releases/download/${tag}/`;
+    return [{ name: String(json.url).startsWith(here) ? json.url.slice(here.length) : json.url, size: json.bytes }];
+  } catch { return null; }
 }
 
 /** Every file people need is uploaded and not empty, no other is half uploaded, and the lists fit the files beside them.
@@ -119,9 +148,15 @@ async function requireFiles(request, id, tag) {
   ]);
   // A file replaced without its list (or the reverse) is uploaded and still fails every update.
   const wrong = [];
-  for (const list of ['latest.yml', 'latest-linux.yml', 'latest-mac.yml', 'ui.json'].filter((name) => assets.has(name))) {
-    const named = namedIn(list, await request('GET', `/repos/${REPOSITORY}/releases/assets/${assets.get(list).id}`));
-    if (!named.length) wrong.push(`${list} names no file`);
+  for (const list of [...Object.keys(FEEDS), ...Object.keys(PHONE_FEEDS), 'ui.json'].filter((name) => assets.has(name))) {
+    const named = namedIn(list, await request('GET', `/repos/${REPOSITORY}/releases/assets/${assets.get(list).id}`), tag);
+    if (!named?.length) { wrong.push(`${list} ${named ? 'names no file' : 'cannot be read'}`); continue; }
+    const expected = FEEDS[list] ?? (PHONE_FEEDS[list] && [PHONE_FEEDS[list]]);
+    const names = named.map((f) => f.name);
+    if (expected && (names.length !== expected.length || expected.some((name) => !names.includes(name)))) {
+      wrong.push(`${list} names ${names.map(String).join(', ')} instead of ${expected.join(', ')}`);
+      continue;
+    }
     for (const { name, size } of named) {
       const has = assets.get(name)?.size;
       if (!has || has !== size) wrong.push(`${list} names ${name} with ${size} bytes, the release has ${has ?? 'none'}`);

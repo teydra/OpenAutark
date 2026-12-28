@@ -104,7 +104,7 @@ test('macOS: a "Download" click during a background check opens the download pag
   script.hold = new Promise<void>((resolve) => { release = resolve; });
   const checking = h.service.check(); // waits on the network
   await h.service.apply();
-  assert.deepEqual(h.opened, [downloadURL('darwin', 'x64')], 'the click is not dropped');
+  assert.deepEqual(h.opened, [downloadURL('darwin', 'x64', false, '0.3.0')], 'the click is not dropped');
   release();
   await checking;
   assert.equal(h.service.state.status, 'available');

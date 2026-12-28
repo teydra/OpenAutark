@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RELEASE_REPOSITORY, RELEASE_URL, downloadName, downloadURL } from '../../../src/main/updates/release.ts';
+import { neededFiles } from '../../../scripts/release-publish.mjs';
 import { VAPID_SUBJECT } from '../../../src/runtime/pwa/vapid.ts';
 
 const LATEST = 'https://github.com/teydra/OpenAutark/releases/latest/download/';
@@ -14,8 +15,12 @@ test('the stable latest-download links point at OpenAutark', () => {
   assert.equal(RELEASE_REPOSITORY, 'teydra/OpenAutark');
   assert.equal(RELEASE_URL, 'https://github.com/teydra/OpenAutark/releases');
   assert.equal(downloadURL('win32', 'x64'), `${LATEST}autark-windows-x64.exe`);
-  assert.equal(downloadURL('darwin', 'arm64'), `${LATEST}autark-mac-universal.dmg`);
-  assert.equal(downloadURL('darwin', 'x64'), `${LATEST}autark-mac-universal.dmg`);
+  for (const arch of ['arm64', 'x64']) {
+    assert.equal(downloadURL('darwin', arch, false, '0.3.76'), `${RELEASE_URL}/download/v0.3.76/Autark-0.3.76-mac-universal-notarized.dmg`);
+    assert.ok(neededFiles('v0.3.76').includes(downloadName('darwin', arch, false, '0.3.76')!), 'no release goes out without the file this link opens');
+    assert.equal(downloadURL('darwin', arch), null, 'no version known yet: the release page instead');
+    assert.equal(downloadURL('darwin', arch, false, '0.3.77-beta.5'), null, 'a beta has no Mac file');
+  }
   assert.equal(downloadURL('linux', 'x64'), `${LATEST}autark-linux-x64.AppImage`);
   assert.equal(downloadName('linux', 'arm64'), null);
   assert.equal(downloadURL('win32', 'arm64'), null);
