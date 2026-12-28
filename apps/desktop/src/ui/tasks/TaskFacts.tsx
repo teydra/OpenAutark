@@ -14,6 +14,7 @@ import { agentName, todoClock } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { hhmm, minuteOf } from './calendar-model.ts';
 import { setTime } from './page-actions.ts';
+import { WatchDetail } from './TaskWatches.tsx';
 import { useTask } from './task-cache.ts';
 import { momentText } from './when-text.ts';
 
@@ -38,6 +39,7 @@ export function TaskFacts(props: { roomId: string }) {
     <section class="task-facts" aria-label="Task">
       {task.assigneeKind === 'human' && !isFinished(task.status) && <TimeField task={task} />}
       {task.private && <span class="task-chip" title="You do this one; the AI keeps it in view"><Icon name="user" size={12} />Only me</span>}
+      <WatchDetail task={task} />
       <p class="detail-created">Started by {task.createdBy === HUMAN_ID ? 'you' : agentName(task.createdBy)} · {momentText(task.createdAt, todoClock.value, dayZone.value)}{task.spent ? ` · ${spentText(task.spent)}` : ''}</p>
     </section>
   );
