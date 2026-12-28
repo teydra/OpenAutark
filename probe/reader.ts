@@ -125,7 +125,7 @@ export function askOf(text: string): ReadingAsk | undefined {
     if (!one || (one.kind !== 'chat' && one.kind !== 'task') || !line(one.id, 60) || !line(one.name, 120) || !line(one.label, 200)) return undefined;
     places.push({ kind: one.kind, id: one.id, name: one.name, label: one.label, ...(one.people === true ? { people: true } : {}) });
   }
-  return { words: came.words, final: came.final === true, ...(question ? { question } : {}), ...(came.locked === true ? { locked: true } : {}), ...(came.doubt === true ? { doubt: true } : {}), ...(came.called === true ? { called: true } : {}), ...(came.amid === true ? { amid: true } : {}), places, now: came.now, zone: ZONE };
+  return { words: came.words, final: came.final === true, ...(question ? { question } : {}), ...(came.locked === true ? { locked: true } : {}), ...(came.doubt === true ? { doubt: true } : {}), ...(came.called === true ? { called: true } : {}), ...(came.amid === true ? { amid: true } : {}), ...(came.moonwalk === true ? { moonwalk: true } : {}), places, now: came.now, zone: ZONE };
 }
 
 /** The words of a /name question, at most as many as the app asks about; undefined when it is anything else. */
@@ -223,6 +223,7 @@ export function planServices(home: string): Services {
       return closingOf(text, ask);
     },
     async read(ask, note) {
+      if (ask.moonwalk) return readingOf(await lean({ system: readingSystem(ask), input: readingInput(ask), schema: readingSchema(ask) }, LEAN_MS, note), ask); // asked alone, as spoken-model.ts does
       // as spoken-model.ts: the time and "is that all" are asked beside the reading, at the same moment
       const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema }, LEAN_MS, note).catch(() => undefined);
       const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
