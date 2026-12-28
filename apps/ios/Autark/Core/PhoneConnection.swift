@@ -319,23 +319,23 @@ public final class PhoneConnection: RelayEvents {
                 for gone in links.prune(pinned: wanted) { gone.close() }
                 replaced.prune(wanted)
                 if links.usedChannel() == nil && links.live() > 0 { settle(wanted, current, nil) } // the page's device dropped: move now
-                var failure: String? = nil
+                var failure: Error? = nil
                 let held = wanted.contains { door.keeps($0) } // the page waits for that device: no other one holds the loop meanwhile
                 for fp in links.toOpen(order: held ? [] : wanted, online: { current.online($0) }, now: Clock.nowMs()) {
                     if isStopped { break }
-                    if links.usedChannel() == nil { say("Connecting to \(nameOf(fp))…", false) }
+                    if links.usedChannel() == nil { say("Connecting to \(nameOf(fp))…", false, trying: true) }
                     do { try openChannel(fp) } catch {
                         links.failed(fp, now: Clock.nowMs(), front: isFront)
                         if !paired.pcs.contains(where: { $0.fingerprint == fp }) { state.guarded { _ = unwilling.insert(fp) } } // an unpinned device: once per server connection
                         else if error as? AutarkError == PeerChannel.turnedAway, current.isUp, current.online(fp) { state.guarded { turnedAwayHandler }?(fp) }
-                        failure = (error as? AutarkError)?.message ?? error.localizedDescription
+                        if failure.map(RelayLink.needsUpdate) != true { failure = error }
                         continue
                     }
                     if door.keeps(fp) { break } // the others after it (upgrade)
                     if links.usedChannel() == nil { settle(wanted, current, nil); askForPort(due: false) } // the first channel up takes the page now
                 }
                 if !held, !wanted.contains(where: { door.keeps($0) }) { openDirect(late: false) } // the known PCs the server does not list
-                settle(wanted, current, failure)
+                settle(wanted, current, failure?.localizedDescription)
                 if !isStopped { upgrade(wanted, current) }
                 let now = Clock.nowMs()
                 let unlisted = links.toOpen(order: wanted, online: { !addressesOf($0).isEmpty && !current.online($0) }, now: now)
@@ -492,7 +492,7 @@ public final class PhoneConnection: RelayEvents {
         let info = paired
         let pins: [(String, Bytes)] = info.pcs.compactMap { pc in Crypto.fromB64url(pc.publicKey).map { (pc.fingerprint, $0) } }
         let next = RelayLink(seed: seed, pins: pins, company: info.company, connector: connector, events: self) // P5: protocol 2 where offered
-        if links.usedChannel() == nil { say("Reaching the meeting server…", false) }
+        if links.usedChannel() == nil { say("Reaching the meeting server…", false, trying: true) }
         guard try reach(next, old, info.relay) else { return }
         let stale = state.guarded { () -> Bool in
             link = next
@@ -546,7 +546,7 @@ public final class PhoneConnection: RelayEvents {
             knownPcs.due(fp, addressesOf(fp), up: up, listed: up && (current?.online(fp) ?? false), late: late)
         }, now: Clock.nowMs())
         var silent = due.filter { fp in
-            if !up, links.usedChannel() == nil, knownPcs.near(addressesOf(fp)) { say("Connecting to \(nameOf(fp))…", false) }
+            if !up, links.usedChannel() == nil, knownPcs.near(addressesOf(fp)) { say("Connecting to \(nameOf(fp))…", false, trying: true) }
             knownPcs.begin(fp)
             return !knock(fp, patient: false)
         }
@@ -693,10 +693,11 @@ public final class PhoneConnection: RelayEvents {
         condition.unlock()
     }
 
-    private func say(_ text: String, _ connected: Bool) {
+    private func say(_ text: String, _ connected: Bool, trying: Bool = false) {
         if isStopped { return } // a stopped link (company switch, forget) never speaks over the next one
         state.lock()
-        if text == lastStatus { state.unlock(); return }
+        // Keep the update instruction through the next attempt, not through its outcome.
+        if text == lastStatus || (trying && RelayLink.connectionHint(lastStatus) != nil) { state.unlock(); return }
         lastStatus = text
         lastConnected = connected
         state.unlock()

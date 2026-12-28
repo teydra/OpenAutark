@@ -81,6 +81,7 @@ public final class RtcMeet {
         if (answer != null && "error".equals(answer.get("t"))) {
             String code = Json.str(answer,"code");
             if (person != null) throw new Refusal(code, Json.num(answer,"wait",0));
+            if ("update_required".equals(code)) throw new RelayLink.UpdateRequired(RelayLink.UPDATE_DEVICES);
             if ("rate_limited".equals(code)) throw new RelayLink.Busy(RelayLink.refusal(code));
         }
         if (answer == null || !fp.equals(answer.get("from")) || !matches(fp, Json.str(answer,"pub"))

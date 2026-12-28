@@ -312,7 +312,7 @@ public final class RemotePair {
             if (proved && asked.last != null) wait.put("proved", true);
             else if (wrong > 0) wait.put("again", mac(asked.key, "remote-again", asked.session, wrong));
             try { reply = step(wait, WAIT_MS); }
-            catch (Refused | RelayLink.SearchLimit no) { throw no; }
+            catch (Refused | RelayLink.SearchLimit | RelayLink.UpdateRequired no) { throw no; }
             catch (IOException way) {
                 // an Autark before 0.3.68 (never one with `types`) sends a long answer whole, and the meeting server drops it without a word
                 if (!asked.types && awake.getAsLong() - woken >= LOST_MS) throw new IOException("No answer came from " + (known() ? asked.name() : "your other device") + ". If you accepted there, its Autark is too old for an account with several companies: update it, then try again.");
@@ -396,7 +396,7 @@ public final class RemotePair {
                 Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "part", part, "mac", mac(asked.key, "remote-part", asked.session, part)), STEP_MS);
                 String piece = Json.str(reply, "grant");
                 if ("part".equals(Json.str(reply, "status")) && Json.num(reply, "part", -1) == part && piece != null) { sealed.append(piece); part++; tries = 0; since = now.getAsLong(); continue; }
-            } catch (RelayLink.SearchLimit limited) { throw limited; }
+            } catch (RelayLink.SearchLimit | RelayLink.UpdateRequired limited) { throw limited; }
             catch (IOException error) { failed = error; }
             if (failed == null || ++tries >= PART_TRIES && now.getAsLong() - since >= PART_MS) throw new IOException("The other device accepted, but its answer did not arrive completely. Try again.", failed);
             rest(partPauseMs, cancelled);

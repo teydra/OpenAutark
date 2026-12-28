@@ -44,6 +44,7 @@ public final class PairWayTest {
         pcStartsAgain();
         noOtherDevice();
         serverIsBusy();
+        updateRequired();
         backWithoutAWay();
         piecesOverTwoLinks();
         backDuringPacing();
@@ -401,6 +402,19 @@ public final class PairWayTest {
             check(run.paired != null && run.server.refusals.isEmpty(), "the wait goes on: " + run.why);
             equal(1, run.server.accepted.get(), "over the same connection");
             equal(run.frames("intro").size(), run.finds().size(), "even the busy offer spent its lookup");
+        }
+    }
+
+    private static void updateRequired() throws Exception {
+        for (boolean afterCode : new boolean[] {false, true}) try (Run run = new Run()) {
+            if (!afterCode) run.server.refusals.add("update_required");
+            else run.meanwhile = body -> {
+                if ("remote2".equals(body.get("kind"))) run.server.refusals.add("update_required");
+                return true;
+            };
+            run.pair(PairTarget.company(own.key)).ends();
+            equal(RelayLink.UPDATE_DEVICES, run.why, "the introduction refusal reaches the person, even while waiting for acceptance");
+            check(run.paired == null && (afterCode || run.kinds().isEmpty()), "no data on an incompatible route");
         }
     }
 

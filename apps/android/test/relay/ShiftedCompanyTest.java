@@ -87,8 +87,12 @@ public final class ShiftedCompanyTest {
                 if (!direct) ws.challenge = CHALLENGE;
                 ws.directOnly = direct;
                 RelayLink link = new RelayLink(seed, Collections.emptyMap(), EVENTS);
-                link.connect(ws.url());
-                next(ws);
+                try { link.connect(ws.url()); check(direct); }
+                catch (RelayLink.UpdateRequired expected) {
+                    check(!direct && !link.isUp() && expected.getMessage().contains("server needs an update"));
+                }
+                check(Boolean.TRUE.equals(next(ws).get("directOnly")));
+                if (!direct) { check(ws.texts.isEmpty()); continue; }
                 try { link.find(PairTarget.of(ID)); throw new AssertionError("downgrade"); }
                 catch (IOException expected) { check(ws.texts.isEmpty()); }
                 link.close();

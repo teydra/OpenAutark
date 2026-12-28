@@ -517,7 +517,7 @@ final class NativePort {
      * Autark floorApp) or 'pc' (floorPc is older than this app); the connection line says it at once.
      * 2.1.199: `removed` – the company let this phone go (RemovedMark): the page says so and offers adding it again.
      */
-    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed) {
+    void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor, boolean removed, String connectionHint) {
         try {
             status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("bubbleTasks", true).put("audioRoute", true).put("callPc", true).put("callOpened", true).put("screenShare", true).put("leave", true).put("offers", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
@@ -527,6 +527,7 @@ final class NativePort {
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
             if (removed) status.put("removed", true);
+            else if (!connected && connectionHint != null) status.put("connectionHint", connectionHint);
             if (PhoneUseUpgrade.offered(activity)) status.put("fullVersion", true);
             if (home != null && home.accepted() > 0) status.put("termsAccepted", home.accepted()); // before the first company: its PC need not ask again
         } catch (JSONException error) { return; }

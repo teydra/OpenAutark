@@ -800,6 +800,7 @@ final class AppModel: ObservableObject {
         var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
         if AppModel.hasHeyAutark { status["heyAutark"] = true }
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
+        if !isConnected, let hint = RelayLink.connectionHint(text) { status["connectionHint"] = hint }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
             if link.limitUntil > 0 { status["limit"] = link.limitUntil }

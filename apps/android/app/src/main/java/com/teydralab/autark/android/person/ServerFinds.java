@@ -77,7 +77,7 @@ final class ServerFinds {
                 return;
             }
             talks.ask(wrap(raw), first, then);
-        }, (code,wait) -> then.no(ServerTalks.refusal(code), wait));
+        }, (code,wait) -> then.no(JoinWords.UPDATE_REQUIRED.equals(code) ? code : ServerTalks.refusal(code), wait));
         Object timer = timers.set(() -> opening.cancel(false), Meeting.OPEN_MS);
         opening.whenComplete((reply,error) -> timers.clear(timer));
     }

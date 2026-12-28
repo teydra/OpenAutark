@@ -33,6 +33,7 @@ public final class ReconnectTest {
         socketBeforeFrames();
         helloWithoutConnect();
         directClearsLimit();
+        mixedVersions();
         System.out.println(assertions + " reconnect assertions passed.");
     }
 
@@ -56,6 +57,28 @@ public final class ReconnectTest {
         check(PhoneConnection.limitUntil(0, dec2) == 0, "never seen: none");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + 7_200_000) == dec2 + day, "seen today: until the next 00:00 UTC");
         check(PhoneConnection.limitUntil(dec2 + 3_600_000, dec2 + day) == 0, "past 00:00 UTC: over");
+    }
+
+    private static void mixedVersions() throws Exception {
+        try (FakeMeeting meeting = new FakeMeeting(); LanFirstTest.Try t = new LanFirstTest.Try(meeting.url(), true)) {
+            meeting.online(t.pc);
+            meeting.legacyPeer = true;
+            t.connection.start();
+            check(LanFirstTest.until(9_000, () -> t.said.contains("false " + RelayLink.UPDATE_DEVICES)), "update both devices, keep the company: " + t.said);
+            check(RelayLink.UPDATE_DEVICES.equals(t.connection.connectionHint()), "page gets update guidance");
+            check(!t.up() && t.pc.channels.get() == 0, "no legacy channel");
+            meeting.legacyPeer = false;
+            check(LanFirstTest.until(15_000, t::up), "the same pairing reconnects after update: " + t.said);
+            check(LanFirstTest.until(1_000, () -> t.connection.connectionHint() == null), "clear after reconnect");
+        }
+        try (FakeWs ws = new FakeWs(FakeWs.Mode.RELAY_ANSWERS); LanFirstTest.Try t = new LanFirstTest.Try(ws.url(), true)) {
+            ws.directOnly = false;
+            t.connection.start();
+            check(LanFirstTest.until(9_000, () -> t.said.toString().contains("meeting server needs an update")), "server, not devices: " + t.said);
+            check(RelayLink.UPDATE_SERVER.equals(t.connection.connectionHint()), "page gets server guidance");
+            t.peer();
+            check(LanFirstTest.until(15_000, t::direct), "the saved address still works: " + t.said);
+        }
     }
 
     /** A legacy limit must not survive the first direct connection, even without a LAN address. */

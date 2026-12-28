@@ -71,6 +71,7 @@ final class FakeMeeting implements AutoCloseable {
     volatile Runnable came = () -> {}, answered = () -> {};
     /** Direct offers answered, and channels the phone closed. Signalling has no part after the introduction. */
     final AtomicInteger introductions = new AtomicInteger(), closed = new AtomicInteger();
+    volatile boolean legacyPeer;
     volatile Runnable introducing = () -> {};
     private final Map<Pipe, Pc> channels = new ConcurrentHashMap<>();
     private final List<Pc> pcs = Collections.synchronizedList(new ArrayList<>());
@@ -165,6 +166,7 @@ final class FakeMeeting implements AutoCloseable {
 
         private void text(Map<String, Object> frame) throws IOException {
             if ("hello".equals(frame.get("t"))) {
+                if (!Boolean.TRUE.equals(frame.get("directOnly"))) throw new AssertionError("Missing discovery capability");
                 key = Json.str(frame, "pub");
                 if (frame.get("peers") instanceof List) peers = new ArrayList<>((List<?>) frame.get("peers"));
                 registered.incrementAndGet();
@@ -185,6 +187,10 @@ final class FakeMeeting implements AutoCloseable {
             for (Pc pc : new ArrayList<>(pcs)) if (pc.fp.equals(frame.get("to"))) {
                 introductions.incrementAndGet();
                 introducing.run();
+                if (legacyPeer) {
+                    say(Json.map("t", "error", "ref", frame.get("ref"), "code", "update_required"));
+                    return;
+                }
                 Pipe pipe = rtc.connect(closed::incrementAndGet);
                 channels.put(pipe, pc);
                 pipe.listen(new Channel(pc, pipe));

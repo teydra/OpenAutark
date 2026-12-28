@@ -67,9 +67,18 @@ final class DirectIntroTests: XCTestCase {
             let link = RelayLink(seed: seed, pins: [(pc.fingerprint, pc.publicKey)], connector: server, events: nil)
             pc.peers.insert(link.fingerprint)
             server.addPc(pc)
-            try link.connect(url: "wss://relay.test/autark")
             defer { link.close() }
-            XCTAssertThrowsError(try link.open(pc.fingerprint))
+            if old {
+                XCTAssertThrowsError(try link.connect(url: "wss://relay.test/autark")) {
+                    XCTAssertEqual($0 as? AutarkError, RelayLink.updateServer)
+                }
+                XCTAssertFalse(link.isUp)
+                XCTAssertFalse(link.online(pc.fingerprint))
+            } else {
+                try link.connect(url: "wss://relay.test/autark")
+                XCTAssertThrowsError(try link.open(pc.fingerprint))
+            }
+            XCTAssertEqual(server.controls.value.first?["directOnly"] as? Bool, true)
             XCTAssertTrue(server.peers.isEmpty)
             XCTAssertEqual(server.controls.value.compactMap { Json.str($0, "t") }, old ? ["hello"] : ["hello", "intro"])
         }

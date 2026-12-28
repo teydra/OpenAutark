@@ -57,7 +57,7 @@ final class PhonePairing {
                     if (exchange.revealed) exchange.cancel(); // it may hold the request already: no row waits there for a code nobody has
                     if (error instanceof RemotePair.AccountRefused) throw error; // the company's answer, not this device's: an older one might take the name
                     if (exchange.digitsAlone && exchange.revealed) throw error; // a device took it up: no other one is asked
-                    if (first == null) first = error;
+                    if (first == null || error instanceof RelayLink.UpdateRequired) first = error;
                     continue;
                 }
                 if (pairing.cancelled) break; // no code on a screen that was left

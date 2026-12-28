@@ -32,13 +32,14 @@ public final class PersonJoinSearchTest {
             wakesLate();
             digitsThatRanOut();
             shortRetry();
+            mixedVersions();
             lostIsAskedAnew();
             aHundredAnswers();
             rightOneFirst();
             eightAtOnce();
         }
         passedOn();
-        System.out.println("person join search: 13 tests, " + People.assertions + " checks ok");
+        System.out.println("person join search: 14 tests, " + People.assertions + " checks ok");
     }
 
     /** What the server says to one search. */
@@ -279,6 +280,16 @@ public final class PersonJoinSearchTest {
         People.equal(2, looks[0], "looks at the own network");
         run.searched(0L, 10 * SECOND, 11 * SECOND);
         People.check(run.shows(), "the digits stand");
+    }
+
+    private static void mixedVersions() {
+        PlayedOld[] two = some(2);
+        Run run = new Run(two[0].number(), null, names((at, device, first, then) -> {
+            if (device == two[1]) then.no("update_required", 0);
+            else handsOn(at, device, first, then);
+        }, two));
+        People.check(!run.shows() && run.changes == 0, "no digits while another device can take them elsewhere");
+        People.equal(JoinStop.Why.OLD_APP, run.stopped == null ? null : run.stopped.why, "show the update instruction");
     }
 
     private static void lostIsAskedAnew() {

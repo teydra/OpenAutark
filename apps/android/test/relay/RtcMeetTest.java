@@ -29,9 +29,11 @@ final class RtcMeetTest implements Pipe, RelayLink.Person, RtcEngine, RtcEngine.
         Map<String,Object> entry = Json.map("fp",fp,"box",boxPub,"boxSig",
                 Crypto.b64url(pc.sign(Crypto.utf8("wf-relay-v1|box|" + boxPub))));
         receive(Json.map("t","ready","online",Collections.singletonList(entry)));
-        check(link.online(fp));
+        check(!link.isUp() && !link.online(fp));
         try { link.open(fp); throw new AssertionError("Legacy server used"); }
         catch (IOException expected) { check(offers == 0); }
+        link = new RelayLink(DeviceKey.of(Crypto.random(32)), Crypto.x25519Pair(), this, this);
+        receive(Json.map("t","challenge","numbers",1,"max",2,"n","abcd"));
         receive(Json.map("t","ready","directOnly",true,"online",Collections.singletonList(entry)));
         Pipe direct = link.open(fp);
         check(direct.direct());
@@ -62,7 +64,7 @@ final class RtcMeetTest implements Pipe, RelayLink.Person, RtcEngine, RtcEngine.
     @Override public void sendBinary(byte[] data) { throw new AssertionError("Server received binary"); }
     @Override public void sendText(String text) {
         Map<String,Object> f = Json.object(text);
-        if ("hello".equals(f.get("t"))) return;
+        if ("hello".equals(f.get("t"))) { check(Boolean.TRUE.equals(f.get("directOnly"))); return; }
         check("intro".equals(f.get("t")) && "offer".equals(f.get("op")) && fp.equals(f.get("to")) && f.size() == 5);
         offers++;
         if (blocked) {

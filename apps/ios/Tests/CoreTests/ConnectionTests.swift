@@ -318,6 +318,37 @@ final class PairingAndConnectionTests: XCTestCase {
         return (try? answer.get(timeout: 5)) ?? "no answer"
     }
 
+    func testUpdateRequiredReachesPairingWithoutShowingACode() {
+        let w = world()
+        w.relay.legacyPeer.value = true
+        XCTAssertThrowsError(try PhonePairing.pair(relay: "wss://relay.test/autark", code: w.company.companyId,
+            company: w.company.pub, name: "Phone", pairing: Pairing(), connector: w.relay,
+            codes: { _, _, _, _ in XCTFail("No compatible device") })) {
+            XCTAssertEqual($0 as? AutarkError, RelayLink.updateDevices)
+        }
+    }
+
+    func testAnExistingCompanyDistinguishesOldDeviceFromOldServer() throws {
+        for oldServer in [false, true] {
+            let w = world()
+            let paired = try pair(w)
+            w.relay.directOnly = !oldServer
+            w.relay.legacyPeer.value = !oldServer
+            let (connection, statuses) = try connect(w, paired: paired)
+            defer { connection.stop() }
+            let expected = oldServer ? RelayLink.updateServer : RelayLink.updateDevices
+            eventually(10, "show the right update instruction") { statuses.value.contains("-" + expected.message) }
+            XCTAssertEqual(connection.linkedCount, 0)
+            XCTAssertEqual(w.relay.hellos.last?["directOnly"] as? Bool, true)
+            XCTAssertEqual(RelayLink.connectionHint(expected.message), expected.message)
+            XCTAssertNil(RelayLink.connectionHint("Connection failed."))
+            if !oldServer {
+                w.relay.legacyPeer.value = false
+                eventually(15, "reconnect without re-pairing") { connection.pc == w.pc.fingerprint }
+            }
+        }
+    }
+
     func testAfterPairingTheAppLinksAndThePagesFramesReachTheDevice() throws {
         let w = world()
         let paired = try pair(w)

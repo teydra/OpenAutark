@@ -77,6 +77,15 @@ public final class RelayLink implements WebSocketClient.Listener {
         Found(String fingerprint, byte[] publicKey, String box, Proofs.Cert cert) { this.fingerprint = fingerprint; this.publicKey = publicKey; this.box = box; this.cert = cert; }
     }
 
+    /** A retry cannot fix this version mismatch. Do not lose the reason in a pairing timeout. */
+    static final class UpdateRequired extends IOException {
+        private static final long serialVersionUID = 1L;
+        UpdateRequired(String message) { super(message); }
+    }
+
+    static final String UPDATE_DEVICES = "Update Autark on both devices. Keep your company. No need to pair again.";
+    static final String UPDATE_SERVER = "This meeting server needs an update. Try again later or use the same Wi-Fi. Keep your company and pairing.";
+
     /** The meeting server answers, but wants fewer requests: this connection stands, only a rest helps. */
     static class Busy extends IOException { Busy(String message) { super(message); } }
 
@@ -176,7 +185,11 @@ public final class RelayLink implements WebSocketClient.Listener {
         WebSocketClient.connect(url, this);
         try { ready.get(15, TimeUnit.SECONDS); }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); close(); throw new IOException("Interrupted"); }
-        catch (ExecutionException | TimeoutException error) { close(); throw new IOException("The meeting server did not register this phone."); }
+        catch (ExecutionException | TimeoutException error) {
+            close();
+            if (error.getCause() instanceof UpdateRequired) throw (UpdateRequired) error.getCause();
+            throw new IOException("The meeting server did not register this phone.");
+        }
     }
 
     /** 24.12.2026: known before the first frame is read. The server's challenge comes at once; on a busy phone it was read before connect() had the socket, the hello was lost, and the registration ran out after 15 s. */
@@ -186,7 +199,7 @@ public final class RelayLink implements WebSocketClient.Listener {
         if (down) ws.kill(); // closed while the socket was being made
     }
 
-    public boolean isUp() { return !down && ready.isDone(); }
+    public boolean isUp() { return !down && directOnly && ready.isDone(); }
 
     /** Up, but the answer to a ping is owed (Probe): another link may be opened beside it. */
     boolean late() {
@@ -430,19 +443,20 @@ public final class RelayLink implements WebSocketClient.Listener {
                 String n = Json.str(frame, "n");
                 if (n == null || n.length() > 64) { close(); return; }
                 if (person != null) {
-                    if (!Double.valueOf(1).equals(frame.get("numbers"))) { close(); return; } // it gives out no numbers: it hears neither the key nor whom it knows
+                    if (!Double.valueOf(1).equals(frame.get("numbers"))) { oldServer(); return; } // it gives out no numbers: it hears neither the key nor whom it knows
                     peers.challenge(person);
                 }
                 boolean v2 = Proofs.n(frame.get("max")) >= 2;
                 companyNumbers = v2 && Proofs.n(frame.get("companyNumbers")) == 1;
-                if (company != null && company.shifted && !companyNumbers) { close(); return; }
+                if (company != null && company.shifted && !companyNumbers) { oldServer(); return; }
                 if (registers()) sendJson(hello(n, v2));
                 else close();
                 return;
             }
             case "ready": {
-                directOnly = Boolean.TRUE.equals(frame.get("directOnly"));
-                if (company != null && company.shifted && !directOnly) { close(); return; }
+                if (down || ready.isDone()) { close(); return; }
+                if (!Boolean.TRUE.equals(frame.get("directOnly"))) { oldServer(); return; }
+                directOnly = true;
                 if (person != null) { ready.complete(true); peers.announce(); person.ready(); }
                 Object online = frame.get("online");
                 if (online instanceof List) for (Object entry : (List<?>) online) if (entry instanceof Map) seen(cast(entry));
@@ -492,7 +506,7 @@ public final class RelayLink implements WebSocketClient.Listener {
      *  certificate – protocol 2 with the certificate, the user it answers for and no removals as well (the pins stay). */
     Map<String, Object> hello(String n, boolean v2) {
         boolean company = v2 && this.company != null;
-        Map<String, Object> hello = Json.map("t", "hello", "v", company || (v2 && person != null) ? 2 : 1, "pub", Crypto.b64url(publicKey),
+        Map<String, Object> hello = Json.map("t", "hello", "directOnly", true, "v", company || (v2 && person != null) ? 2 : 1, "pub", Crypto.b64url(publicKey),
                 "sig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|hello|" + n))),
                 "box", boxPub, "boxSig", Crypto.b64url(key.sign(Crypto.utf8("wf-relay-v1|box|" + boxPub))),
                 "peers", presence.pinned(), "findable", false);
@@ -505,6 +519,11 @@ public final class RelayLink implements WebSocketClient.Listener {
         try {
             return Crypto.fromB64url(box).length == 32 && Crypto.verify(pub, Crypto.utf8("wf-relay-v1|box|" + box), Crypto.fromB64url(boxSig));
         } catch (IllegalArgumentException error) { return false; }
+    }
+
+    private void oldServer() {
+        ready.completeExceptionally(new UpdateRequired(UPDATE_SERVER));
+        close();
     }
 
     @Override public void binary(byte[] data) { close(); } // introductions are text only

@@ -1162,7 +1162,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The link's state: the page's 'status' and 'companies'. */
     private void linkStatus(boolean connected) {
         boolean removed = !connected && link != null && CompanyLink.removedMark(this).on(link.company, companies.deviceIdOf(link.company));
-        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil(), link == null ? null : link.floor(), removed);
+        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil(), link == null ? null : link.floor(), removed, link == null ? null : link.connectionHint());
         sendCompanies();
         deleteWhenLinked();
     }

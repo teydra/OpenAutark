@@ -62,6 +62,7 @@ final class JoinWords {
     /** The new device ended it. */
     static final String CANCELLED = "cancelled";
     /** The first word says a version this app does not know. */
+    static final String UPDATE_REQUIRED = "update_required";
     static final String OLD_APP = "old_app";
     /** The My ID takes no more devices. */
     static final String FINISHED = "finished";
@@ -73,7 +74,7 @@ final class JoinWords {
     static final String LIMIT = "limit";
 
     /** The server refused the request while the device it was for goes on taking digits for others. */
-    static final Set<String> UNHEARD = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(SAME_ADDRESS, BLOCKED, RATE_LIMITED)));
+    static final Set<String> UNHEARD = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(SAME_ADDRESS, BLOCKED, RATE_LIMITED, UPDATE_REQUIRED)));
 
     private JoinWords() {}
 

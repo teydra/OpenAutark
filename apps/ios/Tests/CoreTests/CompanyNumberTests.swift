@@ -159,8 +159,12 @@ final class CompanyNumberTests: XCTestCase {
             server.directOnly = missing != "directOnly"
             server.max = missing == "v2" ? 1 : 2
             let lookup = RelayLink(seed: phone, pins: [], connector: server, events: nil)
-            try lookup.connect(url: url)
-            XCTAssertThrowsError(try lookup.find(code: company.companyId))
+            if missing == "directOnly" {
+                XCTAssertThrowsError(try lookup.connect(url: url)) { XCTAssertEqual($0 as? AutarkError, RelayLink.updateServer) }
+            } else {
+                try lookup.connect(url: url)
+                XCTAssertThrowsError(try lookup.find(code: company.companyId))
+            }
             XCTAssertTrue(server.finds.isEmpty)
             lookup.close()
             let link = RelayLink(seed: phone, pins: [], company: member, connector: server, events: nil)

@@ -421,7 +421,7 @@ final class JoinRequest {
     private JoinStop why() {
         if (said(JoinWords.BLOCKED, JoinWords.RATE_LIMITED)) return JoinStop.until(JoinStop.Why.BUSY, clock.getAsLong() + (wait > 0 ? wait : 60) * 1_000);
         return JoinStop.of(said(JoinWords.FULL, JoinWords.SAME_ADDRESS) ? JoinStop.Why.FULL
-            : said(JoinWords.OLD_APP) ? JoinStop.Why.OLD_APP
+            : said(JoinWords.OLD_APP, JoinWords.UPDATE_REQUIRED) ? JoinStop.Why.OLD_APP
             : said(JoinWords.TIMEOUT, JoinWords.NO_MATCH) ? JoinStop.Why.LATE
             : to.code != null && !refusals.isEmpty() ? JoinStop.Why.SCAN : JoinStop.Why.NOBODY);
     }

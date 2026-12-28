@@ -39,6 +39,19 @@ public extension RelayEvents {
 }
 
 public final class RelayLink: WebSocketListener {
+    static let updateDevices = AutarkError("Update Autark on both devices. Keep your company. No need to pair again.")
+    static let updateServer = AutarkError("This meeting server needs an update. Try again later or use the same Wi-Fi. Keep your company and pairing.")
+
+    /// Only these local instructions go to the page, never a transport error.
+    public static func connectionHint(_ text: String) -> String? {
+        text == updateDevices.message || text == updateServer.message ? text : nil
+    }
+
+    static func needsUpdate(_ error: Error) -> Bool {
+        guard let error = error as? AutarkError else { return false }
+        return error == updateDevices || error == updateServer
+    }
+
     public static let pairInfo = "wf-relay-pair-v1"
     /// Silence after which checkAlive() pings (the server pings every 30 s; URLSession hides those from us).
     static let quietSeconds: TimeInterval = 25
@@ -128,6 +141,7 @@ public final class RelayLink: WebSocketListener {
         } catch {
             RelayTrace.step("register timeout or closed", sinceStart())
             close()
+            if Self.needsUpdate(error) { throw error }
             throw AutarkError("The meeting server did not register this phone.")
         }
     }
@@ -135,7 +149,7 @@ public final class RelayLink: WebSocketListener {
     private var startedAt: Int64 = 0
     private func sinceStart() -> Int64 { lock.lock(); defer { lock.unlock() }; return Clock.nowMs() - startedAt }
 
-    public var isUp: Bool { lock.lock(); defer { lock.unlock() }; return !downFlag && ready.isDone && (company?.shifted != true || bound) }
+    public var isUp: Bool { lock.lock(); defer { lock.unlock() }; return !downFlag && directOnly && ready.isDone && (company?.shifted != true || bound) }
 
     /// The server owes the answer to a probe for a while; the connection still stands.
     var late: Bool { !isDown && lock.guarded { question }?.late ?? false }
@@ -369,6 +383,7 @@ public final class RelayLink: WebSocketListener {
         }
         if reply["t"] as? String == "error" {
             let code = Json.str(reply, "code") ?? "error"
+            if code == "update_required", Json.str(frameIn, "t") == "intro" { throw Self.updateDevices }
             if code == "quota" { events?.limit(at: Clock.nowMs()) }
             throw AutarkError(refusal(code))
         }
@@ -389,6 +404,11 @@ public final class RelayLink: WebSocketListener {
         do { try ws.sendText(Json.write(frame)) } catch { failed(ws) }
     }
 
+    private func oldServer() {
+        ready.fail(Self.updateServer)
+        close()
+    }
+
     // MARK: frames from the server
 
     public func text(_ text: String) {
@@ -400,15 +420,17 @@ public final class RelayLink: WebSocketListener {
             if !registers() { RelayTrace.step("not needed any more", sinceStart()); close(); return }
             let v2 = Proofs.n(frame["max"]) >= 2
             let numbers = v2 && Proofs.n(frame["companyNumbers"]) == 1
-            guard !ready.isDone, company?.shifted != true || numbers else { close(); return }
+            guard !ready.isDone else { close(); return }
+            guard company?.shifted != true || numbers else { oldServer(); return }
             lock.guarded { companyNumbers = numbers }
             sendJson(hello(n, v2: v2))
             RelayTrace.step("hello sent", sinceStart())
         case "ready":
-            guard !ready.isDone, company?.shifted != true || frame["directOnly"] as? Bool == true else { close(); return }
+            guard !ready.isDone else { close(); return }
+            guard frame["directOnly"] as? Bool == true else { oldServer(); return }
             for entry in frame["online"] as? [Any] ?? [] { if let map = entry as? JSONObject { seen(map) } }
             RelayTrace.step("ready", sinceStart())
-            lock.guarded { readyAt = Door.upMs(); directOnly = frame["directOnly"] as? Bool == true }
+            lock.guarded { readyAt = Door.upMs(); directOnly = true }
             ready.complete(true)
         case "presence":
             if frame["online"] as? Bool == true { seen(frame) }
@@ -432,7 +454,7 @@ public final class RelayLink: WebSocketListener {
     /// protocol 2 with the certificate, the user it answers for and no removals as well (the pins stay).
     func hello(_ n: String, v2: Bool) -> JSONObject {
         let member = v2 ? company : nil
-        var hello: JSONObject = ["t": "hello", "v": member == nil ? 1 : 2, "pub": Crypto.b64url(publicKey),
+        var hello: JSONObject = ["t": "hello", "directOnly": true, "v": member == nil ? 1 : 2, "pub": Crypto.b64url(publicKey),
                                  "sig": Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8("wf-relay-v1|hello|" + n))),
                                  "box": boxPub, "boxSig": Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8("wf-relay-v1|box|" + boxPub))),
                                  "peers": presence.pinned as [Any], "findable": false]

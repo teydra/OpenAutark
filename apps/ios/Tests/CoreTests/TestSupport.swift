@@ -630,6 +630,7 @@ final class FakeRelay: WebSocketConnector {
     var companyNumbers = false
     var confirmsNumber = true
     var omitKind = false
+    let legacyPeer = Locked(false)
     var wrongAnswer = false
     var rtcStatus = false // Old Door/upgrade tests still exercise the lower-priority pipe.
     let controls = Locked<[JSONObject]>([])
@@ -750,7 +751,9 @@ final class FakeRelay: WebSocketConnector {
             lock.lock(); helloCountStore += 1; hellosStore.append(frame); devices[device.fp] = device; socket.device = device
             let online: [Any] = pcs.values.filter { devices[$0.fingerprint] != nil && visible(device, $0) }.sorted { $0.fingerprint < $1.fingerprint }.map { entry($0, for: device) }
             lock.unlock()
-            socket.deliver(["t": "ready", "directOnly": directOnly, "fp": device.fp, "online": online] as JSONObject)
+            var ready: JSONObject = ["t": "ready", "fp": device.fp, "online": online]
+            if directOnly { ready["directOnly"] = true }
+            socket.deliver(ready)
             return
         }
         let ref = frame["ref"]
@@ -793,6 +796,7 @@ final class FakeRelay: WebSocketConnector {
             guard Set(frame.keys) == ["t", "op", "ref", "to", "sdp"], Json.str(frame, "op") == "offer",
                   let to = Json.str(frame, "to"), let pc = pcs[to], let device = socket.device, devices[to] != nil,
                   socket.grants.remove(to) != nil || visible(device, pc) else { return error("unavailable") }
+            if legacyPeer.value { return error("update_required") }
             attemptsByPc[to, default: 0] += 1
             if failOpenTo.contains(to) || (failIntroduction != nil && attemptsByPc[to] == failIntroduction) { return error("unavailable") }
             if pc.frozen { return }

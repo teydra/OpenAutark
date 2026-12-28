@@ -345,7 +345,7 @@ public enum PhonePairing {
                     error = AutarkError(nameless.note ?? RemotePair.refused)
                 }
                 if exchange.digitsAlone && exchange.revealed { pairing.breaks(); throw error } // a device took it up: no other one is asked
-                if first == nil { first = error }
+                if first == nil || RelayLink.needsUpdate(error) { first = error }
                 continue
             }
             if pairing.cancelled { break }

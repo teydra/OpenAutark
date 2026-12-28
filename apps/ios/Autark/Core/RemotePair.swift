@@ -259,6 +259,7 @@ public final class RemotePair {
             if started >= ends, lost != 1 { throw lost == 0 ? late() : AutarkError(proved ? RemotePair.lostText : RemotePair.noWay) }
             let answer: JSONObject
             do { answer = try transport(wait, RemotePair.waitMs) } catch {
+                if RelayLink.needsUpdate(error) { throw error }
                 lost += 1
                 if lost > 1 { rest(Again.againIn(lost - 1, lostPace), until: ends, cancelled: cancelled) }
                 continue
@@ -343,7 +344,12 @@ public final class RemotePair {
         while part < parts {
             if cancelled() { throw AutarkError("Cancelled.") }
             let body: JSONObject = ["kind": "remote3", "session": asked.session, "part": part, "mac": RemotePair.mac(key: asked.key, label: "remote-part", parts: [asked.session, part])]
-            if let reply = try? step(body, RemotePair.stepMs) {
+            let reply: JSONObject?
+            do { reply = try step(body, RemotePair.stepMs) } catch {
+                if RelayLink.needsUpdate(error) { throw error }
+                reply = nil
+            }
+            if let reply {
                 // anything else, another piece than the asked one too: the request ended there
                 guard Json.str(reply, "status") == "part", Json.num(reply, "part", -1) == part, let piece = Json.str(reply, "grant"), !piece.isEmpty else { throw incomplete }
                 sealed += piece

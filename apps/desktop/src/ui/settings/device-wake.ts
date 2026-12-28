@@ -48,8 +48,8 @@ export function ownWay(): OwnWay | undefined {
   return undefined;
 }
 
-/** How long the Android app may take for its answer (finding the helper and its reply: up to 10 s each). */
-export const ANDROID_WAKE_MS = 25_000;
+/** Allow for finding the helper (10 s), a direct WebRTC connection (up to 34 s on iOS) and its sealed reply (10 s). */
+export const ANDROID_WAKE_MS = 60_000;
 
 /** Asks the Android app to wake `device` with its own key; resolves on {t:'woken', id}, rejects with the app's sentence. */
 export function askAndroid(device: Pick<Device, 'id' | 'name'>, key: string, waitMs: number = ANDROID_WAKE_MS): Promise<void> {
