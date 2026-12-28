@@ -110,35 +110,59 @@ test('no link, no seat; a link set in the call brings one, another link changes 
   assert.deepEqual([f.bridges.state(callId), f.outside(callId), f.log.running().length], [undefined, [], 1], 'the call goes on');
 });
 
-test('Zoom keeps the link for people but never opens an automated seat, even on retry', async (t) => {
-  const f = setup(t, undefined, ZOOM);
+test('where only a person gets on, the seat holds, says so once and shows them its window; then the call is in', async (t) => {
+  for (const [phase, link, name, says] of [['person', ZOOM, 'Zoom', /a person has to join there/], ['signin', MEET, 'Google Meet', /only signed-in accounts/], ['passcode', MEET, 'Google Meet', /asks for a passcode/], ['robot', MEET, 'Google Meet', /checks whether a person is joining/]] as const) {
+    let now: MeetingTell['phase'] = phase;
+    const f = setup(t, () => ({ phase: now }), link);
+    const callId = f.log.start(f.chat.id, PC);
+    await f.until(() => f.told().length > 0, `${phase}: told`);
+    await f.idle();
+    assert.equal(f.told().length, 1, `${phase}: once`);
+    assert.ok(f.told()[0]!.startsWith(`This call is not in ${name} yet: `), f.told()[0]);
+    assert.match(f.told()[0]!, says);
+    assert.match(f.told()[0]!, /"Finish joining"/);
+    assert.deepEqual([f.closed(), f.outside(callId)], [0, []], 'the seat stays for them');
+    assert.equal(await f.bridges.finish('another chat', callId), undefined);
+    assert.deepEqual(await f.bridges.finish(f.chat.id, callId), { shown: true });
+    assert.deepEqual(f.asked.filter((one) => one.do === 'show').map((one) => one.seat), [f.opened()[0]!.seat]);
+    now = 'in';
+    await f.until(() => f.outside(callId).length === 1, `${phase}: in`);
+    assert.equal(f.opened().length, 1);
+  }
+});
+
+test('a page that never gets anywhere is handed to a person instead of waiting in silence', async (t) => {
+  const f = setup(t, () => ({ phase: 'joining' }));
   const callId = f.log.start(f.chat.id, PC);
-  await f.idle();
-  const state = f.bridges.state(callId);
-  assert.equal(state?.phase, 'refused');
-  assert.match(state!.text, /Zoom blocks automated guests/);
-  assert.deepEqual(f.bridges.state(callId, 'https://app.zoom.us/wc/81234567890/join?from=pwa', true), state);
-  assert.deepEqual(f.told(), [state!.text]);
-  assert.deepEqual([f.asked, f.alone, f.outside(callId)], [[], [], []]);
-  f.setLink(MEET);
-  await f.until(() => f.outside(callId).length === 1, 'another provider can still join');
+  await f.until(() => f.bridges.state(callId)?.phase === 'person', 'handed over');
+  assert.deepEqual([f.closed(), f.told().length], [0, 1]);
+});
+
+test('Riverside, or another meeting page by its link, brings the whole call along too', async (t) => {
+  for (const [link, name] of [['https://riverside.fm/studio/weekly?t=abc', 'Riverside'], ['https://talk.example.org/room', 'talk.example.org']] as const) {
+    const f = setup(t, undefined, link);
+    const callId = f.log.start(f.chat.id, PC);
+    await f.until(() => f.outside(callId).length === 1, `${name}: in`);
+    assert.deepEqual([f.opened()[0]!.link, f.outside(callId)[0]!.name], [link, name]);
+  }
 });
 
 test('a join that fails is told once in plain words and not tried again by itself; asked for, it is', async (t) => {
-  for (const [phase, says] of [['robot', /checks whether a person is joining, and Autark's meeting seat cannot pass such a check/], ['refused', /did not let Autark in/], ['signin', /only signed-in accounts/], ['passcode', /asks for a passcode/]] as const) {
-    const f = setup(t, () => ({ phase, words: 'x' }));
-    const callId = f.log.start(f.chat.id, PC);
-    await f.until(() => f.closed() === 1, 'closed');
-    f.h.chats.update(f.chat.id, { title: 'New name' }, 'human');
-    await f.idle();
-    assert.equal(f.opened().length, 1, `${phase}: once`);
-    assert.equal(f.told().length, 1);
-    assert.match(f.told()[0], says);
-    assert.match(f.told()[0], /^This call is not in Google Meet: the people there do not hear it\./);
-    assert.deepEqual([f.outside(callId), f.log.running().length], [[], 1]);
-    assert.equal(f.bridges.state(callId, `${MEET}?hl=en`, true)?.phase, 'joining');
-    await f.until(() => f.opened().length === 2, 'again, as asked');
-  }
+  const f = setup(t, () => ({ phase: 'refused', words: 'x' }));
+  const callId = f.log.start(f.chat.id, PC);
+  await f.until(() => f.closed() === 1, 'closed');
+  f.h.chats.update(f.chat.id, { title: 'New name' }, 'human');
+  await f.idle();
+  assert.equal(f.opened().length, 1, 'once');
+  assert.equal(f.told().length, 1);
+  assert.match(f.told()[0]!, /^This call is not in Google Meet: the people there do not hear it\. It did not let Autark in/);
+  assert.deepEqual([f.outside(callId), f.log.running().length], [[], 1]);
+  assert.deepEqual(await f.bridges.finish(f.chat.id, callId), { shown: false }, 'the button: a new try');
+  await f.until(() => f.opened().length === 2, 'again, as asked');
+  assert.match(f.told()[1]!, /^Autark is bringing this call into Google Meet/);
+  await f.until(() => f.closed() === 2, 'refused again');
+  assert.equal(f.bridges.state(callId, `${MEET}?hl=en`, true)?.phase, 'joining');
+  await f.until(() => f.opened().length === 3, "an agent's ask too");
 });
 
 test('a link that changes or a call that ends while the window still opens leaves no seat and no word behind', async (t) => {

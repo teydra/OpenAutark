@@ -126,7 +126,7 @@ export function NewMeeting() {
             </select>
           </>
         )}
-        <label class="field-label" for="new-meeting-link">Google Meet, Teams or Zoom link (optional)</label>
+        <label class="field-label" for="new-meeting-link">Google Meet, Teams, Zoom or Riverside link (optional)</label>
         <input id="new-meeting-link" class="input" placeholder="Link, Meet code or Zoom number" value={typed} aria-invalid={badLink} onInput={(event) => { setTyped(event.currentTarget.value); setBadLink(false); }} />
         {badLink && <p class="new-meeting-problem" role="alert">{OUTSIDE_LINK_HELP}</p>}
         <PanelActions message={problem}>
