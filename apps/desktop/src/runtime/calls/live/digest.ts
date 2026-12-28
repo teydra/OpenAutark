@@ -144,7 +144,7 @@ export class Digest {
     const callId = typeof item.data.callId === 'string' ? item.data.callId : '';
     if (item.kind === 'tool_call') {
       const step = digestStep(item);
-      work.steps++;
+      if (!callId || !work.calls.has(callId)) work.steps++; // a call that says anew what it does is still one step
       work.calls.set(callId, step);
       work.now = { kind: step.kind, text: [step.active.toLowerCase(), shortTarget(step)].filter(Boolean).join(' ') };
     } else if (item.kind === 'tool_result') {

@@ -29,7 +29,8 @@ export type IconName =
   | 'sign-out' // F-52: Leave chat (a person's app)
   | 'cursor-click' // B-081: the browser's Pin button
   | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'camera-rotate' | 'record' // 3.1.184: the meeting screen's controls
-  | 'device-mobile'; // 2.1.163: a phone in the devices list
+  | 'device-mobile' // 2.1.163: a phone in the devices list
+  | 'moon'; // 2.1.343: Moonwalk, the browser's button for a job in this tab
 
 /** An engine's brand mark (engine-logos.ts), inline so it keeps its own colour; the terminal icon for an engine without one. */
 export function EngineIcon(props: { provider: string; size?: number }) {

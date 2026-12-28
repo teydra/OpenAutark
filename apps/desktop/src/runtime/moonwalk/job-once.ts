@@ -9,6 +9,7 @@ import type { Press } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import { Stopped } from './job-state.ts';
 import type { JobState } from './job-state.ts';
+import { stepOf } from './job-steps.ts';
 import { readable } from './job-text.ts';
 import type { MoonLine } from './words.ts';
 import { quote } from '../../shared/model/moon-look.ts';
@@ -34,6 +35,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   const before = new Set(walk.at.last.lines);
   let lost = '';
   let why: string | null = null;
+  walk.step(stepOf(c.do === 'press' ? c : { ...c, do: 'press' }, permit.button)); // before the last look at Stop: whoever watches may press it now
   walk.alive();
   if (walk.late()) return no(TIME_OVER); // the answers it waited for may have used it up
   try {
