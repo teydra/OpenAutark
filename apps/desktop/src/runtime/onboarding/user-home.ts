@@ -53,7 +53,7 @@ export function startHome(s: Pick<RuntimeServices, 'host' | 'db' | 'settings' | 
   const desktop: Desktop = { dir: app.dataDir, settings: s.settings };
   if (!app.companies && !owed && !(app.dataDir && atHome(s.db, desktop, true))) return false; // started without the app (cli.ts): it makes no home
   desktops.set(s.db, desktop);
-  s.settings.keepWhole(() => inHome(s.db)); // what the person typed before Start stands only in that file
+  s.settings.keepWhole?.(() => inHome(s.db)); // what the person typed before Start stands only in that file
   if (app.companies) markHome(s, app.companies.dir);
   const waits = owed || atHome(s.db, desktop, true);
   if (waits) desktop.off = s.bus.on('settings.updated', () => followStep(s.db, desktop));

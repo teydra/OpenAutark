@@ -735,7 +735,7 @@ test('another save in a home does not empty the settings file either when it can
   free();
   syncBuiltinESMExports();
   patch(runtime, { profile: { company: 'Studio' } });
-  assert.equal(JSON.parse(JSON.stringify(runtime.services.settings.latest())).profile.company, 'Studio');
+  assert.equal(JSON.parse(JSON.stringify(runtime.services.settings.latest!())).profile.company, 'Studio');
 });
 
 test('a mark that cannot be read just now is no answer to who uses this device', { timeout: 60_000 }, async (t) => {

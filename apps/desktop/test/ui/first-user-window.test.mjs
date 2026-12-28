@@ -95,7 +95,7 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'myId.connect': window.mine = { ...window.mine, home: { begin: 'connect' }, joining: { digits: '48', until: Date.now() + 300_000 } }; return copy(window.mine);
         case 'myId.cancel': window.mine = { ...window.mine, home: window.mine.home.name ? { name: window.mine.home.name } : {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
-        case 'agents.activity': return [];
+        case 'agents.activity': case 'calendar.sources': return [];
         case 'calls.live': case 'calls.recent': return { calls: [] };
         default: return /(?:^|\\.)list$/.test(method) ? [] : { ok: true };
       }
@@ -162,6 +162,7 @@ test('the first start asks for the user, then shows the menu without a company',
       calls: (method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).map((one) => one.params), method),
       /** Nothing of a company stands beside the screen, and nothing runs past the window. */
       alone: async (what) => {
+        assert.deepEqual(errors, [], what); // an error in the middle of drawing leaves old parts standing: it is the cause, not they
         const seen = await page.evaluate(() => ({
           beside: ['.rail', '.sidebar', '.global-pane', '.mobile-shell', '[data-cell="workspace"]'].filter((one) => document.querySelector(one)),
           past: document.documentElement.scrollWidth > innerWidth,
