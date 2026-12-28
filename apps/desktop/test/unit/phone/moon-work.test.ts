@@ -2,6 +2,7 @@
 // Owns: where a phone job may work, what it hands back, and when it must not start. Never: a real phone, model or account.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { MOON_STOPPED } from '../../../src/runtime/browser/moon-live.ts';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
 import { PHONE_RULES } from '../../../src/runtime/phone/moon-rules.ts';
 import { MoonPhone } from '../../../src/runtime/phone/moon-run.ts';
@@ -135,6 +136,20 @@ test('a phone or an app that can\'t do it says so before anything opens or a mod
   await assert.rejects(start(fine, { job: '  ' }), /job in words/);
   await assert.rejects(start(fine, { signal: AbortSignal.abort() }), /cancelled/);
   assert.deepEqual([phone.asked, fine.opened, mock.sent.length], [[], [], 0]);
+});
+
+test('a stop while the app opens is told in the words it came with, not in the phone line\'s', async () => {
+  const { all } = await services();
+  const mock = models(['x "no"']);
+  const stop = new AbortController();
+  const moon = (_serial: string | undefined, _args: unknown, options?: { signal?: AbortSignal }) => new Promise<never>((_, reject) => {
+    options!.signal!.addEventListener('abort', () => reject(new WorkforceError('cancelled', 'Cancelled.')), { once: true });
+    stop.abort(new WorkforceError('cancelled', MOON_STOPPED));
+  });
+  await assert.rejects(workPhoneMoon(all, {
+    job: 'Is there a mail from Anna?', app: 'Mail', phone: { moon } as unknown as PhoneMoonWork['phone'], signal: stop.signal, payer: 'ag_ada', ref: 'run_1',
+  }, { fetch: mock.fetch, pause: noPause }), (error: Error) => error.message === MOON_STOPPED);
+  assert.equal(mock.sent.length, 0, 'no model is asked');
 });
 
 test('with a game in front that shows nothing to read, the app opens all the same and brings its first screen', async () => {

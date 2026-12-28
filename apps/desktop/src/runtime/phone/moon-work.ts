@@ -88,8 +88,8 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
   const bubble = new MoonBubble(phone, serial, step);
   try {
     const hand = new MoonPhone(side);
-    // One request opens the app and brings its first screen. The app itself refuses before anything opens: when it is too old, when
-    // the person paused it, when the phone is locked.
+    // One request opens the app and brings its first screen. Autark's app refuses before anything opens when it is too old or the
+    // person paused it; behind a lock the app opens and the screen says so (moon-run.ts).
     if (app) await hand.start(app);
     const page = new MoonTabPage(hand.run, { apps: true, signal });
     const worked = await workJob(services, {
@@ -101,7 +101,7 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     const left = signal.aborted ? null : hand.left;
     return { ...worked, screen: left && written(left) };
   } catch (error) {
-    moonActive(there.signal);
+    moonActive(signal); // a stop while the app opens comes back in the phone line's words, not in the person's
     throw error;
   } finally {
     bubble.end();
