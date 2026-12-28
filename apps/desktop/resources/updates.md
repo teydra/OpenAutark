@@ -11,6 +11,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - Removing someone from an invite-only meeting while it runs now takes them out of the call at once. Update all linked PCs. Nothing to repair.
 - If you and an invited person on a linked PC tap Join at the same time, or the invited person joins first, you now meet in one call instead of each seeing “1 here”. Update both PCs. If the company PC is unreachable, reconnect and tap Join again.
 - When an agent shows a new picture in a call and the first switch fails, Autark tries once more instead of leaving the old picture on screen. Nothing to repair.
+- If a video won’t play and your phone app can’t save a file that large, Autark tells you how to open it instead of pointing to a missing Save button. Nothing to repair.
 
 ## 0.3.77-beta.1
 - On the same Wi-Fi the iPhone app now tries a known PC directly, even if the meeting server is slow, is off or does not list the PC. This also works after restarting the app if it has kept a reachable address for the PC. Once the chat is connected directly, the daily meeting server limit no longer shows for that connection. First pairing still needs the meeting server. Nothing to repair. If a paired iPhone cannot reach its PC at home, check that Autark may use the local network in Settings > Privacy & Security > Local Network.
