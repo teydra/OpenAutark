@@ -9,7 +9,7 @@
 
 import type { AccountLimits, LimitResets, LimitWindow, ResetCredit } from '../../shared/model/providers.ts';
 import { isRecord } from '../engines/shared.ts';
-import { windowScope } from '../../shared/model/plan-quota.ts';
+import { hasPools, windowPool, windowScope } from '../../shared/model/plan-quota.ts';
 
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
@@ -150,7 +150,8 @@ export function normalizeAntigravityUsage(value: unknown, now: number): AccountL
       if (!windows.has(name)) windows.set(name, { name, windowMinutes: minutes, usedPercent: Math.round((1 - left) * 10_000) / 100, ...(reset > 0 ? { resetsAt: reset } : {}) });
     }
   }
-  return windows.size ? { windows: [...windows.values()], readAt: now } : undefined;
+  const all = groups.length === 1 && cleanLabel(groups[0].name) === 'all-models';
+  return windows.size ? { windows: [...windows.values()], readAt: now, ...(all ? { replacesPools: true as const } : {}) } : undefined;
 }
 
 /** One account-wide window of a plan; undefined when the share used is no number from 0 to 100 (never a made-up 0 %). */
@@ -279,10 +280,12 @@ function mergeResets(previous: LimitResets | undefined, next: AccountLimits): Li
  * from an older reading. Model windows ("weekly-opus") still merge: a Codex push carries only its main bucket.
  */
 export function mergeLimits(previous: AccountLimits | undefined, next: AccountLimits): AccountLimits {
-  const { partial, ...reading } = next;
+  const { partial, replacesPools, ...reading } = next;
   if (!previous) return reading;
   const whole = !partial && next.windows.some((w) => !windowScope(w.name));
-  const byName = new Map(previous.windows.filter((w) => !whole || windowScope(w.name)).map((w) => [w.name, w]));
+  // "All models" supersedes the scoped pool too, but not individual model refusals.
+  const kept = previous.windows.filter((w) => !whole || (windowScope(w.name) && !(replacesPools && windowPool(w.name))));
+  const byName = new Map(kept.map((w) => [w.name, w]));
   const observed = new Map([...byName.keys()].flatMap((name) => {
     const readAt = previous.stale ? undefined : previous.accountWideReadAt?.[name];
     return readAt === undefined ? [] : [[name, readAt] as const];
@@ -312,6 +315,9 @@ const CLOCK_BACK_MS = 2 * 60_000;
 export function joinReading(stored: AccountLimits | undefined, reading: AccountLimits): AccountLimits {
   const joined = mergeLimits(stored, reading);
   if (!stored || stored.readAt < reading.readAt || stored.readAt - reading.readAt > CLOCK_BACK_MS) return joined;
+  // The same unnamed week means different things across this change. Never mix a cached
+  // two-pool reading into a newer single group (or the reverse).
+  if (!reading.partial && hasPools(stored) !== hasPools(reading)) return stored;
   const seen = stored.accountWideReadAt ?? {};
   const since = stored.windows.filter((w) => (seen[w.name] !== undefined ? seen[w.name] >= reading.readAt : w.usedPercent >= 100 && (w.resetsAt === undefined || w.resetsAt > stored.readAt)));
   const times = Object.fromEntries(since.flatMap((w) => (seen[w.name] !== undefined ? [[w.name, seen[w.name]] as const] : [])));

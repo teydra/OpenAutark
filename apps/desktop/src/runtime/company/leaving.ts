@@ -18,6 +18,8 @@
 //   since – then they have a device the leave does not name. Their devices' rows stay: each PC's goodbye takes its own.
 // - Once: a leave that went here is done here (leave.ts), so a company put back from the recycle bin stays, and what this
 //   PC still had to tell the others about it is taken back.
+// - An add that is stopped while it fills (27.12.2026) goes alone too, but its removal is decided before anyone hears the
+//   goodbye, in one step with whom it still has to tell (host/stop-mark.ts): an app that ends in between loses neither.
 // Where no desktop app runs the company (a headless device) its data stays: it says its goodbye and the person hears it.
 // A phone that was given to another person (company/give.ts) may still carry the wish of whom it was with, and says only when
 // that was asked for. So its wish counts only when it was asked for clearly after the gift (23.12.2026: else the leave of the
@@ -30,7 +32,7 @@
 import type { Logger } from '../contracts.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { Leave } from '../../shared/company/index.ts';
+import type { Gone, Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
 import { leaveId, names, SKEW_MS, type Wish } from './leave.ts';
 import type { ParcelTarget, Parting } from './parcels.ts';
@@ -55,8 +57,14 @@ export interface LeavingDeps {
   rows(): Array<{ id: string; kind: string; key?: string }>;
   /** These phones' live channels hear the leave; answers with those that said they heard it (rendezvous/phone.ts). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
-  /** Writes down whom this PC still has to tell, and takes that back (parcels.ts). */
-  parcels: { write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void };
+  /**
+   * Writes down whom this PC still has to tell, and takes that back (parcels.ts). `decide`: the stop with this claim holds
+   * from now on, with the goodbye it owes; throws when it does not. `heard`: that goodbye is told.
+   */
+  parcels: {
+    write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void;
+    decide(stop: string, gone: Gone | undefined, to: ParcelTarget[]): void; heard(stop: string): void;
+  };
   /** Takes the company off this PC (companies.remove's way); 'kept' where no desktop app runs it. */
   removeHere(): Promise<LeftHere>;
   /** This PC was removed from the company (devices/removed-here.ts): the others know, so "Delete from this device" tells nobody. */
@@ -111,21 +119,28 @@ export class Leaving {
    * "Delete from this device" (gone.ts): this PC signs its goodbye and hands it to the PCs that are online; one that has it
    * passes it on. With none reached the goodbye waits beside the companies for the first PC of this one that comes online.
    * The company itself goes next (rpc/handlers/companies.ts). Answers how to take the goodbye back when it stays after all.
+   * `stop`: the claim of an add that is stopped (see the header); once this resolves, it goes.
    */
-  async alone(): Promise<() => void> {
-    if (this.deps.removed?.()) return () => undefined;
+  async alone(stop?: string): Promise<() => void> {
+    const removed = this.deps.removed?.() === true;
+    if (removed && !stop) return () => undefined;
     const { company, mesh, parcels, log } = this.deps;
     const pcs = (this.deps.numbers()?.devices() ?? []).filter((device) => device.kind === 'pc' && device.key && device.key !== company.selfKey);
     const ref = company.rowFor(company.selfKey)?.device.ref;
-    const gone = ref && pcs.length ? company.gones.make(ref) : undefined;
+    const gone = !removed && ref && pcs.length ? company.gones.make(ref) : undefined;
+    const to = pcs.map(({ key }): ParcelTarget => ({ key, kind: 'pc', any: true }));
+    if (stop) parcels.decide(stop, gone, to);
+    if (removed) return () => undefined;
     if (gone) {
       const heard = await Promise.all(this.deps.rows().filter((row) => row.kind === 'pc' && mesh.online(row.id)).map((row) => company.offerGone(row.id, gone, OFFER_MS)));
-      if (!heard.includes(true)) {
-        try { parcels.write(gone, pcs.map(({ key }) => ({ key, kind: 'pc', any: true }))); } catch (error) { log.warn('the other devices do not hear that this one left', { error: errorText(error) }); }
+      if (stop) {
+        if (heard.includes(true)) try { parcels.heard(stop); } catch (error) { log.warn('a goodbye that was heard is told again', { error: errorText(error) }); }
+      } else if (!heard.includes(true)) {
+        try { parcels.write(gone, to); } catch (error) { log.warn('the other devices do not hear that this one left', { error: errorText(error) }); }
       }
     }
     await mesh.bye(LEFT); // an older PC knows only this
-    return () => { if (gone) parcels.withdraw(gone); };
+    return () => { if (gone && !stop) parcels.withdraw(gone); };
   }
 
   /** The person leaves on all their devices, this one now (see the header). Resolves once the company goes here. */

@@ -20,14 +20,20 @@ public protocol LinkPipe: AnyObject {
     var direct: Bool { get }
     /// True for a tunnel the meeting server gives only as a small one (a few messages a minute, the frames of both sides counted).
     var small: Bool { get }
-    /// Pings now and ends the pipe when nothing answers within RelayLink.probeMs (a tunnel's server link is probed itself).
+    /// Pings now and ends the pipe when nothing answers for a while (Probe; a tunnel's server link is probed itself).
     func probe()
+    /// The answer to a probe takes long, and the pipe has not ended: what may take its place is opened beside it.
+    var late: Bool { get }
     /// Ends (by a probe) a pipe silent for a while (a tunnel's server link has its own check).
     func checkAlive()
+    /// Why the pipe ended, in the words of `Ended` – never an address or the system's text; nil while it is open.
+    var why: String? { get }
 }
 
 public extension LinkPipe {
     var small: Bool { false }
+    var late: Bool { false }
+    var why: String? { nil }
     func probe() {}
     func checkAlive() {}
 }

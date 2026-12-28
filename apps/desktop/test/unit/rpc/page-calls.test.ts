@@ -98,7 +98,7 @@ for (const mode of ['secure', 'trust'] as const) {
     for (const [method, params] of [
       ['companies.remove', { id: 'co_1' }], ['companies.leave', { id: 'co_1' }],
       ['companies.tool', { agentId: 'ag_1', company: 'x', name: 'files.read', args: {} }],
-      ['profiles.takePhone', ticket], ['profiles.markPhone', ticket], ['profiles.takePc', ticket], ['profiles.linkPc', ticket],
+      ['profiles.takePhone', ticket], ['profiles.markPhone', ticket], ['profiles.takePc', ticket], ['profiles.linkPc', ticket], ['profiles.repeatPc', ticket],
       ['profiles.followPc', ticket], ['profiles.takeFollow', { ...ticket, device: {} }], ['profiles.standing', ticket],
       ['profiles.linkPhone', ticket], ['profiles.linkLater', ticket], ['remote.qr', undefined],
     ] as const) {
@@ -187,6 +187,7 @@ const THE_PERSONS: Array<[method: string, params: (f: Filled) => unknown]> = [
   ['tasks.create', () => ({ title: 'Order the seeds', to: 'ag_ava' })],
   ['tasks.addLine', () => ({ text: 'Order the seeds', clientId: 'line-1' })],
   ['tasks.update', (f) => ({ id: f.work.id, patch: { title: 'Draw another plan' } })],
+  ['tasks.pause', (f) => ({ id: f.work.id })],
   ['tasks.give', (f) => ({ id: f.todo.id, to: 'ag_ava' })],
   ['tasks.finish', (f) => ({ id: f.todo.id, status: 'done' })],
   ['tasks.delete', (f) => ({ id: f.work.id })],

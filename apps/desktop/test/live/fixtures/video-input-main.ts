@@ -37,10 +37,17 @@ async function run() {
     const mime = 'video/webm';
     const cut = await maker.preview({ fileId, mime, clip: { startMs: 2250, endMs: 3250 } });
     const result = await analyzer.analyze({ fileId, mime, frames: 12, startMs: 0, endMs: 4000, adaptive: true });
+    // The path used for a long video's sound: a second cut in private temp storage, decoded in main.
+    const decoded = await analyzer.audio({ fileId, mime, clip: true, startMs: 2250, maxMs: 1000 }, maker);
+    const samples = new Int16Array(decoded.pcm.buffer, decoded.pcm.byteOffset, decoded.pcm.byteLength / 2);
+    const sound = { startMs: decoded.startMs, seconds: samples.length / decoded.sampleRate,
+      peak: samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0) / 32768 };
+    const preview = await analyzer.analyze({ fileId, mime, frames: 4, adaptive: true, edge: 384 });
+    const edges = preview.frames.map((frame) => Math.max(frame.width, frame.height));
     const video = readFileSync(cut.file).toString('base64');
     const frames = result.frames.map(({ data }) => Buffer.from(data).toString('base64'));
     const report = await page.webContents.executeJavaScript(`Synthetic.inspect(${JSON.stringify(video)}, ${JSON.stringify(frames)})`);
-    return { ...report, atMs: result.frames.map((frame) => frame.atMs), durationMs: result.durationMs, sampled: result.sampled, unchanged: result.unchanged, mime: cut.mime };
+    return { ...report, sound, edges, atMs: result.frames.map((frame) => frame.atMs), durationMs: result.durationMs, sampled: result.sampled, unchanged: result.unchanged, mime: cut.mime };
   } finally {
     analyzer.dispose();
     maker.dispose();

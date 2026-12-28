@@ -694,6 +694,12 @@ watcher's ring and morning-pass timers §4.3).
   it stands now (`questSnapshot`: done-when, every owner's open to-dos with waits and since when, the thread lines since my
   last line there); `## Related open work` when a person's new line is about others' open work (`relatedWork`, top 3). A
   hand-over of a `context.fold` is written by the agent itself (§5.1).
+* **Across jobs** (`context/work-together.ts`): in Full Autark a lead sees which explicit waits share a person’s
+  to-do, and an open item of their own to check while waiting. At most three waits, from already loaded work they own;
+  no private, paused, future or watched tasks. The facts leave with the wait. No extra wake or message: the existing
+  `agents/go-on.ts` review turn checks for an answer and keeps independent work moving. The shipped Thinking default
+  distinguishes a thought from a request, and the reason for a correction from its scope. Leading adds pacing across jobs;
+  greater capability does not change authority.
 * **The watcher** (`tasks/watch.ts`; nothing in it wakes an agent on a timer of its own – `next_at`, the per-task looks,
   the stall pause and the 2-day nudges are gone): an owner for an ownerless row (`give.ts pickOwner`),
   an archived agent's work to its successor (`owners.ts`), the follow-up of an owner's turn (§4.4), recovery at start, and
@@ -1649,7 +1655,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
 
 | Engine | How it runs (`runtime/engines`) |
 |---|---|
-| Codex | One long-lived `codex app-server` per account home (`CODEX_HOME`), persistent threads with our dynamic tools; workspace `.codex` config and the person's own MCP servers are not loaded (`isolation.ts`, `own-mcp.ts`); the finder picks the `codex.exe` that has `codex-code-mode-host.exe` beside it first (`accounts/executables.ts`; without that file no tool call of an agent can run); lean helper threads, cut after 8 model requests (`turn.ts`, `HELPER_REQUESTS`) and, with a structured output, after 90 s without a sign of the model once `turn/start` answered (`HELPER_SILENT_MS`; the app-server's echo of the turn's input is no sign); that cut and a thread – helper or agent, start, resume or fork – the app-server does not open within `THREAD_OPEN_MS` (120 s, `helper-thread.ts`; B-075: a cold app-server on a large `CODEX_HOME` needed ~65 s) end as the turn's own timeout, which cools no account (`accounts/failure.ts`; the turn's wake goes back, `agents/dispatch-runs.ts`), and the turn's signal (a Stop, a helper call's own limit) ends an open too (`untilStopped`); every new agent thread (`thread/start`, `thread/fork`, the rebuild and its probe) is stored with `threadSource: 'chatgpt_hidden'` (`HIDDEN_THREAD`, never on `thread/resume`), which the Codex desktop app leaves out of its sidebar, search and notifications – the server only stores the label (B-075); code mode (one `exec` tool, `code-mode.ts`); native fork; the app note (`app-note.ts`: one text item in the first turn of a thread, after Codex's own multi-agent note – §5.1); limit reads and banked resets |
+| Codex | One long-lived `codex app-server` per account home (`CODEX_HOME`), persistent threads with our dynamic tools; workspace `.codex` config and the person's own MCP servers are not loaded (`isolation.ts`, `own-mcp.ts`); the finder picks the `codex.exe` that has `codex-code-mode-host.exe` beside it first (`accounts/executables.ts`; without that file no tool call of an agent can run); lean helper threads, cut after 8 model requests (`turn.ts`, `HELPER_REQUESTS`) and, with a structured output, after 90 s without a sign of the model once `turn/start` answered (`HELPER_SILENT_MS`; the app-server's echo of the turn's input is no sign); that cut and a thread – helper or agent, start, resume or fork – the app-server does not open within `THREAD_OPEN_MS` (120 s, `helper-thread.ts`; B-075: a cold app-server on a large `CODEX_HOME` needed ~65 s) end as the turn's own timeout, which cools no account (`accounts/failure.ts`; the turn's wake goes back, `agents/dispatch-runs.ts`), and the turn's signal (a Stop, a helper call's own limit) ends an open too (`untilStopped`); every new agent thread (`thread/start`, `thread/fork`, the rebuild and its probe) is stored with `threadSource: 'chatgpt_hidden'` (`HIDDEN_THREAD`, never on `thread/resume`), which the Codex desktop app leaves out of its sidebar, search and notifications – the server only stores the label (B-075); code mode (one `exec` tool, `code-mode.ts`); native fork; a conversation no turn has used for 5 minutes (1 minute while turns wait for memory) leaves the app-server (`thread/unsubscribe`) and its next message opens it again (`quiet-threads.ts`, 6.1.57: a loaded one costs about 12 MiB); the app note (`app-note.ts`: one text item in the first turn of a thread, after Codex's own multi-agent note – §5.1); limit reads and banked resets |
 | Claude Code | One `claude -p` stream-json process per turn with the MCP hub (`--strict-mcp-config`, a hub call may take up to an hour); lean: our system prompt only and its built-in tools cut to the execution core, a helper turn without any built-in tool (`claude/lean.ts`); session resume; native fork; history purge |
 | ACP plan CLIs | Google Antigravity (`agy acp --process-per-session`; its login is in the OS keyring, one per PC), Gemini CLI (an added account has its own `GEMINI_CLI_HOME`), Copilot CLI, Kimi Code, Grok Build (an added account has its own `GROK_HOME`; xAI's classic `grok`, over `grok agent stdio`) on the generic ACP engine (`engines/acp`): one agent process per account, a stable MCP proxy per session; a used-up daily quota rests the account or the one model until midnight Pacific (`engines/quota-wait.ts`) |
 | HTTP | OpenAI Responses, Anthropic Messages, OpenAI-compatible (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, …) – `engines/http` |
@@ -3580,8 +3586,8 @@ area). On the phone, files open with the system app.
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
   – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
-  schedules, message search. The live bar has one line per working agent with its own Stop in a fixed slot
-  (`chat/LiveBar.tsx`; a split part's slot stays empty; a run on another own PC stops there, §8); the header has no Stop.
+  schedules, message search. The live bar has one line per job of this chat (`chat/jobs.ts`; below) with its own Stop in a
+  fixed slot (`chat/LiveBar.tsx`; a split part's Stop ends that part alone; a normal run on another own PC stops there; split controls stay on their host, §8); the header has no Stop.
   The header's live line opens and closes every line of the live bar; the bar's ▾ box (`chat/LiveBarMore.tsx`) holds the
   run's task link and, on a split part's line, its group's rows (the separate working popover is gone, Quests-Runde
   20.11.2026).
@@ -3596,6 +3602,21 @@ area). On the phone, files open with the system app.
   run's journal where this connection may read it (its home PC; live while the run runs). The chat does not poll runs;
   split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
   most every 2 s, `useRunItems`).
+* **A chat's jobs** (27.12.2026; `chat/jobs.ts`, `chat/LiveBarJobs.tsx`): a job is a running run of the chat or an
+  unfinished task that came from it (its `origin`); a run and its task, and a to-do of the person and the work that asks for
+  it, are one job. So several things one agent does here are several lines, and work from another chat is none. What needs
+  the person stands first in the attention colour with a bell, also while nothing runs; its tap goes to the held step, the
+  question's line, or the task. It is derived from the task, so an answer takes it away. Waiting, paused and open jobs fold under one
+  line. `tasks.pause` stops one task's turn and starts no new part of it (parts at work finish); Resume is `tasks.update` with
+  status 'open'. `splits.note` writes to one part.
+* **Progress lines** (27.12.2026; `chat/glance.ts` here and in the runtime): while somebody at their device has the chat
+  before them, the page says so every 30 s (`chats.look`). Only then, only when a worker or a part said something new and the
+  pause is over (2 to 10 min, the helper's choice), one question to the small helper (low effort, never an account billed per use)
+  covers up to ten jobs of the chat, with shorter notes for larger groups: the chat's last lines and what the workers and their parts said between steps, no tool calls and
+  no other chats. It may give a job a few words, a count or a percentage, or leave the line alone. The runtime shows a number only
+  when a worker wrote it or this PC counted it, drops words that speak to the person or hold a link, and uses no work that
+  somebody in the chat may not read. A line lives in memory (`AgentActivity.glances`), goes only to that chat and expires; without a
+  helper the line shows the run's step as before. Another PC's runs get none from here.
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
   the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`, one menu for PC and phone: the user bar with
   picture, name and gear, the plus for another company, the companies, Settings – §3; the gear shows `AccountView.tsx` in

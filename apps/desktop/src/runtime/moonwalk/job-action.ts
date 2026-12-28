@@ -3,7 +3,7 @@
 
 import { checkAddress } from './check.ts';
 import { isFinal, mayOpen, ruling } from './guard.ts';
-import { RETRY, isOpen, record, sameValues, searches, twice } from './job-again.ts';
+import { RETRY, isOpen, record, retried, sameValues, searches, twice } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
 import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
@@ -54,7 +54,8 @@ async function hold(walk: JobState, c: MoonLine, line: string, press: Press, sam
     await walk.giveBack(c, press, `"${same.name}" was pressed once already and the page does not show clearly whether it worked`);
   } else {
     same.repeated = true;
-    walk.refuse(line, `"${same.name}" was already pressed and the page changed after it. Look whether it is done; if you can't tell, stop with x`);
+    walk.refuse(line, `"${same.name}" was already pressed and ${same.refused ? 'the page refused it. Correct what it names first, or stop with x'
+      : 'the page changed after it. Look whether it is done; if you can\'t tell, stop with x'}`);
   }
   return null;
 }
@@ -63,9 +64,7 @@ async function hold(walk: JobState, c: MoonLine, line: string, press: Press, sam
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<{ once: Pressed | null } | null> {
   const { page, at } = walk;
   const now = record(at, c, press);
-  // "Try again" names nothing. It means a press nobody knows the end of, or the last one.
-  const same = walk.pressed.find((p) => twice(p, now))
-    ?? (RETRY.test(press.name) ? walk.pressed.find((p) => isOpen(p) || (!p.refused && !p.acted)) : undefined);
+  const same = walk.pressed.find((p) => twice(p, now)) ?? (RETRY.test(press.name) ? retried(walk.pressed, now) : undefined);
   if (same && !searches(at, now, press)) return hold(walk, c, line, press, same);
   const said = await walk.wait(walk.looks.at(press));
   if (same && said.does !== 'harmless') return hold(walk, c, line, press, same);

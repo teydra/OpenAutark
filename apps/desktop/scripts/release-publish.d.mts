@@ -1,4 +1,4 @@
-// Types of scripts/release-publish.mjs (a release goes public only in publish-release.yml; an official version only after Stanislaus approved the run).
+// Types of scripts/release-publish.mjs (a release goes public only in publish-release.yml; an official version only after its run was approved).
 
 export const REPOSITORY: string;
 export const WORKFLOW: string;

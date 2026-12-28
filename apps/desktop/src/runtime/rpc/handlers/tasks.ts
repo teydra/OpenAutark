@@ -1,6 +1,6 @@
 // RPC handlers: tasks (quests and to-dos), the person's "For you" list (todos).
 // tasks.create (to: an agent, 'human', a colleague, 'team' – Autark picks – or 'me'; kind 'quest' or a to-do in a quest),
-// tasks.update (fields, its time, its quest, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
+// tasks.update (fields, its time, its quest, status 'open' to resume or reopen), tasks.pause (one job, not its agent), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
 // runtime-written).
 // A plugin's create, update, give and finish stand under its own name and touch only its own tasks (rpc/plugin-writes.ts).
@@ -10,7 +10,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { isPaused, TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import { FIELD_SCHEMA, NEW_FIELDS, newTaskFields, taskFields, type TaskField } from '../../tasks/fields.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { JsonSchema } from '../../tools/types.ts';
@@ -25,6 +25,9 @@ import type { Obj } from '../params.ts';
 import { readerDevice } from '../actor.ts';
 import { asPlugin, createAsPlugin, finishAsPlugin, giveAsPlugin, updateAsPlugin } from '../plugin-writes.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
+import { allActivity } from '../../chat/live.ts';
+import { stopShown } from './org.ts';
+import '../../../shared/api/methods-chat-work.ts'; // tasks.pause (module augmentation)
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
@@ -85,6 +88,20 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   }, HUMAN_ID);
 }
 
+/**
+ * A person pauses one job: the task waits first, by its own name, so the Stop of its turns (here or on the PC that runs them)
+ * finds it paused. Only turns on this very task are stopped; a part at work ends its piece, the next ones wait (splits/runner.ts).
+ */
+export function pauseWork(services: RuntimeServices, taskId: string, by: string): TaskView {
+  const view = services.tasks.pause(taskId, by);
+  if (!isPaused(view)) return view; // it was over already: its last turn ends by itself
+  for (const run of allActivity(services.bus, services.dispatcher.activity())) {
+    if (run.taskId !== taskId || run.split) continue;
+    stopShown(services, run.runId).catch((error: unknown) => services.log.warn('the turn of a paused task did not stop', { taskId, runId: run.runId, error: String(error) }));
+  }
+  return view;
+}
+
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- tasks
   table.add('tasks.list', { agent: 'open', params: {
@@ -130,6 +147,10 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return asPlugin(ctx, (plugin) => updateAsPlugin(ctx, plugin, id(o), input(o.patch), optNum(o, 'rev', { min: 0 }))) ?? ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, taskFields(input(o.patch)), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
   });
+  table.add('tasks.pause', { agent: 'open', params: {
+    type: 'object', description: 'Pauses this one task: its running turn stops, no new part starts. Resume: tasks.update with status \'open\'.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false,
+  } }, (params, ctx) => pauseWork(ctx.services, taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID));
   table.add('tasks.give', { agent: 'open', params: {
     type: 'object',
     description: 'Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends.',

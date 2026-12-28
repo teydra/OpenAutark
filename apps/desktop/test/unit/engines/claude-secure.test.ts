@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CLAUDE_HOOKS_NOTICE } from '../../../src/ui/settings/providers.ts';
 import { LEAN_SETTINGS } from '../../../src/runtime/engines/claude/lean.ts';
 import { nativeStep, rulePath, secureArgs, secureSettings } from '../../../src/runtime/engines/claude/permissions.ts';
 import { turnInput } from './fakes.ts';
@@ -18,6 +19,20 @@ const flag = (args: string[], name: string) => (args.includes(name) ? args[args.
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/work', mcp: HUB, ...patch });
 const ask = (id: string, tool: string, toolInput: Record<string, unknown>) => ({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: tool, input: toolInput, tool_use_id: `tu_${id}` } });
 const responses = (lines: unknown[]) => lines.filter((line: any) => line?.type === 'control_response') as any[];
+
+test('the Claude Code notice at setup and in Settings matches every agent launch', async () => {
+  assert.match(CLAUDE_HOOKS_NOTICE, /Claude Code hooks.*PreToolUse.*Stop.*do not run for Autark agents/);
+  for (const mode of ['secure', 'trust'] as const) {
+    for (const onPhone of [false, true]) {
+      const h = claudeSetup({}, { security: fakeSecurity({ mode, gate: () => ({ ok: true }) }).lookup, onPhone });
+      assert.equal((await h.engine.run(input().input)).stop, 'done');
+      const [call] = h.cli.of('turn');
+      const why = `${mode} (phone: ${onPhone}): check the notice “${CLAUDE_HOOKS_NOTICE}”`;
+      assert.equal(call.args.filter((arg) => arg === '--settings').length, 1, why);
+      assert.equal(JSON.parse(flag(call.args, '--settings')!).disableAllHooks, true, why);
+    }
+  }
+});
 
 test('claude secure: rule paths are Claude Code\'s absolute form (// + POSIX; Windows drive lower case); parentheses get none', () => {
   assert.equal(rulePath('C:\\Users\\Ann\\Docs\\', 'win32'), '//c/Users/Ann/Docs');

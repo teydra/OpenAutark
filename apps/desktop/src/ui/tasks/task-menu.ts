@@ -1,6 +1,6 @@
 // The ONE right-click menu of a task (its row, its chat's title and start message, a chip): for the person's own to-do
 // Later ›, Can't do… (asks why in a dialog, 22.12.2026), Send to team, Only me, Stop repeating; for every task the chat it came from, Rename…, Give to… (me,
-// "Team – Autark picks", agents and people), Undo file changes (files/undo.ts), Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
+// "Team – Autark picks", agents and people), Undo file changes (files/undo.ts), Pause or Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
 // its open parts with it – the confirmation says how many.
 // Owns: which items a task offers and what each sends. Never: draws the menu (lib/context-menu.tsx).
 
@@ -12,7 +12,7 @@ import { askText, confirm } from '../lib/dialog.tsx';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { people } from '../lib/people.ts';
-import { isOwner } from '../lib/session.ts';
+import { can, isOwner } from '../lib/session.ts';
 import { agents, settings } from '../lib/store.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { dropTask } from '../lib/task-map.ts';
@@ -25,6 +25,7 @@ import { isMine } from '../../shared/model/person-lists.ts';
 import { todoActions } from './todo-actions.ts';
 import { letGoOfTake, markDoneByHand } from './TodoWidget.tsx';
 import { snoozeChoices } from './todo-time.ts';
+import { canPause } from './waiting.ts';
 import { asView, ownerOf } from './work-model.ts';
 
 const openParts = (task: TaskView): number => (task.steps ?? []).filter((step) => !isFinished(step.status)).length;
@@ -84,6 +85,9 @@ function doneOf(task: TaskView): (() => void) | undefined {
   return !isFinished(task.status) && ((task.steps?.length ?? 0) > 0 || (isMine(task) && !task.widget)) ? () => void finishTask(task, 'done') : undefined;
 }
 
+/** Pause, for whoever may (waiting.ts canPause). */
+export const mayPause = (task: TaskView): boolean => canPause(task) && can('tasks.pause');
+
 export function menuOfTask(source: Task | TaskView): MenuSection[] {
   const task = asView(source);
   const finished = isFinished(task.status);
@@ -107,6 +111,7 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   const reopen = (failed: string) => void act(() => rpc.call('tasks.update', { id: task.id, patch: { status: 'open' } }), failed);
   sections.push({ items: [
     ...(isPaused(task) ? [{ label: 'Resume', onSelect: () => reopen('Could not resume') }] : []),
+    ...(mayPause(task) ? [{ label: 'Pause', description: 'Only this task; its agent goes on with the others', onSelect: () => void act(() => rpc.call('tasks.pause', { id: task.id }), 'Could not pause') }] : []),
     ...(done ? [{ label: 'Done', onSelect: done }] : []),
     ...(own?.markDone ? [{ label: 'Done', onSelect: () => void markDoneByHand(task) }] : []),
     ...(finished ? [{ label: 'Reopen', onSelect: () => reopen('Could not reopen') }] : [{ label: 'Drop', onSelect: () => void finishTask(task, 'dropped') }]),

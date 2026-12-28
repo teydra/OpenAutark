@@ -317,7 +317,13 @@ final class AppModel: ObservableObject {
         // every new link says this phone's mark, so a phone from before is known too; a PC that does not know the word drops it
         if let mark = AboutPhone.mark(store: store) { link.pageLink.onLinked { [weak link] in link?.pageLink.tell(["t": "mark", "mark": mark]) } }
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
-        link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
+        // Attach and enrolment run on different threads. Save the current list even when their callbacks arrive out of order.
+        link.onEnrolled { [weak self, weak link] _ in
+            onMain {
+                guard let self, let link, self.connection === link, let id = companyId else { return }
+                self.companies.setCompany(company: id, link.paired)
+            }
+        }
         hearLeft(link, paired, company: companyId)
         openOffers(link, paired)
         retryGeneration += 1
@@ -399,8 +405,11 @@ final class AppModel: ObservableObject {
         use.onRequest = { [weak answering] request in answering?.handle(request) }
         // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
         use.onPcs = { [weak self, weak link] pcs in
-            guard let next = link?.updatePcs(pcs) else { return }
-            onMain { if let id = company { self?.companies.setPcs(company: id, next.pcs) } }
+            guard let link, link.updatePcs(pcs) != nil else { return }
+            onMain {
+                guard let self, self.connection === link, let id = company else { return }
+                self.companies.setPcs(company: id, link.pcs)
+            }
         }
         // the device's notices on the 'system' topic become the app's own (Android's AppNotices) – while the app runs
         use.onEvent = { [weak self] event, data in

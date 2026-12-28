@@ -19,6 +19,21 @@
 .guest-card > .button { align-self: flex-start; min-height: 44px; border-radius: 22px; padding: 0 20px; }
 .guest-card > .guest-problem { color: var(--call-held); }
 
+.guest-volume {
+  display: flex; flex: none; align-self: center; align-items: center; gap: 10px; width: min(100%, 288px);
+  color: var(--call-muted); font-size: calc(13px * var(--ui-text, 1));
+}
+.guest-volume input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--call-fg); cursor: pointer; }
+.guest-volume > span { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Six buttons still fit beside an open chat on a narrow desktop. */
+@media (max-width: 860px) {
+  .meeting-body:has(.meeting-chat) .meeting-controls { gap: 0; }
+  .meeting-body:has(.meeting-chat) .meeting-control { flex: 1 1 0; min-width: 0; max-width: 64px; }
+  .meeting-body:has(.meeting-chat) .meeting-button.leave { width: 48px; padding: 0; }
+  .meeting-body:has(.meeting-chat) .meeting-leave-word { display: none; }
+}
+
 /* what a guest must read is never cut off */
 .meeting-notice { white-space: normal; }
 

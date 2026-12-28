@@ -35,7 +35,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { derivedFromOf, isPageFile, mergeDerived, modeKeys, oneLine, skillAlways, skillModes, skillReplaces, skillText, withoutWindow } from './skill-file.ts';
 import { skillLink, storeLinkedSkill } from './install-storage.ts';
-import { folderFile, folderPages, skillFolders, writePage } from './pages.ts';
+import { folderFile, folderPages, skillFolders, planLesson, writePage } from './pages.ts';
 import { fallbackDescription } from '../../shared/text/external.ts';
 
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -220,33 +220,30 @@ export class SkillLibrary implements SkillService {
     return folderFile(this.folders(name, viewerId), relative);
   }
 
-  /**
-   * 2.1.89: a page into the viewer's own copy of the skill: its own folder when the visible copy is its own (or, without a
-   * viewer, the shared one), else an own overlay folder of the name without SKILL.md – the built-in or shared skill stays as
-   * it is and the pages of every copy show together. A missing skill is made first, with a short SKILL.md.
-   */
+  /** Save a page or checked method in the viewer's copy or overlay, creating a missing parent first. */
   savePage(input: SkillPageSaveInput): SkillPage & { created: boolean } {
     const viewer = input.ownerAgentId;
     const page = input.page.trim().toLowerCase().replace(/\.md$/i, '');
     if (!SKILL_NAME.test(page) || !isPageFile(`${page}.md`) || DEVICE_NAME.test(page)) throw new WorkforceError('bad_request', 'Page names are lowercase letters, digits and hyphens; skill, readme and Windows device names (con, nul, com1 …) are taken.');
     if (!input.text.trim()) throw new WorkforceError('bad_request', 'A page needs text. Nothing was saved.');
+    if (input.lesson) this.invalidate(); // see hand edits before deciding which page to revise
     const name = this.resolve(input.name, viewer)?.name ?? input.name.trim().toLowerCase();
     if (!SKILL_NAME.test(name)) throw new WorkforceError('bad_request', 'Skill names are lowercase letters, digits and hyphens.');
-    let skill = this.visible(viewer).get(name);
-    let created = false;
-    if (!skill) {
-      const description = oneLine(input.description ?? '') || fallbackDescription(input.text) || page.replace(/-/g, ' ');
-      this.save({ name, description, body: `# ${name}\n\nMy pages on ${name.replace(/-/g, ' ')}; each opens with knowledge.open ${name}/<page>.`, ownerAgentId: viewer });
-      skill = this.visible(viewer).get(name);
-      created = true;
-    }
-    if (!skill) throw new WorkforceError('internal', 'The skill for this page could not be read back.');
-    const own = !skill.readOnly && (viewer ? skill.info.source === 'agent' && skill.info.ownerAgentId === viewer : skill.info.source === 'user');
+    const skill = this.visible(viewer).get(name);
+    const own = skill && !skill.readOnly && (viewer ? skill.info.source === 'agent' && skill.info.ownerAgentId === viewer : skill.info.source === 'user');
     const dir = own ? skill.info.path : viewer ? path.join(this.agentDir(viewer), 'skills', name) : path.join(this.options.paths.workspace, 'skills', name);
     if (!own) this.refuseOtherSkill(dir, name);
-    const written = writePage(dir, page, input.text, input.description ?? '', this.pages(name, viewer).find(one => one.name === page));
+    // An overlay can outlive a removed parent. Check it before writing even a stub.
+    const before = (skill ? this.pages(name, viewer) : folderPages(name, [dir])).find(one => one.name === page);
+    const learn = planLesson(name, page, input.text, input.lesson, before);
+    if (!skill) {
+      // The first case can change later. The parent describes the work, not yesterday's method.
+      const description = oneLine(input.description ?? '') || (learn ? `Checked methods for ${name.replace(/-/g, ' ')}.` : fallbackDescription(input.text) || page.replace(/-/g, ' '));
+      this.save({ name, description, body: `# ${name}\n\nMy pages on ${name.replace(/-/g, ' ')}; each opens with knowledge.open ${name}/<page>.`, ownerAgentId: viewer });
+    }
+    const written = learn ? learn(dir) : writePage(dir, page, input.text, input.description ?? '', before);
     this.pageCache.clear();
-    return { skill: name, name: page, ...written, created };
+    return { skill: name, name: page, ...written, created: !skill };
   }
 
   indexFor(agent: Agent, mode: ModeInfo): SkillInfo[] {

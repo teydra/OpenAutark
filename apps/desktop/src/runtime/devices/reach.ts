@@ -38,6 +38,8 @@ export interface MeshCompany {
   refusal?(key: string, app?: string): object | undefined;
   /** Another device refused this one and said this (unchecked); true: it was believed. */
   refused?(said: unknown): Promise<boolean>;
+  /** A legacy add with peer addresses, still waiting for its own signed row. */
+  awaitingRow?(): boolean;
   /** This device was removed from the company: it links with no PC. */
   removed?(): boolean;
 }

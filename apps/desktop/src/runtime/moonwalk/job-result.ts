@@ -4,10 +4,11 @@
 import type { MoonBill } from './types.ts';
 
 /**
+ * answer = the preview worker returned an answer, not confirmation of a final action;
  * done = the job is finished; ready = everything is prepared and one press that costs money or can't be taken back is left
  * to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
  */
-export type MoonEndKind = 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
+export type MoonEndKind = 'answer' | 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
 
 export interface MoonEnd {
   end: MoonEndKind;
@@ -50,15 +51,18 @@ export interface MoonResult extends MoonEnd {
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
-const TITLE: Record<MoonEndKind, string> = { done: 'DONE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF' };
+const TITLE: Record<MoonEndKind, string> = {
+  answer: 'ANSWER (no final action confirmed)', done: 'DONE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
+};
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
 export function report(r: MoonResult): string {
   return [
-    `${TITLE[r.end]}: ${r.answer}`,
-    r.shown ? `Shown by: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
+    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.\nWorker said: ${JSON.stringify(r.answer)}`
+      : `${TITLE[r.end]}: ${r.answer}`,
+    r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
     r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
-    r.did.length ? `What was done: ${r.did.join('; ')}` : '',
+    r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
     `The tab stands at ${r.url}`,
   ].filter(Boolean).join('\n');

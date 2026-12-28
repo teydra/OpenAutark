@@ -22,7 +22,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { uiBlocksOf } from '../../shared/blocks/parse.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { excerpt, isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { said } from '../../shared/text/plugin-label.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { goalChain, resultWord, waitWhy } from './task-text.ts';
@@ -137,7 +137,7 @@ function buildCheckpoint(services: RuntimeServices, input: { agentId: string; ta
   const human = lastHumanRequest(recent, !task);
 
   if (!task) {
-    const goal = human ? excerpt(human.body, 300) : conversation ? `Continue the work in "${conversation.title || conversationId}"` : 'Continue the current work';
+    const goal = human ? excerpt(human.body, 300) : conversation ? `Continue the work in "${isPrivatePhoneCall(conversation.settings) ? 'Private phone call' : conversation.title || conversationId}"` : 'Continue the current work';
     return {
       goal,
       verified: [],

@@ -72,7 +72,13 @@ test('HostServices media.audio and media.image: checked arguments, results in by
   for (const args of [{}, { fileId: 'xyz' }, { fileId: ID, startMs: -1 }, { fileId: ID, maxMs: 0 }, { fileId: ID, maxMs: '9' }, { fileId: ID, startMs: Number.NaN }]) {
     await rejectsWith(ask(host, args, 'media.audio'), 'bad_request');
   }
+  const piece = { fileId: ID, mime: 'video/mp4', startMs: 3_600_000, maxMs: 30_000, clip: true };
+  for (const patch of [{ clip: 'true' }, { mime: undefined }, { mime: 'audio/mp4' }, { maxMs: 99 }, { maxMs: 30_001 }, { maxMs: undefined }]) {
+    await rejectsWith(ask(host, { ...piece, ...patch }, 'media.audio'), 'bad_request');
+  }
   assert.equal(audios.length, 2, 'refused requests never reach the analyzer');
+  await ask(host, { ...piece, file: 'not-a-blob', mime: 'Video/MP4; codecs=avc1' }, 'media.audio');
+  assert.deepEqual(audios.at(-1), piece, 'only a checked span reaches the clip maker, never a path');
 
   const prepared = await ask(host, { fileId: ID, mime: 'image/webp', maxPx: 512, region: { x: 0.5, y: 0, w: 0.5, h: 0.25 } }, 'media.image') as NormalizedImage;
   assert.deepEqual(images, [{ fileId: ID, mime: 'image/webp', maxPx: 512, region: { x: 0.5, y: 0, w: 0.5, h: 0.25 } }]);

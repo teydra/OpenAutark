@@ -28,6 +28,7 @@ import { KvRepo } from '../store/kv.ts';
 import { heldKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
 import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
+import { loadRows, retryOf } from './load-rows.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -58,6 +59,8 @@ const ADD_MS = START_MS + FOLLOW_MS;
 const LEAST_ADD_MS = 120_000;
 /** So long after this runtime's start, an add that a restart broke off is tidied away (profile-pc.ts tidyFollows). */
 const TIDY_MS = 30_000;
+/** While a folder was busy or still fills it is looked at again, each time after twice as long, up to this. */
+const TIDY_MAX_MS = 10 * 60_000;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 /** The kinds the app makes itself and the phones show (ui/pwa/phone-companies.ts). */
 const ICON = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -115,13 +118,13 @@ export class AccountOffers {
   constructor(deps: OffersDeps) { this.deps = deps; }
 
   start(): void {
-    const { bus, mesh, log } = this.deps;
-    this.tidy = setTimeout(() => void this.tidyNow().catch((error: unknown) => log.warn('broken off adds were not tidied', { error: errorText(error) })), TIDY_MS);
-    this.tidy.unref();
+    const { bus, mesh } = this.deps;
+    this.tidyIn(TIDY_MS);
     mesh.register('account.offers', (params, from) => this.asked(params, from), ['ceo']);
     mesh.register('account.phone', (params, from) => this.phoneThrough(params, from), ['ceo']);
     mesh.register('account.companies', async () => ({ companies: [] }), ['ceo']); // a PC before 23.12.2026 takes every company named here by itself
     mesh.register('account.grant', (params, from) => this.grant(params, from), ['ceo']);
+    mesh.register('account.repeatPc', (params, from) => this.grant(params, from, true), ['ceo']);
     this.offs.push(bus.on('link.up', ({ deviceId }) => { this.linked.delete(deviceId); })); // the answer over the link before may be lost: ask again
     this.offs.push(bus.on('device.upserted', (device: Device) => { // the kept list is as new as the last time that PC was here
       if (!device || device.self || device.kind !== 'pc') return;
@@ -131,11 +134,24 @@ export class AccountOffers {
       void this.fromPc(device.id).catch(() => undefined);
     }));
   }
-  stop(): void { clearTimeout(this.tidy); for (const off of this.offs.splice(0)) off(); }
-  tidyNow(): Promise<void> { return tidyFollows({ ...this.deps, app: this.deps.here().app }); }
+  stop(): void { clearTimeout(this.tidy); this.tidy = undefined; for (const off of this.offs.splice(0)) off(); }
+  async tidyNow(): Promise<boolean> { return tidyFollows({ ...this.deps, app: this.deps.here().app }); }
+  private tidyIn(ms: number): void {
+    const timer = setTimeout(() => void this.tidyNow().catch((error: unknown) => {
+      this.deps.log.warn('broken off adds were not tidied', { error: errorText(error) });
+      return true;
+    }).then((again) => { if (again && this.tidy === timer) this.tidyIn(Math.min(ms * 2, TIDY_MAX_MS)); }), ms);
+    timer.unref();
+    this.tidy = timer;
+  }
 
   /** The companies this PC lacks and the person's other PCs have; one that is being added stays in the list until it is here. */
-  async forThisPc(): Promise<Offer[]> { return this.missing(await this.theirs()); }
+  async forThisPc(withLoads = false): Promise<Offer[]> {
+    const theirs = await this.theirs();
+    const missing = this.missing(theirs);
+    return withLoads ? loadRows(this.deps.here().app, missing, listOf(theirs),
+      (key, peer) => theirs.find(({ pc, offer }) => pc.id === peer && offer.key === key)?.offer) : missing;
+  }
   private missing(theirs: Theirs[]): Offer[] {
     const { app } = this.deps.here();
     const held = heldHere(app, this.deps.ownKey(), this.deps.read);
@@ -189,25 +205,42 @@ export class AccountOffers {
     const { app } = this.deps.here();
     if (addingSince(app, key) !== undefined) return { ok: true, id: await followedBy({ ...this.deps, app }, key) };
     const theirs = await this.theirs();
-    const offer = this.missing(theirs).find((one) => one.key === key);
+    const { asked: previous, retryHint, awaitingPlace } = retryOf(app, key);
+    if (retryHint) throw new WorkforceError('unavailable', retryHint);
+    const offer = this.missing(previous ? theirs.filter(({ pc }) => pc.id === previous) : theirs).find((one) => one.key === key);
     if (!offer) throw new WorkforceError('not_found', 'None of your devices offers this company now.');
     if (offer.off) throw new WorkforceError('unavailable', `Offline now. Turn on ${offer.on} to add ${offer.name}.`);
     if (offer.ask) {
+      if (previous || awaitingPlace) throw new WorkforceError('unavailable', NOT_ADDED);
       if (offer.code) return { ask: true, code: codeLink(offer.code, key) };
       throw new WorkforceError('unavailable', NOT_ADDED);
     }
     const { deps } = this;
     let failed: unknown = new WorkforceError('unavailable', NOT_ADDED);
     for (const { pc: peer, offer: its } of theirs) {
+      if (previous && peer.id !== previous) continue;
       if (its.key !== key || its.ask || !deps.mesh.online(peer.id)) continue;
       if (left() < LEAST_ADD_MS) break;
       let gave = true;
-      const mesh: FollowDeps['mesh'] = (...args) => deps.mesh.call(...args).catch((error: unknown) => { gave = false; throw error; });
+      let refused: string | undefined;
+      const mesh: FollowDeps['mesh'] = (...args) => deps.mesh.call(...args).catch(async (error: unknown) => {
+        gave = false;
+        if (args[1] === 'account.repeatPc') throw error; // no fallback to a new join
+        // A PC just started for this tap may only now say that it took this device out. Ask before releasing
+        // the lock: this refusal ends this tap, never a later one (nor another window's).
+        const now = (await this.fromPc(peer.id).catch(() => [])).find((one) => one.key === key);
+        if (error instanceof WorkforceError && error.code === 'forbidden' && now?.ask && now.code) {
+          refused = now.code;
+          throw new WorkforceError('forbidden', NOT_ADDED);
+        }
+        throw error;
+      });
       try {
         return { ok: true, id: await followCompany({ ...deps, ...deps.here(), mesh, left }, peer.id, key) };
       } catch (error) { // it did not run there until this tap, so only now it could say that somebody took this PC out
-        const now = (await this.fromPc(peer.id).catch(() => [])).find((one) => one.key === key);
-        if (now?.ask && now.code) return { ask: true, code: codeLink(now.code, key) };
+        if (error instanceof WorkforceError && error.details?.stopped) throw error;
+        if (retryOf(app, key).asked) throw error; // only the original PC can repeat an outstanding grant
+        if (refused) return { ask: true, code: codeLink(refused, key) };
         if (gave) throw error; // what failed is on this PC: no other one can help
         failed = error;
       }
@@ -294,13 +327,13 @@ export class AccountOffers {
   }
 
   /** account.grant: the person tapped a company of this PC on their other one, and its new folder asks for its place. `ms`: how long that PC still waits for it; an older one does not say so and waits GRANT_MS. */
-  private async grant(params: unknown, from: string): Promise<PcGrant> {
+  private async grant(params: unknown, from: string, repeat = false): Promise<PcGrant> {
     const { company, ms } = (params ?? {}) as { company?: unknown; ms?: unknown };
     const end = this.deps.now() + (typeof ms === 'number' ? Math.min(ms, GRANT_MS - BACK_MS) : GRANT_MS - BACK_MS);
     const left = () => end - this.deps.now();
     const entry = isKey(company) && provenPc(this.deps.here(), this.record(from)) ? this.siblingWith(company) : undefined;
     if (entry) await this.started(entry, left());
-    return grantForPc(this.deps.here(), this.record(from), params, { ...this.deps, left });
+    return grantForPc(this.deps.here(), this.record(from), params, { ...this.deps, left, repeat });
   }
 
   /** account.phone: a phone of this person linked to another of their PCs tapped a company of this one. `ms`: how long that PC still waits for it; an older one does not say so and waits GRANT_MS. */

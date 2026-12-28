@@ -77,7 +77,7 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   const sideScroll = () => page.evaluate(() => [document.querySelector('.sidebar').scrollLeft, document.querySelector('.sidebar-body').scrollLeft]);
 
   // Search chats: the field replaces the title in place; the magnifier and the rows stay.
-  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'New chat' }).count(), 0);
+  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'New chat', exact: true }).count(), 1);
   await page.keyboard.press('ControlOrMeta+n');
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
   assert.equal(await page.getByRole('dialog', { name: 'New chat' }).count(), 0);

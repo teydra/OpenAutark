@@ -1,0 +1,98 @@
+// The live bar's progress line and the looking that asks for it (src/ui/chat/glance.ts): what a line says and draws
+// for words, a count and a percentage, that a job which waits for the person never wears one, and that a window nobody sits at
+// asks for nothing while one somebody comes back to asks at once.
+// Owns: these assertions only. Never: a DOM, a store or a PC.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { glanceLine, LOOK_MS, STEPS_MAX, WATCH_MS, watchChat } from '../../../src/ui/chat/glance.ts';
+import { WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
+import type { AgentActivity, RunGlance } from '../../../src/shared/model/runs.ts';
+
+const HERE = 'chat_here';
+const run = (glance: Omit<RunGlance, 'chatId'>, patch: Partial<AgentActivity> = {}): AgentActivity =>
+  ({ agentId: 'ag_mia', runId: 'run_1', note: '', step: 'Reading form.tsx', startedAt: 1, chats: [HERE], glances: [{ chatId: HERE, ...glance }], ...patch });
+
+test('words, a count and a percentage each read as they are, and only numbers draw a meter', () => {
+  assert.deepEqual(glanceLine(run({ stage: 'testing the mobile form' }), HERE), { text: 'Testing the mobile form' });
+  assert.deepEqual(glanceLine(run({ stage: 'Writing the pages', done: 3, total: 5, unit: 'pages' }), HERE), { text: 'Writing the pages · 3 of 5 pages', meter: { part: 0.6, done: 3, steps: 5 } });
+  assert.deepEqual(glanceLine(run({ done: 0, total: 3 }), HERE), { text: '0 of 3', meter: { part: 0, done: 0, steps: 3 } });
+  assert.deepEqual(glanceLine(run({ done: 120, total: 480, unit: 'files' }), HERE), { text: '120 of 480 files', meter: { part: 0.25, done: 120 } }, `more than ${STEPS_MAX} pieces are one bar`);
+  assert.deepEqual(glanceLine(run({ percent: 60 }), HERE), { text: '60%', meter: { part: 0.6, done: 60 } });
+  assert.equal(glanceLine(run({ done: 3, total: 5 }), HERE)!.text.includes('%'), false, 'three of five is not called 60 %');
+});
+
+test('a part keeps its number, so five parts stay five', () => {
+  const split = { id: 'spl_2', groupId: 'sgr_1', idx: 2, of: 5, parentRunId: 'run_0', title: 'Prices page' };
+  assert.match(glanceLine(run({ stage: 'Checking the table' }, { split }), HERE)!.text, /2.* · Checking the table$/);
+});
+
+test('no line of another chat, none over a wait or a held step', () => {
+  assert.equal(glanceLine(run({ stage: 'Testing' }), 'chat_other'), undefined);
+  assert.equal(glanceLine({ ...run({}), glances: undefined }, HERE), undefined);
+  assert.equal(glanceLine(run({}), HERE), undefined, 'nothing chosen');
+  assert.equal(glanceLine(run({ stage: 'Testing' }, { waiting: true }), HERE), undefined);
+  assert.equal(glanceLine(run({ stage: 'Testing' }, { step: WAITS_FOR_YOU }), HERE), undefined);
+});
+
+function page() {
+  const p = { at: 0, sits: true, shown: true, looks: 0, fails: undefined as unknown, back: () => {}, tick: () => {}, off: 0 };
+  const stop = watchChat({
+    now: () => p.at, here: () => p.sits, visible: () => p.shown,
+    whenHere: (fn) => { p.back = fn; if (p.sits) fn(); return () => { p.off++; }; },
+    every: (ms, fn) => { assert.equal(ms, LOOK_MS); p.tick = fn; return () => { p.off++; }; },
+    look: async () => { p.looks++; if (p.fails) throw p.fails; },
+  });
+  const pass = (ms: number) => { for (let gone = 0; gone < ms; gone += LOOK_MS) { p.at += LOOK_MS; p.tick(); } };
+  return { p, stop, pass };
+}
+
+test('somebody at the window: asked now and then; gone: a few minutes on, then never, however long it works; back: at once', () => {
+  const { p, stop, pass } = page();
+  assert.equal(p.looks, 1, 'at once');
+  pass(10 * LOOK_MS);
+  assert.equal(p.looks, 11);
+  p.sits = false;
+  pass(WATCH_MS);
+  const after = p.looks;
+  assert.ok(after < 11 + WATCH_MS / LOOK_MS + 1);
+  pass(3 * 60 * 60_000);
+  assert.equal(p.looks, after, 'three hours of autonomous work cost no call');
+  p.sits = true;
+  p.back();
+  assert.equal(p.looks, after + 1);
+  p.shown = false;
+  pass(5 * LOOK_MS);
+  assert.equal(p.looks, after + 1, 'a hidden window asks for nothing');
+  stop();
+  assert.equal(p.off, 2);
+});
+
+test('a PC that does not know the call, or a chat that is not theirs, is asked once; a lost line is tried again', async () => {
+  for (const code of ['not_found', 'forbidden', 'bad_request']) {
+    const { p, pass } = page();
+    p.fails = { code };
+    pass(LOOK_MS);
+    await new Promise(setImmediate);
+    const after = p.looks;
+    pass(5 * LOOK_MS);
+    assert.equal(p.looks, after, code);
+  }
+  const { p, pass } = page();
+  p.fails = { code: 'unavailable' };
+  pass(3 * LOOK_MS);
+  await new Promise(setImmediate);
+  pass(LOOK_MS);
+  assert.equal(p.looks, 5);
+});
+
+test('the bar draws the line without a word of need, and keeps still for whoever asked for less motion', () => {
+  const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
+  const bar = read('chat/LiveBar.tsx');
+  assert.match(bar, /const line = needs \? undefined : glanceLine\(run, props\.chat\.id\);/, 'a job that needs the person never wears one');
+  assert.match(bar, /\{line\?\.meter && <GlanceMeter meter=\{line\.meter\} \/>\}/);
+  assert.match(bar, /line && step/, 'the step it stands for is in the title');
+  const css = read('styles/live-bar.css');
+  assert.match(css, /prefers-reduced-motion: reduce\) \{[^\n]*\.live-bar-meter > \.now \{ animation: none; \}[^\n]*transition: none/);
+});

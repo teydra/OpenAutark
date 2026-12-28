@@ -274,7 +274,7 @@ test('the guest page is whole: every module, style and icon it names is there, a
   walk(join(meet, 'ui/meeting/guest-page.js'));
   assert.ok(seen.size > 20, 'walked ' + seen.size);
   const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
     assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
   }
   assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');

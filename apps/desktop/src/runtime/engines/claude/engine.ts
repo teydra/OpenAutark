@@ -67,7 +67,7 @@ import { claudeDown, providerDownMessage } from '../provider-outage.ts';
 import { billingError } from '../billing.ts';
 import { findTranscript, nodeFiles, type FileOps } from './files.ts';
 import { deleteStale } from './stale.ts';
-import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, baseArgs, bodiesEnv, hubConfig, noExactEffort, promptArgs } from './lean.ts';
+import { AGENT_ARGS, AGENT_ENV, CORE_TOOLS, CliFlags, FIRST_HELP_MS, LEAN_ENV, NO_HUB, READING_TOOLS, baseArgs, bodiesEnv, hubConfig, noExactEffort, promptArgs } from './lean.ts';
 import { RequestBodies } from './bodies.ts';
 import { asAgent } from '../wf-shim.ts';
 import { withOwnTemp } from '../temp-env.ts';
@@ -227,7 +227,7 @@ export class ClaudeEngine implements Engine {
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
       // A concurrent listing can change noEffort after the caller checked the levels on its own account.
       if (input.exactEffort && this.noEffort.has(input.model)) return noExactEffort();
-      const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, agentTurn ? CORE_TOOLS : [], secure?.settings), ...flags];
+      const args = [...exe.prefixArgs, ...baseArgs(input.model, input.effort, this.noEffort), '--replay-user-messages', ...promptArgs(promptFile, !agentTurn ? [] : input.readOnly ? READING_TOOLS : CORE_TOOLS, secure?.settings), ...flags];
       if (input.mcp) {
         // File (0600, deleted after the turn) instead of argv: argv is visible to other processes.
         await this.files.writeFile(mcpFile, hubConfig(input.mcp));

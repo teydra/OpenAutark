@@ -344,16 +344,47 @@ public final class OutboxTest {
             check(saved.clientId.equals(p.get("clientId")) && saved.clientId.matches("msg_[0-9a-hjkmnp-tv-z]{17}"), "stable message id");
             return Json.map();
         }, HERE).sent.size() == 1, "delivered to the original");
-        box.put(HERE, "On older PC", List.of(), 124, BubbleNow.to(row));
-        check(box.round((m, p) -> {
-            check("session.info".equals(m), "never downgrade a bound line");
-            return Json.map("kind", "device");
-        }, HERE).held.size() == 1, "wait on older PC");
-        box.put(HERE, "On newer PC", List.of(), 125, BubbleNow.to(BubbleNow.Row.chat("1.2.3", "Mia", "", 0)));
+        Outbox.Entry first = box.put(HERE, "On older PC", List.of(new Outbox.Part("sound.wav", "audio/wav", new byte[]{1})), 124, BubbleNow.to(row));
+        Outbox.Entry next = box.put(HERE, "And another", List.of(), 125, BubbleNow.to(row));
+        Outbox.Entry task = box.put(HERE, "Buy milk", List.of(), 126);
+        List<String> calls = new ArrayList<>();
+        List<SpokenTurn.Delivery> heard = new ArrayList<>();
+        box.watch(first, heard::add);
+        box.watch(task, heard::add);
+        Outbox.Round older = box.round((m, p) -> {
+            calls.add(m);
+            if ("session.info".equals(m)) return Json.map("kind", "device");
+            check("tasks.addLine".equals(m) && task.clientId.equals(p.get("clientId")), "neither words nor files to an older PC");
+            return Json.map();
+        }, HERE);
+        check(older.held.isEmpty() && box.waiting(HERE).isEmpty() && box.has(HERE), "no tap required on an older PC");
+        check(older.retry() && !older.waiting && older.update.equals(java.util.Set.of(first.id, next.id)), "show the reason on just the chats and run again");
+        box.report(first, SpokenTurn.Delivery.QUEUED);
+        check(heard.equals(List.of(SpokenTurn.Delivery.UPDATE, SpokenTurn.Delivery.SENT)), "one receipt each, old PC does not mean sent");
+        check(calls.equals(List.of("session.info", "tasks.addLine")) && older.sent.size() == 1, "one check on the old link; a task behind two messages goes");
+        Outbox after = new Outbox(folder);
+        check(after.round((m, p) -> {
+            check("session.info".equals(m), "no downgrade on restart");
+            return Json.map("chatRefs", "true");
+        }, HERE).sent.isEmpty() && after.unsent(HERE).size() == 2, "only true is enough");
+        List<String> sent = new ArrayList<>();
+        Outbox.Wire updated = (m, p) -> {
+            if ("session.info".equals(m)) return Json.map("chatRefs", true);
+            check("original".equals(p.get("chatRef")) && "1.2.3".equals(p.get("conversationId")), "still bound on update");
+            if ("files.uploadChunk".equals(m)) return Json.map("file", Json.map("id", "sound"));
+            check("messages.send".equals(m), "only the lines remain");
+            sent.add((String) p.get("clientId"));
+            return Json.map();
+        };
+        check(after.round(updated, HERE).sent.size() == 2 && after.round(updated, HERE).sent.isEmpty()
+                && sent.equals(List.of(first.clientId, next.clientId)) && after.isEmpty(), "after the update: both once, in order, same ids, no tap");
+        Outbox.Entry missing = box.put(HERE, "On newer PC", List.of(), 125, BubbleNow.to(BubbleNow.Row.chat("1.2.3", "Mia", "", 0)));
+        box.watch(missing, heard::add);
         check(box.round((m, p) -> {
             check("session.info".equals(m), "legacy destination never rebound");
             return Json.map("chatRefs", true);
         }, HERE).held.size() == 1, "wait after PC upgrade");
+        check(heard.get(2) == SpokenTurn.Delivery.HELD, "no receipt for a room without a reference");
         box.put(HERE, "Earlier", List.of(), 126, Json.map("chat", "1.2.3"));
         check(new Outbox(folder).round((m, p) -> { throw new AssertionError(m); }, HERE).held.size() == 1, "unmarked entry stays here");
     }

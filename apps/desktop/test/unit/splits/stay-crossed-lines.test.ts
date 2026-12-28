@@ -1,8 +1,8 @@
 // Piece D: two lines whose order is not the same on both PCs. The person writes one at the notebook while it reaches nobody, then
 // one at the desk, where the agent is and its part answers. The agent moves to the notebook: there the unread line stands before
 // the answered one, and no bookmark says both. The answered one is kept by name (splits/stays.ts `came`).
-// Owns: that the part gets the unread one once and the answered one never again, as input and mid-turn, and that nobody else sees
-// anything else than before. Never: an engine, a real channel, real waiting.
+// Owns: that the part gets the unread one once and the answered one never again, as input and mid-turn, that nobody else sees
+// anything else than before, and that an unread one the main part owes goes to it alone. Never: an engine, a real channel, real waiting.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -168,4 +168,33 @@ test('for the answered line alone the part does not start', async (t) => {
   b.w.says(chat, 'And one more.');
   await two.settle();
   assert.deepEqual([by(two, 'And one more.'), by(two, ANSWERED)], [['b part'], []]);
+});
+
+test('a line the main part still owes stands before one that was read there: the main part gets it, once, and the part never', async (t) => {
+  const two = twoPcs(t);
+  const { a, b } = two;
+  const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+  await two.settle();
+  const part = await begun(two, a, chat);
+  await two.link(false);
+  b.w.says(chat, UNREAD, { silent: true });
+  a.w.says(chat, ANSWERED);
+  await two.settle();
+  await two.link(true);
+  assert.deepEqual([by(two, UNREAD), by(two, ANSWERED)], [[], ['a part']], 'a quiet line starts no turn');
+  // As when the part came to stay only now: all lines up to here are the main part's, and it has not read the last one.
+  const last = line(a, chat, UNREAD).seq;
+  assert.ok(readMark(a.w, chat) < last);
+  keepStay(a.w.services, { ...stayOf(a.w.db, part)!, from: last, seen: last, rung: last });
+  two.move(b);
+  await two.settle();
+  assert.deepEqual(lines(b, chat).slice(1).map((one) => one.body), [UNREAD, ANSWERED]);
+  assert.deepEqual(two.wire.answers.at(-1)!.splits && (two.wire.answers.at(-1)!.splits as { stays: Array<{ owed: string[] }> }).stays[0]!.owed, [line(b, chat, UNREAD).id]);
+
+  b.w.says(aside, 'Something else.');
+  await two.settle();
+  assert.deepEqual([by(two, UNREAD), by(two, ANSWERED)], [['b main'], ['a part']]);
+  b.w.says(chat, 'And one more.');
+  await two.settle();
+  assert.deepEqual([by(two, 'And one more.'), by(two, UNREAD), by(two, ANSWERED)], [['b part'], ['b main'], ['a part']]);
 });

@@ -2,7 +2,7 @@
 // read from the run journal (runs/log.ts). Every turn is journaled by itself, so nothing has to be written for it: each
 // turn opens with what started it (and where), its items follow in order – thoughts the provider shows, tool calls with
 // their outcome, updates, answers and the runtime's own notes, marked [system] – and it closes with how it ended. Any
-// agent reads any colleague's log or its own (an open system: everyone can see what the others do when it matters).
+// agent reads its own log or a colleague's turns outside places private to others.
 // Found through tools.find; agents.list names it.
 // Owns: this tool and its line format. Never: shows a tool's whole output (the journal keeps it truncated and
 // secret-redacted; the person opens it on the agent's page) or writes anything.
@@ -14,6 +14,7 @@ import { saidTitle } from '../../../shared/text/plugin-label.ts';
 import { profileZone } from '../../calendar/service.ts';
 import { roomTitle } from '../../context/plugin-lines.ts';
 import { itemStep } from '../../chat/live.ts';
+import { heardPrivateCall, openRunPlace } from '../../knowledge/acl.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import type { ToolContext } from '../types.ts';
 import { failure, text } from '../types.ts';
@@ -108,7 +109,12 @@ const logTool = defineTool<{ agent?: string; before?: string; turns?: number }>(
     if (!agent) return failure(noAgent(ctx, args.agent));
     const before = args.before === undefined ? undefined : parseWhen(args.before, ctx.services.clock.now());
     if (args.before !== undefined && before === undefined) return failure('`before` is no time I can read (ISO, e.g. 2026-11-13T09:12:00Z).');
-    const page = readAgentLog(ctx.services.db, agent.id, { maxRuns: Math.min(MAX_TURNS, Math.max(1, Math.floor(args.turns ?? DEFAULT_TURNS))), maxItems: 300, splits: true, ...(before === undefined ? {} : { before }) });
+    const open = agent.id === ctx.agent.id ? undefined : openRunPlace(ctx.services.db, ctx.agent.id);
+    const page = readAgentLog(ctx.services.db, agent.id, {
+      maxRuns: Math.min(MAX_TURNS, Math.max(1, Math.floor(args.turns ?? DEFAULT_TURNS))), maxItems: 300, splits: true,
+      hides: (chatId, run) => !!open && (heardPrivateCall(ctx.services.db, agent.id) || !open(chatId ?? null, run.taskId ?? null, run.splitId ?? null)),
+      ...(before === undefined ? {} : { before }),
+    });
     const who = agent.id === ctx.agent.id ? `${agent.name} (me)` : `${agent.name} (${agent.role || 'agent'}, ${agent.id})`;
     if (!page.runs.length) return text(`${who} has no turns recorded${before === undefined ? ' yet' : ' before that time'}.`);
     const lines = logText(ctx, page.runs, page.items, profileZone(ctx.services));

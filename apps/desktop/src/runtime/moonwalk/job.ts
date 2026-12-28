@@ -107,7 +107,9 @@ class Walk extends JobState {
   /** The model says the job is done, or that it can't be. */
   private async finish(c: MoonLine, how: 'done' | 'stop'): Promise<void> {
     const { page, at } = this;
-    const end = how === 'done' ? 'done' : 'stopped';
+    // A worker can answer a question or describe a draft in any language. Its words cannot
+    // verify a final action, even if they quote a delivery status that really is on the page.
+    const end = how === 'stop' ? 'stopped' : this.pressFinal ? 'done' : 'answer';
     const answer = c.text ?? '';
     if (this.acted) {
       // It answers in the same breath as its last press: the page has to show that it took it.

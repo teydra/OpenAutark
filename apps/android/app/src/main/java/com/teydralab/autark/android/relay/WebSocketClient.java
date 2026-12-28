@@ -56,6 +56,8 @@ public final class WebSocketClient {
     private volatile long heard;
     /** A frame could not be written: the connection is gone, not silent. */
     private volatile boolean unsent;
+    /** This side is closing. The other end may end the socket on the close frame before close() has shut it down; the reader must not name that as the reason. */
+    private volatile boolean leaving;
 
     private WebSocketClient(Socket socket, InputStream in, Listener listener, int maxMessage, boolean dialled) throws IOException {
         this.socket = socket;
@@ -204,6 +206,7 @@ public final class WebSocketClient {
     /** The same with a number that says why. */
     void close(int code) {
         if (closed.get()) return;
+        leaving = true;
         if (sending.tryLock()) {
             try { write(0x8, new byte[] { (byte) (code >>> 8), (byte) code }); } catch (IOException | RuntimeException ignored) { /* already gone, or the main thread */ }
             finally { sending.unlock(); }
@@ -287,7 +290,7 @@ public final class WebSocketClient {
         } catch (IOException | RuntimeException error) {
             if (!closed.get()) reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
         }
-        shutdown(reason);
+        shutdown(leaving ? "closed" : reason);
     }
 
     private void arrived() {

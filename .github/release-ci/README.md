@@ -126,29 +126,32 @@ version also replaces its betas on the devices of beta users.
 2. Push the tag `vX.Y.Z-beta.N` and create its draft:
    `gh release create vX.Y.Z-beta.N --verify-tag --draft --prerelease --title "Autark X.Y.Z-beta.N" --notes "…"`.
 3. Windows, Linux, Android and `ui-publish.mjs` exactly as for an official version, with the same file names. No Mac run.
-4. Publish only through the [release gate](#release-gate-stanislauss-approval):
+4. Publish only through the [release gate](#release-gate-the-approval):
    `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z-beta.N`. It publishes at once, without his review
    (Stanislaus, 22.12.2026). The waiting "Sign" job of a beta's `android-release.yml` run is covered by the same word: whoever
    cuts the beta approves it after comparing its commit with the tag's: `gh api repos/teydra/OpenAutark/actions/runs/RUN_ID/pending_deployments`
    names the environment id, then `gh api -X POST` on the same path with `-F "environment_ids[]=ID" -f state=approved -f comment="…"`.
    Only `android-release`, only on a run of a `-beta.N` tag. Then look at [Google's first scan](#googles-first-scan-of-the-android-files).
 5. The official version later: the same steps with `X.Y.Z`, the next `versionCode`, a draft **without** `--prerelease`, and
-   the Mac run; publish with `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` and his approval.
+   the Mac run; publish with `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z`; Manager approves the run.
 
-## Release gate (Stanislaus's approval)
+## Release gate (the approval)
 
 Owner, 17.12.2026 (#271) and 20.12.2026: **no release without his word.** 0.3.67, 0.3.69 and 0.3.70 were published without it.
 Owner, 22.12.2026 (task 2.1.108), asked whether betas may go out without his click: "Ja, Betas selbst veröffentlichen, auch
 0.3.76. Versionen für alle nur mit meinem Wort" (yes, publish betas yourselves, 0.3.76 included; versions for everyone only
-with my word). So **a beta needs no review, an official version needs his every time.**
+with my word).
+Owner, 27.12.2026 (1.1.2 #1043), asked to click the approvals of 0.3.76: "You can make all these things. You have the right to
+publish those things." So **a beta needs no review; an official version needs an approval, and Manager gives it.** Nobody sends
+Stanislaus approval links. No other agent approves an official version.
 
 A draft becomes public only through `.github/workflows/publish-release.yml`; for a beta its job `beta` skips step 2:
 
 1. An agent or a person starts it on main: `gh workflow run publish-release.yml --ref main -f tag=vX.Y.Z` (add
    `-f dry_run=true` to check every gate without publishing).
-2. The job waits in the GitHub environment **`release`** until its required reviewer – Stanislaus, account `teydra` – opens the
-   run on github.com or in the GitHub app and clicks *Review deployments → Approve*. Nobody else approves it, no agent either,
-   not even with his token.
+2. The job waits in the GitHub environment **`release`** until it is approved with the account `teydra`.
+   Manager does that once the files of the draft are complete, their hashes and signatures are checked and the update from the
+   last official version passed on them: *Review deployments → Approve*, or `gh api` as for a [beta](#beta-versions) (step 4).
 3. `apps/desktop/scripts/release-publish.mjs` then checks again: inside this workflow on main, for an official version an
    *approved* review by `teydra` for `release` on exactly this run, no `RELEASE_LOCK` on main, the tag's commit on main,
    exactly one unpublished draft with the right prerelease mark. Only then it publishes (official: latest; beta: prerelease,
@@ -157,8 +160,8 @@ A draft becomes public only through `.github/workflows/publish-release.yml`; for
 The script refuses everywhere else with exit 1 – on a PC, in another workflow, on another branch, a dry run included – so
 no runbook, skill or agent publishes with `gh release edit --draft=false` any more. Store uploads use the same idea: the
 Android signing job waits in `android-release`, TestFlight in `ios-release`, the Mac signing in `mac-release`, each with
-`teydra` as required reviewer (of these an agent approves only `android-release`, and only for a beta tag, see
-[Beta versions](#beta-versions) step 4); a Microsoft Store submission is made by hand in Partner Center after the release is public.
+`teydra` as required reviewer (for an official version Manager approves `android-release` and `mac-release`; for a beta
+tag whoever cuts it approves `android-release`, see [Beta versions](#beta-versions) step 4); a Microsoft Store submission is made by hand in Partner Center after the release is public.
 
 **Set-up (once, in Stanislaus's account – the agents' token cannot manage environments):** Settings → Environments → *New
 environment* `release` → *Required reviewers*: `teydra` → *Deployment branches and tags*: *Selected branches*, rule `main`

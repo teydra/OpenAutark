@@ -3,7 +3,7 @@
 // believed yet. Never: ends a job.
 
 import { isTrouble } from './guard.ts';
-import { isClear, isOpen } from './job-again.ts';
+import { isClear, isOpen, madeGood } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { inside } from './job-press.ts';
 import type { Read } from './job-press.ts';
@@ -40,8 +40,7 @@ function proves(p: Pressed, seen: readonly Seen[], shown: string | undefined): b
 
 /** The first final press that no page since shows to have worked. One the page refused is made good by a later one. */
 export function unproven(pressed: readonly Pressed[], seen: readonly Seen[], shown: string | undefined): Pressed | undefined {
-  return pressed.find((p, i) => (p.refused ? !pressed.slice(i + 1).some((q) => q.row === p.row || !q.row || !p.row) : isOpen(p))
-    && !proves(p, seen, shown));
+  return pressed.find((p) => (p.refused ? !madeGood(pressed, p) : isOpen(p)) && !proves(p, seen, shown));
 }
 
 export interface AfterPress {

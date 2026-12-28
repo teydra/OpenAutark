@@ -66,6 +66,7 @@ import { messageLevel, type Member, type Message } from '../../shared/model/chat
 /** The frame of every fold: the lines name their chats themselves. */
 export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
@@ -303,7 +304,8 @@ export interface RunningWork extends SteeredRun {
 /**
  * Folds the unseen lines of `conversationId` – not the running turn's chat – into the agent's running main turn (see the
  * header): 'all' when the turn now has every line there; 'held' also when the agent is no member there (the chat's wake
- * runs it right after this turn). Never moves the agent's read cursor there – B-080: the turn's done finish does, for a
+ * runs it right after this turn) and for a private phone call: its words belong to its own turn, not into the record of
+ * other work, which colleagues read. Never moves the agent's read cursor there – B-080: the turn's done finish does, for a
  * chat it answered (agents/turn-finish.ts).
  */
 export async function steerOther(services: RuntimeServices, run: RunningWork, conversationId: string, stillRunning: () => boolean): Promise<SteerResult> {
@@ -313,6 +315,11 @@ export async function steerOther(services: RuntimeServices, run: RunningWork, co
   let input: SteerInput | undefined;
   let from = 0;
   try {
+    const chat = services.chats.get(conversationId);
+    if (chat && isPrivatePhoneCall(chat.settings)) return 'held';
+    // A turn in a private call answers in that call only: another chat's lines wait for their own turn.
+    const at = run.conversationId ? services.chats.get(run.conversationId) : undefined;
+    if (at && isPrivatePhoneCall(at.settings)) return 'held';
     const member = services.chats.members(conversationId).find((item) => item.memberId === run.agentId && !item.leftAt);
     if (!member) return 'held';
     const folded = others.get(conversationId)?.seq ?? 0; // where this turn's folds of that chat reached (0: none yet); earlier lines start after it

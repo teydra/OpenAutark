@@ -21,6 +21,7 @@ export function skillDocs(skills: RuntimeServices['skills'], agentId: string, ca
   const docs: Array<WordDoc & { kind: 'skill' }> = [];
   const mine = new Map<string, { id: string }>();
   const routed = skills.list(agentId);
+  const lessons: Array<{ id: string; when: string }> = [];
   const own = new Set(routed.map((info) => info.path));
   const added = new Set<string>();
   for (const info of skills.every?.() ?? routed) {
@@ -44,14 +45,18 @@ export function skillDocs(skills: RuntimeServices['skills'], agentId: string, ca
       docs.push({ id: pageId, kind: 'skill', version: page.version, text: () => pageText(info.name, page.file, page.description) });
       // A page is a hit only where the library lists pages: knowledge.open opens "<skill>/<page>" from that same release on, never
       // before – a hit it cannot open would only send the agent to "does not exist".
-      if (listed) mine.set(pageId, { id: `skill:${info.name}/${page.name}` });
+      if (listed) {
+        const ref = `skill:${info.name}/${page.name}`;
+        mine.set(pageId, { id: ref });
+        if (page.lessonWhen) lessons.push({ id: ref, when: page.lessonWhen });
+      }
     }
   }
-  return { docs, mine, routed };
+  return { docs, mine, routed, lessons };
 }
 
 /** A skill's pages as the library lists them for `viewer`, nearest copy first (SkillService.pages, from 0.3.75); undefined
- *  without it, and the folder is read instead. Each page's version is its file's mtime: the skill's rev stays when a page changes. */
+ *  without it, and the folder is read instead. Each page's version is its lesson revision or file mtime: the skill's rev stays when a page changes. */
 function listedPages(skills: object, info: SkillInfo, viewer: string): SkillPageFile[] | undefined {
   const list = (skills as { pages?: (name: string, viewerId: string) => ListedPage[] }).pages;
   if (typeof list !== 'function') return undefined;
@@ -63,7 +68,11 @@ function listedPages(skills: object, info: SkillInfo, viewer: string): SkillPage
     seen.add(page.name);
     const file = path.isAbsolute(page.file) ? page.file : path.join(info.path, page.file);
     const mtime = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
-    return mtime === undefined ? [] : [{ name: page.name, file, version: String(mtime), ...(page.description ? { description: page.description } : {}) }];
+    return mtime === undefined ? [] : [{
+      name: page.name, file, version: page.lessonRevision ?? String(mtime),
+      ...(page.description ? { description: page.description } : {}),
+      ...(page.lessonWhen ? { lessonWhen: page.lessonWhen } : {}),
+    }];
   });
 }
 
@@ -98,6 +107,6 @@ function pageText(skill: string, file: string, given?: string): WordText {
 }
 
 /** A page as SkillService.pages lists it (part of the skill system, 0.3.75): `file` its path. */
-interface ListedPage { skill: string; name: string; file: string; description?: string }
+interface ListedPage { skill: string; name: string; file: string; description?: string; lessonRevision?: string; lessonWhen?: string }
 /** A page the index holds: its name in "skill:<name>/<page>", its file, its version (the file's mtime). */
-interface SkillPageFile { name: string; file: string; version: string; description?: string }
+interface SkillPageFile { name: string; file: string; version: string; description?: string; lessonWhen?: string }

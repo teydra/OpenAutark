@@ -9,7 +9,7 @@ import type { RunJournal } from '../contracts.ts';
 import '../contracts/splits.ts'; // RunJournal.listBySplit
 import type { Run } from '../../shared/model/runs.ts';
 import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupView, type SplitRunView, type SplitView } from '../../shared/model/splits.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
+import { excerpt, isPrivatePhoneCall, PRIVATE_CALL_TITLE } from '../../shared/text/chat-names.ts';
 import type { Spent } from '../../shared/model/tasks.ts';
 import type { SplitRepo } from '../store/splits.ts';
 import type { Db } from '../db/database.ts';
@@ -58,12 +58,18 @@ const atWorkOrOver = (split: Split): boolean => split.status === 'running' || SP
 // The bus and unscoped views carry no destination metadata. Retain the already batched stays only on those in-process views.
 const places = new WeakMap<SplitView, Stay>();
 
+/** A chat's stored title; a private call's names its caller, so it says what it is. */
+function chatName(db: Db, id: string): string | undefined {
+  const chat = db.get<{ title: string; settings: string | null }>('SELECT title, settings FROM conversations WHERE id = ?', [id]);
+  return chat && isPrivatePhoneCall(chat.settings ? JSON.parse(chat.settings) : undefined) ? PRIVATE_CALL_TITLE : chat?.title;
+}
+
 /** A task by its title, a chat by its own; one nobody named says what it is. */
 function placeOf(db: Db, stay: Stay): string {
   const title = (stay.taskId && db.get<{ title: string }>(
     'SELECT title FROM tasks WHERE id = ? AND COALESCE(parent_id, id) = ?', [stay.taskId, stay.conversationId],
   )?.title)
-    || db.get<{ title: string }>('SELECT title FROM conversations WHERE id = ?', [stay.conversationId])?.title;
+    || chatName(db, stay.conversationId);
   if (title?.trim()) return excerpt(title, 80);
   const members = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM members WHERE conversation_id = ? AND left_at IS NULL', [stay.conversationId])?.n;
   return members === 2 ? 'its 1:1 chat' : 'its chat';

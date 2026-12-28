@@ -17,28 +17,36 @@ const stored = (s: Deps, personId: string): AppCallRule[] => new KvRepo(s.db).ge
 
 const save = (s: Deps, personId: string, rules: AppCallRule[]): void => { new KvRepo(s.db).set(NS, personId, rules, s.clock.now()); };
 
-export function listRules(s: Deps, personId: string): AppCallRule[] {
+/** Only apps never configured follow the person's choice of a helper. */
+function resolved(rule: AppCallRule, helperId?: string): AppCallRule {
+  if (!rule.discovered) return rule;
+  if (helperId) return { ...rule, mode: 'agent' };
+  return { app: rule.app, label: rule.label, mode: 'off' };
+}
+
+export function listRules(s: Deps, personId: string, helperId?: string): AppCallRule[] {
   const rules = stored(s, personId);
-  return [...rules, ...USUAL.filter((usual) => !rules.some((rule) => rule.app === usual.app))]
+  return [...rules.map((rule) => resolved(rule, helperId)), ...USUAL.filter((usual) => !rules.some((rule) => rule.app === usual.app)).map((rule) => resolved({ ...rule, discovered: true }, helperId))]
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /** The list with room for one more: the oldest app that was never set up goes; undefined when every one is set up. */
 function room(rules: AppCallRule[]): AppCallRule[] | undefined {
   if (rules.length < APP_CALL_MAX.apps) return rules;
-  const idle = rules.findIndex((rule) => rule.mode === 'off' && !rule.title);
+  const idle = rules.findIndex((rule) => rule.discovered && rule.mode === 'off' && !rule.title);
   return idle < 0 ? undefined : rules.toSpliced(idle, 1);
 }
 
 /** A call of `app` was reported: its rule; a new app is remembered, switched off. */
-export function sawApp(s: Deps, personId: string, app: string, label: string): AppCallRule {
+export function sawApp(s: Deps, personId: string, app: string, label: string, helperId?: string): AppCallRule {
   const rules = stored(s, personId);
   const known = rules.find((rule) => rule.app === app);
-  if (known) return known;
-  const added: AppCallRule = { app, label, mode: 'off' };
+  if (known) return resolved(known, helperId);
+  const added: AppCallRule = { app, label, mode: 'off', discovered: true };
   const kept = room(rules);
-  if (kept) save(s, personId, [...kept, added]);
-  return added;
+  if (!kept) return { app, label, mode: 'off' }; // no room to offer an Off switch
+  save(s, personId, [...kept, added]);
+  return resolved(added, helperId);
 }
 
 /** `title` absent keeps the stored one, '' removes it. */

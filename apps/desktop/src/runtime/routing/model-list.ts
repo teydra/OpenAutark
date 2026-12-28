@@ -9,6 +9,7 @@ import { servesUse } from '../../shared/model/models-uses.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { hasPools, POOLS, windowApplies } from '../../shared/model/plan-quota.ts';
 import { isDecisionModel, usesLine } from '../context/setup-facts.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
@@ -81,11 +82,17 @@ function accountLines(s: RuntimeServices, chosen: string | undefined): string[] 
   const now = s.clock.now();
   const zone = profileZone(s);
   return ['Accounts, in the order a turn takes them:', ...accounts.sort((a, b) => compareAccounts(a, b, now)).map((account) => {
-    const hold = holdOf(account, now);
-    const left = headroom(account, now);
-    const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000);
+    const quota = (model?: string): string => {
+      const hold = holdOf(account, now, model);
+      const left = headroom(account, now, model);
+      const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000 && (!model || windowApplies(window.name, model, account.limits)));
+      return [left !== undefined ? `${Math.round(left)}% left` : undefined, week ? `week resets ${stampText(week.resetsAt!, zone, now)}` : undefined,
+        hold ? `held until ${stampText(hold.until, zone, now)}` : undefined].filter(Boolean).join(' · ');
+    };
+    // two pools are two quotas, never one figure (1.9.5)
+    const quotas = hasPools(account.limits) ? POOLS.map(([name, model]) => `${name}: ${quota(model) || 'unknown'}`) : [quota()].filter(Boolean);
     const charge = accountCharge(account);
-    return `- ${account.id} · ${account.label || account.provider} · ${charge === 'paid' ? 'billed per use' : account.credits ? 'API credit' : charge}${left !== undefined ? ` · ${Math.round(left)}% left` : ''}${week ? ` · week resets ${stampText(week.resetsAt!, zone, now)}` : ''}${hold ? ` · held until ${stampText(hold.until, zone, now)}` : ''}${account.state === 'ok' || account.state === 'unknown' ? '' : ` · ${account.state}`}${account.id === chosen ? ' · the one I chose' : ''}`;
+    return `- ${account.id} · ${account.label || account.provider} · ${charge === 'paid' ? 'billed per use' : account.credits ? 'API credit' : charge}${quotas.map((part) => ` · ${part}`).join('')}${account.state === 'ok' || account.state === 'unknown' ? '' : ` · ${account.state}`}${account.id === chosen ? ' · the one I chose' : ''}`;
   })];
 }
 

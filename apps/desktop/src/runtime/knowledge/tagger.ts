@@ -12,6 +12,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { helperOf } from '../day/helper.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { profileZone } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 import { NOT_FROM_MEETING, type RunPlace } from './acl.ts';
@@ -277,6 +278,8 @@ export class Tagger {
   /** Writes the notes of the oldest untagged lines of a chat, when enough of them wait; how many notes. */
   async tag(conversationId: string): Promise<number> {
     return this.once(`chat:${conversationId}`, 'a chat range was not tagged', { conversationId }, async (s) => {
+      // A private phone call stays in its chat: a note of it would be a second copy to find.
+      if (isPrivatePhoneCall(s.chats?.get(conversationId)?.settings)) return 0;
       const runner = helperOf(s);
       if (!runner) return 0;
       const folder = `chats/${conversationId}`;

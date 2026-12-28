@@ -5,8 +5,8 @@
 // Owns: made-up PCs (account-rig.ts) with Kim added to the Laptop, and one with made-up codes. Never: a real company or code.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -17,11 +17,12 @@ import { validRemoteId } from '../../../src/shared/model/remote.ts';
 import { alreadyHere, alreadyHereText, WITH_ANOTHER_USER } from '../../../src/runtime/remote/already-here.ts';
 import { freeLock, lockOf, takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { addingSince, FOLLOW_FILE, NOT_ADDED } from '../../../src/runtime/remote/profile-pc.ts';
+import { loadRows, stopLoad } from '../../../src/runtime/remote/load-rows.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, LEGACY, type App } from '../../../src/runtime/root/person.ts';
 import { createForLocalUser, createForProfile, localProfile, profileEntries } from '../../../src/runtime/root/profiles.ts';
-import { FIRST, handlers, hasMark, tmp, twoPcs } from './account-rig.ts';
+import { FIRST, handlers, hasMark, loopback, tmp, twoPcs } from './account-rig.ts';
 import { CALLERS, sent, TRUST } from './rig.ts';
 
 /** The switch for several users on one PC, as the app would have it, for one test. */
@@ -75,7 +76,7 @@ test('a folder made for one user is not used for another one\'s add: it stays as
   assert.deepEqual(companiesOfUser(two.app(dir)).map((entry) => entry.id), ['company-2']);
 });
 
-test('the folder of an add that broke off is used again for the same person, and when switched off as before', async (t) => {
+test('the folder of an add that broke off is used again for the same profile with either picker setting', async (t) => {
   for (const on of [true, false]) {
     apart(t, on);
     const { add, marked, started } = await laptop(`apart-again-${on}`, 'same id');
@@ -83,11 +84,27 @@ test('the folder of an add that broke off is used again for the same person, and
     assert.deepEqual(await add(), { ok: true, id: 'company-2' });
     assert.deepEqual(started(), ['company-2']);
   }
-  const { add, marked, started } = await laptop('apart-again-off', 'Kim');
-  marked();
-  await add().catch(() => undefined);
-  assert.deepEqual(started(), ['company-2']);
 });
+
+for (const on of [false, true]) {
+  test(`a different registered user's reservation cannot be stopped or reused (picker ${on})`, async (t) => {
+    apart(t, on);
+    const { app, two, b, dir, add, started } = await laptop(`apart-load-${on}`, 'Kim');
+    const file = path.join(dir, FOLLOW_FILE);
+    const mark = JSON.stringify({ key: b, from: FIRST, operation: randomBytes(16).toString('hex') });
+    writeFileSync(file, mark);
+    const own = loadRows(two.app(dir), [])[0]?.load;
+    assert.ok(own?.operation);
+    assert.deepEqual(loadRows(app, []), []);
+    let touched = false;
+    const called = async () => { touched = true; };
+    await assert.rejects(stopLoad(app, own.id, b, own.operation, called, called), { code: 'conflict' });
+    assert.equal(touched, false);
+    assert.deepEqual(await add(), { ok: true, id: 'company-3' });
+    assert.deepEqual(started(), ['company-3']);
+    assert.ok(readFileSync(file, 'utf8') === mark);
+  });
+}
 
 test('one person with two different profile ids: adding goes the same way whether or not somebody else uses the PC too', async (t) => {
   const ways = [];
@@ -95,13 +112,17 @@ test('one person with two different profile ids: adding goes the same way whethe
     apart(t, on);
     const { app, add, marked, started } = await laptop(`apart-ids-${on}`, 'another id');
     marked();
-    const first = await add().catch((error: Error) => error.message);
-    const then = await add().catch((error: Error) => error.message);
-    ways.push({ first, then, started: started(), here: listCompanies(app).map((entry) => entry.id), theirs: companiesOfUser(app).map((entry) => entry.id) });
+    assert.equal(loadRows(app, [])[0]?.load?.id, 'company-2');
+    loopback.before = (method) => { if (method === 'profiles.followPc') throw new Error('interrupted'); };
+    try { await assert.rejects(add(), { code: 'unavailable' }); } finally { loopback.before = undefined; }
+    const then = await add();
+    await assert.rejects(add(), { code: 'not_found' }, 'already here');
+    ways.push({ then, started: started(), here: listCompanies(app).map((entry) => entry.id), theirs: companiesOfUser(app).map((entry) => entry.id) });
   }
   assert.deepEqual(ways[1], ways[0]);
-  assert.equal(ways[0]!.started[0], 'company-2', 'the folder made for it before is theirs');
-  assert.equal((ways[0]!.then as { ok?: boolean }).ok, true);
+  assert.deepEqual(ways[0]!.started, ['company-2'], 'the folder made for it before is theirs');
+  assert.deepEqual(ways[0]!.then, { ok: true, id: 'company-2' });
+  assert.deepEqual(ways[0]!.here, [null, 'company-2'], 'no replacement folder');
 });
 
 for (const [whose, on, answer] of [['Kim', true, 'told'], ['Kim', false, 'company-2'], ['same id', true, 'company-2'], ['another id', true, 'company-2']] as const) {

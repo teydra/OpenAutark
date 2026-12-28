@@ -100,7 +100,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     capture,
     media: {
       keyframes: (input) => bridge.call('media.analyze', input),
-      audio: (input) => bridge.call('media.audio', input), // B-058 G6: any recording/video → 16 kHz mono PCM16
+      audio: (input) => bridge.call('media.audio', input, input.clip ? ANALYZER_MS + TIMEOUTS['media.preview']! : undefined), // B-058 G6: any recording/video → 16 kHz mono PCM16
       image: (input) => bridge.call('media.image', input), // B-058 G10: any stored image → JPEG/PNG ≤ maxPx
       preview: (input) => bridge.call('media.preview', input), // 17.11.2026: a video → a light H.264/MP4 copy in a temp file
     },

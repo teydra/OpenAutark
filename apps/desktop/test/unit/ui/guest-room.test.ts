@@ -56,6 +56,7 @@ async function rig(t: TestContext, options: object = {}, large = true) {
     openCamera: picture, openScreen: picture,
     peer: (relays) => { seen.relays.push(relays.map((one) => one.username).join()); const peer = new FakePeer(true); seen.peers.push(peer); return peer; },
     videoCodecs: () => [], large,
+    adjustable: true, setVolume: () => undefined,
     play: (key, stream) => { if (stream) seen.played.set(key, stream); else seen.played.delete(key); },
     meter: () => null,
     close: () => { seen.closed++; },

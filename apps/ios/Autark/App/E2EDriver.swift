@@ -1,6 +1,7 @@
 // Simulator CI only: inspect the actual WKWebView and use its existing Composer input/Send handlers.
 // No direct RPC. The two markers allow the test to capture the filled composer before enabling Send; the first one may hold the word to
-// write (else "Hallo"), and a new word begins a new message.
+// write (else "Hallo"), and a new word begins a new message. A third one (.chat) opens the chat, as a tap would: -AutarkChat does that only
+// right after pairing, a later start shows the start page.
 #if AUTARK_SIM_E2E && targetEnvironment(simulator)
 import UIKit
 import WebKit
@@ -52,7 +53,8 @@ final class E2EDriver {
         let word = String(decoding: go ?? Data(), as: UTF8.self).filter { $0.isASCII && $0.isLetter }
         let send = FileManager.default.fileExists(atPath: statusPath + ".send")
         let devices = FileManager.default.fileExists(atPath: statusPath + ".devices")
-        web.evaluateJavaScript(Self.probe(route: route, word: word.isEmpty ? "Hallo" : word, drive: drive, send: send, devices: devices)) { [weak self] result, _ in
+        let open = FileManager.default.fileExists(atPath: statusPath + ".chat")
+        web.evaluateJavaScript(Self.probe(route: route, word: word.isEmpty ? "Hallo" : word, drive: drive, send: send, devices: devices, open: open)) { [weak self] result, _ in
             MainActor.assumeIsolated {
                 guard let self = self else { return }
                 self.busy = false
@@ -100,19 +102,20 @@ final class E2EDriver {
         try? json.write(toFile: statusPath, atomically: true, encoding: .utf8)
     }
 
-    private static func probe(route: String, word: String, drive: Bool, send: Bool, devices: Bool) -> String {
+    private static func probe(route: String, word: String, drive: Bool, send: Bool, devices: Bool, open: Bool) -> String {
         #if APP_STORE
         let store = "true"
         #else
         let store = "false"
         #endif
         return """
-        (function (route, word, drive, allowSend, store, devices) {
+        (function (route, word, drive, allowSend, store, devices, open) {
           const devicesRoute = '#/settings/devices';
           if (store && devices && location.hash !== devicesRoute) {
             document.activeElement?.blur();
             location.hash = devicesRoute;
           }
+          if (open && location.hash !== route && document.querySelector('#app')?.children.length) location.hash = route;
           const s = window.__autarkSimE2E ||= { sent: false };
           if (drive && s.word !== word) { s.word = word; s.sent = s.halloSeen = s.echoSeen = false; }
           const atChat = location.hash === route;
@@ -162,7 +165,7 @@ final class E2EDriver {
           const blankShell = document.readyState === 'complete' && !!root && !root.children.length;
           const messages = atChat ? [...document.querySelectorAll('.message-body')] : [];
           const text = el => el.innerText.trim();
-          const echoOf = new RegExp(String.raw`^Echo:\\s*(?:\\[[^\\r\\n]*?\\]\\s+)?${word}(?=\\s|$)`);
+          const echoOf = new RegExp(String.raw`^Echo:\\s*(?:\\[[\\s\\S]*?\\]\\s+)?${word}(?=\\s|$)`);
           const isEcho = t => echoOf.test(t);
           const human = messages.find(el => el.closest('article.human') && text(el) === word);
           const echo = messages.find(el => el.closest('article.agent') && isEcho(text(el)));
@@ -181,7 +184,7 @@ final class E2EDriver {
             notReachable: (document.body?.innerText || '').toLowerCase().includes('not reachable'),
             waitingFor: (document.body?.innerText || '').includes('Waiting for'),
             nothingHere: (document.body?.innerText || '').includes('Nothing for you here'),
-            atChat, deviceSettingsReady, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
+            atChat, deviceSettingsReady, word, composer: canType, connectCard, sendReady, photoReady, sent: s.sent,
             store: window.__AUTARK_IOS_STORE_TEXT_ONLY__ === true,
             halloVisible: texts.includes(word), echoVisible: texts.some(isEcho),
             // Told apart when the echo is missing: never reached the page (no agent line in the DOM), or rendered but out of view.
@@ -192,7 +195,7 @@ final class E2EDriver {
             viewportHeight: Math.round((window.visualViewport && window.visualViewport.height) || innerHeight),
             halloSeen: s.halloSeen === true, echoSeen: s.echoSeen === true
           });
-        })(\(route), "\(word)", \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"))
+        })(\(route), "\(word)", \(drive ? "true" : "false"), \(send ? "true" : "false"), \(store), \(devices ? "true" : "false"), \(open ? "true" : "false"))
         """
     }
 }

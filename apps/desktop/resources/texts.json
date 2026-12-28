@@ -69,8 +69,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 8,
-   "sha256": "85397b7635b1e76fae3b79910cdfa02f19a22a910dea19c9ec9db60811e1d892",
+   "v": 10,
+   "sha256": "a201de8011a8f35e40c0d853e052fceac1e02b01a2d75efb6141543f53ddfe9e",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
@@ -79,13 +79,13 @@
    "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 4,
-   "sha256": "5f54a7e17b590987e4d292350e8e3d0a036c0b77ed2fed67bb64e2c2b29c2dbf",
+   "v": 5,
+   "sha256": "42ce8ccd05de82d9dbc532b9a0e78e0a78aaadc483f247972bdf01a21faf8c3c",
    "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
-   "v": 5,
-   "sha256": "16aa8ebad41490f967e80a1cbda309118c4eb8320676fecca49cb319702afa95",
+   "v": 6,
+   "sha256": "258db80d749b29a1f5c71d3fe9fd255ac4bb63f51d1f69e88da6feb9c9bfcc1e",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
@@ -97,8 +97,8 @@
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 6,
-   "sha256": "b2291d6508290722115deb1b76474f2326ea470f63c9bf1641e738d4dab864da",
+   "v": 7,
+   "sha256": "b30d11f9126c8049326dd20dccc4a3cfafddd3fe302415ec4f02701c1e4f73a2",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 13,
-   "sha256": "1d8ee259ea37c0203a69edc62bf46e1f42c4da817033f870cdc420c12ae9f486",
+   "v": 14,
+   "sha256": "9d2691c4e7ce1553a46343049970641f9a6149112d80cc95858a8f8f542e88c1",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -620,9 +620,9 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 1,
-   "sha256": "3ab74104a550845f4bd64c9a07efa0df2b31d1ecb8c41149c9c2285c7ab2413b",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "32b4ba4b21ed58928a4fc7aa9bd96a78c4f2a2cb05a2d4a5e1be21c67a6b5ff9",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone",
     "knowledge.open",
@@ -683,9 +683,9 @@
    ]
   },
   "skills/devices/twilio.md": {
-   "v": 1,
-   "sha256": "e5f71a16420f14fe8b050f9034a1404f1eaadfd4a81fb14de318254aa66ce979",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "0f31f4ab262ed2e7620806fa42f3d3f3d685ae412cf2284af923037800d93ffa",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone"
    ]
@@ -845,9 +845,9 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 4,
-   "sha256": "35829dc5382ce089c7d14a16208426becbbf62ce36cfea8aead40db8338adb78",
-   "minApp": "0.3.76",
+   "v": 5,
+   "sha256": "280d8c5f6219e02764794c86da4e2966674cdfb551f188a1406555407367b866",
+   "minApp": "0.3.77",
    "uses": [
     "agents.split",
     "browser.act",
@@ -871,9 +871,9 @@
    ]
   },
   "skills/skills/pages-and-notepad.md": {
-   "v": 1,
-   "sha256": "e9b8910b851d69f4ca7ef31a41e5413cce6d78849e80ed4ecc388b89995ce9c2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "74ed3eb52e505ddf14c9986b299a8e716fdb397fe30b5c70085a9520a965102b",
+   "minApp": "0.3.77",
    "uses": [
     "knowledge.find",
     "knowledge.open",

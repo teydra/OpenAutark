@@ -20,8 +20,14 @@
 // And the bin can be undone: which folder went with which mark is kept beside the companies (BINNED_FILE), so one the
 // person put back is no removal left to do – it loses its mark and is a company again (returnedCompanies, at every start
 // before a company is picked, and before every sweep); the first company's data returns to the app's own folder.
+// 27.12.2026: an add that is stopped while it fills is asked before it is marked: only the company can say its goodbye, and it
+// decides its own removal together with that (host/stop-mark.ts). What it could not tell yet is written down beside the
+// companies before its folder goes to the bin.
 
+import { commitStop } from '../host/company-loading.ts';
 import { companyOwnership } from '../host/company-ownership.ts';
+import { withdrawBeforeBin } from '../host/leave-withdrawal.ts';
+import { handOver, LEAVING_DIR, stopWaits } from '../host/stop-mark.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
@@ -30,7 +36,7 @@ import { timersOf, type TimerHooks } from './timers.ts';
 import { FIRST_FOLDER, folderOf, isCompanyId, LOCAL_PROFILE_FILE, REMOVED_FILE } from '../shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
-import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf } from './companies.ts';
+import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf, toOpen } from './companies.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
 
 type Companies = { first: string; dir: string };
@@ -42,7 +48,7 @@ export interface RemoveDeps extends TimerHooks {
   visible(): boolean; // this company's window shows: the person removed it from here
   spawn(args: string[]): void; // starts another company, or shows it where it runs
   quit(): void; // this app; called on the next tick, after the answer went out
-  call(dir: string, id: string | null): Promise<boolean>; // asks another running company to remove itself (companies.ts callCompany)
+  call(dir: string, id: string | null, stop?: string): Promise<boolean>; // asks another running company to remove itself (companies.ts callCompany); stop: only as this stopped add
   sweep(): void; // sweepRemoved in the background
   usersOn?: boolean; // LOCAL_USERS_ON, a test sets it
 }
@@ -78,20 +84,27 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   const self = id === deps.current;
   if (!self && (!isDir(dir) || isRemoved(dir))) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   const left = remainingCompanies(deps.companies).filter((other) => other !== id);
-  if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(name ? { name } : {}) })}\n`);
+  if ('stop' in raw) {
+    if (!self && typeof raw.stop === 'string' && runtimeOf(dir)) await deps.call(dir, id, raw.stop);
+    const goes = !self && (!isDir(dir) || isRemoved(dir)); // it decided by itself, and another sweep may have been faster
+    if (!goes && !commitStop(dir, raw.stop)) {
+      if (stopWaits(dir, raw.stop)) throw new WorkforceError('unavailable', 'This company is busy. Please try again in a moment.');
+      throw new WorkforceError('conflict', 'This company is no longer being added.');
+    }
+  } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(name ? { name } : {}) })}\n`);
   if (self) {
     const visible = deps.visible();
     if (visible || !left.length) {
       const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
       try {
-        const next = running.length ? running[0] : left.length ? left[0] : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
+        const next = left.length ? toOpen(deps.companies, [...running, ...left])! : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
         deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
       } catch { /* the person opens it from the tray; this one still goes */ }
     }
     timersOf(deps).set(() => deps.quit(), 0);
     return { ok: true };
   }
-  if (runtimeOf(dir)) await deps.call(dir, id);
+  if (!('stop' in raw) && runtimeOf(dir)) await deps.call(dir, id);
   deps.sweep();
   return { ok: true };
 }
@@ -210,7 +223,25 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
     await sleep(poll);
   }
   await sleep(deps.graceMs ?? 3_000); // its app closes after its runtime
-  using ownership = companyOwnership(dir, 'exclusive');
+  const leaving = path.join(deps.companies.dir, LEAVING_DIR);
+  // A sibling inspecting this very fence may briefly have a reader. Retry ownership too,
+  // and retain it from the final handoff until the folder has actually moved.
+  let lease: ReturnType<typeof companyOwnership> | undefined;
+  for (;;) {
+    try {
+      lease = companyOwnership(dir, 'exclusive');
+      if (!isRemoved(dir) || markOf(dir, id).at !== at) { lease.close(); return !existsSync(dir); }
+      if (lease.files.includes('workforce.db')) withdrawBeforeBin(dir, leaving);
+      handOver(dir, leaving);
+      break;
+    } catch (error) {
+      lease?.close();
+      lease = undefined;
+      if (Date.now() >= until) return fail(`Your other devices could not be told that ${name} is gone from here, so its folder stays. Autark tries again at the next start.`, `could not finish the handoff: ${(error as Error)?.message ?? 'error'}`);
+      await sleep(poll);
+    }
+  }
+  using ownership = lease;
   await deps.unregister(id, dir).catch((error: unknown) => deps.log(`company ${folderOf({ id })}: start at sign-in not removed: ${(error as Error)?.message ?? 'error'}`));
   try { await deps.unwake?.(dir); } catch (error) { deps.log(`company ${folderOf({ id })}: wake helper not ended: ${(error as Error)?.message ?? 'error'}`); }
   let holder: string | undefined;

@@ -48,7 +48,8 @@ final class Door {
         init(_ channel: PeerChannel, first: Bool) { self.channel = channel; self.first = first }
     }
 
-    private let nets: () -> [Net]
+    /// This phone's networks now (Known asks the same).
+    let nets: () -> [Net]
     private let answerMs: Int64
     private let calmMs: Int64
     /// The clock of every time in here and of DirectAgain's steps.

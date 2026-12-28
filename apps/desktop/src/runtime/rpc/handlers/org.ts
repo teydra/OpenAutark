@@ -1,17 +1,13 @@
 // RPC handlers: spaces, agents (list/get/templates/hire/update/archive/restore), live
-// activity, run audit (runs, items) and cancelling a run. agents.update also checks that an image
+// activity and cancelling a run; reading an agent's turns is runs.ts, registered here. agents.update also checks that an image
 // avatar is a stored image and that 'Works on' names this PC (stored as none) or a linked PC (O6) – Umzug 21.11.2026:
 // not one of my PCs that cannot be reached now (the agent's record could not go; agents/move.ts moveRefused, as the tool).
 // Owns: param checks and scope rules for these methods. Never: business logic – it delegates
 // to the org service, the dispatcher and the run journal. Agents hired here are createdBy 'human'.
-// Every method here is the owner's phones' too (`who` 'device'), runs.items included (the "Worked … · N steps" line under
-// an answer, C5). Point 22 (one handler per method, rpc/actor.ts): spaces.list, agents.list and agents.activity answer a
+// Every method here is the owner's phones' too (`who` 'device'). Point 22 (one handler per method, rpc/actor.ts): spaces.list, agents.list and agents.activity answer a
 // person of the organisation what they see; F13 a CEO calls agents.templates / instructions / create / update / archive /
 // restore too – acting as herself, ids in her view, never the setup, place or SYSTEM.md of the owner's own agents.
 // agents.archive takes an optional successorId (org/service.ts: the successor takes over role, place, reports, tasks).
-// B-057: agents.runs lists the agent's own turns only (its splits' runs are under their groups, splits.list).
-// agents.log (shared/api/methods-log.ts): the agent's activity log – its turns, oldest first, with every journaled item
-// (runs/log.ts); 'manage' like agents.runs, since it shows every run of the agent, whichever chat or task it worked for.
 // Wave 3: agents.update `base.instructions` = the text an editor started from; instructions changed meanwhile
 // (SYSTEM.md edited on disk, another edit) refuse the edit as a conflict (root/text-doc.ts staleBase). agents.instructions
 // reads them (SYSTEM.md; no agent list or event carries them).
@@ -35,17 +31,16 @@ import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
-import { sayGone } from '../../files/tool-outputs.ts';
-import { latestTurns, readAgentLog } from '../../runs/log.ts';
 import { agentContext } from '../../context/context-ask.ts';
+import { heardPrivateCall } from '../../knowledge/acl.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
-import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { registerRunReads } from './runs.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
-import { chatsOfRun, mayStop, withoutTheirs } from '../own-events.ts';
+import { chatsOfRun, mayStop, withoutCallWords, withoutTheirs } from '../own-events.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
 import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.ts';
 import { personActivity } from '../../people/events.ts';
@@ -111,8 +106,15 @@ export function register(table: HandlerTable): void {
     return { text: person && ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // F13: never the owner's own agents' SYSTEM.md
   });
   // Everything the model reads, the owner's chats with it included: the owner, and an agent in Trust AI mode.
-  table.add('agents.context', { agent: 'person-secure', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, summary: { type: 'boolean' } } } }, async (params, ctx) =>
-    ({ parts: await agentContext(ctx.services, ctx.services.org.require(id(input(params))).id, optBool(input(params), 'summary'), actorOf(ctx).others) }));
+  table.add('agents.context', { agent: 'person-secure', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, summary: { type: 'boolean' } } } }, async (params, ctx) => {
+    const who = actorOf(ctx);
+    const agentId = ctx.services.org.require(id(input(params))).id;
+    const summary = optBool(input(params), 'summary');
+    if (!summary && who.agent && who.agent !== agentId && heardPrivateCall(ctx.services.db, agentId)) {
+      throw new WorkforceError('forbidden', 'This agent has been in a private phone call. Its full context is shown to the person only.');
+    }
+    return { parts: await agentContext(ctx.services, agentId, summary, who.others) };
+  });
   // 3.4.24: the voices this company's calls can speak, each with who has it now (agents.update voice "auto" picks one).
   table.add('agents.voices', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => voiceList(ctx.services));
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
@@ -165,7 +167,7 @@ export function register(table: HandlerTable): void {
   table.add('agents.activity', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const who = actorOf(ctx);
     const all = allActivity(ctx.services.bus, ctx.services.dispatcher.activity()); // F10: with the runs of the person's other PCs
-    return who.person ? personActivity(ctx.services, who.person.id, all) : withoutTheirs(all, who.others); // status lines only in their chats (as the event)
+    return who.person ? personActivity(ctx.services, who.person.id, all) : withoutCallWords(ctx.services.db, who.agent ?? (who.code ? '' : undefined), withoutTheirs(all, who.others)); // status lines only in their chats (as the event)
   });
   table.add('agents.follow', { agent: 'open', person: 'member', params: {
     type: 'object',
@@ -181,40 +183,7 @@ export function register(table: HandlerTable): void {
   });
 
   // ---------------------------------------------------------------- runs
-  table.add('agents.runs', { agent: 'open', params: {
-    type: 'object',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 } },
-  } }, (params, ctx) => {
-    const o = input(params);
-    const agentId = id(o);
-    ctx.services.org.require(agentId);
-    const limit = optNum(o, 'limit', { min: 1, max: 200 }) ?? 50;
-    // B-057: the agent's own turns – its splits' runs are listed under their groups (splits.list).
-    const who = actorOf(ctx);
-    if (who.theirs().length) return latestTurns(ctx.services.db, agentId, limit, { hides: who.others }).slice(0, limit); // left out before the limit counts
-    const runs = ctx.services.runs.listTopLevel?.(agentId, limit) ?? ctx.services.runs.list(agentId, limit);
-    return runs.filter((run) => !run.splitId); // a journal without listTopLevel
-  });
-  table.add('agents.log', { agent: 'open', params: {
-    type: 'object',
-    description: 'An agent\'s activity log: the latest turns (`before`: those that started earlier), oldest first, with their items.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, before: { type: ['integer', 'null'], minimum: 0 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const agentId = id(o);
-    ctx.services.org.require(agentId);
-    const before = optNum(o, 'before', { min: 0 });
-    const page = readAgentLog(ctx.services.db, agentId, { hides: actorOf(ctx).others, ...(before === undefined ? {} : { before }) });
-    return { ...page, items: sayGone(ctx.services.db, page.items) };
-  });
-  table.add('runs.items', { agent: 'open', params: { type: 'object', properties: { runId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
-    const runId = id(input(params), 'runId');
-    const who = actorOf(ctx);
-    const run = ctx.services.runs.get(runId);
-    if (!run || chatsOfRun(ctx.services, run).some((chat) => who.others(chat) && !who.access(chat))) notFound('Run', { runId });
-    return sayGone(ctx.services.db, ctx.services.runs.items(runId));
-  });
+  registerRunReads(table);
   table.add('runs.cancel', { agent: 'open', params: {
     type: 'object',
     properties: {
@@ -260,8 +229,9 @@ type StopServices = Pick<HandlerContext['services'], 'runs' | 'dispatcher' | 'db
 
 /**
  * The Stop of a run (runs.cancel): stopped here, or by the PC whose live state names it (F21); `shown` (the live bar's
- * Stop: its agent and chat) – when that run is over or unknown, the agent's run that chat's bar shows now, here or on
- * its PC; when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.
+ * Stop: its agent and chat) – when that run is over or unknown, the agent's run of the same job that chat's bar shows now,
+ * here or on its PC (27.12.2026: one agent has several jobs in a chat, and a late Stop of one never ends another);
+ * when nothing of it runs any more, the bar hears so again and the Stop is done. False: no PC knows the run.
  */
 export async function stopShown(services: StopServices, runId: string, shown?: { agentId: string; chatId: string }): Promise<boolean> {
   const here = await cancelRunHere(services, runId);
@@ -272,9 +242,10 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
   const peer = sync?.deviceOf(runId);
   if (peer) targets.push({ runId, deviceId: peer });
   if (shown) {
-    for (const run of live?.of(shown.chatId) ?? []) {
-      if (run.agentId === shown.agentId && !run.split && run.runId !== runId) targets.push({ runId: run.runId, ...(run.deviceId ? { deviceId: run.deviceId } : {}) });
-    }
+    const now = (live?.of(shown.chatId) ?? []).filter((run) => run.agentId === shown.agentId && !run.split && run.runId !== runId);
+    const pressed = services.runs.get(runId) ?? live?.all().find((run) => run.runId === runId);
+    // the same job's next run, never another job of that agent; of a run nobody knows any more only the one there is
+    for (const run of pressed ? now.filter((run) => run.taskId === pressed.taskId) : now.length === 1 && !now[0]?.taskId ? now : []) targets.push({ runId: run.runId, ...(run.deviceId ? { deviceId: run.deviceId } : {}) });
   }
   let refused = false;
   for (const target of targets) {

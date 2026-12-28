@@ -55,6 +55,8 @@ export interface CompanyDeps {
   numbers(): Numbers | undefined;
   /** This folder is a company: its first run is done (devices/connect.ts isSetUp). */
   setUp(): boolean;
+  /** A folder reserved for a tap cannot make a company of its own. */
+  reserved?(): boolean;
   /** The linked devices: its peer methods, calls and who is online (devices/mesh.ts). */
   mesh: {
     register(method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly LinkKind[]): void;
@@ -98,7 +100,7 @@ export class Company {
   constructor(deps: CompanyDeps) {
     this.deps = deps;
     this.selfKey = b64url(deps.identity.publicKey);
-    this.keys = new CompanyKeys({ db: deps.db, host: deps.host, clock: deps.clock, log: deps.log });
+    this.keys = new CompanyKeys({ db: deps.db, host: deps.host, clock: deps.clock, log: deps.log, reserved: deps.reserved });
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
       removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal) => deps.removedHere?.(removal), linkKind: (key) => linkKindOf(deps.db, key),

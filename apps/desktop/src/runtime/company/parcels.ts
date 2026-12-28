@@ -7,12 +7,19 @@
 // device that heard it leaves the file, and with the last one the file goes. After PARCEL_MS nobody is looked for any more.
 // 23.12.2026: a device deleted alone ("Delete from this device") while no PC of the company answered goes the same way: its
 // file holds its goodbye (gone.ts) in place of a leave, for any one PC of the company – that one passes it on.
+// 27.12.2026: the goodbye of a stopped add lies in its removal mark first (host/stop-mark.ts), and main puts it here.
 // Owns: these files (<companies>/.leaving, one per leave or goodbye, readable by this user only). Never: the company's name or data (the
 // rows name the signer's device and person, as they do in every hello), this PC's own key, or the delivery.
 
 import { createHash, createPublicKey } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { newerLeaves, pendingWithdrawals } from '../../host/leave-withdrawal.ts';
+export { dropParcelsOf } from '../../host/leave-withdrawal.ts';
+import { companyOwnership } from '../../host/company-ownership.ts';
+import { LEAVING_DIR } from '../../host/stop-mark.ts';
+import { isCompanyId } from '../../shared/model/companies.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import type { Cert, Gone, Leave, SignedRow } from '../../shared/company/index.ts';
 import { b64url, exportPrivate, generateEd25519, rawPublic } from '../devices/keys.ts';
@@ -48,9 +55,11 @@ export const PARCEL_MS = 366 * 24 * 60 * 60_000;
 const FILE = /^[0-9a-f]{24}\.json$/;
 
 /** Where this PC keeps them: beside the company folders (undefined where the host has none). */
-export const parcelsDir = (app: Pick<AppInfo, 'companies'>): string | undefined => (app.companies ? path.join(app.companies.dir, '.leaving') : undefined);
+export const parcelsDir = (app: Pick<AppInfo, 'companies'>): string | undefined => (app.companies ? path.join(app.companies.dir, LEAVING_DIR) : undefined);
 
-const fileOf = (dir: string, leave: Parting): string => path.join(dir, `${createHash('sha256').update(partingId(leave)).digest('hex').slice(0, 24)}.json`);
+/** The name of its file there. */
+export const parcelName = (leave: Parting): string => `${createHash('sha256').update(partingId(leave)).digest('hex').slice(0, 24)}.json`;
+const fileOf = (dir: string, leave: Parting): string => path.join(dir, parcelName(leave));
 
 const isTarget = (value: unknown): value is ParcelTarget => {
   const target = value as ParcelTarget | null;
@@ -74,11 +83,16 @@ function parcelOf(text: string): Parcel | undefined {
 
 const read = (file: string): Parcel | undefined => { try { return parcelOf(readFileSync(file, 'utf8')); } catch { return undefined; } };
 
-/** Writes a parcel down; its one-purpose key is made here and `certify` signs the certificate for it with the company key. */
-export function writeParcel(dir: string, parcel: Omit<Parcel, 'v' | 'key' | 'cert'>, certify: (key: string) => Cert): Parcel {
+/** A parcel ready to go; its one-purpose key is made here and `certify` signs the certificate for it with the company key. */
+export function makeParcel(parcel: Omit<Parcel, 'v' | 'key' | 'cert'>, certify: (key: string) => Cert): Parcel {
   const { privateKey } = generateEd25519();
   const pub = b64url(rawPublic(createPublicKey(privateKey)));
-  const whole: Parcel = { v: 1, ...parcel, key: { pub, pkcs8: exportPrivate(privateKey) }, cert: certify(pub) };
+  return { v: 1, ...parcel, key: { pub, pkcs8: exportPrivate(privateKey) }, cert: certify(pub) };
+}
+
+/** Writes a parcel down. */
+export function writeParcel(dir: string, parcel: Parameters<typeof makeParcel>[0], certify: (key: string) => Cert): Parcel {
+  const whole = makeParcel(parcel, certify);
   save(dir, whole);
   return whole;
 }
@@ -103,18 +117,33 @@ export function readParcels(dir: string, now: number): Parcel[] {
   return parcels;
 }
 
-/** The person is in the company with this key here again: this PC tells nobody any more that they left it. A goodbye of this
- *  device alone stays: it ends the entry the device had before, by that entry's own key, never the one it has now (gone.ts). */
-export function dropParcelsOf(dir: string, companyKey: string): void {
-  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey && !isGone(parcel.leave)) dropParcel(dir, parcel.leave);
+/** A rejoin commits in one company while a different runtime can be carrying its old leave. Inspect
+ * only the pending withdrawal at delivery, including the first company outside the companies folder.
+ * An ordinary load doesn't block delivery; an unreadable database delays a leave, never a goodbye. */
+export function deliverable(dir: string, parcel: Parcel, companies?: AppInfo['companies']): boolean {
+  if (isGone(parcel.leave)) return true;
+  try {
+    if (companies) {
+      const folders = [companies.first, ...readdirSync(companies.dir).filter(isCompanyId).map((id) => path.join(companies.dir, id))];
+      for (const folder of folders) {
+        const file = path.join(folder, 'workforce.db');
+        if (!existsSync(file)) continue;
+        using lease = companyOwnership(folder, 'shared'); void lease;
+        using db = new DatabaseSync(file, { readOnly: true, timeout: 50 });
+        if (pendingWithdrawals(folder, db, parcel.cert.company).has(parcel.cert.company) && !newerLeaves(db).includes(parcelName(parcel.leave))) return false;
+      }
+    }
+    const file = fileOf(dir, parcel.leave);
+    return existsSync(file) && !existsSync(file + '.withdrawn');
+  } catch { return false; }
 }
 
 /** The leaves still to reach the phone with `key`, each with the public key of its company. A phone uses one device key for the
  *  companies that came to it along with another, and the meeting server knows a key once: the link of one of them says the
  *  others' (devices/rendezvous/phone.ts). */
-export const parcelsFor = (dir: string, key: string, now: number): Array<Leave & { company: string }> =>
+export const parcelsFor = (dir: string, key: string, now: number, companies?: AppInfo['companies']): Array<Leave & { company: string }> =>
   readParcels(dir, now).filter((parcel) => parcel.to.some((target) => target.kind === 'phone' && target.key === key))
-    .flatMap((parcel) => (isGone(parcel.leave) ? [] : [{ ...parcel.leave, company: parcel.cert.company }]));
+    .flatMap((parcel) => (isGone(parcel.leave) || !deliverable(dir, parcel, companies) ? [] : [{ ...parcel.leave, company: parcel.cert.company }]));
 
 /** The phone with `key` has the leave it names that way: it is told no more. */
 export function phoneHeard(dir: string, key: string, said: { user?: unknown; at?: unknown; by?: unknown }, now: number): void {
