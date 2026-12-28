@@ -236,6 +236,19 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await until('a new tab without the other tab\'s suggestions', async () => (await address.inputValue().catch(() => null)) === '' && await typesInto() && await suggestions.count() === 0);
   await win.keyboard.press('Control+w');
   await until('the shop once more', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
+  // a person types on without waiting: every letter after Ctrl+T stays, also when the field already had the keyboard
+  for (let round = 1; round <= 6; round++) {
+    await pane.getByRole('button', { name: 'Website address' }).focus();
+    if (round % 2) {
+      await win.keyboard.press('Control+l');
+      await until('the address with the keyboard', async () => (await address.inputValue().catch(() => '')).endsWith('/shop') && await typesInto());
+    }
+    await win.keyboard.press('Control+t');
+    await win.keyboard.type('harbour');
+    assert.equal(await address.inputValue(), 'harbour', `round ${round}: every letter typed right after Ctrl+T`);
+    await win.keyboard.press('Control+w');
+    await until('the shop after typing', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
+  }
 
   // ---- 4. spoken into the same field ----
   if (await field.count() === 0) await pane.getByRole('button', { name: 'Moonwalk: give this tab a job' }).click();

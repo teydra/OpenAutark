@@ -42,7 +42,8 @@ export function Omnibox(props: OmniboxProps) {
   const open = items.length > 0;
 
   const close = () => { setItems([]); setActive(0); moved.current = false; asked.current++; };
-  useLayoutEffect(close, [props.id]); // the field stays while the tabs change: one tab's suggestions, or a late answer from the history, are not the next tab's; before the first key, or it would close that one's list
+  // The field stays while the tabs change: one tab's suggestions, or a late answer from the history, are not the next tab's.
+  useLayoutEffect(close, [props.id]); // before the next key, or it would close the list of what is typed there
   const suggest = (text: string) => {
     const ask = ++asked.current;
     const show = (history: Parameters<typeof rankSuggestions>[1]) => {
