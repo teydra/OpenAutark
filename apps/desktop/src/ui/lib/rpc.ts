@@ -387,8 +387,7 @@ function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true)
     if ((params && typeof params === 'object' && 'chatRef' in params
       && (!transport || status.value !== 'open' || !sessionConfirmed() || !session.peek()?.chatRefs))
       || (desktopPort && liveChoice(method) && (!desktopPort.peek() || !transport || status.peek() !== 'open'))) {
-      reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
-      return;
+      return reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
     }
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
     if (transport && status.value === 'open') {

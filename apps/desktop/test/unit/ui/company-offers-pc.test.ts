@@ -11,7 +11,7 @@ const globals = globalThis as Record<string, unknown>;
 globals.window = { workforce: { platform: 'win32', connect: () => Promise.reject(new Error('not in this test')) }, addEventListener: () => undefined, removeEventListener: () => undefined };
 
 const { platform } = await import('../../../src/ui/lib/platform.ts');
-const { rpc } = await import('../../../src/ui/lib/rpc.ts');
+const { desktopPort, rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 const { settings } = await import('../../../src/ui/lib/store.ts');
 const { addOffer, menuRows, canAdd, lookForOffers, offerLine, offerRows, offersHere, offerSteps, stopOffer, takeOffers } = await import('../../../src/ui/settings/company-offers.ts');
@@ -197,10 +197,14 @@ const { askForOffer, leaveOffers, missedOffer, openAdded, oldOffer, startOffers,
 const { loadedText, loadStep, missedText, olderText, warningText, OTHER_USER, NOT_ADDED } = await import('../../../src/ui/settings/company-load.ts');
 
 const own = { ...LAB, own: true as const, on: 'Office PC' };
+/** This PC is in a My ID, and its window holds one open connection: only over that one does My ID take a press. */
 function withId(t: import('node:test').TestContext) {
+  const status = rpc.status.peek();
   myIdOn.value = true;
   myId.value = { is: 'in' } as never;
-  t.after(() => { myIdOn.value = false; myId.value = null; });
+  desktopPort!.value = Symbol();
+  rpc.status.value = 'open';
+  t.after(() => { myIdOn.value = false; myId.value = null; desktopPort!.value = null; rpc.status.value = status; });
 }
 
 test('with My ID, the button uses the person line only, even after an error', async (t) => {

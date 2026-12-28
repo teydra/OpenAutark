@@ -1429,7 +1429,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const small = button(SMALL);
     const large = page.getByRole('img', { name: 'QR code of My ID' });
     const gone = async (what) => {
-      await popover.locator('.my-id-small-code img, .my-id-large img').waitFor({ state: 'detached', timeout: 5000 });
+      await popover.locator('.my-id-small-code img, .my-id-code img').waitFor({ state: 'detached', timeout: 5000 });
       assert.equal(await popover.getByText(grouped(MINE)).count(), 0, `${what}: no number either`);
     };
     await open();
@@ -1449,7 +1449,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       assert.equal((await calls('qr')).length, drawn, 'and none is asked for');
       await page.evaluate(() => { window.holds = {}; window.freshRead(); });
       await waitCalls('qr', drawn + 1);
-      await popover.locator('.my-id-small-code img, .my-id-large img').waitFor({ timeout: 5000 });
+      await popover.locator('.my-id-small-code img, .my-id-code img').waitFor({ timeout: 5000 });
       if (what === 'large' && await button('Back').count()) await button('Back').click();
     }
     assert.deepEqual(errors, []);
@@ -1462,7 +1462,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const show = button('Open the QR code');
     const counts = async () => [(await calls('qr')).length, (await calls('qrClosed')).length];
     let [asked, ended] = [1, 0];
-    const oneMore = () => ({ devices: [...devices(), ...Array.from({ length: ended + 1 }, (_, i) => ({ key: `k-more-${i}`, name: 'One more', kind: 'pc', lastSeen: AT }))] });
+    let more = 0; // news each time: the list grows with every call
+    const oneMore = () => ({ devices: [...devices(), ...Array.from({ length: ++more }, (_, i) => ({ key: `k-more-${i}`, name: 'One more', kind: 'pc', lastSeen: AT }))] });
     const none = async (what) => { // the code has ended, and news that would bring a fresh one asks for nothing
       await waitCalls('qrClosed', ++ended);
       const read = (await calls('get')).length;
@@ -1717,7 +1718,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await without('That did not work. Tap New numbers on the new device. If it fails again, wait 5 minutes.');
       // No code stands under a request, so none is asked for there: the rows find out that it is back.
       await page.evaluate(() => { delete window.noCode.small; });
-      await button('Back').click();
+      await page.keyboard.press('Escape');
       await replied('small', 'ok');
       await item(/Requests no longer ring here\. Open the QR code/).click();
       await replied('large', failure); // the small picture worked; this one did not
@@ -1728,7 +1729,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await put({ asking: asks({ count: 21, kind: 'phone', full: true, until: AT + 370_000 + i }) });
       await without('Too many devices are asking. Put both devices on the same Wi-Fi, or try again in 5 minutes.');
       await page.evaluate(() => { window.noCode = {}; });
-      await button('Back').click(); // to the large code, asked for anew
+      await page.keyboard.press('Escape'); // to the large code, asked for anew
       await replied('large', 'ok');
       await see('On the new device, scan this or type My ID.');
       await item(/21 new phones want to join/).click();

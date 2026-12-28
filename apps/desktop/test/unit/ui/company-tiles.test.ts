@@ -18,7 +18,8 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/platform.ts': 'export const platform = globalThis.PLATFORM;',
-  'lib/rpc.ts': 'export const rpc = { call: (method, params) => globalThis.answer(method, params) }; export const errorText = (error) => error.message;',
+  'lib/rpc.ts': `import { signal } from '@preact/signals'; export const desktopPort = globalThis.PLATFORM === 'desktop' ? signal(Symbol()) : undefined;
+    export const rpc = { call: (method, params) => globalThis.answer(method, params), on: () => () => {}, status: signal('open') }; export const errorText = (error) => error.message;`,
   'lib/session.ts': 'export const can = () => true;',
   'lib/store.ts': `import { signal } from '@preact/signals'; export const settings = signal({ profile: { name: 'Sam' } });`,
   'lib/devices.ts': `import { signal } from '@preact/signals'; export const deviceList = { items: signal([]) };`,
