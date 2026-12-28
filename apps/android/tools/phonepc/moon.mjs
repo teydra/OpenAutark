@@ -112,6 +112,8 @@ const BEFORE = {
     const acted = results.findLastIndex((each) => !/Format: class "text"/.test(each)), looks = results.length - 1 - acted;
     if (!looks) return TREE;
     const here = results.at(-1), was = results[acted - 1];
+    // Android may return no elements while Settings redraws. Don't swipe on a blank page, or claim a switch was read back.
+    if (/· 0 elements\. Format:/.test(here)) return looks < 4 ? TREE : undefined;
     const box = (tree) => tree && at(tree, /Switch.*Dark theme|Dark theme.*Switch/);
     if (box(was) || results.length > 20) return undefined; // the switch stood there a step ago, so it was tapped
     const line = at(here, /"Display/);
