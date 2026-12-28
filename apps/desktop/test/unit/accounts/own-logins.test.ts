@@ -40,6 +40,21 @@ test('a company that is set up only gets the offer, and Use needs no sign-in', f
   assert.deepEqual(await laptop.others(), []);
 });
 
+test('a login that arrives once the company is set up waits there as an offer', fileLogin, async (t) => {
+  const { line, laptop } = linked(t);
+  let arrive!: () => void;
+  line.slow = new Promise((resolve) => { arrive = resolve; });
+  const looking = laptop.others();
+  await soon(() => line.sent.some(({ kind }) => kind === 'plan.login'));
+  laptop.store!.update({ onboarding: { step: 'done' } } as never);
+  arrive();
+  await looking;
+  assert.deepEqual(laptop.accounts.repo.list(), []);
+  const [offer, ...more] = (await laptop.service.detect()).found ?? [];
+  assert.deepEqual([offer?.provider, offer?.providerSignIn, more], ['claude', undefined, []]);
+  assert.equal((await laptop.service.useFound(offer!.key)).id, laptop.came().id);
+});
+
 test('a renewal goes to the other PC from either side, also after days apart, and an old login never comes back', fileLogin, async (t) => {
   const { line, office, laptop } = linked(t);
   await laptop.others();

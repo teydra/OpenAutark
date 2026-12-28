@@ -136,7 +136,7 @@ export class Adoption {
     return this.view(report);
   }
 
-  /** The same for the logins on their other devices. What takes longer than a look may wait comes after it. */
+  /** The same for the logins on their other devices. What takes longer than a look may wait comes after it, and stays an offer once the company is set up. */
   private async bringOwn(report: DetectionReport): Promise<void> {
     if (this.deps.demo || !this.deps.starts?.()) return;
     const items = this.offers(report).filter(({ offer, from }) => from && overMyId(from) && !offer.providerSignIn && !offer.off && !offer.declined);
@@ -145,7 +145,7 @@ export class Adoption {
       try {
         const login = await this.arrived(from!);
         const now = this.offers(report).find((item) => item.offer.key === offer.key || item.login?.id === login.id);
-        if (!now?.offer.declined) this.brought.set(offer.key, this.takeShared(login).id);
+        if (now && !now.offer.declined && this.deps.starts?.()) this.brought.set(offer.key, this.takeShared(login).id);
       } catch (error) { this.deps.log?.warn('a plan of the user was not brought', { error: String(error) }); }
     }));
     let timer: ReturnType<typeof setTimeout> | undefined;

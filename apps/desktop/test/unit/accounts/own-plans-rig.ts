@@ -19,6 +19,8 @@ export class Line {
   readonly sent: Array<{ from: string; to: string; kind: string; body: string }> = [];
   readonly replies: string[] = [];
   unreadable?: string;
+  /** Logins on their way wait for this. */
+  slow?: Promise<void>;
   private readonly ends = new Map<string, { name: string; on: boolean; out: boolean; deaf?: boolean; kinds: Map<string, Handler>; changed: Set<() => unknown> }>();
 
   /** Only one company on the PC holds the lines. Its siblings can still ask over them. */
@@ -35,6 +37,7 @@ export class Line {
         const text = JSON.stringify(body);
         this.sent.push({ from: key, to, kind, body: text });
         if (end.deaf) return { no: 'silent' };
+        if (kind === 'plan.login') await this.slow;
         const handler = end.kinds.get(kind);
         if (!handler) return { no: 'unknown' };
         try {
