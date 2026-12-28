@@ -159,7 +159,7 @@ export class OnAndroid {
     need(state.state === 'on', `it stopped: ${JSON.stringify(state)}`);
   }
 
-  async firstQuestions(model) {
+  async firstQuestions(model, { founder = FOUNDER, company = COMPANY } = {}) {
     const { phone, page } = this;
     const card = () => page.eval(`['terms', 'first-run-ai', 'first-run-about'].find((id) => document.querySelector('[data-card="' + id + '"]')) ?? null`);
     const comes = (id, ms = 90_000) => until(card, (now) => now === id, `the card "${id}"`, ms);
@@ -179,7 +179,7 @@ export class OnAndroid {
     if (await page.eval(`document.querySelector('.first-run-share input').checked`)) await phone.touch(() => page.spot('.first-run-share .first-run-access-title'), 'the tick of the public library');
     // Some builds omit already-known fields. If shown, they must come filled; never repair the founder in the proof.
     const fields = await page.eval(`[...document.querySelectorAll('[data-card="first-run-about"] input[autocomplete="name"], #first-run-company')].map(el => [el.id, el.value])`);
-    for (const [id, value] of fields) need(value === (id === 'first-run-company' ? COMPANY : FOUNDER), 'first run lost the company or founder');
+    for (const [id, value] of fields) need(value === (id === 'first-run-company' ? company : founder), 'first run lost the company or founder');
     need(await page.eval(`document.querySelector('input[name="first-run-mode"][value="trust"]').checked && !document.querySelector('.first-run-share input').checked`), 'the choices on the card are not the tapped ones');
     await phone.picture('about-you');
     await phone.tap('button', 'Start');

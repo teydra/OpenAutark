@@ -16,6 +16,10 @@ import { clip, rpcTo, sleep } from './stand-in.mjs';
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const RECEIVER = `${APP}/com.teydralab.autark.android.TestPhoneReceiver`;
 export const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
+const hosted = (id) => {
+  if (!Number.isSafeInteger(id) || id < 0) throw new Error('invalid phone host ID');
+  return id === 0 ? PRIVATE : `${PRIVATE}-${id}`;
+};
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
 const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
 const SCREEN = 'Use its screen and apps';
@@ -459,13 +463,16 @@ export class EmulatorPhone {
   }
   async isOn(ms = 120_000) { await this.until(() => this.state(), (state) => state.state === 'on', 'the switch to say it is on', ms, 1000); }
 
-  async rpc() {
-    const { port, token } = JSON.parse(await adb('exec-out', `cat ${PRIVATE}/home/.autark/runtime.json`));
+  async rpc(host = 0) {
+    const raw = await adb('exec-out', `cat ${hosted(host)}/home/.autark/runtime.json`);
+    let door;
+    try { door = JSON.parse(raw); } catch { throw new Error(`no runtime endpoint for phone host ${host}`); }
+    const { port, token } = door;
     return rpcTo(Number(await adb('forward', 'tcp:0', `tcp:${port}`)), token);
   }
   /** What that file holds; undefined when there is none: `exec-out` hands over an error's words like a file's, so the shell says first. */
-  readFile(name) {
-    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
+  readFile(name, host = 0) {
+    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${hosted(host)}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
     if (!/^(?:there|none)\r?\n/.test(said)) throw new Error(`reading ${name} on the phone: ${clip(said, 200)}`);
     return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
   }
