@@ -4,7 +4,7 @@
 // Owns: that comparison, the places where the app can die between the home and its company, and a join from a home over this
 // PC's own loopback. Never: a real profile, or another device.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test, type TestContext } from 'node:test';
@@ -17,11 +17,13 @@ import { createNodeHost } from '../../../src/runtime/host-node.ts';
 import { createRuntime, type Runtime } from '../../../src/runtime/main.ts';
 import { markSetUp } from '../../../src/runtime/devices/first-run.ts';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
+import { START_FILE } from '../../../src/runtime/onboarding/start-attempt.ts';
 import { inHome } from '../../../src/runtime/onboarding/user-home.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
 import { userHomes } from '../../../src/shared/model/my-id.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { homePc } from '../host/home-fixture.ts';
 
 // What listens in these tests listens on the loopback alone, at an address no other test asks.
@@ -89,6 +91,9 @@ const anyPort = (dir: string) => writeFileSync(path.join(dir, 'settings.json'), 
 const pressStart = (runtime: Runtime) => new Onboarding({ services: () => runtime.services }).start();
 const ids = (runtime: Runtime) => runtime.services.org.list({ includeArchived: true }).map((agent) => agent.id);
 const agents = (runtime: Runtime) => ids(runtime).length;
+/** The file of a Start and its receipt: neither stays once the company stands. */
+const marks = ({ services: { db } }: Runtime, dir: string) => [existsSync(path.join(dir, START_FILE)), new KvRepo(db).has('company.state', 'startKept')];
+const cutOff = (dir: string) => writeFileSync(path.join(dir, START_FILE), JSON.stringify({ version: 1, id: 'cut-off' }));
 const chats = (runtime: Runtime) => runtime.services.chats.list({ includeHidden: true }).length;
 const patch = (runtime: Runtime, params: unknown) =>
   handlers.get('settings.update')!.handler(params as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
@@ -99,7 +104,7 @@ const patch = (runtime: Runtime, params: unknown) =>
  */
 function everything({ services: { db } }: Runtime): string[] {
   const tables = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", []);
-  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"`, [])!.n}`);
+  const rows = tables.filter(({ name }) => name !== 'kv').map(({ name }) => `${name}: ${db.get<{ n: number }>(`SELECT count(*) AS n FROM "${name}"${name === 'feed' ? " WHERE kind <> 'vapid'" : ''}`, [])!.n}`);
   const keys = db.all<{ ns: string; key: string }>("SELECT ns, key FROM kv WHERE ns <> 'pwa' ORDER BY ns, key", [])
     .map(({ ns, key }) => `${ns}/${key}`.replace(/acc_\w+|(?<=^plugin-reports\/)[\w-]+/, '…'));
   return [...rows, ...keys];
@@ -307,7 +312,7 @@ test('the step changes in the settings file: "New company" looks for the AI tool
   assert.deepEqual(ran, ['models', 'AI tools', 'timers']);
   assert.equal(homeIn(here.first), undefined);
   assert.equal(agents(runtime), 1);
-  assert.equal(chats(runtime), 2, 'his chat and the meeting');
+  assert.equal(chats(runtime), 1, 'his chat: nobody pressed Start');
 });
 
 test('"done" comes after a join whose settings could not be saved: its timers start, and no Manager is made', { timeout: 120_000 }, async (t) => {
@@ -436,6 +441,7 @@ for (const [where, still, at] of breaks) {
       assert.equal(homeIn(here.first), undefined, when);
       assert.ok(isSetUp(runtime.services), when);
       assert.deepEqual([agents(runtime), chats(runtime)], [1, 2], when);
+      assert.deepEqual(marks(runtime, here.first), [false, false], when);
     };
     stands('now');
     await runtime.shutdown('quit');
@@ -448,11 +454,61 @@ test('the app is gone between "done" in the settings file and the rows: the next
   const here = pc(t);
   let runtime = await here.start();
   await runtime.shutdown('quit');
+  cutOff(here.first);
   writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
   runtime = await here.start();
   assert.equal(homeIn(here.first), undefined);
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
   assert.equal(runtime.services.db.all('SELECT 1 FROM messages', []).length > 0, true, 'he greets');
+  assert.deepEqual(marks(runtime, here.first), [false, false]);
+});
+
+test('an old company whose person closed every chat and never had a meeting stays as it is at every start', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  userHomes.on = false; // it is from before homes
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  runtime = await here.start();
+  // As from before the meeting and the greeting: its Manager has worked, and the last chat was deleted.
+  const { services } = runtime;
+  for (const { id } of services.chats.list({ includeHidden: true })) services.chats.remove(id);
+  const [stood, said] = [everything(runtime), rows(runtime)];
+  assert.equal(services.db.all('SELECT 1 FROM messages', []).length, 0);
+  userHomes.on = true;
+  for (const when of ['once', 'twice']) {
+    await runtime.shutdown('quit');
+    runtime = await here.start();
+    assert.deepEqual([everything(runtime), rows(runtime)], [stood, said], when);
+  }
+});
+
+test('a Start was taken back, and the person has written since: nobody greets them now, and the mark goes', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  runtime = await here.start();
+  const [chat] = runtime.services.chats.list({ includeHidden: true });
+  runtime.services.chats.send({ conversationId: chat!.id, body: 'Hello', authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+  const said = rows(runtime);
+  await runtime.shutdown('quit');
+  cutOff(here.first);
+  runtime = await here.start();
+  assert.deepEqual(rows(runtime), said);
+  assert.deepEqual(marks(runtime, here.first), [false, false]);
+});
+
+test('without homes a file of a Start is not read', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  userHomes.on = false; // the fixture puts back what it found
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  cutOff(here.first);
+  runtime = await here.start();
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 1]);
+  assert.deepEqual(marks(runtime, here.first), [true, false]);
 });
 
 test('a folder left unfinished before homes has a Manager without a word: a Start taken back there is made up for as well', { timeout: 60_000 }, async (t) => {

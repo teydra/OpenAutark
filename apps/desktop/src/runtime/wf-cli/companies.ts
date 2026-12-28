@@ -1,5 +1,5 @@
 // A terminal opened outside the app can have a user home as its default folder. Never guess a company of another
-// registered user, or the user's choice among several. Only runtime.json published by the desktop can report a home.
+// registered user, or the user's choice among several. Only runtime.json can report a home: the runtime that runs in it says so.
 // Owns: candidate folders only. Never: reads a database, starts a process, or returns any part of a runtime file.
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
