@@ -8,6 +8,7 @@
 // Owns: when the PC listens, where an utterance ends and what its words do. Never: opens a microphone, draws, or posts.
 
 import { END_WORD, type SpokenAsk, type SpokenCommand } from '../shared/model/call-spoken.ts';
+import type { MoonwalkState } from '../shared/model/moonwalk.ts';
 import { pcm16Wav } from '../shared/voice/wav.ts';
 import { afterWords, heardWords } from '../shared/voice/wake-words.ts';
 import { WordEar } from '../shared/voice/word-ear.ts';
@@ -224,6 +225,8 @@ export interface HeyBar {
 }
 
 export interface HeyDeps {
+  /** Open the controls for this spoken job, not for one already started on screen. */
+  spokenMoon?: (state: MoonwalkState) => void;
   /** The setting "“Hey Autark” on this PC". */
   on(): boolean;
   /** The screen is locked. */
@@ -279,7 +282,7 @@ export function heyOnPc(hey: HeyDeps, bar: HeyBar, deps: Pick<FloatDeps, 'rpc' |
     listening: (on) => { say(on ? 'Listening…' : undefined); if (on) open(); },
     said: (words, clear) => {
       const mine = ++newest, seen = inSight(bar.view());
-      const turn = line.then(async () => remember(await doSpoken(words, { clear, rpc: deps.rpc, bar, call: deps.call, allowed, off, free, seen, overtaken: () => mine !== newest, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add, asked: pending() })));
+      const turn = line.then(async () => remember(await doSpoken(words, { clear, spokenMoon: hey.spokenMoon, rpc: deps.rpc, bar, call: deps.call, allowed, off, free, seen, overtaken: () => mine !== newest, say: (text) => say(text, NOTE_MS), log: deps.log, redraw, add, asked: pending() })));
       line = turn.catch(() => {});
       return turn;
     },
@@ -323,6 +326,7 @@ function spokenTarget(id: string, chatRef?: string): boolean {
 }
 
 export interface SpokenDeps {
+  spokenMoon?: HeyDeps['spokenMoon'];
   clear?: boolean;
   rpc: FloatDeps['rpc'];
   bar: HeyBar;
@@ -347,7 +351,7 @@ export interface SpokenDeps {
 export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenAsk | undefined> {
   let command: SpokenCommand | undefined;
   try {
-    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, moonwalk: deps.clear !== false, draft: !!deps.bar.view().text.trim(), ...(deps.asked ? { asked: deps.asked } : {}) }, 30_000);
+    const answer = await deps.rpc.call('calls.said', { words, final: true, places: true, tasksDestination: true, moonwalk: deps.clear === true, draft: !!deps.bar.view().text.trim(), ...(deps.asked ? { asked: deps.asked } : {}) }, 30_000);
     if (answer.kind !== 'named' && answer.kind !== 'other') command = answer;
   } catch (error) {
     deps.log(`"Hey Autark": the words were not read: ${error instanceof Error ? error.message : 'error'}`); // they become the draft
@@ -381,14 +385,17 @@ export async function doSpoken(words: string, deps: SpokenDeps): Promise<SpokenA
     return;
   }
   if (command?.kind === 'moonwalk') {
-    if (deps.clear === false || deps.asked || deps.bar.view().text.trim()) { await draft(words); return; }
+    if (!deps.clear || deps.asked || deps.bar.view().text.trim()) { await draft(words); return; }
+    let state: MoonwalkState;
     try {
-      await deps.rpc.call('moonwalk.start', { job: command.text });
+      state = await deps.rpc.call('moonwalk.start', { job: command.text });
     } catch (error) {
       if (off()) return;
       await draft(words);
       deps.say(error instanceof Error ? error.message : 'Check Moonwalk before trying again.');
+      return;
     }
+    if (!off()) deps.spokenMoon?.(state);
     return;
   }
   if (command?.kind === 'call' || command?.kind === 'join') {

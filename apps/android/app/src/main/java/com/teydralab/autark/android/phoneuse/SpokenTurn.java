@@ -344,7 +344,7 @@ final class SpokenTurn {
 
     /** … then what he cannot take back waits a moment longer: he goes on, or he does not. The end word (`end`) counts either way. */
     private boolean waitsForHim(String kind, boolean end, long now) {
-        if (now >= softTo || end || !kind.equals("call") && !kind.equals("join") && !kind.equals("send")) return false;
+        if (now >= softTo || end || !kind.equals("call") && !kind.equals("join") && !kind.equals("send") && !kind.equals("moonwalk")) return false;
         if (waitsSince == 0) waitsSince = now;
         return now - waitsSince < SOFT_MAX_MS;
     }
@@ -490,6 +490,10 @@ final class SpokenTurn {
         }
         if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
+        if (last && !locked && Boolean.TRUE.equals(read.get("updateMoonwalk"))) {
+            finish(line("Update Autark on your PC for Moonwalk.", "Aktualisiere Autark am PC für Moonwalk."), text);
+            return;
+        }
         if (kind.equals("moonwalk")) {
             if (direct && !cut && !text.trim().isEmpty()) {
                 phone.moonwalk(text, Boolean.TRUE.equals(read.get("browser")));
