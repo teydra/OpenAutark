@@ -46,6 +46,8 @@ export type * from './contracts/splits.ts'; // B-057: services.splits (SplitServ
 
 export interface Clock {
   now(): number;
+  /** Ms since the machine started, sleep included, whatever the clock is set to. A test's clock says it; else os.uptime() is asked. */
+  uptime?(): number;
 }
 
 export interface Logger {

@@ -20,11 +20,15 @@
 // it writes that down. From this each PC works out for itself which devices wait after a removal (origin.ts): nobody tells
 // another one that a device is held. `now` is the sender's clock. Where the two are more than SKEW_MS apart, it puts a removal
 // dated ahead where it belongs by the clock here (inTime), and a word about who came when later (origin.ts noteAccount). It only
-// ever holds more: no clock, and nobody who makes one up, lets a device in by it. Apps from before send and read none of it.
+// ever holds more than the words as written would: nobody gains by making a time up. A message read late looks like a clock that
+// is behind; a later one takes that back where `started`, when the sender's machine started by its clock, still reads the same
+// (origin.ts runOf). Two faults at once can fool that: a sender whose clock is behind and a machine here that stood still as long.
+// A restart on either side keeps what a late message held, until the person keeps it. Apps from before send and read none of it.
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'), and whether an entry from
 // elsewhere is of a device taken out (takenOut: the lists exchange, the sync and the row in a hello ask it). Never: takes a
 // key, row or removal from a device outside my list.
 
+import { uptime } from 'node:os';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
 import { heldPairing } from '../numbers/pairing.ts';
@@ -51,7 +55,7 @@ const MAX_THROUGH = 6;
 export interface RemovalWord { key: string; at: number; heard?: number; through?: Removal[] }
 
 /** `earlier`: removals the same devices were out by before (heard.ts Heard.first), signed and taken like every other one. */
-export interface StateMessage { key?: unknown; rows?: unknown[]; earlier?: unknown[]; removed?: unknown[]; vouched?: unknown[]; words?: unknown[]; listed?: unknown; former?: unknown; noted?: unknown; now?: unknown }
+export interface StateMessage { key?: unknown; rows?: unknown[]; earlier?: unknown[]; removed?: unknown[]; vouched?: unknown[]; words?: unknown[]; listed?: unknown; former?: unknown; noted?: unknown; now?: unknown; started?: unknown }
 
 /** How a removal came: the device that tells it and what it says beside it, `now` by its clock. `all`: with the company itself, on joining – there every key is new. */
 export interface ToldBy { from?: string; words?: unknown; listed?: unknown; now?: unknown; all?: boolean }
@@ -80,6 +84,8 @@ export interface StateDeps {
   /** What the link to the device with this key carries today (index.ts linkKindOf). */
   linkKind(key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined;
   now?(): number;
+  /** Ms since this machine started, sleep included, whatever the clock is set to. os.uptime() where not given. */
+  uptime?: (() => number) | undefined;
   /** The removal of `key` at `at`, signed by this device. Without it nothing is ended here in this device's own name. */
   signed?(key: string, at: number): Removal;
 }
@@ -135,6 +141,13 @@ export class CompanyState {
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
+
+  /** What the clock here shows, and what it showed when this machine started: the second moves only when the clock is set or it restarts. */
+  private clocks(): { now: number; started?: number } {
+    const now = this.now();
+    const up = this.deps.uptime ? this.deps.uptime() : hostUptime();
+    return up === undefined ? { now } : { now, started: Math.round(now - up) };
+  }
 
   /** Keeps a row about this device (from the pairing grant or a linked device); the newest per signer, at most MAX_ROWS. */
   keepRow(row: SignedRow): boolean {
@@ -238,7 +251,7 @@ export class CompanyState {
     })];
     return {
       ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), ...(earlier.length ? { earlier } : {}), removed: said.map((one) => one.removed), ...(vouched.length ? { vouched } : {}),
-      ...(kept.length ? { words } : {}), ...(noted === undefined ? {} : { noted }), ...this.listed(), now: this.now(),
+      ...(kept.length ? { words } : {}), ...(noted === undefined ? {} : { noted }), ...this.listed(), ...this.clocks(),
     };
   }
 
@@ -285,7 +298,8 @@ export class CompanyState {
     }
     const said = [message.earlier, message.removed, message.vouched].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_REMOVALS) : []));
     const told: ToldBy = { from, words: message.words, listed: message.listed, now: message.now };
-    noteAccount(this.deps.db, from, message, this.now(), behind(message.now, this.now()));
+    const { now, started } = this.clocks();
+    noteAccount(this.deps.db, from, message, now, behind, started);
     noteTold(this.deps.db, from, message.listed, message.former);
     restoreHolds(this.deps.db, numbers); // before its removals: what it says of others may settle or hold their signers
     for (const value of said) {
@@ -421,4 +435,9 @@ export class CompanyState {
       return false;
     }
   }
+}
+
+/** os.uptime() counts sleep; performance.now() stops in it on Linux. Nothing where the system does not tell it: then no message is taken as late. */
+function hostUptime(): number | undefined {
+  try { return uptime() * 1000; } catch { return undefined; }
 }
