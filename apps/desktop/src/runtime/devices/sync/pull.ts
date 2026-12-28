@@ -29,9 +29,9 @@ import { FeedNotices } from './notices.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
 import { LackingCards } from './lacking-cards.ts';
-import { Unreadable, type Kind, type Peer, type State, type Wire } from './kinds/kind.ts';
+import { Unreadable, type Kind, type Peer, type ScannedFile, type State, type Wire } from './kinds/kind.ts';
 import { followMoves, switchTo, takeLists } from './lists.ts';
-import { type Clock, lookThrough, note, watchKinds } from './look-through.ts';
+import { type Clock, discovery, lookThrough, note, watchKinds } from './look-through.ts';
 import { Looks } from './looks.ts';
 import { asksWithPlan } from './plan-owner.ts';
 import { othersNext, positionOf, savePage, type Position } from './position.ts';
@@ -177,14 +177,20 @@ export class DeviceSync {
   }
 
   /** A local change of a thing that is no table row (the reads and the keychain kinds too); `quiet`: see kinds/kind.ts Changed. */
-  touch(name: string, key: string, gone = false, quiet = false, clock?: Clock): Promise<void> {
+  touch(name: string, key: string, gone = false, quiet = false, file?: ScannedFile, clock?: Clock): Promise<void> {
     const kind = this.kinds.get(name);
     if (!kind || !key) return Promise.resolve();
+    if (file && discovery(this, kind, key, file)) return Promise.resolve();
     // Files the same pass discovers are independent. Only a previous version of this very file
     // can advance its pinned clock, not the number of unrelated saves found before it.
     if (kind.savedAt) {
       const files = clock?.files ?? this.looks.fileClock;
       clock = { next: files?.next ?? clock?.next ?? this.feed.clock(), files };
+    }
+    if (file) { // inside the manifest transaction: a failure must roll both writes back
+      note(this, kind, key, gone, file.state, quiet, clock, file);
+      if (this.stuck.clear('unreadable', name, key) && !gone) { this.feed.bump([name], key); this.poke(); }
+      return Promise.resolve();
     }
     const failed = (error: unknown) => this.s.log.warn('sync change not noted', { kind: name, key, error: errorText(error) });
     if (!kind.async) {

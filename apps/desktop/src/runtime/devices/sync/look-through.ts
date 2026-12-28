@@ -6,7 +6,7 @@ import { hashState } from './apply.ts';
 import { selfId } from './home.ts';
 import type { Entry } from './feed.ts';
 import { leftOut } from './kinds/assigned.ts';
-import type { Changed, Kind, State } from './kinds/kind.ts';
+import type { Changed, Kind, ScannedFile, State } from './kinds/kind.ts';
 import { FileClock, type LatePart, type Looks } from './looks.ts';
 import { undatedRemoval } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
@@ -34,8 +34,9 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
   await through(slow.filter((kind) => !kind.late), known, false);
   // Changes the scan uncovers predate the lines we now let through. A setting arriving while we
   // look must not give an offline edit or deletion a later logical time than the other PC's edit.
-  const clock = { next: sync.feed.clock() };
-  looks.fileClock ??= new FileClock(clock.next);
+  const clock: Clock = { next: sync.feed.clock() };
+  // A named save can confirm the first hash after this look has ended.
+  clock.files = looks.fileClock ??= new FileClock(clock.next);
   return async () => {
     if (stopped()) return;
     await through(slow.filter((kind) => kind.late), first ? known : new Set(sync.feed.names()), true, clock); // the files' part before this one may have ended since
@@ -43,12 +44,16 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
   };
 
   /** Goes through kinds that take their time, and through what of them (`late` or not) could not be read before. */
-  async function through(kinds: Kind[], known: ReadonlySet<string>, late: boolean, clock?: { next: number }): Promise<void> {
-    const changed = (name: string, key: string, gone?: boolean) => { if (known.has(name) || sync.feed.get(name, key)) void sync.touch(name, key, gone, false, clock); };
+  async function through(kinds: Kind[], known: ReadonlySet<string>, late: boolean, clock?: Clock): Promise<void> {
+    const changed: Changed = (name, key, gone, quiet, file) => {
+      if (file || known.has(name) || sync.feed.get(name, key)) void sync.touch(name, key, gone, quiet, file, clock);
+    };
     for (const kind of kinds) {
       looks.at(kind.name, late);
-      try { await kind.refresh?.(changed); } catch (error) { if (!stopped()) notNoted(kind, error); }
+      let whole = true;
+      try { await kind.refresh?.(changed); } catch (error) { whole = false; if (!stopped()) notNoted(kind, error); }
       if (stopped()) return;
+      if (kind.firstLook) kind.firstLook.listing = true;
       try {
         for (const key of sync.feed.unlisted(kind)) {
           if (sync.feed.get(kind.name, key)) continue; // it got one meanwhile
@@ -59,16 +64,18 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
             sync.stuck.clear('unreadable', kind.name, key);
           } catch (error) {
             if (stopped()) return;
+            whole = false;
             if (!sync.unreadable(kind.name, key, error)) notNoted(kind, error);
           }
         }
+        if (whole) kind.firstLook?.noted(sync.s.clock.now());
       } catch (error) { // a kind that cannot list its things keeps no other kind from its lines
         notNoted(kind, error);
       }
     }
     for (const [name, key] of sync.stuck.list('unreadable')) { // it may read again
       if (Boolean(sync.kinds.get(name)?.late) !== late) continue;
-      if (sync.feed.get(name, key)) { looks.at(name, late); await sync.touch(name, key, false, false, clock); }
+      if (sync.feed.get(name, key)) { looks.at(name, late); await sync.touch(name, key, false, false, undefined, clock); }
       if (stopped()) return;
     }
   }
@@ -88,6 +95,18 @@ function firstOf(sync: DeviceSync, kind: Kind, key: string, heard: boolean): { l
 
 export interface Clock { next: number; files?: FileClock }
 
+/** Scanner and watcher share a pass. A first discovery waits for the listing, unless it may have missed it
+ * or a pull needs a line now. Never give an earlier local copy found by that pull a new local version. */
+export function discovery(sync: DeviceSync, kind: Kind, key: string, file: ScannedFile): boolean {
+  if (file.edited && !file.baseline) return false;
+  if (sync.feed.get(kind.name, key)) return !!file.baseline;
+  if (file.state && (file.baseline || kind.firstLook?.listing)) {
+    sync.feed.put(kind.name, key, { ...firstOf(sync, kind, key, false), h: hashState(kind, file.state) });
+    sync.poke();
+  }
+  return true;
+}
+
 /** Listen before the first look, so a save during the scan cannot fall between the two. */
 export function watchKinds(sync: DeviceSync, looks: Looks): Array<() => void> {
   const offs: Array<() => void> = [];
@@ -104,10 +123,12 @@ export function watchKinds(sync: DeviceSync, looks: Looks): Array<() => void> {
       }));
     }
     if (kind.listen) {
+      kind.firstLook?.begin(() => sync.feed.fromStart(kind.name, selfId(sync.s.db)), sync.s.clock.now(),
+        () => looks.fileClock ?? new FileClock(sync.feed.clock()), known.has(kind.name));
       // What a kind reports while it starts, before it has any line, is what was here already: look() notes it at 0.
       let starting = true;
-      const heard = (clock?: Clock): Changed => (name, key, gone, quiet) => {
-        if (!starting || known.has(name)) void sync.touch(name, key, gone, quiet, clock);
+      const heard = (clock?: Clock): Changed => (name, key, gone, quiet, file) => {
+        if (file || !starting || known.has(name)) void sync.touch(name, key, gone, quiet, file, clock);
       };
       offs.push(kind.listen(heard(), () => {
         const files = looks.fileClock;
@@ -120,7 +141,7 @@ export function watchKinds(sync: DeviceSync, looks: Looks): Array<() => void> {
 }
 
 /** Note a local change, using the clock at the save for a delayed scan. */
-export function note(sync: DeviceSync, kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean, clock?: Clock): void {
+export function note(sync: DeviceSync, kind: Kind, key: string, goneHere: boolean, state: State | undefined, quiet: boolean, clock?: Clock, file?: ScannedFile): void {
   let gone = goneHere;
   if (!gone && !state) {
     const line = sync.feed.get(kind.name, key);
@@ -134,14 +155,14 @@ export function note(sync: DeviceSync, kind: Kind, key: string, goneHere: boolea
   const by = selfId(sync.s.db);
   const own = clock ? (old?: Entry) => {
     const saved = kind.savedAt?.(key);
-    if (gone && kind.savedAt && saved === undefined && old) {
+    if (gone && kind.savedAt && saved === undefined && (old || file)) {
       // Only a scan noticed this removal. It supersedes the version that disappeared,
-      // not a concurrent save from that version. Even older peers compare l then at.
-      return { l: old.l + 1, at: undatedRemoval(sync.s.clock.now()), by };
+      // not a concurrent save. A file hashed but not listed yet was a baseline (0).
+      return { l: (old?.l ?? 0) + 1, at: undatedRemoval(sync.s.clock.now()), by };
     }
-    const l = Math.max(clock.files?.forSave(saved) ?? clock.next, (old?.l ?? 0) + 1);
+    const l = Math.max(file?.next ?? clock.files?.forSave(saved) ?? clock.next, (old?.l ?? 0) + 1);
     clock.next = l + 1;
     return { l, at: saved ?? sync.s.clock.now(), by };
   } : kind.since && ((old?: Entry) => (old ? { l: Math.max(2, old.l + 1, leftOut(sync.s.db, key) + 1), at: sync.s.clock.now(), by } : firstOf(sync, kind, key, true)));
-  if (sync.feed.touch(kind.name, key, { gone, h, by }, own)) sync.poke();
+  if (sync.feed.touch(kind.name, key, { gone, h, by, wasHere: !!file, confirm: file?.confirm }, own)) sync.poke();
 }
