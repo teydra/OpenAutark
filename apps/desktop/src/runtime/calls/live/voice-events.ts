@@ -112,10 +112,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const mic = turns(source);
       const words = heardWords(hub.services(), text.trim());
       if (!words) { mic?.drop(text.trim(), by); return; }
-      orders.heard(words, source);
       sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
       const shown = mic?.final(words, by);
+      orders.heard(words, source, () => !!mic && mic.alone(words));
       if (!mic) storeHeard(hub, entry, words, source);
       hub.heard(entry, words, source, undefined, shown);
       if (mic && !mic.talking) finish?.(words, () => mic.alone(words));

@@ -191,6 +191,7 @@ export class CallLive implements CallLiveHub {
   close(callId: string, handOver: boolean): void {
     const entry = this.entries.get(callId);
     if (!entry) return;
+    stopDirect(entry);
     // The person hung up right after speaking – the voice still gets the transcript of those last
     // words (LAST_WORDS_MS) and its silent last turn (voice/last-turn.ts); until then the entry stays, so that line and a
     // last hand-over reach the agents like any other before the end.
@@ -204,7 +205,6 @@ export class CallLive implements CallLiveHub {
     }
     this.entries.delete(callId);
     this.deps.timers.clear(entry.emitTimer);
-    stopDirect(entry);
     this.floor?.end(entry);
     try { this.parts?.ended(entry, handOver); } catch (error) { this.s.log.warn('call live end failed', { callId, error: String(error) }); }
     entry.state = { ...entry.state, state: handOver ? 'ended' : entry.state.state, seq: entry.state.seq + 1 };
@@ -217,7 +217,7 @@ export class CallLive implements CallLiveHub {
     const seen = () => JSON.stringify([entry.state.people, entry.state.media.holder]);
     const before = seen();
     this.refresh(entry, record);
-    if (seen() !== before) this.touch(entry, true);
+    if (seen() !== before) { stopDirect(entry); this.touch(entry, true); }
   }
 
   /** The people in the call – one entry per person, each with their own devices – and the call's state from its row. */
