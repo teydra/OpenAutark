@@ -219,8 +219,31 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
     assert.match(await show(chat, { area: boards.blue }), /"ok":true/);
     await all('area', CORNERS, (value) => only(COLOURS.blue)(value) && Math.abs(value.width / value.height - boards.blue.width / boards.blue.height) < 0.05);
 
+    // One sender refuses the switch once. The agent has already stopped its old capture;
+    // a connected peer can keep displaying that last frame until the replacement goes through.
+    const picturePage = (fn) => app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()
+      .find((one) => one.webContents.getURL().startsWith('wf-file://call-picture')).webContents.executeJavaScript(code), '(' + fn.toString() + ')()');
+    if (prefix === 'meeting') await picturePage(() => {
+      const sender = RTCRtpSender.prototype;
+      const swap = sender.replaceTrack;
+      sender.replaceTrack = function (next) {
+        if (next?.kind !== 'video') return swap.call(this, next);
+        sender.replaceTrack = swap;
+        window.refusedSwap = this.track?.readyState;
+        return Promise.reject(new DOMException('One refused picture change', 'OperationError'));
+      };
+    });
     assert.match(await show(chat, { file: image }), /"ok":true/);
-    await all('image', CORNERS, only(ORANGE));
+    if (prefix === 'meeting') {
+      const refused = await picturePage(() => window.refusedSwap);
+      t.diagnostic('refused one swap, old track: ' + refused);
+      assert.ok(refused, 'the first video replacement was refused');
+    }
+    try { await all('image', CORNERS, only(ORANGE)); }
+    catch (error) {
+      for (const [who, win, selector] of eyes) t.diagnostic(who + ' after the switch: ' + JSON.stringify(await seen(win, selector, CORNERS)));
+      throw error;
+    }
 
     assert.match(await show(chat, { file: clip, loop: true }), /"ok":true/);
     await all('video', MIDDLE, only(PURPLE));
