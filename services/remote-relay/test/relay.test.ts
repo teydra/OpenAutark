@@ -1,8 +1,3 @@
-// Meeting server tests on loopback with real WebSocket clients: registration by signed challenge, presence
-// (with the address the server sees and the peer port) and tunnels only between devices that pinned each other, unpinning cuts tunnels, Remote ID
-// lookup only for devices that accept requests, sealed pairing messages are passed through
-// untouched, the limits (rate, per-address connections, replaced registrations) and the beat (30.11.2026).
-
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
@@ -11,7 +6,7 @@ import WebSocket from 'ws';
 import { createRelay, remoteIdOf } from '../src/relay.ts';
 import { connect, device, settle } from './clients.ts';
 
-test('registration needs a signature of the challenge; presence and tunnels only between devices that pinned each other', async (t) => {
+test('registration needs a signature of the challenge; presence only between devices that pinned each other', async (t) => {
   const relay = await createRelay({ port: 0, host: '127.0.0.1' });
   t.after(() => relay.close());
   const impostor = await connect(relay.port, { badSig: true });
@@ -26,7 +21,7 @@ test('registration needs a signature of the challenge; presence and tunnels only
   await settle();
   assert.equal(ca.frames.filter((frame) => frame.t === 'presence').length, 0, 'a one-sided pin shows no presence');
   ca.send({ t: 'open', ref: 1, to: b.fp });
-  assert.equal((await ca.next('error')).code, 'unavailable', 'no tunnel without a mutual pin');
+  assert.equal((await ca.next('error')).code, 'direct_only');
 
   cb.send({ t: 'update', peers: [a.fp] });
   const seenByA = await ca.next('presence');
@@ -34,27 +29,12 @@ test('registration needs a signature of the challenge; presence and tunnels only
   assert.equal(seenByA.fp, b.fp); assert.equal(seenByA.online, true); assert.equal(seenByA.box, b.box);
   assert.equal(seenByB.fp, a.fp); assert.equal(seenByB.online, true);
 
-  ca.send({ t: 'open', ref: 2, to: b.fp, e: 'ZXBo' });
-  const opened = await ca.next('opened');
-  const incoming = await cb.next('incoming');
-  assert.equal(incoming.tid, opened.tid); assert.equal(incoming.from, a.fp); assert.equal(incoming.e, 'ZXBo');
-  const frame = Buffer.concat([Buffer.alloc(5), Buffer.from('opaque bytes')]);
-  frame.writeUInt32BE(opened.tid, 0);
-  ca.ws.send(frame);
-  await settle();
-  assert.deepEqual(cb.binary.map(String), [String(frame)], 'binary frames pass unchanged');
-
   cb.send({ t: 'update', peers: [] }); // B unpins (revoke)
-  assert.equal((await ca.next('closed')).code, 'forbidden');
   assert.equal((await ca.next('presence')).online, false);
-  ca.ws.send(frame);
-  await settle();
-  assert.equal(cb.binary.length, 1, 'nothing is forwarded after the pin ended');
-  assert.deepEqual(relay.stats().tunnels, 0);
   ca.ws.close(); cb.ws.close();
 });
 
-test('Remote ID lookup finds only devices that accept requests; sealed pairing messages pass through; a disconnect ends presence and tunnels', async (t) => {
+test('Remote ID lookup finds only devices that accept requests; legacy pairing is rejected; a disconnect ends presence', async (t) => {
   const relay = await createRelay({ port: 0, host: '127.0.0.1' });
   t.after(() => relay.close());
   assert.equal(remoteIdOf('a'.repeat(64)), '967872979', 'the same Remote ID as the desktop app');
@@ -74,26 +54,14 @@ test('Remote ID lookup finds only devices that accept requests; sealed pairing m
   assert.deepEqual((await asker.next('found')).entries, [], 'a device that does not accept requests is not found');
 
   asker.send({ t: 'pair', ref: 7, to: target.fp, e: 'ZQ', c: 'Y2lwaGVy' });
-  const delivered = await ct.next('pair');
-  assert.equal(delivered.from, asker.fp); assert.equal(delivered.c, 'Y2lwaGVy');
-  assert.match(delivered.src, /^[0-9a-f]{16}$/, 'an opaque tag of the source, never its address');
-  ct.send({ t: 'pairReply', ref: delivered.ref, c: 'cmVwbHk' });
-  assert.deepEqual(await asker.next('pairReply'), { t: 'pairReply', ref: 7, c: 'cmVwbHk' });
-  asker.send({ t: 'pair', ref: 8, to: hidden.fp, e: 'ZQ', c: 'eA' });
-  assert.equal((await asker.next('error')).code, 'unavailable');
-
-  // Pinned pair: a disconnect is presence "offline" and the tunnel's "closed" for the other side.
+  assert.equal((await asker.next('error')).code, 'direct_only');
   const x = device();
   const y = device();
   const cx = await connect(relay.port, { me: x, peers: [y.fp] });
   await cx.next('ready');
   const cy = await connect(relay.port, { me: y, peers: [x.fp] });
   assert.equal((await cy.next('ready')).online[0].fp, x.fp);
-  cx.send({ t: 'open', ref: 1, to: y.fp });
-  const tunnel = await cx.next('opened');
-  await cy.next('incoming');
   cy.ws.close();
-  assert.equal((await cx.next('closed')).tid, tunnel.tid);
   assert.equal((await cx.next('presence', (frame) => frame.online === false)).fp, y.fp);
   for (const client of [ct, hidden, asker, cx]) client.ws.close();
 });

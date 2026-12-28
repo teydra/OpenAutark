@@ -7,73 +7,39 @@ this folder or the bundled `app/meet.mjs` replaces it once its `wss://` address 
 `devices.relay` of settings.json (the AI sets it on request). `npm run check` here uses the
 TypeScript of `apps/desktop`, so run `npm ci` there first.
 
-What it does:
+## Direct-only protocol
 
-- **Devices meet and talk directly.** Each PC registers under its device key (it signs a fresh
-  challenge), lists the PCs it has pinned and its peer listener port. The server builds each PC's
-  public address from the source it sees and that port, and shares it only between two PCs that
-  pinned each other. The PCs then dial each other directly (a fixed IP or a forwarded port answers).
-- **Tunnel only as the last fallback.** When no direct path answers, a tunnel forwards opaque
-  frames: the PCs run their usual pinned-key handshake and AES-256-GCM peer channel through it,
-  the handshake frames are sealed to the other PC's signed per-session key, and the opener signs its
-  tunnel key. The server cannot read or alter the traffic, stand in for a PC, or add one.
-- **Connect by Remote ID.** A PC that accepts connection requests can be found by its 9-digit
-  Remote ID (never by name). The request messages are sealed end to end; the person on the target
-  PC still types the code the other device shows and accepts. Rate-limited per key and per client address.
-- **The tunnel has a daily budget, and past it a slow lane.** Tunnel bytes count per device key, per client source and in
-  total per UTC day (`RELAY_TUNNEL_BYTES_PER_DAY`, default 256 MiB; `RELAY_TUNNEL_BYTES_PER_DAY_TOTAL`, default 10 GiB).
-  Nobody who needs the tunnel is cut off by the budget of a device or a source: past it the sender's tunnels stay open and
-  new ones open as before, but what it sends goes through the slow lane (`src/slow-lane.ts`) until the next UTC day.
-  - *One rate for all of them.* The devices in the slow lane together get `RELAY_SLOW_BYTES_PER_SECOND_TOTAL` (24,000 bytes
-    a second), in even parts, and one of them at most `RELAY_SLOW_BYTES_PER_SECOND` (16,000). A device past its own budget has
-    a place of its own; those that are there only for their address share one.
-  - *Messages go first.* Frames up to 8 KiB (a chat message, an answer) do not wait behind a big file that the same device
-    sends through another tunnel, the tunnels of a device take turns, and a device that was quiet has
-    `RELAY_SLOW_BURST_BYTES` (512 KiB) saved up. Within one tunnel the order never changes.
-  - *Little is kept here.* What waits for its turn takes at most `RELAY_SLOW_HELD_BYTES` (64 MiB) of this server's memory for
-    all devices together. One of them may fill a quarter of what is still free (12.8 MiB alone, 8 MiB each when four push) and
-    always 128 KiB; above that the server reads no more from it and tells it once a second that it is still there.
-  - *The sum.* 24,000 bytes a second are 2.07 GB a day, under a fifth of the total: however many devices are in the slow
-    lane, four fifths stay with the others. The bytes of the lane count in the total like all others.
+The server reserves numbers and introduces devices. It **never** connects two data streams.
+There is no TURN issuer, tunnel, byte budget, slow lane or encrypted forwarding fallback.
+Old environment switches cannot enable one. If direct connectivity fails, clients must show
+that and stop trying to route through this server.
 
-  Past the total the sender's tunnels close with code `quota`; until the next UTC day a new tunnel
-  opens only as a signalling tunnel (64 KiB, one per minute per device key and per source; `opened` says
-  `held: "quota"`), enough for the devices to agree on a direct WebRTC path, never to carry their data. This is the ceiling
-  of the bill: a host that charges for outgoing traffic counts each tunnel byte once, so 10 GiB a day are 322 GB in 30 days
-  (at 0.15 dollars per GB, Render's price in December 2026, about 48 dollars).
-  `RELAY_TUNNELS=off` is the emergency stop: only signalling tunnels (`held: "off"`); meeting, presence,
-  Connect and direct links go on. `GET /healthz` shows `tunnelBytesToday` and `tunnelsOn`, and of the slow lane
-  `slowTunnels` (open tunnels with an end past its budget), `slowBytesToday`, `slowHeldBytes` (what waits in memory now) and
-  `budgetsReachedToday` (budgets of devices and of addresses that were used up).
-- **A way for sound and video that find no direct path.** A call is a direct WebRTC connection between its people; some
-  networks (many mobile ones, strict firewalls) let none through. For those this server hands out a login for a media
-  relay (TURN) that you name. It works for four hours and goes to a device of a company, or to the host of a meeting
-  while a guest is connected to it; the host passes it on to the people it lets in. Sound and video stay encrypted
-  between them and never pass this server. Name either a hosted relay (Cloudflare Realtime TURN: `TURN_KEY_ID` and
-  `TURN_KEY_API_TOKEN`) or a relay of your own (coturn with `use-auth-secret`: `TURN_URLS`, comma-separated, such as
-  `turn:turn.example.org:3478?transport=udp`, and `TURN_SECRET`). With neither, a call goes directly or not at all.
-  The app takes Cloudflare's relay and one on this server's own host name. A relay of your own on another host has to be
-  named on each PC too: its host in the STUN servers of the settings (`devices.stun`, such as `stun:turn.example.org:3478`).
-  `RELAY_TURN_PER_DAY` and `RELAY_TURN_PER_DAY_TOTAL` bound the logins per UTC day, `RELAY_TURN=off` stops them;
-  `GET /healthz` shows `turnToday` and `turnOn`. A hosted relay bills by traffic and has no ceiling of its own: set a
-  billing alert there too. For coturn set `total-quota`, `max-bps` and `denied-peer-ip` for private ranges.
-- **Remove is immediate.** When a PC removes another, it unpins it here: presence ends and open
-  tunnels between them close. With protocol 2 a device names the fingerprints of removed devices of its company:
-  those get no presence and are found under no ID.
-- **Protocol 2: companies (identity-sync P5).** The challenge says `max: 2`; a device of a company registers with
-  `v: 2` and its certificate (the company key's signature over its device and user number and key, `src/company.ts`),
-  the users whose Personal IDs it answers for and the removed fingerprints. Every device of a company then sees the
-  others online (with their key and certificate) without pins, and a device is found under its Company ID and those
-  Personal IDs (each found entry carries its certificate and `as`, the user) – never under a Remote ID of its own. A
-  client of protocol 1 is served exactly as before (pins, its Remote ID, chains) until the version floor removes it.
-- **Numbers of people ("My ID").** A device can take a 9-digit number for its person and then answers for it, on a
-  connection of its own (`numbers: 1` in the challenge; `src/numbers.ts`). The number follows from a root key of the
-  person; the device proves with a chain of signatures that it belongs to that person, and whoever searches the number
-  gets the same chains and checks them. A number from before never has the same digits. A new device asks one of the
-  found devices to let it in (`src/asks.ts`): the server only passes the messages on, for five minutes at most, and a
-  device holds two such requests at a time, from two addresses (scanned ones are not counted): with both taken the next one
-  gets `full` and the device hears of it, with one free a second one from the same address gets `same_address`. **What is
-  stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
+- A device signs the fresh registration challenge and its per-session box key. Protocols 1
+  and 2 retain pin and company presence, observed listener addresses, ID search and proofs.
+  The server sends `ready` with `directOnly: true`. Registration does not grant peer trust.
+- A registered client sends `{t:"intro",ref,to,op:"offer",sdp}`. The server requires mutual
+  pins or verified company visibility, or a target named by a successful `find` on this same
+  socket within 60 seconds. A search grant is single-use, bound to that listing, not transferable
+  on reconnect. Even QR onboarding has no hidden-device or rate-limit bypass.
+- Target receives `{t:"intro",ref,from,pub,src,op:"offer",sdp}`. It replies once using this
+  **server** ref: `{t:"intro",ref,op:"answer",sdp}` or `{t:"intro",ref,op:"no"}`.
+  Caller receives `{t:"intro",ref,from,pub,op,sdp?}` with the original ref. Ref is an integer
+  from 0 to 2147483647. `pub` is the sender's registered Ed25519 key (raw 32 bytes, base64url);
+  `from` and `to` are lowercase hex SHA-256 fingerprints of these keys. `src` is a per-process
+  16-hex HMAC tag for endpoint rate limiting, not a persistent identity.
+- Text frames up to 16 KiB, complete SDP up to 14 KiB. Only one WebRTC data channel section
+  (mid 0, UDP, SHA-256 DTLS fingerprint, SCTP port 5000) and 1–32 numeric host or srflx
+  candidates. The service reads and reconstructs the setup fields; these include IP addresses,
+  ports and ICE credentials. It does not forward arbitrary SDP, trickled candidates, media
+  or application messages. Never send secrets in signalling. Authenticate the expected key
+  on the **direct** channel before sending application data. Pairing and digit checks, including
+  concurrency and attempt limits for the lifetime of the direct session, belong on the devices.
+- `open`, `close`, `turn`, `pair`, `pairReply`, `ask`, `say` and `end` return
+  `{t:"error",code:"direct_only",ref?}` (terminal, not a reconnect hint). Binary closes with
+  1003; an oversized frame closes with 1009. Health reports `directOnly`, connections, devices,
+  in-flight introductions and whether numbers are enabled.
+- **My ID.** The challenge advertises `numbers: 1` with a configured store. `take` and `have`
+  reserve and confirm a number after verification of the device proof. **What is stored** is the number, the hash of the root key it belongs to, and whether it is set up – no device, no address, no name; the addresses that the limits count stay in
   memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
@@ -114,16 +80,11 @@ host's `wss://` address then goes into `devices.relay` on every PC. Health check
 Cloudflare (Render) also set `RELAY_IP_HEADER=cf-connecting-ip`: there `X-Forwarded-For` ends with a
 Cloudflare address, not the PC's.
 
-**Inside another server.** `createRelay({ noServer: true, ... })` listens nowhere; the host program
-passes the WebSocket upgrades of one path to `relay.handleUpgrade(request, socket, head)`. The
-TeleCoding relay does this for `/autark` (`wss://telecoding-relay.onrender.com/autark`), with a copy
-of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2), `src/turn.ts` (new with the media
-relay), `src/numbers.ts`, `src/asks.ts` and `src/number-store.ts` (new with the numbers of people), `src/slow-lane.ts` (new
-with the slow lane) and `src/limits.ts` in its
-`apps/relay/src/autark/`. That server also has to hand `numbersFromEnv(process.env, log)` to `createRelay` as `numbers`, as `src/main.ts` does. Every change here goes into that copy too (the files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
-
-**On one PC for tests.** `RELAY_PORT=8790 RELAY_HOST=127.0.0.1 node src/main.ts` and
-`"relay": "ws://127.0.0.1:8790"` (the e2e `test/e2e/runtime-remote.test.mjs` in `apps/desktop` does this).
+**Inside another server.** With `createRelay({ noServer: true, ... })`, pass WebSocket upgrades
+to `relay.handleUpgrade(request, socket, head)`. Update the separate TeleCoding `/autark` copy
+(`apps/relay/src/autark/`) together with clients: copy the service modules including `intro.ts`,
+remove obsolete forwarding modules and TURN options, and pass `numbersFromEnv(process.env, log)`
+as `numbers` where enabled. Updating this folder alone does not change a running host.
 
 ## Limits (environment, defaults)
 
@@ -133,23 +94,17 @@ with the slow lane) and `src/limits.ts` in its
 | `RELAY_MAX_PER_IP` | 40 | connections per client address (IPv6: per /64); every company on every device holds one, and a home or an office shares one address |
 | `RELAY_REGISTRATIONS_PER_MINUTE` | 30 | new registrations per client address |
 | `RELAY_HELLO_TIMEOUT_MS` | 10000 | time to register after connecting |
-| `RELAY_MAX_TUNNELS` | 32 | open tunnels per device |
-| `RELAY_BYTES_PER_SECOND` | 524288 | tunnel bytes per device (burst 8 s); excess pauses the sender |
-| `RELAY_TUNNEL_BYTES_PER_DAY` | 268435456 | tunnel bytes per device key and per client address, per UTC day; past it the slow lane |
-| `RELAY_TUNNEL_BYTES_PER_DAY_TOTAL` | 10737418240 | tunnel bytes in total, per UTC day; past it only signalling tunnels |
-| `RELAY_SLOW_BYTES_PER_SECOND` | 16000 | the slow lane: bytes a second for one device |
-| `RELAY_SLOW_BYTES_PER_SECOND_TOTAL` | 24000 | the slow lane: bytes a second for all devices in it together (2.07 GB a day) |
-| `RELAY_SLOW_BURST_BYTES` | 524288 | the slow lane: what a quiet device saves up |
-| `RELAY_SLOW_HELD_BYTES` | 67108864 | the slow lane: what waits in memory, all devices together; excess pauses the sender |
 | `RELAY_CONTROL_PER_SECOND` | 20 | control messages per device (burst 3 s) |
-| `RELAY_TURN_PER_DAY` | 30 | media relay logins per device key and per client address, per UTC day |
-| `RELAY_TURN_PER_DAY_TOTAL` | 200 | media relay logins in total, per UTC day |
 | `RELAY_NUMBERS_PER_HOUR` | 5 | new numbers of people per client address (here and below IPv6: per /56) |
 | `RELAY_NUMBERS_PER_DAY_TOTAL` | 2000 | new numbers in total, per UTC day |
 | `RELAY_NUMBER_COMMANDS_PER_MINUTE` | 30 | "take it" and "I have it" per client address |
 | `RELAY_MISSES_PER_HOUR` | 30 | searches for a number that nobody answers, per client address; after that it rests for an hour |
 | `RELAY_MAX_NAMED` | 8 | devices named for one number |
 | `RELAY_MAX_NAMED_PER_ADDRESS` | 4 | of those, behind one client address. Never below 4: the app takes an answer with fewer than 4 for complete |
-| `RELAY_ASKS_PER_DEVICE` | 2 | requests to join that a device holds at a time |
+| `RELAY_MAX_PENDING_PAIRS` | 8 | outstanding introductions per connection in both directions together |
+| `RELAY_PAIR_TIMEOUT_MS` | 75000 | maximum time to answer an introduction |
+| `RELAY_PAIRS_PER_MINUTE` | 30 | offers per device key and per source |
+| `RELAY_PAIRS_IN_PER_MINUTE` | 60 | offers per recipient key |
+| `RELAY_FINDS_PER_MINUTE` | 10 | ID searches per minute |
+| `RELAY_ASKS_PER_DEVICE` | 2 | pending My ID introductions per device (one per source); a full device receives `full` |
 | `RELAY_ASKS_PER_MINUTE` | 30 | requests to join per client address |
-| `RELAY_ASK_MS` | 300000 | how long a request to join lasts |

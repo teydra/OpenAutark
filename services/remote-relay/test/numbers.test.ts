@@ -1,6 +1,7 @@
 // Numbers of people ("My ID", 23.12.2026): who gets one, who may answer for it, what is stored, what a lost answer or a dead
 // database does, and the limits per address. The database is a stand-in in memory (people.ts); number-store.test.ts has the real calls.
 
+import { offer, answer } from './sdp.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -310,8 +311,9 @@ test('the database is down: only new numbers wait; links, old IDs and numbers in
   const one = await from('203.0.113.3', a, { peers: [b.fp], findable: true });
   const two = await from('203.0.113.4', b, { peers: [a.fp] });
   assert.equal((await one.next('presence')).online, true);
-  two.send({ t: 'open', ref: 1, to: a.fp });
-  assert.ok((await two.next('opened')).tid);
+  two.send(offer(a.fp));
+  one.send(answer((await one.next('intro')).ref));
+  assert.equal((await two.next('intro')).op, 'answer');
   assert.equal((await ask(two, { t: 'find', id: remoteIdOf(a.fp) })).entries[0].pub, a.pub);
   assert.equal((await ask(two, { t: 'find', id: numberOf(me.proof) })).entries.length, 1);
 
@@ -455,7 +457,7 @@ test('a flood of addresses pushes out the oldest one only; forgotten addresses l
   assert.deepEqual(['::ffff:203.0.113.5', '2001:db8:1:42ff::1', '2001:db8::1', 'unknown'].map(wideOf), ['203.0.113.5', '2001:db8:1:4200::/56', '2001:db8:0:0000::/56', 'unknown']);
 });
 
-test('a server without numbers, and an app from before: nothing changes', async (t) => {
+test('a server without numbers: old IDs still work but no forwarding', async (t) => {
   const plain = await server({ numbers: undefined });
   const { relay, from } = await server();
   t.after(() => Promise.all([relay.close(), plain.relay.close()]));
@@ -471,7 +473,7 @@ test('a server without numbers, and an app from before: nothing changes', async 
   const found = await ask(phone, { t: 'find', id: remoteIdOf(old.fp) });
   assert.deepEqual(found, { t: 'found', entries: [{ pub: old.pub, box: old.box, boxSig: found.entries[0].boxSig }] });
   phone.send({ t: 'pair', ref: 5, to: old.fp, e: 'ZQ', c: 'Yw' });
-  assert.equal((await pc.next('pair')).c, 'Yw');
+  assert.equal((await phone.next('error')).code, 'direct_only');
 });
 
 test('no address, number or key is ever logged', async (t) => {

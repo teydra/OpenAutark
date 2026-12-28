@@ -1,10 +1,11 @@
 // identity-sync P5, protocol 2 (company.ts, relay.ts): a device that registers with its company certificate sees every
 // device of its company online (with key and certificate) without pins, a device of another company sees nothing, a
 // device is found under the Company ID and the Personal IDs it names (`as` says whose), a device that another device of the
-// company names removed gets no presence, is found under no ID and cannot open a tunnel, and a certificate for another key
+// company names removed gets no presence, is found under no ID and cannot initiate contact, and a certificate for another key
 // or signed by a stranger proves nothing. The challenge says `max: 2`; protocol 1 is served as before.
 // Owns: these assertions only.
 
+import { offer } from './sdp.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay, remoteIdOf, fingerprintOf } from '../src/relay.ts';
@@ -66,7 +67,7 @@ test('protocol 2: found under the Company ID and the Personal IDs it names – n
   } finally { await relay.close(); }
 });
 
-test('protocol 2: a device named removed by its company gets no presence, is found under no ID and opens no tunnel', async () => {
+test('protocol 2: a device named removed by its company gets no presence, is found under no ID and cannot initiate contact', async () => {
   const relay = await createRelay({ port: 0, host: '127.0.0.1' });
   try {
     const company = device();
@@ -79,8 +80,8 @@ test('protocol 2: a device named removed by its company gets no presence, is fou
     const cb = await v2(relay.port, b, certOf(company, b, 2, 1));
     const readyB = await cb.next('ready');
     assert.deepEqual(readyB.online.map((entry: { fp: string }) => entry.fp), [a.fp], 'b sees a only: a named the other one removed');
-    cg.send({ t: 'open', to: b.fp, ref: 7 });
-    assert.equal((await cg.next('error', (frame) => frame.ref === 7)).code, 'unavailable', 'no tunnel for the removed device');
+    cg.send(offer(b.fp, 7));
+    assert.equal((await cg.next('error', (frame) => frame.ref === 7)).code, 'unavailable', 'no introduction for the removed device');
     cb.send({ t: 'find', id: companyIdOf(company), ref: 8 });
     assert.deepEqual((await cb.next('found')).entries.map((entry: { pub: string }) => entry.pub), [a.pub], 'found under no ID');
     for (const client of [ca, cb, cg]) client.ws.close();
