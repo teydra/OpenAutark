@@ -5,7 +5,7 @@
 // No WORKFORCE_TEST_DATA: that mode disables the native picker and launching a second company.
 
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
@@ -248,11 +248,21 @@ test('first PC user, selected company owner, restart and switch without mixing',
   assert.equal(main.state, 'running');
   assert.notEqual(main.pid, firstPid, 'the picker launched a separate Electron');
   assert.notEqual(main.pid, started.pid, 'the runtime is a separate utility process');
-  assert.ok(fixturePids(base).includes(main.pid), 'the second company belongs to this fixture');
-  assert.equal(readlinkSync('/proc/' + main.pid + '/exe'), readlinkSync('/proc/' + firstPid + '/exe'));
+  // The actual child and its runtime are named by the two fresh files in our
+  // private folder. Check both parent links, plus the exact company argument.
+  // Electron can make /proc/environ and /proc/exe unreadable after startup.
+  const parentOf = pid => {
+    assert.ok(Number.isSafeInteger(pid) && pid > 1);
+    return Number(/^PPid:\s+(\d+)$/m.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))?.[1]);
+  };
+  assert.equal(parentOf(main.pid), firstPid, 'second Electron was started by the picker');
+  assert.equal(parentOf(started.pid), main.pid, 'second runtime belongs to its Electron');
+  const args = readFileSync('/proc/' + main.pid + '/cmdline', 'utf8').split('\0');
+  assert.ok(args.includes('--company=' + id) && args.includes('--start=new') && args.includes(root),
+    'the new company was launched from this checkout');
   process.kill(main.pid, 'SIGTERM');
   await eventually('the first start of the second company ended', () =>
-    !fixturePids(base).some(pid => pid === main.pid || pid === started.pid), 30_000);
+    ![main.pid, started.pid].some(pid => existsSync('/proc/' + pid)), 30_000);
   const restart = Date.now();
   const two = await launch(id, true);
   await finishCompany(two.page);
