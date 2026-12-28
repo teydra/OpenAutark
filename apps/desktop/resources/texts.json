@@ -667,11 +667,12 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 7,
-   "sha256": "52429aed9a0cba963f7798f026da046120d0bd6a0125075bff117e9adc5d2948",
-   "minApp": "0.3.77",
+   "v": 8,
+   "sha256": "5bbeec4ee801fead71076ea263998e0e2f87f01300cf7ca756e00933a4597033",
+   "minApp": "0.3.77-beta.6",
    "uses": [
     "knowledge.open",
+    "phone.act",
     "phone.open",
     "phone.shortcuts",
     "phone.ui_tree"
@@ -1220,8 +1221,8 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 14,
-   "sha256": "00eb802350653767cfd64a0370dd6890e3a710a6052f6f6329c59037b413d9b2",
+   "v": 15,
+   "sha256": "b302186b8cb9ecdc9cf7a5804f5850634bf79018c10209b03ffeee85d4b13e93",
    "minApp": "0.3.77-beta.6",
    "uses": [
     "devices.list",

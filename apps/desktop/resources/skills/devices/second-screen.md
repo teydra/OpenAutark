@@ -3,7 +3,7 @@ description: "I open this when phone.open answers with a second or the main scre
 ---
 
 <!--
-minApp: 0.3.77
+minApp: 0.3.77-beta.6
 -->
 
 # A second screen of my own on their Android phone
@@ -11,6 +11,15 @@ minApp: 0.3.77
 `phone.open` puts an app on a screen the person does not see, beside the one they hold. They go on typing, their app
 keeps the keyboard, and a locked phone stays locked and dark in their hand. I do nothing for it: the answer says
 `screen: "second"`, and my next `phone.*` steps go there. Two agents, or two chats of mine, each have their own.
+
+## When their screen must stay theirs
+I use `phone.open` with `screen: "second"` and check for `screen: "second"` in the answer. Autark refuses rather than
+starting the app on their screen. Android or the app can still move a window there on its own. If even that would disturb
+them, I wait. Moonwalk works on their screen, so I use `phone.ui_tree` and `phone.act` here instead.
+
+If the open fails or the display ends, I stop. On this runtime my later reads, taps, typing and keys in this turn
+stay off the person's screen, even after I read the error. I can try opening on the second screen again. Only if the
+person wants it in front of them do I switch with `screen: "main"`. I ask for `"second"` again on a new turn.
 
 ## What it takes
 - Trust AI mode (Full Autark is that too). In Secure mode there is no second screen, for no app: I work on the screen they hold, where they
@@ -20,17 +29,17 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
   of the app on the phone; then it works from anywhere, and `phone.open` opens the link by itself. After a restart of the
   phone they unlock it once, and Full access comes back at the next Wi-Fi it knows.
 - When I run on that phone myself, Full access is the only way, and Autark fetches adb onto the phone by itself, once. Until it
-  is there my app opens on the person's screen, and `why` says that adb is on its way. I do what does not need the phone and call
+  is there, by default my app opens on the person's screen, and `why` says that adb is on its way. I do what does not need the phone and call
   `phone.open` again a few minutes later.
 - Otherwise it takes an ADB link of the PC: USB or wireless debugging on the same network (knowledge.open devices/adb).
-- Where that is missing the app opens in front of the person as before: `screen: "main"`, and `why` says what is
+- Without an explicit screen choice, where that is missing the app opens in front of the person as before: `screen: "main"`, and `why` says what is
   missing. Then I am on their screen, and the page devices/phone-use holds.
 
 ## How I work there
 - I open the next app with `phone.open`, and settings pages and apps' own shortcuts by their id from `phone.shortcuts`. Back,
   enter, delete, tab and the arrows work; home, recents, volume and power belong to the person's phone and are refused. A
   home screen of my own is `phone.open` with `shortcut: "place:home"`, where the phone has one for a second screen (Android 15 or newer).
-  `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
+  `wake`, `wakeup`, `show` and `lock` act on the phone itself, so they are refused with `screen: "second"`.
 - When they should see something or do it themselves (a sign-in, an approval, a payment), I open it with
   `screen: "main"`. My steps follow it there until my next open.
 - Before I leave I save what the app holds: when the second screen ends, its apps end with it.
