@@ -49,7 +49,7 @@ const GOES = [
     { ...PERMIT, fields: [...PERMIT.fields, { name: 'Priority', text: 'High' }, { name: 'Copy to me', text: 'on' }] }],
   ['a page search that holds a word', `<input type="search" aria-label="Search" value="lamp">${letter()}`, PERMIT],
   ['empty fields and a tool for the text', letter('<input aria-label="Cc"><input aria-label="Subject"><button type="button">Bold</button>'), PERMIT],
-  ['a contact form', `<h1>Contact us</h1><p>We answer within a day.</p><form><label>Name <input value="Pat"></label><label>Message <textarea>${TEXT}</textarea></label>${send}</form>`,
+  ['a contact form', `<h1>Contact us</h1><p>We answer within a day.</p><form><p><label>Name <input value="Pat"></label></p><p><label>Message <textarea>${TEXT}</textarea></label></p>${send}</form>`,
     { button: 'Send', to: 'Contact us', fields: [{ name: 'Name', text: 'Pat' }, { name: 'Message', text: TEXT }], also: ['We answer within a day.'] }],
   ['a heading of the fields', `<form><fieldset><legend>Ben</legend>${note}${send}</fieldset></form>`, CHAT],
   ['the token of the server', letter(hidden('csrf_token', 'a8f3')), PERMIT],
@@ -167,7 +167,7 @@ async function open(t) {
     if (req.method() === 'POST') site.posts.push(req.postData());
     else if (new URL(req.url()).pathname !== '/') return route.abort();
     const body = req.method() === 'POST' ? site.answer : { body: `<!doctype html><title>Mail</title>${site.body}` };
-    return route.fulfill({ contentType: 'text/html', ...body });
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', ...body });
   });
   const page = await context.newPage();
   const session = { context, active: page, hidden: new HiddenFields() };
