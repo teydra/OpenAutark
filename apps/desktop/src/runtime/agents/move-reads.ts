@@ -13,8 +13,9 @@
 // - Late (the hand-over was owed, and it has worked here since): the mark only goes forward. What stood before it as the agent
 //   came (`marksHere`, kept until the hand-over is in) was never given here, and neither was a line whose arrival by first
 //   sync advanced the mark automatically. Of those lines the ones that were unread there
-//   come as a note: with a wake when one of them is meant for the agent, else in its next turn. A chat with a part that stays
-//   is left to its place (splits/stay-move.ts).
+//   come as a note: with a wake when one of them is meant for the agent, else in its next turn. In a chat with a part that stays
+//   its place moves the mark (splits/stay-move.ts). The note names what that place gives to nobody: what it counts as answered
+//   and this PC has not read, and what is unread there but stands behind the mark here.
 // - In time too, that part is given its unread lines by its place. A note would have the main part answer them as well, so it
 //   names only the main part's, and the mark waits before the first that is the part's. An unread line that the place counts as
 //   answered always goes into the note: nobody else is given it.
@@ -342,7 +343,8 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
       try {
         const mark = here.get(chat.id);
         if (mark === undefined) continue; // not in this chat here
-        if (late && (placed.has(chat.id) || stayIn(s.db, agentId, chat.id))) continue;
+        const place = placed.get(chat.id);
+        if (late && !place && stayIn(s.db, agentId, chat.id)) continue;
         const linesOf = (list: string[]) => list.flatMap((id) => s.chats.message(id) ?? [])
           .filter((line) => line.conversationId === chat.id && line.authorId !== agentId && line.kind !== 'status' && line.state !== 'streaming')
           .sort((a, b) => a.seq - b.seq);
@@ -350,7 +352,9 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
         const passed = (line: Message) => came !== undefined && line.seq <= mark
           && (line.seq <= (came.seqs[chat.id] ?? 0) || (came.first && line.createdAt <= came.at)
             || ranges.some(([from, to]) => line.seq >= from && line.seq <= to));
-        const missed = came ? linesOf(chat.unread).filter(passed) : [];
+        const whose = place && whoseUnread(s.db, place, chat.unread);
+        const passedOver = (line: Pick<Message, 'id' | 'seq' | 'createdAt'>) => whose?.(line) === 'passed';
+        const missed = came ? linesOf(chat.unread).filter((line) => passed(line) && whose?.(line) !== 'read') : [];
         // An unsure peer paged every confirmed read id. Its first page's time is
         // only a cursor, never evidence that a line only this PC holds was read.
         const since = chat.unsure !== undefined && chat.moreRead ? -1 : chat.since ?? -1;
@@ -360,13 +364,11 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
         const early = linesOf(set?.early ?? []);
         // The part that stays is given its first line by its place, which names the read ones after it; the mark waits before
         // that line, so that it is still unread when the part ends first. All lines after `set.to` are unread.
-        const place = placed.get(chat.id);
-        const whose = place && whoseUnread(s.db, place);
-        const passedOver = (line: Pick<Message, 'id' | 'seq' | 'createdAt'>) => whose?.(line) === 'passed';
         const later = place && set ? s.db.all<{ id: string; seq: number; createdAt: number }>(
           'SELECT id, seq, created_at AS createdAt FROM messages WHERE conversation_id = ? AND seq > ?', [chat.id, set.to]).filter(passedOver) : [];
-        const parts = early.find((line) => whose?.(line) === 'part')?.seq;
-        const to = parts === undefined ? set?.to : parts - 1;
+        const parts = early.find((line) => ['part', 'read'].includes(whose?.(line) ?? ''))?.seq;
+        const left = late && place !== undefined; // the place moves the mark after this
+        const to = left ? undefined : parts === undefined ? set?.to : parts - 1;
         if (to !== undefined && late) s.chats.markRead(chat.id, agentId, to);
         else if (to !== undefined && convs.setRead(chat.id, agentId, to)) {
           // If we wound a guessed mark back, a turn that reads those lines now is a real read.
@@ -378,12 +380,13 @@ export function takeReads(s: RuntimeServices, agentId: string, wire: unknown, { 
           s.bus.emit('conversation.upserted', s.chats.summary(chat.id));
         }
         if (arrival && chat.unsure !== undefined) (arrival.returned ??= []).push(chat.id);
-        const lines = [...missed, ...early.filter((line) => parts === undefined || line.seq < parts || passedOver(line)),
+        const lines = [...missed, ...early.filter((line) => passedOver(line) || (!left && (parts === undefined || line.seq < parts))),
           ...linesOf(later.map((line) => line.id))];
         if (!lines.length) continue;
         const members = s.chats.members(chat.id).filter((member) => !member.leftAt);
         const other = members.length === 2 ? members.find((member) => member.memberId !== agentId)?.memberId : undefined;
-        const target = lines.findLast((line) => meant(agentId, line, other));
+        // A line of the part's that has not rung there is no reason for a turn of the main part.
+        const target = lines.findLast((line) => meant(agentId, line, other) && (whose?.(line) !== 'part' || place!.open.includes(line.id)));
         unseen.push({ id: chat.id, lines, ...(target ? { target } : {}) });
       } catch (error) { certain = false; failed(error, chat.id); } // the other chats go on
     }

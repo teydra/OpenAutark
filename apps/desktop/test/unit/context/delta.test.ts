@@ -161,6 +161,25 @@ test('2.1.34: a person\'s unseen line older than CHAT_DAYS comes too, with the t
   assert.equal(delta.lastSeq, last.seq);
 });
 
+test('lines a part has read already (`came`) take no room: however many stand after an unread one, it comes, with the text of its file', async () => {
+  for (const [by, count] of [['a colleague', 70], ['people', 130]] as const) {
+    const f = setup();
+    const pdf = hex('c');
+    addFile(f.db, pdf, 'hall.pdf', 'application/pdf');
+    const author = by === 'people' ? 'human' : f.manager.id;
+    const send = (body: string, attachments: Attachment[] = []) => { f.clock.advance(60_000); return f.chats.send({ conversationId: f.group.id, body, authorId: author, attachments }); };
+    const unread = send('Is the hall free?', [attachment(pdf, 'hall.pdf', 'application/pdf')]);
+    const came = Array.from({ length: count }, (_, i) => send(`Read ${i}`));
+    const input = { conversationId: f.group.id, sinceSeq: unread.seq - 1, came: came.map((line) => line.id) };
+    await f.context.prepare({ agentId: f.vid.id, ...input });
+    const delta = f.context.delta({ agent: f.vid, ...input });
+    assert.ok(delta.text.includes('Is the hall free?') && delta.text.includes('Extracted PDF text'), `${by}: ${delta.text}`);
+    assert.ok(!delta.text.includes('Read '), `${by}: none of the read ones`);
+    assert.ok(!delta.text.includes('Older unseen'), `${by}: nothing was left out`);
+    assert.equal(delta.lastSeq, came.at(-1)?.seq, `${by}: the cursor passes them`);
+  }
+});
+
 test('2.1.34: an agent added to an old chat does not get the people\'s lines from before it joined', () => {
   const f = setup();
   const late = f.org.add(agent('ag_late', 'Lia'));
