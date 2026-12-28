@@ -50,7 +50,7 @@ ORDERS = ('call', 'calls', 'not the first', 'unnamed')  # what is asked for here
 def faults(case, events, waits=()):
     """What is wrong in any take, also in one that does not count for its case: words of another case in what left the phone or waits on it,
     and a call that became something written."""
-    own, wrong = ' '.join(part for part in case['parts'] if isinstance(part, str)) if case.get('parts') else '', []
+    own, wrong = ' '.join(part for part in [*case['parts'], *(case.get('answer') or [])] if isinstance(part, str)) if case.get('parts') else '', []
     sent = [one for one in deeds(events) if one['kind'] != 'call']
     for text in [one['text'] for one in sent] + [text for _, text in waits]:
         alien = [found.group(0) for found in (re.search(mark, text, re.I) for mark in MARKS if not re.search(mark, own, re.I)) if found]

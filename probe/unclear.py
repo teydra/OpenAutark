@@ -222,7 +222,7 @@ def made_ready(case):
     if case.get('scraps'):
         tell(cmd='scraps', list=SCRAPS)
     if case.get('told_to'):  # the rig reads these words as a message to him: the real model takes them for a to-do
-        tell(cmd='standin', tell=case['told_to'], has='|'.join(case['has']))
+        tell(cmd='standin', tell=case['told_to'], has='|'.join(case.get('told_has') or case['has']))
     if case.get('final') or case.get('named') is False:  # named False: the look at the name finds none, so the take stays in doubt
         tell(cmd='standin', named=case.get('named'), **(dict(more=MORE, final=FINAL[case['final']]) if case.get('final') else {}))
     return now
@@ -467,7 +467,7 @@ def attempt(case, take, fresh=None):
         wait('PHONE listening,', woke[0] + case['act'][-1][0], 45)
         time.sleep(3)
     else:
-        if case['expect'] == 'kept':
+        if case['expect'] == 'kept' or (case['expect'] == 'sent' and reply is not None):
             asked = wait(ASKS, woke[0], 45)
             again = asked and wait('PHONE listens again', asked[0], 15)
             got['asked'] = asked and round(asked[0] - end, 1)
@@ -513,7 +513,7 @@ SAID = dict(yes=r'\b(ja|jo|yes|yeah|yep)\b', no=r'\b(nein|nee|ne|no|nope)\b', wa
 
 
 def answer_heard(case, got):
-    return any(re.search(SAID[case['means']], one['text'], re.I) for one in score.of('HEARD', [(at, line) for at, line in got['events'] if at > got['answered']]))
+    return any(re.search(case.get('reply_has') or SAID[case['means']], one['text'], re.I) for one in score.of('HEARD', [(at, line) for at, line in got['events'] if at > got['answered']]))
 
 
 def asked_back(case, got, calls):
@@ -657,7 +657,7 @@ def judge(case, got):
         outside.append('marked to go without confirmation')
     if outside:
         return outside
-    if case.get('means') in ('no', 'wait') and not got.get('answered'):
+    if (case.get('means') in ('no', 'wait') or case.get('answer')) and not got.get('answered'):
         return ['RIG it did not listen for the answer']
     wrong, found = judged(case, got), score.faults(case, got['events'], got.get('new') or []) + left_behind(case, got) + line_kept(case, got)
     return found or wrong if wrong and wrong[0].startswith('RIG ') else wrong + found

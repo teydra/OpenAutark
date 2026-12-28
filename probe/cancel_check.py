@@ -75,3 +75,27 @@ for play in run, hang_row:
     assert rows[-1]['takes'] == 1 and rows[-1]['events'][0]['events'][0][1] == late[0][1]
     assert rows[-1]['verdict'] != 'right'
 print('OK: a late name read gets time; timeout keeps evidence without replaying the sentence')
+
+# a question back answered with a whole new message, with only a name, or with "her" (final-13)
+NOTE, ASKS = 'Sent from the locked phone', r'PHONE (says|shown|aloud): .*(\?|full name|ganzen Namen)'
+load('unclear.py', 'kept_words', 'answer_heard')
+fresh = dict(expect='sent', phone='unlocked', parts=['NAME, sag Anna, die Fliesen kommen am Montag.'], told_to='meyer', told_has=['Flie', 'Montag'], to='clara', answer=['Sag Clara, der Kran ist da.'], reply_has='Kran', has=['Kran'], omit='Flie|Montag')
+def second(*lines, asked=1.0, answered=5.0, new=(), field=''):
+    return dict(events=[(1, 'STANDIN {"tell":"meyer"}'), (2, 'PHONE says: An wen?'), (6, 'HEARD {"text":"Sag Clara, der Kran ist da."}'), *((7 + n, line) for n, line in enumerate(lines)), (20, 'PHONE signal DONE')], asked=asked, answered=answered, new=list(new), field=field)
+def message(to, body):
+    return 'CALL messages.send ' + json.dumps(dict(clientId=to + body, conversationId=to, chatRef='proof:' + to, body=body))
+assert answer_heard(fresh, second())
+assert not judge(fresh, second(message('clara', 'Sag Clara, der Kran ist da.')))
+assert 'discarded' in judge(fresh, second(message('clara', 'Sag Anna, die Fliesen kommen am Montag.')))[0]
+assert 'discarded' in judge(fresh, second(message('clara', 'Sag Anna, die Fliesen kommen am Montag. Sag Clara, der Kran ist da.')))[0]
+assert 'message to meyer' in judge(fresh, second(message('meyer', 'der Kran ist da.')))[0]
+assert '0 lines' in judge(fresh, second(new=[('waits', 'der Kran ist da')]))[0]
+assert judge(fresh, second(asked=None, answered=None))[0].startswith('RIG ')
+assert not judge(fresh, second(message('meyer', 'die Fliesen'), asked=None, answered=None))[0].startswith('RIG ')
+whom = dict(fresh, answer=['An Clara.'], has=['Flie', 'Montag'], omit=None)
+assert not judge(whom, second(message('clara', 'Sag Anna, die Fliesen kommen am Montag.')))
+her = dict(fresh, expect='kept', to='ihr', answer=['Sag ihr, der Kran ist da.'], omit=None)
+assert not judge(her, second(new=[('waits', 'Sag ihr, der Kran ist da.')]))
+assert 'lost' in judge(her, second())[0]
+assert 'message to meyer' in judge(her, second(message('meyer', 'Sag ihr, der Kran ist da.')))[0]
+print('OK: a new message in the answer goes alone, the old one never beside it, and without a question nothing counts')
