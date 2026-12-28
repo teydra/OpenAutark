@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { END_WORD } from '../../../src/shared/model/call-spoken.ts';
 import { readHotword, setHotword, setHotwordAlways, setHotwordLocked } from '../../../src/ui/lib/hotword.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { SECTIONS } from '../../../src/ui/settings/sections.ts';
+import { pagesAt, searchSections } from '../../../src/ui/settings/sections.ts';
 
 const open: MessagePort[] = [];
 afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.close(); });
@@ -66,6 +66,8 @@ test('the end word people are told on the phone is the one the PC hears', () => 
   assert.equal(word.toLowerCase(), END_WORD);
 });
 
-test('Settings search does not lead to General for it: the bubble on the phone has the switches', () => {
-  assert.deepEqual(SECTIONS.filter((section) => section.keywords.some((word) => /hey autark|wake word/.test(word))), []);
+test('Hey Autark finds Moonwalk and the PC switch, not General on a phone where the bubble has the switches', () => {
+  const hits = (place: 'away' | 'pc') => searchSections('Hey Autark', pagesAt(place)).map(page => page.id).sort();
+  assert.deepEqual(hits('away'), ['moonwalk', 'pc']);
+  assert.deepEqual(hits('pc'), ['general', 'moonwalk']);
 });
