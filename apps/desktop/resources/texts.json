@@ -1131,8 +1131,8 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 4,
-   "sha256": "fe095ef7e9fb1c6fd10033d119a797b0784825f8c200802513d0908a29b6ce8d",
+   "v": 5,
+   "sha256": "0839c2e6827a50939b80fb2114239515a6a7c4b4caab23a84b969a18509272dd",
    "minApp": "0.3.76",
    "uses": [
     "agents.update",
