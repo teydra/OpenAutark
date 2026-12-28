@@ -1,6 +1,6 @@
 // Owns: host checks of "Hey Autark" around its listener (task 2.1.29, 19.12.2026) – the words leave the take's text in the
 // spellings recognizers write, and nothing else does – and the wiring: the switch is the phone's own (Hotword, the bubble's
-// preferences, off by default), the page sets and hears it (NativePort 'hotword'), the service holds the microphone for it
+// preferences, off by default), the page can only ask whether it is ready, the service holds the microphone for it
 // (KeepAlive.hotword), no recognizer of the phone is in it, and the bubble hands the listener's microphone to the take, answers
 // on the screen and lets go of it before it opens another (TodoButton). WakeEarTest has the handover itself, WordEarTest the
 // hearing. Never: a device test (microphone, battery).
@@ -278,7 +278,11 @@ public final class WakeWordTest {
             check(!code.contains("http") && !code.contains("UseLink") && !code.contains("FileOutputStream"), file + ": nothing goes out or is kept before the words");
         }
         String port = source("app/src/main/java/com/teydralab/autark/android/NativePort.java");
-        check(!port.contains("\"hotword\"") && !port.contains("Hotword"), "the page has no row for it: the bubble has the only switches (23.12.2026)");
+        String hey = part(port, "case \"bubble.hey\": {", "\n            }");
+        check(hey.contains("Hotword.available(activity)") && hey.contains(".put(\"ready\", com.teydralab.autark.android.phoneuse.Hotword.ready(activity))"),
+                "the page may ask whether Hey Autark is ready on a supported phone");
+        check(!port.contains("\"hotword\"") && !port.replace("Hotword.available(activity)", "").replace("Hotword.ready(activity)", "").contains("Hotword"),
+                "readiness only: the bubble still has the only switch");
         check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java").contains("quickRow(Hotword.row(service), this::toggleHotword, true)")
                 && !source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java").contains("alwaysRow"), "its one switch stands in the bubble (24.12.2026)");
         check(hotword.contains("return on(context) && BubbleLock.shows(BubbleSettings.choice(place(context)), true);"), "on the locked phone unless the bubble's choice for it is Off");
