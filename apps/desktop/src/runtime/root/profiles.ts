@@ -47,10 +47,17 @@ export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[
   });
 }
 
-/** When the person last gave this name; undefined: it is from before this was kept, or from their first company. */
-export function namedAt({ companies }: App, id: string): number | undefined {
+function saved({ companies }: App, id: string): { namedAt?: unknown; noPhoto?: unknown } {
   const file = companies && profileFile(companies.dir, id);
-  const at: unknown = file && existsSync(file) ? readJson(file).namedAt : undefined;
+  return file && existsSync(file) ? readJson(file) : {};
+}
+
+/** The person took their picture away here: another device's does not fill that place. */
+export const photoRemoved = (app: App, id: string): boolean => saved(app, id).noPhoto === true;
+
+/** When the person last gave this name; undefined: it is from before this was kept, or from their first company. */
+export function namedAt(app: App, id: string): number | undefined {
+  const at = saved(app, id).namedAt;
   return Number.isSafeInteger(at) && (at as number) > 0 ? at as number : undefined;
 }
 
@@ -61,8 +68,22 @@ function save(app: App, id: string, before: string, name: string, photo?: string
   const result = profile(id, name.trim(), photo, photoOf);
   const last = namedAt(app, id);
   const at = result.name === before.trim() ? last : Math.max(Date.now(), (last ?? 0) + 1);
-  writeAtomic(profileFile(app.companies!.dir, id), JSON.stringify({ ...result, ...(at ? { namedAt: at } : {}) }));
+  write(app, result, at, photo === null || photoRemoved(app, id));
   return result;
+}
+
+function write(app: App, card: LocalProfile, at: number | undefined, removed: boolean): void {
+  const more = { ...(at ? { namedAt: at } : {}), ...(removed && !card.photo ? { noPhoto: true } : {}) };
+  writeAtomic(profileFile(app.companies!.dir, card.id), JSON.stringify({ ...card, ...more }));
+}
+
+/** The person's name from another device of theirs, with the date it has there; without `photo` the thumbnail here stays.
+ * Which one is later: person/companies/profile.ts. The companies here follow (followProfile). */
+export function takeProfile(app: App, name: string, at: number | undefined, photo?: string): void {
+  check(name, photo);
+  const own = localProfile(app);
+  if (!own) throw new WorkforceError('unavailable', 'No profile on this PC.');
+  write(app, profile(own.id, name, photo ?? own.photo, photo ? undefined : own.photoOf), at, photoRemoved(app, own.id));
 }
 
 const NO_RECORD = 'The record of this PC\'s profiles cannot be read. Nothing was changed.';
