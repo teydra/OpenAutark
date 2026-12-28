@@ -140,7 +140,7 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   refuseOnMemberPc(services, patch); // 2.1.83: on a member's PC the section but pcUse, and the company note, are a CEO's word (security/pc-security.ts)
   const by = actorOf(ctx.scope, { person: () => services.settings.get().profile.name || 'The owner', agent: (agentId) => services.org.get(agentId)?.name });
   const mode = securityOf(services.settings.get()).mode;
-  const update = () => actingAs(by, patch, () => services.settings.update(patch));
+  const update = (home = false) => actingAs(by, patch, () => services.settings.update(patch, { whole: home }));
   const updated = patch.onboarding?.step === 'done' ? leaveHome(services.db, update) : update();
   if (securityOf(services.settings.get()).mode !== mode) endFullAutark(services, services.clock.now()); // it was signed for the mode before
   return settingsReply(updated, ctx.scope);

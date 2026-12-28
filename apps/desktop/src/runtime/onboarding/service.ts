@@ -64,7 +64,7 @@ export class Onboarding {
       if (home) noteStart(s.db, s.host.app.dataDir, s.clock.now());
       // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
       // before its first Start. Never seed the shared user setting with a question in place of a real answer.
-      s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
+      s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }, { whole: home }); // only the Trust AI greeting asks about the devices
       s.log.info('first run done', { managerId, conversationId });
       return { conversationId };
     };
@@ -91,17 +91,25 @@ export class Onboarding {
 
 /**
  * The settings file says "done" and the rows of that Start were taken back (start-attempt.ts): makes them now, all or none, and
- * says whether it did. Only for a company this PC founded: another one's come from its PCs. A folder from before homes has its
+ * says how it went; undefined: there was nothing to make. After 'failed' nothing else may make the Manager: with him alone the
+ * greeting would never come. Only for a company this PC founded: another one's come from its PCs. A folder from before homes has its
  * Manager and his empty chat before any Start: there the first words and the meeting are missing. Where somebody has gone on
- * without them since, that Start is over.
+ * without them since, only the meeting still comes, and that Start is over.
  */
-export function resumeStart(s: RuntimeServices): boolean {
-  if (!userHomes.on || s.host.noScreen || s.settings.get().onboarding.step !== 'done' || askedStart(s) === 'join') return false;
+export function resumeStart(s: RuntimeServices): 'made' | 'failed' | undefined {
+  if (!ownDone(s)) return undefined;
   const { dataDir } = s.host.app;
-  const id = startTakenBack(s.db, dataDir);
-  if (id === undefined || !foundedHere(s.db) || (s.org.list({ includeArchived: true }).length && !(managerAgent(s.org.list()) && untouched(s)))) {
+  const id = owed(s);
+  if (id === undefined) {
+    try {
+      // Somebody wrote to the Manager of an older folder before its Start was made up for: too late for a greeting, but the meeting is still missing.
+      if (startTakenBack(s.db, dataDir) !== undefined && foundedHere(s.db) && managerAgent(s.org.list()) && !hadCompanyRoom(s)) s.db.tx(() => createCompanyRoom(s));
+    } catch (error) {
+      s.log.warn('could not make the meeting of the first run', { error: String(error) });
+      return undefined; // asked again at the next start
+    }
     forgetStart(s.db, dataDir);
-    return false;
+    return undefined;
   }
   try {
     const { managerId, conversationId } = s.db.tx(() => {
@@ -112,11 +120,23 @@ export function resumeStart(s: RuntimeServices): boolean {
     });
     forgetStart(s.db, dataDir);
     s.log.info('first run finished after it broke off', { managerId, conversationId });
-    return true;
+    return 'made';
   } catch (error) {
     s.log.warn('could not finish the first run', { error: String(error) });
-    return false;
+    return 'failed';
   }
+}
+
+/** A Start here is still to be made up for (resumeStart). */
+export const startOwed = (s: RuntimeServices): boolean => ownDone(s) && owed(s) !== undefined;
+
+const ownDone = (s: RuntimeServices): boolean =>
+  userHomes.on && !s.host.noScreen && s.settings.get().onboarding.step === 'done' && askedStart(s) !== 'join';
+
+function owed(s: RuntimeServices): string | undefined {
+  const id = startTakenBack(s.db, s.host.app.dataDir);
+  if (id === undefined || !foundedHere(s.db)) return undefined;
+  return s.org.list({ includeArchived: true }).length && !(managerAgent(s.org.list()) && untouched(s)) ? undefined : id;
 }
 
 /** Nobody has written a word and there never was a meeting: no Start was ever kept. */

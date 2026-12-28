@@ -34,7 +34,7 @@ import { companiesOf, refuseHeld, type Proven } from './find.ts';
 import { ASK_WAIT_MS, COMMIT_TTL_MS, DELIVERY_GRACE_MS, GRANT_PART, IDENTITY_FAILED, PAIR_PROTOCOL, REQUEST_TTL_MS, roleText, type Meaning } from './requests.ts';
 import { sas } from '../../shared/link/index.ts';
 import { CODE_TRIES, LAST_DIGITS_WRONG, ONLY_FOUR, againMac, judgeTyped } from './typed-code.ts';
-import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, provesCode, readTarget, refusalOf, refused, withoutNames, type Asked, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
+import { LOST, NEXT_ON, awayText, declinedText, directFirst, mayBeListed, pause, provesCode, readTarget, refusalOf, refused, withoutNames, type Asked, type ConnectInput, type JoinDeps, type Outgoing } from './join-parts.ts';
 
 const STEP_TIMEOUT_MS = 15_000;
 /** A long grant comes in pieces (requests.ts GRANT_PART), up to what openGrant takes. */
@@ -65,10 +65,19 @@ export class RemoteJoiner {
   outgoing(): RemoteOutgoing | undefined { return this.current?.view ?? this.last; }
   joining(): boolean { return this.starting || this.current !== undefined; } // also while it still looks for the company: outgoing() says nothing of it yet
 
+  /** That look alone, for a window that did not begin it itself: there is no request yet, and nothing to cancel. */
+  looking(): boolean { return this.starting && this.current === undefined; }
+
   async connect(input: ConnectInput): Promise<RemoteOutgoing> {
     if (this.starting) throw new WorkforceError('conflict', 'A request is starting already. Try again in a moment.');
     this.starting = true;
-    try { return await this.start(input); } finally { this.starting = false; }
+    try {
+      this.deps.changed();
+      return await this.start(input);
+    } finally {
+      this.starting = false;
+      if (!this.current) this.deps.changed(); // it found nothing; a request has said so itself
+    }
   }
 
   /** Cancels the open request (the other device's row closes) or closes the last outcome. */
@@ -334,7 +343,7 @@ export class RemoteJoiner {
         this.deps.log.warn('pairing wait failed', { error: errorText(error) });
         if (failures > 0 && this.deps.now() >= deadline) return this.endTold(out, 'failed', awayText(out)); // the first question after a break goes out past the end too
         failures++;
-        await this.pause(Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
+        await pause(this.deps.timers, Math.min(againIn(failures, PACE.link), Math.max(0, deadline - this.deps.now())), out.abort.signal);
         continue;
       }
       const missed = failures > 0; // an answer may have got lost before this one
@@ -351,7 +360,7 @@ export class RemoteJoiner {
       if (reply.status === 'accepted') return this.accepted(out, reply);
       if (reply.status === 'declined') return this.end(out, 'declined', declinedText(out, reply.reason));
       if (reply.status !== 'pending') return missed && reply.status === 'expired' && mayBeListed(out) ? this.endTold(out, 'failed', LOST) : this.endTold(out, 'expired', 'Nobody accepted it in time.');
-      if (this.deps.now() - started < 1_000) await this.pause(3_000, out.abort.signal); // an early answer never spins
+      if (this.deps.now() - started < 1_000) await pause(this.deps.timers, 3_000, out.abort.signal); // an early answer never spins
     }
   }
 
@@ -392,7 +401,7 @@ export class RemoteJoiner {
         if (out.abort.signal.aborted) return undefined;
         this.deps.log.warn('pairing answer: a piece did not come', { part, of: parts, error: errorText(error) });
         if (++tries >= PART_TRIES) return undefined;
-        await this.pause(PART_PAUSE_MS, out.abort.signal);
+        await pause(this.deps.timers, PART_PAUSE_MS, out.abort.signal);
       }
     }
     return sealed;
@@ -415,15 +424,6 @@ export class RemoteJoiner {
     out.release = undefined;
     if (this.current === out) this.current = undefined;
     this.deps.log.info('pairing request ended', { id: out.view.id, status });
-  }
-
-  private pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const done = () => { signal.removeEventListener('abort', done); this.deps.timers.clear(handle); resolve(); };
-      const handle = this.deps.timers.set(done, ms);
-      signal.addEventListener('abort', done, { once: true });
-    });
   }
 
   // ---------------------------------------------------------------- transport

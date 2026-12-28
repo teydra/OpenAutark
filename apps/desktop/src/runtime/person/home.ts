@@ -7,7 +7,7 @@
 // (onboarding/user-home.ts).
 
 import { folderKind } from '../../host/home-folder.ts';
-import { readHome, writeHome, type HomeBegin, type UserHome } from '../../host/user-home.ts';
+import { markIn, writeHome, type HomeBegin, type UserHome } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { userHomes, type MyIdHome } from '../../shared/model/my-id.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -18,7 +18,9 @@ import type { MyIdService } from './service.ts';
 
 /** The mark goes before a company can begin, so while it stands and the folder cannot be read for a moment, it still counts. */
 function markOf(dir: string): UserHome | undefined {
-  return userHomes.on && folderKind(dir) !== 'company' ? readHome(dir) : undefined;
+  if (!userHomes.on || folderKind(dir) === 'company') return undefined;
+  // Not readable just now: whether there is a home is then not known, and the screens ask again.
+  try { return markIn(dir); } catch { throw new WorkforceError('unavailable', 'This device could not read who uses it. Try again.'); }
 }
 
 export function homeHere(app: App): MyIdHome | undefined {

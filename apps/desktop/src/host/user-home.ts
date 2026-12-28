@@ -31,16 +31,20 @@ const LARGEST = 1024;
 
 /** The mark in the folder `dir`, read right now; undefined: this is no home. An unknown `begin` counts as absent. */
 export function readHome(dir: string): UserHome | undefined {
+  try { return markIn(dir); } catch { return undefined; }
+}
+
+/** The same, but it throws when the file cannot be read just now: that is no word about what stands in it. */
+export function markIn(dir: string): UserHome | undefined {
+  const file = path.join(dir, USER_HOME_FILE);
+  const found = again(() => lstatSync(file, { throwIfNoEntry: false }));
+  if (!found?.isFile() || found.size > LARGEST) return undefined;
+  const text = again(() => readFileSync(file, 'utf8'));
   try {
-    const file = path.join(dir, USER_HOME_FILE);
-    const found = again(() => lstatSync(file));
-    if (!found.isFile() || found.size > LARGEST) return undefined;
-    const { version, user, begin } = JSON.parse(again(() => readFileSync(file, 'utf8')));
+    const { version, user, begin } = JSON.parse(text);
     if (version !== 1 || typeof user !== 'string' || !personId(user)) return undefined;
     return { user, ...(begin === 'new' || begin === 'connect' ? { begin } : {}) };
-  } catch {
-    return undefined;
-  }
+  } catch { return undefined; }
 }
 
 export const isHome = (dir: string): boolean => readHome(dir) !== undefined;

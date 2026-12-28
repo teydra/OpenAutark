@@ -64,7 +64,7 @@ export function homePc(t: TestContext) {
     const heard = new Set<() => void>();
     const s = {
       db, host: { app: { ...app(n), start: flags.start }, noScreen: flags.noScreen },
-      settings: { get: () => ({ onboarding: { step } }) },
+      settings: { get: () => ({ onboarding: { step } }), keepWhole: () => {} },
       bus: { on: (_event: string, run: () => void) => { heard.add(run); return () => { heard.delete(run); }; } },
     } as unknown as Pick<RuntimeServices, 'db' | 'host' | 'settings' | 'bus'>;
     startHome(s);

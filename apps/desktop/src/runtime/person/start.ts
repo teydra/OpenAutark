@@ -146,7 +146,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       // Without a company yet, the user who was just made here is alone by his own word.
       alone: () => {
         if (kind !== 'electron') return false;
-        const home = homeHere(app);
+        let home: ReturnType<typeof homeHere>;
+        try { home = homeHere(app); } catch { return false; } // not known just now: nothing begins by itself
         if (home) return home.begin === 'new' && !!home.name;
         const { companies, incomplete } = mine();
         return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));

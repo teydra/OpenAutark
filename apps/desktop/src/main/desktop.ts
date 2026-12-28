@@ -34,7 +34,7 @@ import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
 import { callWindows } from './call-windows.ts';
 import { pluginLooks } from './plugin-look-window.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
-import { homeWait } from './home-wait.ts';
+import { companySeen, homeWait } from './home-wait.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
@@ -339,7 +339,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- window
   const users = localUsersWindow(hiddenElectron, { enabled: LOCAL_USERS_ON, testMode, companies, link, preload: paths.localUsersPreload, controller: () => localUsersController(link.rpc) });
   const mainWindow = new MainWindow({
-    paths, title: title(), localUsers: !!users,
+    paths, title: title(), localUsers: !!users, company: () => companySeen(paths.data),
     closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
