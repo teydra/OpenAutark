@@ -4,12 +4,14 @@
 // Never: touches by itself. The app finds the thing again right before the touch (MoonScreen.java) and says no when the
 // screen moved on. Never: judges a press (moonwalk/guard.ts), knows whose phone it is (moon-tool.ts).
 import type { MoonAnswer, MoonCall, MoonHidden, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
+import type { EyesItem } from '../../shared/model/moon-look.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
-import { coverAt, listOf, middleOf, pointOf, readScreen, type MoonNode, type MoonScreen } from './moon-screen.ts';
+import { BREAKS, held, said } from './moon-guard.ts';
+import { coverAt, listOf, middleOf, pointOf, readScreen, type MoonNode, type MoonScreen, type ScreenRead } from './moon-screen.ts';
 
 /** One step `moon` for the app. `seen` and `row` name a reading the app still holds, so the thing itself never travels back. */
 export interface MoonPhoneStep {
@@ -43,18 +45,33 @@ export interface MoonPhoneSide {
 
 const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
+const SECRET = 'a secret field, only the person fills it: stop with x and say so';
+/** In a field of one line a break is Enter, and nobody weighed that. */
+const ONE_LINE = 'takes one line: write it without a line break';
 const WHY_LENGTH = 300;
 /** The app's name for the keyboard among what lies over the app. */
 export const KEYBOARD = 'keyboard';
 /** Nothing secret is typed on a phone, and what its password fields hold never leaves it. */
 const NOTHING: MoonHidden = { learn: () => {}, typed: () => {}, known: () => [], redact: (text) => text };
 
-interface Now { screen: MoonScreen; rows: number[] }
+interface Now { screen: MoonScreen; read: ScreenRead }
 interface Reply { done: boolean; why: string; over: string; changed: boolean; screen: MoonScreen | null }
 
 const object = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? value as Record<string, unknown> : {});
 const whole = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 0);
 const words = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '');
+
+/** A model names the words of a field as it was shown them, with other marks and line ends: these are the ones that really stand there. */
+function really(text: string, old: string): string {
+  if (!old || text.includes(old)) return old;
+  const [all, part] = [held(text), held(old.replaceAll('\\n', '\n'))];
+  const at = all.indexOf(part);
+  return at < 0 || all.includes(part, at + 1) ? old : text.slice(at, at + part.length);
+}
+
+/** Is it the same field, and does Enter in it do no more than it did? */
+const sameEnter = (a: EyesItem | undefined, b: EyesItem | undefined): boolean => !!a && !!b && a.kind === 'field'
+  && JSON.stringify([a.name, a.about, a.place, a.floor, a.enter]) === JSON.stringify([b.name, b.about, b.place, b.floor, b.enter]);
 
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
@@ -70,7 +87,7 @@ export function screenOf(value: unknown): MoonScreen | null {
   const covers = (Array.isArray(raw.covers) ? raw.covers : []).slice(0, 100).flatMap((cover) => {
     const { bounds, name, from } = object(cover);
     return Array.isArray(bounds) && bounds.length === 4
-      ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: words(name, 80), ...(typeof from === 'number' ? { from: whole(from) } : {}) }] : [];
+      ? [{ bounds: bounds.map(whole) as [number, number, number, number], name: said(words(name, 80)), ...(typeof from === 'number' ? { from: whole(from) } : {}) }] : [];
   });
   return {
     id: whole(raw.id), nodes: raw.nodes.slice(0, 3000).map(nodeOf), pkg: words(raw.pkg, 200), title: words(raw.title, 300), window: whole(raw.window),
@@ -86,6 +103,8 @@ export class MoonPhone {
   private now: Now | null = null;
   /** The newest reading of the app. After a step it is not looked at yet. */
   private last: { screen: MoonScreen; changed: boolean; looked: boolean } | null = null;
+  /** The thing used last since the last look: the guard weighs Enter for it, as the page class does (browser/moon-page.ts). */
+  private hand: number | null = null;
 
   constructor(side: MoonPhoneSide) { this.side = side; }
 
@@ -121,16 +140,20 @@ export class MoonPhone {
 
   private view(screen: MoonScreen | null): MoonView {
     if (!screen) throw new Error('The phone did not show its screen.');
-    const { read, rows } = readScreen(screen);
-    this.now = { screen, rows };
+    // A place no job works in is not read either: what a payment sheet or a question of Android says stays on the phone.
+    const closed = this.side.closed?.(screen.pkg);
+    const read = readScreen(closed ? { ...screen, nodes: [], title: '' } : screen);
+    if (closed) read.read.lines = [[closed]];
+    this.now = { screen, read };
+    this.hand = null;
     if (this.last) this.last.looked = true;
-    return this.looks.view(read, null, NOTHING, { pending: false });
+    return this.looks.view(read.read, null, NOTHING, { pending: false });
   }
 
   private async send(step: MoonPhoneStep): Promise<Reply> {
     this.last = null; // whatever comes of it, the reading before is over
     const raw = object(await this.side.step(step));
-    const reply = { done: raw.done === true, why: words(raw.why, 40), over: words(raw.over, 80), changed: raw.changed === true || raw.why === 'gone' || raw.why === 'changed', screen: screenOf(raw.screen) };
+    const reply = { done: raw.done === true, why: words(raw.why, 40), over: said(words(raw.over, 80)), changed: raw.changed === true || raw.why === 'gone' || raw.why === 'changed', screen: screenOf(raw.screen) };
     if (step.act && !reply.done && !reply.why) throw new Error('The phone gave no readable answer; the step may have taken effect.');
     if (reply.screen) this.last = { screen: reply.screen, changed: reply.changed, looked: false };
     return reply;
@@ -138,7 +161,7 @@ export class MoonPhone {
 
   // ---- acting ----
 
-  private row(n: number | undefined): number { return (n !== undefined && this.now?.rows[this.looks.thing(n)?.i ?? -1]) || 0; }
+  private row(n: number | undefined): number { return (n !== undefined && this.now?.read.rows[this.looks.thing(n)?.i ?? -1]) || 0; }
   private node(n: number | undefined): MoonNode | undefined { return n !== undefined && this.looks.thing(n) ? this.now?.screen.nodes[this.row(n)] : undefined; }
 
   private async act(step: MoonStep, seen: number): Promise<string | null> {
@@ -154,10 +177,11 @@ export class MoonPhone {
     const free = step.do === 'write' || step.do === 'key';
     if (!free && screen !== now.screen) return CHANGED;
     if (n !== undefined && !this.looks.thing(n)) return `${n} is not on this page`;
-    const ask = free ? this.keys(step, screen) : this.touch(step, now.screen);
+    const ask = free ? this.keys(step, screen, now) : this.touch(step, now);
     if (typeof ask === 'string') return ask;
     const reply = await this.send({ ...ask, seen: screen.id });
     if (!reply.done) return this.whyNot(reply, n);
+    if (n !== undefined && (step.do === 'press' || ask.act === 'text')) this.hand = n;
     return ask.act === 'scroll' && reply.screen && !reply.changed ? NO_MORE : null;
   }
 
@@ -169,23 +193,35 @@ export class MoonPhone {
       await this.side.open(app);
       return null;
     } catch (error) {
-      return (error instanceof Error ? error.message : String(error)).slice(0, WHY_LENGTH);
+      return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, WHY_LENGTH);
     }
   }
 
   /** What goes to the cursor or to the screen as a whole. */
-  private keys(step: MoonStep, screen: MoonScreen): MoonPhoneStep | string {
+  private keys(step: MoonStep, screen: MoonScreen, now: Now): MoonPhoneStep | string {
     const row = screen.nodes.findIndex((node) => node.focused && node.edit);
     if (step.do === 'write') {
       if (row < 0) return 'no field is chosen: write with t and its number';
-      return screen.nodes[row]?.password ? 'the cursor stands in a secret field, only the person fills it: stop with x and say so' : { act: 'text', row, mode: 'add', text: step.text ?? '' };
+      const text = step.text ?? '';
+      if ((screen === now.screen ? now.read : readScreen(screen)).secrets.has(row)) return `the cursor stands in ${SECRET}`;
+      return BREAKS.test(text) && !screen.nodes[row]?.lines ? `the field with the cursor ${ONE_LINE}` : { act: 'text', row, mode: 'add', text };
     }
     const { last: key, held } = readKey(step.keys ?? '');
     if (held) return `a phone has no key ${step.keys ?? ''}`;
-    if (key === 'enter') return row < 0 ? 'no field is chosen: press the thing itself' : { act: 'enter', row };
+    if (key === 'enter') return row < 0 ? 'no field is chosen: press the thing itself' : this.enters(step.n, row, screen, now) ? { act: 'enter', row } : CHANGED;
     if (key === 'pageup' || key === 'pagedown') return this.scroll(screen, null, key === 'pageup');
     if (key === 'esc') return screen.front || screen.covers?.some((cover) => cover.name === KEYBOARD) ? { act: 'back' } : 'nothing lies in front that could be closed; b goes back';
     return `a phone has no key ${step.keys ?? ''}`;
+  }
+
+  /** Is the cursor in the field Enter was weighed for? An app can move it by itself, and what stands beside a field can change as it is written in. */
+  private enters(n: number | undefined, row: number, screen: MoonScreen, now: Now): boolean {
+    const { rows, read: { items, focus } } = now.read;
+    const by = n ?? this.hand;
+    const at = by === null ? focus : this.looks.thing(by)?.i ?? -1;
+    if (screen === now.screen) return items[at]?.kind === 'field' && rows[at] === row;
+    const { read, rows: newer } = readScreen(screen);
+    return sameEnter(items[at], read.items[newer.indexOf(row)]);
   }
 
   private scroll(screen: MoonScreen, row: number | null, up: boolean): MoonPhoneStep | string {
@@ -193,7 +229,7 @@ export class MoonPhone {
     return list < 0 ? NO_MORE : { act: 'scroll', row: list, up };
   }
 
-  private touch(step: MoonStep, screen: MoonScreen): MoonPhoneStep | string {
+  private touch(step: MoonStep, { screen, read }: Now): MoonPhoneStep | string {
     const n = step.n;
     if (step.do === 'back') return { act: 'back' };
     if (step.do === 'scroll') return this.scroll(screen, n === undefined ? null : this.row(n), step.up === true);
@@ -209,9 +245,11 @@ export class MoonPhone {
       }
       case 'type': case 'add': case 'change': {
         if (!node?.edit) return `${n} "${name}" is no field to write in`;
-        if (node.password) return `${n} "${name}" is a secret field, only the person fills it: stop with x and say so`;
+        if (read.secrets.has(row)) return `${n} "${name}" is ${SECRET}`;
+        const text = step.text ?? '';
+        if (BREAKS.test(text) && !node.lines) return `${n} "${name}" ${ONE_LINE}`;
         const mode = step.do === 'type' ? 'set' : step.do;
-        return { act: 'text', row, mode, text: step.text ?? '', ...(mode === 'change' ? { old: step.old ?? '' } : {}) };
+        return { act: 'text', row, mode, text, ...(mode === 'change' ? { old: really(node.text ?? '', step.old ?? '') } : {}) };
       }
       case 'drag': {
         const to = step.to;

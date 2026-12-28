@@ -266,6 +266,15 @@ public final class MoonStepTest {
         secret.page.get(0).password = true;
         refused("text", secret, () -> { }, "act", "text", "row", 1, "mode", "set", "text", "1234");
 
+        for (String end : List.of("\n", "\r", "\u000B", "\u0085", "\u2028", "\u2029")) { // in a field of one line a break is Enter
+            Phone line = new Phone(MoonFake.field("Message", null, 0, 0, 1000, 100));
+            refused("text", line, () -> { }, "act", "text", "row", 1, "mode", "set", "text", "hi" + end);
+            equal(List.of(), line.did);
+        }
+        Phone page = new Phone(MoonFake.field("Message", null, 0, 0, 1000, 100));
+        page.page.get(0).lines = true;
+        equal(true, page.after(() -> { }, "act", "text", "row", 1, "mode", "set", "text", "hi\nyou").get("done"));
+
         Phone moved = new Phone(MoonFake.field("Message", null, 0, 1800, 1000, 1900));
         equal(true, moved.after(() -> { moved.page.get(0).bounds = new int[] {0, 1000, 1000, 1100}; moved.keyboard = 1200; },
                 "act", "text", "row", 1, "mode", "set", "text", "hi").get("done"));

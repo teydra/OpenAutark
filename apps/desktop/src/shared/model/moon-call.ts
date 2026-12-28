@@ -48,7 +48,7 @@ export type MoonCall =
 export const MOON_OPS: readonly MoonCall['op'][] = ['begin', 'look', 'settle', 'do', 'aim', 'go', 'find', 'size', 'end'];
 
 /** One thing of a look: its number, its place in the page's list, and what stands about it. */
-export interface MoonThing { n: number; i: number; kind: string; state: string; name: string; what: string; how: string; to: string; enter: unknown }
+export interface MoonThing { n: number; i: number; kind: string; state: string; name: string; what: string; how: string; to: string; enter: unknown; floor?: 'final' | 'money' }
 
 /** One look at the page as text. */
 export interface MoonView {

@@ -13,6 +13,8 @@ export interface EyesItem {
   kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
   /** Tells it from its like in its number, and is never shown: "Add" beside Tea keeps its number, "Add" beside Coffee never gets it. */
   place?: string;
+  /** What a press on it, or Enter in it, does at the least, by the words only its reader knows (runtime/phone/moon-guard.ts). */
+  floor?: 'final' | 'money' | null;
 }
 /** What `__moon.read()` returns. */
 export interface EyesRead {
@@ -97,7 +99,7 @@ export class MoonLooks {
       const name = safe(item.name);
       return {
         n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, what: item.about ? `${name} in "${safe(item.about)}"` : name,
-        how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe),
+        how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe), ...(item.floor ? { floor: item.floor } : {}),
       };
     });
     this.things = new Map(things.map((thing) => [thing.n, thing]));

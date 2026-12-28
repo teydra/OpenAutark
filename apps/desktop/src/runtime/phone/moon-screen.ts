@@ -1,9 +1,12 @@
 // A phone's screen as Moonwalk reads it: the rows of Android's accessibility tree become the same short numbered lines
 // as a web page does (runtime/browser/moon-eyes.ts), so one loop, one guard and one language work both.
 // Owns: which rows are things, their names, kinds and states, what stands in one line, and the point a touch goes to.
-// Never: asks a phone (moon-run.ts), gives out numbers (shared/model/moon-look.ts), judges a press (moonwalk/guard.ts).
+// Never: asks a phone (moon-run.ts), gives out numbers (shared/model/moon-look.ts), judges a press (moonwalk/guard.ts with the
+// phone's own words in moon-guard.ts; here the guard only gets all that the screen says about a thing).
 import { createHash } from 'node:crypto';
 import type { EyesItem, EyesRead } from '../../shared/model/moon-look.ts';
+import type { Floor } from '../moonwalk/guard.ts';
+import { enterFloor, held, isMessage, isSecret, isSecretId, pressFloor, RISKY, said, type PhoneThing } from './moon-guard.ts';
 import type { PhoneNode } from './uiautomator.ts';
 
 /** A row of the step `moon`: that of `ui_tree`, plus what only a worker without eyes needs to know. */
@@ -47,13 +50,15 @@ export interface ScreenRead {
   read: EyesRead;
   /** The row behind each item, by place in `read.items`. */
   rows: number[];
+  /** The rows of fields only the person fills or reads, by their name too: what they hold is in no item. */
+  secrets: ReadonlySet<number>;
 }
 
 type Kind = 'press' | 'field' | 'box' | 'pick';
 type Box = [number, number, number, number];
 interface Piece { box: Box; parts: (string | number)[] }
 /** Words on the screen, and the row they stand in. */
-interface Said { row: number; box: Box; text: string }
+interface Words { row: number; box: Box; text: string }
 
 const NAME_MAX = 140;
 const ABOUT_MAX = 40;
@@ -67,11 +72,22 @@ const AMOUNTS = /\p{Sc}?\s*\d[\d.,:]*\s*(?:\p{L}{1,3}(?!\p{L})|%|\p{Sc})?/gu;
 const GROUND = 0.6;
 const SEARCHES = /(?<!\p{L})(?:search|such(?:e|en|begriff)|durchsuchen|find|finden|filter|query)(?!\p{L})/iu;
 /** Ids that name the part, not what it does: such a thing stays without a name, and the guard treats it as unknown. */
-const PLAIN_ID = /^(?:(?:button|btn|icon|image|img|view|container|item|layout|frame|content|root|card|row|text|title|wrapper|holder|action|clickable|main|the|left|right|start|end|top|bottom|first|second)\d*|\d+| )+$/i;
+const PLAIN_ID = /^(?:(?:button|btn|icon|image|img|view|container|item|layout|frame|content|root|card|row|text|title|wrapper|holder|action|clickable|main|the|left|right|start|end|top|bottom|first|second|resource|name|obfuscated|fab|floating)\d*|\d+| )+$/i;
+/** Does an id say more than which part it is? "0_resource_name_obfuscated" and "ab1" say nothing. */
+const tells = (id: string): boolean => /\p{L}{3}/u.test(id) && !PLAIN_ID.test(id);
+/** Boxes that only note a choice. Whatever else can be on and off acts at once, like a button. */
+const TICKS = /(?:CheckBox|RadioButton|CheckedTextView|Chip)$/;
+/** The names beside a field that Enter is told with, at the most; those that cost or can't be undone always. */
+const BESIDE_MAX = 8;
 
-const tidy = (text: string | undefined): string => (text ?? '').replace(/\s+/g, ' ').trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const area = ([l, t, r, b]: Box): number => Math.max(0, r - l) * Math.max(0, b - t);
+/** Text and description of one thing: the longer one when it says the other too, else both. "OK" can be described as "Buy now". */
+function both(text = '', desc = ''): string {
+  if (!text || !desc) return text || desc;
+  const [a, b] = [text, desc].map((words) => ` ${words.toLowerCase().replace(/[\s.,;:!?…-]+/g, ' ').trim()} `) as [string, string];
+  return a.includes(b) ? text : b.includes(a) ? desc : `${text} (${desc})`;
+}
 
 /** "com.app:id/btn_sendMessage" → "btn send message". */
 export function idWords(id: string | undefined): string {
@@ -144,11 +160,17 @@ class Reader {
   private readonly items: EyesItem[] = [];
   private readonly rows: number[] = [];
   private readonly place = new Map<number, number>();
+  private readonly secrets = new Set<number>();
+  /** Words that belong to no thing: what a page says about its buttons. */
+  private loose: Words[] = [];
+  private readonly scene = { secret: false, message: false, risky: false };
   private readonly screen: MoonScreen;
+  private readonly title: string;
 
   constructor(screen: MoonScreen) {
     this.screen = screen;
-    this.nodes = screen.nodes;
+    this.title = said(screen.title);
+    this.nodes = screen.nodes.map((node) => ({ ...node, text: node.edit ? node.text ?? '' : said(node.text), desc: said(node.desc), hint: said(node.hint) }));
     this.inside = this.nodes.map(() => []);
     this.nodes.forEach((node, i) => { this.inside[node.parent]?.push(i); });
     this.kinds = this.nodes.map((node) => this.kindOf(node));
@@ -156,6 +178,7 @@ class Reader {
   }
 
   run(): ScreenRead {
+    this.look();
     this.nodes.forEach((_node, i) => { if (this.kinds[i]) { this.place.set(i, this.items.length); this.rows.push(i); this.items.push(this.item(i)); } });
     this.tellApart();
     this.items.forEach((item, at) => { if (item.kind === 'field') item.enter = this.enterOf(this.rows[at] ?? -1, item); });
@@ -169,11 +192,22 @@ class Reader {
     return {
       read: {
         binding: { route: `${screen.pkg}#${screen.window}`, values: stamp(this.items) },
-        title: tidy(screen.title), url: `app://${screen.pkg}`, ...(screen.front ? { front: true } : {}),
+        title: this.title, url: `app://${screen.pkg}`, ...(screen.front ? { front: true } : {}),
         focus: this.place.get(focused) ?? -1, lines, items: this.items,
       },
-      rows: this.rows,
+      rows: this.rows, secrets: this.secrets,
     };
+  }
+
+  /** What the whole screen says about each of its things. */
+  private look(): void {
+    this.loose = this.nodes.flatMap((node, i) => (this.kinds[i] || node.edit || !node.bounds || !this.own(i) || this.owner(i) >= 0 ? [] : [{ row: i, box: node.bounds, text: this.own(i) }]));
+    const fields = this.nodes.flatMap((_node, i) => (this.kinds[i] === 'field' ? [i] : []));
+    for (const i of fields) if (this.nodes[i]?.password || this.labels(i).some(isSecret) || isSecretId(this.id(i))) this.secrets.add(i);
+    const page = [this.title, ...this.loose.map(({ text }) => text)];
+    this.scene.secret = this.secrets.size > 0 || page.some(isSecret);
+    this.scene.message = fields.some((i) => this.writes(i));
+    this.scene.risky = /settings$/i.test(this.screen.pkg) && page.some((text) => RISKY.test(text));
   }
 
   // ---- what is a thing ----
@@ -211,8 +245,21 @@ class Reader {
 
   private own(i: number): string {
     const node = this.nodes[i];
-    if (!node || node.edit) return '';
-    return tidy(node.text) || tidy(node.desc);
+    return !node || node.edit ? '' : both(node.text, node.desc);
+  }
+
+  private id(i: number): string { return said(idWords(this.nodes[i]?.id)); }
+
+  /** All that names a field. */
+  private labels(i: number): string[] { return [this.nodes[i]?.hint ?? '', this.nodes[i]?.desc ?? '', this.before(i)].filter(Boolean); }
+
+  /** Is this field for a message? */
+  private writes(i: number): boolean { return [...this.labels(i), this.id(i)].some(isMessage); }
+
+  /** Every text and every description in a row, each as the app gives it. */
+  private texts(i: number): string[] {
+    const node = this.nodes[i];
+    return [...(!node || node.edit ? [] : [node.text ?? '', node.desc ?? ''].filter(Boolean)), ...(this.inside[i] ?? []).flatMap((child) => (this.kinds[child] ? [] : this.texts(child)))];
   }
 
   /** The words of a row and all in it that is no thing of its own, each once. */
@@ -229,17 +276,37 @@ class Reader {
     const box = this.nodes[this.switches.get(i) ?? i] ?? node;
     const off = node.enabled === false ? ' (off)' : '';
     if (kind === 'field') {
-      const name = tidy(node.hint) || tidy(node.desc) || this.before(i) || idWords(node.id);
-      const value = clip(node.text ?? '', VALUE_MAX).replace(/\n/g, '\u23CE');
-      const state = node.password ? (node.filled ? 'filled, hidden' : 'empty, secret') : value ? `"${value}"` : 'empty';
+      const name = both(node.hint, node.desc) || this.before(i) || this.id(i);
+      const value = held(clip(node.text ?? '', VALUE_MAX));
+      const state = this.secrets.has(i) ? ((node.password ? node.filled : value) ? 'filled, hidden' : 'empty, secret') : value ? `"${value}"` : 'empty';
       return { kind: 'field', name: clip(name, NAME_MAX), about: '', state: state + off };
     }
     const words = this.words(i);
-    const id = idWords(node.id);
-    const name = words[0] ?? ((kind !== 'press' && this.before(i)) || (id && !PLAIN_ID.test(id) ? `(${id})` : ''));
+    const id = this.id(i);
+    const name = words[0] ?? ((kind !== 'press' && this.before(i)) || (tells(id) ? `(${id})` : ''));
     const state = kind === 'press' ? (node.selected ? 'on' : '') : box.checked ? 'on' : 'off';
     const how = kind !== 'press' || /Tab$/.test(node.cls ?? '') ? 'tick' : words.length > 1 || this.holds(i) ? 'row' : '';
-    return { kind: kind === 'press' ? '' : kind ?? '', name: clip(name, NAME_MAX), about: '', state: (state + off).trim(), how };
+    return { kind: kind === 'press' ? '' : kind ?? '', name: clip(name, NAME_MAX), about: '', state: (state + off).trim(), how, floor: this.least(i, how) };
+  }
+
+  /** What a press on it does at the least, by all that the screen says about it (moon-guard.ts). */
+  private least(i: number, how: string): Floor {
+    const press = this.kinds[i] === 'press';
+    const is: PhoneThing['is'] = !press && !TICKS.test(this.nodes[this.switches.get(i) ?? i]?.cls ?? '') ? 'switch' : how === 'tick' ? 'tick' : how === 'row' ? 'row' : 'button';
+    const own = this.texts(i);
+    // a switch or a box often stands beside its words
+    const texts = [...(own.length || press ? own : [this.before(i)]), ...(is === 'switch' ? this.around(i).line.map(({ text }) => text) : [])];
+    const id = this.id(i);
+    return pressFloor({ is, texts, id, tells: tells(id), front: !!this.screen.front, near: () => this.near(i), ...this.scene });
+  }
+
+  private around(i: number): { line: Words[]; near: Words[][] } { return beside(this.nodes[i]?.bounds ?? [0, 0, 0, 0], i, this.loose); }
+
+  /** What a yes agrees with: all that a window in front says, else the words in its line and the closest above and below it. */
+  private near(i: number): string[] {
+    if (!this.screen.front) { const { line, near } = this.around(i); return [this.title, ...[...line, ...(near[0] ?? []), ...(near[1] ?? [])].map(({ text }) => text)]; }
+    const button = (at: number): boolean => this.kinds[at] === 'press' && this.words(at).length < 2 && !this.holds(at);
+    return [this.title, ...this.nodes.flatMap((_node, at) => { const text = this.own(at); return !text || this.path(at).some((up) => up === i || button(up)) ? [] : [text]; })];
   }
 
   /** The words that stand closest before a field or a box without a name of its own. */
@@ -283,8 +350,8 @@ class Reader {
     const rows = twins.map((at) => this.rows[at] ?? -1);
     const within = new Set(rows);
     this.nodes.forEach((node, i) => { if (within.has(node.parent)) within.add(i); });
-    const texts = this.nodes.flatMap((node, i): Said[] => { const text = this.own(i) || (node.edit ? tidy(node.hint) : ''); return text && node.bounds && !within.has(i) ? [{ row: i, box: node.bounds, text }] : []; });
-    const around = rows.map((row) => { const up = new Set(this.path(row)); return beside(this.nodes[row]?.bounds ?? [0, 0, 0, 0], row, texts.filter((said) => !up.has(said.row))); });
+    const texts = this.nodes.flatMap((node, i): Words[] => { const text = this.own(i) || (node.edit ? node.hint ?? '' : ''); return text && node.bounds && !within.has(i) ? [{ row: i, box: node.bounds, text }] : []; });
+    const around = rows.map((row) => { const up = new Set(this.path(row)); return beside(this.nodes[row]?.bounds ?? [0, 0, 0, 0], row, texts.filter(({ row: at }) => !up.has(at))); });
     // The line alone names each of them when it says more than an amount, and no words between two of them stand elsewhere.
     const labels = around.map(({ line }) => line.map(({ text }) => text.replace(AMOUNTS, ' ')).join(' ').trim());
     const lined = new Set(around.flatMap(({ line }) => line.map(({ row }) => row)));
@@ -294,7 +361,7 @@ class Reader {
       const item = this.items[at];
       const { line, near } = around[k]!;
       if (!item) return;
-      const say = (said: Said[]): string => said.map(({ text }) => text).join('\u0001');
+      const say = (words: Words[]): string => words.map(({ text }) => text).join('\u0001');
       item.place = [this.words(rows[k] ?? -1, true).join('\u0001'), say(line), ...(told ? [] : near.map(say))].join('\u0002');
       if (told && !item.about) item.about = clip(line.filter(({ row }) => !this.kinds[row] && this.owner(row) < 0).map(({ text }) => text).join(' '), ABOUT_MAX);
     });
@@ -307,13 +374,23 @@ class Reader {
     return path;
   }
 
-  /** What Enter would press: Android does not say which, so only a search is sure and the buttons beside it are told. */
+  /** What Enter would press: Android does not say which, so only a search is sure and the buttons beside it are told. A field for a
+   *  message is no search, also when it is named as both. */
   private enterOf(i: number, item: EyesItem): unknown {
-    const id = idWords(this.nodes[i]?.id);
-    if (SEARCHES.test(item.name) || SEARCHES.test(id)) return { name: item.name || id, how: 'search' };
+    const id = this.id(i);
+    const message = this.writes(i);
+    const search = !message && (SEARCHES.test(item.name) || SEARCHES.test(id));
+    const beside = search ? [] : this.buttonsBy(i);
+    item.floor = enterFloor({ secret: this.secrets.has(i), message, search, beside });
+    if (search) return { name: item.name || id, how: 'search' };
+    return beside.filter(({ floor }, at) => floor || at >= beside.length - BESIDE_MAX).map(({ name }) => name);
+  }
+
+  /** What can be pressed in the smallest place around a field that holds such a thing. */
+  private buttonsBy(i: number): EyesItem[] {
     for (const up of this.path(i).slice(1)) {
-      const beside = this.rows.flatMap((row, at) => (row !== i && this.kinds[row] === 'press' && this.path(row).includes(up) ? [this.items[at]?.name ?? ''] : []));
-      if (beside.length) return beside.filter(Boolean).slice(-3);
+      const beside = this.items.filter((_item, at) => { const row = this.rows[at] ?? -1; return this.kinds[row] === 'press' && this.path(row).includes(up); });
+      if (beside.length) return beside;
     }
     return [];
   }
@@ -330,7 +407,7 @@ class Reader {
       const own = this.own(i);
       const inner = children.flatMap((child) => this.walk(child));
       if (!own) return inner;
-      const text = /^Image/.test(node.cls ?? '') && !tidy(node.text) ? `(picture: ${own})` : node.heading ? `# ${own}` : own;
+      const text = /^Image/.test(node.cls ?? '') && !node.text ? `(picture: ${own})` : node.heading ? `# ${own}` : own;
       const rest = inner.filter((piece) => !(piece.parts.length === 1 && typeof piece.parts[0] === 'string' && own.includes(piece.parts[0])));
       return [{ box: rest.length ? [box[0], box[1], box[2], Math.min(box[3], ...rest.map((piece) => piece.box[1]))] : box, parts: [text] }, ...rest];
     }
@@ -355,17 +432,17 @@ const stamp = (items: EyesItem[]): string => createHash('sha256').update(JSON.st
 const level = (a: Box, b: Box): boolean => { const [ma, mb] = [(a[1] + a[3]) / 2, (b[1] + b[3]) / 2]; return ma > b[1] && ma < b[3] && mb > a[1] && mb < a[3]; };
 
 /** The words in the line of a box, and those closest to it: above, below, before and after it. A caption can stand on any side. */
-function beside(box: Box, row: number, texts: Said[]): { line: Said[]; near: Said[][] } {
-  const line = texts.filter((said) => level(said.box, box));
-  const rest = texts.filter((said) => !line.includes(said));
+function beside(box: Box, row: number, texts: Words[]): { line: Words[]; near: Words[][] } {
+  const line = texts.filter((one) => level(one.box, box));
+  const rest = texts.filter((one) => !line.includes(one));
   const middle = (at: Box): number => (at[1] + at[3]) / 2;
-  const column = rest.filter((said) => said.box[0] < box[2] && said.box[2] > box[0]);
-  const closest = (from: Said[]): Said[] => from.sort((a, b) => Math.abs(middle(a.box) - middle(box)) - Math.abs(middle(b.box) - middle(box))).slice(0, NEAR);
+  const column = rest.filter((one) => one.box[0] < box[2] && one.box[2] > box[0]);
+  const closest = (from: Words[]): Words[] => from.sort((a, b) => Math.abs(middle(a.box) - middle(box)) - Math.abs(middle(b.box) - middle(box))).slice(0, NEAR);
   return {
     line,
     near: [
-      closest(column.filter((said) => middle(said.box) < middle(box))), closest(column.filter((said) => middle(said.box) >= middle(box))),
-      texts.filter((said) => said.row < row).slice(-NEAR), texts.filter((said) => said.row > row).slice(0, NEAR),
+      closest(column.filter((one) => middle(one.box) < middle(box))), closest(column.filter((one) => middle(one.box) >= middle(box))),
+      texts.filter((one) => one.row < row).slice(-NEAR), texts.filter((one) => one.row > row).slice(0, NEAR),
     ],
   };
 }

@@ -27,8 +27,9 @@ export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'check'
 
 const OWN = 'this is Autark itself, where the person answers: a job touches nothing here';
 const PERMISSION = 'the phone asks here for a permission or an installation: that is not the job\'s to decide, stop with x and say what it asks';
-/** Android's own questions: what an app may do from now on, and what gets installed. */
-const PERMITS = /(?:^|\.)(?:permissioncontroller|packageinstaller)$/;
+/** Android's own questions: what an app may do from now on, what gets installed, which password or connection is used. Some makers
+ *  ask in apps of their own. What the system itself shows is here too: recording the screen is asked there. */
+const PERMITS = /(?:^|\.)(?:permissioncontroller|packageinstaller|systemui|vpndialogs|credentialmanager|companiondevicemanager|certinstaller|permissionmanager)$|^com\.(?:lbe\.security\.miui|miui\.securitycenter|coloros\.securitypermission|samsung\.android\.(?:biometrics\.app\.setting|authfw))$/;
 
 /** The app's words for a screen that shows it nothing. */
 const NO_WINDOW = /no readable window/i;

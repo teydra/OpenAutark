@@ -54,6 +54,7 @@ export class MoonTabPage implements MoonPage {
   how: Record<number, string> = {};
   to: Record<number, string> = {};
   enter: Record<number, unknown> = {};
+  floors: Record<number, 'final' | 'money' | null> = {};
   files: Record<string, string> = {};
   readonly apps: boolean;
 
@@ -200,6 +201,7 @@ export class MoonTabPage implements MoonPage {
     this.how = by((thing) => thing.how);
     this.to = by((thing) => thing.to);
     this.enter = by((thing) => thing.enter);
+    this.floors = by((thing) => thing.floor ?? null);
     this.focus = view.focus;
     this.raw = view.raw;
     this.url = view.url;

@@ -180,9 +180,14 @@ final class MoonStep<E extends Exception> {
         return at;
     }
 
+    private static boolean breaks(String text) {
+        return text != null && text.chars().anyMatch(c -> c >= '\n' && c <= '\r' || c == 0x85 || c == 0x2028 || c == 0x2029);
+    }
+
     private boolean text() throws E {
         int at = field();
         if (at < 0 || !still()) return false;
+        if (!is(at, "lines") && breaks(Json.str(args, "text"))) return no("text"); // in one line a break is Enter, and nobody asked for that
         MoonScreen.Node field = now.node(at);
         if (!is(at, "focused") && !hands.focus(field)) {
             // some fields only take the cursor from a finger
