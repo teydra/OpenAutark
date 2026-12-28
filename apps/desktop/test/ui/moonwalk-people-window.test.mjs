@@ -148,6 +148,7 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   // ---- 2. a job on an open page: typed, seen at work, answered ----
   const address = pane.getByRole('textbox', { name: 'Website address' });
   const goTo = async (where, title) => {
+    if (await address.count() === 0) await pane.getByRole('button', { name: 'Website address' }).click(); // on a page it is a field once clicked
     await address.fill(`${world.url}${where}`);
     await address.press('Enter');
     await until(`the page ${title}`, async () => (await pane.locator('.browser-strip-tab.selected .browser-strip-title').textContent().catch(() => ''))?.includes(title));
@@ -286,5 +287,10 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await until('the answer on the phone', async () => (await phoneEnd.locator('.moon-end-text').textContent().catch(() => '')) === ANSWER, 60_000);
   await fits(phoneMoon, 'an answer on the phone');
   await phoneShot('24-phone-answer');
+  await phone.evaluate(() => { location.hash = '#/settings/models'; });
+  const phoneGroup = phone.locator('#settings-moonwalk');
+  await phoneGroup.waitFor();
+  await phoneGroup.scrollIntoViewIfNeeded();
+  await phoneShot('25-phone-settings');
   assert.deepEqual(errors, [], 'neither the window nor the phone made errors');
 });

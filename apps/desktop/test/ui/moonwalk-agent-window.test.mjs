@@ -10,6 +10,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const PERSON_TOKEN = randomBytes(24).toString('hex'); // the person adds the model's key: agents work on no other one while paid use is off
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test('the person sees which agent works in the browser with Moonwalk, at what step, and can stop it', { timeout: 300_000 }, async (t) => {
@@ -32,7 +34,7 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
   const world = await moonWorld();
   const app = await electron.launch({
     executablePath: electronPath, cwd: root, timeout: 60_000, args: [root, '--mute-audio'],
-    env: testNetworkEnv(profile, { HOME: home, USERPROFILE: home, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { HOME: home, USERPROFILE: home, WORKFORCE_FAKE_ENGINE: '1', WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;
   const win = await app.firstWindow();
@@ -59,7 +61,7 @@ test('the person sees which agent works in the browser with Moonwalk, at what st
 
   await win.waitForSelector('.shell, .onboarding', { timeout: 60_000 });
   const info = await runtimeInfo(profile);
-  rpc = await connect(info.port, info.token, 'cli');
+  rpc = await connect(info.port, PERSON_TOKEN, 'cli');
   await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' } });
   await useWorld(rpc, world, until);
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
