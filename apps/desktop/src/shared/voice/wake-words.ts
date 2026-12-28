@@ -140,6 +140,9 @@ function calledEnd(plain: string): number {
 /** Where in `text` the words end, -1 when they are not near its start. */
 function wordsEnd(text: string): number {
   const plain = plainOf(text);
+  // Canary writes the English greeting as "K." in front of this particular order.
+  const k = /^[\s\p{P}]*k[\s\p{P}]+(?:au|o)tark\b(?=[\s\p{P}]+moon\s*(?:walk|work)\b)/u.exec(plain);
+  if (k) return k[0].length;
   for (let n = 0, from = 0; n < LEAD; n++) {
     const word = find(plain, from);
     if (!word) break;

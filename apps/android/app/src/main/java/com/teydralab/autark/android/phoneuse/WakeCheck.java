@@ -149,6 +149,10 @@ final class WakeCheck {
     }
 
     /** Whether a text of this take holds the words. */
+    boolean clearWake(String text) {
+        return !strict && !bent && !always && WakeWord.called(text);
+    }
+
     boolean says(String text) { return strict ? WakeWord.called(text) : WakeWord.heard(text); }
 
     /** The recording of the name alone out of `sound`, from `before` ms before the moment the net heard it (`hit`) to `after` ms

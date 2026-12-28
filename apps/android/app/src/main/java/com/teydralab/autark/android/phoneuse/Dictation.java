@@ -266,6 +266,9 @@ final class Dictation {
     int given() { return rest(given).length(); }
 
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
+    /** Only a greeting and name heard together count for a hands-free job, never a model's repair. */
+    boolean clearWake() { return called && confirmed && !doubted && check.clearWake(given); }
+
     boolean hidden() { return hidden; }
 
     /** In doubt, the worker: everything said so far heard in one piece, when it was heard in several; else, or when nobody can now,
