@@ -89,6 +89,23 @@ public final class ScreenTreeTest {
         int opened = ScreenTree.flatten(new Fake("cwx", null, line, true, false, false, many), null).size();
         check(opened > 100 && opened < 400);
 
+        // Android may need to ask the app for each child. Once full, not even the next sibling can add a row.
+        int[] requests = {0};
+        Fake wide = new Fake("ListView", null, line, true, false, false) {
+            @Override public int childCount() { return 2 * ScreenTree.MAX; }
+            @Override public ScreenTree.Node child(int index) { requests[0]++; return send; }
+        };
+        visited.clear();
+        equal(ScreenTree.MAX, ScreenTree.flatten(wide, visited).size());
+        equal(ScreenTree.MAX, visited.size());
+        check(visited.get(ScreenTree.MAX - 1) == send);
+        equal(ScreenTree.MAX - 1, requests[0]);
+        requests[0] = 0;
+        Fake deep = wide;
+        for (int i = 0; i < 60; i++) deep = new Fake("FrameLayout", null, line, true, false, false, deep);
+        equal(61, ScreenTree.flatten(deep).size());
+        equal(0, requests[0]);
+
         // With bubble: Autark's overlays first, each under a row that names it; parents stay right for the app after them.
         Fake dot = new Fake("android.widget.FrameLayout", null, new int[] {900, 800, 1020, 920}, true, true, false, "com.example:id/autark_todo");
         Fake bar = new Fake("android.widget.LinearLayout", null, new int[] {60, 100, 1020, 200}, true, false, false, "com.example:id/autark_ai_bar", send);

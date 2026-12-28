@@ -23,6 +23,7 @@ public final class MoonScreenTest {
         flat();
         elsewhere();
         dialogs();
+        bars();
         sharedCases();
         gestures();
         System.out.println(assertions + " Moonwalk screen assertions passed.");
@@ -303,6 +304,30 @@ public final class MoonScreenTest {
             out[2 * i + 1] = MoonFake.button(button, 800, 200 + i * 100, 1000, 300 + i * 100);
         }
         return out;
+    }
+
+    /** Repeated looks during redraw. Count requests to read a window root, not elapsed time on the host. */
+    private static void bars() {
+        int[] reads = {0};
+        for (int i = 0; i < 13; i++) {
+            MoonScreen.Shot page = shot();
+            String panel = "Panel " + i;
+            java.util.function.Supplier<String> owner = () -> { reads[0]++; return panel; };
+            page.system(new int[] {0, 0, 1000, 80}, true, " Status bar ", owner);
+            page.system(new int[] {0, 1900, 1000, 2000}, true, "Navigation", owner);
+            page.system(new int[] {0, 80, 1000, 1800}, true, "  ", owner);
+            equal(3, page.covers.size());
+            equal("Status bar", page.coverAt(50, 79, 0).name);
+            equal(panel, page.coverAt(50, 80, 0).name);
+            check(page.coverAt(50, 1800, 0) == null);
+            equal("Navigation", page.coverAt(50, 1900, 0).name);
+        }
+        equal(13, reads[0]); // just the untitled window, freshly named on each pass
+        MoonScreen.Shot legacy = shot();
+        legacy.system(new int[] {0, 0, 1000, 2000}, false, "", () -> { throw new AssertionError(); });
+        legacy.system(new int[] {0, 0, 1000, 80}, false, "", () -> "Bar");
+        equal(1, legacy.covers.size());
+        equal("Bar", legacy.coverAt(50, 0, 0).name);
     }
 
     private static void dialogs() {

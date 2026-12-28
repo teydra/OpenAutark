@@ -47,9 +47,9 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         shot.front = mine.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && MoonScreen.dialog(own.left, own.right, size[0]);
         for (AccessibilityWindowInfo window : service.getWindows()) {
             if (window.getLayer() > mine.getLayer()) over(shot, window);
-            else if (window.getLayer() < mine.getLayer() && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+            else if (!shot.front && window.getLayer() < mine.getLayer() && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 Rect below = place(window);
-                if (below.contains(at) && !below.equals(at) && pkg.equals(owner(window.getRoot()))) shot.front = true; // a dialog over its page
+                if (below.contains(at) && !below.equals(at) && pkg.equals(windowOwner(window))) shot.front = true; // a dialog over its page
             }
         }
         return shot;
@@ -59,21 +59,25 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
         Rect at = place(window);
         if (at.isEmpty()) return;
         int[] bounds = { at.left, at.top, at.right, at.bottom };
-        if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) { shot.over(bounds, MoonScreen.KEYBOARD); return; }
-        AccessibilityNodeInfo root = window.getRoot();
-        String owner = owner(root);
         switch (window.getType()) {
-            case AccessibilityWindowInfo.TYPE_APPLICATION:
+            case AccessibilityWindowInfo.TYPE_INPUT_METHOD:
+                shot.over(bounds, MoonScreen.KEYBOARD);
+                return;
+            case AccessibilityWindowInfo.TYPE_APPLICATION: {
+                AccessibilityNodeInfo root = window.getRoot();
+                String owner = owner(root);
                 if (root != null && service.typingWindow(root)) shot.over(bounds, "Autark's own window");
                 else if (owner.equals(shot.pkg)) shot.popup(bounds, name(window, owner), new UseService.Wrapped(root));
                 else shot.over(bounds, name(window, owner));
                 return;
-            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY:
+            }
+            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: {
+                String owner = windowOwner(window);
                 if (!owner.isEmpty() && !owner.equals(service.getPackageName())) shot.over(bounds, name(window, owner));
                 return;
+            }
             default:
-                // Before Android 13 a window says how large it is, not where it takes a finger: a thin handle at the edge can report the whole screen.
-                if (Build.VERSION.SDK_INT >= 33 || (long) at.width() * at.height() * 2 < (long) shot.width * shot.height) shot.over(bounds, name(window, owner));
+                shot.system(bounds, Build.VERSION.SDK_INT >= 33, UseService.str(window.getTitle()), () -> label(windowOwner(window)));
         }
     }
 
@@ -90,9 +94,17 @@ final class MoonHands implements MoonStep.Hands<UseService.UseError> {
 
     private static String owner(AccessibilityNodeInfo root) { return root == null ? "" : UseService.str(root.getPackageName()); }
 
+    /** Only the package matters here; don't ask Android to prefetch the window's children. */
+    private static String windowOwner(AccessibilityWindowInfo window) {
+        return owner(Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot());
+    }
+
     private String name(AccessibilityWindowInfo window, String owner) {
         String title = UseService.str(window.getTitle()).trim();
-        if (!title.isEmpty()) return title;
+        return title.isEmpty() ? label(owner) : title;
+    }
+
+    private String label(String owner) {
         try {
             android.content.pm.PackageManager packages = service.getPackageManager();
             if (!owner.isEmpty()) return UseService.str(packages.getApplicationLabel(packages.getApplicationInfo(owner, 0)));

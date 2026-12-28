@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 final class MoonScreen {
@@ -83,6 +84,14 @@ final class MoonScreen {
         }
 
         void over(int[] bounds, String name) { covers.add(new Cover(bounds, name, -1)); }
+
+        /** A bar or other system window. With only the window size (before Android 13), a thin handle at the
+         *  edge can report the whole screen. Only a missing title needs a look inside the window. */
+        void system(int[] b, boolean touchRegion, String title, Supplier<String> ownerName) {
+            if (!touchRegion && (long) (b[2] - b[0]) * (b[3] - b[1]) * 2 >= (long) width * height) return;
+            String name = title.trim();
+            over(b, name.isEmpty() ? ownerName.get() : name);
+        }
 
         /** A small window of the app itself over its page. */
         void popup(int[] bounds, String name, Node root) {

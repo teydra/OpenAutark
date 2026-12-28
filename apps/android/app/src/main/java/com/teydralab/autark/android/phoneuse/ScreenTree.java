@@ -129,7 +129,7 @@ public final class ScreenTree {
     /** An invisible node gets no row. Some apps wrap a field they show in a box that calls itself invisible (Contacts: "First name"),
      *  so what is in it is read all the same and hangs under the row above; `hidden` counts down how many such boxes are opened. */
     private static void walk(Node node, int parent, int depth, int level, int[] hidden, List<Map<String, Object>> out, List<Node> visited) {
-        if (out.size() >= MAX || level > 60) return;
+        if (out.size() >= MAX) return;
         int above = parent, below = depth;
         if (parent < 0 || node.visible()) {
             above = out.size();
@@ -137,7 +137,9 @@ public final class ScreenTree {
             out.add(row(node, parent, depth));
             if (visited != null) visited.add(node);
         } else if (!area(node.bounds()) || hidden[0]-- <= 0) return;
-        for (int i = 0; i < node.childCount(); i++) {
+        // child() may cross into the app. Stop before asking for nodes we would immediately discard.
+        if (level >= 60) return;
+        for (int i = 0; out.size() < MAX && i < node.childCount(); i++) {
             Node child = node.child(i);
             if (child != null) walk(child, above, below, level + 1, hidden, out, visited);
         }
