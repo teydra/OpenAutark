@@ -14,10 +14,12 @@ import { standingOf } from '../../shared/person/index.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { callCompany } from '../root/companies.ts';
+import type { LetIn } from './joining.ts';
 import { MAX_ASK_MS, wishAt, wishOf, type LineApp } from './line-ticket.ts';
 import type { Links } from './links.ts';
 import type { Look } from './look.ts';
-import type { Kept } from './notes.ts';
+import type { Card, Kept } from './notes.ts';
+import type { MyIdService } from './service.ts';
 import { checked, fits, Kinds, type Answered, type Handler, type News, type NoAnswer } from './talk.ts';
 
 declare module '../contracts.ts' {
@@ -48,6 +50,7 @@ export interface Attached {
   kept(): Pick<Kept, 'cards' | 'company'>;
   /** Only in the process that speaks. */
   links(): Links | undefined;
+  letIn?: MyIdService['letIn'];
   call?: typeof callCompany;
 }
 
@@ -131,6 +134,13 @@ export class OwnDevices {
     }
   }
 
+  /** A device that a company knows as this person's own comes in (linked.ts). Undefined: it did not, and its word is worth nothing.
+   *  Throws when that is not known; the same word again gets the list again. */
+  async letIn(word: LetIn): Promise<{ list: unknown; card?: Card } | undefined> {
+    const given = await this.#line({ what: 'letIn', ...word }, () => this.#at?.look().root === word.root, FRESH_MS);
+    return 'letIn' in given ? given.letIn ?? undefined : undefined;
+  }
+
   /** One handler for each kind; what this gives takes it away. For an ask, what the handler gives back is the answer. */
   on(kind: string, handler: Handler): () => void { return this.kinds.on(kind, handler); }
 
@@ -143,7 +153,7 @@ export class OwnDevices {
         const at = this.#at;
         if (!at || !wanted()) return { not: true };
         const links = at.links();
-        const given = links ? await done(links, wish) : await wishAt(at.app, at.kept().company, wish, wanted, ms, at.call);
+        const given = links ? await done(at, links, wish) : await wishAt(at.app, at.kept().company, wish, wanted, ms, at.call);
         if (!('not' in given) || over) return given;
         const { timers } = at;
         end ??= { timers, timer: timers.set(() => { over = true; }, CHANGE_MS) };
@@ -157,8 +167,9 @@ export class OwnDevices {
     const at = this.#at;
     if (!at?.links()) return { not: true };
     const wish = await wishOf(at.app, ticket, folder, at.call);
-    const links = this.#at?.links(); // it can have gone to another process while that company answered
-    return links ? done(links, wish) : { not: true };
+    const now = this.#at;
+    const links = now?.links(); // it can have gone to another process while that company answered
+    return now && links ? done(now, links, wish) : { not: true };
   }
 
   // ---------------------------------------------------------------- what is new
@@ -203,7 +214,8 @@ export class OwnDevices {
 
 export const ownDevices = (services: Pick<RuntimeServices, 'ownDevices'>): OwnDevices => (services.ownDevices ??= new OwnDevices());
 
-async function done(links: Links, wish: LineWish): Promise<LineGiven> {
+async function done(at: Attached, links: Links, wish: LineWish): Promise<LineGiven> {
+  if (wish.what === 'letIn') return { letIn: at.letIn?.(wish) ?? null };
   if (wish.what === 'send') return { sent: links.send(wish.key, wish.kind, wish.body) };
   if (wish.what === 'ask') return { answer: await links.ask(wish.key, wish.kind, wish.body, wish.ms) };
   return { news: await links.refresh(FRESH_MS, wish.but) };

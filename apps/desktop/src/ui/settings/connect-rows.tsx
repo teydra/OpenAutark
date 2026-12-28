@@ -89,7 +89,7 @@ function EnterCode({ given, hint, home, starting }: { given?: string; hint?: str
   }, [given, code.code]);
   return (
     <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={says}>{says}</span>}>
-      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or My ID'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
+      <input class="set-input remote-code-input" aria-label={inMenu ? 'Code' : 'Company ID or device code'} placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
         readOnly={looks} onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); joinFailed.value = null; }}
         onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
       <Button variant="primary" class="small" busy={form.busy || looks} disabled={!code.code} onClick={join}>Join</Button>
@@ -169,7 +169,7 @@ function LinkIdRows(props: IdRowsProps) {
   return (
     <>
       {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} loading={qr.loading && !qr.data} />}
-      {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
+      {self?.myId && !inMenu && props.only !== 'company' && <IdRow label="Device code" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} loading={qr.loading && !qr.data} />}
     </>
   );
 }

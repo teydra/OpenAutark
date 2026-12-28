@@ -28,7 +28,7 @@ test('two PCs and a second company on one of them: it reaches the other PC throu
   await laptop.call('myId.connect', { number });
   const digits = await until('its digits', async () => (await laptop.call<MyId>('myId.get')).joining?.digits);
   await until('the office is asked', async () => (await office.get()).asking);
-  assert.deepEqual(await office.call('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   const [there, here] = [await online(office), await online(laptop)];
   assert.notEqual(there.key, here.key);
 

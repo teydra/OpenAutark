@@ -143,6 +143,11 @@ export interface MyId {
   others?: string[];
   /** A local window can't safely offer a new My ID until these profiles can be checked. */
   incomplete?: 'current' | 'other';
+  /** With 'ask': the person's own PC this one gets its My ID from by itself. `there`: that one has it, and here the person types its
+   *  number, because the company they share has other people too. */
+  from?: { name?: string; there?: true };
+  /** With 'in': another own device that has another My ID, by name. */
+  twin?: string;
   /** With `out`: the device that removed this one. */
   outBy?: string;
   asking?: MyIdAsking;
@@ -153,6 +158,13 @@ export interface MyId {
   /** Another window of this device speaks for the key; `company` is its id for companies.open (null: the first company). Buttons that sign say "Show". */
   elsewhere?: { company: string | null };
 }
+
+/** What a linked device answers another one of the same person (runtime/person/linked.ts): how it stands with My ID, the list
+ *  that has the new device in it, or no. */
+export type MyIdLinked =
+  | { is: 'in' | 'none'; name: string; soon?: true; root?: string; by?: string; companies?: string[] }
+  | { list: unknown; card?: unknown }
+  | { no: true };
 
 export interface MyIdQr {
   number: string;
@@ -201,13 +213,15 @@ export interface MyLoads {
 export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
   | { what: 'ask'; key: string; kind: string; body?: unknown; ms: number }
-  | { what: 'fresh'; but?: string };
+  | { what: 'fresh'; but?: string }
+  | { what: 'letIn'; root: string; key: string; join: string; sig: string; card?: { name: string; kind: MyDeviceKind } };
 /** What came of it. `not`: that company does not hold the lines, and did nothing. `no`: why there is no answer. */
 export type LineGiven =
   | { not: true }
   | { sent: boolean }
   | { answer: { body?: unknown; no?: string } }
-  | { news: { heard: string[]; silent: string[] } };
+  | { news: { heard: string[]; silent: string[] } }
+  | { letIn: { list: unknown; card?: { name: string; kind: MyDeviceKind } } | null };
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -229,6 +243,9 @@ declare module '../api/methods.ts' {
     'myId.again': { params: void; result: MyId };
     /** Own screen: ends this device's request, or with a wait named, cancels just that entry before it gets a try. */
     'myId.cancel': { params: void | { waiting: string }; result: MyId };
+    /** The app of a phone linked to this company, for the person's My ID: who is in one, or this phone's word to come in
+     *  (runtime/person/linked.ts). */
+    'myId.linked': { params: { what: string; is?: string; name?: string; root?: string; key?: string; join?: string; sig?: string; card?: { name: string; kind: string } }; result: MyIdLinked };
     /** Owner: the QR code. Asking for it says that a menu shows it: 'small' in the bar, 'large' in the QR view. */
     'myId.qr': { params: { size: 'small' | 'large' }; result: MyIdQr | null };
     /** Owner: the menu with the code is closed; the value in it runs out. */

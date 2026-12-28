@@ -62,6 +62,9 @@ public final class Start {
         Collection<String> held(Context app);
         /** A company another device gave, `seed` being this phone's key for it and `ref` its place there. Answers its id here, null: not stored. */
         void store(Context app, int slot, Object grant, String company, byte[] seed, String ref, Consumer<String> stored);
+        /** The PC of the company on screen, if that company is one of `slot`; and the keys of all of this user's (MyIdService.Host). */
+        default MyIdService.Pc pc(Context app, int slot) { return null; }
+        default Collection<String> mine(Context app, int slot) { return null; }
         /** Who the person is, as another of their devices says; true: the picture of its digest is wanted (MyIdService.Host). */
         default boolean person(Context app, Profile said, String picture, int slot) { return false; }
     }
@@ -84,6 +87,9 @@ public final class Start {
 
     /** The phone woke, or its network changed. */
     public static void wake() { with(MyIdService::wake); }
+
+    /** The company on screen has its PC. */
+    public static void linked() { with(MyIdService::linked); }
 
     /** False: My ID is off or does not run now, and `work` never runs. */
     public static boolean with(Consumer<MyIdService> work) {
@@ -111,6 +117,8 @@ public final class Start {
             @Override public int companies() { return companies.count(app, slot); }
             @Override public Collection<String> held() { return companies.held(app); }
             @Override public void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { if (selected == slot) companies.store(app, slot, grant, company, seed, ref, stored); else stored.accept(null); }
+            @Override public MyIdService.Pc pc() { return companies.pc(app, slot); }
+            @Override public Collection<String> mine() { return companies.mine(app, slot); }
             @Override public boolean person(Profile said, String picture) { return companies.person(app, said, picture, slot); }
             @Override public void changed() { if (selected == slot) changed.run(); }
             @Override public void ring(String kind) { if (selected == slot) notice.accept(kind); }

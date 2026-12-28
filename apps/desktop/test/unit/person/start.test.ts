@@ -119,8 +119,7 @@ test('asked instead: another own device, a company that does not say, no window'
   };
   const annas = JSON.stringify({ id: ANNA, storeId: ANNA });
   const cases: Array<[string, (at: Root) => Company, unknown]> = [
-    ['a notebook of the same person', (at) => open(t, at, { server, seed: TWO }), { v: 1, others: 1 }],
-    ['a phone of the same person', (at) => open(t, at, { server, seed: { ...ONE, phones: [{ id: 'dev_phone1', name: 'Phone', pairedAt: 1 }] } }), { v: 1, others: 1 }],
+    ['a PC of the same person that was there before', (at) => open(t, at, { server, seed: TWO }), { v: 1, others: 1, from: 'Tower' }],
     ['another company of this person has one', with2(annas, 1), none],
     ['another company of this person has not run since the update', with2(annas, undefined), none],
     ['a company that does not say whose it is', with2(undefined, 0), none],

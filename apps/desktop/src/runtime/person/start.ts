@@ -11,11 +11,13 @@ import { unwatchFile, watchFile } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { homeHere } from './home.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { broadcastAddresses } from '../devices/discovery.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
+import type { DeviceMesh } from '../devices/mesh.ts';
 import { PersonCompanies } from './companies/start.ts';
 import { Claims } from './companies/claims.ts';
 import { Loads } from './companies/loads.ts';
@@ -28,10 +30,11 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 import type { callCompany } from '../root/companies.ts';
 import { bindingFile, bound } from '../root/person.ts';
 import { loopbackOnly } from '../root/test-network.ts';
-import { alone, othersOf } from './alone.ts';
+import { alone, beforeIn, type Before } from './alone.ts';
 import { besideIn, sayBeside } from './beside.ts';
 import { checkCompanies } from './companies.ts';
 import { nearFor } from './join/near-ask.ts';
+import { Linked, LINKED } from './linked.ts';
 import { Near, NEAR_PORT, type NearDeps } from './near.ts';
 import type { Card } from './notes.ts';
 import { ownDevices } from './own-devices.ts';
@@ -46,26 +49,28 @@ declare module '../contracts.ts' {
   interface RuntimeServices {
     /** The person's own My ID on this device (runtime/person); missing = off, or not on this device. */
     myId?: MyIdService;
+    /** The person's other devices in this company, as far as My ID goes (linked.ts). */
+    myIdLinked?: Linked;
   }
 }
 
 /** Tests turn it on here, never by changing the constant. */
-export interface MyIdStart { identity?: DeviceIdentity; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
+export interface MyIdStart { mesh?: Pick<DeviceMesh, 'call' | 'online' | 'register'>; identity?: DeviceIdentity; on?: boolean; demo?: boolean; relay?: MyIdDeps['relay']; near?: Partial<NearDeps>; timers?: Timers; lookMs?: number; call?: typeof callCompany }
 
 /** An address on this PC where nobody answers: a test profile must not knock at our server. */
 const NOWHERE = 'ws://127.0.0.1:9';
 const SETTLE_MS = 300;
 
-/** The devices beside this one in this company; undefined: it cannot say, so the person is asked. */
-export function besideHere(s: Pick<RuntimeServices, 'db' | 'numbers'>): number | undefined {
+/** The person's PCs that come before this one in this company; undefined: it cannot say, so the person is asked. */
+export function besideHere(s: Pick<RuntimeServices, 'db' | 'numbers'>): Before | undefined {
   if (!s.numbers) return undefined;
-  const others = othersOf(s.numbers);
-  if (others !== 0) return others;
-  // A linked device without a number yet may be one of the person's own.
+  const before = beforeIn(s.numbers);
+  if (before?.others !== 0) return before;
+  // A linked PC without a number yet may be one of the person's own.
   const known = new Set(s.numbers.devices({ withRemoved: true }).map(({ key }) => key));
   const repo = new DevicesRepo(s.db);
   const self = repo.self()?.id;
-  return repo.list().some(({ id, publicKey }) => id !== self && (!publicKey || !known.has(publicKey))) ? undefined : 0;
+  return repo.list({ kinds: ['pc'] }).some(({ id, publicKey }) => id !== self && (!publicKey || !known.has(publicKey))) ? undefined : before;
 }
 
 export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): void; stop(): void } {
@@ -94,9 +99,9 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   let shown = card().name;
 
   const say = () => {
-    let others: number | undefined;
-    try { others = besideHere(s); } catch { /* it does not say */ }
-    sayBeside(app.dataDir, others);
+    let before: Before | undefined;
+    try { before = besideHere(s); if (s.myIdLinked) before = s.myIdLinked.before(before); } catch { /* it does not say */ }
+    sayBeside(app.dataDir, before);
   };
   const onNotes = () => { void s.myId?.start(); changed(); };
   const onDevices = () => {
@@ -106,6 +111,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       const { name } = card();
       if (name !== shown) { shown = name; s.myId?.renamed(); }
       void s.myId?.start();
+      s.myIdLinked?.wake();
     }, SETTLE_MS);
   };
 
@@ -121,6 +127,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     s.personCompanies?.stop();
     delete s.personCompanies;
     own.detach();
+    s.myIdLinked?.stop();
+    delete s.myIdLinked;
     s.myId?.stop();
     s.myId = undefined;
   };
@@ -140,6 +148,16 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     const may = inTest ? () => Promise.resolve(true) : firewallAsksNobody();
     const claims = new Claims(store);
     const loads = new Loads(store, () => s.clock.now(), changed);
+    // Only companies of this very profile can say so. With any other among them, or one that cannot be read, the person is asked.
+    // Without a company yet, the user who was just made here is alone by his own word.
+    const begins = (soon = false): boolean => {
+      if (kind !== 'electron') return false;
+      let home: ReturnType<typeof homeHere>;
+      try { home = homeHere(app); } catch { return false; } // not known just now: nothing begins by itself
+      if (home) return home.begin === 'new' && !!home.name;
+      const { companies, incomplete } = mine();
+      return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)), soon);
+    };
     const myId = s.myId = new MyIdService({
       warn: (from, given) => {
         const tried = claims.warn(from, given);
@@ -147,15 +165,14 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
         return tried;
       },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
-      // Only companies of this very profile can say so. With any other among them, or one that cannot be read, the person is asked.
-      // Without a company yet, the user who was just made here is alone by his own word.
-      alone: () => {
-        if (kind !== 'electron') return false;
-        let home: ReturnType<typeof homeHere>;
-        try { home = homeHere(app); } catch { return false; } // not known just now: nothing begins by itself
-        if (home) return home.begin === 'new' && !!home.name;
-        const { companies, incomplete } = mine();
-        return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));
+      alone: () => begins(),
+      linked: (is) => {
+        if (is !== 'in' && is !== 'ask') return {};
+        const said = mine().companies.flatMap(({ entry, folder, whose }) => (!entry.home && whose === profile ? besideIn(folder) ?? [] : []));
+        const twin = said.find((one) => one.twin)?.twin;
+        if (is === 'in') return twin ? { twin } : {};
+        const from = said.find((one) => one.there) ?? said.find((one) => one.from) ?? said.find((one) => one.asks);
+        return from ? { from: { ...(from.from ? { name: from.from } : {}), ...(from.there ? { there: true } : {}) } } : {};
       },
       home: () => { const home = homeHere(app); return home ? { home } : {}; },
       companies: () => {
@@ -176,7 +193,16 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       nearFind: (to, found) => nearFor(to, { timers, may, port: NEAR_PORT, targets: inTest ? () => ['127.0.0.1'] : broadcastAddresses, ...(inTest ? { bind: '127.0.0.1' } : {}), ...start.near }, found),
       relay: { ...(process.env.WORKFORCE_TEST_DATA ? { url: NOWHERE } : {}), ...start.relay }, // also where a test may use the network
     });
-    own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, ...(start.call ? { call: start.call } : {}) });
+    own.attach({ app, timers, look: () => store.look(), kept: () => myId.kept(), links: () => myId.links, letIn: (word) => myId.letIn(word), ...(start.call ? { call: start.call } : {}) });
+    if (!homeHere(app)) {
+      s.myIdLinked = new Linked({
+        db: s.db, numbers: () => s.numbers, timers, log: s.log, look: () => store.look(), own, myId, card, begins: () => begins(true),
+        ...(start.mesh ? { mesh: start.mesh } : {}),
+        companies: () => mine().companies.flatMap(({ entry, folder, whose }) => (!entry.home && whose === profile ? heldKey(folder) ?? [] : [])),
+        changed: () => { say(); void myId.start(); changed(); },
+      });
+      say();
+    }
     s.personCompanies = new PersonCompanies({ own, timers, store, loads, myId, app, person: person!, ...(start.identity ? { identity: start.identity } : {}) });
     s.loadHolder = new LoadHolder({
       app, person: person!, own, store, myId, companies: s.personCompanies, claims, loads, timers, changed,
@@ -198,13 +224,19 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     watched = store.notes;
     watchFile(watched, { persistent: false, interval: lookMs }, onNotes);
     void myId.start();
+    s.myIdLinked?.wake();
     if (moved) changed(); // what stood on the screen was the other profile's
   };
 
   for (const tool of [addMine(), removeMine(), loadMine()]) s.tools.register(tool);
   say();
   follow();
-  const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices)];
+  const offs = [s.bus.on('numbers.changed', onDevices), s.bus.on('device.upserted', onDevices), s.bus.on('link.up', () => s.myIdLinked?.wake())];
+  start.mesh?.register(LINKED, async (given, from) => {
+    const key = new DevicesRepo(s.db).get(from)?.publicKey;
+    if (!key || !s.myIdLinked) throw new WorkforceError('unavailable', 'My ID is not ready here.');
+    return s.myIdLinked.hear(key, given);
+  }, ['ceo']);
   const binding = bindingFile(app.dataDir);
   watchFile(binding, { persistent: false, interval: lookMs }, follow);
   return {

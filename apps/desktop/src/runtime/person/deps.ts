@@ -20,8 +20,10 @@ export interface MyIdDeps {
   /** This company's id, for the other windows; null: the first one of this PC. */
   company: string | null;
   card(): Card;
-  /** This device has no other own device beside it in any company (alone.ts). */
+  /** This device is the one of the person's that begins: no other PC of theirs comes before it in any company (alone.ts). */
   alone(): boolean;
+  /** What the companies here say about the person's other devices: the one this PC waits for, or one with another My ID. */
+  linked?(is: MyId['is']): Pick<MyId, 'from' | 'twin'>;
   /** This folder is not a company yet: what is known of its user (home.ts). */
   home?(): Pick<MyId, 'home'>;
   /** Companies of this person on this device. */

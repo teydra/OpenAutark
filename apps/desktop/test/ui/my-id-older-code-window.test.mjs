@@ -69,11 +69,11 @@ test('the older code stands behind its own row in the profile menu, and a device
   await shot('older-code-01-menu');
 
   await row.click();
-  await menu.getByRole('img', { name: 'QR code of Older My ID' }).waitFor({ timeout: 15_000 });
+  await menu.getByRole('img', { name: 'QR code of Device code' }).waitFor({ timeout: 15_000 });
   await menu.getByText(grouped(myId), { exact: true }).waitFor({ timeout: 5_000 });
   await menu.getByText(/^On an iPhone or in an older Autark app, scan or type this/).waitFor({ timeout: 5_000 });
   await menu.getByText('Right now this works only on the same network.').waitFor({ timeout: 10_000 });
-  assert.equal(await menu.getByRole('button', { name: 'Copy Older My ID' }).count(), 1);
+  assert.equal(await menu.getByRole('button', { name: 'Copy Device code' }).count(), 1);
   await shot('older-code-02-large');
 
   // What stands on the screen is what the other device types.

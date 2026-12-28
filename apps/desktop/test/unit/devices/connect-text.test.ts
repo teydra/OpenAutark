@@ -48,7 +48,7 @@ test('"Enter a code": a whole code only with its check digit – a typo is said 
   assert.deepEqual(readCode(link.slice(0, -1)), { problem: 'This link is not complete. Scan the QR code again.' });
   assert.equal(readCode(typo).problem, 'A digit is off – check the code');
   assert.match(readCode('Tower').problem ?? '', /9 digits/, 'no address any more');
-  assert.match(ENTER_CODE_HINT, /Company ID.*My ID/);
+  assert.match(ENTER_CODE_HINT, /Company ID.*device code/);
 });
 
 // 26.12.2026: once My ID stands in the profile menu, the fields speak of the company's codes alone. Only what leads there names
@@ -73,7 +73,7 @@ test('with My ID in the profile menu the code fields speak of the company alone,
   assert.match(addOwnHint(true), /new Android phone first joins with the Company ID$/);
   assert.match(ownPhoneHint(true), /Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”/);
   assert.match(ownPhoneHint(true), /iPhone: use the code under “iPhone or older Autark app”/);
-  assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan My ID on it instead – it then uses your account.');
+  assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan the device code on it instead – it then uses your account.');
 });
 
 test('the ID rows: what the code is for, and how other devices find this one', () => {

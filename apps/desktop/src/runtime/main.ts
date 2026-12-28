@@ -253,7 +253,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
-  const myId = startMyId(s, { identity: core.identity, demo: options.fakeEngine, ...options.myId });
+  const myId = startMyId(s, { identity: core.identity, mesh: core.mesh, demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   prepare('models', () => { core.catalog.start(); });

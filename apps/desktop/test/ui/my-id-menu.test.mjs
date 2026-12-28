@@ -327,7 +327,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.equal(await popover.locator('[class*="my-id"]').count(), 0, 'no part of it');
     assert.equal(await page.evaluate(() => window.myIdCalls.length), 0, 'no call');
     if (phone) assert.equal(await page.evaluate(() => window.shellMessages.filter(({ t: kind }) => kind === 'myId').length), 0);
-    else await page.locator('#root').getByText('My ID', { exact: true }).waitFor({ timeout: 5000 }); // the small window under Team keeps its row
+    else await page.locator('#root').getByText('Device code', { exact: true }).waitFor({ timeout: 5000 }); // the small window under Team keeps its row
     assert.deepEqual(await calls('get'), []);
     assert.deepEqual(errors, []);
   });
@@ -339,7 +339,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   const link = (page, kind, code, more = {}) => page.evaluate(([who, answer, given]) => { Object.assign(window, { companyCode: answer }, given); window.link(who); }, [kind, code && codeOf(code), more]);
   const asked = (page, method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).length, method);
   const askedFor = (page, method, count) => page.waitForFunction(([wanted, n]) => window.rpcCalls.filter((one) => one.method === wanted).length === n, [method, count], { timeout: 5000 });
-  const shownAs = (digits) => `My ID ${grouped(digits)}. Show the QR code large`;
+  const shownAs = (digits) => `Device code ${grouped(digits)}. Show the QR code large`;
 
   await both('the open company\'s code under the name, small and large, with Copy', async (phone, at) => {
     const { page, errors, button, popover, open, see, fits, shoot } = await start({ phone, on: false });
@@ -356,17 +356,17 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await shoot(`${at}-company-code-dark`, 'dark');
 
     await small.click();
-    await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+    await page.getByRole('img', { name: 'QR code of Device code' }).waitFor({ timeout: 5000 });
     await see('Scan or type this on your other device to open Harbor Lab there.');
     await see(grouped(OWN));
     await fits('the large code');
     await shoot(`${at}-company-code-large`);
     await shoot(`${at}-company-code-large-dark`, 'dark');
-    await button('Copy My ID').click();
+    await button('Copy Device code').click();
     await page.getByRole('status').filter({ hasText: 'Copied' }).waitFor({ timeout: 5000 });
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), grouped(OWN));
 
-    for (const leave of [() => button('Show My ID small').click(), () => button('Back').click(), () => page.keyboard.press('Escape')]) {
+    for (const leave of [() => button('Show the code small').click(), () => button('Back').click(), () => page.keyboard.press('Escape')]) {
       await leave();
       await small.waitFor({ timeout: 5000 });
       await focusIs(page, shownAs(OWN), 'the focus is back on the code');
@@ -430,7 +430,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual([await asked(page, 'remote.qr'), await asked(page, 'remote.state')], [0, 0], 'nothing of it is read before it is wanted');
     await fits('the large My ID with the row');
     await button('iPhone or older Autark app').click();
-    const large = page.getByRole('img', { name: 'QR code of Older My ID' });
+    const large = page.getByRole('img', { name: 'QR code of Device code' });
     await large.waitFor({ timeout: 5000 });
     await see('On an iPhone or in an older Autark app, scan or type this to open Harbor Lab there.');
     await see(grouped(OWN));
@@ -470,7 +470,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await fits(`${name}, with the row`);
       await shoot(`${at}-older-row-${name}`);
       await row.click();
-      await page.getByRole('img', { name: 'QR code of Older My ID' }).waitFor({ timeout: 5000 });
+      await page.getByRole('img', { name: 'QR code of Device code' }).waitFor({ timeout: 5000 });
       await see(grouped(OWN));
       await button('Back').click();
       await row.waitFor({ timeout: 5000 });
@@ -995,7 +995,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const { page, errors, button, open, see, fits, shoot, calls, waitCalls } = await start({ phone, mine: none('ask') });
     await open();
     await see('Is this your first device?');
-    await see('Choose Yes on just one device. On the others, use My ID from its profile menu. Update Autark on all of them first.');
+    await see('Choose Yes on just one device. The devices linked with it follow by themselves; on any other, use My ID from its profile menu. Update Autark on all of them first.');
     await fits('the question');
     await shoot(`${at}-first`);
     await shoot(`${at}-first-dark`, 'dark');
@@ -1004,6 +1004,31 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await waitCalls('get', 2);
     assert.deepEqual((await calls('first')).map(({ params }) => params ?? {}), [{}], 'once, and it gives up nothing');
     assert.equal(await button('Yes').count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a My ID that comes from another own device: which one, and the first question only behind it', async (phone, at) => {
+    const { page, errors, button, open, see, fits, shoot, calls } = await start({ phone, mine: { ...none('ask'), from: { name: 'Tower' } } });
+    await open();
+    await see('Your My ID comes from Tower by itself. Update Autark there and leave it on.');
+    assert.equal(await button('Yes').count(), 0, 'nothing here offers a second My ID');
+    await fits('where it comes from');
+    await shoot(`${at}-comes`);
+    await button('Tower is gone for good').click();
+    await see('Is this your first device?');
+    assert.deepEqual(await calls('first'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('two own devices with two My IDs: said in one line, and only the person changes it', async (phone, at) => {
+    const { page, errors, button, open, see, fits, shoot } = await start({ phone, mine: inOne({ twin: 'Tower' }) });
+    await open();
+    await see('Tower is yours too and has another My ID.');
+    await fits('the other My ID');
+    await shoot(`${at}-twin`);
+    await button('Use one My ID for both').click();
+    await see(`This device then leaves My ID ${grouped(MINE)}. Its companies stay.`);
+    assert.equal(await page.evaluate(() => window.myIdCalls.some(({ method }) => method === 'myId.connect')), false);
     assert.deepEqual(errors, []);
   });
 

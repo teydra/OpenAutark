@@ -58,7 +58,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   const text = read('settings/connect-text.ts');
   assert.match(text, /COMPANY_ID_HINT = 'For new people/);
   assert.match(text, /MY_ID_HINT = 'For more devices of the same person/);
-  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu'/, 'Devices says where the code is');
+  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with the device code in the profile menu'/, 'Devices says where the code is');
 });
 
 test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {
@@ -82,10 +82,10 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
-test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {
+test('the codes: Company ID and the device code, each with its QR on show and Copy; no button makes a new Company ID', () => {
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /<IdRow label="Company ID" id=\{self\.companyId\}/);
-  assert.match(rows, /<IdRow label="My ID" id=\{self\.myId\}/);
+  assert.match(rows, /<IdRow label="Device code" id=\{self\.myId\}/);
   assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the rows');
   assert.doesNotMatch(rows, /remote\.newCompanyId|onQr|confirm\(\{/);
   assert.match(code('settings/AddPanel.tsx'), /<IdRows self=\{remote\.data\?\.self\} relay=\{relay\.data\} only=/, 'both small windows of Team show the same rows');

@@ -15,7 +15,7 @@ import { RegistrationNote } from '../LocalProfile.tsx';
 import { onPhone, qrOn } from './door.ts';
 import { beFirst, loadMyId, myId, myIdQr, qrFailed } from './state.ts';
 import { Whose } from './whose.tsx';
-import { asksFirst, FIRST_HELP, FIRST_QUESTION, givesUp, noticeLine, numberLine, OLD_ROW } from './words.ts';
+import { asksFirst, comesLine, FIRST_HELP, FIRST_QUESTION, givesUp, goneLabel, noticeLine, numberLine, OLD_ROW, TWIN_BUTTON, twinLine } from './words.ts';
 
 /** The window that speaks for this device's key, when it is another one: only there the buttons that sign work. */
 export interface Speaker { name?: string; show: () => void }
@@ -107,13 +107,39 @@ export function Choices(props: { state: MyId; onFirst: () => void; onConnect: ()
   );
 }
 
-/** Where My ID would stand while this device shows none; nothing on a device that is in one. */
-export function Notice(props: { state: MyId | null; speaker?: Speaker; onFirst: () => void; onConnect: () => void; onSetUpAgain: () => void }) {
+/** Its My ID comes from another own device: which one, and what helps. The first question stays one step behind. */
+function Comes(props: { from: NonNullable<MyId['from']>; speaker?: Speaker; onConnect: () => void; onGone: () => void }) {
+  const { from, speaker } = props;
+  return (
+    <>
+      <p role="status">{whole(comesLine(from))}</p>
+      {speaker ? from.name && <ShowButton speaker={speaker} /> : <>
+        {from.there && <Button onClick={props.onConnect}>Type My ID</Button>}
+        {from.name && <button type="button" class="my-id-quietly" onClick={props.onGone}>{goneLabel(from.name)}</button>}
+      </>}
+    </>
+  );
+}
+
+/** Where My ID would stand while this device shows none. On a device that is in one: only that another own device has a different one. */
+export function Notice(props: { state: MyId | null; speaker?: Speaker; onFirst: () => void; onConnect: () => void; onSetUpAgain: () => void; onOther: () => void }) {
   const { state, speaker } = props;
   const form = useSubmit();
+  const [gone, setGone] = useState(''); // the device the person says will not come back
   if (!state) return null;
   const joins = !!speaker && !!state.joining;
-  if (state.is === 'in' && !joins) return null;
+  if (state.is === 'in' && !joins) {
+    return state.twin ? (
+      <div class="my-id-notice" role="group" aria-label="My ID">
+        <p>{whole(twinLine(state.twin))}</p>
+        {speaker ? <ShowButton speaker={speaker} /> : <Button class="small" onClick={props.onOther}>{TWIN_BUTTON}</Button>}
+      </div>
+    ) : null;
+  }
+  if (state.is === 'ask' && state.from && !joins && !state.incomplete && (!gone || state.from.name !== gone)) {
+    const { from } = state;
+    return <div class="my-id-notice" onKeyDownCapture={freshKey} role="group" aria-label="My ID"><Comes from={from} speaker={speaker} onConnect={props.onConnect} onGone={() => setGone(from.name ?? '')} /></div>;
+  }
   const line = joins ? 'This device is connecting to your My ID.' : noticeLine(state);
   const asks = !joins && asksFirst(state);
   const open = async () => { await loadMyId(); if (myId.peek()?.is === 'sealed') throw new Error('It still does not open.'); };

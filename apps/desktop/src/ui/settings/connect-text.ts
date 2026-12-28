@@ -66,11 +66,11 @@ export function readCode(value: string, inMenu = false): { code?: string; proble
 }
 
 /** "+" › Connect to an existing company (shell/LocalProfile.tsx): where the code to type stands. */
-export const FIND_CODE_HINT = 'On a device of that company: My ID in the profile menu, Company ID under Team, +. Older versions: Settings › Devices.';
+export const FIND_CODE_HINT = 'On a device of that company: Device code in the profile menu, Company ID under Team, +. Older versions: Settings › Devices.';
 /** The same with My ID in the profile menu: that one joins no company. */
 export const findCodeHint = (inMenu: boolean): string => (inMenu ? 'On a device of that company: Company ID under Team, +. Older versions: Settings › Devices.' : FIND_CODE_HINT);
 /** The "Enter a code" row's hint while nothing runs. */
-export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
+export const ENTER_CODE_HINT = 'A Company ID, or a person’s device code to join as one of their devices';
 /** The same with My ID in the profile menu. The field takes every code it took before, also the one an older device shows. */
 export const enterCodeHint = (inMenu: boolean): string => (inMenu ? 'The code a device of that company shows' : ENTER_CODE_HINT);
 
@@ -81,14 +81,14 @@ export const HOME_CODE_HINT = 'On a device of that company: Company ID under Tea
 export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
 /** Settings › Devices, "Add a device": where the code for it stands. */
-export const ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu';
+export const ADD_OWN_HINT = 'Your own phone or PC joins with the device code in the profile menu';
 /** The same where that menu holds the one My ID: an Android phone without a company has no such menu yet. */
 export const addOwnHint = (inMenu: boolean): string => (inMenu ? 'Your own devices join with My ID in the profile menu. A new Android phone first joins with the Company ID' : ADD_OWN_HINT);
 export const ADD_PERSON_HINT = 'A new person joins with the Company ID: Settings › Team, Add a person';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
-export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it with the code it shows.';
-export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
-export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
+export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types the device code. Its request shows up here – accept it with the code it shows.';
+export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses the device code';
+export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s device code – open your own entry.';
 export const teamAddHelp = (inMenu: boolean): string => (inMenu ? 'New people join with the Company ID (+). Everyone adds their own devices in their profile menu.' : TEAM_ADD_HELP);
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
@@ -138,7 +138,7 @@ export interface JoinLine {
 /** "Dojo" or "Dojo as a device of Anna" – what the code joins, as the answering device named it. */
 function joins(out: Pick<RemoteOutgoing, 'kind' | 'company' | 'person'>, inMenu: boolean): string {
   const company = out.company?.trim() || 'the company';
-  return out.kind === 'personal' ? `${company} as a device of ${out.person?.trim() || `the person whose ${inMenu ? 'code' : 'My ID'} you entered`}` : company;
+  return out.kind === 'personal' ? `${company} as a device of ${out.person?.trim() || `the person whose ${inMenu ? 'code' : 'device code'} you entered`}` : company;
 }
 
 const because = (reason: string | undefined): string => (reason?.trim() ? `: ${reason.trim()}` : '');
@@ -207,7 +207,7 @@ export function acceptDeviceLine(request: { name: string; user?: { name: string 
 export const waitsForNameLine = (device: string): string => `${device.trim() || 'That device'} has not said who joins yet. On it, pick a person under Join as or type a new name – then accept here.`;
 
 /** Under Accept when a phone came with the Company ID: it makes a new person, the own phone is added another way. */
-export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
+export const OWN_PHONE_HINT = 'Your own phone? Decline and scan the device code on it instead – it then uses your account.';
 /** The same where My ID stands in the profile menu (`inMenu`, as teamAddHelp). */
 export const ownPhoneHint = (inMenu: boolean): string => (inMenu ? 'Your own phone? Decline and join again. Android: under “Create new account”, type your name as it stands here and tap “I’m already in this company”. iPhone: use the code under “iPhone or older Autark app” in your profile menu.' : OWN_PHONE_HINT);
 

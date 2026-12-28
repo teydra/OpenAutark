@@ -8,6 +8,8 @@
 import type { MyId } from '../../../shared/model/my-id.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isPersonNumber, readScan, scanText } from '../../../shared/person/index.ts';
+import { DevicesRepo } from '../../devices/repo.ts';
+import { personOf } from '../../devices/phones/whose.ts';
 import { beginConnect, endConnect, newUser } from '../../person/home.ts';
 import type { Target } from '../../person/join/run.ts';
 import { inThisWindow, requireOwnScreen } from '../../person/own-screen.ts';
@@ -21,6 +23,16 @@ function service(ctx: HandlerContext): MyIdService {
   const { myId } = ctx.services;
   if (!myId || ctx.scope.kind !== 'owner' || ctx.scope.guest !== undefined) throw new WorkforceError('unavailable', 'My ID is not available here.');
   return myId;
+}
+
+/** The device key of the phone app that asks: this person's own phone on its own link, which proved it. */
+function phoneKey(ctx: HandlerContext): string {
+  const { scope, services } = ctx;
+  const row = scope.kind === 'device' && scope.secure === true ? new DevicesRepo(services.db).get(scope.deviceId) : undefined;
+  if (!row?.publicKey || row.revokedAt || row.kind !== 'phone' || personOf({ db: services.db, numbers: () => services.numbers }, row.id) !== '') {
+    throw new WorkforceError('forbidden', 'This is not a phone of this person.');
+  }
+  return row.publicKey;
 }
 
 /** What was typed or scanned, one of the two. A number is typed the way it is shown, in groups. */
@@ -172,6 +184,22 @@ export function register(table: HandlerTable): void {
     description: 'Own screen: "Not yours?" ends every request waiting here.',
     properties: {},
   } }, async (_params, ctx) => { await service(ctx).decline(requireOwnScreen(ctx.scope)); return { ok: true }; });
+
+  table.add('myId.linked', { agent: 'phone', params: {
+    type: 'object',
+    description: 'The Android app on its own link: how this PC stands with My ID (what: look), or this phone\'s word to come in (what: join).',
+    properties: {
+      what: { type: 'string', enum: ['look', 'join'] }, is: { type: 'string', maxLength: 10 }, name: { type: 'string', maxLength: 200 },
+      root: { type: 'string', maxLength: 100 }, key: { type: 'string', maxLength: 100 }, join: { type: 'string', maxLength: 64 }, sig: { type: 'string', maxLength: 200 },
+      card: { type: 'object' },
+    },
+    required: ['what'],
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const key = phoneKey(ctx);
+    if (!ctx.services.myIdLinked) throw new WorkforceError('unavailable', 'My ID is not ready here.');
+    return ctx.services.myIdLinked.hear(key, params);
+  });
 
   table.add('myId.qr', { agent: 'open', params: {
     type: 'object',

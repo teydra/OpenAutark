@@ -13,7 +13,7 @@ import { Introduce } from './join/introduce.ts';
 import { askList, type ListAnswer } from './join/list-ask.ts';
 import { Reach } from './join/reach.ts';
 import type { Found } from './join/request.ts';
-import { JoinRun, type Came, type Target } from './join/run.ts';
+import { JoinRun, type Came, type Target, type Word } from './join/run.ts';
 import { ServerLine } from './join/server-line.ts';
 import { Tries } from './join/tries.ts';
 import { entryId } from './line.ts';
@@ -40,6 +40,9 @@ export interface JoiningHost {
   /** The list is another one: the others hear it, and the server whom to meet. */
   listChanged(): void;
 }
+
+/** What a linked device says to come into the My ID `root` (linked.ts). */
+export type LetIn = Omit<Word, 'card'> & { root: string; card?: Card };
 
 interface Open { speaker: Speaker; meeting: PersonMeeting; root: string; me: string; digits: Promise<string>; near?: Pick<Near, 'places'> }
 
@@ -156,6 +159,21 @@ export class Joining {
   async decline(): Promise<void> { await this.#desk?.decline(); }
   code(): ReturnType<Desk['openCode']> | undefined { return this.#desk?.openCode(); }
   codeClosed(): void { this.#desk?.codeClosed(); }
+
+  /** A device that a company knows as this person's own: linked.ts checked that. One that is in already gets the list once more. */
+  letIn({ root, key, join, sig, card }: LetIn): { list: unknown; card: Card } | undefined {
+    const open = this.#open;
+    if (!open || open.root !== root) return undefined;
+    const add = open.speaker.letIn({ key, join, sig });
+    if (typeof add === 'string') { if (add !== 'known') return undefined; }
+    else {
+      this.#notes.signed(entryId(add));
+      if (card) this.#notes.change((kept) => { kept.cards[add.key] = card; }, `named ${add.key}`);
+      this.#host.listChanged();
+    }
+    const given = open.speaker.give(key); // for one that was removed it is the notice
+    return given && 'list' in given ? { list: given.list, card: this.#deps.card() } : undefined;
+  }
 
   hear(knocked: Knocked): void { if (this.#desk) this.#desk.hear(knocked); else knocked.talk.end('unavailable'); }
   full = (): void => { this.#desk?.full(); };

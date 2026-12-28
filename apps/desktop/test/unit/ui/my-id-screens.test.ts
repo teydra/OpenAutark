@@ -11,7 +11,7 @@ import type { JoinStop, MyDevice, MyId, MyIdAsking, MyIdEntered, MyIdIs } from '
 import { plainDigits } from '../../../src/ui/shell/my-id/digits.ts';
 import { readAnswer, readMyId } from '../../../src/ui/shell/my-id/phone-answers.ts';
 import {
-  askElsewhere, asksFirst, askTitle, behindLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, quietLine, removeLabel, stopOf, tooMany,
+  askElsewhere, asksFirst, askTitle, behindLine, comesLine, companiesLine, deviceLine, enteredLine, fallLine, fallsLine, givesUp, largeLine, newsLine, nothingArrives, noticeLine, numberLine, quietLine, removeLabel, stopOf, tooMany,
 } from '../../../src/ui/shell/my-id/words.ts';
 
 const mine = (is: MyIdIs, more: Partial<MyId> = {}): MyId => ({ is, devices: [], companies: 0, news: [], ...more });
@@ -27,6 +27,16 @@ test('the bar: the number, or when it comes; nothing on a device without a My ID
   assert.equal(numberLine(mine('in', { waits: 'soon' })), 'My ID appears soon');
   assert.equal(numberLine(null), '');
   for (const is of EVERY_IS.filter((one) => one !== 'in')) assert.equal(numberLine(mine(is, { number: '482913076' })), '', is);
+});
+
+test('a My ID that comes from another own device: which one, and what helps there', () => {
+  assert.equal(comesLine({}), 'Your My ID appears here by itself in a moment.');
+  assert.equal(comesLine({ name: 'Tower' }), 'Your My ID comes from Tower by itself. Update Autark there and leave it on.');
+  assert.equal(comesLine({ name: 'Tower', there: true }), 'Tower has your My ID. Type its number here.');
+  const from = (row: unknown) => readMyId({ is: 'ask', devices: [], companies: 1, news: [], from: row })?.from;
+  assert.deepEqual(from({ name: 'Tower', there: true, root: 'x' }), { name: 'Tower', there: true });
+  assert.deepEqual([from({}), from({ name: 7, there: 'yes' }), from(undefined), from('Tower')], [{}, {}, undefined, undefined]);
+  assert.equal(readMyId({ is: 'in', devices: [], companies: 1, news: [], twin: 'Tower' })?.twin, 'Tower');
 });
 
 test('a key that does not open right now is not a fresh start', () => {

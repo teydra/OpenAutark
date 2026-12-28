@@ -141,7 +141,7 @@ test('a device of the same person that came into the company through any of them
   await app.call('myId.first');
   app.bus.emit('numbers.changed', {} as never);
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.deepEqual((await app.get()).devices.map(({ name }) => name), ['Tower']);
+  assert.deepEqual((await app.get()).devices.map(({ name }) => name), ['Notebook']);
 });
 
 test('what such a door could hand on instead of a press is refused', async (t) => {

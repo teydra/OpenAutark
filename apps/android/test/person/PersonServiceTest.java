@@ -144,6 +144,11 @@ public class PersonServiceTest {
 
         @Override public Notes.Card card() { return new Notes.Card(name, "phone"); }
         @Override public int companies() { return 2; }
+        /** The PC it is linked to, and the companies it knows (LinkedTest). */
+        MyIdService.Pc pc;
+        List<String> mine;
+        @Override public MyIdService.Pc pc() { return pc; }
+        @Override public List<String> mine() { return mine; }
         @Override public void changed() { changes++; tells.run(); }
         /** What the person was told of new devices; "-": the notice went. */
         final List<String> rings = new ArrayList<>();

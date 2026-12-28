@@ -138,6 +138,18 @@ final class Companies {
         return n;
     }
 
+    /** The public keys of the companies of `slot`; null: one was paired before this phone was told its key. */
+    List<String> keysFor(int slot) {
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> row : list) {
+            if (owner(row) != slot) continue;
+            PhoneConnection.Paired kept = paired(row);
+            if (kept == null || kept.company == null) return null;
+            out.add(kept.company.companyPub);
+        }
+        return out;
+    }
+
     /** Native user picker only. The company's page can switch only within the current user. */
     String firstFor(int slot) {
         String id = currentId();

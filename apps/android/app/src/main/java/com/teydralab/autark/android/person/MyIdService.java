@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.Pipe;
 
 public final class MyIdService {
@@ -51,8 +52,19 @@ public final class MyIdService {
         default Collection<String> held() { return Collections.emptyList(); }
         /** Another device gave this company for the key of `seed` and the number `ref`: checks the grant and stores it beside the others. `stored` hears its id here, or null, once and on any thread. */
         default void store(Object grant, String company, byte[] seed, String ref, Consumer<String> stored) { stored.accept(null); }
+        /** The PC this phone is linked to now, and its line; null: none. */
+        default Pc pc() { return null; }
+        /** The keys of this person's companies on this phone; null: one of them has none that is known. */
+        default Collection<String> mine() { return null; }
         /** Who the person is, as another of their devices says. `picture`: the one of its digest, or null while it is not here. True: it is wanted. */
         default boolean person(Profile said, String picture) { return false; }
+    }
+
+    public interface Pc {
+        /** Null: not known. */
+        String name();
+        /** `answer` hears once, on any thread, or never. */
+        void call(String method, Map<String, Object> params, PageLink.Answer answer);
     }
 
     /** One notification for all requests. Its words must still fit if either device withdraws. */
@@ -99,6 +111,8 @@ public final class MyIdService {
     private Object timer;
     private boolean stopped;
     private final Joining joining;
+    /** The PC this phone is linked to. */
+    private final Linked linked;
     /** The companies on this person's other devices. */
     private final TheirCompanies theirs;
     /** It has the key for a request to join, and no lines. */
@@ -121,6 +135,7 @@ public final class MyIdService {
         this.nets = nets;
         this.joining = new Joining(parts, clock, new Joining.Ways(server, nets, timers, chance, random), new Joins());
         this.theirs = new TheirCompanies(parts.companies, new Mine(), timers, clock);
+        this.linked = new Linked(new Beside(), timers);
         parts.notes.hold(timers, new Missed.Healing() {
             @Override public void sure() { look(); }
             @Override public void written() { if (now == null) host.changed(); else now.noted(); }
@@ -134,6 +149,7 @@ public final class MyIdService {
     public void stop() {
         if (stopped) return;
         stopped = true;
+        linked.stop();
         asked++;
         if (timer != null) timers.clear(timer);
         timer = null;
@@ -159,6 +175,9 @@ public final class MyIdService {
         now.links.wake();
         joining.wake();
     }
+
+    /** The line to a PC of a company on this phone is there. */
+    public void linked() { if (!stopped) linked.wake(); }
 
     /** Its word to join went out, and no list came yet. */
     private boolean out() { try { return look().joinsBy != null; } catch (RuntimeException notNow) { return false; } }
@@ -564,7 +583,23 @@ public final class MyIdService {
         is.checking = joining.checking();
         is.joining = joining.run.state();
         is.digits = digits;
-        return new View(look(), parts.notes.read(), host.card()).of(is);
+        Look look = look();
+        is.from = linked.from();
+        is.twin = look.is == Look.Is.IN ? linked.twin(look.root) : null;
+        return new View(look, parts.notes.read(), host.card()).of(is);
+    }
+
+    private final class Beside implements Linked.Host {
+        @Override public Host phone() { return host; }
+        @Override public Look look() { return MyIdService.this.look(); }
+        /** After what the person pressed: that counts, and then there may be nothing left to join. */
+        @Override public void join(String root, String by, JoinRun.Knows knows) {
+            next(turn -> {
+                Look look = look();
+                if (look.is == Look.Is.NONE && look.joinsBy == null && !joining.run.busy()) joining.run.known(root, by, knows);
+                ended(turn);
+            }, failed -> {});
+        }
     }
 
     /** What a request to join, and the rounds after it, need of this phone. */

@@ -26,10 +26,10 @@ import { QrView } from './qr.tsx';
 import { loadNews } from '../../settings/company-load.ts';
 import { LoadNotices } from './LoadNotices.tsx';
 import { deskRound, endQr, hasLeft, leaveRequest, loadMyId, myId, myIdQr, qrFailed, requestWaits, requestWanted, showQr, useMyId } from './state.ts';
-import { askTitle, NO_OLD_CODE, quietLine } from './words.ts';
+import { askTitle, DEVICE_CODE, NO_OLD_CODE, quietLine } from './words.ts';
 
 type View = 'account' | 'qr' | 'old' | 'ask' | 'added' | 'connect' | 'other' | 'again' | 'remove';
-const LABEL: Record<View, string> = { account: 'Your account', qr: 'My ID', old: 'My ID', ask: 'My ID', added: 'My ID', connect: 'My ID', other: 'My ID', again: 'My ID', remove: 'Remove a device' };
+const LABEL: Record<View, string> = { account: 'Your account', qr: 'My ID', old: DEVICE_CODE, ask: 'My ID', added: 'My ID', connect: 'My ID', other: 'My ID', again: 'My ID', remove: 'Remove a device' };
 
 /** The request the person has already seen: it does not open by itself a second time. */
 let seen = '';
@@ -233,7 +233,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     /** The view that stands in the place of the rows; the account view is ProfileMenu's own. */
     top, begin, end, back, toggle,
     body: shown ? <div ref={body} class="my-id-view" onKeyDownCapture={freshKey}>{shown}</div> : undefined,
-    label: top && (top === 'ask' ? askTitle(asking ?? asked) : LABEL[top]),
+    label: top && (top === 'ask' ? askTitle(asking ?? asked) : !state ? DEVICE_CODE : LABEL[top]),
     /** Instead of the name while a request is answered. */
     title: top === 'ask' ? askTitle(asking ?? asked) : undefined,
     line: <WaitsLine state={state} />,
@@ -242,7 +242,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
       ? <MyIdButton state={state} button={small} onPress={() => to(['qr'])} />
       : company && <SmallCode code={company.code} button={small} onPress={() => to(['qr'])} />,
     notice: !top || top === 'account' ? <>
-      <Notice state={state} speaker={speaker} onFirst={() => to([])} onConnect={() => add('connect')} onSetUpAgain={() => add('again')} />
+      <Notice state={state} speaker={speaker} onFirst={() => to([])} onConnect={() => add('connect')} onSetUpAgain={() => add('again')} onOther={() => add('other')} />
       {!top && state && !number && !props.home && mine() && <OldRow button={older} onPress={() => add('old')} />}
     </> : undefined,
     request: row,

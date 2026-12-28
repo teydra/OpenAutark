@@ -7,6 +7,7 @@
 // - Until the list was taken this device is in nothing, and it never says otherwise.
 // Owns: the steps and what the screen is told. Never: the digits' rules (request.ts), the record (speaker.ts), the lock (joining.ts).
 
+import { randomBytes } from 'node:crypto';
 import type { JoinStop } from '../../../shared/model/my-id.ts';
 import { longOf, personNumberOf, type ScanCode } from '../../../shared/person/index.ts';
 import type { Clock, Logger } from '../../contracts.ts';
@@ -23,6 +24,9 @@ import { CODES, JOIN_MS } from './words.ts';
 
 export type Target = { number: string } | { code: ScanCode };
 export interface RunState { digits?: string; until?: number; scanned?: true; proved?: true; stop?: JoinStop; soon?: true; again?: number }
+/** This device's word for the one that lets it in, and what that one says to it. */
+export interface Word { key: string; join: string; sig: string; card: Card }
+export type AskWith = (word: Word) => Promise<{ list: unknown; card?: Card } | 'no' | undefined>;
 /** It is in, through `by`. */
 export interface Came { root: string; by: string; card?: Card }
 
@@ -124,6 +128,42 @@ export class JoinRun {
     if (generation !== this.#generation) return; // the service released the lock on stop
     const run: Run = this.#run = { to: { number }, over: false, bound: true };
     void this.#on(run, speaker, { key, root, by, told: [] }).catch((error: unknown) => this.#broke(run, error));
+  }
+
+  /** Through a device that a company knows as this person's own (linked.ts): the company's line proved both, so nobody types digits.
+   *  What comes to nothing here says nothing on the screen, because nobody asked for it. */
+  async known({ root, by }: { root: string; by: string }, ask: AskWith): Promise<void> {
+    if (this.busy) return;
+    this.#drop(this.#run);
+    const generation = this.#generation;
+    const number = await personNumberOf(await longOf(root));
+    if (this.busy || generation !== this.#generation) return;
+    const run: Run = this.#run = { to: { number }, over: false, bound: true };
+    const quiet = (): void => {
+      if (run.over) return;
+      this.#drop(run);
+      this.#run = undefined;
+      this.#deps.idle();
+      this.#deps.changed();
+    };
+    let speaker: Speaker;
+    let key: string;
+    try {
+      speaker = await this.#deps.speaker();
+      if (run.over) { if (!this.busy) this.#deps.idle(); return; }
+      key = await speaker.newKey();
+    } catch { quiet(); return; } // another window has the lock, or the key cannot be kept just now: the next round
+    void (async () => {
+      if (run.over) return;
+      const join = randomBytes(16).toString('base64url');
+      const word = speaker.mayJoin({ root, by }) ?? speaker.joinBy({ root, by, join });
+      if (typeof word === 'string') { quiet(); return; }
+      const given = await ask({ key, join, sig: word.sig, card: this.#deps.card() }).catch(() => undefined);
+      if (run.over) return;
+      if (given === 'no') { await speaker.newKey(); quiet(); return; } // it said so itself: the word is worth nothing
+      if (given && await this.#took(run, speaker, { root, by, told: [] }, given)) return;
+      await this.#on(run, speaker, { key, root, by, told: [] });
+    })().catch((error: unknown) => this.#broke(run, error));
   }
 
   stop(): void { this.#generation++; this.#drop(this.#run); this.#run = undefined; }

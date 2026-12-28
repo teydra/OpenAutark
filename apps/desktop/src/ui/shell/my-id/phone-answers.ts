@@ -70,6 +70,9 @@ const joining = (row?: Fields): MyIdJoining | undefined => row && kept<MyIdJoini
 /** A phone without a company: its user, once there is one. */
 const home = (row?: Fields): MyIdHome | undefined => row && kept<MyIdHome>({ begin: undefined, name: text(row.name) });
 
+/** Which own device its My ID comes from. */
+const from = (row?: Fields): MyId['from'] => row && kept<NonNullable<MyId['from']>>({ name: text(row.name), there: row.there === true || undefined });
+
 export function readMyId(value: unknown): MyId | undefined {
   const row = fields(value);
   const is = IS.find((known) => known === row?.is);
@@ -79,6 +82,7 @@ export function readMyId(value: unknown): MyId | undefined {
     is, number: nine(row.number), waits: row.waits === 'offline' || row.waits === 'soon' ? row.waits : undefined,
     devices: each(row.devices, device), companies: count(row.companies) ?? 0, outBy: text(row.outBy), asking: asking(fields(row.asking)),
     quiet: row.quiet === true || undefined, joining: joining(fields(row.joining)), home: home(fields(row.home)), news: each(row.news, news),
+    from: from(fields(row.from)), twin: text(row.twin),
     elsewhere: undefined, // a phone has one place that speaks for its key
   });
 }

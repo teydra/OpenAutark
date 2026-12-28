@@ -7,6 +7,7 @@
 package com.teydralab.autark.android;
 
 import android.content.Context;
+import com.teydralab.autark.android.person.MyIdService;
 import com.teydralab.autark.android.person.Profile;
 import com.teydralab.autark.android.person.Start;
 import com.teydralab.autark.android.relay.Offers;
@@ -25,6 +26,10 @@ final class LoadedCompanies implements Start.Shelf {
     // Collision checks stay phone-wide: a second user cannot take over a held pairing.
 
     @Override public Collection<String> held(Context app) { return HeldCompanies.keys(CompanyLink.companies(app), CompanyLink.wishes(app)); }
+
+    @Override public MyIdService.Pc pc(Context app, int slot) { return CompanyLink.pc(slot); }
+
+    @Override public Collection<String> mine(Context app, int slot) { return CompanyLink.companies(app).keysFor(slot); }
 
     /** The grant must be for exactly the company and the key that were asked for, and for this phone's place there. */
     @Override public void store(Context app, int slot, Object grant, String company, byte[] seed, String ref, Consumer<String> stored) {

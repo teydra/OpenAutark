@@ -59,7 +59,7 @@ test('two PCs, by the calls alone: the number typed on one, the digits on the ot
   assert.ok(answer.joining, 'the answer says at once that it asks');
   const digits = await shows(laptop);
   assert.deepEqual(await asked(office).then(({ count, kind }) => ({ count, kind })), { count: 1, kind: 'pc' });
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -139,7 +139,7 @@ test('a joining PC without the meeting server finds the scanned PC on its own ne
   await laptop.call('myId.connect', { url });
   const digits = await shows(laptop);
   assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await until('the new one is in', async () => { const { is, joining } = await mine(laptop); return is === 'in' && !joining; });
   assert.deepEqual(await devices(laptop), await devices(office));
   assert.equal((await devices(laptop)).length, 2);
@@ -170,7 +170,7 @@ test('the answering window can take back a wait; an old press does not follow a 
   assert.ok(scan && scan !== group);
   assert.equal((await office.call<MyId>('myId.cancel', { waiting })).asking?.scanned, true);
   assert.deepEqual(await office.call('myId.enter', { digits: first, group }), { no: 'none' });
-  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call('myId.enter', { digits, group: scan }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -185,7 +185,7 @@ test('the same with the code instead of the number: the request is marked as sca
   const digits = await shows(laptop);
   assert.equal((await mine(laptop)).joining?.scanned, true);
   assert.equal((await asked(office)).scanned, true);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -200,7 +200,7 @@ test('a wrong entry lets nobody in, and "New numbers" shows new ones that do', a
   assert.equal((await laptop.call<MyId>('myId.again')).joining?.stop, undefined);
   const digits = await shows(laptop);
   await asked(office);
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
   await both(office, laptop);
 });
 
@@ -249,7 +249,7 @@ test('only two digits are an entry; the refusal does not repeat them', async (t)
     await assert.rejects(async () => office.call('myId.enter', { digits: typed }), (error: unknown) => code('bad_request')(error) && !(error as Error).message.includes(typed));
   }
   assert.equal((await mine(office)).asking?.count, 1, 'none of them counted as a try');
-  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Notebook' });
 });
 
 // ------------------------------------------------------------------ the code

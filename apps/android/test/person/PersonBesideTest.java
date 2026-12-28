@@ -182,11 +182,12 @@ public class PersonBesideTest {
     /**
      * Who outside this package names what of My ID; whoever needs more of it is written down here first. KeepAlive and MainActivity start
      * and end it, behind the switch in Parts. The rest is what a person sees of it: the page, the camera, the notice, and the words on the
-     * pairing screens. RelayPeers announces pins and RtcMeet introduces peers on the My ID line. LeaveHeard and
+     * pairing screens. RelayPeers announces pins and RtcMeet introduces peers on the My ID line. CompanyLink
+     * lends it the line to the PC on screen, which may have the person's My ID already. LeaveHeard and
      * Proofs check a company's signatures by the same strict rule (Keys, Signatures); that rule holds nothing of the person.
      */
     private static final Set<String> KNOWN = new TreeSet<>(Arrays.asList(
-        "HomePage.java [FirstUser, Profile, Start]", "HomeRule.java [Parts]", "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [Profile, Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
+        "CompanyLink.java [MyIdService, Start]", "HomePage.java [FirstUser, Profile, Start]", "HomeRule.java [Parts]", "KeepAlive.java [Parts, Start]", "LoadedCompanies.java [MyIdService, Profile, Start]", "MainActivity.java [Parts, Start]", "MyIdScreen.java [OwnInput, PersonPage, Start, Timers]",
         "MyIdCamera.java [PersonPage]", "MyIdNotice.java [\"my-id\", MyIdService]", "PairScreens.java [Parts]", "PairWords.java [PersonProof]", "RelayPeers.java [Person]", "RtcMeet.java [Person]",
         "LeaveHeard.java [Keys, Signatures]", "Proofs.java [Keys, Signatures]"));
 

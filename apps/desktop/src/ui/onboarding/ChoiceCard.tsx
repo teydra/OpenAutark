@@ -28,7 +28,7 @@ export function ChoiceCard(props: { onConnect?: () => void }) {
       <p class="first-run-lead">{WELCOME_TEXT}</p>
       <div class="first-run-choices">
         <Choice primary title={SET_UP_TITLE} text={SET_UP_TEXT} disabled={busy} onClick={setUp} />
-        {props.onConnect && <Choice title="Connect to an existing company" text={myIdHere() ? 'Enter its Company ID. For your own other device, use My ID in the profile menu.' : 'Enter its Company ID – or your My ID to add this device to your devices.'} disabled={busy} onClick={props.onConnect} />}
+        {props.onConnect && <Choice title="Connect to an existing company" text={myIdHere() ? 'Enter its Company ID. For your own other device, use My ID in the profile menu.' : 'Enter its Company ID – or the device code of your other device to add this one to it.'} disabled={busy} onClick={props.onConnect} />}
       </div>
     </Card>
   );

@@ -23,6 +23,8 @@ stubs = {
             int currentUser(android.content.Context app);
             int count(android.content.Context app, int slot);
             java.util.Collection<String> held(android.content.Context app);
+            com.teydralab.autark.android.person.MyIdService.Pc pc(android.content.Context app, int slot);
+            java.util.Collection<String> mine(android.content.Context app, int slot);
             void store(android.content.Context app, int slot, Object grant, String company, byte[] seed, String ref, java.util.function.Consumer<String> stored);
         }
     """,
@@ -31,11 +33,13 @@ stubs = {
     package + ".CompanyLink": """
         static Companies companies(android.content.Context app) { return new Companies(); }
         static Object wishes(android.content.Context app) { return null; }
+        static com.teydralab.autark.android.person.MyIdService.Pc pc(int slot) { return null; }
     """,
     package + ".Companies": """
         String currentId() { return "current"; }
         int owner(String id) { return 3; }
         int countFor(int slot) { return slot == 3 ? 1 : 0; }
+        java.util.List<String> keysFor(int slot) { return java.util.Collections.emptyList(); }
     """,
     package + ".HeldCompanies": "static java.util.List<String> keys(Companies companies, Object wishes) { return java.util.Collections.emptyList(); }",
     package + ".CompanyOffers": """

@@ -19,7 +19,7 @@ import java.util.Set;
  */
 public final class PersonPageTest {
     private static final Notes.Card HERE = new Notes.Card("This phone", Notes.Card.PHONE);
-    private static final Set<String> ANSWER = new HashSet<>(Arrays.asList("is", "number", "waits", "devices", "companies", "outBy", "news", "asking", "quiet", "joining"));
+    private static final Set<String> ANSWER = new HashSet<>(Arrays.asList("is", "number", "waits", "devices", "companies", "outBy", "news", "asking", "quiet", "joining", "from", "twin"));
     private static final Set<String> DEVICE = new HashSet<>(Arrays.asList("key", "name", "kind", "here", "online", "lastSeen", "left", "behind"));
     private static final Set<String> NEWS = new HashSet<>(Arrays.asList("id", "at", "what", "device", "by", "agent"));
 

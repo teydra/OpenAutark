@@ -1,5 +1,5 @@
-// My ID in the profile menu while the open company still has a code of its own for this person (remote.qr): the small QR code
-// with the number under it, and both large. Once this device has the one My ID (door.ts myIdHere) that stands here instead, and
+// The open company's own code for this person's devices (remote.qr) in the profile menu: the small QR code with the number under
+// it, and both large. It is another number in every company, so it is called "Device code" and never My ID. Once this device has the one My ID (door.ts myIdHere) that stands here instead, and
 // this code only in a view of its own: an iPhone and an older app know no other number (menu.tsx 'old').
 // A page can be served by another person's PC: their code never stands under this person's name. So a code is asked for only
 // on a link that said who it is, counts only while that link stands (once it is cut the code is gone, also while the next
@@ -20,7 +20,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { groupDigits } from '../../settings/connect-text.ts';
 import { BackRow } from './bar.tsx';
 import { myIdHere } from './door.ts';
-import { oldLine } from './words.ts';
+import { DEVICE_CODE, oldLine } from './words.ts';
 
 const COPIED_MS = 1600;
 /** Reading remote.state lets devices in for 15 minutes; a code that stays in view longer asks again before that. */
@@ -62,7 +62,7 @@ function noteOf(state: RemoteState | undefined, relay: RelayState | undefined): 
 }
 
 /**
- * The open company's My ID for this person while the menu is `open`; undefined where there is none to show.
+ * The open company's own code for this person while the menu is `open`; undefined where there is none to show.
  * `stands`: the view the menu shows has the code in it, so it can be scanned. `old`: that view is the one for an older app.
  */
 export function useCompanyCode(open: boolean, stands: boolean, old = false): CompanyCode | undefined {
@@ -114,9 +114,9 @@ export function useCompanyCode(open: boolean, stands: boolean, old = false): Com
 export function SmallCode(props: { code?: Pick<CodeQr, 'code' | 'qrDataUrl'>; button?: RefObject<HTMLButtonElement>; onPress: () => void }) {
   const digits = props.code && groupDigits(props.code.code);
   return (
-    <button ref={props.button} type="button" class="my-id-show coded" aria-label={digits ? `My ID ${digits}. Show the QR code large` : 'My ID'} disabled={!digits} onClick={props.onPress}>
+    <button ref={props.button} type="button" class="my-id-show coded" aria-label={digits ? `${DEVICE_CODE} ${digits}. Show the QR code large` : DEVICE_CODE} disabled={!digits} onClick={props.onPress}>
       <span class="my-id-small-code">{props.code && <img src={props.code.qrDataUrl} alt="" />}</span>
-      <span class="my-id-line-number"><span>My ID</span><span class="my-id-number">{digits}</span></span>
+      <span class="my-id-line-number"><span>{DEVICE_CODE}</span><span class="my-id-number">{digits}</span></span>
     </button>
   );
 }
@@ -125,7 +125,6 @@ export function SmallCode(props: { code?: Pick<CodeQr, 'code' | 'qrDataUrl'>; bu
 export function LargeCode(props: { code: Pick<CodeQr, 'code' | 'qrDataUrl'>; company?: string; old?: boolean; note?: string; onBack: () => void }) {
   const [copied, setCopied] = useState(false);
   const digits = groupDigits(props.code.code);
-  const name = props.old ? 'Older My ID' : 'My ID';
   useEffect(() => {
     if (!copied) return undefined;
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
@@ -139,11 +138,11 @@ export function LargeCode(props: { code: Pick<CodeQr, 'code' | 'qrDataUrl'>; com
       <BackRow onBack={props.onBack} />
       <div class="my-id-body">
         <p data-first tabIndex={-1} class="my-id-lead">{props.old ? oldLine(props.company) : `Scan or type this on your other device${props.company ? ` to open ${props.company} there` : ''}.`}</p>
-        <button type="button" class="my-id-code" aria-label={props.old ? 'Back to My ID' : 'Show My ID small'} onClick={props.onBack}><img src={props.code.qrDataUrl} alt={`QR code of ${name}`} /></button>
+        <button type="button" class="my-id-code" aria-label={props.old ? 'Back to My ID' : 'Show the code small'} onClick={props.onBack}><img src={props.code.qrDataUrl} alt={`QR code of ${DEVICE_CODE}`} /></button>
         <div class="my-id-large">
-          <span>{name}</span>
+          <span>{DEVICE_CODE}</span>
           <span class="my-id-number">{digits}</span>
-          <button type="button" class="icon-button small" aria-label={`Copy ${name}`} title={`Copy ${name}`} onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={16} /></button>
+          <button type="button" class="icon-button small" aria-label={`Copy ${DEVICE_CODE}`} title={`Copy ${DEVICE_CODE}`} onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={16} /></button>
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>
         {props.note && <p class="my-id-lead my-id-small" role="status">{props.note}</p>}

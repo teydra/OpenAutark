@@ -97,7 +97,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     const personWindow = page.getByRole('dialog', { name: 'Add a person', exact: true });
     await personWindow.waitFor();
     await personWindow.getByText('Company ID', { exact: true }).waitFor();
-    assert.equal(await personWindow.getByText('My ID', { exact: true }).count(), 0, 'a new person gets the Company ID only');
+    assert.equal(await personWindow.getByText('Device code', { exact: true }).count(), 0, 'a new person gets the Company ID only');
     await page.waitForTimeout(600);
     if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `team-plus-window-${width}.png`) });
     await page.keyboard.press('Escape');
