@@ -52,7 +52,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
   { id: 'general', icon: 'gear-six', requires: [], keywords: [...APPEARANCE_WORDS, 'phone audio', ...PREFERENCE_WORDS] },
   // The PC
   { id: 'pc', icon: 'app-window', requires: ['settings.update'], keywords: [
-    'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
+    'hey autark', 'tray', 'close', 'login', 'startup', 'start with windows', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'mac', 'macos', 'accessibility', 'full disk access', 'screen recording', 'permission',
     'lock screen', 'while an agent uses this pc', 'your pc', 'watch', 'audio port', 'connect other apps', 'speech models', 'remove model', 'parakeet', 'canary', 'fastconformer',
   ] },
   // Owner 19.11.2026: the security mode – Trust AI or Secure – its switches and agreements, calls from other PCs, who uses this PC.
@@ -90,7 +90,9 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
     'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
-    'moonwalk', 'web page', 'browser job', 'pointer speed',
+  ] },
+  { id: 'moonwalk', icon: 'moon', requires: ['moonwalk.start'], keywords: [
+    'moonwalk', 'hey autark', 'longest job', 'slow enough to follow', 'quick start', 'web page', 'browser job', 'pointer speed',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',

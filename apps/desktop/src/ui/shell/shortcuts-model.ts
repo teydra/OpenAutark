@@ -2,7 +2,7 @@
 // handled elsewhere, each from the constant its handler uses and only where it works for this window and person.
 // Owns: the list's rows and where each applies. Never: handles a key.
 
-import { FLOAT_KEYS } from '../../shared/api/desktop.ts';
+import { FLOAT_KEYS, MOON_KEYS } from '../../shared/api/desktop.ts';
 import { WORK_STOP_KEYS } from '../../shared/model/work-stop.ts';
 import { comboLabel, listHotkeys } from '../lib/hotkeys.ts';
 
@@ -36,6 +36,7 @@ export function shortcutGroups(here: ShortcutsHere): { groups: ShortcutGroup[]; 
   ] };
   const global: ShortcutGroup = { title: 'From any app on this computer', rows: [] };
   if (here.global && here.bubble) global.rows.push({ label: 'Open or close the bubble', keys: label(FLOAT_KEYS.replace('CommandOrControl', 'mod').toLowerCase()) });
+  if (here.global && here.bubble) global.rows.push({ label: 'Open Moonwalk', keys: label(MOON_KEYS.replace('CommandOrControl', 'mod').toLowerCase()) });
   // Control on macOS too (main/work-stop.ts)
   if (here.global && here.stopWork) global.rows.push({ label: 'Stop all agent work, while agents work', keys: here.mac ? '⌃⌥⇧X' : WORK_STOP_KEYS });
   return {

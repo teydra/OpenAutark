@@ -80,7 +80,7 @@ export interface BrokerStatus {
 }
 
 /** The rail icon's gesture steps (coordinates are never sent: main takes the pointer's place from the screen). */
-export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press';
+export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press' | 'moonwalk';
 export interface BubbleHome { x: number; y: number }
 /** A BubbleHome read from the wire, or null (anything else). */
 export function bubbleHomeOf(value: unknown): BubbleHome | null {
@@ -88,10 +88,11 @@ export function bubbleHomeOf(value: unknown): BubbleHome | null {
   return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null;
 }
 /** What the rail icon needs: this PC has the floating bubble (first company only), and whether it is out on the screen. */
-export interface BubbleHandleState { available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */; why?: BubbleWhy }
+export interface BubbleHandleState { moonKeys?: boolean; available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */; why?: BubbleWhy }
 /** Why the bubble does not come here: another company's Autark has it and did not answer, it did not open, or this disk takes no lock (then the first company alone has it). */
 export type BubbleWhy = 'other' | 'failed' | 'first';
 /** The global shortcut that opens or closes the floating bubble (Electron accelerator syntax; main registers it, the window lists it). */
+export const MOON_KEYS = 'CommandOrControl+Alt+M';
 export const FLOAT_KEYS = 'CommandOrControl+Alt+N';
 
 /** The call the page holds, as the floating bubble shows it (owner 19.11.2026): the chat and its title (the agent's name in a 1:1). */
@@ -118,7 +119,7 @@ export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? 
 
 /** Where the app window opens: a chat or a task; `call` (the floating to-do button, owner 18.11.2026) starts the chat's call there.
  * When supplied, chatRef binds the call to that chat even if the number changes hands while the window loads. */
-export interface NavigateRequest { conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id'; meeting?: true } // meeting: that chat's meeting screen (a reminder's click); view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
+export interface NavigateRequest { moonTab?: string; conversationId?: string; chatRef?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id'; meeting?: true } // meeting: that chat's meeting screen (a reminder's click); view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
 
 /**
  * `window.workforce` (desktop only; the PWA has no such object).
