@@ -108,7 +108,9 @@ test('a linked person\'s PC tells only its own person, on this PC only', async (
   new KvRepo(f.db).set('sync.origin', `conversations/${id}`, 'dev_company', f.clock.now()); // as a synced company chat
   // The synced numbers still call the first CEO "human": that CEO starting it does not silence this PC's person.
   Object.assign(f.s, { numbers: { self: () => undefined, users: () => [], userOf: (ref: string) => (ref === HUMAN_ID ? { n: 1 } : undefined) } });
-  f.log.start(id, { ...PC, personId: 'user:1' });
+  // The company PC starts such a meeting (meeting-start.ts); its row comes here with the sync.
+  f.s.chats.send({ conversationId: id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [],
+    meta: { status: { type: 'note', text: 'Call' }, call: { id: 'call_company', participant: 'device:x', name: 'x', personId: 'user:1', startedAt: f.clock.now(), lines: [] } } });
   assert.deepEqual(f.own.map((entry) => entry.pcOnly), [true]);
   assert.equal(f.sent.length, 0);
   f.stop();

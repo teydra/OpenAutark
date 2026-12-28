@@ -145,9 +145,19 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
     if (!told.includes(manager.name)) problems.push(step + ': the member does not read who watches');
     await shot(lenas.page, step.replace(/\W+/g, '-') + '-member');
   };
+  // Right after Join, the member's own leg may not have synced back from the company PC: the tap then says so, a later one works.
   const show = async (kind) => {
-    await lenas.page.getByRole('button', { name: kind === 'screen' ? 'Share screen' : 'Turn camera on', exact: true }).click();
-    await lenas.page.getByRole('button', { name: kind === 'screen' ? 'Stop sharing' : 'Turn camera off', exact: true }).waitFor({ timeout: 20_000 });
+    const start = lenas.page.getByRole('button', { name: kind === 'screen' ? 'Share screen' : 'Turn camera on', exact: true });
+    const stop = lenas.page.getByRole('button', { name: kind === 'screen' ? 'Stop sharing' : 'Turn camera off', exact: true });
+    for (let tap = 1; ; tap++) {
+      await start.click();
+      if (await stop.waitFor({ timeout: 4_000 }).then(() => true, () => false)) return t.diagnostic(kind + ' shown after taps: ' + tap);
+      if (tap < 8) continue;
+      await shot(lenas.page, kind + '-not-shown-member');
+      t.diagnostic('member calls.live: ' + JSON.stringify(await guest.call('calls.live')));
+      t.diagnostic('member reads: ' + (await lenas.page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 1500));
+      assert.fail(kind + ' is not shown after ' + tap + ' taps');
+    }
   };
 
   if (order === 'member-first') {
