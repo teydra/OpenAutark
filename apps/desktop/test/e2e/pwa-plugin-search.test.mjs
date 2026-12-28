@@ -1,6 +1,7 @@
 // Settings › Plugins on a phone, on the real headless runtime: the search field stands at the top of Installed and of Discover
-// with no plugin, three or fifty, and it searches. While the public store is not open, a search on Discover still answers: what
-// is installed and matches, one sentence about the store, and the ways to a new plugin. With an open store it searches the store.
+// with no plugin, three or fifty, stays in view while they scroll, and it searches. While the public store is not open, a
+// search on Discover still answers: what is installed and matches, one sentence about the store, and the ways to a new plugin.
+// With an open store it searches the store.
 // The store is a small server on this PC (test/ui/lib/plugin-shop.mjs). 360 and 412 px, light and dark.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
 // SCREENSHOTS=<folder> keeps the pictures.
@@ -83,7 +84,7 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   };
 
   // ---- the pictures of the two pages, before anything is asked of them
-  const { phones, put } = await start({});
+  const { runtime, phones, put } = await start({});
   await pages(phones, 'none');
   await put('garden', 'Garden', 'What to water, and when');
   await put('board', 'Sales board', 'Open offers and their sums');
@@ -155,15 +156,69 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
     await page.waitForFunction(() => document.activeElement?.textContent === 'Sales board');
   }
 
-  // ---- fifty plugins: the field is still at the top, and finds the one
+  // ---- fifty plugins, on both phones and in a wide window: the field stays in view while they scroll under it, and finds the one
   for (let n = 1; n <= 47; n += 1) await put(`extra-${n}`, `Extra ${n}`, 'One of many');
-  const [phone] = phones;
-  await go(phone, '#/settings/plugins');
-  await phone.page.locator('#settings-plugins').getByText('Extra 47', { exact: true }).waitFor({ state: 'attached' });
-  await shoot(phone, 'installed-fifty');
-  await installed(phone.page).fill('garden');
-  await phone.page.locator('#settings-plugins').getByText('Extra 47', { exact: true }).waitFor({ state: 'detached' });
-  await phone.page.locator('#settings-plugins').getByText('Garden', { exact: true }).waitFor();
+  const wide = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
+  wide.setDefaultTimeout(20_000);
+  wide.on('pageerror', (error) => errors.push(error.message));
+  await wide.goto(ownPageUrl(runtime));
+  await wide.waitForFunction(() => Boolean(localStorage.getItem('wf.token')));
+  for (const one of [...phones, { width: 1200, page: wide }]) {
+    const { page, width } = one;
+    const list = page.locator('#settings-plugins');
+    await go(one, '#/settings/plugins');
+    await list.getByText('Extra 47', { exact: true }).waitFor({ state: 'attached' });
+    await shoot(one, 'installed-fifty');
+    for (const part of [0.5, 1]) {
+      const now = await page.evaluate((share) => {
+        const body = document.querySelector('.settings-body'), field = document.querySelector('.plugin-find input');
+        body.scrollTop = (body.scrollHeight - body.clientHeight) * share;
+        const frame = body.getBoundingClientRect(), box = field.getBoundingClientRect();
+        const seen = (y) => document.elementFromPoint(box.left + box.width / 2, y);
+        const above = [];
+        for (let y = Math.ceil(frame.top); y < box.top; y += 1) if (seen(y)?.closest('.set-row')) above.push(y);
+        return { moved: body.scrollTop, down: box.top - frame.top, seen: seen(box.top + box.height / 2) === field, above };
+      }, part);
+      assert.ok(now.moved > 400, `${width}: the page scrolls`);
+      assert.ok(now.down >= 0 && now.down <= 12, `${width}: the field is at the top edge of the page, ${now.down} px below it`);
+      assert.equal(now.seen, true, `${width}: nothing lies over the field`);
+      assert.deepEqual(now.above, [], `${width}: no row shows above the field`);
+      if (part < 1) await shoot(one, 'installed-fifty-scrolled');
+    }
+    // a button that the keyboard reaches is not left under the field
+    const hidden = await list.getByRole('button', { name: /Extra 20$/ }).first().evaluate((button) => {
+      const body = document.querySelector('.settings-body');
+      body.scrollTop += button.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
+      button.focus();
+      const box = button.getBoundingClientRect();
+      return !button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
+    assert.equal(hidden, false, `${width}: the focused button shows`);
+    // the mark beside the plugin a link led to goes under the field with its row
+    await go(one, '#/settings/plugins/extra-20');
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Extra 20');
+    const beside = async (what, by) => {
+      const clip = await page.evaluate(([of, down]) => {
+        const body = document.querySelector('.settings-body'), field = document.querySelector('.plugin-find'), row = document.querySelector('.set-row.plugin-here');
+        body.scrollTop += row.getBoundingClientRect().top - field.getBoundingClientRect().top - down;
+        const box = (of === 'row' ? row : field).getBoundingClientRect();
+        return { x: Math.floor(box.left) - 14, y: Math.ceil(box.top) + 4, width: 14, height: 40 };
+      }, [what, by]);
+      await page.waitForTimeout(250);
+      return (await page.screenshot({ clip })).toString('base64');
+    };
+    const plain = await beside('field', 300);
+    assert.notEqual(await beside('row', 300), plain, `${width}: the mark shows beside its row`);
+    assert.equal(await beside('field', 4), plain, `${width}: the mark does not show beside the field`);
+    await go(one, '#/settings/plugins');
+    // a search begun far down starts at the first match
+    assert.ok(await page.evaluate(() => { const body = document.querySelector('.settings-body'); body.scrollTop = body.scrollHeight; return body.scrollTop; }) > 400, `${width}: far down`);
+    await installed(page).pressSequentially('one of');
+    await page.waitForFunction(() => document.querySelector('.settings-body').scrollTop === 0);
+    await installed(page).fill('garden');
+    await list.getByText('Extra 47', { exact: true }).waitFor({ state: 'detached' });
+    await list.getByText('Garden', { exact: true }).waitFor();
+  }
 
   // ---- an open store: the same field searches it
   const open = await start({

@@ -7,7 +7,7 @@
 // The device choice applies to both pages; another device has its own bar and list (PluginDevices.tsx).
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { NEARBY } from '../../shared/model/plugin-access.ts';
 import { pluginEntryName } from '../../shared/model/plugins.ts';
@@ -160,12 +160,17 @@ function PluginLine(props: RowProps & { settings?: { open: boolean; toggle: () =
   );
 }
 
-/** The field at the top of both pages. The list follows each letter, so Enter only puts the phone's keyboard away. */
+/**
+ * The field at the top of both pages; it stays in view while the plugins scroll under it. A search begun far down starts at the
+ * first match. The list follows each letter, so Enter only puts the phone's keyboard away.
+ */
 function Search(props: { label: string; value: string; onInput: (text: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const input = (text: string) => { box.current?.closest('.settings-body')?.scrollTo({ top: 0 }); props.onInput(text); };
   return (
-    <div class="plugin-find">
+    <div class="plugin-find" ref={box}>
       <input class="set-input wide" type="search" enterKeyHint="search" aria-label={props.label} placeholder={props.label} maxLength={200} autocomplete="off" spellcheck={false}
-        value={props.value} onInput={(event) => props.onInput(event.currentTarget.value)}
+        value={props.value} onInput={(event) => input(event.currentTarget.value)}
         onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) event.currentTarget.blur(); }} />
     </div>
   );
@@ -235,9 +240,9 @@ export function PluginsPage() {
   const clear = () => setTyped({ at: entry.id, text: '' });
   // Gone to one plugin, as by Show under a search: the words typed before are done with and do not come back later.
   useEffect(() => { if (entry.id) setTyped((now) => (now && now.at !== entry.id ? undefined : now)); }, [entry.id]);
-  /** To the other page; what was typed goes along. */
-  const turn = (next: string) => {
-    if (typed && typed.at === entry.id) setTyped({ at: undefined, text: typed.text });
+  /** To the other page; what was typed goes along. `words`: those of the field, also when a link brought them. */
+  const turn = (next: string, words = typed && typed.at === entry.id ? typed.text : undefined) => {
+    if (words !== undefined) setTyped({ at: undefined, text: words });
     navigate({ view: 'settings', section: 'plugins', ...(next === DISCOVER ? { entry: DISCOVER } : {}) }, { replace: true });
   };
   /** A plugin added from Discover: to its row on Installed, with nothing left in the field that could hide it. */
@@ -248,12 +253,12 @@ export function PluginsPage() {
   return (
     <>
       <div class="plugin-tabs">
-        <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]} onChange={turn} />
+        <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]} onChange={(next) => turn(next)} />
       </div>
       <Search label={page === DISCOVER ? 'Search new plugins' : 'Search installed plugins'} value={text} onInput={(next) => setTyped({ at: entry.id, text: next })} />
       {!offline && !entry.discover && <PluginAsks />}
       {!offline && <WhichDevice />}
-      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} text={text} typed={typed !== undefined} toInstalled={() => turn('installed')} added={added} />
+      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} text={text} typed={typed !== undefined} toInstalled={() => turn('installed', text)} added={added} />
         : other ? <OtherDevice device={other} find={{ words: text.trim(), clear }} />
           : <Installed key={entry.id} entry={entry} offline={offline} words={text.trim()} clear={clear} discover={() => turn(DISCOVER)} />}
       {!offline && !entry.discover && <PluginOrders />}
