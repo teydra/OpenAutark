@@ -31,6 +31,11 @@ test('one line gets ready however often the moon is opened, and the job that sta
   assert.equal(takeWarm(h.services), undefined, 'a second job opens its own');
   assert.equal(log.includes('close'), false, 'the job closes it, not this place');
   taken.close();
+  await new Promise((resolve) => setImmediate(resolve));
+  const lines = h.infos.filter(({ message }) => message === 'moonwalk warm');
+  assert.equal(lines.length, 1, 'one line for the job, none for opening the moon');
+  assert.deepEqual(Object.keys(lines[0]!.data ?? {}), ['start', 'ahead', 'saved']);
+  assert.ok(Object.values(lines[0]!.data ?? {}).every((value) => typeof value === 'number'));
 });
 
 test('a runtime without an account answers no, so the job goes to the PC', async () => {

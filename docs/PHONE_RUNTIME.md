@@ -165,6 +165,9 @@ over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (
   life they are not.
 - **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the moon is opened
   (`runtime/phone/moon-ahead.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program.
+- **Where the seconds go.** The runtime that does the job writes the times into its own `logs/runtime.log`, here under `~/.autark` in the
+  phone's Linux: `moonwalk warm` once (`start` the program's start, `saved` the part of it that was over before the job) and
+  `moonwalk step` for each step (`thinking`, `first`, `doing`, `rest`, in ms). Numbers only, nothing of the job or the screen.
 
 **A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
 Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
