@@ -274,6 +274,7 @@ async function main() {
     await glass.tap(`button[aria-label="Remove ${ONE}"]`);
     await yes(() => page('/^Remove .+\\?/m.test(document.querySelector(".profile-menu")?.innerText ?? "")'), 'the question whether to remove it', 15_000);
     await sleep(1500);
+    if (!(await text('.profile-menu')).includes('It keeps the companies it has. Remove it in Settings › Devices too.')) throw new Error('removal did not explain how to end company access');
     await phone.picture('remove-this-pc');
     await glass.tap('.profile-menu button', 'Remove');
     await yes(async () => (await first.get()).is !== 'in', `${ONE} to hear that it was removed`, ASKS);

@@ -7,7 +7,7 @@ minApp: 0.3.76
 -->
 
 # PCs in different networks: the meeting server
-A person's **own** other PC joins with their one My ID: on the new PC they open the profile menu, type the nine digits of
+A person's **own** other PC joins with their one My ID: on the new PC they choose **Connect to my other device** at first start (or open the profile menu), type the nine digits of
 My ID and **Connect**. It shows two numbers. They type them on a device they already have, where the profile menu opens with
 **A new PC wants to join** – or, in Trust AI mode, tell me the two numbers they see, and I let it in with
 `devices.add_mine`. That one joining links the person's devices; their companies then stand in the company list under

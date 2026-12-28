@@ -83,9 +83,31 @@ export class OnAndroid {
   }
   async finds(host) { return /^ping \S+?\s?\(/im.test(await look(`ping -c 1 -W 2 ${host} 2>&1`)); }
 
+  /** This phone has no PC to link. On the first visit a user comes before their company. */
+  async newCompany() {
+    const { phone } = this;
+    await phone.attach();
+    const screen = () => this.page.eval("document.querySelector('[data-phone-home]')?.dataset.phoneHome");
+    const at = () => until(screen, (name) => ['terms', 'who', 'create', 'home'].includes(name), 'the phone’s first screen', 60_000);
+    if (await at() === 'terms') {
+      await phone.tap('button', 'Accept and continue');
+      await until(screen, (name) => name === 'who', 'the user choice', 30_000);
+    }
+    if (await at() === 'who') {
+      await phone.touch(() => this.page.spot('.first-run-choice', 'Create a new userYour name first. You can add a company later.'), 'Create a new user');
+      await until(screen, (name) => name === 'create', 'the new user’s name', 30_000);
+    }
+    if (await at() === 'create') {
+      await phone.write('.first-run-field input', 'Test Person');
+      await phone.tap('button', 'Create user');
+    }
+    await phone.tap('menuitem', 'New company');
+    this.page?.close(); phone.page = undefined;
+  }
+
   async setUp() {
     const { phone } = this;
-    await phone.pressText(WORDS.start);
+    await this.newCompany();
     const asked = await until(async () => WORDS.size.exec(await phone.onScreen())?.[1], (text) => typeof text === 'string', 'the question with the size', 20_000, 1000);
     await phone.picture('asks-first');
     need(!(await look(`ls ${PRIVATE} 2>/dev/null`)), 'something was put on the phone before the person said yes');
@@ -251,7 +273,7 @@ export class OnAndroid {
     for (const again of [false, true]) {
       const when = again ? ' after the app was opened again' : '';
       if (again) { await this.end(); await phone.launch(); }
-      await phone.pressText(WORDS.start); // the way in is there again, and asks as on the first day
+      await this.newCompany(); // the way in is there again, and asks as on the first day
       await until(async () => WORDS.size.test(await phone.onScreen()), Boolean, `the question with the size${when}`, 20_000, 1000);
       await phone.picture(again ? 'deleted-opened-again' : 'deleted');
       await shell('input keyevent BACK');

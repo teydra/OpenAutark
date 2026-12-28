@@ -15,7 +15,7 @@ the demonstration needs.
 ## Show these
 
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
-  in the profile menu, scan it with the new phone, then type the code it shows in Settings › Devices and choose Accept.
+  in the profile menu. On a fresh Android phone choose **Connect to my other device**, scan it, then type the two numbers from the phone on the first device. Tap a company on the phone to load it. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.
 - **I use the phone for them** (Android). I open an app, read the screen, tap and type, as a person would; a small bubble

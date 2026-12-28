@@ -22,10 +22,8 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   **Connect**; the phone shows two numbers, and they type them on the PC, where the profile menu opens with **A new phone wants to join** – or, in Trust AI mode, tell
   me the two numbers, and I let it in with `devices.add_mine`. An app that still asks for a code only (an older one) takes
   the one behind **iPhone or older Autark app**, on My ID large.
-- An Android phone that is in **no company yet** has no profile menu, so My ID comes second there: it joins its first company under
-  **Enter ID** with the **Company ID**. If the person is already in that company, they type their name as it stands there under
-  **Create new account** and tap **I'm already in this company**, not **Join**: then it becomes their device, not a new
-  person. After that, My ID stands in its profile menu too.
+- On a fresh Android phone, choose **Connect to my other device** instead of opening the profile menu. After linking, tap a company under **On your other devices** to load it. No company yet? The user can stay in the menu without one.
+- For a new user choose **Create a new user**. Joining just one company from there starts with **Connect to an existing company**.
 - One company alone, and anybody else's phone: any device of the company shows under Team, **+** the **Company ID**. In the app
   the person chooses **Enter ID**, types it and taps **Connect**, or chooses **Scan QR code** in Autark. The Android app then asks
   **Who joins?**: one of the phone's accounts or a new
