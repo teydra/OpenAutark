@@ -178,6 +178,21 @@ test('the owner taps: the voice joins the meeting, then the helper; sound goes b
   assert.equal(r.adb.helpers.length, 2, 'and again');
 });
 
+test('an ordinary phone call is never offered to the AI', async (t) => {
+  const r = await rig(t);
+  await r.phone.call('appCalls.set', { app: 'com.google.android.dialer', mode: 'agent' });
+  const report = (state: string) => r.phone.call<{ meetingId?: string }>('appCalls.report',
+    { key: 'cell-1', call: 'c-cell-1', app: 'com.google.android.dialer', label: 'Phone', caller: 'Caller One', state });
+  const id = (await report('ringing')).meetingId!;
+  await settle();
+  await report('active');
+  await settle();
+  assert.equal(r.talk(id), undefined);
+  await assert.rejects(r.act(id, 'talk'), /cannot talk on this call/);
+  assert.deepEqual(((await incomingCall.run({}, r.callTurn(id))).structured as { can: string[] }).can, []);
+  assert.equal(r.adb.helpers.length, 0);
+});
+
 test('the chosen agent does the same through call.incoming', async (t) => {
   const r = await rig(t);
   const id = await r.answered();

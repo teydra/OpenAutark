@@ -100,6 +100,6 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS):
       if (error) settle(error[1]!.trim().slice(0, 200));
       else if (/^ready\r?$/m.test(said)) settle();
     });
-    void over.then(() => settle('the helper on the phone stopped'));
+    void over.then(() => settle('the helper on the phone stopped. If it happens again, update Autark on the phone'));
   });
 }

@@ -11,7 +11,7 @@ import { KvRepo } from '../../store/kv.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { announceCall } from './notice.ts';
 import { callHelper } from './helper.ts';
-import { callerMode, listRules } from './rules.ts';
+import { callerMode, DIALERS, listRules } from './rules.ts';
 import type { AppCallTalk, TalkStart } from './talk.ts';
 
 export const APP_CALL_OPEN_MS = 6 * 60 * 60_000;
@@ -70,7 +70,8 @@ export class AiOnCall {
   }
 
   talkable(id: string, open: OpenCall): boolean {
-    return !!this.talk && open.state === 'active' && !!open.helper && this.allowed(id, open, open.helper.agentId);
+    // An ordinary phone call's sound runs past the app, so the AI would not be heard on it.
+    return !!this.talk && open.state === 'active' && !!open.helper && !DIALERS.has(open.helper.app) && this.allowed(id, open, open.helper.agentId);
   }
 
   show(open: OpenCall, talk: AppCallSource['talk']): void {
