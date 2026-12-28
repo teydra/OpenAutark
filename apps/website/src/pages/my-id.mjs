@@ -10,23 +10,27 @@ export default function myId(rel) {
     rel,
     noindex: true,
     title: 'Scan My ID in the app',
-    description: `The QR code of My ID connects your own devices. Scan it in ${site.name}, not with the camera app.`,
+    description: `Scan a My ID QR code in ${site.name} to link your own devices. This page does not connect them.`,
     body: (root) => `
 ${pageHero({
   root, crumb: 'My ID',
   title: `Scan this in <em>${site.name}.</em>`,
-  lead: `This QR code connects a new phone to your My ID. Your camera app can’t do that, but ${site.name} on the new phone can.`,
+  lead: `Your camera opened this help page. It does not read the code or connect your devices. To continue, scan it inside ${site.name}.`,
 })}
 <section class="section section--tight">
   <div class="wrap">
     <div class="pair" data-reveal>
-      <p>1. Open ${site.name} on the new Android phone and tap your profile picture or initials to open the profile menu.</p>
-      <p>2. Choose <em>No, connect it to my other device</em>, then <em>Scan</em>. Does the phone show another My ID already? Tap the gear and <em>Use another My ID</em> first.</p>
-      <p>3. Scan the QR code again. The phone shows two numbers: type them on the device you already have.</p>
-      <p class="small muted">No company on this phone yet? Join your first company with its Company ID. If you are in that company already, type your name as it stands there under <em>Create new account</em> and tap <em>I'm already in this company</em>. After that, My ID is in the profile menu.</p>
-      <p class="small muted">No My ID in the profile menu? Update ${site.name} on this phone and on the PC your company runs on. On an iPhone, open My ID on your other device, choose <em>iPhone or older Autark app</em> and scan the code shown there.</p>
+      <h2>On Android</h2>
+      <ol>
+        <li>On the phone you want to add, open ${site.name}. If you see the welcome screen, choose <em>Connect to my other device</em>. Otherwise, open the profile menu. Choose <em>No, connect it to my other device</em>, or, if a My ID is already set up, tap its gear and choose <em>Use another My ID</em>.</li>
+        <li>Tap <em>Scan</em> and point the in-app camera at the original QR code.</li>
+        <li>Enter the two numbers shown on the phone on the device that displayed the QR code.</li>
+      </ol>
+      <p class="small muted">If your Android app only offers <em>Enter ID</em>, it uses the older company connection. On your other device, open My ID and choose <em>iPhone or older Autark app</em> for that code, if the option appears. To join a different company, use that company's Company ID instead.</p>
+      <h2>On iPhone</h2>
+      <p>On your other device, open My ID and choose <em>iPhone or older Autark app</em>. Scan the QR code shown there inside the iPhone app, or enter its code there. That is a different code from the one that opened this page.</p>
     </div>
-    <p class="small muted" style="margin:28px 0 40px">No ${site.name} on this phone yet? Android: install the app. iPhone: get it on the <a href="${stores.apple}" rel="noopener">App Store</a>.</p>
+    <p class="small muted" style="margin:28px 0 40px">Need the app? <a href="${root}download/android/">Download for Android</a> or get it on the <a href="${stores.apple}" rel="noopener">App Store</a>.</p>
     ${platformRows(root)}
   </div>
 </section>`,

@@ -43,6 +43,16 @@ test('My ID is in the profile menu and the Company ID under Team; the older plac
     assert.match(text, /Back on the (computer|PC), open Settings [›→] Devices, type the full code/, kind);
   }
 });
+test('My ID product copy explains the number and no longer claims no server holds data', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const said = (words) => faq.find(({ q }) => q === words).a;
+  assert.match(said('What is My ID?'), /number alone does not sign you in, approve a device or grant access to a company/);
+  assert.match(said('Does my data go to your servers?'), /keeps a registration record/);
+  const access = (await import('../src/pages/access.mjs')).default(rel);
+  assert.match(access, /href="\/privacy\/#meeting-server"/);
+  assert.doesNotMatch(access, /server holds your data/);
+});
+
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
 test('Search Console: every built page of the site carries the one verification tag in its <head>', () => {
@@ -159,12 +169,24 @@ test('/pair/ stays out of search, keeps the typed ID and offers the Android app 
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
 });
 
-test('/my-id/ stays out of search, sends the phone to the app and does nothing with the code it was opened with', async () => {
+test('/my-id/ is a browser help page, not a way to connect or pass a QR code to an app', async () => {
   const start = /SCAN_START = '([^']+)'/.exec(readFileSync(join(root, '..', 'desktop', 'src', 'shared', 'person', 'scan-code.ts'), 'utf8'))?.[1];
   assert.equal(new URL(start).pathname, '/my-id/', 'the address in the QR code is this page');
   const html = (await import('../src/pages/my-id.mjs')).default(rel);
-  assert.ok(html.includes('noindex') && html.includes('No, connect it to my other device') && html.includes('Company ID'));
-  assert.ok(!html.includes('data-pair') && !/location|intent:/.test(html.slice(html.indexOf('<h1'), html.indexOf('</section>', html.indexOf('class="pair"')))));
+  assert.match(html, /noindex/);
+  assert.match(html, /<em>Connect to my other device<\/em>/);
+  assert.match(html, /<em>No, connect it to my other device<\/em>/);
+  assert.match(html, /<em>Use another My ID<\/em>/);
+  assert.match(html, /<em>iPhone or older Autark app<\/em>/);
+  assert.match(html, /Enter the two numbers shown on the phone on the device that displayed the QR code/);
+  assert.doesNotMatch(html, /data-pair|intent:/);
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  assert.notEqual(from, -1);
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  new Function('$', 'location', block)(() => null, {
+    get hash() { assert.fail('the My ID landing page must not read the QR fragment'); },
+  });
   assert.match(readFileSync(join(root, 'src', 'config.mjs'), 'utf8'), /export const unlisted = \[[^\]]*'my-id'/);
 });
 

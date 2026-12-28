@@ -35,7 +35,7 @@ const short = [
   ['bolt', 'You choose one of two modes', 'Trust AI: agents may do everything your user account can. Secure, preselected: the app asks you before every command and refuses stored cards and the pay or order buttons it recognises in its browser. A purchase or post it cannot see or recognise is not stopped by code. You can switch later in Settings › Security.'],
   ['chat', 'In Trust AI mode, text steers', 'Agents follow the agreements you can read and change, their rules and skills, and what you say. That is guidance, not a technical barrier. Three switches can make the app ask before its own tools spend, send messages or publish, and before the pay, send or post buttons it recognises in its browser. They do not catch what it cannot see or recognise.'],
   ['key', 'Secret values stay out of prompts', 'Agents refer to a secret by its ID and the app fills the value in at the last moment. That protects against leaks, not against an agent set on getting a value.'],
-  ['pc', 'Your data is stored on your PC', `No ${site.name} server holds your data, and there is no account with us. What your agents read for a task goes to the AI providers you connect.`],
+  ['pc', 'Your work is stored on your devices', 'Chats, tasks and memory stay on your own devices. What your agents read for a task goes to the AI providers you connect.'],
   ['hash', 'Windows is signed; the Mac DMG is notarized', 'The Windows installer is code-signed, though SmartScreen may warn once. The Mac DMG is notarized; the ZIP is not.'],
 ];
 
@@ -157,8 +157,9 @@ ${pageHero({
         ${release.renamed ? '' : `<p>The data folder still carries the working name. The rename release is built to move it once, in place, so there is no second app and no second folder ${statusPill('next')}. That move has been tested in code, not yet through a real update.</p>`}
 
         ${h2('leaves')}
-        <p>No ${site.name} server holds your data, and the app does not track you. The one thing it reports about its use is an <a href="/privacy/#counts">anonymous count</a>: plain counters with no ID, no cookie and no content. Our meeting server only connects your devices and passes end-to-end encrypted traffic. Things do leave your PC, though, and these are the places:</p>
+        <p>Chats, tasks and memory live on your own devices, not on a ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
+          <dt>Device connections and My ID</dt><dd>Our meeting server helps your devices find each other and can forward encrypted traffic. If you request a My ID, it stores a registration record to keep the number unique. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
           <dt>Model downloads</dt><dd>Speech models come from huggingface.co or github.com when you pick them.</dd>
           <dt>Search tags</dt><dd>To tag old chats for search, a cheap model of a provider you connected reads their lines. Nothing goes to a separate search service.</dd>

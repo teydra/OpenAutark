@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import privacy from '../src/pages/privacy.mjs';
+import privacy, { extra as plainPrivacy } from '../src/pages/privacy.mjs';
 import { release } from '../src/config.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -30,6 +30,17 @@ test('meeting server section names Render/Cloudflare as own controllers without 
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
   for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
+});
+
+test('both privacy pages distinguish online My ID lookup from the stored number registry', () => {
+  for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
+    const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
+    assert.match(section, /A lookup checks the in-memory list of online devices, not the database/);
+    assert.match(section, /Apart from the My ID records below, the meeting server holds live connection and lookup data in memory only/);
+    assert.match(section, /nine-digit number, a fingerprint of its public key and whether the number is reserved or set up in Google Cloud Firestore/);
+    assert.match(section, /does not contain your name, a list of your devices, your company or your IP address/);
+    assert.doesNotMatch(section, /nothing is written to disk/);
+  }
 });
 
 test('feedback: what goes, that the developers can read it, and what happens when it does not arrive', () => {
