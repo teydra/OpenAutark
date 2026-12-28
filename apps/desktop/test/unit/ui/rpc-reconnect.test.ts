@@ -72,6 +72,19 @@ async function page(t: TestContext, agent?: string) {
   return { mod, rpc: mod.rpc, win, opened, reloads: () => reloads };
 }
 
+test('a microphone turn never waits for a new connection, but a stop still goes out', async (t) => {
+  const { rpc, opened } = await page(t);
+  const grant = { conversationId: 'ch_room', callId: 'call_1', ticket: 'consent_123456' };
+  const sent = rpc.call('calls.roomSpeech', { ...grant, action: 'turn', epoch: 1, wav: 'audio' });
+  const stop = rpc.call('calls.roomSpeech', { ...grant, action: 'stop' });
+  await assert.rejects(sent);
+  const socket = await opened();
+  const frames = socket.sent.filter((frame) => frame.method === 'calls.roomSpeech');
+  assert.deepEqual(frames.map((frame) => frame.params), [{ ...grant, action: 'stop' }]);
+  socket.onmessage!({ data: JSON.stringify({ id: frames[0]!.id, result: { active: false } }) });
+  assert.equal((await stop).active, false);
+});
+
 test('a socket that does not open within 5 s is given up; the next try goes out at once', async (t) => {
   const { rpc } = await page(t);
   const stuck = last();

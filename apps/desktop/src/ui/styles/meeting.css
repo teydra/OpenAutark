@@ -12,6 +12,12 @@
 }
 .meeting-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: none; min-height: 32px; }
 .meeting-notice { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
+/* Keep consent readable on a phone and the stop button outside the scrolling explanation. */
+.meeting-notice.room-speech { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 12px; white-space: normal; color: inherit; }
+.room-speech > span:first-child { flex: 1 1 28em; max-height: 7em; overflow: auto; }
+.room-speech > button { min-height: 40px; padding: 0 12px; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
+.room-speech > button[aria-pressed=true] { background: var(--call-danger); }
+.room-speech > span:empty { display: none; }
 .meeting-notice.watching { flex: none; white-space: normal; overflow-wrap: anywhere; max-height: 4em; overflow: auto; }
 .meeting-notice.outside { flex: none; color: inherit; white-space: normal; }
 .meeting-notice.recording { display: flex; align-items: center; gap: 8px; flex: none; color: inherit; white-space: normal; }

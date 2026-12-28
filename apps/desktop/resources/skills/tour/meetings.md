@@ -16,6 +16,11 @@ a written record afterwards. They live on the Meetings page.
 - **A meeting room of their own.** A named room for everyone in the company or only for the people and agents they
   pick, on request with a Meet, Teams or Zoom link. Try: Meetings › "New" beside "Company" or
   "Yours". Sending a link to anyone stays their move.
+- **Who could help with this topic?** In the Company Room, show "Use my words for invitations". Each speaker
+  chooses for themselves. With no Live agent, short microphone clips may go to ChatGPT for transcription.
+  A plan model compares recent words with names and roles. It can suggest the room privately to a colleague
+  or an active agent, never switch on their microphone or skip admission. Try a concrete question from a
+  colleague’s field. Point out "Stop using my words". Muting also stops it. Private rooms do not offer this.
 - **I come into the meeting.** I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
   meeting: "Come into the meeting and tell me what's open today." I: `call.invite`, `call.leave`; "step back" keeps me
   listening in the background.

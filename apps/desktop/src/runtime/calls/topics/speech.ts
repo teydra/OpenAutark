@@ -1,12 +1,13 @@
-// One listener for a person's *existing* final words. Never starts audio, a
-// transcription, a voice session or a timer to look for work. One consent is
-// good for one connection, call and speaking leg, not the next join.
-// A sentence from Live waits here until the page, still sharing, has heard of it
+// One source per speaking leg: Live, or the person's own microphone with
+// ordinary dictation taking priority. One consent is good for one connection,
+// call and speaking leg, not the next join.
+// A sentence waits here until the page, still sharing, has heard of it
 // and says so ('here'). A page that is gone or opted out says nothing: it is dropped.
 // Owns: consent lifetime, the single source and handover. Never: whom to invite.
 
+import { createHash } from 'node:crypto';
 import { realTimers } from '../../flow/timers.ts';
-import { ageOf, momentOf, PageThere, type Moment } from './page-there.ts';
+import { ageOf, LEASE, momentOf, PageThere, type Moment } from './page-there.ts';
 import type { RoomSpeech } from './speech-line.ts';
 import type { SpeechOptIn, SpeechReply } from '../../../shared/model/room-speech.ts';
 
@@ -16,8 +17,9 @@ interface Speaker {
   holder: string;
   personId: string;
   now(): number;
-  /** The current listening voice itself, ordinary dictation, or no permission. */
-  source(): object | 'dictation' | undefined;
+  /** The current listening voice itself, dictation with or without room capture, or no permission. */
+  source(): object | 'dictation' | 'room' | undefined;
+  hear(bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   fresh(fileId: string, since: number): boolean;
   watch(check: () => void, stop: () => void): Array<() => void>;
   emit(line: RoomSpeech): void;
@@ -26,15 +28,23 @@ interface Speaker {
 const connections = new WeakMap<AbortSignal, Consent>();
 const rooms = new WeakMap<object, Map<string, Consent>>();
 const leg = (callId: string, holder: string) => callId + '/' + holder;
+// Never reuse a permission, even if a page repeats its ticket after stopping.
+let nextEpoch = 0;
+const HEAR_LIMIT = 15_000;
 const WINDOW = 10_000;
 /** A turn's first words come this soon after the page heard somebody begin (ui/chat/call/mic-voice.ts). */
 const MIC_FRESH = 5_000;
 const MAX_HELD = 16;
+const MAX_TURNS = 256;
 
 class Consent {
   private off: Array<() => void> = [];
   private readonly controller = new AbortController();
-  private source?: object | 'dictation';
+  private source?: ReturnType<Speaker['source']>;
+  private hearing?: AbortController;
+  private readonly turns = new Set<string>();
+  private readonly opened: Moment;
+  private announced = 0;
   private epoch = 0;
   /** The page's microphone was quiet for a while since the tap: whatever was being said at the tap is over. */
   private quiet = false;
@@ -47,7 +57,7 @@ class Consent {
   private expiry?: unknown;
   private since = 0;
   private uploaded = new Set<string>();
-  private takes = new Map<string, { text?: string; at: Moment }>();
+  private takes = new Map<string, { text?: string; at: Moment; done?: boolean }>();
   private recent: Array<{ key: string; epoch: number; at: Moment }> = [];
 
   readonly who: Speaker;
@@ -57,6 +67,7 @@ class Consent {
     this.who = who;
     this.opt = opt;
     this.page = new PageThere(who.now);
+    this.opened = this.now();
   }
 
   private now(): Moment { return momentOf(this.who.now()); }
@@ -89,6 +100,8 @@ class Consent {
     this.held = [];
     realTimers.clear(this.expiry);
     this.controller.abort();
+    this.hearing?.abort();
+    this.turns.clear();
     this.page.gone();
     for (const unsubscribe of this.off.splice(0)) unsubscribe();
   };
@@ -99,7 +112,7 @@ class Consent {
       const current = !this.who.connection.aborted && this.who.source();
       if (current) {
         if (current !== this.source) {
-          this.epoch++;
+          this.resetCapture();
           this.armed = false;
           this.micAt = undefined;
           this.source = current;
@@ -141,26 +154,77 @@ class Consent {
       if (used) return;
       used = true;
       if (!this.check() || this.epoch !== epoch) return;
-      this.held = [...this.held, { mark: ++this.mark, text: text.slice(0, 2000), at: this.now(), own }].slice(-MAX_HELD);
-      this.expire();
+      this.hold(text, own);
     };
   }
 
+  private hold(text: string, own: () => boolean): void {
+    this.held = [...this.held, { mark: ++this.mark, text: text.slice(0, 2000), at: this.now(), own }].slice(-MAX_HELD);
+    this.expire();
+  }
+
+  private resetCapture(): void {
+    this.epoch = ++nextEpoch;
+    this.hearing?.abort();
+    this.turns.clear();
+  }
+
+  private present(): boolean { return this.page.still() || this.within(this.opened, LEASE); }
+
+  private capturing(): boolean {
+    if (this.source !== 'room' || !this.present()) return false;
+    for (const take of this.takes.values()) if (!take.done && this.within(take.at, WINDOW)) return false;
+    return true;
+  }
+
+  async turn(epoch: number, bytes: Uint8Array): Promise<SpeechReply> {
+    if (this.hearing || this.turns.size >= MAX_TURNS || epoch !== this.epoch || !this.capturing()) return { active: true };
+    const id = createHash('sha256').update(bytes).digest('hex');
+    if (this.turns.has(id) || this.uploaded.has(id) || this.takes.has(id)) return { active: true };
+    this.turns.add(id);
+    const started = this.now();
+    const hearing = this.hearing = new AbortController();
+    const { signal } = hearing;
+    const stopped = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    const timeout = realTimers.set(() => hearing.abort(), HEAR_LIMIT);
+    try {
+      const words = await Promise.race([this.who.hear(bytes, signal), stopped]);
+      if (words && this.check() && !signal.aborted && this.within(started, HEAR_LIMIT)
+        && this.capturing() && epoch === this.epoch) {
+        this.hold(words, () => epoch === this.epoch && this.page.still());
+      }
+    } catch { /* No fallback to a paid service; no audio or reason leaves this path. */ }
+    finally {
+      realTimers.clear(timeout);
+      this.hearing = undefined;
+    }
+    return { active: this.check() };
+  }
+
   /** A new stamp: only the page's echo of it says that it was there after this reply. */
-  stamp(): number { return this.page.stamp(); }
+  reply(mark?: number): SpeechReply {
+    const stamp = this.page.stamp();
+    return { active: true, stamp, ...(mark ? { mark } : {}), ...(this.capturing() ? { turnEpoch: this.epoch } : {}) };
+  }
 
   /** The page shares, had read the reply `stamp`, and knows of the sentences up to `mark`. Returns the newest one that waits for its word. */
   here({ mark = 0, quiet = false, stamp }: SpeechOptIn): number | undefined {
     this.quiet ||= quiet;
+    if (this.source === 'room' && !this.present()) this.resetCapture();
     if (stamp) this.page.heard(stamp);
+    if (mark > this.announced) mark = 0;
     const known = this.held.filter((one) => one.mark <= mark);
     this.held = this.held.filter((one) => one.mark > mark);
     for (const one of known) if (this.within(one.at, WINDOW) && one.own()) this.send(one.text);
-    return this.held.at(-1)?.mark;
+    // Bound the replay set without ever reopening a used turn in its epoch.
+    if (!this.hearing && !this.held.length && this.turns.size >= MAX_TURNS) this.resetCapture();
+    this.announced = this.held.at(-1)?.mark ?? 0;
+    return this.announced || undefined;
   }
 
   uploadedHere(fileId: string): void {
-    if (!this.check() || this.source !== 'dictation') return;
+    if (!this.check() || typeof this.source !== 'string') return;
+    if (this.source === 'room') this.resetCapture();
     if (this.uploaded.size >= 24) this.uploaded.delete(this.uploaded.values().next().value!);
     this.uploaded.add(fileId);
   }
@@ -168,7 +232,7 @@ class Consent {
   // The trusted result can arrive before the page rejects a room echo. Keep
   // only a few recent takes. No words from the acknowledgement itself.
   dictation(fileId: string) {
-    if (!this.check() || this.source !== 'dictation' || this.takes.has(fileId)) return;
+    if (!this.check() || typeof this.source !== 'string' || this.takes.has(fileId)) return;
     if (!this.uploaded.delete(fileId) || !this.who.fresh(fileId, this.since)) return;
     if (this.takes.size >= 16) this.takes.delete(this.takes.keys().next().value!);
     const take: { text?: string; at: Moment } = { at: this.now() };
@@ -188,6 +252,7 @@ class Consent {
     if (!take?.text) return;
     const text = take.text;
     delete take.text;
+    take.done = true;
     if (this.within(take.at, WINDOW)) this.send(text);
   }
 
@@ -227,20 +292,20 @@ class Consent {
 
 export function allowSpeech(who: Speaker, opt: SpeechOptIn): SpeechReply {
   const consent = new Consent(who, opt);
-  try { return consent.open() ? { active: true, stamp: consent.stamp() } : { active: false }; }
+  try { return consent.open() ? consent.reply() : { active: false }; }
   catch { consent.stop(); return { active: false }; }
 }
 
-export function confirmSpeech(connection: AbortSignal, opt: SpeechOptIn): SpeechReply {
+export function confirmSpeech(connection: AbortSignal, opt: SpeechOptIn, bytes?: Uint8Array): SpeechReply | Promise<SpeechReply> {
   const consent = connections.get(connection);
   if (!consent || consent.opt.ticket !== opt.ticket || consent.opt.callId !== opt.callId
     || consent.opt.conversationId !== opt.conversationId) return { active: false };
   if (opt.action === 'stop') { consent.stop(); return { active: false }; }
   if (!consent.check()) return { active: false };
+  if (opt.action === 'turn' && opt.epoch && bytes) return consent.turn(opt.epoch, bytes);
   if (opt.action === 'final' && opt.fileId) consent.final(opt.fileId);
   if (opt.action !== 'here') return { active: true };
-  const mark = consent.here(opt);
-  return { active: true, stamp: consent.stamp(), ...(mark ? { mark } : {}) };
+  return consent.reply(consent.here(opt));
 }
 
 export function liveBoundary(runtime: object, callId: string, holder: string, session: object): void {
