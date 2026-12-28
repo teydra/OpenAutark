@@ -3,7 +3,8 @@
 // a tap on End stops it. Real taps, and a test voice in the emulator's microphone; the model and the transcription are stand-ins.
 // Owns: that scene and what must hold in it. Never: a real account, or a recording of a person.
 // Run: node moon-session.mjs --runtime <autark-runtime> --relay <services/remote-relay> --out <folder> --apk <phonepc.apk>
-//   --reader <windows.jar> --kit <folder of voice/kit.sh>
+//   --reader <windows.jar> --kit <folder of voice/kit.sh> [--here]
+// --here: the phone also runs its own runtime, and the job must run in that one, never on the PC. The PC still does the hearing.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -12,13 +13,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { adb, APP, look, shell } from './emulator-page.mjs';
-import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
+import { EmulatorPhone, FRONT, PRIVATE } from './emulator-phone.mjs';
 import { PhoneSound } from './phone-sound.mjs';
 import { lowPort, sleep, standIn, useStandIn } from './stand-in.mjs';
 import { alike, decoded, HEARING_MODEL, joined, keeper, LOUD, RATE, room, wavSamples } from './voice-stand-in.mjs';
 
 const [appRoot, relayDir, out, apk, reader, kit] = ['runtime', 'relay', 'out', 'apk', 'reader', 'kit'].map((name) => path.resolve(arg(name)));
 const SHOP = 'com.autark.probe.shop';
+const HERE = process.argv.includes('--here');
 const TEXTS = {
   first: 'Please put one packet of tea into my shopping basket for me.',
   more: 'And then tell me how many things are in there now.',
@@ -150,6 +152,7 @@ async function main() {
   cleanup.push(() => pc.stop(true));
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
+  let inPhone; // the methods of the phone's own runtime, with --here
   const line = new PhoneSound();
   cleanup.push(() => line.close());
 
@@ -177,6 +180,20 @@ async function main() {
     await phone.home();
     await phone.launch();
     await phone.battery();
+    if (!HERE) await line.open(path.join(kit, 'sound.jar'));
+  }, true);
+
+  if (HERE) await step('the phone runs its own runtime, with an account and its own screen', async () => {
+    await phone.tell('relay', { relay: `ws://127.0.0.1:${relay.port}` });
+    await phone.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: (await phone.state()).name })).code });
+    await phone.isOn(600_000);
+    await until(() => pc.phonePc(), (d) => d?.status === 'online', "the phone's own runtime online in the company", 120_000);
+    inPhone = await phone.rpc(0);
+    // the key came over from the PC; for a key this only looks whether a model can work, it starts nothing
+    await until(() => inPhone('moonwalk.warm'), (said) => said?.ready === true, 'an account that can work in the phone', 180_000);
+    await until(() => inPhone('devices.list'), (list) => list.some?.((d) => d.self && d.caps?.appPhones?.length === 1), "the phone's screen at its own runtime", 120_000);
+    fact("The phone's own runtime is on, has a usable account and holds the phone's screen.");
+    await phone.home();
     await line.open(path.join(kit, 'sound.jar'));
   }, true);
 
@@ -184,7 +201,9 @@ async function main() {
     const front = () => look(FRONT, 10_000), inShop = (text) => text.includes(SHOP);
     const pill = () => phone.tell('moon-line', {}, () => true, 6000);
     const says = (text) => (s) => typeof s === 'string' && s.includes(text);
-    const jobs = async () => (await pc.call('moonwalk.state')).jobs;
+    const jobs = async () => (await (HERE ? inPhone : pc.call)('moonwalk.state')).jobs;
+    const onPc = async () => (await pc.call('moonwalk.state')).jobs;
+    const phoneLog = async () => (await look(`cat ${PRIVATE}/home/.autark/logs/runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
     const presses = async () => ((await look('logcat -d -v brief -s PROBE:I')).match(/shop .+/g) ?? []).map((one) => one.trim()).filter((one) => !['shop create', 'shop touch'].includes(one));
     await shell(`settings put system show_touches 1; am start -W -n ${SHOP}/com.autark.probe.Shop`);
     await until(front, inShop, 'the shop in front');
@@ -241,6 +260,12 @@ async function main() {
       assert.deepEqual(await presses(), ['shop add Tea']);
       await phone.picture('session-answer');
       fact(`The second part reached the worker of the running job ("THE PERSON ADDS TO THE JOB"), and that same job gave the answer.`);
+      if (HERE) {
+        assert.deepEqual(await onPc(), [], 'the PC has no Moonwalk job');
+        const steps = (await phoneLog()).filter((one) => one.includes('moonwalk step'));
+        assert.ok(steps.length, "the phone's own runtime logged no step of the job");
+        fact(`The job ran in the phone's own runtime: ${steps.length} steps in its log, and the PC's list of Moonwalk jobs is empty.`);
+      }
       fact(`The answer stands in the bubble over the shop: "${ANSWER}" The shop recorded exactly one "add Tea".`);
 
       await line.say(joined(room(400), sound.next, room(1500)));
@@ -255,6 +280,7 @@ async function main() {
       freeCoffee();
       await sleep(3000);
       assert.deepEqual(await presses(), ['shop add Tea'], 'nothing was pressed after the stop');
+      if (HERE) assert.deepEqual(await onPc(), [], 'the next job did not go to the PC either');
       await phone.picture('session-ended');
       fact(`The same open session took the next words as the next job; one tap on End stopped it (${stopped.end.kind}) and closed the bubble, and nothing more was pressed.`);
     } catch (error) {
@@ -262,6 +288,7 @@ async function main() {
       const visible = await windows().catch(() => []);
       fact(`At failure: ${visible.filter((n) => [APP, SHOP].includes(n.package)).map((n) => n['content-desc'] || n.text).filter(Boolean).join(' | ').slice(0, 1200)}`);
       fact(`At failure: ${JSON.stringify({ asked, askedNext, heard: service.seen, jobs: await jobs().catch(() => undefined) }).slice(0, 2500)}`);
+      if (HERE) fact(`At failure: ${JSON.stringify({ onPc: await onPc().catch(() => undefined), phoneLog: (await phoneLog().catch(() => [])).slice(-12) }).slice(0, 3000)}`);
       throw error;
     } finally {
       watching = false; freeTea(); freeCoffee();
@@ -273,4 +300,4 @@ async function main() {
   });
 }
 
-await run(main, 18);
+await run(main, HERE ? 32 : 18);
