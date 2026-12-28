@@ -6,6 +6,7 @@
 // Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
 // itself; it works on the seams of types.ts. Nothing of it runs on after the result: open looks and calls are cancelled.
 
+import { bareName } from '../../shared/model/moon-permit.ts';
 import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
@@ -274,7 +275,8 @@ class Walk extends JobState {
       where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
     }
     const safe = (x: string): string => page.safe(x);
-    const unused = this.send?.button ?? this.unpressed;
+    // An end that leaves this button to the agent names it itself; one that came after it, such as a stop, does not.
+    const unused = this.send?.button ?? (end.button && this.unpressed === bareName(end.button) ? null : this.unpressed);
     return {
       ...end,
       answer: safe(end.answer),

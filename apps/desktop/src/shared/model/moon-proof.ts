@@ -8,6 +8,11 @@
 // own or in a hidden text, or changes while it answers the press, would escape the agent's own press as well, and escapes this one.
 // What the permission names under "also" the agent has read whole and accepted; there only money and plain words for something else
 // than a message still stop the press.
+// Known and left, because the agent sees no more of it, or a site that means well shows the same: a name under "also" counts
+// wherever it stands; what is further than 120 px away, in a frame above the form or in an open window beside it; the files of an
+// open chat in a column at its side; recipients folded into "…"; a free sentence as the label of an empty field; a form that goes
+// to another host. The other way round some ordinary pages go back to the agent: "Submit", a price in a sentence, "?to=" in the
+// address of the page, and the first message of a chat with a field of one line.
 // Owns: the comparison inside the isolated world. One line why not leaves it; of a hidden field or a text only its name.
 // Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass.
 // Included by moon-eyes.ts; scan, items, clip, words, nameOf, secret, searching, shown and events come from there.
@@ -57,6 +62,11 @@ const WHO = /(?<![a-zäöü])(?:b?cc|to|an|recipients?|empfänger|receivers?)(?!
 const ADDRESS = /[^\s<>"'()[\],;:=/?&@]+@[^\s<>"'()[\],;:=/?&@]+\.[a-z]{2,}/gi;
 /** A hidden field of this name may repeat the message; under any other name the same words may be a second subject or a signature. */
 const COPY = /^(?:(?:plain|html|raw|hidden|rich|message|mail|e-?mail)[_-]?)?(?:body|message|msg|content|text|comment|nachricht|html)(?:[_-]?(?:body|html|text|plain|content|raw|input))?$/i;
+/** In the address of the page itself these names say that something goes along or goes later; "?thread=7781" says neither. */
+const ALONG = /(?<![a-zäöü])(?:attach(?:ed|ments?)?|files?|send ?(?:at|on|later)|schedul(?:e|ed)(?: ?(?:at|for))?|anh(?:ang|änge)|datei(?:en)?|senden ?am)(?![a-zäöü])/i;
+/** What a column beside a letter is called when it belongs to the letter. A chat has only the first; files there are those of its messages. */
+const COPIES = /^b?ccs?(?![a-zäöü])/i;
+const FILES = /^(?:attachments?|attached files?|anhang|anhänge)\s*(?:[:(\d]|$)/i;
 /** Only what a button's own name and value may say without choosing something. */
 const SUBMIT_NAME = /^(?:form[_-])?(?:submit|send|action|commit|op|button|btn|senden|absenden|abschicken)(?:[_-]?(?:button|btn))?$/i;
 
@@ -107,7 +117,7 @@ export const MOON_PROOF = String.raw`
   // What a reader, or the agent's own snapshot, is told about something that is no control and no part of a button.
   function readTo(n) {
     const picture = /^(?:svg|img)$/i.test(n.tagName); if (!(picture || n.hasAttribute('aria-label') || n.hasAttribute('aria-labelledby'))) return '';
-    if (n.matches('main,body,[role=main],[role=application],' + CONTROLS) || editor(n) || nearest(n, '[aria-hidden=true],[contenteditable],' + BUTTONS + ',input') || !visible(n)) return '';
+    if (n.matches('main,body,[role=main],[role=application],' + CONTROLS) || editor(n) || nearest(n, '[aria-hidden=true],[contenteditable],' + BUTTONS + ',input') || !(picture ? shown(n) : visible(n))) return '';
     const name = bare(ariaOf(n) || (picture ? n.getAttribute('title') || [...n.children].find((c) => /^title$/i.test(c.tagName))?.textContent : '')); return /[\p{L}\p{N}]/u.test(name) ? name : '';
   }
   // Everything that is drawn under root, in the order it is read: fields, words, names of buttons, pictures.
@@ -152,6 +162,7 @@ export const MOON_PROOF = String.raw`
     const drawn = pieces(el).filter((p) => !p.button && p.n.tagName !== 'IMG').map((p) => p.text).join(' ');
     if (![permit.button, drawn, el.title, el.tagName === 'INPUT' ? el.value : ''].every((s) => !/\p{L}/u.test(s ?? '') || sends(s))) return 'that button may do more than send';
     if (el.hasAttribute('formaction')) return 'that button sends the form to a place of its own';
+    if (!/^(?:post)?$/i.test(el.getAttribute('formmethod') ?? '')) return 'that button sends the form in a way of its own';
     const its = !el.name || ((${SUBMIT_NAME}.test(el.name) || sends(split(el.name))) && (!el.value || sends(el.value) || /^(?:submit|1|true|yes|on)$/i.test(el.value)));
     if (!its) return 'that button chooses something when it is pressed';
     return compared(el, permit);
@@ -275,8 +286,16 @@ export const MOON_PROOF = String.raw`
     const home = (n) => n.tagName === 'A' && n.origin === location.origin && n.pathname === '/' && !n.search && !n.hash;
     // The ways through the site lead away from here, so in its bars they say nothing; a bar that holds the form is no such bar.
     const bar = (n) => { const at = nearest(n, ASIDE); return !!at && !paths.has(at); };
-    const round = box ? [] : pieces(document.body, (n) => n === scope || n === el || (n.matches(PRESSES + ',[aria-current]') && !n.matches('[aria-pressed]') && bar(n)) || home(n) || log(n))
-      .map((p) => ({ ...p, r: rectOf(p) })).filter((p) => (close(p.r) || (heading && !p.picture && above(p.r))) && !(p.say && p.x.matches(ASIDE) && bar(p.x)));
+    const around = box ? [] : pieces(document.body, (n) => n === scope || n === el || (n.matches(PRESSES + ',[aria-current]') && !n.matches('[aria-pressed]') && bar(n)) || home(n) || log(n))
+      .map((p) => ({ ...p, r: rectOf(p) })).filter((p) => !(p.say && p.x.matches(ASIDE) && bar(p.x)));
+    const round = around.filter((p) => close(p.r) || (heading && !p.picture && above(p.r)));
+    // A column at the side is about the site, unless it says that it holds the copies or the files of the letter.
+    const level = around.filter((p) => !round.includes(p) && drawn(p.r) && p.r.bottom > zone.top - 120 && p.r.top < zone.bottom + 120);
+    for (const p of level) {
+      if (!${COPIES}.test(p.text) && (heading || !${FILES}.test(p.text))) continue;
+      let at = p.x; while (said(at) === p.text && parentOf(at) && !paths.has(parentOf(at))) at = parentOf(at);
+      for (const q of level) if (!round.includes(q) && pathOf(q.x).has(at)) round.push(q);
+    }
 
     let letter = null;
     for (const f of [...permit.fields].sort((a, b) => (a.name === undefined) - (b.name === undefined))) {
@@ -298,13 +317,14 @@ export const MOON_PROOF = String.raw`
       if (${TOKEN}.test(key)) continue;
       const whole = permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
       if (!whole && speaks(value)) return 'the hidden field ' + quoted(key) + ' says ' + quoted(value) + ', which is more than sending a message';
-      const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : own || whole || also.has(plain(key));
+      const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : (own && !${ALONG}.test(split(key))) || whole || also.has(plain(key));
       if (!named) unnamed.push(key || 'without a name');
     }
     if (unnamed.length) return 'the hidden field' + (unnamed.length > 1 ? 's ' : ' ') + several(unnamed) + (unnamed.length > 1 ? ' are' : ' is') + ' filled in, and the permission does not name it';
     // What no form holds may go along with any button. What another form holds, or a list that is chosen from, counts beside this one.
     const near = (x) => !box && (close(rect(x)) || (heading && above(rect(x))));
-    for (const { el: x } of items) {
+    const lists = under(document.body).filter((x) => x.matches('[role=combobox]') && shown(x)); // a drawn list has no number of its own
+    for (const x of new Set([...items.map((y) => y.el), ...lists])) {
       if (x === el || inside.has(x) || !(textual(x) || x.matches(CONTROLS)) || holding(x) === null || (textual(x) && seeking(x)) || also.has(plain(calls(x)))) continue;
       if (textual(x) || x.matches(TICKS) ? form && (x.form ?? x.closest('form')) && !near(x) : !near(x) || ${PAGEWIDE}.test(split(calls(x) + ' . ' + inner(x)))) continue;
       return quoted(calls(x)) + ' is filled in too, outside the form, and the permission does not name it';
@@ -319,6 +339,8 @@ export const MOON_PROOF = String.raw`
     }
 
     // The closed list: every word that is drawn there is a named one or a part of every form.
+    const everyone = empty.flatMap(({ x, name }) => (x.matches(TICKS) ? [] : [name, x.getAttribute('placeholder') ?? x.getAttribute('aria-placeholder') ?? ''])).find((s) => ${MANY}.test(s) && !also.has(plain(s)));
+    if (everyone) return 'an empty field says ' + quoted(everyone) + ', and the permission does not name it';
     const single = new Set(); // the name of an empty field, when it is one piece: "Cc Anna Berg" over an empty field is none
     for (const { x, name } of empty) if (!x.matches(TICKS)) for (const s of [name, ...[...(x.labels ?? [])].map(words)]) if (!/^(?:b?cc|to|an|recipients?|empfänger)\b./i.test(plain(s))) single.add(plain(s));
     const among = (x) => !!area && pathOf(x).has(area);

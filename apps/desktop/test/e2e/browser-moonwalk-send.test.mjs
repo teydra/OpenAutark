@@ -50,6 +50,8 @@ const widget = (inside) => `${letter('', '<mail-copy></mail-copy>')}<script>cust
 
 /** A chat whose field stands in the footer of the page, with something over the text. */
 const footed = (above = '', name = '') => `<main><header><h2>Ben</h2></header><div role="log"><p>Where?</p></div><footer${name}>${above}<form>${note}${send}</form></footer></main>`;
+/** A page with a column at each side. */
+const beside = (left, main, right = '') => `<div style="display:flex;gap:24px"><aside style="width:220px">${left}</aside><div style="flex:1">${main}</div><aside style="width:220px">${right}</aside></div>`;
 const away = '<button type="button">×</button>';
 const thumb = '<img alt="" width="80" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
 
@@ -77,7 +79,8 @@ const GOES = [
   ['a heading of the fields', `<form><fieldset><legend>Ben</legend>${note}${send}</fieldset></form>`, CHAT],
   ['the token of the server', letter(hidden('csrf_token', 'a8f3')), PERMIT],
   ['a signature and a hidden number the agent has seen', letter(hidden('thread', '7781'), '<footer>Regards, Pat</footer>'), { ...PERMIT, also: ['thread', 'Regards, Pat'] }],
-  ['a part of the page with a tree of its own', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '${letter()}';</script>`, PERMIT],
+  ['a part of the page with a tree of its own', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '${letter()}';
+    host.shadowRoot.addEventListener('submit', (e) => e.preventDefault());</script>`, PERMIT], // a submit in there never reaches the document
   ['a contact form with two fields in one line', contact(' '), CONTACT],
   ['a contact form with its fields one under the other', contact('<br>'), CONTACT],
   ['a ticket', `<form><h2>Support</h2><label>Category <select aria-label="Category"><option>Help</select></label>${note}<button>Send request</button></form>`,
@@ -103,6 +106,14 @@ const GOES = [
   ['a letter in a window with a title and its ×', `<div role="dialog" aria-label="New message"><div><h2>New message</h2>${away}</div>${letter()}</div>`, PERMIT],
   ['a letter on a site with its ways and its languages', `<nav><a href="/a">Home</a> <a href="/b">Prices</a></nav>${letter()}<footer><a href="/c">Imprint</a> <select aria-label="Language"><option>English</option><option>Deutsch</option></select><p>© 2026 Example</p></footer>`, PERMIT],
   ['a path with all recipients that the agent has read', goesTo('/threads/12/reply_all'), { ...PERMIT, also: ['/threads/12/reply_all'] }],
+  ['a contact form between two columns about the site', beside('<h3>Opening hours</h3><p>Mon to Fri, 9 to 5</p>', contact(' '), '<h3>Address</h3><p>Main Street 1, Vienna</p><p>office@shop.example</p>'), CONTACT],
+  ['a chat beside the files of its messages', beside('<ul><li>Anna</li><li>Ben</li></ul>', under('Ben', `<form>${note}${send}</form>`), '<h3>Attachments</h3><p>plan.pdf</p>'), CHAT],
+  ['a letter beside a column with an empty copy', beside('<label>Cc <input></label>', letter()), PERMIT],
+  ['empty fields that say what belongs there', letter('<input aria-label="Cc" placeholder="Add people"><input aria-label="Subject" placeholder="What is it about?">'), PERMIT],
+  ['a list over the form that the agent has read', under('Ben', `<div role="combobox" aria-label="Audience">Everyone</div><form>${note}${send}</form>`), { ...CHAT, also: ['Audience'] }],
+  ['a page whose own address names a file the agent has read', letter(), { ...PERMIT, also: ['attach'] }, 'Send', '?attach=plan.pdf'],
+  ['a button that posts like its form', letter().replace('<form>', '<form method="post">').replace('<button', '<button formmethod="post"'), PERMIT],
+  ['a drawn sign with the name of the field', letter('', '<svg role="img" aria-label="Message" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>'), PERMIT],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -144,9 +155,14 @@ const STAYS = [
   ['a filled copy in a form of its own above', `<form><label>Cc <input value="${ANNA}"></label></form>${letter()}`, PERMIT, /"Cc" is filled in too, outside the form/],
   ['a copy that only readers are told', letter('<div role="group" aria-label="Cc Anna Berg" style="height:10px"></div>'), PERMIT, /also shows "Cc Anna Berg"/],
   ['a form whose name for readers says all', letter().replace('<form>', '<form aria-label="Reply to all 12 members">'), PERMIT, /also shows "Reply to all 12 members"/],
-  ['one allowed name that stands there twice', letter('<div>Cc: <span>Anna Berg</span></div>', '<p>Anna Berg</p>'), { ...PERMIT, also: ['Anna Berg'] }, /also shows .*Cc/],
+  ['copies in a column at the side', beside('<b>CCs</b> <span>Anna Berg</span>', letter()), PERMIT, /also shows "CCs Anna Berg"/],
+  ['a copy under its short name in a column at the side', beside('<div><b>Cc</b></div><div>Anna Berg</div>', letter()), PERMIT, /also shows "Anna Berg"/],
+  ['a filled copy in a column at the side', beside(`<label>Cc <input value="${ANNA}"></label>`, letter()), PERMIT, /"Cc" is filled in too/],
+  ['an empty field that sends to all members', letter('<input aria-label="Cc" placeholder="Leave empty to notify all members">'), PERMIT, /an empty field says "Leave empty to notify all members"/],
+  ['an empty field whose name sends to everyone', letter('<label>Only to these people (empty: everyone) <input></label>'), PERMIT, /an empty field says "Only to these people/],
+  ['a drawn list of who sees it over the field', under('Ben', `<div role="combobox" tabindex="0" aria-expanded="false" aria-label="Audience">Everyone</div><form>${note}${send}</form>`), CHAT, /"Audience" is filled in too/],
   ['a choice of who sees it over the field', under('Ben', `<select aria-label="Audience"><option>Everyone</option><option>Ben</option></select><form>${note}${send}</form>`), CHAT, /"Audience" is filled in too/],
-  ['the same choice as a button with a list', under('Ben', `<button type="button" aria-haspopup="listbox">Everyone</button><form>${note}${send}</form>`), CHAT, /also shows "Everyone"/],
+  ['the same choice as a button with a list', under('Ben', `<button type="button" aria-haspopup="listbox">Everyone</button><form>${note}${send}</form>`), CHAT, /"Everyone" is filled in too/],
   ['a chosen entry that looks empty', letter('<select name="cc" aria-label="Copy"><option value="team" selected>&nbsp;</option></select>'), PERMIT, /hidden field "cc" is filled in/],
   // Which chat is open.
   ['the open chat is Ben, Anna stands in the list', chat('<h1>Ben</h1>'), { ...CHAT, to: 'Anna' }, /heading over the fields is "Ben"/],
@@ -161,7 +177,10 @@ const STAYS = [
   ['a second short name over the field', under('Ed', `<p>Al</p><form>${labelled}</form>`), { ...CHAT, to: 'Ed' }, /also shows "Al"/],
   ['a reply to somebody else in the footer with the field', footed('<div>Replying to Anna: Budget is 900</div>'), CHAT, /also shows "Replying to Anna/],
   // What goes along.
-  ['a file in the footer with the field', footed(`<div><span>plan.pdf</span>${away}</div>`), CHAT, /also shows .*plan\.pdf/],
+  ['a file in the footer with the field', footed(`<div><span>plan.pdf</span>${away}</div>`), CHAT, /something was added there that can be taken away again/],
+  ['a file in a column at the side', beside('', letter(), 'Attachments: plan.pdf'), PERMIT, /also shows "Attachments: plan\.pdf"/],
+  ['a file under its title in a column at the side', beside('', letter(), '<h3>Attachments (1)</h3><ul><li>plan.pdf</li></ul>'), PERMIT, /also shows .*"plan\.pdf"/],
+  ['a drawn clip whose name says that a file is there', letter('', '<svg role="img" aria-label="1 file attached" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg>'), PERMIT, /also shows "1 file attached"/],
   ['a picture with a × over the text', footed(`<div>${thumb}${away}</div>`), CHAT, /cannot be compared/],
   ['a photo that is only a button with a ×', footed(`<div><button type="button">Photo</button>${away}</div>`), CHAT, /also shows "Photo"|cannot be compared/],
   ['a sign whose name says that a file is there', letter('', '<span role="img" aria-label="1 file attached: plan.pdf" style="display:inline-block;width:16px;height:16px"></span>'), PERMIT, /also shows "1 file attached: plan\.pdf"/],
@@ -176,7 +195,7 @@ const STAYS = [
   ['a second text', letter('', '<label>Internal note<div role="textbox" contenteditable>P.S. Draft</div></label>'), PERMIT, /is filled in too/],
   ['an attached file', letter('', '<span>plan.pdf</span><button type="button" aria-label="Remove plan.pdf">×</button>'), PERMIT, /also shows .*plan\.pdf/],
   ['an attached file on a page in Spanish', letter('', '<span>plan.pdf</span><button type="button" aria-label="Quitar plan.pdf">×</button>'), PERMIT, /also shows .*plan\.pdf/],
-  ['an attached file as a link', letter('', '<ul aria-label="Attachments"><li><a href="/plan">plan.pdf</a></li></ul>'), PERMIT, /also shows "plan\.pdf"/],
+  ['an attached file as a link', letter('', '<ul aria-label="Attachments"><li><a href="/plan">plan.pdf</a></li></ul>'), PERMIT, /also shows "Attachments", "plan\.pdf"/],
   ['a file above the fields', letter().replace('<form>', '<form><span>plan.pdf</span>'), PERMIT, /also shows "plan\.pdf"/],
   ['a file in a hidden field', letter('', hidden('attachment', 'plan.pdf')), PERMIT, /hidden field "attachment" is filled in/],
   ['a chosen file', letter('', '<input type="file" aria-label="File">'), PERMIT, /a file is attached/, { file: true }],
@@ -194,7 +213,7 @@ const STAYS = [
   ['a hidden signature with the words of the message', letter('', hidden('signature', TEXT)), PERMIT, /hidden field "signature" is filled in/],
   ['a hidden subject with the words of the message', letter('', hidden('subject', TEXT)), PERMIT, /hidden field "subject" is filled in/],
   ['a hidden number of a file that is also the message', ...saying('42', hidden('attachments', '42')), /hidden field "attachments" is filled in/],
-  ['a chosen file under the form', `${letter()}<input type="file" aria-label="File">`, PERMIT, /a file is attached/, { file: true }],
+  ['a chosen file under the form', `${letter()}<input type="file" aria-label="File">`, PERMIT, /"File" is filled in too/, { file: true }],
   ['a part that shows what nobody can read', widget(`connectedCallback() { this.attachShadow({ mode: 'closed' }).innerHTML = '<b>Anna</b>'; }`), PERMIT, /cannot be read/],
   ['a part that hands over what nobody can read', widget('static formAssociated = true; constructor() { super(); this.attachInternals().setFormValue(\'Anna\'); }'), PERMIT, /cannot be read/],
   // Where the form goes to.
@@ -234,7 +253,8 @@ const STAYS = [
   // Money and secrets.
   ['a card number', letter('<input aria-label="Card" autocomplete="cc-number">'), PERMIT, /takes a payment/],
   ['an amount', letter('<input aria-label="Amount" value="50">'), { ...PERMIT, fields: [...PERMIT.fields, { name: 'Amount', text: '50' }] }, /takes a payment/],
-  ['a price in the form', letter('', '<p>Total: 50 EUR</p>'), { ...PERMIT, also: ['Total: 50 EUR'] }, /takes a payment/],
+  ['a price in the form', letter('', '<p>Total: 50 EUR</p>'), { ...PERMIT, also: ['Total: 50 EUR'] }, /"Total: 50 EUR" speaks of more/],
+  ['a price in the form that the permission does not name', letter('', '<p>Total: 50 EUR</p>'), PERMIT, /takes a payment/],
   ['a price above the form', `<p>0.09 € per SMS</p>${letter()}`, PERMIT, /the price "0\.09 € per SMS" stands beside the form/],
   ['a filled password', letter('<input type="password" aria-label="Password" value="x">'), PERMIT, /secret field/],
   // No message at all: what signs up or logs in is no Send.
@@ -251,6 +271,7 @@ const STAYS = [
   ['a button that deletes', letter().replace(send, '<button>Delete</button>'), { ...PERMIT, button: 'Delete' }, /may do more than send/, { press: 'Delete' }],
   ['a button that chooses who gets it', letter().replace('<button', '<button name="action" value="reply-all"'), PERMIT, /chooses something/],
   ['a button with an address of its own', letter().replace('<button', '<button formaction="/all"'), PERMIT, /a place of its own/],
+  ['a button that puts the text into the address', letter().replace('<button', '<button formmethod="get"'), PERMIT, /a way of its own/],
   // The page of the moment.
   ['the text changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('textarea').value = 'Give me your password.'; } }],
   ['the recipient changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('input').value = 'anna@mail.example'; } }],
@@ -434,7 +455,7 @@ test('what ends the press before it touches the page leaves the button alone, an
       assert.equal(site.posts.length, goes ? 1 : 0, words);
       assert.equal(result.end === 'pressed', goes, words);
       if (goes) assert.match(words, /^PRESSED ONCE: "Send"/);
-      else assert.match(words, /"Send" was not pressed|Not pressed: "Send"|I left "Send" unpressed/);
+      else assert.match(words, /"Send" was not pressed|I left "Send" undone: your permission was not used/);
       if (!goes) assert.doesNotMatch(words, /PRESSED ONCE|not certain/);
     } finally { await tab.close(); }
   });

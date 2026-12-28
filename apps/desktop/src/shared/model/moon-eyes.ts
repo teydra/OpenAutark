@@ -82,9 +82,11 @@ export const MOON_EYES = String.raw`(() => {
   };
   /** The name a page gives to a thing for readers, whatever is drawn there. */
   const ariaOf = (el) => { const aria = flat(el.getAttribute('aria-label')); if (aria) return aria; const by = el.getAttribute('aria-labelledby'); return by ? flat(by.split(/\s+/).map((id) => el.getRootNode().getElementById?.(id)?.textContent ?? '').join(' ')) : ''; };
+  /** Does a plain button carry words of its own? They are what one reads on it, so a label beside it does not take their place. In a switch or a list the words are its value. */
+  const spoken = (el) => el.matches('button,input[type=submit],input[type=button]') && !el.matches('[aria-haspopup],[role]:not([role=button])') && /\p{L}/u.test(el.tagName === 'INPUT' ? el.value : words(el));
   const nameOf = (el) => {
     const aria = ariaOf(el); if (aria) return aria;
-    if (el.labels?.length) { const t = words(el.labels[0]); if (t) return t; }
+    if (el.labels?.length && !spoken(el)) { const t = words(el.labels[0]); if (t) return t; }
     if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type)) return flat(el.value) || { submit: 'Submit', reset: 'Reset' }[el.type] || hint(el); if (el.tagName === 'INPUT' && el.type === 'image') return flat(el.alt) || hint(el);
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return flat(el.placeholder || el.getAttribute('aria-placeholder') || el.title || el.name || '');
     const t = words(el) || flat(el.title || el.querySelector('[aria-label]')?.getAttribute('aria-label') || el.querySelector('svg title')?.textContent || el.querySelector('[title]')?.title || el.alt || ''); return /^[×✕✖✗❌x]$/i.test(t) ? (inWindow(el) ? '(close)' : '(x)') : t || hint(el);

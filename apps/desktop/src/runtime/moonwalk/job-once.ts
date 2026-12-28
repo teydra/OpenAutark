@@ -25,7 +25,6 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   const no = async (why: string): Promise<void> => {
     walk.held += 1;
     await walk.leave(c, press, why);
-    walk.unpressed = null; // the end itself names it now
   };
   const same = page.order.filter((m) => page.kinds[m] !== 'field' && bareName(nameOnly(page, m)) === bareName(permit.button));
   const n = c.do === 'press' ? c.n : c.do === 'key' && same.length === 1 ? same[0] : undefined;
