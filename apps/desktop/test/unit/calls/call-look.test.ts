@@ -65,8 +65,12 @@ async function setup(t: { after(fn: () => void): void }, settings?: { room: true
     await phone.call('calls.start', { conversationId: chat.id, callId });
     return phone;
   };
-  /** Waits for the look's event. */
-  const next = async (count = 1) => { while (asked.length < count) await settle(); return asked[count - 1]; };
+  /** The fixture answers locally. Fail on a refused look instead of spinning for an event that never comes. */
+  const next = async (count = 1) => {
+    await settle();
+    assert.ok(asked[count - 1], 'expected look request ' + count);
+    return asked[count - 1];
+  };
   return { ...f, services, parts, timers, live, chat, owner, callId, asked, run, share, answer, joinPhone, next };
 }
 
@@ -121,7 +125,9 @@ test('a change from the live to the free voice keeps the share: call.look still 
   const lookAt = async (client: TestClient, device: string) => {
     assert.deepEqual(f.parts.log.shares(f.callId).map((one) => one.device), [device], 'the share is still there');
     const nth = f.asked.length + 1; // counted before the run: it asks the device at once
-    const running = f.run();
+    // After the PC stops sharing, the phone is a new choice, even though its camera is now the only video.
+    if (nth > 1) assert.match(textOf(await f.run()), /chosen video is no longer shown/);
+    const running = f.run(nth > 1 ? { who: f.parts.log.shares(f.callId)[0].name } : {});
     const ask = await f.next(nth);
     assert.equal(ask.device, device);
     await f.answer(client, ask, [frame()]);
