@@ -242,6 +242,7 @@ export class RelayDesk {
     const entry = (urls: string[], { name, word }: Word): MediaRelay[] => (urls.length ? [{ urls, username: name, credential: word }] : []);
     const here = pcOf(leg) === pc && place.inside.length > 0; // the relay is this very PC
     return {
+      pcRelay: true,
       servers: here ? entry(place.inside, own) : [...entry(place.outside, own), ...entry(place.inside, own)],
       ttl: TTL_S,
       ...(guests ? { guests: Object.fromEntries(guests.flatMap((guest) => { const word = words.get(guestKey(leg, guest)); return word ? [[guest, entry(place.outside, word)]] : []; })) } : {}),

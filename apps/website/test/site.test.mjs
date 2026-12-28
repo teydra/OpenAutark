@@ -43,6 +43,12 @@ test('My ID is in the profile menu and the Company ID under Team; the older plac
     assert.match(text, /Back on the (computer|PC), open Settings [›→] Devices, type the full code/, kind);
   }
 });
+test('phone overviews distinguish the newer Android flow from the iPhone company code', async () => {
+  const how = (await import('../src/pages/how-it-works.mjs')).default(rel);
+  assert.match(how, /On Android, link your user with My ID, then add a company separately/);
+  assert.match(how, /On iPhone, use the code for <em>iPhone or older Autark app<\/em> to connect to one company/);
+  assert.match(download(rel), /connect it to your company using the code for <em>iPhone or older Autark app<\/em>/);
+});
 test('My ID product copy explains the number and no longer claims no server holds data', async () => {
   const { faq } = await import('../src/data/faq.mjs');
   const said = (words) => faq.find(({ q }) => q === words).a;
@@ -51,6 +57,18 @@ test('My ID product copy explains the number and no longer claims no server hold
   const access = (await import('../src/pages/access.mjs')).default(rel);
   assert.match(access, /href="\/privacy\/#meeting-server"/);
   assert.doesNotMatch(access, /server holds your data/);
+});
+
+test('direct-only connections: no hosted fallback or universal reachability in product or install copy', async () => {
+  const { faq } = await import('../src/data/faq.mjs');
+  const pages = [home(rel), download(rel), ...platformPages(rel).map(p => p.html), ...faq.map(entry => entry.a)];
+  for (const page of ['access', 'how-it-works']) {
+    const html = (await import(`../src/pages/${page}.mjs`)).default(rel);
+    assert.match(html, /reserves IDs and introduces devices/);
+    assert.match(html, /linked company PC|PC linked to the company/);
+    pages.push(html);
+  }
+  for (const html of pages) assert.doesNotMatch(html, /in any network|from anywhere you are|can forward encrypted|forwards encrypted|whether direct or through|through the meeting server, only slower|traffic forwarded by the server/i);
 });
 
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));

@@ -5,11 +5,11 @@
 // Owns: these shapes and lines. Never: opens a connection, logs, or trusts a value it did not check.
 
 import { boxSigned } from '../../../shared/link/index.ts';
-import { fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
+import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import { overIpv6 } from '../net-change.ts';
 import { isKey, longOf, personNumberOf, proofOk, type Verify } from '../../../shared/person/index.ts';
-import { certOk } from '../../../shared/company/index.ts';
-import type { NumberReply, RelayCompany, RelayEntry, RelayPerson } from './relay-shapes.ts';
+import { bindOf, certOk, newCompanyIdOf } from '../../../shared/company/index.ts';
+import type { FindBy, NumberReply, RelayCompany, RelayEntry, RelayPerson } from './relay-shapes.ts';
 
 export const FINGERPRINT = /^[0-9a-f]{64}$/;
 export const SOURCE_TAG = /^[0-9a-f]{16}$/;
@@ -34,13 +34,25 @@ export function portTold(ws: unknown, own?: number, outside?: number): { port?: 
 }
 
 /** The devices of a `found` answer whose box key their own key signed, at most 4. */
-export async function entriesIn(reply: Record<string, unknown>): Promise<RelayEntry[]> {
+export async function entriesIn(reply: Record<string, unknown>, reserved?: { id: string; by?: FindBy }): Promise<RelayEntry[]> {
+  if (reserved && (reply.kind !== 'company' || reply.root !== undefined || !Array.isArray(reply.entries) || reply.entries.length > 4)) return [];
   const entries = Array.isArray(reply.entries) ? reply.entries.slice(0, 4) as Array<Record<string, unknown>> : [];
   const out: RelayEntry[] = [];
   for (const entry of entries) {
-    if (typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
+    if (!entry || typeof entry.pub !== 'string' || !(await boxSigned(entry.pub, entry.box, entry.boxSig))) continue;
+    const fp = fingerprintOf(fromB64url(entry.pub));
+    if (reserved) {
+      // Only the digits and optional fingerprint went to the server. Check every local pin before even asking the peer who it is.
+      const { by, id } = reserved;
+      if (entry.as !== undefined || entry.chain !== undefined || entry.links !== undefined || (by?.fp && by.fp !== fp)) continue;
+      const cert = await certOk(entry.cert, entry.pub);
+      if (!cert || (by?.company && by.company !== cert.company) || await newCompanyIdOf(cert.company) !== id) continue;
+      if (by?.bind && by.bind !== b64url(await bindOf(cert.company, entry.pub))) continue;
+      out.push({ fp, pub: entry.pub, box: entry.box as string, cert });
+      continue;
+    }
     const as = Number.isSafeInteger(entry.as) ? { as: entry.as as number } : {};
-    out.push({ fp: fingerprintOf(fromB64url(entry.pub)), pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
+    out.push({ fp, pub: entry.pub, box: entry.box as string, ...(entry.cert ? { cert: entry.cert } : {}), ...as });
   }
   return out;
 }

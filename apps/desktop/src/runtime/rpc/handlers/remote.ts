@@ -276,5 +276,8 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner on a CEO\'s device: a new Company ID (for someone who left on bad terms) – every device takes the new key.',
     properties: {},
-  } }, async (_params, ctx) => ({ companyId: await ctx.extras.remote.newCompanyId() }));
+  } }, async (_params, ctx) => {
+    const companyId = await ctx.extras.remote.newCompanyId();
+    return companyId ? { companyId } : { pending: true as const };
+  });
 }

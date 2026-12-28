@@ -414,7 +414,7 @@ public final class PairMeantTest {
     private static void callers() throws Exception {
         String app = "app/src/main/java/com/teydralab/autark/android/";
         check(source(app + "CompanyOffers.java").contains("code = key + \"#\" + code;"), "Add to this phone, and the request it becomes");
-        check(source(app + "pair/PairScreens.java").contains("PairTarget.company(paired.company.companyPub)"), "the company deleted from this phone");
+        check(source(app + "pair/PairScreens.java").contains("paired.company.companyPub + \"#\" + paired.company.companyId"), "the company deleted from this phone");
         check(source(app + "pair/PairScreens.java").contains("one != null && one.code().equals(code) ? one : null"), "and only that company");
         check(source("tools/phonepc/emulator-phone.mjs").contains("'remote.qr')).myId.url"), "the test phone takes the link");
         String offers = source(app + "CompanyOffers.java"), dialog = source(app + "OfferCode.java");
@@ -530,7 +530,7 @@ public final class PairMeantTest {
         /** The fingerprints the pairing's messages went to. */
         List<String> asked() {
             List<String> out = new ArrayList<>();
-            for (String text : server.texts) { Map<String, Object> frame = Json.object(text); if ("pair".equals(frame.get("t"))) out.add(Json.str(frame, "to")); }
+            for (String text : server.texts) { Map<String, Object> frame = Json.object(text); if ("intro".equals(frame.get("t"))) out.add(Json.str(frame, "to")); }
             return out;
         }
 

@@ -2,7 +2,7 @@
 // hangs or refuses) and the PC's own port (FakePeer) at an address the phone kept. A server that does not list the PC, one that is
 // off, one that hangs, a PC too busy to answer at once, one that comes later, a phone on another network: a direct channel opens
 // without waiting the server out; one that missed its first try is back on the direct way within seconds; a PC the server lists gets
-// one channel, not two; one that is not there still gets its tunnel at once and is not dialed without end; a stranger at the kept
+// one channel, not two; one that is not there still gets its data channel at once and is not dialed without end; a stranger at the kept
 // address gets no channel and learns nothing about the company.
 // Never: a real phone or Wi-Fi (the emulator jobs do that).
 package com.teydralab.autark.android.relay;
@@ -105,7 +105,7 @@ public final class LanFirstTest {
                 t.connection.start();
                 check(until(SOON_MS, t::direct), "a PC the server does not list is reached directly (in its Wi-Fi: " + home + "): " + t.said);
                 check(until(MUST_MS, () -> meeting.registered.get() == 1), "and the server knows the phone all the same");
-                check(meeting.tunnels.get() == 0, "without a tunnel");
+                check(meeting.introductions.get() == 0, "without a data channel");
             }
         }
     }
@@ -183,18 +183,18 @@ public final class LanFirstTest {
                 t.connection.start();
                 check(until(SOON_MS, t::direct) && until(MUST_MS, () -> meeting.registered.get() == 1), "the PC is reached: " + t.said);
                 Thread.sleep(1_500);
-                check(peer.stood.get() == 1 && peer.dialed.get() == 1 && meeting.tunnels.get() == 0, "with one channel (in its Wi-Fi: " + home + "): " + peer.dialed + " dialed, " + meeting.tunnels + " tunnels");
+                check(peer.stood.get() == 1 && peer.dialed.get() == 1 && meeting.introductions.get() == 0, "with one channel (in its Wi-Fi: " + home + "): " + peer.dialed + " dialed, " + meeting.introductions + " introductions");
                 check(t.states.indexOf("true") == t.states.size() - 1, "and the page came up once and stayed: " + t.states);
             }
         }
     }
 
-    /** Nothing at the kept address (the PC is elsewhere): the tunnel opens as soon as before. */
+    /** Nothing at the kept address (the PC is elsewhere): the data channel opens as soon as before. */
     private static void notThere() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
             meeting.online(t.pc);
             t.connection.start();
-            check(until(4_000, () -> t.up() && t.pc.channels.get() == 1), "the tunnel opens at once: " + t.said);
+            check(until(4_000, () -> t.up() && t.pc.channels.get() == 1), "the data channel opens at once: " + t.said);
         }
     }
 
@@ -214,20 +214,23 @@ public final class LanFirstTest {
         }
     }
 
-    /** The PC in this Wi-Fi was too busy for the first try: the page rides the tunnel for seconds, not for minutes. */
+    /** The PC in this Wi-Fi was too busy for the first try: WebRTC already carries the page; no second route is needed. */
     private static void backAtHome() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
             FakePeer peer = t.peer();
             peer.upgrades = false;
             meeting.online(t.pc);
             t.connection.start();
-            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the tunnel: " + t.said);
+            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the data channel: " + t.said);
             peer.upgrades = true;
-            check(until(SOON_MS, () -> peer.stood.get() == 1), "and soon the direct way: " + t.said);
+            t.connection.check();
+            Thread.sleep(500);
+            check(t.up() && t.connection.used().direct() && t.pc.channels.get() == 1 && peer.stood.get() == 0,
+                    "no LAN upgrade of an already direct connection: " + t.said);
         }
     }
 
-    /** The same while the server does not list it: there is no tunnel to ride meanwhile. */
+    /** The same while the server does not list it: there is no data channel to ride meanwhile. */
     private static void backUnlisted() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true)) {
             FakePeer peer = t.peer();
@@ -251,9 +254,12 @@ public final class LanFirstTest {
             Thread.sleep(PcLinks.SHORT_LIVED_MS + 200);
             peer.upgrades = false;
             peer.drop();
-            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the tunnel: " + t.said);
+            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the page has the data channel: " + t.said);
             peer.upgrades = true;
-            check(until(SOON_MS, () -> peer.stood.get() == 2), "and soon the direct way again: " + t.said);
+            t.connection.check();
+            Thread.sleep(500);
+            check(t.up() && t.connection.used().direct() && t.pc.channels.get() == 1 && peer.stood.get() == 1,
+                    "no LAN upgrade of an already direct connection: " + t.said);
         }
     }
 
@@ -264,12 +270,12 @@ public final class LanFirstTest {
         }
     }
 
-    /** The same with the server there, which does not list the PC; once it does, the tunnel to the real one opens. */
+    /** The same with the server there, which does not list the PC; once it does, the data channel to the real one opens. */
     private static void strangerBesideTheServer() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting(); Try t = new Try(meeting.url(), true, true)) {
             stranger(t, () -> meeting.registered.get() == 1);
             meeting.online(t.pc);
-            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the known PC is reached through the server: " + t.said);
+            check(until(MUST_MS, () -> t.up() && t.pc.channels.get() == 1), "the known PC is reached after introduction: " + t.said);
         }
     }
 

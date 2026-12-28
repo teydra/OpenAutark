@@ -29,19 +29,22 @@ final class LoadBook {
     /** A company on another device. `digest`: of its picture, or null. */
     static final class Row {
         final String key, name, digest;
-        final boolean here;
-        Row(String key, String name, String digest, boolean here) { this.key = key; this.name = name; this.digest = digest; this.here = here; }
+        final boolean here, shifted;
+        Row(String key, String name, String digest, boolean here, boolean shifted) { this.shifted = shifted; this.key = key; this.name = name; this.digest = digest; this.here = here; }
 
         static Row of(Object value) {
             if (!(value instanceof Map)) return null;
             Map<?, ?> row = (Map<?, ?>) value;
             Object key = row.get("key"), name = row.get("name"), digest = row.get("digest"), state = row.get("state");
             boolean fits = is(key, KEY) && label(name) && (digest == null || is(digest, "[a-f0-9]{64}")) && ("here".equals(state) || "loading".equals(state));
-            return fits ? new Row((String) key, ((String) name).trim(), (String) digest, "here".equals(state)) : null;
+            boolean shifted = Boolean.TRUE.equals(row.get("shifted"));
+            if (row.containsKey("shifted") && !shifted) return null;
+            return fits ? new Row((String) key, ((String) name).trim(), (String) digest, "here".equals(state), shifted) : null;
         }
 
         Map<String, Object> map() {
             Map<String, Object> row = Json.map("key", key, "name", name, "state", here ? "here" : "loading");
+            if (shifted) row.put("shifted", true);
             if (digest != null) row.put("digest", digest);
             return row;
         }

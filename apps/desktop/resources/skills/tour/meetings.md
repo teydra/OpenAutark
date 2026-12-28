@@ -47,5 +47,5 @@ a written record afterwards. They live on the Meetings page.
   screen too.
 - **Several of their devices in one call:** the sound stays on one; "Join" moves it.
 - **Microphone and speaker** are picked in the call.
-- **When a network blocks a direct link,** the call goes through a relay by itself.
+- **When a network blocks a direct link,** the call keeps trying. Switch one device to another network and check the sound again.
 - **Transcripts stay searchable:** "What did Friday's meeting say about the price?"

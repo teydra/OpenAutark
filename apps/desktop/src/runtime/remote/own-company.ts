@@ -16,6 +16,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { markNewCompany } from '../company/keys.ts';
 import { createCompanyRoom } from '../chat/company-room.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { markSetUp } from '../devices/connect.ts';
@@ -79,13 +80,14 @@ export interface OwnStart {
   waitMs?: number;
 }
 
-/** Makes this folder's company, or finds the one made before; its Company ID once the key is here. */
-export async function startOwn({ s, remote, founder, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string> {
+/** Makes this folder's company, or finds the one made before; null while its Company ID awaits reservation. */
+export async function startOwn({ s, remote, founder, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string | null> {
   if (elsewhere((sql) => s.db.get(sql))) throw new Error(ELSEWHERE);
   const kv = new KvRepo(s.db);
   const mark = (stage: Stage) => kv.set(OWN.ns, OWN.key, stage, s.clock.now());
   const making = kv.get<Stage>(OWN.ns, OWN.key) !== 'made';
   if (making) {
+    markNewCompany(s.db);
     mark('making');
     if (founder) s.settings.update({ profile: founder });
     createCompanyRoom(s); // here, because the end of the first run makes it only for a company without this mark; not twice
@@ -103,12 +105,12 @@ export async function startOwn({ s, remote, founder, waitMs = KEY_WAIT_MS }: Own
 }
 
 /** The key is made beside the start and says nothing when it is there, so this looks until it is, for a bounded time. */
-async function ownKey(kv: KvRepo, remote: OwnStart['remote'], waitMs: number): Promise<string> {
+async function ownKey(kv: KvRepo, remote: OwnStart['remote'], waitMs: number): Promise<string | null> {
   for (const until = Date.now() + waitMs; ;) {
     const stored = kv.has('company', 'key'); // before the ask: a row that comes during it is not one that failed to open
     const ready = await remote.keyReady();
     const { companyId } = remote.ids();
-    if (ready && companyId) return companyId;
+    if (ready) return companyId ?? null; // a local phone links by the private pipe, even offline
     if (stored && !ready) throw new Error('The company in this folder cannot be opened with this key.');
     if (Date.now() >= until) throw new Error('The company key was not made in time.');
     await new Promise((resolve) => { setTimeout(resolve, KEY_LOOK_MS); });

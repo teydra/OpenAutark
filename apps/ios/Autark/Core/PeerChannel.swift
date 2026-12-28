@@ -1,6 +1,6 @@
 // Owns: the dialing side of Autark's peer handshake (the desktop's shared/link/handshake.ts – ephemeral X25519, both device keys sign the
 // transcript, HKDF into one AES-256-GCM key per direction) and the encrypted JSON channel after it (devices/channel.ts:
-// [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a meeting-server tunnel or a direct socket – the
+// [u64 counter][ciphertext‖tag], counters strictly increasing), over one LinkPipe: a direct data channel or a direct socket – the
 // same handshake and frames either way. Byte for byte as the desktop's link core (DesktopVectors, CompanyVectors). Ported from
 // relay/PeerChannel.java. identity-sync P8: the hello names link protocol 3 – this app speaks the one frame set (PageLink) – and
 // the welcome's `p` is kept (peerProtocol: a device below 3 speaks no frames and is told to update, PhoneConnection); P5: the hello
@@ -55,7 +55,7 @@ public final class PeerChannel: PipeListener {
         let channel = PeerChannel(tunnel: tunnel)
         channel.listener = listener
         tunnel.listen(channel)
-        if tunnel.isClosed { throw AutarkError("The tunnel closed.") }
+        if tunnel.isClosed { throw AutarkError("The connection closed.") }
         let pub = Crypto.ed25519Public(seed: seed)
         tunnel.sendText(Json.write(PeerHandshake.hello(deviceId: deviceId, pub: pub, eph: eph.pub, nonce: nonce, row: row)))
         let reply = channel.handshake.poll(timeout: welcomeSeconds)
@@ -74,6 +74,7 @@ public final class PeerChannel: PipeListener {
         channel.peerProtocolValue = p > 0 && p < 1_000 ? p : 1
         channel.ready = true
         channel.lock.unlock()
+        tunnel.trusted()
         tunnel.sendText(Json.write(result.auth))
         return channel
     }

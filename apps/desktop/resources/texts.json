@@ -595,8 +595,8 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 6,
-   "sha256": "0be1bd2970e703164ca7cb2f1e4f4c759d6a4eba7ba2b4ab95c9e57160d16d05",
+   "v": 7,
+   "sha256": "87354f45cea653fef7996bf768ad33f1655424c9b8f8b5ca26498506af05d4d8",
    "minApp": "0.3.77-beta.5",
    "uses": [
     "devices.add_mine",
@@ -678,8 +678,8 @@
    ]
   },
   "skills/devices/shared-files.md": {
-   "v": 3,
-   "sha256": "5240ea16f7c6615d3613b366ad6ccdf2a3a456f465de606417906f61b22e2870",
+   "v": 4,
+   "sha256": "46ce440de0aae70edd9bb7544183cb95bf7fd613a677ae406d834d36ad1a14f5",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -1172,8 +1172,8 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 8,
-   "sha256": "aa0fdaae7aee28825484d58cd491f78f86cf5a11e8d0cceddafc18b1c2f1d443",
+   "v": 9,
+   "sha256": "7eb763fe1c1cc723840734ed70538f916ca01a12afa1e00f67b3cb7761dccdaf",
    "minApp": "0.3.76",
    "uses": [
     "call.invite",

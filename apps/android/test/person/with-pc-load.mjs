@@ -1,10 +1,10 @@
 // The real check of "Add to this device" on Android: the phone's own code (PersonWithPc.java, on the JDK) taps a company of a PC, and the
 // PC's own code answers: its My ID with its lines, the rows it tells (companies/start.ts), the holder of a tap (companies/holder.ts) with
-// the real loopback call into the company, and the company that writes the place and signs it (company/rig.ts). They talk through the real
-// meeting server's code. A stand-in is only what opens a company that rests.
+// the real loopback call into the company, and the company that writes the place and signs it (company/rig.ts). They talk over a direct channel after the real
+// meeting server introduces them. The JDK uses werift for the data channel.
 //
 // usage: node apps/android/test/person/with-pc-load.mjs <java> <classpath> [<repo>]   (as with-pc.mjs)
-// Owns: these talks. Never: a real server or a real network, or a key, a grant or a list in what it prints.
+// Owns: these talks. Never: an external server, or a key, a grant or a list in what it prints.
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -115,13 +115,14 @@ async function both(t, more) {
   return { at, mobile, pc };
 }
 
-test('a phone without a company sees the PC\'s company, and one tap brings it', { timeout: 120_000 }, async (t) => {
-  const { mobile, pc } = await both(t);
+test('a phone without a company sees the PC\'s company, and one tap brings it even after signalling stops', { timeout: 120_000 }, async (t) => {
+  const { at, mobile, pc } = await both(t);
   const row = await rowOf(mobile, pc.key);
+  await at.close();
   assert.deepEqual([row.name, row.on, row.off], ['Teapots', 'Desk', undefined]);
 
   const answer = await mobile.ask('load', { key: pc.key });
-  assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.equal(answer.ok, true);
   const given = await mobile.ask('given', { key: pc.key });
   const [place, ...more] = pc.phones();
   assert.ok(place && !more.length, 'one place in the company');

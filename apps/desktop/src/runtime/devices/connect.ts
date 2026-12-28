@@ -314,7 +314,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
     port: () => (selfOnly ? undefined : listener.port()),
     outsidePort: () => (selfOnly ? undefined : listener.outsidePort()),
     phones: bridge,
-    company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
+    company: { companyNumber: (ask) => company.keys.reserve(ask), relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
     stun, // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
   });
   meeting = meet;

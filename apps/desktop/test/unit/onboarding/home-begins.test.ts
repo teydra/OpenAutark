@@ -526,6 +526,10 @@ test('the file of a Start that was taken back cannot be read at the next start: 
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
   const said = words();
   assert.ok(said.length > 0, 'he greets');
+  const kv = new KvRepo(runtime.services.db);
+  const key = await until('the recovered company key', () => kv.get<{ shifted?: true }>('company', 'key'));
+  assert.equal(key.shifted, true);
+  assert.equal(runtime.network.extras.remote.ids().companyId, undefined, 'not reserved offline');
   free();
   await runtime.shutdown('quit');
   runtime = await here.start();

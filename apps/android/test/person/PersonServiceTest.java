@@ -69,7 +69,7 @@ public class PersonServiceTest {
         /** Devices the test plays, for a phone that joins them. */
         final PlayedPlaces places = new PlayedPlaces();
         /** The meeting server between the phones that run here, in a world without played devices. */
-        final PlayedMeeting meeting = new PlayedMeeting();
+        final PlayedMeeting meeting = new PlayedMeeting(time);
         void later(long ms) { time.until(time.at + ms); }
 
         Home home(String name, Phone phone) {
@@ -117,8 +117,6 @@ public class PersonServiceTest {
         Runnable tells = () -> {};
         int dials;
         final List<String> said = new ArrayList<>();
-        /** The longest frame of each kind that went to the server. */
-        final Map<String, Integer> longest = new TreeMap<>();
         /** The own network while the service has one, and how many it had. */
         Room room;
         int rooms;
@@ -188,13 +186,13 @@ public class PersonServiceTest {
             Consumer<Map<String, Object>> back = frame -> both[1].sendText(Json.write(frame));
             both[1].listen(new Pipe.Listener() {
                 @Override public void message(byte[] data, boolean isText) {
-                    if (!isText) return;
+                    check(isText, "no data on the discovery socket");
                     Map<String, Object> frame = Json.object(new String(data, StandardCharsets.UTF_8));
                     String t = (String) frame.get("t");
                     said.add(t);
-                    longest.merge(t, data.length, Math::max);
+                    check(!java.util.Arrays.asList("ask", "asked", "say", "end", "open", "pair").contains(t), "discovery only: " + t);
                     if (t.equals("hello")) world.meeting.comes(frame, back);
-                    if (t.equals("hello")) both[1].sendText(Json.write(Json.map("t", "ready", "fp", Whom.fingerprintOf((String) frame.get("pub")), "online", new ArrayList<>())));
+                    if (t.equals("hello")) both[1].sendText(Json.write(Json.map("t", "ready", "directOnly", true, "fp", Whom.fingerprintOf((String) frame.get("pub")), "online", new ArrayList<>())));
                     if (!t.equals("take") && !t.equals("have")) { if (server != Says.NOTHING) between(frame); return; }
                     if (t.equals("have") && server == Says.YES) world.meeting.takes(frame, back);
                     switch (server) {
@@ -207,9 +205,11 @@ public class PersonServiceTest {
                     }
                 }
                 private void between(Map<String, Object> frame) {
-                    if (!world.places.devices.isEmpty() || !world.meeting.frame(frame, back)) world.places.frame(frame, back);
+                    if ("find".equals(frame.get("t"))) world.time.lookup();
+                    if ("intro".equals(frame.get("t"))) world.meeting.intro(frame, back, world.places);
+                    else if ("find".equals(frame.get("t")) && (!world.places.devices.isEmpty() || !world.meeting.find(frame, back))) world.places.find(frame, back);
                 }
-                @Override public void closed() { world.places.dropped(back); world.meeting.dropped(back); }
+                @Override public void closed() { world.meeting.dropped(back); }
             });
             world.time.post(() -> then.accept(both[0]));
             if (server != Says.NOTHING) world.time.post(() -> both[1].sendText(Json.write(Json.map("t", "challenge", "v", 1.0, "n", "n1", "max", 2.0, "numbers", 1.0))));

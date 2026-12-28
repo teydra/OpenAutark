@@ -9,8 +9,8 @@
 // with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 1.9 Mbit/s with 4 people in the call, 4.5 with 8, and with 2 up to
 // 1.74, because one other PC gets 1280×720 at 1.7 (people-media.ts CAMERA_LARGE; a phone 0.64 as before); for a
 // shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. Two people whose networks let nothing
-// through meet at the meeting server's media relay, still encrypted between the two of them: this window has a login for it
-// from the guest link (guest-link.ts), which hands the same one to everybody let in. A member whose app is older than this
+// through can use a linked PC's media relay, still encrypted between them. Each guest gets a separate login
+// after admission (guest-link.ts). A member whose app is older than this
 // has no such text channel: guests see the name, and neither hears the other.
 //
 // What a guest says reaches people only: an agent's live ear is its own person's microphone (chat/call/media-leg.ts), and
@@ -191,7 +191,7 @@ export async function startGuests(conversationId: string): Promise<void> {
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
       },
       ended: () => ended(rooms.peek().get(conversationId)?.link ? 'The guest link has ended' : 'Guest link unavailable, try again'),
-    }, undefined, settings.peek()?.devices?.stun);
+    });
     if (owns.get(conversationId) !== own) return host.close();
     own.cancelOpening = undefined;
     own.host = host;

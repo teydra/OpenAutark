@@ -10,7 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { alreadyHere, alreadyHereText, storedCompanyKey } from '../../../src/runtime/remote/already-here.ts';
-import { storedKey } from '../../../src/runtime/remote/company-keys.ts';
+import { heldKey, offeredKey, storedKey } from '../../../src/runtime/remote/company-keys.ts';
 import { acceptOn, World, settle } from './rig.ts';
 
 /** A PC's company folders in a temp dir: the first one and "<first> Companies/<id>". */
@@ -35,6 +35,25 @@ function pc() {
   const app = (here: string | null) => ({ dataDir: folder(here), companies: { first, dir } });
   return { root, folder, company, app, done: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test('a pending Company ID prevents a duplicate but is offered only after confirmation', () => {
+  const p = pc();
+  try {
+    const key = 'rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig';
+    const dir = p.company(null, key, 'Example');
+    assert.deepEqual(offeredKey(dir), { key }, 'existing company');
+    const mark = (confirmed: boolean) => {
+      using db = new DatabaseSync(path.join(dir, 'workforce.db'));
+      const row = { pub: key, cipher: 'sealed', gen: 0, madeAt: 1, shifted: true, ...(confirmed && { confirmed }) };
+      db.prepare("UPDATE kv SET value = ? WHERE ns = 'company' AND key = 'key'").run(JSON.stringify(row));
+    };
+    mark(false);
+    assert.equal(heldKey(dir), key);
+    assert.equal(offeredKey(dir), undefined);
+    mark(true);
+    assert.deepEqual(offeredKey(dir), { key, shifted: true });
+  } finally { p.done(); }
+});
 
 test('another folder with the same company key: refused, named as the menu names it; a different key is let through', () => {
   const p = pc();

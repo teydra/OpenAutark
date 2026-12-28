@@ -1,15 +1,15 @@
 // The encrypted line between a meeting's host and its guests (ui/meeting/guest-link.ts) over a local relay: who is let in
 // and what they get before that, who is put out and stays out, what crosses between guests, who gets the media relay's
-// login, and the long link of an older app (protocol 1, test/helpers/guest-link-v1.ts).
+// login, and the pins of a long link from an older app.
 // Owns: these assertions. Never: sound or pictures (people-audio.test.ts), the host's screen.
 
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { Tunnel } from '../../../src/shared/link/tunnel.ts';
+import { GuestWire } from '../../../src/ui/meeting/guest-direct.ts';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import type { MediaRelay } from '../../../src/shared/model/media-relay.ts';
 import { GUEST_PROTOCOL, hostGuests, joinAsGuest, MAX_GUESTS, type GuestGone, type GuestLine, type GuestPerson, type HostedGuest, type HostEvents } from '../../../src/ui/meeting/guest-link.ts';
-import { guestLink as oldGuestLink, type GuestLine as OldLine } from '../../helpers/guest-link-v1.ts';
+import { directPeers } from '../../helpers/guest-direct.ts';
 import { startRelay } from '../rendezvous/rig.ts';
 
 const OFFER: CallSignal = { op: 'offer', sdp: 'v=0' };
@@ -24,11 +24,12 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 }
 
 async function rig(t: TestContext, options: object = {}) {
+  const traffic = directPeers(t);
   const relay = await startRelay(0, options);
   const closers: Array<() => void> = [];
   t.after(async () => { for (const close of closers) close(); await relay.close(); });
   return {
-    url: relay.url,
+    traffic,
     closers,
     async host(relays?: HostEvents['relays']) {
       const link = Promise.withResolvers<string>();
@@ -36,7 +37,7 @@ async function rig(t: TestContext, options: object = {}) {
       const host = await hostGuests({
         ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: (line) => { seen.lines.push(line); },
         signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); }, ...(relays ? { relays } : {}),
-      }, relay.url, ['stun:relay.test:3478']); // this app's own STUN list names the relay these tests use
+      }, relay.url);
       closers.push(() => host.close());
       const url = new URL(await link.promise);
       const named = (name: string) => seen.guests.find((guest) => guest.name === name);
@@ -55,11 +56,11 @@ async function rig(t: TestContext, options: object = {}) {
 }
 
 /** Every frame sealed by anyone in this process from now on. */
-function tapFrames(t: TestContext): Array<{ wire: Tunnel; data: string }> {
-  const sent: Array<{ wire: Tunnel; data: string }> = [];
-  const send = Tunnel.prototype.send;
-  Tunnel.prototype.send = function (this: Tunnel, data: string | Uint8Array) { sent.push({ wire: this, data: String(data) }); return send.call(this, data); };
-  t.after(() => { Tunnel.prototype.send = send; });
+function tapFrames(t: TestContext): Array<{ wire: GuestWire; data: string }> {
+  const sent: Array<{ wire: GuestWire; data: string }> = [];
+  const send = GuestWire.prototype.send;
+  GuestWire.prototype.send = function (this: GuestWire, data: string) { sent.push({ wire: this, data: String(data) }); return send.call(this, data); };
+  t.after(() => { GuestWire.prototype.send = send; });
   return sent;
 }
 
@@ -148,10 +149,10 @@ test('before Let in a guest gets "wait" and nothing else, and nothing of theirs 
 test('words and signals a guest forces onto the line while it asks are dropped', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { host, seen, fragment, named } = await net.host();
-  const wires = new Set<Tunnel>();
-  const receive = Tunnel.prototype.onMessage;
-  Tunnel.prototype.onMessage = function (this: Tunnel, ...args: Parameters<typeof receive>) { wires.add(this); return receive.apply(this, args); };
-  t.after(() => { Tunnel.prototype.onMessage = receive; });
+  const wires = new Set<GuestWire>();
+  const receive = GuestWire.prototype.onMessage;
+  GuestWire.prototype.onMessage = function (this: GuestWire, ...args: Parameters<typeof receive>) { wires.add(this); return receive.apply(this, args); };
+  t.after(() => { GuestWire.prototype.onMessage = receive; });
   const guest = await net.guest(fragment, 'Jo');
   await until('asks', () => !!named('Jo') && guest.seen.waiting === 1);
   assert.equal(wires.size, 2, 'both ends of the one channel');
@@ -175,33 +176,17 @@ test('Decline and Remove put a guest out; the same session cannot come back', { 
   assert.equal(declined.seen.gone, 'declined');
   assert.deepEqual([declined.seen.inside, declined.seen.people, declined.seen.lines, seen.guests], [undefined, [], [], []]);
 
-  // the next guest's own socket stays open past its removal and says again all it said to get in
-  const Real = globalThis.WebSocket;
-  const said: string[] = [];
-  const heard: Array<Record<string, unknown>> = [];
-  let socket: WebSocket | undefined;
-  globalThis.WebSocket = class extends Real {
-    constructor(url: string | URL) {
-      super(url);
-      socket = this;
-      this.addEventListener('message', ({ data }) => { if (typeof data === 'string') heard.push(JSON.parse(data) as Record<string, unknown>); });
-    }
-    override send(data: string | ArrayBufferLike | Blob | ArrayBufferView) { if (typeof data === 'string') said.push(data); super.send(data as string); }
-    override close() { /* stays */ }
-  } as typeof WebSocket;
   host.direct(true);
-  const removed = await net.guest(fragment, 'Max').finally(() => { globalThis.WebSocket = Real; });
-  net.closers.push(() => Real.prototype.close.call(socket));
+  const removed = await net.guest(fragment, 'Max');
   await until('in', () => !!removed.seen.inside);
   host.remove(named('Max')!.id);
   await until('told', () => removed.seen.gone !== undefined);
   assert.equal(removed.seen.gone, 'removed');
   assert.equal(removed.session.say('still here'), false);
-  const pair = said.find((frame) => (JSON.parse(frame) as { t: string }).t === 'pair')!;
-  const before = heard.length;
-  Real.prototype.send.call(socket, pair);
-  await until('answered', () => heard.slice(before).some((frame) => frame.t === 'pairReply' || frame.t === 'error'));
-  assert.equal(heard.slice(before).some((frame) => frame.c === 'ok'), false, 'the replayed request is refused');
+  net.traffic.replay = true;
+  const replay = await net.guest(fragment, 'Max');
+  await until('replay refused', () => replay.seen.gone === 'refused');
+  net.traffic.replay = false;
   assert.deepEqual(seen.guests, []);
 
   const again = await net.guest(fragment, 'Max');
@@ -272,21 +257,47 @@ test('one guest cannot flood the chat, and a full meeting refuses the next', { t
   assert.equal(seen.guests.length, MAX_GUESTS);
 });
 
-test('this page with the host of 0.3.67: told it is an older app, it chats and sends no signals', { timeout: 20_000 }, async (t) => {
+test('an invitation proof only opens on the same pair of DTLS endpoints', async (t) => {
   const net = await rig(t);
-  const link = Promise.withResolvers<string | undefined>();
-  const lines: OldLine[] = [];
-  const old = await oldGuestLink({ ready: link.resolve, ended() {}, count() {}, line: (line) => { lines.push(line); } }, undefined, net.url);
-  net.closers.push(() => old.close());
-  const guest = await net.guest(new URL((await link.promise)!).hash.slice(1), 'Jo');
+  const { host, fragment, seen } = await net.host();
+  host.direct(true);
+  net.traffic.mismatch = true;
+  const guest = await net.guest(fragment, 'Jo');
+  await until('refused', () => guest.seen.gone === 'refused');
+  assert.equal(net.traffic.proofs.length, 1);
+  assert.deepEqual(seen.guests, []);
+  assert.equal(guest.seen.inside, undefined);
+});
+
+test('no malformed lookup, no tunnel on failure, and only typed introductions reach the service', async (t) => {
+  const frames: string[] = [];
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (data) {
+    frames.push(typeof data === 'string' ? data : 'binary');
+    send.call(this, data);
+  };
+  t.after(() => { WebSocket.prototype.send = send; });
+  const net = await rig(t);
+  const { host, fragment, seen } = await net.host();
+  host.direct(true);
+  await assert.rejects(net.guest(['a'.repeat(64), 'b'.repeat(43), 'c'.repeat(43)].join('.'), 'Jo'), /Invalid invitation/);
+  net.traffic.blocked = true;
+  const blocked = await net.guest(fragment, 'No route');
+  await until('no route', () => !!blocked.seen.gone);
+  assert.equal(net.traffic.proofs.length, 0);
+  assert.deepEqual(seen.guests, []);
+  net.traffic.blocked = false;
+  const guest = await net.guest(fragment, 'GuestPrivateName');
   await until('in', () => !!guest.seen.inside);
-  assert.deepEqual([guest.seen.inside!.legacy, guest.seen.waiting], [true, 0]);
-  assert.equal(guest.session.signal('anybody', OFFER), false);
-  assert.ok(guest.session.say('Hello'));
-  await until('heard', () => lines.length === 1 && guest.seen.lines.length === 1);
-  assert.ok(old.send('Welcome'));
-  await until('answered', () => guest.seen.lines.length === 2);
-  assert.deepEqual(guest.seen.lines.map(({ name, text }) => ({ name, text })), [{ name: 'Guest · Jo', text: 'Hello' }, { name: 'Host', text: 'Welcome' }]);
+  guest.session.say('PrivateWords');
+  guest.session.signal('host-person', { op: 'offer', sdp: 'v=0PrivateCall' });
+  await until('chat and signal', () => seen.lines.length === 1 && seen.signals.length === 1);
+  assert.ok(net.traffic.sealed.length >= 3);
+  assert.deepEqual(frames.map((frame) => JSON.parse(frame).t), ['hello', 'hello', 'find', 'hello', 'find', 'intro', 'intro']);
+  for (const frame of [...frames, ...net.traffic.proofs, ...net.traffic.sealed.map((bytes) => new TextDecoder().decode(bytes))]) {
+    assert.doesNotMatch(frame, /GuestPrivateName|PrivateWords|PrivateCall|hidden.local/);
+    assert.ok(!frame.includes(fragment));
+  }
 });
 
 test('no guest is recorded unseen: everybody is told, a late one too', { timeout: 20_000 }, async (t) => {
@@ -309,22 +320,21 @@ test('no guest is recorded unseen: everybody is told, a late one too', { timeout
   assert.deepEqual(after.seen.recording, [], 'nothing is recorded any more');
 });
 
-test('the media relay\'s login goes to the host and to guests who are let in, to nobody who asks', { timeout: 20_000 }, async (t) => {
+test('without a PC login, even an older server offering TURN is never asked; unmarked guest logins are ignored', { timeout: 20_000 }, async (t) => {
   let made = 0;
-  const net = await rig(t, { turn: async () => [{ urls: ['turn:relay.test:3478?transport=udp'], username: `login-${++made}`, credential: 'word' }] });
+  const ice = [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'old', credential: 'word' }];
+  const net = await rig(t, { turn: async () => { made++; return ice; } });
   const { host, seen, fragment, named } = await net.host();
   const sent = tapFrames(t);
   const jo = await net.guest(fragment, 'Jo');
-  const kim = await net.guest(fragment, 'Kim');
-  await until('the host has one, both ask', () => seen.relays.length === 1 && jo.seen.waiting === 1 && kim.seen.waiting === 1);
+  await until('Jo asks', () => jo.seen.waiting === 1);
   host.admit(named('Jo')!.id);
-  await until('Jo has it', () => jo.seen.relays.length === 1);
-  assert.deepEqual(jo.seen.relays, seen.relays);
-  assert.equal(jo.seen.relays[0]![0]!.username, 'login-1');
-  assert.deepEqual([kim.seen.relays, sent.filter((frame) => frame.data.includes('login-1')).length], [[], 1], 'Kim still asks');
-  host.direct(true);
-  await until('Kim is in and has it', () => kim.seen.relays.length === 1);
-  assert.equal(made, 1, 'one login for the meeting, not one for each guest');
+  await until('Jo in', () => !!jo.seen.inside);
+  const wire = sent.find(({ data }) => data.includes('"welcome"'))!.wire;
+  wire.send(JSON.stringify({ ice }));
+  host.recording('test');
+  await until('the next frame arrived', () => jo.seen.recording.includes('test'));
+  assert.deepEqual([made, seen.relays, jo.seen.relays], [0, [], []]);
 });
 
 test('a PC of the company relays: every guest let in has a login of their own, and it ends with them', { timeout: 20_000 }, async (t) => {
@@ -361,36 +371,14 @@ test('a PC of the company relays: every guest let in has a login of their own, a
   await until('all out', () => asked.at(-1)?.length === 0);
 });
 
-test('no PC of the company relays: the meeting server\'s login serves, as before', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t, { turn: async () => [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }] });
+test('no PC of the company relays: direct admission proceeds without any fallback', { timeout: 20_000 }, async (t) => {
+  let made = 0;
+  const net = await rig(t, { turn: async () => { made++; return []; } });
   const { host, seen, fragment } = await net.host(async () => undefined);
   host.direct(true);
   const ada = await net.guest(fragment, 'Ada');
-  await until('Ada in with it', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
-  assert.equal(ada.seen.relays[0][0].username, 'login');
-  assert.equal(seen.relays.length, 1);
-});
-
-test('of the meeting server\'s login only a known relay reaches the call and its guests', { timeout: 20_000 }, async (t) => {
-  const entry = (...urls: string[]) => ({ urls, username: 'login', credential: 'word' });
-  const net = await rig(t, { turn: async () => [entry('turn:192.168.1.1:3478'), entry('turn:203.0.113.9:3478?transport=udp', 'turn:relay.test:3478?transport=udp')] });
-  const { host, seen, fragment } = await net.host();
-  host.direct(true);
-  const ada = await net.guest(fragment, 'Ada');
-  await until('Ada in with it', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
-  assert.deepEqual([seen.relays, ada.seen.relays], [[[entry('turn:relay.test:3478?transport=udp')]], [[entry('turn:relay.test:3478?transport=udp')]]]);
-});
-
-test('a login that takes its time: nobody waits long to come in, and gets it when it is there', { timeout: 20_000 }, async (t) => {
-  const answer = Promise.withResolvers<object[]>();
-  const net = await rig(t, { turn: () => answer.promise });
-  const { host, fragment } = await net.host();
-  host.direct(true);
-  const jo = await net.guest(fragment, 'Jo');
-  await until('in without it', () => !!jo.seen.inside);
-  assert.deepEqual(jo.seen.relays, []);
-  answer.resolve([{ urls: ['turn:relay.test:3478'], username: 'late', credential: 'word' }]);
-  await until('there it is', () => jo.seen.relays[0]?.[0]?.username === 'late');
+  await until('Ada in', () => !!ada.seen.inside);
+  assert.deepEqual([made, seen.relays, ada.seen.relays], [0, [], []]);
 });
 
 test('a guest looks again when the host is not back yet', { timeout: 20_000 }, async (t) => {

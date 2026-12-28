@@ -19,6 +19,7 @@
 // the start line, writes as the Manager anything but its first message, wakes anyone, invents profile facts, changes
 // accounts or a SYSTEM.md.
 
+import { markNewCompany } from '../company/keys.ts';
 import { leaveHome } from './user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
@@ -60,7 +61,10 @@ export class Onboarding {
     const s = this.deps.services();
     const begin = (home: boolean) => {
       const { managerId, conversationId, guided } = firstChat(s);
-      if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
+      if (!isSetUp(s)) { // "Set up team again" changes neither the room nor the ID format
+        createCompanyRoom(s);
+        markNewCompany(s.db);
+      }
       if (home) noteStart(s.db, s.host.app.dataDir, s.clock.now());
       // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
       // before its first Start. Never seed the shared user setting with a question in place of a real answer.
@@ -115,6 +119,7 @@ export function resumeStart(s: RuntimeServices): 'made' | 'failed' | undefined {
     const { managerId, conversationId } = s.db.tx(() => {
       const chat = firstChat(s);
       createCompanyRoom(s);
+      markNewCompany(s.db);
       keepStart(s.db, id, s.clock.now());
       return chat;
     });

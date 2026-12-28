@@ -1,3 +1,6 @@
+// Old wire vectors only. Not part of AutarkCore.
+@testable import AutarkCore
+extension RelayLink { static let tunnelInfo = "wf-relay-tunnel-v1" }
 // Owns: one meeting-server tunnel exactly as the desktop's shared/link/tunnel.ts frames it – [u32 tunnel id][flags][≤ 60 KiB chunk], flag
 // MORE joins chunks, text (handshake) frames sealed to the other device with the counter cipher of seal.ts. A LinkPipe.
 // Ported from relay/Tunnel.java.

@@ -3,9 +3,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import { hostGuests } from '../../src/ui/meeting/guest-link.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
-import { channel, guestBrowser, openGuest, received, until } from './lib/guest-rig.mjs';
+import { channel, guestBrowser, openGuest, received, until, waitingForAdmission } from './lib/guest-rig.mjs';
 
 function watch() {
   window.testPlayers = [];
@@ -56,15 +55,17 @@ async function playback(page, level) {
 
 test('a guest can turn off incoming sound before admission and adjust it during the meeting without muting their mic', { skip: !channel && !process.env.SCREENSHOTS, timeout: 120_000 }, async (t) => {
   const relay = await startRelay();
-  const link = Promise.withResolvers();
-  let host, browser;
-  t.after(async () => { await browser?.close(); host?.close(); await relay.close(); });
-  host = await hostGuests({
-    ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended() {},
-  }, relay.url);
-  browser = await guestBrowser();
+  const browser = await guestBrowser();
+  t.after(async () => { await browser.close(); await relay.close(); });
   const seen = { asked: [], errors: [] };
-  const url = await link.promise;
+  // The host needs a real WebRTC stack too. Run the same guest-link module in a third context.
+  const host = await openGuest(browser, relay, 'https://openautark.com/meet/', {}, seen, [watch]);
+  const url = await host.evaluate(async () => {
+    const { hostGuests } = await import('./ui/meeting/guest-link.js');
+    const link = Promise.withResolvers();
+    window.host = await hostGuests({ ready: link.resolve, guests() {}, line() {}, signal() {}, relay() {}, ended: link.reject });
+    return link.promise;
+  });
   const guest = (options) => openGuest(browser, relay, url, options, seen, [watch]);
   const phone = await guest({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Android 15) Chrome/143.0.0.0 Mobile Safari/537.36' });
   const desk = await guest({ viewport: { width: 1280, height: 800 } });
@@ -78,8 +79,9 @@ test('a guest can turn off incoming sound before admission and adjust it during 
     await page.getByLabel('Your name', { exact: true }).fill(name);
     await button(page, 'Join').click();
     await page.getByText('Waiting to be let in', { exact: true }).waitFor();
+    await waitingForAdmission(page);
   }
-  host.direct(true);
+  await host.evaluate(() => window.host.direct(true));
   await phone.locator('.meeting-grid').waitFor();
   await playback(phone, 0);
   await playback(desk, 100);

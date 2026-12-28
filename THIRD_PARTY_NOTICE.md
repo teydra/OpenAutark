@@ -67,3 +67,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## WebRTC (libwebrtc, Android app)
+
+The Android app's direct connection to the PC (a WebRTC data channel, apps/android `relay/rtc/WebRtc.java`) runs on libwebrtc as built by Threema AG: Maven `ch.threema:webrtc-android` 149.0.0 (https://github.com/threema-ch/webrtc-android), from WebRTC commit 28311abc149a9bb7e6761a3d54f362a8d77e6793 with Threema's patches; shipped in the APK as `libjingle_peerconnection_so.so` (arm64-v8a, armeabi-v7a, x86, x86_64) and the `org.webrtc` Java classes. The APK carries the licence texts in `assets/licenses/webrtc.txt`.
+WebRTC: Copyright (c) 2011, The WebRTC project authors. BSD 3-Clause License with Google's additional patent grant, https://webrtc.googlesource.com/src/+/28311abc149a9bb7e6761a3d54f362a8d77e6793/LICENSE and /PATENTS. The native library includes BoringSSL, Abseil, libsrtp, Opus, libvpx, libyuv, crc32c, pffft, rnnoise, cpu_features, jni_zero and LLVM libc++, each under its own licence (listed in `assets/licenses/webrtc.txt`).
+Threema's build: Copyright (c) 2024 Threema AG. Apache License 2.0 or MIT License, https://github.com/threema-ch/webrtc-android/blob/master/LICENSE-APACHE, /LICENSE-MIT

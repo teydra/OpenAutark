@@ -1,6 +1,7 @@
 // The picker shared by first-start and own-phone. Changing users replaces the entire WebView:
 // the old page can close even before it reports the click. Only the next screen proves the tap.
 import { until } from './company.mjs';
+import { Glass } from './emulator-glass.mjs';
 import { APP, look } from './emulator-page.mjs';
 
 export const NEW_USER = 'Create a new userStart with a name.';
@@ -28,17 +29,24 @@ export function picker(phone) {
     await until(() => phone.page.eval(`document.querySelector('[data-card="phone-users"]')?.innerText.includes('Who is the new company for?')`), (ok) => ok === true, 'the company’s user choice', 15_000);
   };
   const accept = async (next = 'who') => { await at('terms'); await phone.tap('button', 'Accept and continue'); await at(next); };
-  const create = async (name, next = 'home') => {
+  // Create user is a My ID press (PersonPage). Measure before the keyboard covers the middle of the screen.
+  const submitUser = async (name) => {
     await at('create');
+    const glass = new Glass(phone);
+    await glass.ready();
+    await glass.measure();
     await phone.write('.first-run-field input', name);
-    await phone.tap('button', 'Create user');
+    await glass.tap('[data-card="first-run-create"] button', 'Create user');
+  };
+  const create = async (name, next = 'home') => {
+    await submitUser(name);
     await at(next);
   };
   const companyFor = async (name) => {
     await at('company');
     await until(() => phone.page.eval(`document.querySelector('[data-card="phone-company"] .first-run-lead')?.textContent`), (text) => text === `For ${name}`, `the company card for ${name}`, 60_000);
   };
-  return { screen, at, leaving, choose, newCompany, accept, create, companyFor };
+  return { screen, at, leaving, choose, newCompany, accept, submitUser, create, companyFor };
 }
 
 // Each proof has just one pairing here. Read only the owner field, never the keys of the pairing.

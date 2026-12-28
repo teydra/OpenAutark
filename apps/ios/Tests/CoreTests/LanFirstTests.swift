@@ -247,6 +247,8 @@ final class LanFirstTests: XCTestCase {
         r.relay.held = "quota"
         let phone = try start(r)
         defer { phone.connection.stop() }
+        eventually(10, "legacy low-capacity fixture is linked") { phone.connection.linkedCount == 1 }
+        phone.connection.limit(at: Clock.nowMs())
         eventually(10, "the limit is shown on the small tunnel") { phone.connection.linkedCount == 1 && phone.connection.limitUntil > 0 }
         r.direct.host(hosted, pc: r.pc)
         phone.connection.check()

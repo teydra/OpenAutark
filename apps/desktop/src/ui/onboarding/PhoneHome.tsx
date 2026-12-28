@@ -16,6 +16,7 @@ import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { dismissToast, toastError, toasts } from '../lib/toasts.ts';
 import { Button, IconButton, Spinner } from '../lib/ui.tsx';
 import '../pwa/back.ts';
+import { RegistrationNote } from '../shell/LocalProfile.tsx';
 import { askAgain, cancelPhoneJoin, myId } from '../shell/my-id/state.ts';
 import { CreateCard, DeviceCard } from './HomeCards.tsx';
 import { homeNow, useHome } from './home.ts';
@@ -190,6 +191,7 @@ function Company() {
     <Button variant="secondary" onClick={() => users(true)}>Choose another user</Button>
     {fresh && <label class="first-run-field">Company name<input class="input" value={company} maxLength={80}
       onInput={(event) => setCompany(event.currentTarget.value)} /></label>}
+    {fresh && <RegistrationNote kind="company" />}
     {!look.creation && <p class="first-run-note">This phone can’t host another company here. Your user is saved.</p>}
   </Card>;
 }

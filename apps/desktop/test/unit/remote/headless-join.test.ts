@@ -22,7 +22,7 @@ function fake(connect: (n: number) => Promise<RemoteOutgoing>, states: Array<Rem
   const deps: HeadlessJoinDeps = {
     remote: {
       ids: () => (companyId ? { companyId } : {}),
-      keyReady: async () => true,
+      keyReady: async () => !!companyId,
       connect: async () => connect(++calls),
       state: () => {
         const outgoing = states.length > 1 ? states.shift() : states[0];
@@ -47,6 +47,14 @@ test('in a company already: the code is not used (a restart with the same enviro
   assert.equal(await joinOnStart(run.deps, CODE), 'already');
   assert.equal(run.calls(), 0);
   assert.match(run.lines[0], /in company 987654321 already/);
+});
+
+test('a company waiting for its number is not replaced on a restart', async () => {
+  const run = fake(async () => { throw new Error('not asked'); });
+  run.deps.remote.keyReady = async () => true;
+  assert.equal(await joinOnStart(run.deps, CODE), 'already');
+  assert.equal(run.calls(), 0);
+  assert.match(run.lines[0], /in a company already/);
 });
 
 test('not a join code: one clear line, nothing asked', async () => {

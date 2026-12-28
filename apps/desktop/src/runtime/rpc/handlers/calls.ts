@@ -403,14 +403,14 @@ export function register(table: HandlerTable): void {
     mayCall(ctx, conversationId);
     return callPeers(ctx.services, conversationId, text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
-  table.add('calls.relay', { agent: 'person', secure: true, params: {
+  table.add('calls.pcRelay', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'The login at the relay of the call this device is in (a PC of the company, else the meeting server\'s), for devices with no direct way to each other.',
+    description: 'The login at the relay of the call this device is in (a PC of the company), for devices with no direct way to each other.',
     properties: { guests: { type: ['array', 'null'], maxItems: 8, items: { type: 'string', maxLength: 40 } } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const { guests } = input(params);
-    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined, () => ctx.extras.relay.media());
+    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined);
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',

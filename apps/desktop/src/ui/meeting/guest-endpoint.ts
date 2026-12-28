@@ -1,18 +1,20 @@
-// One side of a guest link at the meeting server: a disposable identity, never a company device, and the sealed channels
-// it has there. The host's and the guest's side are the same here; what they say to each other is guest-link.ts.
-// Frames are dealt with one after the other: a hook that waits for another frame's answer would wait forever.
-// Owns: the connection, its sign-in and its end. Never: who may come in, what crosses a channel.
-import { b64url, fromUtf8, readU32, utf8 } from '../../shared/bytes.ts';
+// Owns: Sign in with a disposable identity and exchange one typed introduction per guest.
+// The service never receives an invitation proof, a call signal or a channel message.
+import { b64url, utf8 } from '../../shared/bytes.ts';
 import { fingerprint, newDeviceKey, sign } from '../../shared/link/crypto.ts';
-import { boxText, helloText, newBox, type CounterCipher } from '../../shared/link/seal.ts';
-import { Tunnel } from '../../shared/link/tunnel.ts';
+import { boxText, helloText, newBox } from '../../shared/link/seal.ts';
+import { GuestWire } from './guest-direct.ts';
 import { RELAY_WATCHDOG_MS } from '../../shared/model/relay.ts';
 
+export const MAX_GUESTS = 8;
 export type Json = Record<string, unknown>;
 export interface EndpointHooks {
   /** The relay knows this endpoint. */
   ready(): void | Promise<void>;
-  frame(frame: Json): void | Promise<void>;
+  found?(entries: unknown): Promise<void>;
+  allow?(from: string): boolean;
+  offer?(from: string, wire: GuestWire): void;
+  left?(from: string): void;
   /** The connection is gone (once). */
   down(): void;
 }
@@ -23,11 +25,10 @@ export async function identity() {
   return { device, me: await fingerprint(device.pub), box: await newBox() };
 }
 
-/** `peers`: whom this side wants to reach; a host says `findable` instead, and names its guests as they come. */
-export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<typeof identity>>, seen: { findable: boolean; peers: string[] }, on: EndpointHooks) {
-  const channels = new Map<number, Tunnel>();
+export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<typeof identity>>, on: EndpointHooks) {
+  const channels = new Map<string, GuestWire>();
   const ws = new WebSocket(relay);
-  ws.binaryType = 'arraybuffer';
+  const findable = !!on.offer;
   let closed = false;
   let greeted = false;
   let live = false;
@@ -36,7 +37,7 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
     if (closed) return;
     closed = true;
     clearTimeout(watchdog);
-    for (const wire of [...channels.values()]) wire.ended();
+    for (const wire of [...channels.values()]) wire.close();
     channels.clear();
     ws.close();
     on.down();
@@ -47,50 +48,71 @@ export function endpoint(relay: string, { device, me, box }: Awaited<ReturnType<
   async function receive(data: string | ArrayBuffer) {
     if (closed) return;
     if (live) beat();
-    if (data instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(data);
-      // Only a single sealed text frame, never raw tunnel binary.
-      if (bytes[4] === 1) channels.get(readU32(bytes))?.receive(bytes);
-      return;
-    }
+    if (typeof data !== 'string') return close();
     const f = JSON.parse(data) as Json;
     if (f.t === 'beat') return send({ t: 'beat' });
     if (f.t === 'challenge') {
       const signed = async (value: string) => b64url(await sign(device.privateKey, utf8(value)));
       return send({ t: 'hello', v: 1, pub: b64url(device.pub), sig: await signed(helloText(String(f.n))),
-        box: box.pub, boxSig: await signed(boxText(box.pub)), ...seen });
+        box: box.pub, boxSig: await signed(boxText(box.pub)), findable, peers: [] });
     }
     if (f.t === 'ready') {
-      if (f.fp !== me || greeted) return close();
+      if (f.fp !== me || greeted || f.directOnly !== true) return close();
       greeted = true;
       return on.ready();
     }
-    if (f.t === 'closed') return channels.get(Number(f.tid))?.ended();
-    return on.frame(f);
+    if (!greeted) return close();
+    if (f.t === 'error') {
+      if (on.found && f.ref === 3) return on.found([]);
+      if (!findable) close();
+      return;
+    }
+    if (f.t === 'found' && f.ref === 3) return on.found?.(f.entries);
+    if (f.t !== 'intro' || typeof f.from !== 'string' || !/^[a-f0-9]{64}$/.test(f.from) || !Number.isInteger(f.ref)) return;
+    const { from, ref } = f;
+    if (on.offer && f.op === 'offer') {
+      const refuse = () => send({ t: 'intro', ref, op: 'no' });
+      if (channels.has(from) || channels.size >= MAX_GUESTS || !on.allow?.(from)) return refuse();
+      try {
+        const wire = channel(from);
+        on.offer(from, wire);
+        // Gathering for one visitor must not block other guests or the server watchdog.
+        void wire.remote('offer', f.sdp).then(() => wire.describe('answer')).then((sdp) => {
+          send({ t: 'intro', ref, op: 'answer', sdp });
+        }).catch(() => { wire.close(); refuse(); });
+      } catch { refuse(); }
+    } else if (!findable && ref === 1) {
+      const wire = channels.get(from);
+      if (!wire || f.op !== 'answer') return close();
+      await wire.remote('answer', f.sdp);
+    }
+  }
+
+  function channel(from: string): GuestWire {
+    const wire = new GuestWire(() => {
+      channels.delete(from);
+      if (closed) return;
+      if (findable) on.left?.(from);
+      else close();
+    });
+    channels.set(from, wire);
+    return wire;
   }
   let queue = Promise.resolve();
   ws.onmessage = ({ data }) => { queue = queue.then(() => receive(data as string | ArrayBuffer)).catch(close); };
   ws.onclose = ws.onerror = close;
 
   return {
-    me, box, send, close,
+    me, close,
     /** Connected for good: from now on the relay's beat keeps it. */
     live() { live = true; beat(); },
-    tunnel(tid: number, peer: string, cipher: CounterCipher, got: (frame: Json) => void, ended: () => void): Tunnel | undefined {
-      if (closed || channels.has(tid)) return undefined;
-      const wire: Tunnel = new Tunnel(tid, peer, {
-        send(frame) { if (ws.bufferedAmount > 512_000) wire.close(); else ws.send(new Uint8Array(frame)); },
-        close: () => send({ t: 'close', tid }),
-      }, cipher);
-      channels.set(tid, wire);
-      wire.onClose(() => { channels.delete(tid); ended(); });
-      wire.onMessage((bytes, text) => {
-        if (!text || closed) return;
-        let frame: unknown;
-        try { frame = JSON.parse(fromUtf8(bytes)); } catch { return; }
-        if (frame && typeof frame === 'object') got(frame as Json);
-      });
-      return wire;
+    find(id: string) { send({ t: 'find', ref: 3, id }); },
+    async introduce(to: string, proof: (wire: GuestWire) => Promise<object>) {
+      if (closed || channels.size) return;
+      const wire = channel(to);
+      wire.knock(() => proof(wire));
+      const sdp = await wire.describe('offer');
+      send({ t: 'intro', ref: 1, op: 'offer', to, sdp });
     },
   };
 }

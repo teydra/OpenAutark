@@ -171,7 +171,7 @@ public final class Offers {
         String code = Json.str(message, "code"), on = Json.str(message, "on");
         if (added != null) listener.added(key, added); // also after the person was told no: the PC has let this key in
         else if (!runs) return;
-        else if (Boolean.TRUE.equals(message.get("ask")) && Crypto.codeOk(code)) listener.ask(key, code);
+        else if (Boolean.TRUE.equals(message.get("ask")) && (Crypto.codeOk(code) || Crypto.shiftedCompanyId(code))) listener.ask(key, code);
         else if (Boolean.TRUE.equals(message.get("off")) && on != null) listener.off(key, on);
         else listener.failed(key);
     }

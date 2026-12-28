@@ -14,7 +14,6 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
-import type { MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
@@ -164,17 +163,16 @@ export interface RemoteApi {
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */
-  newCompanyId(): Promise<string>;
+  newCompanyId(): Promise<string | undefined>;
   /** 2.1.87: a single-use join code (remote/invites.ts) – its text is in this answer only. */
   invite(input: { name?: string; role?: InviteRole }): Promise<{ code: string; invite: InviteView }>;
   invites(): InviteView[];
   revokeInvite(id: string): number;
 }
 
-/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices, and a login at its media relay for a call. */
+/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
 export interface RelayApi {
   state(): RelayState;
-  media(): Promise<MediaRelayLogin>;
 }
 
 /** The port a phone's runtime opens for another phone of the company for some seconds (http/door.ts). */

@@ -32,8 +32,8 @@ asks again. When the device of the company still runs an older Autark, that one 
 and the person types them on the new PC, in its own window; for a PC nobody sits at I take the link or a join code
 (`devices.invite`), which needs no code typed. On the same network the devices find each
 other directly. In different networks they find each other by the code at the meeting server (`devices.relay`; by default Autark's own,
-`wss://telecoding-relay.onrender.com/autark`) and then talk directly where they can; a sealed tunnel through it is the
-last way and cannot read anything. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
+`wss://telecoding-relay.onrender.com/autark`) and then talk directly. The server introduces them but cannot carry the connection.
+If a network blocks the direct path, I try a different network or the same Wi-Fi on both devices. The Android app and the iPhone app use the same server. `devices.list` shows `meetingServer`.
 - Setting it: `"devices": { "relay": "wss://<host>" }` on every PC ("" = off; phones then have no way in).
 - Running one on a PC with a public address: the app carries it as `app/meet.mjs` (in an installed app under
   `resources/app.asar.unpacked/app/meet.mjs`). `ELECTRON_RUN_AS_NODE=1 <the Autark program> <meet.mjs>` runs it with

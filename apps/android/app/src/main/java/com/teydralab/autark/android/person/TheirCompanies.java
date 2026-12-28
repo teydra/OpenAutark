@@ -251,11 +251,14 @@ final class TheirCompanies {
         List<LoadTap.Holder> holders = holders(company);
         LoadTap.Holder first = holders.get(0);
         String called = null, icon = null;
+        boolean shifted = false;
         for (LoadTap.Holder holder : holders) for (LoadBook.Row row : book.rows.get(holder.key)) if (row.key.equals(company)) {
+            shifted |= row.shifted;
             if (called == null) called = row.name;
             if (icon == null && row.digest != null) icon = book.pictures.get(row.digest);
         }
         Map<String, Object> out = Json.map("key", company, "name", called, "on", first.name);
+        if (shifted) out.put("shifted", true);
         if (icon != null) out.put("icon", icon);
         if (!first.online) out.put("off", true);
         List<Object> also = new ArrayList<>();

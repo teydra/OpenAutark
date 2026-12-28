@@ -7,6 +7,8 @@
 // Also JoinProfileForm: this company goes to another profile of the same person here (the account view, AccountView.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, knownUser, namedProfiles, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { TERMS_PRIVACY_URL } from '../../shared/model/terms.ts';
+import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { fileBlob, fileUrlReady } from '../lib/files.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
@@ -17,6 +19,20 @@ import { HumanAvatar, paletteIndex, Spinner } from '../lib/ui.tsx';
 import { findCodeHint, readCode, typedCode } from '../settings/connect-text.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import { myIdHere } from './my-id/door.ts';
+
+/** Before a device can reserve a number. Only Company ID follows the company's choice of server. */
+export function RegistrationNote({ kind, dialog }: { kind: 'company' | 'user' | 'yes'; dialog?: boolean }) {
+  const url = `${TERMS_PRIVACY_URL}#meeting-server`;
+  return (
+    <p class={dialog ? 'dialog-text' : kind === 'yes' ? 'my-id-small' : 'first-run-note'}>
+      {kind === 'company'
+        ? 'With company connections on, Autark can automatically reserve a Company ID on the selected meeting server. It sends the number, company public key and signature. '
+        : <>{kind === 'user' ? 'Creating a user can register My ID automatically.' : 'Yes registers My ID.'} Your device sends the number, public keys and signatures to our meeting server even with a custom company server or company connections off. </>}
+      The server keeps the number, public key fingerprint and setup status indefinitely, even if setup stops.{' '}
+      <a href={url} onClick={(event) => { event.preventDefault(); openExternal(url); }}>Privacy details</a>
+    </p>
+  );
+}
 
 export const profileLine = (account: LocalProfile) => account.name + ' · @' + account.username;
 
@@ -198,6 +214,8 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
         onInput={(e) => { setTyped(typedCode(e.currentTarget.value)); setFailure(''); }} /><small class={code.problem ? 'remote-error' : 'muted'} role="status">{code.problem ?? findCodeHint(inMenu)}</small></label>
         : <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>}
       {fields}
+      {!existing && <RegistrationNote kind="user" dialog />}
+      {!join && <RegistrationNote kind="company" dialog />}
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
         <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>{join ? 'Connect' : 'Create company'}</button>

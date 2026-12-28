@@ -91,7 +91,7 @@ export class DeviceMesh implements DeviceService {
     this.direct = new MeshDirect({
       me: deps.identity.deviceId, timers: this.timers, random: deps.random, log: deps.log, now: () => deps.clock.now(), signer: () => this.signer(),
       link: (id) => (this.live(id) ? this.links.get(id) : undefined),
-      ways: (id) => { const record = this.wanted(id); return record && { ...this.ways(record, false), fingerprint: record.fingerprint }; },
+      ways: (id) => { const record = this.wanted(id); return record && { ...this.ways(record), fingerprint: record.fingerprint }; },
       wanted: (id) => { const record = this.wanted(id); return Boolean(record && !record.away); },
       peerOf: (id, channel, via) => this.peerOf(id, channel, via), attach: (id, peer, dialer, via) => this.attach(id, peer, dialer, via),
     });
@@ -317,13 +317,13 @@ export class DeviceMesh implements DeviceService {
     });
   }
 
-  /** The routes to a linked PC (reach.ts waysTo); `tunnel`: the one through the meeting server too, as the last. */
-  private ways(record: DeviceRecord, tunnel: boolean) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting, tunnel); }
+  /** The routes to a linked PC (direct sockets or WebRTC only). */
+  private ways(record: DeviceRecord) { return waysTo(record, this.repo.get(this.deps.identity.deviceId)?.addresses ?? [], (address, to) => this.deps.dial(address, to), this.meeting); }
 
   /** One dial over the routes in their order. `refused`: a socket opened and the other PC closed it before answering the handshake – it does not accept this PC. */
   private async dial(record: DeviceRecord): Promise<RpcPeer> {
     const deviceId = record.id;
-    const ways = this.ways(record, true);
+    const ways = this.ways(record);
     const result = await openChannel(ways.routes, this.signer(), record.fingerprint, () => Boolean(this.live(deviceId)));
     if ('stale' in result) {
       const peer = this.live(deviceId);

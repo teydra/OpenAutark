@@ -17,6 +17,7 @@ public struct Offer: Equatable {
     public var off = false
     public var ask = false
     public var again = false
+    var shifted = false
 
     static let most = 100
     static let nameMax = 80
@@ -31,6 +32,7 @@ public struct Offer: Equatable {
         on = Offer.text(row["on"])
         off = row["off"] as? Bool == true
         ask = row["ask"] as? Bool == true
+        shifted = row["shifted"] as? Bool == true
     }
 
     init(again row: DeletedCompanies.Row) {
@@ -38,6 +40,7 @@ public struct Offer: Equatable {
         name = row.name
         icon = row.icon
         again = true
+        shifted = row.shifted
     }
 
     /// For the page.
@@ -48,6 +51,7 @@ public struct Offer: Equatable {
         if off { out["off"] = true }
         if ask { out["ask"] = true }
         if again { out["again"] = true }
+        if shifted { out["shifted"] = true }
         return out
     }
 
@@ -93,7 +97,7 @@ public final class CompanyOffers {
     private let lock = NSLock()
     private var offers = [Offer]()
     private var askedAt: Int64?
-    private var keys = [String: Bytes]() // the fresh key's seed of each company tapped, until its answer came
+    private var keys = [String: (seed: Bytes, shifted: Bool)]() // the fresh key's seed of each company tapped, until its answer came
     private var tapped: (key: String, turn: Int)?
     private var turn = 0
 
@@ -135,8 +139,9 @@ public final class CompanyOffers {
         if tapped != nil { lock.unlock(); return false }
         turn += 1
         let now = turn
-        let seed = keys[key] ?? Crypto.newSeed()
-        keys[key] = seed
+        let seed = keys[key]?.seed ?? Crypto.newSeed()
+        let shifted = keys[key]?.shifted == true || offers.contains { $0.key == key && $0.shifted }
+        keys[key] = (seed, shifted)
         tapped = (key, now)
         lock.unlock()
         guard link.linked, let own = Crypto.fromB64url(paired.seed) else { over(now); return true }
@@ -177,26 +182,31 @@ public final class CompanyOffers {
         case "added":
             guard let key = Json.str(message, "company") else { return }
             lock.lock()
-            guard let seed = keys.removeValue(forKey: key) else { lock.unlock(); return }
+            guard let request = keys.removeValue(forKey: key) else { lock.unlock(); return }
             let inTime = tapped?.key == key
             if inTime { tapped = nil }
             lock.unlock()
-            let added = read(message, key: key, seed: seed)
+            let added = read(message, key: key, seed: request.seed, shifted: request.shifted)
             if case .joined = added {} else if !inTime { return } // the person was told already; only a company that came late is news
             onAdded(key, added)
         default: break
         }
     }
 
-    private func read(_ message: JSONObject, key: String, seed: Bytes) -> Added {
+    private func read(_ message: JSONObject, key: String, seed: Bytes, shifted: Bool) -> Added {
         if let grant = message["grant"] as? JSONObject {
-            guard let company = Membership.of(grant, myPub: Crypto.b64url(Crypto.ed25519Public(seed: seed))), company.companyPub == key,
+            guard let company = Membership.of(grant, myPub: Crypto.b64url(Crypto.ed25519Public(seed: seed))), company.companyPub == key, !shifted || company.shifted,
                   let ref = (grant["phone"] as? JSONObject).flatMap({ Json.str($0, "deviceId") }), !ref.isEmpty else { return .error(CompanyOffers.notAdded) }
             let pcs = Membership.pcs(grant)
             if pcs.isEmpty { return .error(CompanyOffers.notAdded) }
             return .joined(Paired(relay: paired.relay, seed: Crypto.b64url(seed), deviceId: ref, pcs: pcs, company: company))
         }
-        if message["ask"] as? Bool == true { return .ask(code: Json.str(message, "code").flatMap { Crypto.codeOk($0) ? $0 : nil } ?? Crypto.companyId(key)) }
+        if message["ask"] as? Bool == true {
+            let code = Json.str(message, "code") ?? Crypto.companyId(key, shifted: shifted)
+            guard !code.isEmpty, Crypto.pairingCode(code), !shifted || Crypto.shiftedCompanyId(code),
+                  !Crypto.shiftedCompanyId(code) || Crypto.matchesCompany(key, code: code) else { return .error(CompanyOffers.notAdded) }
+            return .ask(code: code)
+        }
         if message["off"] as? Bool == true { return .off(on: Offer.text(message["on"])) }
         return .error(Offer.text(message["error"]) == nil ? CompanyOffers.notAdded : String(Json.str(message, "error")!.prefix(200)))
     }
@@ -214,8 +224,9 @@ public final class DeletedCompanies {
         let seed: String
         let gone: JSONObject
 
+        let shifted: Bool
         /// The Company ID its devices are found under.
-        public var code: String { Crypto.companyId(company) }
+        public var code: String { Crypto.companyId(company, shifted: shifted) }
 
         /// The same device comes back with its fresh key `pub`: its goodbye, and the old key's word on the new one.
         public func back(_ pub: String) -> JSONObject? {
@@ -233,6 +244,7 @@ public final class DeletedCompanies {
     public func keep(_ paired: Paired, name: String, icon: String?, person: String?, gone: JSONObject) {
         guard let company = paired.company?.companyPub else { return }
         var row: JSONObject = ["company": company, "name": String(name.prefix(Offer.nameMax)), "relay": paired.relay, "seed": paired.seed, "gone": gone]
+        if paired.company?.shifted == true { row["shifted"] = true }
         if let icon = Offer.picture(icon) { row["icon"] = icon }
         if let person = person { row["person"] = person }
         save(saved.filter { Json.str($0, "company") != company } + [row])
@@ -253,7 +265,7 @@ public final class DeletedCompanies {
         return young.reversed().compactMap { row in
             guard let company = Json.str(row, "company"), let name = Json.str(row, "name"), let relay = Json.str(row, "relay"), let seed = Json.str(row, "seed"),
                   let gone = row["gone"] as? JSONObject else { return nil }
-            return Row(company: company, name: name, icon: Json.str(row, "icon"), person: Json.str(row, "person"), relay: relay, seed: seed, gone: gone)
+            return Row(company: company, name: name, icon: Json.str(row, "icon"), person: Json.str(row, "person"), relay: relay, seed: seed, gone: gone, shifted: row["shifted"] as? Bool == true)
         }
     }
 

@@ -43,6 +43,15 @@ that and stop trying to route through this server.
   memory. The store is a Firestore database (`src/number-store.ts`): put the service account's JSON file, as it is or in
   base64, into `RELAY_NUMBERS_ACCOUNT` and let nobody but that account read or write there. Without it, or when it does not
   answer, everything else goes on and only new numbers wait. `GET /healthz` shows `numbersOn`.
+- **New Company IDs.** With `challenge.companyNumbers: 1` the same store and limits also serve
+  nine-digit company numbers (Luhn check digit shifted by 2, see `src/numbers.ts`). Send
+  `{t:"company",op:"take",ref,claim:{company,number,sig}}` signed by the company. This only
+  reserves the number. On each connection with a matching company certificate, start hidden
+  and send `{t:"company",op:"have",ref,claim:{company,number}}`. Both reply `{t:"number",ref,yes}`.
+  Only after a positive have, enable discovery with the usual findable update. This replaces
+  that socket's legacy Company ID; do not opt existing companies in. Search with
+  `{t:"find",kind:"company",id,ref}`; replies include `kind:"company"` and at most four certified
+  devices. Recheck the code, company and device proofs before direct pairing.
 - **A beat keeps a free host awake.** With every keepalive ping (`RELAY_PING_INTERVAL_MS`, 30 s) a registered
   device also gets the text frame `{"t":"beat"}` and echoes it as is – inbound data every 30 s, for a host that
   sleeps after minutes without inbound traffic (Render Free: 15 min; WebSocket pongs may not count there). It is

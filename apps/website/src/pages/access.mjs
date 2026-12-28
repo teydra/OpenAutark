@@ -159,7 +159,7 @@ ${pageHero({
         ${h2('leaves')}
         <p>Chats, tasks and memory live on your own devices, not on a ${site.name} server. The app reports an <a href="/privacy/#counts">anonymous count</a> of use: plain counters with no ID, no cookie and no content. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
-          <dt>Device connections and My ID</dt><dd>Our meeting server helps your devices find each other and can forward encrypted traffic. The desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely, even if you use your own company server. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
+          <dt>Device connections and My ID</dt><dd>In the direct-only version the meeting server reserves IDs and introduces devices. It does not carry chats, files or calls. New companies can register a Company ID with their chosen server; existing IDs stay the same. The desktop app can register My ID automatically, including after an update. Our server keeps the registration record indefinitely, even if you use your own company server. <a href="/privacy/#meeting-server">See what is looked up and what is stored.</a></dd>
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
           <dt>Model downloads</dt><dd>Speech models come from huggingface.co or github.com when you pick them.</dd>
           <dt>Search tags</dt><dd>To tag old chats for search, a cheap model of a provider you connected reads their lines. Nothing goes to a separate search service.</dd>
@@ -197,9 +197,9 @@ ${pageHero({
         ${h2('others')}
         <ul>
           <li><strong>Programs on this PC.</strong> The running app answers on a local port, with a token in <code>runtime.json</code>. Any program running under your user can read that file and control the app. This is how scripts and bridges work.</li>
-          <li><strong>Your phone</strong>${st('phone')}: linking a phone with My ID adds it to your user after you confirm the code on a linked device. Company access is separate. Once you add the phone to a company, it sees what you see there. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
+          <li><strong>Your phone</strong>${st('phone')}: on Android, linking with My ID adds the phone to your user after you confirm the code. Then you can add a company separately. On iPhone, use the code for <em>iPhone or older Autark app</em> to add the phone to one company. Once added to a company, the phone sees what you see there. Access lasts exactly as long as the phone is listed in Settings › Devices; Remove ends it.</li>
           <li><strong>Colleagues</strong>${st('people')} join with your Company ID, and you accept each one as a person of the company. They see the chats and tasks they belong to.</li>
-          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. You can choose your own meeting server for company connections or turn them off. My ID still uses our server. The traffic it forwards between your devices is encrypted end to end.</li>
+          <li><strong>Other PCs</strong>${st('remote')}: another PC can ask to join with a code, and you accept each one by typing the code it shows. A linked PC’s agent can then run tools here like one of your own. You can choose your own meeting server for company connections or turn them off. My ID still uses our server. Your devices need a direct connection to exchange data. In meetings, a PC linked to the company can pass on encrypted sound, video and screen sharing.</li>
         </ul>
 
         ${h2('unsigned')}

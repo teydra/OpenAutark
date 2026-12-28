@@ -162,14 +162,14 @@ export const groups = [
   {
     id: 'anywhere',
     title: 'Voice, phone and more PCs',
-    lead: 'Your company lives on one PC. You can reach it from anywhere you are.',
+    lead: 'Reach your company from a phone or another computer when your devices can connect directly.',
     items: [
       { id: 'voice', icon: 'mic', title: 'Dictation and calls', status: 'available',
         text: 'Dictate instead of typing. Call an agent inside a chat, optionally with OpenAI Realtime and your own key. Early.' },
       { id: 'local-voice', icon: 'wave', title: 'Local speech', status: 'available',
         text: 'Speech-to-text and reading aloud with models that run on your own computer, downloaded when you pick them.' },
       { id: 'phone', icon: 'phone', title: 'Your phone', status: 'available',
-        text: 'The Android app joins your whole company with your My ID: enter it on the phone, type the code the phone shows on your other device, accept there, done, in any network. Chats, tasks and notifications are the same on every device. The iPhone app joins the same way.' },
+        text: 'On Android, use My ID to link your user, then add a company. On iPhone, use the company code shown under iPhone or older Autark app. Live chats, tasks and notifications need a working connection.' },
       { id: 'remote', icon: 'devices', title: 'Several PCs', status: 'available',
         text: 'Connect your own computers with your My ID and they work as one: equal devices, each with every change. Colleagues join with the Company ID. Agents work on the machine that has the files.' },
     ],

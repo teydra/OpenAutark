@@ -7,10 +7,10 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
-import { hostGuests, joinAsGuest, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
+import { hostGuests, joinAsGuest, type HostEvents, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
 import { browserMedia, GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
-import { guestLink as oldGuestLink } from '../../helpers/guest-link-v1.ts';
+import { directPeers } from '../../helpers/guest-direct.ts';
 import { startRelay } from '../rendezvous/rig.ts';
 
 const FULL = `${SDP}\r\nx-slots:audio,audio,video,video`;
@@ -42,6 +42,7 @@ class FakeStream {
 async function rig(t: TestContext, options: object = {}, large = true) {
   const before = globalThis.MediaStream;
   globalThis.MediaStream = FakeStream as unknown as typeof MediaStream;
+  directPeers(t);
   const relay = await startRelay(0, options);
   const closers: Array<() => void> = [];
   t.after(async () => { for (const close of closers) close(); globalThis.MediaStream = before; await relay.close(); });
@@ -66,13 +67,14 @@ async function rig(t: TestContext, options: object = {}, large = true) {
   return { relay, closers, seen, voice, room };
 }
 
-async function hosted(net: Awaited<ReturnType<typeof rig>>) {
+async function hosted(net: Awaited<ReturnType<typeof rig>>, relays?: HostEvents['relays']) {
   const link = Promise.withResolvers<string>();
   const seen = { guests: [] as readonly HostedGuest[], signals: [] as Array<{ from: string; signal: CallSignal }>, logins: 0 };
   const host = await hostGuests({
     ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: () => undefined, ended: () => undefined, relay: () => { seen.logins++; },
     signal: (from, _to, signal) => { seen.signals.push({ from, signal }); },
-  }, net.relay.url, ['stun:relay.test:3478']); // this app's own STUN list names the relay these tests use
+    ...(relays ? { relays } : {}),
+  }, net.relay.url);
   net.closers.push(() => host.close());
   const fragment = new URL(await link.promise).hash.slice(1);
   host.people([HOST]);
@@ -146,11 +148,12 @@ test('a guest on a phone sends the small camera as before and never says it take
   assert.equal(rate(), 600_000);
 });
 
-const LOGIN = [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }];
+const LOGIN = [{ urls: ['turn:203.0.113.7:49152?transport=udp'], username: 'login', credential: 'word' }];
+const pcLogins = (guests: readonly string[]) => ({ own: { servers: LOGIN, ttl: 3600 }, guests: new Map(guests.map((id) => [id, LOGIN])) });
 
 test('the first connection already knows the relay; the tile says how it stands until it is there', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t, { turn: async () => LOGIN });
-  const { seen, fragment, letIn } = await hosted(net);
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net, async (guests) => pcLogins(guests));
   void net.room.join(fragment, 'Jo');
   await until('the host has the login', () => seen.logins === 1);
   await letIn('Jo');
@@ -166,13 +169,13 @@ test('the first connection already knows the relay; the tile says how it stands 
 });
 
 test('a relay that comes late: who is not connected yet is offered again with it', { timeout: 20_000 }, async (t) => {
-  const login = Promise.withResolvers<object[]>();
-  const net = await rig(t, { turn: () => login.promise });
-  const { seen, fragment, letIn } = await hosted(net);
+  const login = Promise.withResolvers<void>();
+  const net = await rig(t);
+  const { seen, fragment, letIn } = await hosted(net, async (guests) => { await login.promise; return pcLogins(guests); });
   void net.room.join(fragment, 'Jo');
   await letIn('Jo');
   await until('an offer without it', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
-  login.resolve(LOGIN);
+  login.resolve();
   await until('another with it', () => net.seen.relays.length === 2 && seen.signals.filter(({ signal }) => signal.op === 'offer').length === 2);
   assert.deepEqual(net.seen.relays, ['', 'login']);
 });
@@ -345,18 +348,12 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   assert.deepEqual(tiles.map(({ name, guest, muted, stream }) => [name, !!guest, muted, !!stream]).sort(), [['Kim', false, true, true], ['Mia', true, true, true]]);
 });
 
-test('a host with the app of 0.3.67: the chat works, camera and microphone are let go', { timeout: 20_000 }, async (t) => {
+test('noncanonical long links never open the microphone', async (t) => {
   const net = await rig(t);
-  const link = Promise.withResolvers<string | undefined>();
-  const heard: string[] = [];
-  const old = await oldGuestLink({ ready: link.resolve, ended() {}, count() {}, line: (line) => { heard.push(line.text); } }, undefined, net.relay.url);
-  net.closers.push(() => old.close());
-  await net.room.toggle('camera');
-  await net.room.join(new URL((await link.promise)!).hash.slice(1), 'Jo');
-  await until('in', () => net.room.state.phase === 'in');
-  assert.deepEqual([net.room.state.legacy, net.seen.pictures[0].stopped, net.seen.closed, net.seen.peers.length], [true, true, 1, 0]);
-  assert.ok(net.room.say('Hello'));
-  await until('heard', () => heard.includes('Hello'));
+  await net.room.join(['a'.repeat(64), 'b'.repeat(43), 'c'.repeat(43)].join('.'), 'Jo');
+  assert.equal(net.room.state.phase, 'join');
+  assert.ok(net.room.state.problem);
+  assert.equal(net.seen.mics, 0);
 });
 
 test('leaving, and the host ending it, release microphone, camera and connections', { timeout: 20_000 }, async (t) => {

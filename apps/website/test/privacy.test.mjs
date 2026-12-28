@@ -20,30 +20,47 @@ test('regular static build discovers privacy source, not a one-off dist patch', 
   assert.match(build, /f\.endsWith\('\.mjs'\)/);
 });
 
-test('meeting server section names Render/Cloudflare as own controllers without region or deadline promise, and the address hand-over (04.12.2026)', () => {
+test('meeting server section makes hosting conditional and discloses address sharing before approval', () => {
   const html = privacy(release.fallback);
-  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'passes the address it sees for a device to other devices of the same company and to devices that have linked to each other']) assert.ok(html.includes(term), term);
+  for (const term of ['as a controller in its own right', 'Cloudflare processes it under its own terms', 'no fixed deletion period', 'cannot delete them', 'Where Render hosts the service', 'including public and local network addresses, even before a request to join is approved']) assert.ok(html.includes(term), term);
   const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
   assert.ok(!/Frankfurt|europe-west|EU region/i.test(section), 'no region statement until Render answers');
 });
 
 test('the meeting server section says what it processes, that content stays end to end, and how to run your own (18.11.2026)', () => {
   const html = privacy(release.fallback);
-  for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'cannot read or change', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
+  for (const term of ['id="meeting-server"', 'IP address', 'in memory only', 'direct connection with end-to-end encryption', 'stun.cloudflare.com', 'services/remote-relay', 'Settings › Devices › Connection', 'Article 6(1)(b) GDPR']) assert.ok(html.includes(term), term);
 });
 
 test('both privacy pages distinguish online My ID lookup from the stored number registry', () => {
   for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
     const section = html.slice(html.indexOf('id="meeting-server"'), html.indexOf('id="calendars"'));
     assert.match(section, /A lookup checks the in-memory list of online devices, not the database/);
-    assert.match(section, /Apart from the My ID records below, the meeting server holds live connection and lookup data in memory only/);
-    assert.match(section, /nine-digit number, a fingerprint of its public key and whether the number is reserved or set up in Google Cloud Firestore/);
-    assert.match(section, /does not contain your name, a list of your devices, your company or your IP address/);
-    assert.match(section, /register a My ID automatically.*after an update/);
+    assert.match(section, /The meeting server holds live connection and lookup data in memory only/);
+    assert.match(section, /nine-digit number, a fingerprint of its public key and whether the number is reserved or set up/);
+    assert.match(section, /does not contain your name, your company’s name, a list of your devices or your IP address/);
+    assert.match(section, /register a My ID automatically when you create a new user/);
+    assert.match(section, /automatically after an update if it can check its company records and finds no other device of yours there/);
+    assert.match(section, /To register a My ID, the app sends the number, public keys and signatures to the server/);
+    assert.match(section, /With Google Cloud Firestore, the database also records when the entry was created and last updated/);
     assert.match(section, /indefinitely, even if setup stops/);
     assert.match(section, /My ID registration and lookup still use our server/);
+    assert.match(section, /reserve a new Company ID with the meeting server selected for that company/);
+    assert.match(section, /Turning off that connection prevents registration there/);
+    assert.match(section, /Existing companies keep their IDs and do not register them on update/);
     assert.match(section, /public keys and the signatures linking it to that number/);
     assert.doesNotMatch(section, /nothing is written to disk|none of the above reaches us/i);
+  }
+});
+
+test('both notices separate introductions, direct calendar sync, company PC media and older servers', () => {
+  for (const html of [privacy(release.fallback), plainPrivacy()['legal/privacy/index.html']]) {
+    assert.match(html, /does not carry join requests, chats, files, calendar entries or calls, even encrypted/);
+    assert.match(html, /technical offers and answers/);
+    assert.match(html, /PC linked to the company that runs the meeting can pass on encrypted sound/);
+    assert.match(html, /Older apps with a compatible older service/);
+    assert.match(html, /calendar data travels between devices over an end-to-end encrypted direct connection, not through the meeting server/);
+    assert.doesNotMatch(html, /passes through our meeting server|meeting server names a relay server|as a fallback and counts/);
   }
 });
 

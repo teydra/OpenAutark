@@ -11,6 +11,7 @@ import { Icon } from '../../lib/icons.tsx';
 import { Button } from '../../lib/ui.tsx';
 import { groupDigits } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
+import { RegistrationNote } from '../LocalProfile.tsx';
 import { onPhone, qrOn } from './door.ts';
 import { beFirst, loadMyId, myId, myIdQr, qrFailed } from './state.ts';
 import { Whose } from './whose.tsx';
@@ -98,6 +99,7 @@ export function Choices(props: { state: MyId; onFirst: () => void; onConnect: ()
     <div class="my-id-choices" role="group" aria-label={FIRST_QUESTION}>
       <p class="my-id-question">{FIRST_QUESTION}</p>
       {props.state.is === 'ask' && <p class="my-id-small">{FIRST_HELP}</p>}
+      <RegistrationNote kind="yes" />
       <Button busy={form.busy} onClick={yes}>Yes</Button>
       <Button disabled={form.busy} onClick={props.onConnect}>No, connect it to my other device</Button>
       {form.error && <p class="my-id-error" role="alert">{form.error}</p>}

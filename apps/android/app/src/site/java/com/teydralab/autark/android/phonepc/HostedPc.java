@@ -342,12 +342,14 @@ final class HostedPc {
         }
 
         private String founder;
+        private boolean own;
+        @Override public boolean own() { return own; }
         @Override public String founder() { return founder; }
         @Override public String key() throws IOException { return box(app, linux()).key(); }
 
         @Override public Process start() throws IOException {
             String phone = prefs(app).getString(PHONE, null);
-            boolean own = OwnStart.own(prefs(app));
+            own = OwnStart.own(prefs(app));
             List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0",
                 // it listens on 127.0.0.1 only: a PC's company it reaches by itself, and its own is for this app. The networks a phone passes through find no port that stays open
                 "--peer", own ? "self" : "off", "--attended", "--key-in", "--name", name(app)));

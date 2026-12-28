@@ -294,6 +294,7 @@ export class EmulatorPhone {
       this.fact('Licences opens before anything is downloaded');
     }
     await this.tell('relay', { relay: `ws://127.0.0.1:${this.relayPort}` });
+    if (await look(`if [ -e ${PRIVATE} ]; then echo taken; fi`)) throw new Error('test meeting server setup took host zero before the switch');
   }
   /** The phone's own switch, tapped. The first time, with nothing beneath it to use, it leads to the notice about phone use at once (`asks`). */
   async letAgents(on, asks = false) {
@@ -416,6 +417,8 @@ export class EmulatorPhone {
       if (!shot && state.state === 'setup') { shot = true; await this.picture('sets-up'); }
       return state;
     }, (state) => state?.state === 'failed' || state?.state === 'on', 'the switch to say it is on', 600_000, 1500).then((state) => { if (state.state === 'failed') throw new Error(`the switch failed: ${JSON.stringify(state)}`); });
+    const meeting = await (await this.rpc(0))('remote.relay');
+    if (!meeting.url || new URL(meeting.url).origin !== `ws://127.0.0.1:${this.relayPort}`) throw new Error('host zero joined without the test meeting server');
     const size = (await shell(`du -sm ${PRIVATE} ${PRIVATE}/* ${PRIVATE}/root/* ${PRIVATE}/home/.autark/* | sort -rn | head -16`)).replaceAll(`${PRIVATE}/`, '').split('\n').map((line) => line.split(/\s+/).reverse().join(' ')).slice(1);
     const got = await this.received();
     this.fact(`from the tap to "on" ${Math.round((Date.now() - began) / 1000)} s; the app received ${((got.app - before.app) / 1e6).toFixed(1)} MB meanwhile (the whole device ${((got.device - before.device) / 1e6).toFixed(1)}); on the phone's disk ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB: ${size.join(', ')}`);

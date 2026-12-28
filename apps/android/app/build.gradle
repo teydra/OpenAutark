@@ -7,8 +7,6 @@
 // Owner 27.11.2026: the app carries its
 // own interface – build.ps1 copies apps/desktop's built app/ui into build/generated/ui/ui (assets/ui, relay/UiFiles), so
 // every flavour and build type has it; nothing of it is committed.
-// 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
-// filter and its compressed native packaging went with it; the APK carries no native library.
 // 22.12.2026 (docs/PHONE_RUNTIME.md): the flavour site is the exception – the phone as a PC of its own, behind a switch that is off. Its
 // code (src/site …/phonepc), its two native programs and its assets (build/generated/phonepc, filled by native/pack.sh) are in the
 // website's APKs and in no bundle for Play, which forbids programs an app fetches. The build type phonepc is that same app with the
@@ -105,6 +103,8 @@ def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {
 }
 tasks.named('preBuild') { dependsOn(copyUsageReceiver) }
 dependencies {
+    // Direct-only phone links, libwebrtc data channels (assets/licenses/webrtc.txt).
+    implementation('ch.threema:webrtc-android') { version { strictly '149.0.0' } }
     // Ed25519 and X25519 for Android 8+ (the platform has them only from Android 13); the same version Gradle already caches.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
     implementation 'com.google.zxing:core:3.5.3' // QR decoding for the in-app pairing scanner (pair/QrDecode), pure Java

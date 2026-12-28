@@ -107,7 +107,7 @@ final class CompanyOffers {
             if (!key.equals(row.get("key"))) continue;
             if (row.get("again") == null) { link.get().addOffered(key); return; }
             for (LeaveWishes.Wish wish : CompanyLink.wishes(app).again(MainActivity.selectedUser())) if (key.equals(wish.paired.company.companyPub)) {
-                request(key, wish.paired.relay, Crypto.companyId(key), OfferRows.nameOf(wish), wish.person, wish);
+                request(key, wish.paired.relay, wish.paired.company.companyId, OfferRows.nameOf(wish), wish.person, wish);
                 return;
             }
         }
@@ -116,9 +116,9 @@ final class CompanyOffers {
     }
 
     /** "Ask to join": a company of the person's other devices (My ID) that does not let this phone in by one tap. The ordinary request; `name`: as the page shows it. */
-    void join(String key, String name) {
+    void join(String key, String name, boolean shifted) {
         if (companies.screen() != null || !key.matches("[A-Za-z0-9_-]{43}")) { say(key, "error", NOT_ADDED); return; }
-        request(key, ConnectionAddress.DEFAULT_RELAY, Crypto.companyId(key), name, HomePage.name(app, MainActivity.selectedUser()), null);
+        request(key, ConnectionAddress.DEFAULT_RELAY, Crypto.companyId(key, shifted), name, HomePage.name(app, MainActivity.selectedUser()), null);
     }
 
     /** A device of the company has to accept first: the ordinary request, in the name of the person on screen. */

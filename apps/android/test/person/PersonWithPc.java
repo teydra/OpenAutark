@@ -1,18 +1,29 @@
-// The phone's side of a talk with the PC's own code: the driver (with-pc.mjs) starts this program, writes one line of JSON for each thing the
-// person or the joining does on this phone, and reads one line back. Everything between is the app's own: the service, its record, its thread,
-// its connection to the meeting server and its own network. Only the driver sees the answers, and it prints none of them.
+// The JDK runs the phone service and talks to a local meeting server. The Node driver supplies
+// the raw WebRTC data channel and scripts user actions over the same JSON-lines stream.
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.RtcEngine;
+import com.teydralab.autark.android.relay.RtcMeet;
+import com.teydralab.autark.android.relay.RtcPipe;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class PersonWithPc {
     private static final Phone PHONE = new Phone();
@@ -20,18 +31,83 @@ public class PersonWithPc {
     /** What a phone that stopped waits for (`enterAndStop`). */
     private static CountDownLatch on = new CountDownLatch(0);
 
+    private static final PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+    private static final AtomicInteger next = new AtomicInteger();
+    private static final Map<Integer, Channel> channels = new ConcurrentHashMap<>();
+
     public static void main(String[] args) throws Exception {
         PHONE.clock = System.currentTimeMillis();
+        RtcMeet.use((offer, stun, events) -> new Channel(events).start(offer));
+        // A command can wait for a direct reply. The reader must still deliver SDP and data to it.
+        Executor commands = Executors.newSingleThreadExecutor();
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
-        PrintStream out = new PrintStream(System.out, true, "UTF-8");
         for (String line; (line = in.readLine()) != null;) {
-            Object answer;
-            try { answer = does(Json.object(line)); }
-            catch (PersonError no) { answer = Json.map("no", no.code); }
-            catch (Exception | AssertionError broken) { answer = Json.map("broken", String.valueOf(broken)); }
-            out.println(Json.write(answer));
+            Map<String, Object> frame = Json.object(line);
+            if (frame.containsKey("rtc")) {
+                Channel channel = channels.get((int) Json.num(frame, "rtc", 0));
+                if (channel != null) channel.receive(frame);
+            } else commands.execute(() -> command(frame));
         }
         System.exit(0); // the driver is gone
+    }
+
+    private static void command(Map<String, Object> ask) {
+        Object answer;
+        try { answer = does(ask); }
+        catch (PersonError no) { answer = Json.map("no", no.code); }
+        catch (Exception | AssertionError broken) { answer = Json.map("broken", String.valueOf(broken)); }
+        out.println(Json.write(answer));
+    }
+
+    /** The JDK has no Android libwebrtc. Only its raw data channel lives in the driver (with-pc-rtc.mjs). */
+    private static final class Channel implements RtcEngine.Peer, RtcPipe.Wire {
+        private final int id = next.incrementAndGet();
+        private final RtcEngine.Events events;
+        private final CompletableFuture<String> local = new CompletableFuture<>();
+
+        Channel(RtcEngine.Events events) { this.events = events; }
+
+        Channel start(String offer) throws IOException {
+            channels.put(id, this);
+            out.println(Json.write(Json.map("rtc", id, "op", "start", "offer", offer)));
+            try {
+                local.get(10, TimeUnit.SECONDS);
+                return this;
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                close();
+                throw new IOException("Interrupted.");
+            } catch (ExecutionException | TimeoutException failed) {
+                close();
+                throw new IOException("Could not gather ICE.");
+            }
+        }
+
+        void receive(Map<String, Object> frame) {
+            switch (Json.str(frame, "op")) {
+                case "local": local.complete(Json.str(frame, "sdp")); break;
+                case "open": events.open(Json.str(frame, "label"), this); break;
+                case "data": events.message(Base64.getDecoder().decode(Json.str(frame, "data")), Boolean.TRUE.equals(frame.get("text"))); break;
+                case "closed":
+                    channels.remove(id);
+                    local.completeExceptionally(new IOException("Closed."));
+                    events.closed();
+                    break;
+                default: throw new AssertionError("Unexpected RTC event");
+            }
+        }
+
+        @Override public String sdp() { return local.join(); }
+        @Override public void accept(String answer) { out.println(Json.write(Json.map("rtc", id, "op", "answer", "sdp", answer))); }
+        @Override public long buffered() { return 0; }
+        @Override public boolean send(byte[] data, boolean text) {
+            if (!channels.containsKey(id)) return false;
+            out.println(Json.write(Json.map("rtc", id, "op", "data", "data", Base64.getEncoder().encodeToString(data), "text", text)));
+            return true;
+        }
+        @Override public void close() {
+            if (channels.remove(id) != null) out.println(Json.write(Json.map("rtc", id, "op", "close")));
+        }
     }
 
     private static Object does(Map<String, Object> ask) throws Exception {

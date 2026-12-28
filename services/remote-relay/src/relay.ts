@@ -12,7 +12,7 @@ import {
   newChallenge, parseControl, peerList, remoteIdOf, signed, type Frame, type Proven,
 } from './protocol.ts';
 import { membershipOf, removedOf, type Membership } from './company.ts';
-import { createNumbers, isPersonNumber, personOf, type NumberAnswer, type NumberStore, type PersonProof } from './numbers.ts';
+import { createNumbers, isNewCompanyNumber, isPersonNumber, personOf, type NumberAnswer, type NumberStore, type PersonProof } from './numbers.ts';
 
 export interface RelayOptions {
   port?: number;
@@ -26,7 +26,7 @@ export interface RelayOptions {
    * Cloudflare address. Without the header the socket address counts.
    */
   ipHeader?: string;
-  /** Where the numbers of people are kept (number-store.ts numbersFromEnv); absent: this server gives out none. */
+  /** Where person and new company numbers are kept (number-store.ts numbersFromEnv); absent: this server gives out none. */
   numbers?: NumberStore;
   /** Mounted on another HTTP server instead of listening: that server passes upgrades to `handleUpgrade`. */
   noServer?: boolean;
@@ -67,6 +67,8 @@ interface Conn {
   codes: Proven[];
   /** P5 (protocol 2): its company, certificate and the Personal IDs it answers for; the removed fingerprints it names. */
   member?: Membership;
+  /** Only after a matching company 'have', only while still a member of that company. */
+  companyNumber?: string;
   removed: Set<string>;
   /** The person whose number it answers for (`have` said yes); it is then found under that number alone. */
   person?: PersonProof;
@@ -163,6 +165,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   function setMember(conn: Conn, member: Membership | undefined, removed: Set<string>): void {
     const before = conn.member?.company;
     if (before && before !== member?.company) { const set = byCompany.get(before); set?.delete(conn); if (set && !set.size) byCompany.delete(before); }
+    if (before !== member?.company) conn.companyNumber = undefined;
     conn.member = member;
     const changedRemoved = [...removed].join() !== [...conn.removed].join();
     conn.removed = removed;
@@ -182,7 +185,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       if (p.to === conn && p.listing) finish(id, p, 'unavailable');
     }
     for (const id of conn.ids) { const set = byRemoteId.get(id); set?.delete(conn); if (set && !set.size) { byRemoteId.delete(id); searchesOf.delete(id); } }
-    const ids = conn.person ? [conn.person.number] : conn.member ? [conn.member.companyId, ...conn.member.answers.keys()] : conn.fp ? [remoteIdOf(conn.fp), ...conn.codes.map((proven) => proven.code)] : [];
+    const ids = conn.person ? [conn.person.number] : conn.member ? [conn.companyNumber ?? conn.member.companyId, ...conn.member.answers.keys()] : conn.fp ? [remoteIdOf(conn.fp), ...conn.codes.map((proven) => proven.code)] : [];
     conn.ids = new Set(conn.findable && conn.fp ? ids : []);
     for (const id of conn.ids) byRemoteId.set(id, (byRemoteId.get(id) ?? new Set<Conn>()).add(conn));
   }
@@ -269,15 +272,28 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   function find(conn: Conn, frame: Frame): void {
     if (!isRef(frame.ref)) return fail(conn, 'bad_request');
     if (typeof frame.id !== 'string' || !/^\d{9}$/.test(frame.id)) return fail(conn, 'bad_request', frame.ref);
-    if (numbers && isPersonNumber(frame.id)) return findPerson(conn, frame.ref, frame.id);
-    if (!finds.takeAll(keysOf(conn))) return fail(conn, 'rate_limited', frame.ref);
     const id = frame.id;
+    const company = isNewCompanyNumber(id);
+    // A follow-up pairing step must reach the same PC even when the first four rotate.
+    const fp = frame.fp;
+    if (fp !== undefined && !isFingerprint(fp)) return fail(conn, 'bad_request', frame.ref);
+    if (company) {
+      if (frame.kind !== 'company' || Object.keys(frame).length !== (fp === undefined ? 4 : 5)) return fail(conn, 'bad_request', frame.ref);
+      if (!numbers) return fail(conn, 'no_numbers', frame.ref);
+      const held = numbers.search(conn.wide);
+      if (held) return fail(conn, held.error, frame.ref, held.wait);
+    } else {
+      if (frame.kind !== undefined) return fail(conn, 'bad_request', frame.ref);
+      if (numbers && isPersonNumber(id)) return findPerson(conn, frame.ref, id);
+      if (!finds.takeAll(keysOf(conn))) return fail(conn, 'rate_limited', frame.ref);
+    }
     // Only PCs that are online and findable are in byRemoteId, so every entry answers now. Shortest chain first (the company's
     // own PCs before members' PCs); PCs of the same depth take turns at the front, so no PC is first merely for having
     // connected first (0.3.20, "no PC outranks another"). The order never changes which PCs are listed within a depth.
-    const online = [...(byRemoteId.get(id) ?? [])].filter((other) => other !== conn && listed(other)).sort((a, b) => depth(a, id) - depth(b, id));
+    const online = [...(byRemoteId.get(id) ?? [])].filter((other) => other !== conn && listed(other)
+      && (fp === undefined || other.fp === fp) && (!company || other.companyNumber === id && other.member)).sort((a, b) => depth(a, id) - depth(b, id));
     const turn = searchesOf.get(id) ?? 0;
-    if (online.length) searchesOf.set(id, (turn + 1) % 1_000_000);
+    if (online.length && fp === undefined) searchesOf.set(id, (turn + 1) % 1_000_000);
     const found: Conn[] = [];
     for (let from = 0; from < online.length;) {
       let to = from;
@@ -288,8 +304,9 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       from = to;
     }
     found.length = Math.min(found.length, 4);
+    if (company && !found.length) numbers!.missed(conn.wide);
     discovered(conn, found);
-    send(conn, { t: 'found', ref: frame.ref, entries: found.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, ...proof(other, id) })) });
+    send(conn, { t: 'found', ref: frame.ref, ...(company ? { kind: 'company' } : {}), entries: found.map((other) => ({ pub: other.pub, box: other.box, boxSig: other.boxSig, ...proof(other, id) })) });
   }
 
   // A search grants one offer per named result, to that exact listing on that exact connection.
@@ -393,6 +410,36 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     answer(value);
   }
 
+  // The company signs a reservation once. To use it a live device must separately prove
+  // membership (hello/update), match the reservation and opt into discovery (findable).
+  async function companyNumber(conn: Conn, frame: Frame): Promise<void> {
+    const { ref, op } = frame;
+    if (!isRef(ref)) return fail(conn, 'bad_request');
+    if (!numbers) return fail(conn, 'no_numbers', ref);
+    if (conn.person) return fail(conn, 'forbidden', ref);
+    if (conn.numbering) return fail(conn, 'busy', ref, 1);
+    const held = numbers.command(conn.wide);
+    if (held) return fail(conn, held.error, ref, held.wait);
+    const claim = frame.claim as { company?: unknown; number?: unknown; sig?: unknown } | undefined;
+    if ((op !== 'take' && op !== 'have') || Object.keys(frame).length !== 4 || !claim || typeof claim.number !== 'string'
+      || typeof claim.company !== 'string' || Object.keys(claim).length !== (op === 'take' ? 3 : 2)) return fail(conn, 'bad_request', ref);
+    const member = conn.member;
+    if ((member && member.company !== claim.company) || (op === 'have' && (!member || !listed(conn)))) return fail(conn, 'forbidden', ref);
+    conn.numbering = { hide: false };
+    const value = await numbers.company(op, claim, conn.wide);
+    conn.numbering = undefined;
+    if (!conns.has(conn)) return;
+    if ('error' in value) return fail(conn, value.error, ref, 'wait' in value ? value.wait : undefined);
+    if (op === 'have' && value.yes) {
+      if (conn.member?.company !== claim.company || !listed(conn)) return fail(conn, 'forbidden', ref);
+      if (conn.companyNumber !== claim.number) {
+        conn.companyNumber = claim.number;
+        index(conn);
+      }
+    }
+    send(conn, { t: 'number', ref, yes: value.yes });
+  }
+
   function control(conn: Conn, data: Buffer): void {
     if (!conns.has(conn)) return; // replaced or gone: what still comes until its socket is closed counts no more
     conn.alive = true;
@@ -416,7 +463,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
         const member = conn.person ? undefined : frame.cert !== undefined ? membershipOf(frame, Buffer.from(conn.pub!, 'base64url')) : conn.member;
         const codes = member ? [] : chainCodes(frame, conn.fp);
         const ids = (value: Pick<Conn, 'member' | 'codes'>) => [value.member?.companyId, ...(value.member?.answers.keys() ?? []), ...value.codes.map((proven) => proven.code)].join();
-        const moved = findable !== conn.findable || ids({ member, codes }) !== ids(conn);
+        const moved = findable !== conn.findable || member?.company !== conn.member?.company || ids({ member, codes }) !== ids(conn);
         conn.findable = findable;
         conn.codes = codes;
         if (member || conn.member) setMember(conn, member, frame.removed !== undefined ? removedOf(frame.removed) : conn.removed);
@@ -433,6 +480,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
         return fail(conn, 'direct_only', isRef(frame.ref) ? frame.ref : undefined);
       case 'intro': return intro(conn, frame);
       case 'find': return find(conn, frame);
+      case 'company': return void companyNumber(conn, frame);
       case 'take': case 'have': return void number(conn, frame, frame.t);
       default: return fail(conn, 'bad_request');
     }
@@ -495,7 +543,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     ws.on('pong', () => { conn.alive = true; });
     ws.on('close', () => drop(conn));
     ws.on('error', () => drop(conn));
-    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
+    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets

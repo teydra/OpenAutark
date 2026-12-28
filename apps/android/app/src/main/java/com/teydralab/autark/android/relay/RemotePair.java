@@ -89,6 +89,7 @@ public final class RemotePair {
         final List<String> people = new ArrayList<>();
         /** The key of the company whose certificate answered: the grant has to be this company's. */
         final String companyKey;
+        final String lookup;
         final String session;
         final byte[] key;
         final byte[] transcript;
@@ -100,10 +101,10 @@ public final class RemotePair {
         String last;
         /** When remote2 went out (`now`): the request lives there from then on. */
         long from;
-        Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String companyKey, String session, byte[] key, byte[] transcript) {
+        Asked(String code, Map<String, Object> pc, String kind, long user, String company, String person, String companyKey, String lookup, String session, byte[] key, byte[] transcript) {
             String name = label(Json.str(pc, "name"));
             this.code = code; this.pcName = name.isEmpty() ? "Device" : name; this.pcDeviceId = Json.str(pc, "id");
-            this.kind = kind; this.user = user; this.company = company; this.person = person; this.companyKey = companyKey; this.session = session; this.key = key; this.transcript = transcript;
+            this.kind = kind; this.user = user; this.company = company; this.person = person; this.companyKey = companyKey; this.lookup = lookup; this.session = session; this.key = key; this.transcript = transcript;
         }
 
         /** What stands on the screen: four digits, or eight after nine typed ones. */
@@ -256,7 +257,7 @@ public final class RemotePair {
         byte[] na = bytes(Json.str(second, "na"), 16);
         byte[] sig = bytes(Json.str(second, "sig"), 64);
         if (na == null || sig == null || !commitment(ephA, eph[1], na).equals(commit) || !Crypto.verify(pcPub, signed("A", t), sig)) throw new IOException(UNPROVEN);
-        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", cert.company, session, key, t);
+        Asked asked = new Asked(code(t, na, nb), pc, kind, user, label(Json.str(first, "company")), "personal".equals(kind) ? label(Json.str(first, "person")) : "", cert.company, code, session, key, t);
         if (first.get("people") instanceof List) for (Object name : (List<?>) first.get("people")) if (name instanceof String) asked.people.add((String) name);
         asked.named = Boolean.TRUE.equals(second.get("named"));
         asked.types = types;
@@ -311,7 +312,7 @@ public final class RemotePair {
             if (proved && asked.last != null) wait.put("proved", true);
             else if (wrong > 0) wait.put("again", mac(asked.key, "remote-again", asked.session, wrong));
             try { reply = step(wait, WAIT_MS); }
-            catch (Refused no) { throw no; }
+            catch (Refused | RelayLink.SearchLimit no) { throw no; }
             catch (IOException way) {
                 // an Autark before 0.3.68 (never one with `types`) sends a long answer whole, and the meeting server drops it without a word
                 if (!asked.types && awake.getAsLong() - woken >= LOST_MS) throw new IOException("No answer came from " + (known() ? asked.name() : "your other device") + ". If you accepted there, its Autark is too old for an account with several companies: update it, then try again.");
@@ -358,7 +359,7 @@ public final class RemotePair {
             Object phone = grant.get("phone");
             String deviceId = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
             if (company == null) throw new IOException("The company's answer is not for this phone – update Autark on both devices.");
-            if (!company.companyPub.equals(asked.companyKey)) throw new IOException("The answer is from another company than the one you asked for. Nothing was added.");
+            if (!company.companyPub.equals(asked.companyKey) || ("company".equals(asked.kind) && !company.companyId.equals(asked.lookup))) throw new IOException("The answer is from another company than the one you asked for. Nothing was added.");
             if (deviceId == null) throw new IOException("Update Autark on the other device.");
             Accepted primary = new Accepted(deviceId, company, Membership.pcs(grant));
             if ("personal".equals(asked.kind)) primary.include(grant.get("companies"), Crypto.b64url(Crypto.ed25519Public(seed)));
@@ -395,7 +396,8 @@ public final class RemotePair {
                 Map<String, Object> reply = step(Json.map("kind", "remote3", "session", asked.session, "part", part, "mac", mac(asked.key, "remote-part", asked.session, part)), STEP_MS);
                 String piece = Json.str(reply, "grant");
                 if ("part".equals(Json.str(reply, "status")) && Json.num(reply, "part", -1) == part && piece != null) { sealed.append(piece); part++; tries = 0; since = now.getAsLong(); continue; }
-            } catch (IOException error) { failed = error; }
+            } catch (RelayLink.SearchLimit limited) { throw limited; }
+            catch (IOException error) { failed = error; }
             if (failed == null || ++tries >= PART_TRIES && now.getAsLong() - since >= PART_MS) throw new IOException("The other device accepted, but its answer did not arrive completely. Try again.", failed);
             rest(partPauseMs, cancelled);
         }

@@ -54,7 +54,8 @@ final class PairCompanyTests: XCTestCase {
             XCTAssertEqual(run.codes.value, [mine.remote.code], "shown at once, nothing to type")
             XCTAssertNil(run.pairing.typed(mine.remote.code), "nothing was asked")
             XCTAssertNil(other.remote.phoneDeviceIdSeen.value, "the other company's device hears nothing")
-            XCTAssertEqual(relay.finds.map { Json.str($0, "company") }, [wanted.pub])
+            XCTAssertEqual(relay.finds.compactMap { Json.str($0, "company") }, [wanted.pub])
+            XCTAssertEqual(Set(relay.finds.dropFirst().compactMap { Json.str($0, "fp") }), [mine.fingerprint])
         }
     }
 
@@ -296,7 +297,8 @@ final class PairCompanyTests: XCTestCase {
             XCTAssertEqual(mine.remote.provedWaits.first, false)
             XCTAssertEqual(mine.remote.provedWaits.last, true, "it had the last four digits")
             XCTAssertEqual(mine.remote.abouts.first, "", "nothing about this phone before that")
-            XCTAssertEqual(relay.finds.map { Json.str($0, "company") }, [first.pub])
+            XCTAssertEqual(relay.finds.compactMap { Json.str($0, "company") }, [first.pub])
+            XCTAssertEqual(Set(relay.finds.dropFirst().compactMap { Json.str($0, "fp") }), [mine.fingerprint])
             XCTAssertNil(other.remote.phoneDeviceIdSeen.value, "the other company's device hears nothing")
         }
     }

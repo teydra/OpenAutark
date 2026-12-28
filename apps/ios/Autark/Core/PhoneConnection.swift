@@ -1,5 +1,5 @@
-// Owns: keeping an encrypted channel to EVERY PC of the company that is online (at most PcLinks.cap), each a tunnel through the one
-// meeting-server connection or a direct socket – the phone belongs to the company, not to one PC: it pins every PC it knows (the list
+// Owns: keeping an encrypted channel to EVERY PC of the company that is online (at most PcLinks.cap), each a direct
+// data channel or a direct socket – the phone belongs to the company, not to one PC: it pins every PC it knows (the list
 // grows with phoneUse.attach's answer, UseLink), registers with its company certificate (protocol 2) so the company's unpinned devices
 // serve as the fallback while no pinned PC is online (PhonePairing.order), reconnects at once after the server or a device went away
 // and, when a try fails, with backoff per device – the one waiting rule (Again): the FRONT pace while the app is in front (0.5 s … 2 s,
@@ -12,12 +12,10 @@
 // this connection lives. A better way to the same device never cuts the page: its frames move to the new way (the device answers on
 // its newest channel) and the old one takes nothing new and closes once the calls running on it are answered (Replaced). A phone paired before P5 asks for its certificate once (Enrol); onEnrolled hears the
 // pairing that gives. The direct way: a channel goes straight to the PC whenever one of its addresses answers (Route races them and
-// falls back to the tunnel, the same pinned handshake either way), and it needs no meeting server: the server link is made on a thread of
+// then tries direct WebRTC, the same pinned handshake either way), and it needs no meeting server: the server link is made on a thread of
 // its own, and the known PCs are dialed beside it, also those the server does not list or while it cannot be reached (Known, openDirect);
-// a channel or server link that owes an answer (Probe) ends only once what takes its place stands, or after its full time. A page on the
-// tunnel tries the direct way again on DirectAgain's steps, after check() at once, and asks a device that has no address (another phone) for a port (Door); while the page waits for that answer on a
-// small tunnel, no other device is opened: a silent one would hold the loop, and the page, far longer. Those are the only two ways – no
-// WebRTC on phones (identity-sync §6 answer 4). wakePc() sends a closed PC's wake over the same meeting-server link (Wake).
+// a channel or server link that owes an answer (Probe) ends only once what takes its place stands, or after its full time.
+// Both production ways are direct. Door/DirectAgain cover legacy lower-priority pipes only. Wake uses a one-shot direct channel.
 // onLeft hears that this phone's person left the company on all their devices: from a pinned
 // PC its bare word, from any other device of the company only a leave a pinned PC signed for this phone's key (Proofs.leaves); a closed
 // link never means that. startQuiet() is a connection without entrance and page (LeaveTeller). Ported from relay/PhoneConnection.java.
@@ -637,7 +635,7 @@ public final class PhoneConnection: RelayEvents {
     /// Nothing new since the last pause: a long dial may go on.
     private var undisturbed: Bool { condition.lock(); defer { condition.unlock() }; return !changed && !isStopped }
 
-    /// A channel to `fp`: straight to one of its addresses when one answers, else through the meeting server; `direct`: at these only, and
+    /// A channel to `fp`: straight to one of its addresses when one answers, else by an introduced direct channel; `direct`: at these only, and
     /// with `by` (Door's clock) only until then – the loop stands still meanwhile. Without `by` a page on the tunnel misses nothing, so a
     /// busy PC gets longer. A PC just dialed in vain is not dialed again before its tunnel.
     private func openChannel(_ fp: String, at direct: [String]? = nil, by: Int64? = nil) throws {

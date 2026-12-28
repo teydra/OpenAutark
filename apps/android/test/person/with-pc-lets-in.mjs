@@ -1,8 +1,8 @@
 // The real check of the phone that is in: a PC is the new device with its own code (apps/desktop's MyIdService), and the phone's own code
-// (PersonWithPc.java, on the JDK) lets it in, through the real meeting server's code (services/remote-relay) and in the own network.
+// (PersonWithPc.java, on the JDK) lets it in over WebRTC (introduced by services/remote-relay) and on the local network.
 //
 // usage: node apps/android/test/person/with-pc-lets-in.mjs <java> <classpath> [<repo>]   (see with-pc.mjs)
-// Owns: these joins. Never: a real server, a real network (all on 127.0.0.x), or a key, a number or a digit in what it prints.
+// Owns: these joins. Never: an external server (ICE uses local host addresses), or a key, a number or a digit in what it prints.
 
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -168,7 +168,7 @@ test('the person says no on the phone: the PC hears it, and its next request may
 });
 
 for (const ends of [false, true]) {
-  test(`the server goes after the phone let it in${ends ? ', and the app ends' : ''}: once it is back, the PC gets its list with the same key`, { timeout: 150_000 }, async (t) => {
+  test(`the server and direct channel go after the phone let it in${ends ? ', and the app ends' : ''}: once it is back, the PC gets its list with the same key`, { timeout: 150_000 }, async (t) => {
     const server = await meetingServer(t, { limits: LIMITS });
     const { mobile, number } = await first(t, server.url, await freePort());
     const desk = await fresh(t, server);
@@ -176,6 +176,7 @@ for (const ends of [false, true]) {
     const digits = await digitsOf(desk);
     await rings(mobile);
     assert.deepEqual(await mobile.ask('enterAndStop', { digits }), ok); // written down, and nothing said yet
+    mobile.disconnect();
     await server.close();
     assert.deepEqual(await mobile.ask('goOn'), ok);
     if (ends) await mobile.ask('end');

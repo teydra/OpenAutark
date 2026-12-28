@@ -1,5 +1,5 @@
 // How a linked PC is reached: the address list a PC advertises (merge), the first socket of several
-// dials, and one handshake over the routes in order (direct addresses at once, then a tunnel).
+// dials, and one handshake over the routes in order (direct addresses at once, then direct WebRTC).
 // Owns: seenText, mergeAddresses with addressesPatch (what a linked PC's device.addresses changes), waysTo (the routes to a linked PC, and what came of each), firstOpen, openChannel, the MeshMeeting and MeshCompany shapes. Never: stores anything, retries, or knows
 // the mesh's links – devices/mesh.ts decides what to do with the channel or the refusal.
 
@@ -23,8 +23,8 @@ export interface MeshMeeting {
   /** 18.11.2026: a WebRTC data channel straight to that PC, agreed on through the server (rendezvous/pc-rtc.ts);
    * undefined when there is no try now (off, failed lately, not there). */
   rtc?(device: DeviceRecord): Promise<SocketLike> | undefined;
-  /** A tunnel through the server – the last fallback; undefined when that PC is not there. */
-  tunnel(device: DeviceRecord): Promise<SocketLike> | undefined;
+  /** Deprecated; ignored even if a legacy hook is supplied. */
+  tunnel?(device: DeviceRecord): Promise<SocketLike> | undefined;
   /** 16.1.4: that PC has other addresses, or (no device) the network here changed: a WebRTC try that failed may work now. */
   fresh?(device?: DeviceRecord): void;
 }
@@ -80,7 +80,7 @@ export function addressesPatch(record: Pick<DeviceRecord, 'addresses' | 'caps'>,
   };
 }
 
-/** The route a link came over (7-2.4): straight to an address, a WebRTC channel, or the meeting server's tunnel. */
+/** The route a link came over (7-2.4): straight to an address or a direct WebRTC channel. */
 export type Via = NonNullable<Device['via']>;
 
 /** The routes to a linked PC in the order they are tried (openChannel), and what came of them. */
@@ -113,11 +113,11 @@ function whyOf(error: unknown): string {
 
 /**
  * Direct first: every address that PC told, in its pairing or over a link (one after the other in quick steps, firstOpen), then
- * WebRTC agreed on through the meeting server, then – with `tunnel` – the tunnel through it. B-087: never this PC's `own`
+ * WebRTC agreed on through the meeting server, without any server data path. B-087: never this PC's `own`
  * addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this
  * PC itself first, and the real socket would close as the loser.
  */
-export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, tunnel: boolean): Ways {
+export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, _legacyFallback?: boolean): Ways {
   const mine = new Set(own.filter(validAddress).map(originOf));
   const direct = [...new Set(record.addresses)].filter((address) => validAddress(address) && !mine.has(originOf(address)));
   const routes: Ways['routes'] = [], lost: string[] = [];
@@ -135,7 +135,6 @@ export function waysTo(record: DeviceRecord, own: readonly string[], dial: (addr
     lost.push('webrtc: not now');
     return Promise.reject(new Error('no direct path'));
   });
-  if (tunnel) routes.push(() => { next('tunnel'); return meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
   return { routes, way: () => way, dialed: () => dialed, tried: (linked) => [...lost, ...(opened ? [`${opened}: ${linked ? 'linked' : 'not taken'}`] : [])].join(', ') };
 }
 
@@ -151,7 +150,7 @@ export async function firstOpen(opens: Array<() => Promise<SocketLike>>): Promis
 /**
  * Opens the routes in order and runs the handshake on the first socket that opens. `refused`: a
  * socket closed with an explicit refusal before answering the handshake. A close without a code
- * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
+ * (including a broken channel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
  * refused with a reason said (RefusedError), at most one each, in their order. Nobody has checked it, so it does not count
  * as `refused` by itself, and every other route is still tried: a wrong device may answer at an old address.
  */
@@ -170,7 +169,7 @@ export async function openChannel(
     let answered = false;
     let closedUnanswered = false;
     socket.onMessage(() => { answered = true; });
-    // Only an explicit refusal (4003) stops retries; tunnels without close codes can fail in transit.
+    // Only an explicit refusal (4003) stops retries; connections without close codes can fail in transit.
     socket.onClose((code) => { if (!answered && code === REFUSED_CLOSE) closedUnanswered = true; });
     try {
       const channel = await connectSecure(socket, signer, fingerprint);

@@ -314,7 +314,7 @@ export class Company {
   }
 
   /** What the meeting server is told (§3.3): the certificate, the users this device answers for, removed fingerprints. */
-  relay(): { cert?: Cert; users: number[]; removed: string[] } {
+  relay(): { cert?: Cert; users: number[]; removed: string[]; shifted?: true } {
     const numbers = this.deps.numbers();
     const self = numbers?.self(); // an error goes to who asks: "no certificate" would be an answer the server believes (5.1.9)
     const cert = self && this.keys.has() ? this.certFor(self.device, self.user, this.selfKey) : undefined;
@@ -324,7 +324,7 @@ export class Company {
     const removed = new Set(this.state.said().filter((removal) => !back(removal)).map((removal) => fingerprintOf(fromB64url(removal.key))));
     // a phone paired again under its key keeps its old row, removed: the key is in use, so it is not one that left
     for (const device of numbers?.devices({ withRemoved: true }) ?? []) if (device.removedAt !== undefined && device.key && !listedDevice(numbers!, device.key) && !endedLate(this.deps.db, numbers!, device.key)) removed.add(fingerprintOf(fromB64url(device.key)));
-    return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
+    return { ...(cert ? { cert } : {}), ...(this.keys.shifted() && { shifted: true }), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 
   /** Removes the device with key `key` everywhere: signed here (any device of the company), applied, passed to every link. */
@@ -367,14 +367,14 @@ export class Company {
   }
 
   /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */
-  async newCompanyId(): Promise<string> {
+  async newCompanyId(): Promise<string | undefined> {
     const numbers = this.deps.numbers();
     const refusal = numbers ? mayLead(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     await this.keys.ready(); // 5.1.7: the next generation counts from the stored key, loaded or not (keys.make)
     await this.keys.make();
     this.broadcast();
-    return this.keys.companyId()!;
+    return this.keys.companyId(); // a new-format replacement still needs its own reservation
   }
 
   /** The device switch "Agents may work on this device" for row id `ref` (`on`: agents off there; 17.12.2026). It always

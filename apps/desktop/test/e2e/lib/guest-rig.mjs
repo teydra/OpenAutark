@@ -47,8 +47,12 @@ export const watchPeers = () => {
   window.testPeers = [];
   window.RTCPeerConnection = class extends Peer { constructor(...args) { super(...args); window.testPeers.push(this); } };
 };
-/** What a page's open connections decoded so far: one entry per connection. */
-export const received = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected').map(async (peer) => {
+/** The waiting room needs exactly one control channel, and no media. */
+export async function waitingForAdmission(page) {
+  assert.deepEqual(await page.evaluate(() => window.testPeers.map(peer => [peer.sctp?.state, peer.getTransceivers().length])), [['connected', 0]]);
+}
+/** Only the media connections: the separate guest control channel never decodes sound or pictures. */
+export const received = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected' && peer.getTransceivers().length).map(async (peer) => {
   const sum = { audio: 0, energy: 0, frames: 0, width: 0 };
   for (const one of (await peer.getStats()).values()) {
     if (one.type !== 'inbound-rtp') continue;

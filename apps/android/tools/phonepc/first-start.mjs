@@ -71,7 +71,7 @@ async function main() {
   const page = (expression) => phone.page.eval(expression);
   const has = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.getClientRects().length > 0)`);
   const text = (selector) => page(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`);
-  const { screen, at: waitFor, choose, newCompany, accept, create, companyFor, leaving } = picker(phone);
+  const { screen, at: waitFor, choose, newCompany, accept, submitUser, create, companyFor, leaving } = picker(phone);
   const stands = async (name, ms) => { await waitFor(name, ms); return new URL(await page('location.href')); };
   const select = async (name, number) => {
     await stands('who');
@@ -283,9 +283,7 @@ async function main() {
     await sleep(2000);
     await stands('who', 1000); // the link leads there once
     await choose(NEW_USER);
-    await stands('create');
-    await phone.write('.first-run-field input', NAME);
-    await phone.tap('button', 'Create user');
+    await leaving(() => submitUser(NAME));
     await yes(async () => {
       const words = phone.words(await phone.onScreen());
       return words.includes('Enter ID') && words.includes('A link filled this in.');

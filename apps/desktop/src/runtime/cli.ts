@@ -160,12 +160,12 @@ async function main(): Promise<void> {
   const name = arg('name')?.trim().slice(0, 60);
   if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
   if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
-  await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
+  const hasKey = await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
   const founder = own && keyed && process.argv.includes('--founder-in') ? readFounder((await keyed.next()).value) : undefined;
   const company = own ? await startOwn({ s: runtime.services, remote, founder }) : remote.ids().companyId ?? null;
   // Awake only while agents work (day/keep-awake.ts): "awake all day on mains" is a PC's default, and the runtime cannot see
   // here that the phone runs on battery. Before the join, so a person's later choice stands.
-  if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
+  if (!own && !hasKey && !company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
   const log = (text: string) => console.error(text);
   // Everything here opened with the app's key, so the file an earlier start kept the same key in has done its work.
   try { if (key && dropKeyFile(path.resolve(dataDir), key)) log('[own] the key file is gone, the app keeps the key'); }

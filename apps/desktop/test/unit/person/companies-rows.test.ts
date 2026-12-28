@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { b64url, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { Book, MAX_TIES } from '../../../src/runtime/person/companies/book.ts';
-import { companiesHere, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
+import { companiesHere, companiesToOffer, digestOf, rowsOf, said, type Row } from '../../../src/runtime/person/companies/rows.ts';
 import { companyBegins, PersonCompanies, ROUND_MS } from '../../../src/runtime/person/companies/start.ts';
 import { finishTie, halfTie, tieOf } from '../../../src/runtime/person/companies/ties.ts';
 import { writeFollowMark } from '../../../src/runtime/remote/follow-folders.ts';
@@ -68,6 +68,21 @@ test('only stored companies of this user: not another user, a home, a removed co
   assert.equal(local(undefined), 'here');
   assert.deepEqual(Object.keys(here.rows[0]!).sort(), ['key', 'name', 'state']);
   assert.deepEqual(companiesHere(app, BEN).rows, [], 'not even through a window of another user');
+});
+
+test('a pending company stays held locally but only a confirmed offer carries the shifted marker', (t) => {
+  const { dataDir, app } = profile(t);
+  const pub = held(dataDir);
+  using db = new DatabaseSync(path.join(dataDir, DB_FILE));
+  const set = db.prepare("UPDATE kv SET value=? WHERE ns='company' AND key='key'");
+  set.run(JSON.stringify({ pub, shifted: true }));
+  assert.equal(companiesHere(app, ANNA).current, pub);
+  assert.deepEqual(companiesToOffer(app, ANNA).rows, []);
+  set.run(JSON.stringify({ pub, shifted: true, confirmed: true }));
+  const offered = companiesToOffer(app, ANNA).rows;
+  assert.equal(offered[0]?.shifted, true);
+  assert.deepEqual(rowsOf(offered), offered);
+  assert.equal(rowsOf([{ ...offered[0], shifted: 1 }]), undefined);
 });
 
 const picture = 'data:image/png;base64,QQ==';

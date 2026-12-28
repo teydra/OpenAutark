@@ -41,6 +41,7 @@ public enum ConnectionAddress {
         let parts = tail.split(separator: "#", omittingEmptySubsequences: false).map { String($0) }
         if parts.count == 1 && onlyDigits(tail) { return PairCode(digits: try digits(tail)) }
         guard parts.count == 2, isKey(parts[0]), let nine = try? digits(parts[1]) else { throw incomplete }
+        if Crypto.shiftedCompanyId(nine), !Crypto.matchesCompany(parts[0], code: nine) { throw incomplete }
         return PairCode(digits: nine, company: parts[0])
     }
 
@@ -100,7 +101,7 @@ public enum ConnectionAddress {
         let ways = text.hasPrefix(shown) ? [false, true] : [true, false]
         let numbers = ways.compactMap { number(added(text, to: shown, inFront: $0)) }, nines = numbers.filter { $0.count == 9 }
         if numbers.isEmpty { return nil }
-        return nines.first(where: Crypto.codeOk) ?? nines.first ?? (all.count > 9 ? nil : all)
+        return nines.first(where: Crypto.pairingCode) ?? nines.first ?? (all.count > 9 ? nil : all)
     }
 
     /// What stands in text and not in shown: behind the part both begin with, or, inFront, before the part both end with.
@@ -147,7 +148,7 @@ public enum ConnectionAddress {
         let digits = text.filter { !$0.isWhitespace && $0 != "-" }
         if digits.isEmpty || !digits.allSatisfy({ $0.isASCII && $0.isNumber }) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
         if digits.count != 9 { throw AutarkError("A code has 9 digits.") }
-        if !Crypto.codeOk(digits) { throw AutarkError("This code has a typo. Check the digits.") }
+        if !Crypto.pairingCode(digits) { throw AutarkError("This code has a typo. Check the digits.") }
         return digits
     }
 

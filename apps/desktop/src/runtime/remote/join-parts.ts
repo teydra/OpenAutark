@@ -9,7 +9,7 @@ import type { RemoteOutgoing } from '../../shared/model/remote.ts';
 import { b64url } from '../../shared/bytes.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { maskedDigits } from '../../shared/text/device-label.ts';
-import { certOk, companyIdOf, isInvite, personalIdOf, readInvite, readPairCode, type InviteCode } from '../../shared/company/index.ts';
+import { certOk, companyIdMatches, isInvite, personalIdOf, readInvite, readPairCode, type InviteCode } from '../../shared/company/index.ts';
 import { workingFirst, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { FindBy, Proven } from './find.ts';
 import type { Meaning, Timers } from './requests.ts';
@@ -82,7 +82,7 @@ export function readTarget(text: string): { code: string; by: FindBy; invite?: I
 export async function provesCode(cert: unknown, pub: string, code: string, meaning: Meaning): Promise<string | undefined> {
   const proof = await certOk(cert, pub);
   if (!proof) return undefined;
-  const ok = meaning.kind === 'company' ? (await companyIdOf(proof.company)) === code : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
+  const ok = meaning.kind === 'company' ? await companyIdMatches(proof.company, code) : meaning.user !== undefined && (await personalIdOf(proof.company, meaning.user)) === code;
   return ok ? proof.company : undefined;
 }
 

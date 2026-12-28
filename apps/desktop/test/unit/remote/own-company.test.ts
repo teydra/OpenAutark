@@ -1,5 +1,5 @@
 // 2.1.101 (23.12.2026): a company that lives only on a phone (remote/own-company.ts), in a real runtime on a temporary data
-// folder – its key and Company ID are there after the first start, the phone that runs it gets its place with no code and no
+// folder – its key is there on the first offline start, the phone that runs it gets its place with no code and no
 // Accept, the same place again after a restart, and only this device can dial the listener.
 
 import { after, test } from 'node:test';
@@ -98,8 +98,9 @@ test('a phone alone: the company at the first start, its phone linked, the same 
   await startOwn({ ...running, founder: { name: 'Someone else', company: 'Different' } });
   assert.equal(running.s.settings.get().profile.name, 'Ava');
   assert.equal(running.s.settings.get().profile.company, 'Example');
-  assert.ok(companyId);
-  assert.equal(running.remote.ids().companyId, companyId);
+  assert.equal(companyId, null, 'offline: the local company exists without a public number');
+  assert.equal(running.remote.ids().companyId, undefined);
+  assert.equal(running.kv.get<{ shifted?: boolean }>('company', 'key')?.shifted, true);
   assert.ok(isSetUp(running.s));
   assert.deepEqual([running.s.settings.get().onboarding.step, running.s.settings.get().onboarding.completed], ['ai', false]);
   assert.equal(running.s.settings.get().preferences.keepPcAwake, false);

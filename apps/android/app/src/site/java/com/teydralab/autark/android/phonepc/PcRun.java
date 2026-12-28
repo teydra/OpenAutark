@@ -35,6 +35,8 @@ final class PcRun {
         String key() throws IOException;
         /** Optional second private line for --founder-in. */
         default String founder() { return null; }
+        /** This run started with --own: even without a confirmed number it has a company. */
+        default boolean own() { return false; }
         Process start() throws IOException;
         void stop(Process process);
         /** Ends the Linux programs of a start that is over: when Android ends proot alone, what ran in it stays and counts against its limit. */
@@ -338,7 +340,7 @@ final class PcRun {
                 default: why = value;
             }
         }
-        if (asked && company == null) {
+        if (asked && company == null && !machine.own()) {
             String now;
             synchronized (this) { now = code; }
             if (now == null) return new End(Why.CODE, true, 0, 0, null);

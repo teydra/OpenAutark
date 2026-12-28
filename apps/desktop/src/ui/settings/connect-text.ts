@@ -19,7 +19,7 @@ import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
 import { isPersonNumber } from '../../shared/person/proof.ts';
 import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
-import { pairText, readPairCode } from '../../shared/company/codes.ts';
+import { isNewCompanyId, pairText, readPairCode } from '../../shared/company/codes.ts';
 import { fileSize } from '../lib/format.ts';
 import type { PushStatus } from '../pwa/install.ts';
 import { pcTitle } from './place.ts';
@@ -61,7 +61,7 @@ export function readCode(value: string, inMenu = false): { code?: string; proble
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
   if (digits.length > 9) return { problem: 'A code has 9 digits' };
-  if (validRemoteId(digits)) return { code: digits };
+  if (validRemoteId(digits) || isNewCompanyId(digits)) return { code: digits };
   return { problem: inMenu && isPersonNumber(digits) ? MY_ID_NUMBER : 'A digit is off – check the code' };
 }
 

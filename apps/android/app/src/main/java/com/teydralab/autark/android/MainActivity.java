@@ -1283,7 +1283,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void fullVersion() { PhoneUseUpgrade.begin(this, updates::step); }
 
-    @Override public void offerAdd(String key, String join) { if (join == null) offers.add(key); else offers.join(key, join); }
+    @Override public void offerAdd(String key, String join, boolean shifted) { if (join == null) offers.add(key); else offers.join(key, join, shifted); }
 
     /** Stanislaus 21.12.2026: the company list's Delete…, confirmed on the page (NativePort 'leave' – the page's question was
      *  the yes, so no second one here). Not `all`: deleteHere, except for a company that lives on this phone: that delete ends it, so the app asks. "Remove … from …", all my devices: the company comes to the front

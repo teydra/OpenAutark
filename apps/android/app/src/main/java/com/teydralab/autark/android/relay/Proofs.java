@@ -74,14 +74,14 @@ public final class Proofs {
     static Cert proves(Map<String, Object> entry, String pub, String code) {
         Cert cert = cert(entry.get("cert"), pub);
         if (cert == null) return null;
-        if (Crypto.companyId(cert.company).equals(code)) return cert;
+        if (Crypto.companyMatches(cert.company, code)) return cert;
         long as = n(entry.get("as"));
         return as > 0 && Crypto.personalId(cert.company, as).equals(code) ? cert : null;
     }
 
     /** True when `cert` proves `code` with the meaning the answering device named: 'company' (its Company ID) or 'personal' (user's Personal ID). */
     static boolean means(Cert cert, String code, String kind, long user) {
-        if ("company".equals(kind)) return Crypto.companyId(cert.company).equals(code);
+        if ("company".equals(kind)) return Crypto.companyMatches(cert.company, code);
         return "personal".equals(kind) && user > 0 && Crypto.personalId(cert.company, user).equals(code);
     }
 

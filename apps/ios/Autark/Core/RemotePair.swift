@@ -24,7 +24,7 @@ public final class RemotePair {
     /// A long grant comes in pieces (requests.ts GRANT_PART, 11,000 characters); openGrant takes 400,000 characters.
     private static let partsMax = 37
     /// One piece is asked for this often at least, and for a minute: that long the other device holds it (request-limits.ts heldUntil).
-    /// Past its burst the meeting server lets one request through every 2 s.
+    /// Pairing.discovery paces the single-use introductions separately, even on a new socket.
     private static let partTries = 4
     var partMs: Int64 = 60_000
     var partPause: TimeInterval = 2.5
@@ -86,6 +86,7 @@ public final class RemotePair {
         public let person: String
         /// The key of the company whose certificate answered: the grant has to be this company's.
         let companyKey: String
+        let lookup: String
         /// When the other device's request is over, with the minute for its last answer (Clock.steadyMs).
         let ends: Int64
         let session: String
@@ -95,13 +96,13 @@ public final class RemotePair {
         var named = false
         var fresh = false
 
-        init(code: String, types: Bool, last: String?, pc: JSONObject, kind: String, user: Int, company: String, person: String, companyKey: String, ends: Int64, session: String, key: Bytes, transcript: Bytes) {
+        init(code: String, types: Bool, last: String?, pc: JSONObject, kind: String, user: Int, company: String, person: String, companyKey: String, lookup: String, ends: Int64, session: String, key: Bytes, transcript: Bytes) {
             self.code = code; self.types = types; self.last = last
             let name = Membership.label(Json.str(pc, "name"))
             self.pcName = name.isEmpty ? "Device" : name
             self.pcDeviceId = Json.str(pc, "id")
             self.kind = kind; self.user = user; self.company = company; self.person = person
-            self.companyKey = companyKey; self.ends = ends; self.session = session; self.key = key; self.transcript = transcript
+            self.companyKey = companyKey; self.lookup = lookup; self.ends = ends; self.session = session; self.key = key; self.transcript = transcript
         }
 
         /// "Joining Teydra Lab as Ana's device" (a My ID, or a Company ID with someone who is there), "… as Ana" (a new one) or "… as a new person" (nobody named).
@@ -222,7 +223,7 @@ public final class RemotePair {
             throw AutarkError("The other device could not prove its identity – or one of the two runs an older Autark: update both.")
         }
         let asked = Asked(code: RemotePair.code(t: t, na: na, nb: nb), types: types, last: last, pc: pc, kind: kind, user: user, company: Membership.label(Json.str(first, "company")),
-                     person: kind == "personal" ? Membership.label(Json.str(first, "person")) : person, companyKey: cert.company, ends: from + limitMs,
+                     person: kind == "personal" ? Membership.label(Json.str(first, "person")) : person, companyKey: cert.company, lookup: code, ends: from + limitMs,
                      session: session, key: key, transcript: t)
         asked.named = names && second["named"] as? Bool == true
         asked.fresh = names && fresh
@@ -311,7 +312,7 @@ public final class RemotePair {
             guard let company = Membership.of(grant, myPub: Crypto.b64url(Crypto.ed25519Public(seed: seed))) else {
                 throw AutarkError("The company's answer is not for this phone – update Autark on both devices.")
             }
-            guard company.companyPub == asked.companyKey else {
+            guard company.companyPub == asked.companyKey, asked.kind != "company" || company.companyId == asked.lookup else {
                 throw AutarkError("The answer is from another company than the one you asked for. Nothing was added.")
             }
             guard let deviceId = (grant["phone"] as? JSONObject).flatMap({ Json.str($0, "deviceId") }) else { throw AutarkError("Update Autark on the other device.") }

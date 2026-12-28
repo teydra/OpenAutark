@@ -6,6 +6,10 @@
 package com.teydralab.autark.android.person;
 
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.Pipe;
+import java.util.concurrent.ForkJoinPool;
+import java.util.HashSet;
+import java.util.Set;
 import com.teydralab.autark.android.relay.RelayLink;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -23,27 +27,59 @@ final class ServerFinds {
     ServerFinds(Supplier<RelayLink> link, Timers timers, ServerTalks.Ear ear) {
         this.link = link;
         this.timers = timers;
-        this.talks = new ServerTalks(frame -> { RelayLink now = link.get(); if (now != null) now.talk(frame); }, ear);
+        this.talks = new ServerTalks(timers, ear);
     }
 
     void find(String number, JoinFinds.Answer then) {
         answered(now -> now.findPerson(number), then::no, reply -> {
             Found found = Found.in(reply, number, Signatures::fits);
-            if (found == null) then.nobody(); else then.found(found, JoinRequest.By.SERVER, this::ask);
+            if (found == null) { then.nobody(); return; }
+            RelayLink on = link.get();
+            Set<String> used = new HashSet<>();
+            long at = System.nanoTime();
+            then.found(found, JoinRequest.By.SERVER, (fp, first, answer) -> {
+                if (on == link.get() && used.add(fp) && System.nanoTime() - at < 50_000_000_000L) {
+                    ask(fp, first, answer);
+                    return;
+                }
+                // A find grant is single-use, socket-bound and short-lived. Only the original key and box may answer.
+                answered(now -> now.findPerson(number), answer::no, again -> {
+                    Found next = Found.in(again, number, Signatures::fits);
+                    if (next != null && found.root.equals(next.root)) {
+                        for (Found.Device before : found.devices) for (Found.Device after : next.devices) {
+                            if (fp.equals(before.fp) && before.pub.equals(after.pub) && before.box.equals(after.box)) {
+                                ask(fp, first, answer);
+                                return;
+                            }
+                        }
+                    }
+                    answer.no(JoinWords.UNAVAILABLE, 0);
+                });
+            });
         });
     }
 
-    /** `asked`, `ask`, `say`, `end` or `full` from the server (RelayLink.Person.talks). */
-    void frame(Map<String, Object> frame) { talks.frame(frame); }
+    Pipe wrap(Pipe raw) {
+        return raw == null ? null : new Apart(raw, timers, ForkJoinPool.commonPool(), () -> {});
+    }
 
-    /** The connection ended, and every talk with it. */
+    void incoming(Pipe raw, String fp, String src, byte[][] box, Consumer<Pipe> linked) { talks.incoming(wrap(raw), fp, src, box, linked); }
+
     void dropped() { talks.dropped(); }
 
     private void ask(String fp, JoinRequest.First first, JoinRequest.Reply then) {
-        answered(now -> now.askPerson(fp, first.e, first.c, first.scanned), then::no, reply -> {
-            JoinTalk talk = talks.talk(reply.get("id"));
-            if (talk == null) then.no(JoinWords.UNAVAILABLE, 0); else then.talk(talk);
-        });
+        RelayLink now = link.get();
+        if (now == null) { then.no(JoinWords.UNAVAILABLE, 0); return; }
+        CompletableFuture<Map<String,Object>> opening = now.openJoin(fp, raw -> {
+            if (link.get() != now || raw == null) {
+                if (raw != null) raw.close();
+                then.no(JoinWords.UNAVAILABLE, 0);
+                return;
+            }
+            talks.ask(wrap(raw), first, then);
+        }, (code,wait) -> then.no(ServerTalks.refusal(code), wait));
+        Object timer = timers.set(() -> opening.cancel(false), Meeting.OPEN_MS);
+        opening.whenComplete((reply,error) -> timers.clear(timer));
     }
 
     /** One of the two, once. An answer that does not come in time counts as none. */

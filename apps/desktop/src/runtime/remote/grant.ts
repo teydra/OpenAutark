@@ -52,6 +52,7 @@ type GrantDevice = RowDevice & { addresses?: unknown };
 export function joinRefusal(db: Db, company: Pick<Company, 'keys'>): string | undefined {
   const linked = new DevicesRepo(db).list().some((record) => !record.self && record.status !== 'revoked');
   const id = company.keys.companyId() ?? company.keys.storedCompanyId(); // 5.1.7: a stored key counts while the keychain is slow
+  if (linked && !id && (company.keys.has() || company.keys.stored())) return 'This device is in a company already. To join another, use "+" in the profile menu.';
   return linked && id ? `This device is in a company already (Company ID ${id}). To join another, use "+" in the profile menu.` : undefined;
 }
 

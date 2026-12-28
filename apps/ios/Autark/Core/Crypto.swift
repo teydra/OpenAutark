@@ -135,6 +135,26 @@ public enum Crypto {
     /// The Company ID of a company key (raw Ed25519 public key, base64url): the Remote ID of its fingerprint.
     public static func companyId(_ companyPub: String) -> String { remoteId(fingerprint(fromB64url(companyPub) ?? [])) }
 
+    /// Only newly reserved companies use +2; a personal number (+5) belongs to a separate protocol.
+    static func shiftedCompanyId(_ digits: String) -> Bool {
+        let bytes = Array(digits.utf8)
+        return bytes.count == 9 && bytes.allSatisfy { $0 >= 48 && $0 <= 57 }
+            && (luhn(String(digits.prefix(8))) + 2) % 10 == Int(bytes[8]) - 48
+    }
+
+    static func pairingCode(_ digits: String) -> Bool { codeOk(digits) || shiftedCompanyId(digits) }
+
+    static func companyId(_ companyPub: String, shifted: Bool) -> String {
+        if !shifted { return companyId(companyPub) }
+        guard let raw = fromB64url(companyPub), raw.count == 32, b64url(raw) == companyPub else { return "" }
+        let payload = String(codeOf("wf-company-id-v2|" + fingerprint(raw)).prefix(8))
+        return payload + String((luhn(payload) + 2) % 10)
+    }
+
+    static func matchesCompany(_ pub: String, code: String) -> Bool {
+        !code.isEmpty && companyId(pub, shifted: shiftedCompanyId(code)) == code
+    }
+
     /// The Personal ID ("My ID") of user `n` in the company with this key.
     public static func personalId(_ companyPub: String, _ n: Int) -> String { codeOf("wf-personal-id-v1|\(companyPub)|\(n)") }
 

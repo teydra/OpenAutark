@@ -42,6 +42,7 @@ import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
+import { markNewCompany } from './company/keys.ts';
 import { companyBegins, homeSteps } from './onboarding/home-steps.ts';
 import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
@@ -136,7 +137,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreMs = Date.now() - coreAt;
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
-  const { prepare, begin } = homeSteps(s, startHome(s, startOwed(s)));
+  const recoveringStart = startOwed(s);
+  if (recoveringStart) markNewCompany(s.db); // the network may make the first key before resumeStart runs
+  const { prepare, begin } = homeSteps(s, startHome(s, recoveringStart));
   if (userHomes.on && probeShells) prepare('shells', probeShells);
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;

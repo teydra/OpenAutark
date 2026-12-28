@@ -50,14 +50,15 @@ public enum Proofs {
     /// ID of that key, or the Personal ID of the user `as` the device answers for; else nil (a device from before).
     static func proves(_ entry: JSONObject, pub: String?, code: String) -> Cert? {
         guard let pub = pub, let cert = cert(entry["cert"], key: pub) else { return nil }
-        if Crypto.companyId(cert.company) == code { return cert }
+        if Crypto.shiftedCompanyId(code), entry["as"] != nil || entry["chain"] != nil || entry["root"] != nil { return nil }
+        if Crypto.matchesCompany(cert.company, code: code) { return cert }
         let answersFor = n(entry["as"])
         return answersFor > 0 && Crypto.personalId(cert.company, answersFor) == code ? cert : nil
     }
 
     /// True when `cert` proves `code` with the meaning the answering device named: 'company' (its Company ID) or 'personal' (the user's Personal ID).
     static func means(_ cert: Cert, code: String, kind: String?, user: Int) -> Bool {
-        if kind == "company" { return Crypto.companyId(cert.company) == code }
+        if kind == "company" { return Crypto.matchesCompany(cert.company, code: code) }
         return kind == "personal" && user > 0 && Crypto.personalId(cert.company, user) == code
     }
 

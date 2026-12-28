@@ -25,7 +25,7 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyAnswers, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { heldKey, sameName, storedPerson } from './company-keys.ts';
+import { heldKey, offeredKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
 import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { loadRows, retryOf } from './load-rows.ts';
@@ -71,10 +71,10 @@ const isKey = (value: unknown): value is string => typeof value === 'string' && 
 
 /** An offer from another PC, every field checked; `on` is that PC's name in this one's own list. */
 function readOffer(value: unknown, on: string): Offer | undefined {
-  const { key, name, icon, ask, code } = (value ?? {}) as Partial<Record<keyof Offer, unknown>>;
+  const { key, name, icon, ask, code, shifted } = (value ?? {}) as Partial<Record<keyof Offer, unknown>>;
   if (!isKey(key) || typeof name !== 'string' || !name.trim()) return undefined;
   return {
-    key, name: name.trim().slice(0, 80), on, ...(typeof icon === 'string' && icon.length <= ICON_MAX && ICON.test(icon) ? { icon } : {}),
+    key, ...(shifted === true ? { shifted: true as const } : {}), name: name.trim().slice(0, 80), on, ...(typeof icon === 'string' && icon.length <= ICON_MAX && ICON.test(icon) ? { icon } : {}),
     ...(ask === true ? { ask: true as const, ...(typeof code === 'string' && /^\d{9}$/.test(code) ? { code } : {}) } : {}),
   };
 }
@@ -253,16 +253,16 @@ export class AccountOffers {
   /** The other companies of this local profile here, each as it stands with that device; one that does not run or gives no answer is offered when it is the same person's, and looks at the tap. */
   private async local(device: Asking): Promise<Offer[]> {
     const { app, numbers } = this.deps.here();
-    const { read = heldKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
+    const { read, person: whose = storedPerson, runs = companyRuns } = this.deps;
     const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
     const mine = person ? siblings(app) : undefined;
     if (!mine || !person) return [];
     const pictured = withPictures(app, mine.others.slice(0, OFFERS_MAX));
     const offers = await Promise.all(pictured.map(async (entry): Promise<Offer | undefined> => {
       const dir = dirOf(app, entry);
-      const key = read(dir);
-      if (!isKey(key)) return undefined;
-      const offer: Offer = { key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
+      const source = read ? { key: read(dir) } : offeredKey(dir);
+      if (!source || !isKey(source.key)) return undefined;
+      const offer: Offer = { ...source, key: source.key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
       const stands = runs(dir) ? await this.standing(entry, mine.own.folder, person, device) : 'silent';
       if (stands === 'silent') return sameName(whose(dir) ?? '') === sameName(person) ? offer : undefined;
       return stands && (stands.as === 'tap' ? offer : { ...offer, ask: true, ...(stands.code ? { code: stands.code } : {}) });

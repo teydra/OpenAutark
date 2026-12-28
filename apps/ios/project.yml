@@ -1,6 +1,10 @@
 # The Autark iPhone app (apps/ios). Generated into Autark.xcodeproj by XcodeGen (`brew install xcodegen && xcodegen generate`);
-# the project file is never committed. Swift 5 language mode, iOS 17, Apple frameworks only.
+# the project file is never committed. Swift 5 language mode, iOS 17, WebRTC linked by the app only.
 name: Autark
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 159.0.0
 options:
   bundleIdPrefix: com.teydralab
   deploymentTarget:
@@ -54,6 +58,7 @@ targets:
         optional: true
     dependencies:
       - target: AutarkCore
+      - package: WebRTC
       # wave 2: the Live Activity / Lock Screen widgets / Control Center buttons, and "Share to Autark" (embedded in PlugIns)
       - target: AutarkWidgets
       - target: AutarkShare
@@ -86,8 +91,8 @@ targets:
         NSPhotoLibraryUsageDescription: Autark reads your newest screenshot when you ask to preview or send it.
         NSFaceIDUsageDescription: Autark uses Face ID to confirm that you can send a draft from this iPhone.
         NSSupportsLiveActivities: true
-        # Direct addresses only (the company's devices name them; no Bonjour, so no NSBonjourServices): refused, the app goes through the meeting server.
-        NSLocalNetworkUsageDescription: Autark connects directly to a device of your company when it is on the same network (Wi-Fi at home or the office), which is faster. Without this the app still reaches your company through Autark's meeting server.
+        # Direct addresses only (the company's devices name them; no Bonjour, so no NSBonjourServices).
+        NSLocalNetworkUsageDescription: Autark needs local network access to connect directly to your company’s devices on the same Wi-Fi. Without access, some devices may be unreachable.
         # The web view loads the app's own page from http://127.0.0.1:<port> (the local entrance) and the direct way dials ws:// to local addresses:
         # local networking only, nothing broader (no NSAllowsArbitraryLoads) – the link's own encryption carries the data.
         NSAppTransportSecurity:

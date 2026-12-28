@@ -1,8 +1,8 @@
 // A phone app (apps/android, apps/ios) reaches this PC like a linked PC: by its key, with no VPN – directly on the peer
-// listener's /peer/phone (http/peer.ts) whenever one of this PC's addresses answers, else through a tunnel at the
+// listener's /peer/phone (http/peer.ts) whenever one of this PC's addresses answers, else on direct WebRTC after an introduction by the
 // meeting server. It pairs with the one pairing flow (runtime/remote). Over either way the usual pinned-key handshake
 // runs, then the channel carries the one frame set of every link (shared/link/frames.ts) through the phones island
-// (devices/phones: one RPC connection per phone with the scope its row gives, no token). Phones have no WebRTC.
+// (devices/phones: one RPC connection per phone with the scope its row gives, no token).
 // Only the key of an accepted phone (or one its signed row admits) whose row gives it a scope here gets a channel; any
 // other key is refused in the handshake (4003). The key is checked again at auth; a removed phone's channels end after
 // the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
@@ -201,6 +201,7 @@ export class PhoneBridge {
       measured.close(REFUSED_CLOSE, 'unknown device');
       throw new Error('The phone was removed, or its door closed, during the handshake');
     }
+    (socket as { trusted?: () => void }).trusted?.();
     if (channel.peerVersion.p < FRAMES_PROTOCOL) { // a phone app older than this PC links with: it hears why, then updates
       this.deps.log.info('phone app too old for this PC: it has to update', { deviceId: channel.peerId, protocol: channel.peerVersion.p, ...(channel.peerVersion.app ? { app: channel.peerVersion.app } : {}) });
       const app = this.deps.version?.();

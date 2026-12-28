@@ -203,7 +203,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },
-    relay: { state: () => devices.meeting.state(), media: () => devices.meeting.mediaRelay() }, // the meeting server
+    relay: { state: () => devices.meeting.state() }, // the meeting server
     door: devices.door,
     ui: new StaticFiles(options.staticDir), // the `wf` helper of ```app frames (blocks.sandboxDoc)
   };

@@ -7,34 +7,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { acceptSecure, connectSecure } from '../../../src/runtime/devices/channel.ts';
-import { MAX_BUFFERED, MAX_EARLY, PIECE, RtcSocket, type DataChannelLike } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
+import { MAX_BUFFERED, MAX_EARLY, PIECE, type RtcSocket } from '../../../src/runtime/devices/rendezvous/rtc-socket.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fakeHost, memoryDb } from '../devices/fakes.ts';
-
-interface FakeChannel extends DataChannelLike { bufferedAmount: number; sent: Array<string | Buffer>; deliver(data: string | Buffer): void; closed: boolean; peer?: FakeChannel }
-
-function fakeChannel(): FakeChannel {
-  const messages: Array<(data: string | Buffer) => void> = [];
-  const states: Array<(state: string) => void> = [];
-  const channel: FakeChannel = {
-    bufferedAmount: 0, sent: [], closed: false,
-    send(data) { channel.sent.push(data); if (channel.peer) { const copy = typeof data === 'string' ? data : Buffer.from(data); queueMicrotask(() => channel.peer!.deliver(copy)); } },
-    close() { if (channel.closed) return; channel.closed = true; for (const state of states) state('closed'); channel.peer?.close(); },
-    onMessage: { subscribe: (listener) => { messages.push(listener); } },
-    stateChanged: { subscribe: (listener) => { states.push(listener); } },
-    deliver(data) { if (!channel.closed) for (const listener of messages) listener(data); },
-  };
-  return channel;
-}
-
-/** Two sockets over a connected pair of fake data channels. */
-function pair(): [RtcSocket, RtcSocket, FakeChannel, FakeChannel] {
-  const a = fakeChannel();
-  const b = fakeChannel();
-  a.peer = b;
-  b.peer = a;
-  return [new RtcSocket(a), new RtcSocket(b), a, b];
-}
+import { pair } from './local-rtc.ts';
 
 const received = (socket: RtcSocket) => {
   const out: Array<{ data: Buffer; isText: boolean }> = [];
@@ -110,7 +86,7 @@ test('pieces out of shape end the socket: a short MORE piece, unknown flags, an 
   }
 });
 
-test('a send buffer past 16 MiB ends the socket (the phone goes back to its tunnel); a close keeps its code', async () => {
+test('a send buffer past 16 MiB ends the socket; a close keeps its code', async () => {
   const [left, , wire] = pair();
   const codes: Array<number | undefined> = [];
   left.onClose((code) => codes.push(code));

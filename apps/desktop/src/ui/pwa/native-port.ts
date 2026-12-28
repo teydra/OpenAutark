@@ -63,7 +63,7 @@
 // asks Android to start the upgrade on the person's tap in Settings › Devices. Older apps don't offer the button.
 // OFFERS 23.12.2026: the companies the person has on their other devices and not on this phone (settings/company-offers.ts).
 // 'status' says offers:true; page → app offers {} (look now), app → page offers {list: [{key, name, icon?, on?, off?, ask?, again?}]}
-// (replayed, also by itself when it changes); page → app offerAdd {key, join?} – the tap; join: the name of a company My ID lists and this phone has to ask for –, app → page offerAdded {key, ok: true, id} |
+// (replayed, also by itself when it changes); page → app offerAdd {key, join?, shifted?} – the tap; join: the name of a company My ID lists and this phone has to ask for –, app → page offerAdded {key, ok: true, id} |
 // {key, asking: true, digits?} (waits until the code is typed on the other device, a last word follows; the app shows the code itself, `digits` came only from 0.3.76-beta.8) | {key, off: true, on} | {key, error}. The app does not switch.
 // SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that

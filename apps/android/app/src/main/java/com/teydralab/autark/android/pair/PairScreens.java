@@ -34,7 +34,6 @@ import com.teydralab.autark.android.person.Parts;
 import com.teydralab.autark.android.relay.CodeCheck;
 import com.teydralab.autark.android.relay.CodeWords;
 import com.teydralab.autark.android.relay.OpenedLink;
-import com.teydralab.autark.android.relay.PairTarget;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.usage.UsageText;
 import java.util.List;
@@ -103,7 +102,7 @@ public final class PairScreens {
         final long at;
         final String name, icon, person;
         public Again(PhoneConnection.Paired paired, long at, String name, String icon, String person) { this.paired = paired; this.at = at; this.name = name; this.icon = icon; this.person = person; }
-        String code() { return PairTarget.company(paired.company.companyPub); }
+        String code() { return paired.company.companyPub + "#" + paired.company.companyId; }
     }
 
     /** Optional (CEO 23.12.2026): the deleted company level 1 shows above "Enter ID" while the phone is in none; null shows none. */

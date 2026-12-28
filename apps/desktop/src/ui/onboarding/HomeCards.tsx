@@ -11,7 +11,7 @@ import { bridge, isMobile, platform } from '../lib/platform.ts';
 import { loadAll, loadError } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
-import { Photo } from '../shell/LocalProfile.tsx';
+import { Photo, RegistrationNote } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
 import { askAgain, createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
 import { backFromConnect, homeNow, photoReading, pressHome, typedUser } from './home.ts';
@@ -97,6 +97,7 @@ export function CreateCard(props: { note?: string; linked?: boolean; onBack?: ()
       </label>
       <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
       <p class="first-run-note">{props.note ?? 'Saved on this device. You can add a company later.'}</p>
+      {platform === 'desktop' && !props.linked && <RegistrationNote kind="user" />}
       <LeftNotice />
     </Card>
   );

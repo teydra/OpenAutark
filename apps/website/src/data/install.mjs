@@ -40,8 +40,9 @@ const androidFile = (button, file) => `
       <li><strong>Open the file.</strong> When the download finishes, tap ${tap('open')}.<br><span class="step-aside">Message gone? In Chrome tap ⋮, then ${tap('downloads')}, then <code>${file}</code>.</span></li>
       <li><strong>Allow it, only the first time.</strong> If Android asks whether your browser may install apps, tap ${tap('settings')}, switch on ${tap('allow')} and go back.</li>`;
 const androidConnect = `
-      <li><strong>Connect your phone.</strong> If you see <em>Connect to my other device</em> on the welcome screen, choose it. In My ID on your computer, show the QR code and scan it inside the phone app, or enter the nine-digit My ID. Enter the two numbers shown on your phone on the computer.</li>
-      <li><strong>If the phone opens to <em>Enter ID</em> instead,</strong> use the code shown under <em>iPhone or older Autark app</em> in the PC's My ID menu if that option appears. Otherwise use the My ID from the PC's profile menu (before version 0.3.77: <em>Settings › Devices</em>). Scan that code in the phone app, or enter its nine digits and tap <em>Connect</em>. Back on the computer, open <em>Settings › Devices</em>, type the full code shown on the phone and choose <em>Accept</em>.<br><span class="step-aside">Joining someone else's company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</span></li>`;
+      <li><strong>Link your Android phone.</strong> On the welcome screen, choose ${ui('Connect with My ID')}. On your computer, open My ID in the profile menu. Tap ${ui('Scan')} on the phone and scan the QR code, or enter the nine digits on the phone. On the computer, enter the two digits shown on the phone.</li>
+      <li><strong>Add a company.</strong> To open a company after linking, choose it under ${ui('On your other devices')} and tap ${ui('Add to this device')}.</li>
+      <li><strong>If the phone opens to <em>Enter ID</em> instead,</strong> update both apps first. Older versions that require the meeting server to carry a request cannot link with the direct-only service. <strong>On compatible versions,</strong> use the code shown under <em>iPhone or older Autark app</em> in the PC's My ID menu if that option appears. Otherwise use the My ID from the PC's profile menu (before version 0.3.77: <em>Settings › Devices</em>). Scan that code in the phone app, or enter its nine digits and tap <em>Connect</em>. Back on the computer, open <em>Settings › Devices</em>, type the full code shown on the phone and choose <em>Accept</em>.<br><span class="step-aside">Joining someone else's company? Enter its <em>Company ID</em> instead, choose or create your account and ask them to type the code your phone shows.</span></li>`;
 // Samsung's Auto Blocker refuses every app that is not from a store, and its later updates. Samsung's own help says: if the app
 // is safe, switch it off for a moment and try again (samsung.com, uk and de, read 25.12.2026). Google Play Protect is another
 // check, and nothing here ever asks to switch that one off.
@@ -62,7 +63,7 @@ export const androidFullSteps = (button) => `
     </ol>`;
 
 /** What the iPhone app cannot do yet at joining; empty once IPHONE_COMPANY_ID (config.mjs) is true. Plain text: the FAQ escapes it. */
-export const iphoneCodeNote = IPHONE_COMPANY_ID ? '' : 'On an iPhone, use your My ID for now: joining a company with its Company ID does not work there yet.';
+export const iphoneCodeNote = IPHONE_COMPANY_ID ? '' : 'On an iPhone, use the code for iPhone or older apps (called My ID on older PCs). Joining with a Company ID does not work there yet.';
 
 export const installSteps = {
   windows: () => `
@@ -132,8 +133,8 @@ export const installSteps = {
   iphone: () => `
     <ol>
       <li><strong>Install the app</strong> from the <a href="${stores.apple}" rel="noopener">App Store</a> on the iPhone and open it.</li>
-      <li><strong>Connect with My ID.</strong> On a PC where you’re already signed in, open the <em>profile menu</em>: <em>My ID</em> stands under your name (before version 0.3.77: <em>Settings → Devices</em>). If you see <em>iPhone or older Autark app</em> in the My ID menu on the PC, choose it first and use the code shown there. On the iPhone, tap <em>Scan QR code</em> to scan that code in the app, or tap <em>Enter a code instead</em>, type its 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
-      <li><strong>Back on the PC,</strong> open <em>Settings → Devices</em>, type the full code shown on the iPhone and choose <em>Accept</em>. Your iPhone is now part of your company. The connection is encrypted end to end, whether direct or through the meeting server.</li>
+      <li><strong>Connect to your company.</strong> On a PC where you’re already signed in, open the <em>profile menu</em>: <em>My ID</em> stands under your name (before version 0.3.77: <em>Settings → Devices</em>). If you see <em>iPhone or older Autark app</em> in the My ID menu on the PC, choose it first and use the code shown there. On the iPhone, tap <em>Scan QR code</em> to scan that code in the app, or tap <em>Enter a code instead</em>, type its 9 digits and tap <em>Connect</em>.${iphoneCodeNote && ` ${iphoneCodeNote}`}</li>
+      <li><strong>Back on the PC,</strong> open <em>Settings → Devices</em>, type the full code shown on the iPhone and choose <em>Accept</em>. The connection is encrypted end to end. In the direct-only version the meeting server helps devices find each other but cannot carry their traffic.</li>
       <li><strong>Turn notifications on</strong> when iOS asks.</li>
     </ol>
     <p><strong>What an iPhone cannot do:</strong> agents cannot use other iPhone apps for you. iOS offers no way for any third-party app to read the screen or tap. Chats, tasks, notifications and the microphone work.</p>`,

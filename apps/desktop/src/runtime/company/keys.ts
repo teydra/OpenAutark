@@ -16,15 +16,23 @@ import { KvRepo } from '../store/kv.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
 import { removedHere } from '../devices/removed-here.ts';
-import { remoteIdOf } from '../remote/id.ts';
+import type { CompanyAsk, NumberReply } from '../devices/rendezvous/relay-shapes.ts';
+import { newCompanyIdOfFingerprint, remoteIdOf } from '../remote/id.ts';
 
 const NS = 'company';
 const KEY = 'key';
 
-/** The company key as it travels inside a channel: the public key, the private half (pkcs8, base64), generation, made at. */
-export interface KeyGrant { pub: string; pkcs8: string; gen: number; madeAt: number }
-interface Stored { pub: string; cipher: string; gen: number; madeAt: number }
-interface Loaded { pub: string; priv: KeyObject; pkcs8: string; gen: number; madeAt: number; id: string }
+/** Only a new company's Start sets this, never the one-time setup of a company from before keys.
+ * Survives a restart before the keychain finishes. Once a key exists its own marker wins. */
+export function markNewCompany(db: Db): void {
+  new KvRepo(db).insert('company.state', 'new-number', true, Date.now());
+}
+
+/** The format travels with the key. Confirmation belongs to this device, not to the grant. */
+interface PublicKeyRow { pub: string; gen: number; madeAt: number; shifted?: true }
+export interface KeyGrant extends PublicKeyRow { pkcs8: string }
+interface Stored extends PublicKeyRow { cipher: string; confirmed?: true }
+interface Loaded extends KeyGrant { priv: KeyObject; confirmed?: true }
 
 /** True when key `a` wins over key `b`: the higher generation, then the smaller fingerprint. */
 export function wins(a: { pub: string; gen: number }, b: { pub: string; gen: number }): boolean {
@@ -33,12 +41,21 @@ export function wins(a: { pub: string; gen: number }, b: { pub: string; gen: num
 }
 
 /** The Company ID of a company key: the Remote ID of its fingerprint (shared/company/codes.ts companyIdOf, synchronous). */
-export const companyIdOfKey = (pub: string): string => remoteIdOf(fingerprintOf(fromB64url(pub)));
+export const companyIdOfKey = (pub: string, shifted = false): string => (shifted ? newCompanyIdOfFingerprint : remoteIdOf)(fingerprintOf(fromB64url(pub)));
 
 /** The public half a stored key row names, whatever its private half is worth: which company a folder holds (heldPub, remote/company-keys.ts). */
 export function pubIn(row: unknown): string | undefined {
   const pub = (row as { pub?: unknown } | null | undefined)?.pub;
   return typeof pub === 'string' && pub ? pub : undefined;
+}
+
+/** The displayed code, also for readers of another folder that cannot open its keychain. */
+export function companyIdIn(row: unknown): string | undefined {
+  const pub = pubIn(row);
+  if (!pub) return undefined;
+  const { shifted, confirmed } = row as Stored;
+  if (shifted === undefined) return companyIdOfKey(pub);
+  return shifted === true && confirmed === true ? companyIdOfKey(pub, true) : undefined;
 }
 
 /** The raw public key (base64url) of a pkcs8 Ed25519 private key; undefined for anything else. */
@@ -105,9 +122,10 @@ export class CompanyKeys {
    */
   heldPub(): string | undefined { return removedHere(this.deps.db) ? undefined : this.key?.pub ?? pubIn(new KvRepo(this.deps.db).get(NS, KEY)); }
   /** The Company ID (9 digits), once this device holds the key. */
-  companyId(): string | undefined { return this.key?.id; }
+  companyId(): string | undefined { return companyIdIn(this.key); }
+  shifted(): boolean { return this.key?.shifted === true; }
   /** The Company ID of the key stored here, read from its public half – also while the keychain has not opened it (yet). */
-  storedCompanyId(): string | undefined { const stored = this.storedRow(); return stored ? companyIdOfKey(stored.pub) : undefined; }
+  storedCompanyId(): string | undefined { return companyIdIn(this.storedRow()); }
   gen(): number { return this.key?.gen ?? -1; }
   has(): boolean { return Boolean(this.key); }
   /** For automatic creation the row itself counts, even when its value is unusable. */
@@ -121,9 +139,39 @@ export class CompanyKeys {
     return b64url(signEd25519(this.key.priv, Buffer.from(text, 'utf8')));
   }
 
+  /** On each registered connection, before enabling discovery. A refusal or a lost answer
+   * never replaces a key. The server sees only a public claim; have binds this socket. */
+  async reserve(ask: CompanyAsk): Promise<NumberReply> {
+    const key = this.key;
+    if (!key?.shifted) return { yes: false };
+    const current = () => this.key === key && !removedHere(this.deps.db) && this.storedRow()?.pub === key.pub;
+    if (!current()) return { yes: false };
+    const company = key.pub;
+    const number = companyIdOfKey(company, true);
+    if (!key.confirmed) {
+      const sig = this.sign(`wf-company-number-v2|${company}|${number}`);
+      const taken = await ask('take', { company, number, sig });
+      if (!current()) return { yes: false };
+      if (taken.yes !== true) return taken;
+    }
+    const result = await ask('have', { company, number });
+    if (!current()) return { yes: false };
+    if (typeof result.yes === 'boolean' && result.yes !== Boolean(key.confirmed)) {
+      // Only a definitive no invalidates a previous confirmation. Busy/offline keeps the
+      // known ID for local use, while this connection still cannot advertise it.
+      const row = this.storedRow()!;
+      if (result.yes) row.confirmed = true;
+      else delete row.confirmed;
+      new KvRepo(this.deps.db).set(NS, KEY, row, this.deps.clock.now());
+      key.confirmed = row.confirmed;
+      this.changed();
+    }
+    return result;
+  }
+
   /** The key to hand over inside a channel (state.ts, the pairing grant). */
   grant(): KeyGrant | undefined {
-    return this.key ? { pub: this.key.pub, pkcs8: this.key.pkcs8, gen: this.key.gen, madeAt: this.key.madeAt } : undefined;
+    return this.key ? { pub: this.key.pub, pkcs8: this.key.pkcs8, gen: this.key.gen, madeAt: this.key.madeAt, ...(this.key.shifted && { shifted: true }) } : undefined;
   }
 
   /** A new company key: generation 0 for a company that has none, one more than now for a new Company ID. */
@@ -142,7 +190,9 @@ export class CompanyKeys {
 
   private generate(gen: number): KeyGrant {
     const { privateKey } = generateEd25519();
-    return { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now() };
+    const old = this.key ?? this.storedRow();
+    const shifted = old ? old.shifted === true : new KvRepo(this.deps.db).get('company.state', 'new-number') === true;
+    return { pub: b64url(rawPublic(createPublicKey(privateKey))), pkcs8: exportPrivate(privateKey), gen, madeAt: this.deps.clock.now(), ...(shifted && { shifted: true }) };
   }
 
   /**
@@ -162,6 +212,7 @@ export class CompanyKeys {
   async prepare(value: unknown, force: boolean): Promise<(() => void) | undefined> {
     const grant = value as Partial<KeyGrant> | null;
     if (!grant || typeof grant.pkcs8 !== 'string' || grant.pkcs8.length > 400 || typeof grant.pub !== 'string') return undefined;
+    if (grant.shifted !== undefined && grant.shifted !== true) return undefined;
     const opened = publicOf(grant.pkcs8);
     if (!opened || opened.pub !== grant.pub) return undefined;
     const gen = Number.isSafeInteger(grant.gen) && (grant.gen as number) >= 0 ? grant.gen as number : 0;
@@ -170,14 +221,14 @@ export class CompanyKeys {
     if (this.key && !force && !wins({ pub: grant.pub, gen }, this.key)) return undefined;
     const stored = this.key ? undefined : this.storedRow();
     if (stored && stored.pub === grant.pub) { // 5.1.7: my own stored key came back while the keychain was slow – held, nothing written
-      return () => this.deps.db.afterCommit(() => this.hold(opened, pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded'));
+      return () => this.deps.db.afterCommit(() => this.hold(opened, pkcs8, stored, 'company key loaded'));
     }
     if (stored && !force && !wins({ pub: grant.pub, gen }, { pub: stored.pub, gen: stored.gen ?? 0 })) return undefined; // the stored key counts, loaded or not
     const madeAt = Number.isSafeInteger(grant.madeAt) ? grant.madeAt as number : this.deps.clock.now();
-    const row = await this.encrypted({ pub: grant.pub, pkcs8, gen, madeAt });
+    const row = await this.encrypted({ pub: grant.pub, pkcs8, gen, madeAt, ...(grant.shifted && { shifted: true }) });
     return () => {
       new KvRepo(this.deps.db).set(NS, KEY, row, this.deps.clock.now());
-      this.deps.db.afterCommit(() => this.hold(opened, pkcs8, gen, madeAt, 'company key kept'));
+      this.deps.db.afterCommit(() => this.hold(opened, pkcs8, row, 'company key kept'));
     };
   }
 
@@ -189,7 +240,7 @@ export class CompanyKeys {
 
   private async encrypted(grant: KeyGrant): Promise<Stored> {
     const cipher = Buffer.from(await this.deps.host.encrypt(grant.pkcs8)).toString('base64');
-    return { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
+    return { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt, ...(grant.shifted && { shifted: true }) };
   }
 
   private async keep(grant: KeyGrant, onlyIfMissing = false): Promise<boolean> {
@@ -203,7 +254,7 @@ export class CompanyKeys {
     } else {
       kv.set(NS, KEY, row, at);
     }
-    this.hold(opened, grant.pkcs8, grant.gen, grant.madeAt, 'company key kept');
+    this.hold(opened, grant.pkcs8, row, 'company key kept');
     return true;
   }
 
@@ -222,13 +273,13 @@ export class CompanyKeys {
       const pkcs8 = await this.deps.host.decrypt(Buffer.from(stored.cipher, 'base64'), deadlineMs ? { deadlineMs } : undefined);
       const opened = publicOf(pkcs8);
       if (!opened || opened.pub !== stored.pub) throw new Error('the stored company key does not match its public key');
-      if (!this.key && this.storedRow()?.pub === stored.pub) this.hold(opened, pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded');
+      if (!this.key && this.storedRow()?.pub === stored.pub) this.hold(opened, pkcs8, stored, 'company key loaded');
       return 'ok';
     } catch (error) {
       if (error instanceof WorkforceError && error.code === 'timeout') {
         const next = LOAD_RETRY_MS.find((ms) => ms > (deadlineMs ?? 0));
         this.deps.log.warn(next ? 'company key load timed out – asking the keychain again with a longer deadline' : 'company key load timed out – loaded again when it is needed', {
-          companyId: companyIdOfKey(stored.pub), ...(deadlineMs ? { deadlineMs } : {}), ...(next ? { nextMs: next } : {}),
+          companyId: companyIdIn(stored), ...(deadlineMs ? { deadlineMs } : {}), ...(next ? { nextMs: next } : {}),
         });
         return 'timeout';
       }
@@ -238,9 +289,13 @@ export class CompanyKeys {
   }
 
   /** Holds the key in memory and tells the listeners. */
-  private hold(opened: { priv: KeyObject; pub: string }, pkcs8: string, gen: number, madeAt: number, what: string): void {
-    this.key = { ...opened, pkcs8, gen, madeAt, id: companyIdOfKey(opened.pub) };
-    this.deps.log.info(what, { companyId: this.key.id, gen });
+  private hold(opened: { priv: KeyObject; pub: string }, pkcs8: string, row: Stored, what: string): void {
+    this.key = { ...opened, pkcs8, gen: row.gen ?? 0, madeAt: row.madeAt ?? 0, shifted: row.shifted, confirmed: row.confirmed };
+    this.deps.log.info(what, { companyId: this.companyId(), gen: this.key.gen });
+    this.changed();
+  }
+
+  private changed(): void {
     for (const listener of [...this.listeners]) { try { listener(); } catch { /* a listener's failure stays its own */ } }
   }
 }

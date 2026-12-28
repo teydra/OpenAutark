@@ -11,8 +11,8 @@
 // Owns: writing and reading the code, and whether a key is the one it names. Never: network, who is let in.
 
 import { b64url, fromB64url, hex, random, utf8 } from '../../shared/bytes.ts';
-import { sha256 } from '../../shared/link/crypto.ts';
-import { numberOfKey } from '../../shared/link/number.ts';
+import { fingerprint, sha256 } from '../../shared/link/crypto.ts';
+import { codeOf, numberOfKey } from '../../shared/link/number.ts';
 import { boxSigned } from '../../shared/link/seal.ts';
 import { luhnDigit } from '../../shared/model/remote.ts';
 
@@ -54,13 +54,33 @@ export function readGuestCode(code: string): GuestCode | undefined {
   return { number: where + luhnDigit(where), who, token: b64url(Uint8Array.from(may.match(/../g)!, (byte) => parseInt(byte, 16))) };
 }
 
-/** The host among what the meeting server found under the code's digits: its key is the one the code names. */
-export async function hostOf(code: GuestCode, entries: unknown): Promise<{ pub: Uint8Array; box: string } | undefined> {
+type Invitation = GuestCode | { host: string; boxKey: string; token: string };
+
+/** Older fragments pin both the full fingerprint and the box. Never shorten either pin. */
+export function guestInvitation(fragment: string): Invitation | undefined {
+  if (!fragment.includes('.')) return readGuestCode(fragment);
+  const match = /^([a-f0-9]{64})\.([\w-]{43})\.([\w-]{43})$/.exec(fragment);
+  if (!match) return undefined;
+  const [, host, boxKey, token] = match;
+  if (b64url(fromB64url(boxKey)) !== boxKey || b64url(fromB64url(token)) !== token) return undefined;
+  return { host, boxKey, token };
+}
+
+/** Same lookup as numberOfKey, but the long form already carries the fingerprint. */
+export async function guestNumber(code: Invitation): Promise<string> {
+  return 'number' in code ? code.number : codeOf('wf-remote-id-v1|' + code.host);
+}
+
+/** The host among what the meeting server found: check the whole invitation, then the box signature. */
+export async function hostOf(code: Invitation, entries: unknown): Promise<{ pub: Uint8Array; box: string } | undefined> {
   for (const entry of Array.isArray(entries) ? entries as Array<{ pub?: unknown; box?: unknown; boxSig?: unknown } | null> : []) {
     if (typeof entry?.pub !== 'string' || typeof entry.box !== 'string') continue;
     try {
       const pub = fromB64url(entry.pub);
-      if (await whoOf(pub) === code.who && await numberOfKey(pub) === code.number && await boxSigned(pub, entry.box, entry.boxSig)) return { pub, box: entry.box };
+      const matches = 'host' in code
+        ? entry.box === code.boxKey && await fingerprint(pub) === code.host
+        : await whoOf(pub) === code.who && await numberOfKey(pub) === code.number;
+      if (matches && await boxSigned(pub, entry.box, entry.boxSig)) return { pub, box: entry.box };
     } catch { /* not a key */ }
   }
   return undefined;

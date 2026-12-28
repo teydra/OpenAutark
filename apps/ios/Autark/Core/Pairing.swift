@@ -84,6 +84,52 @@ public final class Pairing {
     /// The rest between two questions while the other device does not answer (RemotePair; shorter in tests).
     var lostPace = Again.link
 
+    // Discovery counts by source, not by socket. Share this window across candidates,
+    // reconnects and name corrections. Never hold the pairing lock during sleep or I/O.
+    var discoveryClock: () -> Int64 = Clock.steadyMs
+    var discoverySleep: (Int64) -> Void = { Thread.sleep(forTimeInterval: Double($0) / 1000) }
+    private var recent = [Int64]()
+    private var inFlight = 0
+
+    func discovery(cancelling: Bool, send: () throws -> JSONObject) throws -> JSONObject {
+        while true {
+            lock.lock()
+            if !cancelling && cancelledFlag {
+                lock.unlock()
+                throw AutarkError("Cancelled.")
+            }
+            let now = discoveryClock()
+            recent.removeAll { now - $0 >= 60_300 }
+            // Seven fast steps, then spread the next two over a minute: the PC
+            // keeps a grant for just a minute after each new part. Reserve #10 for Back.
+            var delay: Int64 = 0
+            if cancelling {
+                if recent.count + inFlight >= 10 {
+                    lock.unlock()
+                    throw AutarkError(RemotePair.tooMany)
+                }
+            } else {
+                for n in 7...9 where recent.count >= n {
+                    delay = max(delay, recent[recent.count - n] + Int64(n - 6) * 20_100 - now)
+                }
+            }
+            if delay <= 0 {
+                inFlight += 1
+                lock.unlock()
+                break
+            }
+            lock.unlock()
+            discoverySleep(min(delay, 50))
+        }
+        defer {
+            lock.lock()
+            inFlight -= 1
+            recent.append(discoveryClock()) // include lost replies, measured at receipt
+            lock.unlock()
+        }
+        return try send()
+    }
+
     public convenience init() { self.init(limitMs: RemotePair.requestMs) }
     init(limitMs: Int64) { self.limitMs = limitMs }
 
@@ -212,7 +258,7 @@ public enum PhonePairing {
     public static func pair(relay: String, code typed: String, company: String? = nil, opened: Bool = false, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [],
                             mark: String? = nil, back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: @escaping CodeHandler) throws -> Paired {
         let code = typed.filter { !$0.isWhitespace && $0 != "-" }
-        if !Crypto.codeOk(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
+        if !Crypto.pairingCode(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
         var back = back, joiner: Joiner?, answeredFor: String?
         while true { // each time over a new connection: the person took their time, and only the devices there now count
             do {
@@ -241,20 +287,20 @@ public enum PhonePairing {
                 let next = RelayLink(seed: seed, pins: [], connector: connector, events: nil)
                 do {
                     try next.connect(url: relay)
-                    guard let asked = asking, let there = try next.find(code: code, company: asked.cert?.company, device: asked.fingerprint).first else { throw AutarkError(notFound) }
+                    guard let asked = asking, let there = try next.find(code: code, company: asked.cert?.company, device: asked.fingerprint, pairing: pairing, cancelling: true).first else { throw AutarkError(notFound) }
                     return (next, there)
                 } catch { next.close(); throw error }
             }
         }
         try link.connect(url: relay)
-        let found = try link.find(code: code, company: company)
+        let found = try link.find(code: code, company: company, pairing: pairing)
         guard let cert = found.first?.cert else { throw AutarkError(notFound) }
         // Never send the answer to a different company that appeared under the same digits while the field was open.
         // Look up those digits as before, so that a newly ambiguous number still asks for the QR code.
         if let answeredFor = answeredFor, cert.company != answeredFor { throw AutarkError(notFound) }
         // the certificate says what the code means before anything is asked. A goodbye says itself who comes back.
         let who = joiner?.name ?? person
-        if pairing.whoJoins != nil, back == nil, Membership.label(who).isEmpty, Crypto.companyId(cert.company) == code {
+        if pairing.whoJoins != nil, back == nil, Membership.label(who).isEmpty, Crypto.matchesCompany(cert.company, code: code) {
             throw RemotePair.Nameless(company: cert.company, note: nil)
         }
         let deviceId = RemotePair.newDeviceId()
@@ -269,7 +315,7 @@ public enum PhonePairing {
                 guard let pairing = pairing else { throw AutarkError("Cancelled.") }
                 if body["kind"] as? String == "remoteCancel" { // from cancel()'s thread: it never touches what the wait below changes
                     guard let now = pairing.current else { throw AutarkError("Cancelled.") }
-                    return try now.link.request(now.found, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs)
+                    return try now.link.request(now.found, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs, pairing: pairing, cancelling: true)
                 }
                 if pairing.cancelled { throw AutarkError("Cancelled.") }
                 if stale {
@@ -278,12 +324,13 @@ public enum PhonePairing {
                     link = next
                     pairing.attach(next)
                     try next.connect(url: relay)
-                    target = try next.find(code: code, company: target.cert?.company, device: target.fingerprint).first ?? target
+                    guard let refreshed = try next.find(code: code, company: target.cert?.company, device: target.fingerprint, pairing: pairing).first else { throw AutarkError(notFound) }
+                    target = refreshed
                     pairing.finds(target)
                     stale = false
                     if pairing.cancelled { throw AutarkError("Cancelled.") } // finish() tells the other device
                 }
-                do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs) } catch { stale = true; throw error }
+                do { return try link.request(target, body: ["op": "pair", "body": body] as JSONObject, timeoutMs: timeoutMs, pairing: pairing) } catch { stale = true; throw error }
             }
             let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, digitsAlone: digitsAlone(company, opened: opened), have: have, mark: mark,
                                       back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: who, fresh: joiner?.fresh ?? false, limitMs: pairing.limitMs)

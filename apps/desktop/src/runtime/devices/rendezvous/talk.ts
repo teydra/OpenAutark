@@ -1,5 +1,5 @@
 // One exchange between a person's new device and one that is already in ("My ID", joining), as both ends hold it: words there and
-// back until one side ends it. The meeting server carries it (relay-asks.ts) or the own network does; who listens cannot tell.
+// back until one side ends it. A direct data channel or the local network carries it; who listens cannot tell.
 // Owns: the words that came before anybody listened, and that an end is told once. Never: what a word means (it is sealed),
 // time, or how many exchanges there may be.
 

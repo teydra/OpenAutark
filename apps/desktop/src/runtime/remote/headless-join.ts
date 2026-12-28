@@ -32,10 +32,10 @@ const textOf = (error: unknown) => (error instanceof Error ? error.message : Str
 const notYet = (error: unknown) => error instanceof WorkforceError && (error.code === 'unavailable' || (error.code === 'not_found' && error.message === NO_INVITE_DEVICE));
 
 export async function joinOnStart(deps: HeadlessJoinDeps, code: string): Promise<HeadlessJoinResult> {
-  await deps.remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
+  const ready = await deps.remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
   const companyId = deps.remote.ids().companyId;
-  if (companyId) {
-    deps.line(`[join] this runtime is in company ${companyId} already – the join code is not used.`);
+  if (companyId || ready) {
+    deps.line(`[join] this runtime is in ${companyId ? `company ${companyId}` : 'a company'} already – the join code is not used.`);
     return 'already';
   }
   if (!isInvite(code)) {
