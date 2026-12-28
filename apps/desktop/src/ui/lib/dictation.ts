@@ -14,7 +14,7 @@
 // `kept` with its upload (from KEEP_TAKE_MS on), a piece whose upload failed waits in this page (take-store.ts) and
 // uploads itself once the link is back; a take that gave no text at all throws TakeNotTranscribed with its kept
 // pieces. An answer lost with the connection may still have been heard (and the file released), so that piece is
-// stored again in the background (same bytes, same id). keep() only stores the pieces (audio where nothing hears).
+// held for its author or, for live words without an author, stored again in the background. keep() only stores the pieces (audio where nothing hears).
 // One take at a time: a newer start tells the older caller its take ended, a start overtaken while the
 // microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
 // dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
@@ -377,10 +377,10 @@ export class Dictation {
     } catch (error) {
       piece.error = error;
       this.tell(take, { ms: piece.lengthMs, error: errorText(error) });
-      // The PC may have let the file go: with the link down the piece is held and goes up once its author is connected again, else it goes up now.
+      // The PC may have let the file go: hold the author’s copy even if the failing link still looks open.
       if (!take.cancelled && piece.lengthMs >= KEEP_TAKE_MS && this.deps.lost?.(error)) {
         const { blob, name } = piece.file;
-        if (this.deps.hold && this.deps.offline?.(piece.author)) piece.stored = this.holdPiece(piece, error);
+        if (this.deps.hold && (piece.author !== undefined || this.deps.offline?.(piece.author))) piece.stored = this.holdPiece(piece, error);
         else void this.deps.upload(blob, name, piece.author, piece.chatRef).catch(() => undefined);
       }
     }
