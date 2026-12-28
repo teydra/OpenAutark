@@ -122,7 +122,7 @@ function besideName(said: readonly string[], all: readonly CallTarget[]): boolea
   const names = heardNames(said, all), nth = said.findIndex((word) => NTH.test(word)), [from, to] = names.length ? [names[0].from, names[0].from + names[0].count] : [nth, nth + 1];
   const left = (words: readonly string[]) => beyond(without(words, heardNames(words, all)).join(' ').replace(I_MEAN, ' ').split(' '))
     .filter((word) => ![TIES, FOR, HIM, IT, NTH].some((known) => known.test(word)) && !(names.length > 1 && NOT.test(word)));
-  if (from < 0) return own(beyond(said)) > 1 && (tellsAt(said) >= 0 || said.includes('dass'));
+  if (from < 0) return own(beyond(said).filter((word) => tellsAt([word]) < 0)) > 1 && (tellsAt(said) >= 0 || said.includes('dass'));
   return own(left(said.slice(0, from)).filter((word) => tellsAt([word]) < 0)) > 1 || (left(said.slice(to)).length > 1 && !WHICH.test(`${said.slice(to).join(' ')} `));
 }
 
