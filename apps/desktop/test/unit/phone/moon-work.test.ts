@@ -224,21 +224,40 @@ test('with a game in front that shows nothing to read, the app opens all the sam
   assert.equal(phone.asked[0], 'still');
 });
 
-test('two lines change places while the model thinks: it sees that nothing was done, and only its next answer presses', async () => {
-  const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
-    { in: 0, cls: 'LinearLayout', bounds: [0, i * 200, 1000, i * 200 + 200] }, { in: 1 + 3 * i, cls: 'TextView', text: name, bounds: [0, i * 200, 700, i * 200 + 200] },
-    { in: 1 + 3 * i, cls: 'Button', text: `Add ${name}`, clickable: true, bounds: [700, i * 200, 1000, i * 200 + 200] }])];
+const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
+  { in: 0, cls: 'LinearLayout', bounds: [0, i * 200, 1000, i * 200 + 200] }, { in: 1 + 3 * i, cls: 'TextView', text: name, bounds: [0, i * 200, 700, i * 200 + 200] },
+  { in: 1 + 3 * i, cls: 'Button', text: `Add ${name}`, clickable: true, bounds: [700, i * 200, 1000, i * 200 + 200] }])];
+
+/** The worker wants one Tea each time it is asked, and `meanwhile` happens while it thinks the first time. Back: what had been pressed at each answer. */
+async function oneTea(meanwhile: (phone: PretendPhone) => void) {
   const phone = new PretendPhone(shop('Coffee', 'Tea'));
   const { all } = await services();
   const seen: string[][] = [];
   const press = (sent: Sent): string => { seen.push([...phone.did]); return numberOf(sent, 'Add Tea'); };
-  const mock = models([(sent) => { phone.before = () => phone.show(shop('Tea', 'Coffee')); return press(sent); }, press, '= "One Tea is in." "Tea"']);
+  const mock = models([(sent) => { meanwhile(phone); return press(sent); }, (sent) => (phone.did.length ? '= "One Tea is in." "Tea"' : press(sent)), '= "One Tea is in." "Tea"']);
   await workPhoneMoon(all, { job: 'Put one Tea into the basket.', phone: asDriver(driverOf(phone)), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1' }, { fetch: mock.fetch, pause: noPause });
-  assert.deepEqual(seen, [[], []]);
-  assert.match(JSON.stringify(mock.work[1]!.body.messages), /NOT DONE/);
-  assert.deepEqual(phone.did, ['tap Add Tea']);
-});
+  return { phone, seen, second: JSON.stringify(mock.work[1]!.body.messages) };
+}
 
+for (const [when, swap] of [
+  ['while the model thinks', (phone) => { phone.show(shop('Tea', 'Coffee')); }],
+  ['right before the touch', (phone) => { phone.before = () => phone.show(shop('Tea', 'Coffee')); }],
+] as Array<[string, (phone: PretendPhone) => void]>) {
+  test(`two lines change places ${when}: the model sees that nothing was done, and only its next answer presses`, async () => {
+    const { phone, seen, second } = await oneTea(swap);
+    assert.deepEqual(seen, [[], []]);
+    assert.match(second, /NOT DONE[^]*In a new order now/); // it decides on the new screen, not on the old one
+    assert.deepEqual(phone.did, ['tap Add Tea']);
+  });
+}
+
+test('a line that came on top or went while the model thinks costs no second answer: the press goes to its own thing', async () => {
+  for (const later of [['Milk', 'Coffee', 'Tea'], ['Tea']]) {
+    const { phone, seen, second } = await oneTea((at) => { at.show(shop(...later)); });
+    assert.deepEqual([seen, phone.did], [[[]], ['tap Add Tea']], later.join());
+    assert.doesNotMatch(second, /NOT DONE/);
+  }
+});
 test('a stop in the middle: nothing more is touched, and the report says that a step may have taken effect', async () => {
   const phone = new PretendPhone(INBOX);
   const { all } = await services();

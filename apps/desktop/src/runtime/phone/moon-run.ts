@@ -74,6 +74,13 @@ function really(text: string, old: string): string {
 const sameEnter = (a: EyesItem | undefined, b: EyesItem | undefined): boolean => !!a && !!b && a.kind === 'field'
   && JSON.stringify([a.name, a.about, a.place, a.floor, a.enter]) === JSON.stringify([b.name, b.about, b.place, b.floor, b.enter]);
 
+/** Did things that stand in both looks change places? One that only came or went moves nothing: a new mail on top is ordinary. */
+function turned(before: number[], now: number[]): boolean {
+  const [was, is] = [new Set(before), new Set(now)];
+  const stayed = now.filter((n) => was.has(n));
+  return before.filter((n) => is.has(n)).some((n, i) => n !== stayed[i]);
+}
+
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
   const on = (['edit', 'lines', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
@@ -106,6 +113,9 @@ export class MoonPhone {
   private last: { screen: MoonScreen; changed: boolean; looked: boolean } | null = null;
   /** The thing used last since the last look: the guard weighs Enter for it, as the page class does (browser/moon-page.ts). */
   private hand: number | null = null;
+  /** The numbers of the last look in their order, and how often things that stayed had changed places from one look to the next. */
+  private order: number[] = [];
+  private turns = 0;
 
   constructor(side: MoonPhoneSide) { this.side = side; }
 
@@ -148,7 +158,12 @@ export class MoonPhone {
     this.now = { screen, read };
     this.hand = null;
     if (this.last) this.last.looked = true;
-    return this.looks.view(read.read, null, NOTHING, { pending: false });
+    const view = this.looks.view(read.read, null, NOTHING, { pending: false });
+    const order = view.things.map(({ n }) => n);
+    if (turned(this.order, order)) this.turns += 1;
+    this.order = order;
+    // The loop compares these values between an answer and its press: after a change of places the job decides anew.
+    return { ...view, ...(view.binding ? { binding: { ...view.binding, values: `${view.binding.values}#${this.turns}` } } : {}) };
   }
 
   private async send(step: MoonPhoneStep): Promise<Reply> {
