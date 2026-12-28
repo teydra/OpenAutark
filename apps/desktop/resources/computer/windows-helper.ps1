@@ -439,6 +439,7 @@ namespace WorkforceHelper
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
@@ -2138,7 +2139,8 @@ namespace WorkforceHelper
             switch (action)
             {
                 case "invoke":
-                    ((InvokePattern)Pattern(el, InvokePattern.Pattern, "invoke")).Invoke();
+                    InvokePattern press = (InvokePattern)Pattern(el, InvokePattern.Pattern, "invoke");
+                    Unheld(delegate () { press.Invoke(); });
                     break;
                 case "set_value":
                     if (value == null) throw new HelperException("bad_request", "set_value needs a value.");
@@ -2147,6 +2149,7 @@ namespace WorkforceHelper
                     {
                         if (((ValuePattern)vp).Current.IsReadOnly) throw new HelperException("conflict", "The field is read-only.");
                         ((ValuePattern)vp).SetValue(value);
+                        TellChanged(current);
                     }
                     else
                     {
@@ -2248,6 +2251,31 @@ namespace WorkforceHelper
             if (foreground != IntPtr.Zero) d["foreground"] = Windows.Describe(foreground, foreground, null);
             if (clickedAt != null) d["at"] = clickedAt;
             return d;
+        }
+
+        const int PressMs = 400;
+
+        /// Does `press`, but goes on without it after PressMs: a classic button comes back only when the question it opened is
+        /// answered, and that answer is the next step. What fails sooner is thrown as it is.
+        static void Unheld(Action press)
+        {
+            Exception failed = null;
+            Thread worker = new Thread(delegate () { try { press(); } catch (Exception e) { failed = e; } });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+            if (worker.Join(PressMs) && failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+        }
+
+        /// A file dialog keeps the name it suggested until its name field reports a change, as it does when somebody types.
+        /// A value set from outside reports nothing, so the report (EN_CHANGE) is sent behind it.
+        static void TellChanged(AutomationElement.AutomationElementInformation field)
+        {
+            IntPtr edit = new IntPtr(field.NativeWindowHandle);
+            if (edit == IntPtr.Zero || field.ClassName != "Edit") return;
+            IntPtr box = Native.GetAncestor(edit, 1); // GA_PARENT
+            IntPtr unused;
+            if (box != IntPtr.Zero) Native.SendMessageTimeout(box, 0x0111, new IntPtr((0x0300 << 16) | (Native.GetDlgCtrlID(edit) & 0xffff)), edit, 2, 1000, out unused);
         }
 
         static string ToggleOf(TogglePattern toggle)
