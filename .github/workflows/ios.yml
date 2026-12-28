@@ -32,7 +32,8 @@ jobs:
     # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-15
-    timeout-minutes: 20
+    # With the pictures it takes up to 20 minutes on a slow machine; a run that was cut off there had passed every test.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/ios
