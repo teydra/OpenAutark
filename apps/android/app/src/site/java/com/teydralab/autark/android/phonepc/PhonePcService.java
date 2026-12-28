@@ -19,6 +19,8 @@ import android.os.PowerManager;
 import android.util.Log;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.MainActivity;
+import com.teydralab.autark.android.OwnIntent;
+import com.teydralab.autark.android.PhoneRoutes;
 import java.net.Inet4Address;
 import java.util.TreeSet;
 
@@ -128,7 +130,7 @@ public final class PhonePcService extends Service {
 
     private static Notification stopped(Context context, HostedPc pc, String why) {
         return AppNotices.branded(new Notification.Builder(context, CHANNEL)).setContentTitle(title(context, pc)).setContentText(why)
-            .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open(context)).setAutoCancel(true).build();
+            .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open(context, pc)).setAutoCancel(true).build();
     }
     static void held(Context c, HostedPc pc) { stays(c, pc, "Stopped – it ended several times. Open Autark to start it again."); }
     static void refused(Context c, HostedPc pc) { stays(c, pc, "Android did not let it start by itself. Open Autark to start it again."); }
@@ -142,6 +144,15 @@ public final class PhonePcService extends Service {
     }
     private static PendingIntent open(Context context) { return PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
 
+
+    /** Separate from the service summary and from every other host, even for the original PC (request 0).
+     *  Keep the host, not a company id: the first notification can predate the completed pairing. */
+    static PendingIntent open(Context context, HostedPc pc) {
+        Intent tap = new Intent(context, MainActivity.class).setAction(PhoneRoutes.OPEN_HOST)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(PhonePc.HOST, pc.id);
+        return PendingIntent.getActivity(context, pc.id, OwnIntent.mark(context, tap),
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
 
     private final class Watch implements PcRun.Watcher {
         final HostedPc pc;
@@ -177,7 +188,7 @@ public final class PhonePcService extends Service {
                 Intent intent = pc.intent(c).setAction(STOP).setData(android.net.Uri.parse("autark-host:" + token)).putExtra("run", token);
                 PendingIntent stop = PendingIntent.getService(c, pc.id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 Notification notice = AppNotices.branded(new Notification.Builder(c, CHANNEL)).setContentTitle(title(c, pc)).setContentText(text)
-                    .setContentIntent(open(c)).setOngoing(true).setOnlyAlertOnce(true)
+                    .setContentIntent(open(c, pc)).setOngoing(true).setOnlyAlertOnce(true)
                     .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
                 getSystemService(NotificationManager.class).notify(tag(pc), NOTICE, notice);
             });

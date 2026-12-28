@@ -105,6 +105,18 @@ public final class ShellWiringTest {
         check(port.contains("PixelCopy.request(window, full,") && port.contains("compress(Bitmap.CompressFormat.JPEG, 85,") && port.contains("SHOT_SIDE = 1600"), "the window picture as agreed");
         check(port.contains("message(\"crash\", \"text\", crash)") && port.contains("CrashReport.clear(activity)"), "a reported crash goes to the page once, then its file");
         String main = source("MainActivity.java");
+        Path hosts = Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/phonepc");
+        String service = new String(Files.readAllBytes(hosts.resolve("PhonePcService.java")), StandardCharsets.UTF_8);
+        String host = new String(Files.readAllBytes(hosts.resolve("PhonePc.java")), StandardCharsets.UTF_8);
+        check(service.contains("setContentIntent(open(context, pc))") && service.contains("setContentIntent(open(c, pc))")
+                && service.contains("setAction(PhoneRoutes.OPEN_HOST)") && service.contains("putExtra(PhonePc.HOST, pc.id)")
+                && service.contains("getActivity(context, pc.id, OwnIntent.mark(context, tap)"), "running and failed notices each open their own host, distinct from the service summary");
+        check(host.contains("PhonePcService.open(c, p);") && host.contains("if (!p.visible(c)) return null;") && host.contains("of(c, company) == p"),
+                "renew the single-use tap and resolve only the host's currently listed company");
+        check(main.contains("hostNotice(initial, true)") && main.indexOf("hostNotice(initial, true)") < main.indexOf("if (paired != null) open(paired);")
+                && main.contains("if (hostNotice(intent, false)) return true;") && main.contains("!PhoneRoutes.OPEN_HOST.equals(intent.getAction()) || !OwnIntent.take(this, intent)")
+                && main.contains("company == null || companies.screen() != null") && main.contains("if (starting) companies.setCurrent(company);"),
+                "a native tap selects its company on the person's screen, on warm and cold starts");
         check(main.contains("port.crash(crash)") && main.contains("@Override public void refused() { if (link != null) link.refused(); }"), "the activity wires Report and refused");
         // 2.1.145: a task's old pair link is not followed again when Android starts the task anew (after an update)
         check(main.contains("boolean followed = linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0, ConnectionAddress.lies(preferences.getString(LINKS_LIE, \"\"), getTaskId(), linked));") && main.contains("        if (followed) follow(linked);")

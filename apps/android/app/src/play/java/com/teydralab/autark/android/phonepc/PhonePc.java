@@ -26,6 +26,8 @@ public final class PhonePc {
     public static void back(Context context) {}
     public static void opened(Context context) {}
     public static void forget(Context context, String company) {}
+    public static final String HOST = "host";
+    public static String notice(Context context, int id) { return null; }
     public static void view(Context context, String company) {}
     public static void get(Context context, String company, String program) {}
     public static void licences(Context context) {}

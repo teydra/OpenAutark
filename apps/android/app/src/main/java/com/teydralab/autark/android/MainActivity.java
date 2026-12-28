@@ -243,13 +243,17 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         Runnable proceed = () -> {
             // Wiping page storage can take long enough for the app to change displays in either direction.
             companies.screen(AgentScreen.sign(this));
+            // A cold notification start must not open (and restart) the previous user's company first.
+            Intent initial = arrivals.only();
+            boolean hostTap = !moving && hostNotice(initial, true);
+            if (hostTap) arrivals.drop(one -> one == initial);
             pendingRoute = PhoneRoutes.restore(ownPlace, ownCompany, companies.screen(), companies.currentId());
             started = true;
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showStart(null);
             boolean brought = arrivals.pass();
-            if (!brought && !paged && !moving && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
+            if (!hostTap && !brought && !paged && !moving && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -393,8 +397,24 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (companies.currentId() != null) showPair(code, true); else showStart(code);
     }
 
+    /** A tap on a specific phone PC is a native user choice, never a page's switch command.
+     *  Resolve the current pairing, not one cached when the notice first appeared. */
+    private boolean hostNotice(Intent intent, boolean starting) {
+        if (intent == null || !PhoneRoutes.OPEN_HOST.equals(intent.getAction()) || !OwnIntent.take(this, intent)) return false;
+        String company = PhonePc.notice(this, intent.getIntExtra(PhonePc.HOST, -1));
+        if (company == null || companies.screen() != null || deleting != null || forgetting != null) return true;
+        if (starting) companies.setCurrent(company);
+        else if (!setup && !parked && !voiceLive && pairing == null && companies.portOf(company) >= 0
+                && (link == null || !company.equals(link.company))) {
+            pendingShare = null;
+            switchTo(company);
+        }
+        return true;
+    }
+
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap; `came`: when (Arrivals). True when it brought one of them. */
     private boolean arrive(Intent intent, long came) {
+        if (hostNotice(intent, false)) return true;
         String linked = ConnectionAddress.fromLink(intent.getDataString());
         if (linked != null && companies.screen() != null) { // an agents' screen never pairs
             letLie(intent);

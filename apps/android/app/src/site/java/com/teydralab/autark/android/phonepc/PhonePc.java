@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 /** Routes explicit company/host IDs. Zero is the unmoved pre-multiple-host PC; no unknown ID resolves to it.
  * One pairing screen at a time; each hosted PC has its own lifecycle, Linux, keys and worker even while that screen changes. */
 public final class PhonePc {
-    static final String HOST = "host";
+    public static final String HOST = "host";
     private static final String IDS = "hosts", LAST = "last", USER = "founderUser";
     private static final Map<Integer, HostedPc> pcs = new HashMap<>();
     private static volatile Runnable ear;
@@ -160,6 +160,15 @@ public final class PhonePc {
     public static boolean isOwn(Context c, String company) { HostedPc p = of(c, company); return p != null && p.isOwn(c, company); }
     public static void agreed(Context c, String company) { HostedPc p = of(c, company); if (p != null) p.agreed(c, company); }
     public static void forget(Context c, String company) { HostedPc p = of(c, company); if (p != null) p.forget(c, company); }
+    /** An ongoing notification may be tapped again. Replace its consumed OwnIntent mark on the same PendingIntent. */
+    public static String notice(Context c, int id) {
+        HostedPc p = host(c, id);
+        if (p == null) return null;
+        PhonePcService.open(c, p);
+        if (!p.visible(c)) return null;
+        String company = p.prefs(c).getString(HostedPc.COMPANY, null);
+        return of(c, company) == p ? company : null;
+    }
     public static void view(Context c, String company) {
         HostedPc p = of(c, company);
         if (p != null && p.isOwn(c, company) && !p.prefs(c).getBoolean(HostedPc.REMOVING, false) && !p.running()) {
