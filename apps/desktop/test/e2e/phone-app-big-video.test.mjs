@@ -37,7 +37,8 @@ function standInApp(token) {
       socket.send(JSON.stringify({ protocol: 1, token, client: 'pwa' }));
       say({ t: 'link.state', up: true });
     };
-    socket.onmessage = ({ data }) => say({ t: 'link', f: JSON.parse(data) });
+    // Wait for the runtime before navigating: this stand-in does not sync the chats.
+    socket.onmessage = ({ data }) => { window.pcAnswered = true; say({ t: 'link', f: JSON.parse(data) }); };
     port1.onmessage = ({ data }) => {
       const msg = JSON.parse(data);
       if (msg.t === 'link') socket.send(JSON.stringify(msg.f));
@@ -85,17 +86,15 @@ test('phone app: a big video in a chat loads, plays and saves to the phone', {
   await page.goto(`http://localhost:${runtime.port}/`);
   // a phone's chat list comes from the device sync, which this stand-in does not run: the chat opens by its address
   await page.locator('.tab-bar').waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => window.pcAnswered);
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
-  await page.waitForTimeout(4000);
+  await page.locator('.file-chip-open').first().waitFor({ timeout: 30_000 });
   await shot('0-chat');
-  await page.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) }).first().tap({ timeout: 5_000 });
+  await page.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) }).first().tap({ timeout: 30_000 });
   const pane = page.locator('.pane-video');
-  await pane.waitFor({ timeout: 30_000 });
-  await page.waitForTimeout(3000);
-  await shot('1-video-tab');
-
   const load = pane.getByRole('button', { name: /^Load video · / });
-  await load.waitFor({ timeout: 10_000 });
+  await load.waitFor({ timeout: 30_000 });
+  await shot('1-video-tab');
   await load.tap();
   const player = pane.locator('video.b-media-video');
   await player.waitFor({ timeout: 90_000 });
@@ -116,7 +115,7 @@ test('phone app: a big video in a chat loads, plays and saves to the phone', {
   await shot('3-saved');
 });
 
-test('phone app: a file that cannot be played or loaded says why and how to get it', {
+test('phone app: a broken video and one over the old app\'s save limit', {
   timeout: 240_000,
   skip: channel ? false : 'No installed Google Chrome or Microsoft Edge was found – this test uses an installed browser and never downloads one.',
 }, async (t) => {
@@ -124,7 +123,7 @@ test('phone app: a file that cannot be played or loaded says why and how to get 
   const home = path.join(dataDir, 'home');
   const workspace = path.join(dataDir, 'workspace');
   await mkdir(workspace, { recursive: true });
-  // a "video" no player can read, and one over the 100 MB a phone takes over its link
+  // a "video" no player can read, and one over this old app’s 100 MB save limit
   await writeFile(path.join(workspace, 'broken.mp4'), Buffer.from('this is not a video'.repeat(100)));
   await writeFile(path.join(workspace, 'huge.mp4'), Buffer.alloc(101 * 1024 * 1024));
   const runtime = await startRuntime({ dataDir, env: { HOME: home, USERPROFILE: home } });
@@ -150,10 +149,9 @@ test('phone app: a file that cannot be played or loaded says why and how to get 
   const shot = async (label) => { if (shots) await page.screenshot({ path: path.join(shots, `${label}.png`) }); };
   await page.goto(`http://localhost:${runtime.port}/`);
   await page.locator('.tab-bar').waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => window.pcAnswered);
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chats['broken.mp4'].id);
-  await page.waitForTimeout(4000);
-
-  await page.getByRole('button', { name: /^broken\.mp4/ }).first().tap({ timeout: 5_000 });
+  await page.getByRole('button', { name: /^broken\.mp4/ }).first().tap({ timeout: 30_000 });
   const note = page.locator('.b-media-note');
   await note.filter({ hasText: /can't be played here/ }).waitFor({ timeout: 60_000 }); // first it says "Loading video…"
   assert.match(await note.innerText(), /can't be played here.*Save it to your phone/s);
@@ -161,10 +159,14 @@ test('phone app: a file that cannot be played or loaded says why and how to get 
   await shot('4-cant-play');
 
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chats['huge.mp4'].id);
-  await page.waitForTimeout(4000);
-  await page.getByRole('button', { name: /^huge\.mp4/ }).first().tap({ timeout: 10_000 });
-  await note.filter({ hasText: /too large for the phone/ }).waitFor({ timeout: 60_000 });
-  assert.match(await note.innerText(), /101\.0 MB, over the 100 MB limit.*Open it on your PC/s);
-  assert.equal(await page.getByRole('button', { name: 'Save to phone' }).count(), 0, 'a file no phone takes has no Save button that can only fail');
-  await shot('5-too-large');
+  await page.getByRole('button', { name: /^huge\.mp4/ }).first().tap({ timeout: 30_000 });
+  const load = page.getByRole('button', { name: 'Load video · 101.0 MB', exact: true });
+  await load.waitFor({ timeout: 60_000 });
+  const save = page.getByRole('button', { name: 'Save to phone' });
+  assert.equal(await save.count(), 0, 'this app cannot save the original');
+  await shot('5-too-large-to-save');
+  await load.tap();
+  await note.filter({ hasText: /can't be played here/ }).waitFor({ timeout: 120_000 });
+  await shot('6-cant-play-large');
+  assert.equal(await save.count(), 0, 'a playback error cannot lift the app’s save limit');
 });
