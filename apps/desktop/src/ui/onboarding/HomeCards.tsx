@@ -1,16 +1,37 @@
 // The first questions on a device without a company: "Who uses this device?", then the new user's name and picture, or the
 // connection to the other device. The connection itself is the profile menu's own view (shell/my-id/join.tsx).
-// Owns: these three cards. Never: which one shows (home-model.ts), the calls (shell/my-id/state.ts).
+// Before them the window may have to wait: HoldCard, with "Try again" where a question got no answer.
+// Owns: these cards. Never: which one shows (home-model.ts), the calls (shell/my-id/state.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyId } from '../../shared/model/my-id.ts';
-import { Button } from '../lib/ui.tsx';
+import { Header } from '../lib/header.tsx';
+import { isMobile } from '../lib/platform.ts';
+import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
 import { createUser } from '../shell/my-id/state.ts';
 import { backFromConnect, pressHome, typedUser } from './home.ts';
 import { NAME_MAX, typedName } from './home-model.ts';
 import { Card, Choice, StatusLine } from './parts.tsx';
+
+/** Nothing can be asked yet. `failed`: the answer did not come. */
+export function HoldCard(props: { failed: boolean; again: () => void }) {
+  return (
+    <div class="first-run-view">
+      {!isMobile.value && <Header zone="main" class="first-run-header" title="Autark" />}
+      <div class="first-run-scroll">
+        <div class="first-run-column">
+          {props.failed
+            ? <Card id="first-run-hold" title="Autark could not start here yet" actions={<Button variant="primary" onClick={props.again}>Try again</Button>}>
+              <p class="first-run-lead" role="alert">This device did not answer. Nothing was changed.</p>
+            </Card>
+            : <div class="first-run-hold"><Spinner /></div>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function WhoCard() {
   return (
@@ -26,22 +47,23 @@ export function WhoCard() {
 export function CreateCard() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false); // the picture is being made small: a user saved now would go without it
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
   const { name, photo } = typedUser.value;
   const ready = typedName(name);
   const create = () => {
-    if (!ready || busy) return;
+    if (!ready || busy || reading) return;
     setBusy(true);
     setFailed(false);
-    createUser(ready, photo).catch(() => { setFailed(true); }).finally(() => setBusy(false));
+    createUser(ready, photo).then((next) => { if (next) typedUser.value = { name: '' }; }).catch(() => { setFailed(true); }).finally(() => setBusy(false));
   };
   return (
     <Card id="first-run-create" title="Create a new user" busy={busy}
       status={<StatusLine text={failed ? 'Could not save. Try again.' : ''} tone={failed ? 'error' : undefined} />}
       actions={<>
         <Button variant="secondary" disabled={busy} onClick={() => pressHome('who')}>Back</Button>
-        <Button variant="primary" busy={busy} disabled={!ready} onClick={create}>Create user</Button>
+        <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>Create user</Button>
       </>}>
       <label class="first-run-field">
         <span>Name</span>
@@ -49,7 +71,7 @@ export function CreateCard() {
           onInput={(event) => { typedUser.value = { ...typedUser.peek(), name: event.currentTarget.value }; setFailed(false); }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); create(); } }} />
       </label>
-      <Photo name={name} photo={photo} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
+      <Photo name={name} photo={photo} disabled={busy || reading} reading={setReading} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
       <p class="first-run-note">Saved on this device. You can add a company later.</p>
     </Card>
   );

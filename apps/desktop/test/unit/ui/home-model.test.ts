@@ -3,17 +3,23 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { companyWaits, connectLine, homeStage, isHome, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
+import { companyWaits, connectLine, homeStage, isHome, isUnknown, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
 
 const state = (part: Partial<MyId>): MyId => ({ is: 'none', devices: [], ...part }) as unknown as MyId;
 const joining = (part: object = {}) => ({ ...part }) as unknown as NonNullable<MyId['joining']>;
 
-test('switched off, in a company, or without an answer it stays the first start of before', () => {
-  assert.equal(homeStage(false, state({ home: {} }), true), 'today', 'switched off: no home, whatever My ID says');
-  assert.equal(homeStage(true, state({}), true), 'today', 'a company folder');
-  assert.equal(homeStage(true, null, true), 'today', 'My ID gave no answer: nobody is left before an empty window');
-  assert.equal(homeStage(true, null, false), 'waiting', 'not asked yet: nothing is drawn');
+test('switched off or in a company it stays the first start of before', () => {
+  assert.equal(homeStage(false, state({ home: {} }), false), 'today', 'switched off: no home, whatever My ID says');
+  assert.equal(homeStage(false, null, true), 'today', 'switched off: nobody asks My ID');
+  assert.equal(homeStage(true, state({}), false), 'today', 'a company folder');
+});
+
+test('without an answer it is neither a company nor a home: the window waits, or offers to ask again', () => {
+  assert.equal(homeStage(true, null, false), 'waiting');
+  assert.equal(homeStage(true, null, true), 'away', 'a failed question never opens the first start of a company');
+  assert.equal(homeStage(true, null, true, 'create'), 'away');
+  assert.deepEqual((['waiting', 'away', 'today', 'who', 'home'] as const).filter(isUnknown), ['waiting', 'away']);
 });
 
 test('first who uses the device, then the way that was pressed, and Back asks again', () => {
@@ -38,7 +44,7 @@ test('once there is a user the menu stands, whatever was pressed before', () => 
 });
 
 test('only the home\'s own screens take the frame away', () => {
-  assert.deepEqual((['waiting', 'today', 'who', 'create', 'connect', 'home'] as const).filter(isHome), ['who', 'create', 'connect', 'home']);
+  assert.deepEqual((['waiting', 'away', 'today', 'who', 'create', 'connect', 'home'] as const).filter(isHome), ['who', 'create', 'connect', 'home']);
 });
 
 test('a name is saved without spaces around it and never empty or too long', () => {

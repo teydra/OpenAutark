@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
-import { termsAsked, termsReading, watchTerms, type TermsFront } from '../../../src/ui/onboarding/terms-asked.ts';
+import { termsAsked, termsKnown, termsReading, termsUnread, watchTerms, type TermsFront } from '../../../src/ui/onboarding/terms-asked.ts';
 
 function fakeFront(): TermsFront & { fire(): void; listening(): number } {
   const fns = new Set<() => void>();
@@ -63,6 +63,23 @@ test('a runtime that cannot say does not lock the person out', async () => {
   watchTerms(async () => { throw new Error('unknown method'); }, front);
   await settle();
   assert.equal(termsAsked.value, false);
+});
+
+test('a first start can tell "not read" from "accepted", and a later failure forgets nothing', async () => {
+  termsAsked.value = false;
+  termsKnown.value = false;
+  termsUnread.value = false;
+  const failing = async (): Promise<{ accepted: boolean }> => { throw new Error('gone'); };
+  watchTerms(failing, fakeFront());
+  assert.deepEqual([termsKnown.value, termsUnread.value], [false, false], 'still on its way');
+  await settle();
+  assert.deepEqual([termsKnown.value, termsUnread.value], [false, true]);
+  watchTerms(async () => ({ accepted: true }), fakeFront());
+  await settle();
+  assert.deepEqual([termsKnown.value, termsUnread.value], [true, false]);
+  watchTerms(failing, fakeFront());
+  await settle();
+  assert.deepEqual([termsKnown.value, termsUnread.value], [true, false]);
 });
 
 test('while the setup is still a choice nobody is asked; the choice made, it reads again behind the empty card', async () => {

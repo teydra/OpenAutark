@@ -55,16 +55,17 @@ import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: 
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { SignInSheet } from '../settings/SignInSheet.tsx'; // 2.1.110: once for the app, so it stands wherever the person comes back from the browser
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
-import { firstRunActive } from '../onboarding/first-run.ts';
+import { bareWindow, beforeUser, firstRunActive } from '../onboarding/first-run.ts';
 import { inHome, useHome } from '../onboarding/home.ts';
-import { isHome } from '../onboarding/home-model.ts';
+import { HoldCard } from '../onboarding/HomeCards.tsx';
 import { readTerms, TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
+import { termsKnown, termsUnread } from '../onboarding/terms-asked.ts';
 
 function useGlobalHotkeys(): void {
   useEffect(() => {
     const off = [
-      hotkey('mod+k', () => { if (!inHome()) paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
-      hotkey('mod+,', toggleSettings, { label: 'Open or close Settings' }),
+      hotkey('mod+k', () => { if (!bareWindow()) paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
+      hotkey('mod+,', () => { if (!beforeUser()) toggleSettings(); }, { label: 'Open or close Settings' }),
       hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
     ];
     return () => off.forEach((fn) => fn());
@@ -114,7 +115,8 @@ function Overlays() {
 /** `bare`: the user has no company yet – no rail, chats or pane; only the settings have their list beside them. */
 function DesktopShell({ bare }: { bare: boolean }) {
   const prefs = preferences.value;
-  const sidebarShown = (bare ? route.value.view === 'settings' : prefs.sidebarOpen && !firstRunActive()) && !fullWidth(route.value) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
+  const held = inHome() && !termsKnown.value; // the terms come before the first question, so it waits until they are read
+  const sidebarShown = (bare ? route.value.view === 'settings' && !held && !beforeUser() : prefs.sidebarOpen && !firstRunActive()) && !fullWidth(route.value) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));
@@ -134,7 +136,8 @@ function DesktopShell({ bare }: { bare: boolean }) {
   }, []);
   const views = desktopViews(route.value);
   const side = views.side;
-  const main: typeof views.main = termsAsked.value ? { key: 'terms', body: <TermsCard /> } : views.main; // 19.12.2026 (#115): before anything else, on every route
+  const main: typeof views.main = termsAsked.value ? { key: 'terms', body: <TermsCard /> }
+    : held ? { key: 'terms-hold', body: <HoldCard failed={termsUnread.value} again={readTerms} /> } : views.main; // 19.12.2026 (#115): before anything else, on every route
   return (
     <div class="app">
       <div class={bare ? 'shell bare' : 'shell'}>
@@ -170,11 +173,13 @@ export function Shell() {
   useCaptionLayout(isMobile.value);
   useEffect(() => registerShellNotices(), []);
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
-  const stage = useHome();
-  const home = isHome(stage) || (stage === 'waiting' && firstRunActive()); // not known yet: the rail does not flash up
+  useHome();
+  const home = bareWindow(); // also while it is not known yet: the rail does not flash up
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
   useEffect(() => { if (ready) readTerms(); }, [ready]);
+  const open = rpc.status.value === 'open';
+  useEffect(() => { if (ready && open && termsUnread.peek() && bareWindow()) readTerms(); }, [open]); // back again: nobody has to press
   // 19.11.2026 (D1): the frame is there from the first paint – before any data, with the PC away – never a lone word.
   if (isMobile.value && !home && !(termsAsked.value && platform === 'desktop')) { // a narrow PC window asks for the terms beside its rail
     return (

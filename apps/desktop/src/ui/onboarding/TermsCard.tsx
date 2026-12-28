@@ -14,7 +14,7 @@ import { Button } from '../lib/ui.tsx';
 import { acceptOnPhone } from '../pwa/phone-terms.ts';
 import { choosing } from './first-run.ts';
 import { Card } from './parts.tsx';
-import { termsAsked, termsReading, WINDOW_FRONT, watchTerms } from './terms-asked.ts';
+import { termsAsked, termsReading, termsUnread, WINDOW_FRONT, watchTerms } from './terms-asked.ts';
 
 export { termsAsked };
 
@@ -24,6 +24,7 @@ let stopWatch: (() => void) | undefined;
 export function readTerms(): void {
   if (platform !== 'desktop') return;
   stopWatch?.();
+  termsUnread.value = false;
   stopWatch = watchTerms(() => rpc.call('terms.state', undefined), WINDOW_FRONT, choosing);
 }
 

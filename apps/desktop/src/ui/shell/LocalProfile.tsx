@@ -72,17 +72,19 @@ export function OwnFace({ size }: { size: number }) {
 
 /** Only a small square thumbnail stays in the profile, never a path or the original's metadata; `file` is the picked
  * original, for a form that stores it as the picture too (onboarding/AboutCard.tsx). */
-export function Photo({ name, photo, change }: { name: string; photo?: string; change: (value?: string, file?: File) => void }) {
+/** `reading`: true while a picked picture is being made small. */
+export function Photo({ name, photo, change, disabled, reading }: { name: string; photo?: string; change: (value?: string, file?: File) => void; disabled?: boolean; reading?: (on: boolean) => void }) {
   async function pick() {
     try {
       const [file] = await pickFiles({ accept: 'image/*' });
       if (!file) return;
+      reading?.(true);
       change(await squareThumb(file), file);
-    } catch (error) { toastError(error, 'Could not open photo'); }
+    } catch (error) { toastError(error, 'Could not open photo'); } finally { reading?.(false); }
   }
   return <div class="set-inline"><Badge name={name} photo={photo} />
-    <button class="button secondary small" type="button" onClick={() => void pick()}>{photo ? 'Change photo' : 'Add photo'}</button>
-    {photo && <button class="button ghost small" type="button" onClick={() => change()}>Remove</button>}
+    <button class="button secondary small" type="button" disabled={disabled} onClick={() => void pick()}>{photo ? 'Change photo' : 'Add photo'}</button>
+    {photo && <button class="button ghost small" type="button" disabled={disabled} onClick={() => change()}>Remove</button>}
   </div>;
 }
 

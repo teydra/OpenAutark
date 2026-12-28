@@ -30,11 +30,11 @@ import { AddingCard, useAdding } from './AddingCard.tsx';
 import { AiCard } from './AiCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
 import { ConnectCard } from './ConnectCard.tsx';
-import { myId } from '../shell/my-id/state.ts';
-import { CreateCard, DeviceCard, WhoCard } from './HomeCards.tsx';
+import { askAgain, myId } from '../shell/my-id/state.ts';
+import { CreateCard, DeviceCard, HoldCard, WhoCard } from './HomeCards.tsx';
 import { HomeMenu } from './HomeMenu.tsx';
 import { useHome } from './home.ts';
-import { isHome, type HomeStage } from './home-model.ts';
+import { isHome, isUnknown, type HomeStage } from './home-model.ts';
 
 /** The Connect card is open over the choice (outlives a remount across the phone layout). */
 const connecting = signal(false);
@@ -72,7 +72,7 @@ export function FirstRun() {
   useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step, home, connecting.value]);
   const connect = platform === 'desktop' && can('remote.connect') ? () => { connecting.value = true; } : undefined;
   const adding = useAdding();
-  if (home === 'waiting' && !adding) return <div class="first-run-view" />;
+  if (isUnknown(home) && !adding) return <HoldCard failed={home === 'away'} again={askAgain} />;
   const own = adding ? undefined : homeCard(home, step, connect);
   const card = adding ? <AddingCard key="adding" /> : own ? own : step === TOUR_STEP
     ? (connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <ChoiceCard key="choice" onConnect={connect} />)

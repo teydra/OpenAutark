@@ -15,7 +15,8 @@ import { can } from '../lib/session.ts';
 import { conversations, settings, updateSettings, upsertChat } from '../lib/store.ts';
 import { loadMyId } from '../shell/my-id/state.ts';
 import { firstRunShown, TOUR_STEP } from './first-run-model.ts';
-import { inHome } from './home.ts';
+import { homeNow, inHome } from './home.ts';
+import { isUnknown } from './home-model.ts';
 
 /** CEO 17.12.2026 (#281): this window's company was started with "New company" – setup has no choice card to go back to. */
 export const newCompany = signal(false);
@@ -28,6 +29,11 @@ export function firstRunActive(): boolean {
 /** The layer's first card is on screen, or the Connect card it opens: whose company this will be is not known yet (terms-asked.ts).
  *  Not where a user is asked for first: another device of the user brings no answer along, so the terms come before the question. */
 export const choosing = computed(() => firstRunActive() && settings.value?.onboarding.step === TOUR_STEP && route.value.view === 'tasks' && !inHome());
+
+/** No rail, chats or pane: a user without a company, or a first start that does not know yet whether it is one (reactive). */
+export const bareWindow = (): boolean => inHome() || (isUnknown(homeNow()) && firstRunActive());
+/** Nobody uses this device yet, so there are no settings to open either (reactive). */
+export const beforeUser = (): boolean => bareWindow() && homeNow() !== 'home';
 
 /** Another card (with whatever else that card decided in the same write). */
 export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise<void> {

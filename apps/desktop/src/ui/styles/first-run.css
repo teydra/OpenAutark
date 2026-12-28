@@ -8,6 +8,8 @@
 
 .first-run-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
 .first-run-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding-bottom: 72px; } /* a focused field never ends up behind the sticky action row */
+.first-run-hold { display: flex; justify-content: center; padding-top: 18vh; animation: first-run-hold 0s linear .4s backwards; } /* a quick answer shows no spinner */
+@keyframes first-run-hold { from { visibility: hidden; } }
 .first-run-column { max-width: 620px; margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 56px; }
 .first-run-step { min-height: 18px; margin: 0 0 8px; padding: 0 2px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); } /* empty on the choice card, same slot */
 

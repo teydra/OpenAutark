@@ -12,6 +12,9 @@ import { toastError } from '../../lib/toasts.ts';
 import { askMyId, myIdHere, myIdPort, onMyIdChange, onPhone, onShowRequest, scanMyId } from './door.ts';
 
 export const myId = signal<MyId | null>(null);
+/** The last question ended without an answer and nothing stands: not the same as a device without My ID, so a screen that
+ *  needs the answer offers to ask again (askAgain). */
+export const myIdUnread = signal(false);
 /** When the digits that stand now were first shown here (ms): "Nothing arrives?" counts from it, also over a closed menu. */
 export const digitsSince = signal(0);
 export const myIdQr = signal<MyIdQr | null>(null);
@@ -41,6 +44,7 @@ function put(next: MyId): void {
   if (digits && digits !== myId.peek()?.joining?.digits) digitsSince.value = Date.now();
   if (!shown && next.number !== myId.peek()?.number) qrFailed.value = false; // that try was for another number
   myId.value = next;
+  myIdUnread.value = false;
   void refreshQr();
 }
 
@@ -52,6 +56,7 @@ async function ask(round: number): Promise<void> {
     if (round !== deskRound.peek()) return;
     if (at !== turn) again = true;
     else if (next) put(next);
+    else if (!again && !myId.peek()) myIdUnread.value = true;
   } while (again);
 }
 
@@ -61,6 +66,12 @@ export function loadMyId(): Promise<void> {
   if (loading) again = true;
   const round = deskRound.peek();
   return loading ??= ask(round).finally(() => { if (round === deskRound.peek()) loading = null; });
+}
+
+/** "Try again" after a question without an answer. */
+export function askAgain(): void {
+  myIdUnread.value = false;
+  void loadMyId();
 }
 
 async function change(ask: () => Promise<MyId | null>): Promise<MyId | null> {
@@ -168,6 +179,7 @@ function changed(anew: boolean): void {
     press = { left: false, done: true };
     requestWanted.value = false;
     myId.value = null;
+    myIdUnread.value = false;
     digitsSince.value = 0;
     shown = null;
     shownFor = '';
