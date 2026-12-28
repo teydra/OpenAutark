@@ -29,7 +29,7 @@ function setup() {
   h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Gone', 'revoked', 0, 0)`, [GONE]);
   Object.assign(h.services, {
     settings: { get: () => ({ profile: { name: 'Sam', timezone: 'UTC' } }) },
-    people: { nameOf: (id: string) => (id === HUMAN_ID ? 'Sam' : people[id]?.name), get: (id: string) => people[id] },
+    people: { nameOf: (id: string) => (id === HUMAN_ID ? 'Sam' : people[id]?.name), get: (id: string) => people[id], known: (id: string) => people[id] },
   });
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -103,6 +103,17 @@ test('chat.open with a list and chat.update add take agents, the person and coll
   // B-078 D7: the person is reached in my 1:1 with them or a group with them – never added to a room
   assert.match((await h.run('chat.update', { chat: room, add: [HUMAN_ID] })).text, /The person is not added to rooms/);
   assert.ok(!h.active(room).includes(HUMAN_ID));
+});
+
+test('the company\'s CEO on a linked PC (`owner`) is read by their name, never as the person the agent works for', () => {
+  const h = setup();
+  Object.assign(h.services, { people: { nameOf: () => 'Olga Owner', get: () => undefined, known: (id: string) => (id === 'owner' ? { name: 'Olga Owner', title: 'CEO' } : undefined) } });
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  h.chats.send({ conversationId: chat.id, body: 'Ship it', authorId: HUMAN_ID });
+  const [message] = h.chats.messages(chat.id);
+  const rctx = renderContext(h.services as RuntimeServices, 'ag_ava');
+  const line = renderMessages(rctx, [{ ...message!, authorId: 'owner', authorKind: 'human' }], { images: false }).lines.join('\n');
+  assert.match(line, / · Olga Owner \(colleague, CEO\) · [^\]]*\] Ship it/);
 });
 
 test('chat.read (with a query too) shows the context\'s lines (their label names chat, author and #seq), people by name; seq brings one message in full', async () => {

@@ -42,6 +42,8 @@ test('isOwnPc keeps the person\'s own other PCs only', () => {
   assert.deepEqual(linkedPcs.value.map((one) => one.id), ['unknown']);
   people.value = [{ id: 'per_ben', name: 'Ben', role: 'ceo', status: 'active' } as Person];
   assert.deepEqual(linkedPcs.value, [], 'another CEO in the people list');
+  people.value = [{ id: 'owner', name: 'Olga', role: 'ceo', status: 'active', fromEmployer: true } as Person];
+  assert.deepEqual(linkedPcs.value.map((one: Device) => one.id), ['unknown'], 'the CEO of the company this PC joined is not one');
   people.value = [];
   list.value = [];
 });

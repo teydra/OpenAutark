@@ -14,9 +14,13 @@ import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { blobPiece } from '../../../src/runtime/devices/sync/blobs.ts';
 import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
+import { companyPeople, keptCeo } from '../../../src/runtime/people/company-people.ts';
+import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { roomDefaults } from '../../../src/shared/model/room-defaults.ts';
+import type { Person } from '../../../src/shared/model/people.ts';
 import { COMPANY_NOTE_MAX } from '../../../src/shared/model/settings-scope.ts';
 import { tempDir } from '../store/helpers.ts';
 import { silentLog } from './fakes.ts';
@@ -381,9 +385,12 @@ test("the company's PC says once more that something changed when that did not a
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
   assert.equal(heard, 2);
-  company.settings.update({ profile: { name: 'Olga Owner', notes: 'short lines', deviceUse: "Olga's laptop is private." } });
+  company.settings.update({ profile: { notes: 'short lines', deviceUse: "Olga's laptop is private." } });
   await quiet();
   assert.equal(heard, 2);
+  company.settings.update({ profile: { name: 'Olga Owner' } }); // the CEO's name is on the card
+  await quiet();
+  assert.equal(heard, 4);
 });
 
 test("the company's PC gives a member's PC its logo and no other file, and a member's PC gives nothing", async (t) => {
@@ -395,7 +402,7 @@ test("the company's PC gives a member's PC its logo and no other file, and a mem
   member.card.start();
   const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
   assert.deepEqual(await ask({}), { company: 'Northlight Studio', logo: logo.id, note: '', noteAt: { l: 0, at: 0 },
-    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 } }, "and not the owner's own note");
+    roomDefaults: { restricted: 'ask', company: 'open' }, entryAt: { l: 0, at: 0 }, ceo: { name: "Laptop's person", avatar: null }, ceoAt: { l: 0, at: 0 } }, "and not the owner's own note");
   assert.ok(await ask({ logo: logo.id, offset: 0 }));
   for (const params of [{ logo: secret.id, offset: 0 }, { logo: null, offset: 0 }, { logo: logo.id, offset: -1 }, { logo: logo.id }, { logo: `${logo.id}/../x`, offset: 0 }]) {
     assert.equal(await ask(params), null, JSON.stringify(params));
@@ -471,6 +478,148 @@ test('stopped, it asks for nothing more', async (t) => {
   company.settings.update({ profile: { company: 'Northlight & Co' } });
   await quiet();
   assert.equal(member.profile().company, 'Old name');
+});
+
+// 5.1.58: the CEO's name and picture reach a member's PC the same way; its own person list holds nobody else.
+
+const person = (id: string, name: string, role?: 'ceo'): Person => ({
+  id, name, title: id === 'human' || role ? 'CEO' : '', avatar: { kind: 'initials', value: '' }, status: 'active', owner: id === 'human',
+  ...(role ? { role } : {}), scopes: { spaces: 'all', startChats: true, assignAgents: true }, createdAt: 1, updatedAt: 1,
+});
+/** Both PCs hold the company's numbered lists, and the member's PC joined it as Ben. */
+function listed(a: Node, b: Node, others: Person[] = []): void {
+  for (const one of [person('human', 'Olga'), person('per_ben', 'Ben'), ...others]) new PeopleRepo(a.db).save(one);
+  const company = createNumbers({ db: a.db, clock: a.clock, stampIds: true });
+  new PeopleRepo(b.db).save(person('human', 'Ben'));
+  const member = createNumbers({ db: b.db, clock: b.clock, stampIds: true });
+  const devices = company.devices();
+  member.join({ users: company.users(), devices }, { user: company.userOf('per_ben')!.n, device: devices.find((device) => device.ref === idOf(b))!.n });
+  join(b, a);
+}
+/** The CEO as the member's PC lists them: the name, and the picture's file or what is drawn instead. */
+const ceoOn = (member: Node) => {
+  const ceo = companyPeople(member.db).find((one) => one.id === 'owner');
+  return ceo ? [ceo.name, ceo.avatar.kind === 'image' ? ceo.avatar.value : ceo.avatar.kind] : undefined;
+};
+
+test("a member's PC names and draws the CEO as the company's PC does, follows each change, and never as its own person's", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  listed(a, b);
+  const face = await company.files.put(png(4, 300_000), 'me.png', 'image/png'); // two pieces
+  company.settings.update({ profile: { name: 'Olga Owner', avatarFileId: face.id } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Owner', face.id]);
+  assert.equal(Buffer.compare(await member.files.read(face.id), Buffer.from(png(4, 300_000))), 0, 'the picture itself is there');
+  assert.deepEqual([member.profile().name, member.profile().avatarFileId ?? null], ["Tower's person", null]);
+  const told = b.events.filter((heard) => heard.event === 'person.upserted').map((heard) => heard.data as Person).at(-1);
+  assert.deepEqual([told?.id, told?.name, told?.avatar], ['owner', 'Olga Owner', { kind: 'image', value: face.id }], 'the open app hears it');
+
+  const next = await company.files.put(png(5), 'new.png', 'image/png');
+  company.settings.update({ profile: { name: 'Olga Berg', avatarFileId: next.id } });
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Berg', next.id], 'at once');
+  company.settings.update({ profile: { name: 'Olga Haas' } });
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Haas', next.id], 'the name alone');
+  company.settings.update({ profile: { avatarFileId: null as unknown as undefined } });
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Haas', 'initials'], 'a picture taken away is gone there too');
+  company.settings.update({ profile: { name: '', avatarFileId: face.id } });
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Haas', face.id], 'a profile name taken away leaves the kept one');
+});
+
+test('a CEO without a profile name takes their picture away: the linked PC drops it', async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  listed(a, b);
+  const face = await company.files.put(png(4), 'me.png', 'image/png');
+  company.settings.update({ profile: { name: '', avatarFileId: face.id } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga', face.id], "a photo without a profile name is shown, under the users list's name");
+  company.settings.update({ profile: { avatarFileId: null as unknown as undefined } });
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga', 'initials']);
+});
+
+test("a logo that never comes does not hold the CEO's picture back", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  listed(a, b);
+  const logo = await company.files.put(png(1), 'logo.png', 'image/png');
+  const face = await company.files.put(png(4), 'me.png', 'image/png');
+  await rm(company.files.path(logo.id));
+  company.settings.update({ profile: { name: 'Olga Owner', avatarFileId: face.id, logoFileId: logo.id } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.deepEqual(ceoOn(b), ['Olga Owner', face.id]);
+  assert.equal(member.profile().logoFileId ?? null, null);
+  assert.equal(member.waits.length, 1, 'the logo is asked for again');
+});
+
+test("besides the card and the logo, the company's PC hands out the CEO's picture and no other file", async (t) => {
+  const { a, b, company, member } = await pair(t, { seat: false });
+  listed(a, b);
+  const face = await company.files.put(png(4), 'me.png', 'image/png');
+  const logo = await company.files.put(png(1), 'logo.png', 'image/png');
+  const secret = await company.files.put(png(3), 'contract.png', 'image/png');
+  company.settings.update({ profile: { name: 'Olga Owner', avatarFileId: face.id, logoFileId: logo.id } });
+  company.card.start();
+  member.card.start();
+  const ask = (params: unknown) => b.mesh.call(idOf(a), 'company.card', params).then((answer) => answer ?? null);
+  assert.ok(await ask({ picture: face.id, offset: 0 }));
+  for (const params of [{ picture: secret.id, offset: 0 }, { picture: logo.id, offset: 0 }, { logo: face.id, offset: 0 }, { picture: null, offset: 0 }, { picture: face.id, offset: -1 }, { picture: face.id }]) {
+    assert.equal(await ask(params), null, JSON.stringify(params));
+  }
+});
+
+test("another CEO's PC names only the company: it would say its own person", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  listed(a, b, [person('per_max', 'Max', 'ceo')]);
+  a.db.run("UPDATE devices SET user_n = (SELECT n FROM users WHERE ref = 'per_max') WHERE self = 1");
+  company.settings.update({ profile: { name: 'Max Second' } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(member.profile().company, 'Northlight Studio');
+  assert.ok(!('ceo' in ((await b.mesh.call(idOf(a), 'company.card', {})) as object)));
+  assert.equal(keptCeo(b.db), undefined);
+  assert.equal(ceoOn(b)?.[0], 'Olga', "the users list's name stays");
+});
+
+/** The CEO's lines in a company PC's change list. */
+const saidAt = (node: Node, l: number, at: number): void => {
+  const feed = new Feed(node.db, () => 0);
+  for (const [kind, id] of [['settings', 'profile'], ['people', 'human']] as const) feed.put(kind, id, { l, at, by: idOf(node) });
+};
+
+test("a PC of the company that was off does not bring the CEO's older name back", async (t) => {
+  const { a, b, company, member, quiet } = await pair(t, { seat: false });
+  listed(a, b);
+  saidAt(a, 50, 5_000);
+  company.settings.update({ profile: { name: 'Olga Owner' } });
+  company.card.start();
+  member.card.start();
+  lists(b);
+  await quiet();
+  assert.equal(keptCeo(b.db)?.name, 'Olga Owner');
+
+  const { c, studio } = await otherPc(t, b); // the CEO's own PC too: its person is the first CEO
+  saidAt(c, 40, 4_000);
+  studio.settings.update({ profile: { name: 'Olga Before' } });
+  await quiet();
+  assert.equal(keptCeo(b.db)?.name, 'Olga Owner');
+  saidAt(c, 60, 8_000);
+  studio.settings.update({ profile: { name: 'Olga Later' } });
+  await quiet();
+  assert.equal(keptCeo(b.db)?.name, 'Olga Later');
 });
 
 test('the devices module starts it on every PC and stops it with the rest', () => {

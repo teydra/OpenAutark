@@ -12,7 +12,9 @@ import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-se
 import type { RuntimeServices } from '../../../contracts.ts';
 import { addedInTime, cameNow, noteBrought, noteEnded } from '../../../company/heard.ts';
 import { listedDevice } from '../../../company/rules.ts';
+import { memberHere } from '../../../numbers/entries.ts';
 import { heldPairing } from '../../../numbers/pairing.ts';
+import { OWNER_REF } from '../../../numbers/store.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
 import type { Changed, Kind, State } from './kind.ts';
@@ -48,6 +50,21 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
   // renumber takes it out too). It would beat the entry the other PC has under that number, which then never came (27.12.2026).
   const left = (kind: Kind, from: number | undefined): void => { if (from !== undefined && !kind.has(String(from))) s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind.name, String(from)]); };
   const listen = (list: 'users' | 'devices') => (changed: Changed) => s.bus.on('numbers.changed', (event) => { if (event.list === list) changed(list, String(event.n)); });
+  // A rename gives no number, so the island announces none: on a CEO's PC the person's row, or the profile for the CEO, says
+  // it too (5.1.58 – linked PCs name colleagues from this list). A member's entries are not its own to say.
+  const names = (changed: Changed) => {
+    const again = (ref: string): void => {
+      const user = numbers.userOf(ref);
+      if (user?.kind === 'human' && !memberHere(s.db)) changed('users', String(user.n));
+    };
+    const offs = [
+      listen('users')(changed),
+      s.bus.on('person.upserted', ({ id }) => again(id)),
+      s.bus.on('settings.updated', () => again(OWNER_REF)),
+    ];
+    for (const user of numbers.users()) if (user.kind === 'human') again(user.ref); // renamed before 5.1.58
+    return () => { for (const off of offs) off(); };
+  };
   const users: Kind = {
     name: 'users',
     read: (key) => { const n = number(key); return n === undefined ? undefined : plain(numbers.user(n)); },
@@ -62,7 +79,7 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     },
     drop: () => {}, // a user is never deleted: its status says removed
     emit: () => {}, // the island announces its own change (numbers.changed)
-    listen: listen('users'),
+    listen: names,
   };
   const ceo = (user: number | undefined): boolean => user !== undefined && numbers.user(user)?.role === 'ceo';
   const devices: Kind = {

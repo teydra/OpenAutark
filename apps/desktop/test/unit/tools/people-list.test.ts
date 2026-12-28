@@ -52,3 +52,9 @@ test('people.list without the people module names only the owner', async () => {
   const out = await setup().list();
   assert.match((out.content[0] as { text: string }).text, /Only the person I work for \("human"\)/);
 });
+
+test("people.list on a linked PC marks the company's people as view only: chat.open does not take their ids there", async () => {
+  const h = setup([person(HUMAN_ID, '', { owner: true }), person('owner', 'Olga', { role: 'ceo', fromEmployer: true }), person('per_cara000000', 'Cara', { fromEmployer: true })]);
+  const rows = JSON.parse(((await h.list()).content[0] as { text: string }).text) as Array<{ id: string; viewOnly?: string }>;
+  assert.deepEqual(rows.map((row) => [row.id, Boolean(row.viewOnly)]), [[HUMAN_ID, false], ['owner', true], ['per_cara000000', true]]);
+});

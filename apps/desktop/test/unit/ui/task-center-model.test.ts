@@ -39,6 +39,8 @@ test("recipients: the active people only when passed (the owner's window) – ne
     { target: { kind: 'person', id: 'per_zoe' }, label: 'Zoe Hart', hint: 'Designer' },
   ]);
   assert.deepEqual(groups.agents.map((entry) => entry.label), ['Mia', 'Ted', 'Vic'], 'agents unchanged');
+  const theirs = person('owner', 'Olga Owner', { fromEmployer: true });
+  assert.deepEqual(recipientGroups(ORG, [theirs]).people, [], "the company's own, shown on an employee's PC, takes no task from there");
 });
 
 test('the member\'s assistant: hired as one and reporting to them – the shallowest, then the oldest', () => {
