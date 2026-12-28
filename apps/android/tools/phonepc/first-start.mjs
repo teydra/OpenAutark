@@ -3,9 +3,9 @@
 // 1 the app's own page stands within ten seconds with the terms and keeps nothing; 2 who uses the phone, the name, and Back out of each;
 // 3 the menu without a company, its settings, a new name; 4 the pairing screen and back; 5 the app ended and opened again; 6 the same while
 // another program holds the home's port; 7 a page whose process ends comes back; 8 a page that says nothing gives way to the pairing
-// screen, which stays until the app ends; 9 on a phone where nobody is yet, a company's link waits for the name; 10 a phone without anybody
+// screen, which stays until the app ends; 9 on a phone where nobody is yet, a company's link waits for the name; 10 the second user
 // connects to the person's PC by its number and the two digits; 11 a company of that PC comes onto the phone with one tap and opens with
-// its chat; 12 from then on the app starts in that company.
+// its chat; 12 the app starts in that company; 13 + resumes an unfinished user without starting a company.
 // What only the person may do is a finger on the glass (emulator-glass.mjs).
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, phone or meeting server; prints a number or
 // a digit, or keeps a picture while a request is open.
@@ -21,6 +21,7 @@ import { Glass } from './emulator-glass.mjs';
 import { APP, look, quoted, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
 import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, yes } from './my-id-rig.mjs';
+import { NEW_USER, OTHER_DEVICE, picker, secondUserOwnsCompany, user } from './phone-users.mjs';
 import { sleep } from './stand-in.mjs';
 
 const [appRoot, out, apk] = ['runtime', 'out', 'apk'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -33,9 +34,7 @@ const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
 const HOME = '[data-phone-home]', PAIRING = 'Connect to Autark', HOME_PORT = 47919;
 const RENDERERS = "ps -A -o PID,ARGS | grep '[s]andboxed_process' | awk '{print $1}'";
 const ASKS = 60_000;
-/** A choice reads as its title and its text in one. */
-const NEW_USER = 'Create a new userYour name first. You can add a company later.';
-const OTHER_DEVICE = 'Connect to my other deviceYou already use Autark on another PC or phone.';
+const LOCAL_USER = 'Casey West', LINKED = 'Robin';
 const NAME = 'Robin Sample', LATER = 'Robin Q. Sample', INN = 'Harbour Inn', CHAT = 'Summer rooms', DESK = 'Harbour PC';
 /** Empty beginnings the page's own modules write when they load; whatever else stands there was kept by the home. */
 const BEGINNINGS = ['wf.callsSeenAt', 'wf.workspaceAppTabs', 'feedback-draft'];
@@ -72,17 +71,18 @@ async function main() {
   const page = (expression) => phone.page.eval(expression);
   const has = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.getClientRects().length > 0)`);
   const text = (selector) => page(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`);
-  /** Which screen of the home is drawn; '' for none. */
-  const screen = () => page(`(() => { const el = document.querySelector('${HOME}'); return el?.getClientRects().length ? el.dataset.phoneHome : ''; })()`).catch(() => '');
-  /** The home stands at that screen (any but the wait without a name), drawn, with its address. */
-  const stands = async (at, ms = 60_000) => {
-    await until(screen, (is) => (at ? is === at : Boolean(is) && is !== 'waiting'), `the home to stand${at ? ` at "${at}"` : ''}`, ms, 200);
-    return new URL(await page('location.href'));
+  const { screen, at: waitFor, choose, newCompany, accept, create, companyFor, leaving } = picker(phone);
+  const stands = async (name, ms) => { await waitFor(name, ms); return new URL(await page('location.href')); };
+  const select = async (name, number) => {
+    await stands('who');
+    await choose(user(name, number));
+    await stands('home');
+    await yes(async () => (await text('.home-menu .profile-name')) === name, 'the menu for ' + name, 20_000);
   };
+  const plus = async () => { await leaving(() => phone.tap('button', 'Add a company')); await stands('who'); };
   const opened = async (at) => { const from = Date.now(); await phone.open(); const url = await stands(at); return { at: url, ms: Date.now() - from }; };
   const ended = async () => { phone.page?.close(); phone.page = undefined; await shell(`am force-stop ${APP}`); await sleep(1000); };
   const pairing = (ms = 40_000) => until(async () => phone.words(await phone.onScreen()), (words) => typeof words === 'string' && words.includes(PAIRING), 'the pairing screen', ms, 1000);
-  const choose = (name) => phone.touch(() => phone.page.spot('.first-run-choice', name), `the choice "${name.slice(0, 24)}"`);
   /** The phone's Back; an open keyboard takes the first one. */
   const back = async () => {
     if (/mInputShown=true/.test(await look('dumpsys input_method | grep mInputShown'))) { await shell('input keyevent BACK'); await sleep(1500); }
@@ -110,7 +110,6 @@ async function main() {
       await phone.picture(`${name}-${night === 'yes' ? 'dark' : 'light'}`);
     }
   };
-  const accept = async () => { await stands('terms'); await phone.tap('button', 'Accept and continue'); await stands('who'); };
   /** The app as it is after its install: nobody, nothing accepted. */
   const fresh = async () => {
     await ended();
@@ -165,13 +164,9 @@ async function main() {
     await stands('create');
     if (await page('document.querySelector(".first-run-field input").value') !== NAME) throw new Error('the typed name is gone after Back');
     await ended();
-    const { at } = await opened();
+    const { at } = await opened('create');
     fact(`2: Back leads from the name to the question and keeps what was typed; ended before "Create user" the app stands at "${await screen()}" (port ${at.port})`);
-    if (await screen() === 'who') await choose(NEW_USER);
-    await stands('create');
-    await phone.write('.first-run-field input', NAME);
-    await phone.tap('button', 'Create user');
-    await stands('home');
+    await create(NAME);
     fact('2: "Create user" leads to the menu without a company');
   }, true);
 
@@ -179,17 +174,18 @@ async function main() {
     await yes(async () => (await text('.home-menu')).includes(NAME), 'the menu to show the name', 20_000);
     if (!(await text('.home-menu')).includes('No company yet')) throw new Error(`the menu says ${masked(await text('.home-menu')).slice(0, 300)}`);
     fact(`3: the menu shows: ${masked((await text('.home-menu')).replace(/\s*\n\s*/g, ' | '))}`);
-    await looks('menu', 'home');
+    const reopenMenu = () => select(NAME, 1);
+    await looks('menu', 'home', reopenMenu);
     await settings();
-    await looks('settings', 'home', settings, () => has('.home-settings'));
+    await looks('settings', 'home', async () => { if (await screen() === 'who') await reopenMenu(); await settings(); }, () => has('.home-settings'));
     await phone.write('.home-settings .first-run-field input', LATER);
     await back();
     await yes(async () => !(await has('.home-settings')), 'Back to lead from the settings to the menu', 15_000);
     await yes(async () => (await text('.home-menu')).includes(LATER), 'the menu to show the new name', 20_000);
     await leaves('home');
     await ended();
-    await opened('home');
-    await yes(async () => (await text('.home-menu')).includes(LATER), 'the new name after a new start', 20_000);
+    await opened('who');
+    await select(LATER, 1);
     await keepsNothing('with a person,');
     fact('3: a new name is kept by the app, none of it by the page; Back leads from the settings to the menu, and from there out of the app');
   });
@@ -206,8 +202,9 @@ async function main() {
 
   await step('5 Ended and opened again', async () => {
     await ended();
-    const { at, ms } = await opened('home');
-    fact(`5: at the menu again after ${ms} ms, port ${at.port}`);
+    const { at, ms } = await opened('who');
+    await select(LATER, 1);
+    fact(`5: at the picker after ${ms} ms, port ${at.port}; the saved user opens without another consent`);
   });
 
   await step('6 Another program holds the port', async () => {
@@ -216,7 +213,7 @@ async function main() {
     await sleep(1000);
     try {
       if (!(await look(`netstat -tln | grep ':${HOME_PORT} '`))) throw new Error('nothing holds the port');
-      const { at, ms } = await opened('home');
+      const { at, ms } = await opened('who');
       if (Number(at.port) === HOME_PORT) throw new Error('the home stands on a port that was taken');
       fact(`6: the home takes another port and stands after ${ms} ms`);
     } finally { await look(`kill $(ps -A -o PID,ARGS | grep '[n]c -s 127.0.0.1 -p ${HOME_PORT}' | awk '{print $1}')`); }
@@ -224,7 +221,8 @@ async function main() {
 
   await step('7 The page’s process ends', async () => {
     await ended();
-    await opened('home');
+    await opened('who');
+    await select(LATER, 1);
     phone.page.close();
     await shell(`kill -9 $(${RENDERERS})`);
     await sleep(4000);
@@ -250,8 +248,8 @@ async function main() {
     fact('8: it stays after leaving the app and coming back');
     await ended();
     await sleep(22_000); // the stopping has ended
-    const { ms } = await opened('home');
-    fact(`8: opened anew with a page that speaks, the app stands at the menu after ${ms} ms`);
+    const { ms } = await opened('who');
+    fact(`8: opened anew with a page that speaks, the app stands at the picker after ${ms} ms`);
   });
 
   // ---- the person's PC ---------------------------------------------------------------------------------------------------
@@ -315,7 +313,7 @@ async function main() {
     try { await yes(async () => { error = await text('.my-id-error'); return /^\d\d$/.test(await digits()); }, 'the phone to show its two numbers', ASKS); } catch (failed) { throw new Error(`${failed.message}; the phone says "${masked(error)}"`); }
   };
 
-  await step('10 A phone without anybody connects to the person’s PC', async () => {
+  await step('10 A second user connects with My ID for a new company', async () => {
     if ((await get()).is !== 'in') await harbour.window('myId.first', {});
     let number;
     await yes(async () => { const state = await get(); number = state.number; return state.is === 'in' && /^\d{9}$/.test(number ?? ''); }, 'the PC to have a My ID', ASKS);
@@ -329,9 +327,10 @@ async function main() {
     await choose(OTHER_DEVICE);
     await stands('connect');
     await ended();
-    await opened();
-    fact(`10: Back leads from "Connect to my other device" to the question; ended there without a number the app stands at "${await screen()}"`);
-    if (await screen() === 'connect') { await back(); await stands('who'); }
+    await opened('connect');
+    await back();
+    await stands('who');
+    fact('10: Connect with My ID resumes after restart, and Back returns to the picker');
 
     await asked(number);
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
@@ -343,15 +342,46 @@ async function main() {
     await yes(async () => !(await get()).asking, 'the PC to hear that the request has ended', 90_000);
     fact('10: Back ends the request on the PC as well');
 
+    // Add only: cancelling consent and then cancelling after consent must not create a ghost user.
+    await choose(NEW_USER);
+    await create(LOCAL_USER);
+    await plus();
+    await choose(NEW_USER);
+    await stands('terms');
+    await back();
+    await stands('who');
+    await ended();
+    await opened('who');
+    await select(LOCAL_USER, 1);
+    await plus();
+    await choose(NEW_USER);
+    await accept('create');
+    await back();
+    await stands('who');
+    await ended();
+    await opened('who');
+    if ((await text('[data-card="phone-users"]')).includes('User 2 on this phone')) throw new Error('an abandoned draft became a user');
+    await select(LOCAL_USER, 1);
+    await plus();
+    await newCompany();
+    // The same unfinished slot already accepted. Resume its company intent even while proof is pending.
     await asked(number);
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
+    await ended();
+    await opened('connect');
+    await yes(async () => /^\d\d$/.test(await digits()), 'the resumed request to show its digits', ASKS);
     const said = await harbour.window('myId.enter', { digits: await digits() });
     if (!said.ok) throw new Error(`the PC does not take the two numbers: ${masked(JSON.stringify(said)).slice(0, 200)}`);
-    await stands('home', ASKS);
     await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), 'the PC to show the phone', ASKS);
+    await ended();
+    await opened('company');
+    await companyFor(LINKED);
+    await back();
+    await stands('home');
+    fact('10: linking user 2 survives restart before and after confirmation; New company opens directly for the linked user');
     await yes(() => has(`button.company-tile[title="${INN}"]`), `${INN} to stand on the phone`, 90_000);
     await sleep(3000);
-    await looks('menu-with-the-company-of-the-pc', 'home');
+    await looks('menu-with-the-company-of-the-pc', 'home', () => select(LINKED, 2));
     fact(`10: the number and two digits on the PC let the phone in; its menu shows: ${masked((await text('.home-menu')).replace(/\s*\n\s*/g, ' | '))}`);
     await settings();
     await yes(async () => (await text('.home-settings')).includes(DESK), `the settings to list ${DESK}`, 30_000);
@@ -359,8 +389,16 @@ async function main() {
     await phone.picture('settings-with-both-devices');
     await back();
     await ended();
-    await opened('home');
-    await yes(() => has(`button.company-tile[title="${INN}"]`), `${INN} after a new start`, 90_000);
+    await opened('who');
+    await select(LOCAL_USER, 1);
+    await yes(async () => (await text('.home-menu')).includes('No company yet'), 'no company for user 1', ASKS);
+    if (await has('button.company-tile')) throw new Error('another user’s company reached the first menu');
+    await settings();
+    if ((await text('.home-settings')).includes(DESK)) throw new Error('another user’s PC reached the first account');
+    await back();
+    await plus();
+    await select(LINKED, 2);
+    await yes(() => has(`button.company-tile[title="${INN}"]`), `${INN} after switching back`, 90_000);
     fact('10: the settings list both devices; ended and opened again the menu offers the company as before');
   }, true);
 
@@ -391,8 +429,31 @@ async function main() {
     const seen = new Set();
     await yes(async () => { seen.add(await screen()); return (await phone.page.text())?.includes(CHAT); }, `the app to start in ${INN}`, 90_000);
     if (await screen() || [...seen].some(Boolean)) throw new Error(`the home stood there as well: ${[...seen].join(', ')}`);
+    await secondUserOwnsCompany();
     await phone.picture('started-in-the-company');
     fact(`12: opened again the app starts in ${INN}, with nothing of the home`);
+  });
+
+  await step('13 Add a user without a company from the paired phone', async () => {
+    await phone.tap('button', 'Profile menu');
+    await plus();
+    await choose(NEW_USER);
+    await accept('create');
+    await ended();
+    await phone.open();
+    await yes(async () => (await phone.page.text())?.includes(CHAT), 'the paired company despite unfinished setup', 90_000);
+    await phone.tap('button', 'Profile menu');
+    await leaving(() => phone.tap('button', 'Add a company'));
+    await create(NAME);
+    await leaving(() => phone.tap('menuitem', 'Done'));
+    await yes(async () => { await phone.attach(); return (await phone.page.text())?.includes(CHAT); }, 'Done to return to the paired company', 90_000);
+    await phone.tap('button', 'Profile menu');
+    await plus();
+    await select(NAME, 3);
+    await yes(async () => (await text('.home-menu')).includes('No company yet'), 'no company for user 3', ASKS);
+    if (await has('button.company-tile') || (await text('.home-menu')).includes(INN)) throw new Error('the paired company reached the added account');
+    await secondUserOwnsCompany();
+    fact('13: + resumes the add-only user, Done returns to the same company, and + offers the saved user separately');
   });
 }
 await run(main, 45);
