@@ -271,7 +271,7 @@ function AddRows(props: { remote?: RemoteState }) {
   const incoming = props.remote?.incoming ?? [];
   const invites = Boolean(self?.findable && self.companyId) && can('remote.invite');
   const own = session.value?.kind !== 'person' && can('remote.qr') && self?.myId; // the profile menu here shows it
-  const where = [own && ADD_OWN_HINT, self?.companyId && ADD_PERSON_HINT].filter(Boolean).join(' ');
+  const where = [own && ADD_OWN_HINT, self?.companyId && ADD_PERSON_HINT].filter(Boolean).map((line) => `${line}.`).join(' '); // more words follow each
   if (!incoming.length && !invites && !where) return null;
   return (
     <Group title="Add a device" id="settings-add-device" hint={<>{where} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>

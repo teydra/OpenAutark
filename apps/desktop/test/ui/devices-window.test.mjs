@@ -74,7 +74,7 @@ test('Settings › Devices without codes, My ID in the profile menu, a request a
   await row('Join code').waitFor({ timeout: 15_000 });
   const { companyId, myId } = (await rpc.call('remote.state')).self; // both exist once this device holds the company key
   assert.equal(await page.locator('.remote-id, .remote-qr').count(), 0, 'no code and no QR code on the page');
-  await devices.getByText('Your own phone or PC joins with My ID in the profile menu').waitFor({ timeout: 5_000 });
+  await devices.getByText('Your own phone or PC joins with My ID in the profile menu. A new person joins with the Company ID: Settings › Team, Add a person. Privacy').waitFor({ timeout: 5_000 });
   assert.equal(await devices.getByRole('textbox').count(), 0, 'no code field inside a company');
   assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
   await linked.locator('.device-row').first().waitFor({ timeout: 15_000 });
