@@ -216,3 +216,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Host test ConsentReattachTest failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Host test ShareEndsTest failed.' }
 & python (Join-Path $root 'test/code/kept/run.py') --java $runtime --javac $javac
 if ($LASTEXITCODE -ne 0) { throw 'Host test CodeSwitchTest failed.' }
+& python (Join-Path $root 'test/person/loaded/run.py') --java $runtime --javac $javac --libs $bc.FullName
+if ($LASTEXITCODE -ne 0) { throw 'Host test LoadedCompaniesTest failed.' }

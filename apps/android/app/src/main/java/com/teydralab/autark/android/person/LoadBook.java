@@ -52,6 +52,8 @@ final class LoadBook {
         final String company, name;
         byte[] seed;
         String ref, holder;
+        /** The asks with this key that `holder` gave no answer to. The file keeps only whether there is one. */
+        int unanswered;
         /** When it was pressed, and whether that press still runs. */
         long at;
         boolean open;
@@ -176,7 +178,7 @@ final class LoadBook {
             }
             List<Object> open = new ArrayList<>();
             for (Tap tap : taps.values()) {
-                Map<String, Object> row = Json.map("company", tap.company, "name", tap.name, "ref", tap.ref, "at", tap.at, "open", tap.open, "seed", Crypto.b64url(seal.seal(tap.seed)));
+                Map<String, Object> row = Json.map("company", tap.company, "name", tap.name, "ref", tap.ref, "at", tap.at, "open", tap.open, "unanswered", tap.unanswered > 0, "seed", Crypto.b64url(seal.seal(tap.seed)));
                 if (tap.holder != null) row.put("holder", tap.holder);
                 open.add(row);
             }
@@ -211,6 +213,7 @@ final class LoadBook {
             try { tap.seed = seal.open(Crypto.fromB64url((String) row.get("seed"))); } catch (Exception shut) { continue; } // without its key it is a new tap
             tap.ref = (String) row.get("ref");
             tap.holder = is(row.get("holder"), KEY) ? (String) row.get("holder") : null;
+            tap.unanswered = tap.holder != null && !Boolean.FALSE.equals(row.get("unanswered")) ? 1 : 0; // a file from before this word does not know
             tap.at = ((Number) row.get("at")).longValue();
             tap.open = Boolean.TRUE.equals(row.get("open"));
             taps.put(tap.company, tap);
