@@ -25,17 +25,18 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact'; export const Button = ({ variant, ...props }) => h('button', props); export const Spinner = () => h('i', { class: 'spinner' });`,
   'settings/controls.tsx': 'export const act = (run) => run();',
   'shell/LocalProfile.tsx': 'export const Badge = () => null;',
-  'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const onNative = (kind, run) => { on[kind] = run; };
+  'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const askNative = () => { throw new Error('a PC asks no app'); }; export const consumeNative = () => {}; export const onNative = (kind, run) => { on[kind] = run; };
     export const sendNative = (message) => { globalThis.sent.push(message); return true; }; export const say = (message) => on[message.t](message);`,
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals'; export const phoneStatus = signal({}); export const picture = () => undefined;
     export const switchCompany = (id) => globalThis.sent.push({ t: 'switch', id });`,
 };
 
-const bundle = await build({
+/** The page as it is built; `on`: with My ID switched on. */
+const bundle = async (on: boolean): Promise<string> => (await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `import { h, render } from 'preact'; import { CompanyTiles } from './shell/CompanyTiles.tsx'; import { offerRows, useOffers } from './settings/company-offers.ts';
-      export { say } from './pwa/native-port.ts';
+      export { say } from './pwa/native-port.ts'; export { myId } from './shell/my-id/state.ts';
       const Menu = () => { useOffers(true); return h(CompanyTiles, { rows: offerRows.value, close: () => globalThis.sent.push({ t: 'closed' }) }); };
       export const show = (root) => render(h(Menu, {}), root); export const hide = (root) => render(null, root);`,
   },
@@ -49,9 +50,17 @@ const bundle = await build({
         return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
       });
       esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
+      if (on) esbuild.onLoad({ filter: /[\\/]shared[\\/]model[\\/]my-id\.ts$/ }, ({ path: file }) => {
+        const parts = readFileSync(file, 'utf8').split(SWITCH);
+        assert.equal(parts.length, 2, 'the switch stands there once');
+        return { contents: parts.join(SWITCH.replace('false', 'true')), loader: 'ts' };
+      });
     },
   }],
-});
+})).outputFiles[0]!.text;
+const SWITCH = 'export const MY_ID_ON: boolean = false;';
+const OFF = await bundle(false);
+const ON = await bundle(true);
 
 /** As much of the DOM as Preact and the tiles touch. */
 class Node {
@@ -88,22 +97,23 @@ class Node {
 Object.defineProperty(Node.prototype, 'onclick', { value: null, writable: true }); // Preact takes an event's lower-case name when the element knows it
 
 type Call = { method: string; params?: unknown };
-/** A page with the menu's tiles in it. `answers`: what each RPC method gives; `sent`: the messages to the app and the menu's closing. */
-function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown> = {}) {
+/** A page with the menu's tiles in it. `answers`: what each RPC method gives; `sent`: the messages to the app and the menu's closing; `myId`: this device's My ID, with the switch on. */
+function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown> = {}, myId?: unknown) {
   const calls: Call[] = [];
   const sent: Record<string, unknown>[] = [];
   const timers = new Map<number, () => void>();
   const root = new Node('div');
   const context: Record<string, unknown> = {
-    PLATFORM: platform, sent: { push: (message: Record<string, unknown>) => sent.push(structuredClone(message)) }, console, setTimeout, clearTimeout, queueMicrotask,
+    PLATFORM: platform, sent: { push: (message: Record<string, unknown>) => sent.push(structuredClone(message)) }, console, setTimeout, clearTimeout, queueMicrotask, crypto, atob, btoa, TextEncoder, TextDecoder,
     answer: async (method: string, params: unknown) => { calls.push({ method, ...(params ? { params: structuredClone(params) } : {}) }); return answers[method]!(); },
     setInterval: (run: () => void) => { timers.set(timers.size + 1, run); return timers.size; }, clearInterval: (id: number) => { timers.set(id, () => {}); },
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     document: { visibilityState: 'visible', createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) },
   };
   context.window = context.self = context;
-  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
-  const page = context.page as { show(root: Node): void; hide(root: Node): void; say(message: unknown): void };
+  vm.runInNewContext(`${myId ? ON : OFF}\nglobalThis.page = page;`, context);
+  const page = context.page as { show(root: Node): void; hide(root: Node): void; say(message: unknown): void; myId: { value: unknown } };
+  if (myId) page.myId.value = myId;
   page.show(root);
 
   /** Waits until the page says it, for a page that draws a moment later. */
@@ -231,6 +241,57 @@ test('the PC: a company this device was removed from says that it shows a code, 
   page.press(page.button(ADD));
   await page.settled();
   assert.deepEqual(joins(), [join, join], 'that window may be closed: it asks anew');
+  page.end();
+});
+
+test('the PC with My ID on: a refusal leaves "Ask to join", another window "Show", and a device with an older Autark needs its Accept', async () => {
+  let answer: unknown = { reason: 'rights', on: 'Office PC', code: '000000000' };
+  const old = Buffer.alloc(32, 7).toString('base64url');
+  const page = open('desktop', {
+    'myId.companies': () => [{ key: 'star', name: 'North Star', on: 'Office PC' }],
+    'myId.loads': () => ({ loads: [], waiting: [], older: ['Kitchen PC', 'Laptop'] }),
+    'myId.load': () => answer,
+    'companies.offers': () => ({ offers: [{ key: 'star', name: 'North Star', on: 'Attic PC' }, { key: old, name: 'Winery', on: 'Kitchen PC' }] }),
+    'companies.list': () => ({ companies: [] }),
+    'profiles.createCompany': () => ({ ok: true }),
+    'companies.open': () => ({ ok: true }),
+  }, { is: 'in', devices: [] });
+  assert.equal(page.root.textContent, `${TITLE} Looking on your other devices`);
+  await page.says('Laptop has an older Autark. Update it to see its companies here.');
+  await page.says('Winery');
+  assert.deepEqual(page.tiles().map((tile) => tile.attributes.title), ['North Star', 'Winery'], 'one tile for the company both ways offer');
+  assert.doesNotMatch(page.root.textContent, /Kitchen PC has an older/, 'its own company says it');
+  const joins = () => page.calls.filter(({ method }) => method === 'profiles.createCompany').map(({ params }) => params as { code: string });
+
+  page.press(page.tiles()[0]);
+  await page.says('On Office PC');
+  page.press(page.button(ADD));
+  await page.says('Office PC may not add devices to North Star.');
+  assert.equal(page.button(ADD), undefined, 'a second tap would change nothing');
+  assert.deepEqual(joins(), [], 'nobody is asked by itself');
+  page.press(page.button('Ask to join'));
+  await page.says('Go on in the window that just opened.');
+  assert.deepEqual(joins(), [{ start: 'join', code: '000000000', own: true, name: 'Sam' }]);
+  assert.equal(page.button('Ask to join'), undefined);
+
+  answer = { reason: 'window', company: null };
+  page.press(page.button(ADD));
+  await page.says('Another window of Autark on this PC holds your My ID. Open it there.');
+  assert.equal(page.button(ADD), undefined);
+  page.press(page.button('Show'));
+  await page.settled();
+  assert.deepEqual(page.calls.filter(({ method }) => method === 'companies.open'), [{ method: 'companies.open', params: { id: null } }]);
+  assert.deepEqual(page.sent, [{ t: 'closed' }], 'the menu closed first');
+
+  page.press(page.tiles()[1]);
+  await page.says('Update Autark on Kitchen PC to add Winery with one tap.');
+  assert.equal(page.button(ADD), undefined, 'one tap is not promised');
+  page.press(page.button('Add with Accept'));
+  await page.says('Type it on Kitchen PC, in Settings › Devices, and press Accept.');
+  assert.equal(joins().length, 2);
+  assert.ok(joins()[1]!.code.includes(old), 'the code names the company');
+  assert.ok(!page.calls.some(({ method }) => method === 'companies.addHere'), 'never added without that Accept');
+  assert.equal(page.calls.filter(({ method }) => method === 'myId.load').length, 2);
   page.end();
 });
 

@@ -54,7 +54,7 @@ const TAP_MS = 390_000;
 /** With less left than this nobody more is asked: a PC says what it has within ASK_MS, and its company needs a moment to let a phone in. */
 const LEAST_MS = 10_000;
 /** A tap on this PC ends within what one PC alone may take, however many are asked: every wait gets what is left of it. */
-const ADD_MS = START_MS + FOLLOW_MS;
+export const ADD_MS = START_MS + FOLLOW_MS;
 /** With less left than this no further PC is asked: the company has to start there and here. */
 const LEAST_ADD_MS = 120_000;
 /** So long after this runtime's start, an add that a restart broke off is tidied away (profile-pc.ts tidyFollows). */

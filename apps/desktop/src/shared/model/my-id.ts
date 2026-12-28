@@ -152,6 +152,26 @@ export type MyIdEntered =
   | { ok: true; device: string }
   | { no: 'no-match' | 'two' | 'full' | 'none' | 'scan' }; // 'scan': the third wrong entry in a row, or a scan was here less than 5 minutes ago: then nothing was tried
 
+/** A company on another own device, as the menu shows it. No device key, folder or company code. `on`: the device asked first, `also`: the others that have it. */
+export interface MyCompany { load?: import('./remote.ts').Offer['load']; adding?: number; key: string; name: string; icon?: string; on: string; also?: string[]; off?: true }
+
+/** `key`: a short hash of the company's key, it tells two of one name apart. `unconfirmed`: the pass was given, and the device has not said yet that the company arrived. */
+export interface MyLoad {
+  id: string; holder: string; person: string; at: number; key: string;
+  company: string; name: string; on: string; silent: string[]; agent?: string; unconfirmed?: true;
+}
+export interface MyLoadNo {
+  reason: 'late' | 'claim' | 'gone' | 'loading' | 'rights' | 'removed' | 'below' | 'accept' | 'busy';
+  code?: string; at?: number; above?: string;
+}
+export type MyLoadResult = { ok: true; id: string; loading?: true } |
+  { reason: 'window'; company: string | null } | (MyLoadNo & { on: string });
+export interface MyLoads {
+  older?: string[];
+  loads: MyLoad[];
+  waiting: Array<{ key: string; by: string; byName?: string }>;
+}
+
 /** What one company of this PC has the one that holds the lines to the person's devices do (runtime/person/line-ticket.ts). */
 export type LineWish =
   | { what: 'send'; key: string; kind: string; body?: unknown }
@@ -168,6 +188,11 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this person's My ID as this device knows it. */
     'myId.get': { params: void; result: MyId };
+    /** This window only: the rows of this profile's other devices, not those of company offers. */
+    'myId.companies': { params: void; result: MyCompany[] };
+    'myId.load': { params: { key: string }; result: MyLoadResult };
+    'myId.loads': { params: void; result: MyLoads };
+    'myId.mine': { params: { key: string; by: string }; result: { ok: boolean } };
     /** Own screen or this device's agent: "Yes", this is the first device. `instead`: it leaves its present My ID with this. */
     'myId.first': { params: { instead?: boolean }; result: MyId };
     /** Own screen or this device's agent: joins the My ID typed (`number`) or scanned (`url`). `instead` as above, once the new one has proved. */

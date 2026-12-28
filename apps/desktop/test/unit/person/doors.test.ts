@@ -45,7 +45,9 @@ async function desk(t: TestContext): Promise<Desk> {
 
 /** Every call that needs the person's own press, with params that would do. */
 const NEEDS_A_PRESS = (laptop: Home) => [
+  ['myId.load', { key: laptop.pc.me }],
   ['myId.stopLoad', { id: 'company-2', key: 'a'.repeat(43), operation: 'b'.repeat(64) }],
+  ['myId.mine', { key: laptop.pc.me, by: laptop.pc.me }],
   ['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }],
   ['myId.connect', { number: NINE, instead: true }], ['myId.connect', { url: SCANNED, instead: true }], ['myId.again', {}], ['myId.cancel', {}], ['myId.cancel', { waiting: 'pending' }],
   ['myId.enter', { digits: '42' }], ['myId.decline', {}],
@@ -103,16 +105,25 @@ test('a person of the company, a CEO too', async (t) => {
 test('a linked PC', (t) => shut(t, { kind: 'peer', deviceId: 'dev_pc2' }, refused));
 test('a scope that says of itself it is an agent, over the calls', (t) => shut(t, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, refused));
 
+test('only the person in the desktop window sees the list of companies on other devices', async (t) => {
+  const { app } = await desk(t);
+  for (const scope of [{ kind: 'owner' }, { ...WINDOW, agentId: 'ag_ida00001' }, { ...WINDOW, main: true }] as ClientScope[]) {
+    await assert.rejects(app.call('myId.companies', {}, scope), forbidden);
+    await assert.rejects(app.call('myId.loads', {}, scope), forbidden);
+  }
+  assert.deepEqual(await app.call('myId.companies', {}, WINDOW), []);
+});
+
 test('reading is for this device\'s person too: a phone, a linked PC, another person and a guest get neither number nor devices', async (t) => {
   const { app, laptop } = await desk(t);
   const others = [{ kind: 'device', deviceId: 'dev_phone1', secure: true }, { kind: 'peer', deviceId: 'dev_pc2' }, { kind: 'person', personId: 'per_ben', deviceId: 'dev_b', role: 'ceo' }, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, { ...WINDOW, guest: 'guest_1' }];
-  for (const scope of others) for (const [method, params] of [['myId.get', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: laptop.pc.me }]] as const) {
+  for (const scope of others) for (const [method, params] of [['myId.loads', {}], ['myId.companies', {}], ['myId.get', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: laptop.pc.me }]] as const) {
     await assert.rejects(async () => app.call(method, params, scope as unknown as ClientScope), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable', `${scope.kind} ${method}`);
   }
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.stopLoad', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
+  for (const method of ['myId.load', 'myId.stopLoad', 'myId.mine', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
@@ -151,11 +162,35 @@ test('what such a door could hand on instead of a press is refused', async (t) =
   assert.deepEqual(await keys(), was);
 });
 
+test('an agent presses Add only on the local CEO PC in Trust AI, with its own name, never a code', async (t) => {
+  const app = open(t, root(t));
+  const name = 'companies.load_mine';
+  const pressed: string[] = [];
+  app.s.personCompanies!.menu = () => [{ key: 'a'.repeat(43), name: 'North Star', on: 'Laptop' }];
+  app.s.loadTap!.load = async (_key, press) => {
+    pressed.push(press.agent!);
+    return { reason: 'accept', code: 'test only', on: 'Laptop' };
+  };
+  const args = { company: 'North Star' };
+  const call = (more: { agent?: string; fromPc?: string } = {}) => app.tool(args, { ...more, name });
+  await call({ fromPc: 'other' }).catch(() => undefined);
+  await call({ agent: 'unknown' }).catch(() => undefined);
+  app.mode.is = 'secure';
+  await call().catch(() => undefined);
+  assert.deepEqual(pressed, []);
+  app.mode.is = 'trust';
+  const answer = await call();
+  assert.deepEqual(pressed, ['Ida']);
+  assert.ok(!JSON.stringify(answer).includes('test only'));
+});
+
 /** Who outside runtime/person/ may reach the person's service or key at all, and why. */
 const KNOWN = [
   'calls/live/utterance.ts', // SAYS: the person's words in a call
   'computer/outside.ts', // asks only whether it is on, to note whose hands are on the screen
   'main.ts', // starts it, wakes it, stops it
+  'remote/give-load.ts', // only the ask, reply and tie types for admission in this company
+  'remote/load-check.ts', // only the pure ask verifier and types, never a service or signer
   'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
   'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
@@ -174,6 +209,17 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
+  const imports = (name: string) => readFileSync(path.join(src, 'remote', name), 'utf8').split(/\r?\n/)
+    .filter((line) => /(?<!shared)\/person\/|\b(services|s|parts|ctx)\??\.(myId|ownDevices)\b/.test(line));
+  assert.deepEqual(imports('give-load.ts'), [
+    "import type { Load } from '../person/companies/ask.ts';",
+    "import type { Given } from '../person/companies/hand.ts';",
+    "import type { Tie } from '../person/companies/ties.ts';",
+  ]);
+  assert.deepEqual(imports('load-check.ts'), [
+    "import { askOk, type Load } from '../person/companies/ask.ts';",
+    "import type { Tie } from '../person/companies/ties.ts';",
+  ]);
   const companies = readFileSync(path.join(src, 'rpc/handlers/companies.ts'), 'utf8').split(/\r?\n/);
   assert.deepEqual(companies.filter((line) => reaches.test(line) || line.includes('requireOwnScreen')), [
     "import { requireOwnScreen } from '../../person/own-screen.ts';",
