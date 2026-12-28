@@ -9,6 +9,7 @@ import type { FirstLook } from '../first-look.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
 import type { DeviceEntry, UserEntry } from '../../../numbers/types.ts';
+import type { Past } from '../buried.ts';
 
 /** A state: a JSON object (a row as it travels, a user entry …). */
 export type State = Record<string, unknown>;
@@ -31,6 +32,10 @@ export interface Wire {
   /** Between a person's PCs: the task behind a room, or the room behind a task. Null: none here. */
   roomTaskAt?: number | null;
   roomRef?: string | null;
+  /** Between a person's PCs: the removals of other things that had this number, and the version of its own (buried.ts). */
+  past?: Past;
+  /** To someone else's PC: another thing that had this number was deleted, then (buried.ts). */
+  over?: Pick<Wire, 'l' | 'at' | 'by'>;
   /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
   own?: boolean;
   /** Of a plan's removal: who made it, by their users ref (accounts/only-me.ts removalMark); a withdrawal names nobody. */

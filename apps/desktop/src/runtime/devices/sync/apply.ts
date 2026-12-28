@@ -28,6 +28,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
+import { meet } from './buried.ts';
 import { laterOne, noteAgain, noteRoom, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
@@ -44,8 +45,8 @@ function newer(wire: Wire, line: Entry, from: Peer, self: Self): boolean {
   return wire.at !== line.at ? wire.at > line.at : wire.by > line.by;
 }
 
-/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order. */
-export interface Answered { inOrder?: boolean }
+/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order. `past`: that PC weighs what a line says of its number's earlier things (buried.ts). */
+export interface Answered { inOrder?: boolean; past?: boolean }
 
 /** Writes the lines of an answer that are newer than what is here; returns those that did not work. The chat list hears of them once, at the end (chat-hold.ts). */
 export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, answered: Answered = {}): Promise<Array<[string, string]>> {
@@ -53,7 +54,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   try { return await writeLines(sync, incoming, from, first, answered); } finally { told(); }
 }
 
-async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder }: Answered): Promise<Array<[string, string]>> {
+async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder, past }: Answered): Promise<Array<[string, string]>> {
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
@@ -90,15 +91,20 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
-      if (differentChat(took.wire)) continue;
+      const met = from.user.role === 'ceo' ? meet({ db: s.db, feed: sync.feed, now: s.clock.now(), self: self.id }, took.wire, self.user.role === 'ceo' && from.user.n === self.user.n && from.device.kind === 'pc', past) : undefined;
+      if (met === 'again') again = true;
+      const counted = typeof met === 'object' && met.take ? { ...met, take: met.take } : undefined;
+      if (!counted && differentChat(took.wire)) continue;
+      if (typeof met === 'string') continue;
+      took.note = met?.note;
       if (took.back === 'rests') { // a plan each of two CEOs keeps their own word on (plan-owner.ts)
         sync.feed.past(took.wire.id, wire.l);
         continue;
       }
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
-      const line = sync.feed.get(took.wire.k, took.wire.id);
+      let line = sync.feed.get(took.wire.k, took.wire.id);
       if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
-      const stands = line && (laterOne(s.db, took.wire, line) ? 'came' : sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref));
+      const stands = counted ? undefined : line && (laterOne(s.db, took.wire, line) ? 'came' : sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref));
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
         if (wire.k !== 'accounts' || holdsAgain(s.db, took.wire.id, s.clock.now())) {
@@ -129,14 +135,24 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       // Compare with the company's original version, not a local bump. Keep the version when the row returns.
       const withdrawn = line && wire.k === 'accounts' && wire.s && self.user.role === 'ceo' && from.user.role === 'ceo'
         ? withdrawnAt(s.db, line) : undefined;
-      const settled = line && !stands && wire.k === 'conversations'
+      const settled = line && !counted && !stands && wire.k === 'conversations'
         ? settledChat(took.wire, line, { from: from.user.role === 'ceo', self: self.user.role === 'ceo' }, () => sync.kinds.get(wire.k)!.read(took.wire.id) as State | undefined)
         : undefined;
       if (line && settled === 'ours') { // the other PC read past this row before it could hold a reference: it goes out once more, under the version it has
         noteAgain(s.db, sync.feed, line, s.clock.now());
         again = true;
       }
-      if (settled && settled !== 'ours') {
+      if (counted) {
+        if (counted.take.l !== took.wire.l || counted.take.by !== took.wire.by) again = true;
+        took.wire = { ...took.wire, ...counted.take };
+        if (counted.drop) { // the deleted thing goes first, with all that hangs on it
+          const gone: Taken = { ...took, wire: counted.drop, moves: [], note: undefined };
+          await write(sync, gone, ctx, true, line);
+          applied.push({ took: gone, existed: true, ctx });
+          news.push(() => announce(sync, gone, true, ctx, self.id));
+          line = sync.feed.get(took.wire.k, took.wire.id);
+        }
+      } else if (settled && settled !== 'ours') {
         took.wire = { ...took.wire, s: settled }; // identity only, no clock bump over an unseen edit or deletion
       } else if (line && wire.k === 'agents' && wire.s && line.h.startsWith(SHORT) && companyPcs(self, from)) {
         const here = sync.kinds.get(wire.k)!.read(wire.id) as State | undefined;
@@ -221,7 +237,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
   for (const { took, ctx, wire } of partial) {
     const kind = sync.kinds.get(took.wire.k)!;
     const line = sync.feed.get(took.wire.k, took.wire.id)!;
-    try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([wire.k, wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
+    try { if ((await write(sync, { ...took, note: undefined }, ctx, true, undefined)) === 'partial') failed.push([wire.k, wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const tell of news) tell();
   if (self.user.role === 'ceo') for (const { took, ctx } of applied) if (took.wire.k === 'tasks' && took.wire.s) {
@@ -262,7 +278,7 @@ function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Ent
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person, origin, note }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   if (kind.skips?.(id, ctx, state)) return 'same';
@@ -275,6 +291,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, 
   const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
   const put = (version: Version) => {
     sync.feed.put(k, id, version);
+    note?.(version);
     if (origin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, origin, sync.s.clock.now());
   };
   const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark || removedChatMark(wire, sync.feed) });
