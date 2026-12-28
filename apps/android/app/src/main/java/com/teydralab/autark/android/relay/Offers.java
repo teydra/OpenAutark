@@ -1,6 +1,7 @@
 // Owns: the companies the person has on other devices, as a pinned PC offers them, and the one tap that adds one (CEO
 // 23.12.2026; the PC's half: runtime/remote/company-offers.ts). {t:'companies', offers:{mark?}} goes to each pinned PC once
-// when its channel opens and again when the app comes to the front, one PC at a time; a PC without this answer stays silent:
+// when its channel opens, and again when the app comes to the front and each time the page looks at the list (no PC says by
+// itself that a company began since: 28.12.2026), one PC at a time; a PC without this answer stays silent:
 // after WAIT_MS the next one is asked. The answer is taken off the asked channel only (never the page's) and adds nothing.
 // A tap makes a fresh key and sends {t:'added'}'s question {t:'add', company, device:{name, pub}, mark?, sig} to a PC that
 // offers the company, signed by this link's key; a grant counts only for that company and that key. One tap runs at a time.

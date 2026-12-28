@@ -74,12 +74,16 @@ final class CompanyOffers {
         return new PairScreens.Again(wish.paired, wish.at, OfferRows.nameOf(wish), wish.icon, wish.person);
     }
 
-    /** The page asked for the list: one built anew (a rotation) also hears which requests still wait, after the rows they belong to. */
+    /** The page asked for the list, at once and every 20 s while it shows: it gets what is known, and the PCs are asked again. One built
+     *  anew (a rotation) also hears which requests still wait, after the rows they belong to. */
     void send() {
         sent = null;
         changed();
         int slot = MainActivity.selectedUser();
-        if (showing(slot)) ASKING.again(slot, this::asking);
+        if (!showing(slot)) return;
+        ASKING.again(slot, this::asking);
+        PhoneConnection now = link.get();
+        if (now != null) now.lookForOffers();
     }
 
     /** The list goes to the page when it is not what the page has. */
