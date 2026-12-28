@@ -9,6 +9,7 @@ import type { DraftState, SaveTaskDraft, TaskDraft } from '../../../src/shared/m
 import { NO_CHOICE, type PhraseChoice } from '../../../src/shared/model/task-line.ts';
 import type { KeyValue } from '../../../src/ui/lib/outbox.ts';
 import type { Dropped } from '../../../src/ui/tasks/line-base.ts';
+import type { AsideLine } from '../../../src/ui/tasks/page-state.ts';
 
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = {};
 const { pageStorage } = await import('../../../src/ui/lib/outbox.ts');
@@ -85,13 +86,13 @@ export async function cold(fileId: string) {
 let seq = 0;
 /** One side: its field, its storage (a restart gets the same one), its link. */
 export function side(server: ReturnType<typeof pc>, kv = storage()) {
-  const line = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
+  const field = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false), aside: signal<AsideLine | undefined>(undefined) };
   const gone: string[] = [], tooBig: string[] = [];
   const bubble = { took: [] as DraftState[], taken: [] as DraftState[], dropped: [] as Dropped[], gone: undefined as Dropped | undefined, listens: false };
   const state = { open: true, loseAnswers: 0, expire: 0, calls: 0, block: undefined as Promise<void> | undefined };
   const link = () => { if (!state.open) throw lost(); if (state.expire > 0) { state.expire -= 1; throw lost(); } }; // expire: no answer in time, the link stays
   const sync = new LineSync({
-    line, gone: (files) => gone.push(...files.map((file) => file.fileId)), tooBig: (what) => tooBig.push(what),
+    line: field, gone: (files) => gone.push(...files.map((file) => file.fileId)), tooBig: (what) => tooBig.push(what),
     queue: new LineOutbox('owner', kv),
     box: new LineDrafts('taskdraft:', kv),
     took: (agreed) => { if (bubble.listens) bubble.took.push(agreed); return bubble.listens; }, taken: () => bubble.taken,
@@ -106,10 +107,29 @@ export function side(server: ReturnType<typeof pc>, kv = storage()) {
       return answer;
     },
   });
+  // The person works on the unsent line where it stands: in the row under the field, or else in the field.
+  const row = field.aside;
+  const line = {
+    text: { peek: () => row.peek()?.text ?? field.text.peek(), set value(text: string) { if (row.peek()) { sync.editAside(text); sync.doneAside(); } else field.text.value = text; } },
+    choice: { peek: () => row.peek()?.choice ?? field.choice.peek(), set value(choice: PhraseChoice) { const now = row.peek(); if (now) row.value = { ...now, choice }; else field.choice.value = choice; } },
+    files: {
+      peek: () => row.peek()?.attachments ?? field.files.peek(),
+      set value(attachments: Attachment[]) { const now = row.peek(); if (now) { row.value = { ...now, attachments }; sync.doneAside(); } else field.files.value = attachments; },
+    },
+    giving: field.giving,
+  };
+  const give = sync.give.bind(sync);
+  sync.give = async (text, files, sound, choice, id) => {
+    if (!row.peek()) return give(text, files, sound, choice, id);
+    await sync.sendAside(sound);
+    return true;
+  };
   const hear = (event: { store: string; rev: number; save: string }) => { if (state.open) sync.news(event); };
   server.ears.add(hear);
   return {
     line, gone, tooBig, state, sync, kv, bubble,
+    /** What stands in the field alone, and in the row under it. */
+    field, row: () => row.peek()?.text,
     /** The unsent tasks under the field. */
     entries: () => new LineOutbox('owner', kv).list(),
     type: (text: string) => { line.text.value = text; },

@@ -91,6 +91,7 @@ test('Give waits for bytes and a durable record. A different pairing neither see
   await pause();
   assert.equal(line.text.peek(), '');
   assert.deepEqual(line.files.peek(), []);
+  assert.equal(line.aside.peek(), undefined);
   assert.deepEqual(waitingLines.peek(), [], 'another pairing sees nothing of it');
   assert.deepEqual(calls, []);
   line.text.value = 'b only';
@@ -98,7 +99,8 @@ test('Give waits for bytes and a durable record. A different pairing neither see
   resetSessionLink();
   await loadSession(async () => device('a'));
   await pause();
-  assert.equal(line.text.peek(), 'next for a');
+  assert.equal(line.text.peek(), '');
+  assert.equal(line.aside.peek()?.text, 'next for a');
   assert.deepEqual(calls, ['files.upload', 'tasks.addLine']);
   assert.deepEqual(await a.list(), []);
   assert.deepEqual(waitingLines.peek(), [], 'sent: the row is gone');

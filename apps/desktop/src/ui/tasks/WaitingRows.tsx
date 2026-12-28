@@ -9,6 +9,9 @@ import { fitHeight } from '../lib/field/auto-height.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
+import { FileChip } from './LineExtras.tsx';
+import { lineOf, waitingLines, type AsideLine } from './page-state.ts';
+import { lineSounds, dropLineTakes } from './line-takes.ts';
 import { activeLineSync } from './line-sync.ts';
 import { UnsentEdit, unsentTasks, type UnsentTask } from './unsent-tasks.ts';
 
@@ -25,6 +28,7 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
   const writing = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const text = mine ?? task.text;
+  const held = task.own && task.state === 'held' ? waitingLines.value.find((entry) => entry.id === task.id) : undefined;
   const fixed = task.state === 'sending' || task.state === 'tried';
   useLayoutEffect(() => { if (field.current) fitHeight(field.current, 160); }, [text]);
   useEffect(() => { if (!writing.current && mine === task.text) setMine(undefined); }, [mine, task.text]);
@@ -47,7 +51,8 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
             edit.write(value).catch(failed);
           }} />
         <span class="todo-meta">
-          {task.files.length > 0 && <span class="todo-only"><Icon name="paperclip" size={12} />{task.files.join(', ')}</span>}
+          {held ? <>{[...held.attachments, ...held.sound.files.filter((file) => !held.attachments.some((other) => other.fileId === file.fileId))].map((file) =>
+            <FileChip key={file.fileId} file={file} onRemove={() => { void activeLineSync()?.removeFile(task.id, file.fileId).catch(failed); }} />)}</> : task.files.length > 0 && <span class="todo-only"><Icon name="paperclip" size={12} />{task.files.join(', ')}</span>}
           {task.to && <span>{task.to}</span>}
           {/* read out once, not for every entry */}
           <span role={first ? 'status' : undefined}>{why(task)}</span>
@@ -55,7 +60,7 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
         {task.state !== 'sending' && (
           <div class="wcard-actions">
             {!fixed && <button type="button" class="wcard-btn primary" disabled={!text.trim() && !task.files.length} onClick={() => { edit.send().catch(failed); }}>Send</button>}
-            <button type="button" class="wcard-btn" onClick={() => { edit.remove().catch((error) => toastError(error, 'Could not delete it')); }}>Delete</button>
+            <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" onClick={() => { edit.remove().catch((error) => toastError(error, 'Could not delete it')); }}><Icon name="x" size={16} /></button>
           </div>
         )}
       </div>
@@ -63,12 +68,45 @@ function UnsentRow({ task, first }: { task: UnsentTask; first: boolean }) {
   );
 }
 
+/** Still shared with the bubble and other windows until he writes in the new field. */
+function DraftRow({ row }: { row: AsideLine }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const sync = activeLineSync();
+  const busy = !sync || sync.moving.value;
+  useLayoutEffect(() => { if (field.current) fitHeight(field.current, 160); }, [row.text]);
+  const send = async () => {
+    if (!sync || sync !== activeLineSync() || row !== lineOf('main').aside.peek()) return;
+    try {
+      if (await sync.sendAside(() => lineSounds(row.text))) dropLineTakes(row.text);
+    } catch (error) { toastError(error, 'Could not send this draft'); }
+  };
+  return (
+    <li class="todo-row waiting" data-entry="draft">
+      <span class="todo-wait"><Icon name="clock" size={16} /></span>
+      <div class="todo-open">
+        <textarea ref={field} class="todo-entry" rows={1} value={row.text} maxLength={LINE_TEXT_MAX} readOnly={busy} aria-label="Unsent task"
+          onInput={(event) => sync?.editAside(event.currentTarget.value)} onBlur={() => sync?.doneAside()} />
+        <div class="task-input-chips">
+          {row.attachments.map((file) => <FileChip key={file.fileId} file={file} disabled={busy} onRemove={() => sync?.dropAsideFile(file.fileId)} />)}
+        </div>
+        <div class="wcard-actions">
+          <button type="button" class="wcard-btn primary" disabled={busy || (!row.text.trim() && !row.attachments.length)} onClick={() => void send()}>Send</button>
+          <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" disabled={busy}
+            onClick={() => { if (sync && !sync.moving.peek()) { dropLineTakes(row.text); sync.removeAside(); } }}><Icon name="x" size={16} /></button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 export function WaitingRows() {
+  const row = lineOf('main').aside.value;
   const tasks = unsentTasks.value;
-  if (!tasks.length) return null;
+  if (!tasks.length && !row) return null;
   return (
     <ul class="todo-rows" aria-label="Not sent yet">
       {tasks.map((task, at) => <UnsentRow key={`${task.own ? 'own' : 'bubble'}:${task.id}`} task={task} first={!at} />)}
+      {row && <DraftRow key="draft" row={row} />}
     </ul>
   );
 }
