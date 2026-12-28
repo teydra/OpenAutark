@@ -36,6 +36,6 @@ test('the box names the site and each account, one under the other in the key\'s
   assert.match(page, /<h1>Sign in to x\.example<\/h1>/);
   assert.match(page, /<div class="buttons stacked">/);
   assert.deepEqual([...page.matchAll(/<button[^>]*>([^<]*)</g)].map((one) => one[1]), box.buttons);
-  assert.ok(!page.includes('class="main"'), 'no account is put forward');
+  assert.ok(!page.includes('class="main"') && !page.includes('autofocus'), 'no account is put forward, and Enter alone picks none');
   assert.ok(boxHeight(box) > boxHeight(accountBox('x.example', [ann, ben])), 'room for every account');
 });

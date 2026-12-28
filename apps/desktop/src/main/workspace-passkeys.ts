@@ -18,7 +18,8 @@ export function accountBox(site: string, accounts: readonly WebAuthnAccount[]): 
     message: `Sign in to ${site}`,
     detail: 'There is more than one passkey for this site. Which account do you want to use?',
     buttons: [...accounts.map(accountName), 'Cancel'],
-    defaultId: 0, cancelId: accounts.length, stacked: true,
+    defaultId: -1, // a security key touched once more types a code and Enter: that must pick nobody
+    cancelId: accounts.length, stacked: true,
   };
 }
 

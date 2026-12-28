@@ -5,7 +5,7 @@
 // for a box that can show while the app is up (test/unit/main/box-in-window.test.ts guards all of src/main; only the
 // Windows-only broker-consent.ts keeps its native box). The Electron window itself: box-window.ts.
 
-/** One box: what Electron's message box takes, as plain text. The button at `defaultId` is on the right; Escape picks `cancelId`. */
+/** One box: what Electron's message box takes, as plain text. The button at `defaultId` is on the right and Enter picks it (-1: none); Escape picks `cancelId`. */
 export interface BoxSpec {
   message: string;
   detail: string;
@@ -14,7 +14,7 @@ export interface BoxSpec {
   cancelId: number;
   /** Buttons that stay out of the page (their index answers as cancelId). */
   hide?: readonly number[];
-  /** A choice between equals (accounts): the buttons one under the other in their order, none in colour. */
+  /** A choice between equals (accounts): the buttons one under the other. With defaultId -1 none is put forward. */
   stacked?: true;
 }
 
@@ -39,12 +39,12 @@ export function boxPage(message: string, detail: string, actions = ''): string {
     + `</style></head><body><h1>${escapeHtml(message)}</h1>${paragraphs}${actions}</body></html>`;
 }
 
-/** The page of a box with its buttons: the default one last (right) unless stacked, Enter picks it, Escape picks cancelId. */
+/** The page of a box with its buttons: the default one last (right), Enter picks it, Escape picks cancelId. */
 export function specPage(box: BoxSpec): string {
   const shown = box.buttons.map((_, index) => index).filter(index => !box.hide?.includes(index))
-    .sort((a, b) => (box.stacked ? 0 : Number(a === box.defaultId) - Number(b === box.defaultId)));
+    .sort((a, b) => Number(a === box.defaultId) - Number(b === box.defaultId));
   const button = (index: number) =>
-    `<button${index === box.defaultId ? `${box.stacked ? '' : ' class="main"'} autofocus` : ''} onclick="location.href='${PICK_URL}${index}'">${escapeHtml(box.buttons[index]!)}</button>`;
+    `<button${index === box.defaultId ? ' class="main" autofocus' : ''} onclick="location.href='${PICK_URL}${index}'">${escapeHtml(box.buttons[index]!)}</button>`;
   return boxPage(box.message, box.detail,
     `<div class="buttons${box.stacked ? ' stacked' : ''}">${shown.map(button).join('')}</div>`
     + `<script>addEventListener('keydown',e=>{if(e.key==='Escape')location.href='${PICK_URL}${box.cancelId}'})</script>`);
