@@ -10,15 +10,12 @@ import type { MoonVeil } from './moon-veil.ts';
 declare const URL: { new (input: string): { protocol: string; origin: string; host: string; pathname: string; search: string; hash: string }; canParse(input: string): boolean };
 
 export interface EyesItem {
-  kind: string; name: string; label?: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
+  kind: string; name: string; about: string; state: string; to?: string;
   /** Tells it from its like in its number, and is never shown: "Add" beside Tea keeps its number, "Add" beside Coffee never gets it. */
   place?: string;
-  /** What a press on it, or Enter in it, does at the least, by the words only its reader knows (runtime/phone/moon-guard.ts). */
-  floor?: 'final' | 'money' | null;
 }
 /** What `__moon.read()` returns. */
 export interface EyesRead {
-  binding?: MoonView['binding'];
   title: string;
   url: string;
   front?: boolean;
@@ -101,11 +98,10 @@ export class MoonLooks {
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
       const name = safe(item.name);
-      const label = safe(item.label);
       return {
-        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, ...(label ? { label } : {}),
+        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name,
         what: item.about ? `${name} in "${safe(item.about)}"` : name,
-        how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe), ...(item.floor ? { floor: item.floor } : {}),
+        to: safe(item.to),
       };
     });
     this.things = new Map(things.map((thing) => [thing.n, thing]));
@@ -122,7 +118,6 @@ export class MoonLooks {
     // The site stays as it is, so that an address typed as a path still finds its page; a site is never a secret.
     const raw = at && /^https?:$/.test(at.protocol) ? at.origin + safe(at.pathname + at.search + at.hash) : safe(d.url);
     return {
-      ...(d.binding ? { binding: d.binding } : {}),
       id: this.count, head: safe(head) + (more.held ? `\n${safe(more.held)}` : ''), lines: lines.map(safe), url: safe(d.url), raw,
       focus: things[d.focus]?.n ?? null, ask: !!dialog, pending: more.pending, things,
       dialog: dialog ? { ...(dialog.id !== undefined ? { id: dialog.id } : {}), type: dialog.type, text: safe(dialog.text), ...(dialog.value !== undefined ? { value: safe(dialog.value) } : {}) } : null,

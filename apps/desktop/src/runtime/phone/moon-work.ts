@@ -20,7 +20,7 @@ import { DUMP_FORMAT, renderDump } from './uiautomator.ts';
 /** `say` puts the job's step into the phone's bubble; a phone without one does the job just the same. */
 export type MoonDriver = Pick<PhoneDriver, 'moon'> & Partial<Pick<PhoneDriver, 'say'>>;
 
-export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'send' | 'startApp'> {
+export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   phone: MoonDriver;
   serial?: string;
   /** The app to begin in, by the name under its icon. Without it: the one in front. */
@@ -95,8 +95,7 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     // person paused it; behind a lock the app opens and the screen says so (moon-run.ts).
     const page = new MoonTabPage(hand.run, { apps: true, signal });
     const worked = await workJob(services, {
-      // No permission for a final press: a phone's "no" can follow a touch that had its effect (moonwalk/job-state.ts).
-      ...rest, url: undefined, send: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
+      ...rest, url: undefined, signal, page, rules: PHONE_RULES, cut: CUT,
       ...(app ? { startApp: () => hand.start(app) } : {}),
       onStep: (said) => { bubble.tell(said); onStep?.(said); },
     }, options);

@@ -18,7 +18,6 @@ async function run(phone: MoonDriver, app?:string, signal = new AbortController(
   Object.assign(h.services,{secrets:{redact:(s:string)=>s},spend:{record:()=>{}}});
   let turn = 0;
   const mock = provider(sent => {
-    if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) return answered('harmless');
     if(turn++) return answered('x "Stopped."');
     const n = /\[(?:\w+ )?(\d{3})[^\]]*Details/.exec(JSON.stringify(sent.body.messages));
     assert.ok(n);
