@@ -514,10 +514,12 @@ test('the first start asks for the user, then shows the menu without a company',
       const { page, errors, button, title, alone, asked, answer, late } = await start(test, { slow: [method] });
       await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
       await asked(method, 1);
-      const before = await page.evaluate((name) => window.out[name].length, method);
       await late();
       await title('Autark could not start here yet');
       await alone('the held start');
+      // A second reader can queue a refresh when the first request times out.
+      // Answer the new request from Try again, not that already pending refresh.
+      const before = await page.evaluate((name) => window.out[name].length, method);
       await button('Try again').click();
       await asked(method, before + 1);
       await answer(method, before, second);

@@ -156,6 +156,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   await rpc.call('agents.create', { name: 'Quill', role: 'Writer', managerId: manager.id });
   await rpc.call('agents.setHome', { agentId: manager.id, home: repo });

@@ -11,6 +11,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { OFFLINE_MY_ID } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -44,6 +45,9 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.waitForSelector('.shell', { timeout: 60_000 });
+  await page.addInitScript(OFFLINE_MY_ID);
+  await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(w, h); }, [width, height]);
   await size(1280, 820);

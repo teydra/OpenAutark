@@ -57,6 +57,7 @@ test('live bar: who works for the chat, above the composer; nothing in the histo
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const quill = await rpc.call('agents.create', { name: 'Quill', role: 'Writer', managerId: manager.id });

@@ -109,7 +109,7 @@ test('B-058 live: dictation through the fake microphone, a voice message, abilit
   const local = await rpc.call('voice.localModels');
   results.engine = { ready: local.engine.ready, error: local.engine.error };
   assert.equal(local.engine.ready, true, `the local speech engine loads in this runtime (${local.engine.error ?? ''})`);
-  await rpc.call('settings.update', { voice: { localStt: STT } });
+  await rpc.call('settings.update', { onboarding: { step: 'done' }, voice: { localStt: STT } });
   assert.equal((await rpc.call('settings.get')).voice.localStt, STT);
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Dictation', agentIds: [manager.id] });

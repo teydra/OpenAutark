@@ -64,6 +64,7 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `live-jobs-${name}.png`) }); };
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const lena = await rpc.call('agents.create', { name: 'Lena', role: 'Web designer', managerId: manager.id });

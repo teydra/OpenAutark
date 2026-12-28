@@ -25,6 +25,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { OFFLINE_MY_ID } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -92,6 +93,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.waitForSelector('.shell, .repair-card', { timeout: 60_000 });
   assert.equal(await page.locator('.repair-card').count(), 0, 'First-run test needs a working desktop: ' + (await page.locator('.repair-card').allTextContents()).join(' '));
+  await page.addInitScript(OFFLINE_MY_ID);
   await page.addInitScript(PLAN_FAKE); // off until the plan flow's part
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });

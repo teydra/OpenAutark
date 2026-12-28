@@ -144,6 +144,7 @@ export async function openWaitWindow(t, atEnd) {
   await size(WIDE);
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
 
   // ---- what is wrong with a look, collected: [what, where]

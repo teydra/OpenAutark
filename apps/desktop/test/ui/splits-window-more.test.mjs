@@ -157,6 +157,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
+  await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   await rpc.call('agents.setHome', { agentId: manager.id, home: repo });
   const launch = await rpc.call('chats.create', { title: 'Launch check', agentIds: [manager.id] });

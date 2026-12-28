@@ -9,6 +9,7 @@
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { OFFLINE_MY_ID } from './lib/company-window.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -22,21 +23,6 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-/** Page init script (before the app captures the port built-ins, lib/runtime-port.ts): this PC has a My ID and no number yet. */
-const WAITS = `(() => {
-  const post = MessagePort.prototype.postMessage;
-  const dispatch = EventTarget.prototype.dispatchEvent;
-  const answers = {
-    'myId.get': { is: 'in', waits: 'offline', companies: 1, devices: [{ key: 'k-here', name: 'This PC', kind: 'pc', here: true }], news: [] },
-    'myId.companies': [],
-    'myId.loads': { loads: [], waiting: [] },
-  };
-  MessagePort.prototype.postMessage = function (frame, ...rest) {
-    const method = frame && typeof frame === 'object' ? frame.method : undefined;
-    if (!Object.hasOwn(answers, method ?? '')) return post.call(this, frame, ...rest);
-    setTimeout(() => dispatch.call(this, new MessageEvent('message', { data: { id: frame.id, result: answers[method] } })), 0);
-  };
-})();`;
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
 test('the older code stands behind its own row in the profile menu, and a device that types it asks to join', { timeout: 240_000 }, async (t) => {
@@ -62,7 +48,7 @@ test('the older code stands behind its own row in the profile menu, and a device
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await app.evaluate(({ BrowserWindow }) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(1280, 820); });
-  await page.addInitScript(WAITS);
+  await page.addInitScript(OFFLINE_MY_ID);
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
