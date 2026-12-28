@@ -6,8 +6,11 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
-## 0.3.77-beta.1
+## 0.3.77-beta.2
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
+- Removing someone from an invite-only meeting while it runs now takes them out of the call at once. Update all linked PCs. Nothing to repair.
+
+## 0.3.77-beta.1
 - On the same Wi-Fi the iPhone app now tries a known PC directly, even if the meeting server is slow, is off or does not list the PC. This also works after restarting the app if it has kept a reachable address for the PC. Once the chat is connected directly, the daily meeting server limit no longer shows for that connection. First pairing still needs the meeting server. Nothing to repair. If a paired iPhone cannot reach its PC at home, check that Autark may use the local network in Settings > Privacy & Security > Local Network.
 - On Android, a company that runs on the phone itself can open as soon as it starts, without waiting for the meeting server. If you add or remove a PC while the phone reconnects, it now tells the server about the change straight away. Nothing to repair.
 - If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
