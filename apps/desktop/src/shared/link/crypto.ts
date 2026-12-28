@@ -94,7 +94,7 @@ export async function x25519(mine: Key, peer: Uint8Array): Promise<Bytes> {
 
 const X25519_PKCS8 = Uint8Array.of(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20);
 
-/** An X25519 pair from a fixed 32-byte seed (the vector tests; never for a real link). */
+/** An X25519 pair from a fixed 32-byte seed (the find key of a device, find/roots.ts, and the vector tests; never for an ephemeral key). */
 export async function x25519FromSeed(seed: Uint8Array): Promise<Ephemeral> {
   const exportable = await subtle().importKey('pkcs8', concat(X25519_PKCS8, seed), { name: 'X25519' }, true, ['deriveBits']);
   const { x } = await subtle().exportKey('jwk', exportable);
@@ -116,15 +116,21 @@ export function nonce(counter: bigint): Bytes {
 
 export const aesKey = (raw: Uint8Array): Promise<Key> => subtle().importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 
-export const seal = async (key: Key, counter: bigint, plain: Uint8Array): Promise<Bytes> =>
-  new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: nonce(counter), tagLength: 128 }, key, plain));
+/** AES-256-GCM under an iv of its own: the text and its tag. */
+export const sealWith = async (key: Key, iv: Uint8Array, plain: Uint8Array): Promise<Bytes> =>
+  new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, plain));
 
-/** The plain bytes, or undefined when the frame does not open with this key and counter. */
-export async function open(key: Key, counter: bigint, sealed: Uint8Array): Promise<Bytes | undefined> {
+/** The plain bytes, or undefined when it does not open with this key and iv. */
+export async function openWith(key: Key, iv: Uint8Array, sealed: Uint8Array): Promise<Bytes | undefined> {
   if (sealed.length < 16) return undefined;
   try {
-    return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: nonce(counter), tagLength: 128 }, key, sealed));
+    return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, sealed));
   } catch {
     return undefined;
   }
 }
+
+export const seal = (key: Key, counter: bigint, plain: Uint8Array): Promise<Bytes> => sealWith(key, nonce(counter), plain);
+
+/** The plain bytes, or undefined when the frame does not open with this key and counter. */
+export const open = (key: Key, counter: bigint, sealed: Uint8Array): Promise<Bytes | undefined> => openWith(key, nonce(counter), sealed);

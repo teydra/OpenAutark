@@ -1,0 +1,2086 @@
+{
+  "about": "Written by test/link-vectors/row.ts, which says what each part is.",
+  "keys": [
+    {
+      "name": "boss pc",
+      "seed": "e8b4478b1fdcd19b052ac83f9f8dfe9678aea6f5c73e52737ddf31564e383c26",
+      "pub": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE"
+    },
+    {
+      "name": "boss laptop",
+      "seed": "2b4cd8ccbc9b345a9e39831f4421a2f568bfd70e528481923039b200269d1867",
+      "pub": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0"
+    },
+    {
+      "name": "second pc",
+      "seed": "1b1d7a61f369d72fdd55126f512d156f6455f62f3955b68d2bb632ea1e7f2e22",
+      "pub": "D3gjBnXohaa6C2IcJ3D16dzxlUr6StU9MK3iKwVjxmk"
+    },
+    {
+      "name": "member pc",
+      "seed": "304bd51c3288d1e88c1a3c0b7a3149f5acd1bf213793d2073a2691dbcdce8110",
+      "pub": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU"
+    },
+    {
+      "name": "old phone",
+      "seed": "d948f47f4dae04ba140e3abb8dbbf1200dd48f3136b9d1b38801cdaa775e1318",
+      "pub": "k65RcDDM4BhMR62uPqlhB3guEKYoatAUHooO2FaUMmo"
+    },
+    {
+      "name": "lost phone",
+      "seed": "6607319a2d10fa3993e3bcc95a7589b28db4a174c61f8421264460c8018ceee5",
+      "pub": "c6QsAwyaXi8iSQG1ket8271WSKwJ4W-DKdQvc8ngQjw"
+    },
+    {
+      "name": "stolen",
+      "seed": "f1a18444c70e40fbb299cd73eb33a1401342da775be7a27f564fb4e163d8c3e0",
+      "pub": "Ncg7mHaVv9tRApgwfVlY4IYBVpZlAMhtjMBGjBW_Gt4"
+    },
+    {
+      "name": "new phone",
+      "seed": "21b3861c2a7a798d8ada9b16c00eacab78ba569d1ba04bfae37e9eb1f0207421",
+      "pub": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+    },
+    {
+      "name": "tablet",
+      "seed": "7f0846f351060c7e9f877b4dc606ee26d17723ddb5558fd41160bc6ee645e995",
+      "pub": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4"
+    },
+    {
+      "name": "third",
+      "seed": "792a048463f81f09da182ff7916636f3c525db93135b8e7f9c42f677a855087a",
+      "pub": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk"
+    },
+    {
+      "name": "stranger",
+      "seed": "3170de7ab09a680b1d1dd03b0fe9de81c3fcaa0159e66104dfe6c2488f9e478f",
+      "pub": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc"
+    },
+    {
+      "name": "root",
+      "seed": "2be449f3cbd227569758396d97032cae339ce8c19e5dba2361e95c3cddaa5d0c",
+      "pub": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE"
+    },
+    {
+      "name": "pc",
+      "seed": "03e173e16ec672b076c1399790f1b1caab04e54b342523af2ead375a9f224f8b",
+      "pub": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A"
+    },
+    {
+      "name": "phone",
+      "seed": "921edb44797ea4de4b025cdbc9c5d7c8115ba33c39ff894dff993760e3719c1a",
+      "pub": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U"
+    },
+    {
+      "name": "laptop",
+      "seed": "f7982331404a19228dadd4b534e7df54877e0e69a991479f339d9efaea0ea734",
+      "pub": "b_yYVI2JOOStSKAv4Zs9daYRpRAPHYQ-ehAsSaPUYRs"
+    },
+    {
+      "name": "friend root",
+      "seed": "ec61e54d01b0dd8676d7d6e29ca5326abe28f004d937ebb62f33f6aa0241eb7c",
+      "pub": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8"
+    },
+    {
+      "name": "friend",
+      "seed": "a2c1740463eb70e5ca91f6e0090301a974dffc2a995550e1460c99ce6b474991",
+      "pub": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM"
+    },
+    {
+      "name": "friend phone",
+      "seed": "784f1ff0368bdb75d199f3071129a44fa211e89b003b6a95bcf65b6a23175008",
+      "pub": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ"
+    }
+  ],
+  "company": {
+    "list": {
+      "me": 1,
+      "users": [
+        {
+          "n": 1,
+          "ref": "person_boss",
+          "kind": "human",
+          "role": "ceo",
+          "status": "active"
+        },
+        {
+          "n": 2,
+          "ref": "person_second",
+          "kind": "human",
+          "role": "ceo",
+          "status": "active"
+        },
+        {
+          "n": 3,
+          "ref": "person_member",
+          "kind": "human",
+          "role": "member",
+          "status": "active"
+        },
+        {
+          "n": 4,
+          "ref": "person_waiting",
+          "kind": "human",
+          "role": "member",
+          "status": "active"
+        }
+      ],
+      "devices": [
+        {
+          "user": 1,
+          "key": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+          "ref": "dev_f75a96a7a0d9d68c"
+        },
+        {
+          "user": 1,
+          "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+          "ref": "dev_c5af97fe8b033d41"
+        },
+        {
+          "user": 2,
+          "key": "D3gjBnXohaa6C2IcJ3D16dzxlUr6StU9MK3iKwVjxmk",
+          "ref": "dev_582622be1cb219a9"
+        },
+        {
+          "user": 3,
+          "key": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+          "ref": "dev_594f60b7290aa087"
+        },
+        {
+          "user": 1,
+          "key": "k65RcDDM4BhMR62uPqlhB3guEKYoatAUHooO2FaUMmo",
+          "ref": "dev_f11c6b08bb232c2c",
+          "removed": true
+        },
+        {
+          "user": 1,
+          "key": "c6QsAwyaXi8iSQG1ket8271WSKwJ4W-DKdQvc8ngQjw",
+          "ref": "dev_5cb93f4d15957a7c"
+        }
+      ],
+      "out": [
+        "c6QsAwyaXi8iSQG1ket8271WSKwJ4W-DKdQvc8ngQjw",
+        "Ncg7mHaVv9tRApgwfVlY4IYBVpZlAMhtjMBGjBW_Gt4"
+      ]
+    },
+    "cases": [
+      {
+        "why": "one row, signed by a device of the same person",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+            "sig": "YBmzkb2Fta8AzhRtCP2q_4r-PEgUi0IwE1ogAReS3Wex16MZFmzvi_RUmvOZKaAV5MXoxxHe1nW75dZq5AU-Dw"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "the row names no person: the number in it counts",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "3bdEcEzcBfFKE-gkEpS8hk94COzhEYss4lxOtLxhn81NX66uLqizoLrAnrA4osAwG6Vz6FkuZee2acGgBG4pAg"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "a member brings a device of their own",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 3,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 3,
+              "kind": "human",
+              "name": "member",
+              "role": "member",
+              "ref": "person_member"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "4hyeEq6JIgCmq9KIgJrXOdpClGrS_rfS3q1b3GXYEX6oSs4UJHNB8ZzjhFRfWRk9VUNmAmu5dvmcEwBCxThTCA"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "a member brings the first device of a new person",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "member",
+              "ref": "person_fresh"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "I1DS1ZnUzTXez2CL9VxM9NuVa3wxVYMbJSB_0atkRYqVo9QkOMG1eMt-kUVakkZDgT5nnNNVSXFFTKTf2wm9Ag"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "a member brings the first device of a person who is listed and has none",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 4,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 4,
+              "kind": "human",
+              "name": "waiting",
+              "role": "member",
+              "ref": "person_waiting"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "liD3s2kmyXn5riZdbvaVucsFs6DZRMjCMOx6d8e9aMpinO7kXhYOa64fbYArsph0KJ5dS6yThlvTldVxwOWjBA"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "a leader brings a second device of a member",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 3,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 3,
+              "kind": "human",
+              "name": "member",
+              "role": "member",
+              "ref": "person_member"
+            },
+            "by": "D3gjBnXohaa6C2IcJ3D16dzxlUr6StU9MK3iKwVjxmk",
+            "sig": "K8zVthJgMFwo8sJBSPs4QCllb79Opf5O4IH1vakiFANJcor1ILiAbM4kKXDggtH9scdiAOwdKN-DNaFThBcmBg"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "a leader brings a new leader",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "ceo",
+              "ref": "person_fresh"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "RdJ7S_1QuD_kS7UbNK4XM3VDHBbA6OPzFCbSrPHoJ5Yfv6BL5UibXimjd3YSexcn2FqXWxXa42fHiZsPbD4gAw"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "three rows, each signed by the device before it",
+        "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "tablet",
+              "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+              "ref": "dev_d0af4df7ed4df850",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+            "sig": "BYS3P2CC8RDuWa5HYRxUbUwhVbDUr_CINlI5ch4Ds5ui6BA1LNLQaTCUKqpGnFaaMq6TXPQg5qO8Kg1Eupo1Bg"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "third",
+              "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+              "ref": "dev_00dadd520215fb10",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "sig": "_zfzA-MfSmWwp_orAObqYEcYUbcJyLRnfB2x1sl7BQPhTavm_DqmA_Dmmt526Z52z1w11QVFvCyxxE27hAtHAw"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+          "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+          "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk"
+        ]
+      },
+      {
+        "why": "the first row is about a device the reader has: only what comes after it is stored",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "boss laptop",
+              "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+              "ref": "dev_c5af97fe8b033d41",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "ZrX-0IP1QuDuv7G1lXlB7dsWuL17yJh-oTC_WS252nwNMotfJHRmpcTE3pBpoQZIUe2j-6VcFEY3fN3-umIMBQ"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+            "sig": "YBmzkb2Fta8AzhRtCP2q_4r-PEgUi0IwE1ogAReS3Wex16MZFmzvi_RUmvOZKaAV5MXoxxHe1nW75dZq5AU-Dw"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "the first signer is unknown, a later one is known",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "boss laptop",
+              "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+              "ref": "dev_c5af97fe8b033d41",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+            "sig": "uQnOM7dp6Vnw3Xjr9HDEhvWPebEpIINLPC0dPK7Ipb7hjbpG3KOyvk3j19X-Jo77UaC7GACffZnXKi4b7uQLBA"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+            "sig": "YBmzkb2Fta8AzhRtCP2q_4r-PEgUi0IwE1ogAReS3Wex16MZFmzvi_RUmvOZKaAV5MXoxxHe1nW75dZq5AU-Dw"
+          }
+        ],
+        "takes": [
+          "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI"
+        ]
+      },
+      {
+        "why": "two rows signed by devices of the list: only the last is looked at",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "member",
+              "ref": "person_fresh"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "I1DS1ZnUzTXez2CL9VxM9NuVa3wxVYMbJSB_0atkRYqVo9QkOMG1eMt-kUVakkZDgT5nnNNVSXFFTKTf2wm9Ag"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "tablet",
+              "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+              "ref": "dev_d0af4df7ed4df850",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "member",
+              "ref": "person_fresh"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "uuhXHXwpGQ7RtKo3OqL6WGj6VG4NO45Bie8g6ov0p73vn-rS8lJY2PCGuvQ6-bzLCpBPQxpNiCnSw6emzKnHDA"
+          }
+        ],
+        "takes": [
+          "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4"
+        ]
+      },
+      {
+        "why": "no row",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [],
+        "no": "rows"
+      },
+      {
+        "why": "21 rows",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "changed after it was signed",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "another name",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "a wrong row before the ones that count",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "another name",
+              "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+              "ref": "dev_c5af97fe8b033d41",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "ZrX-0IP1QuDuv7G1lXlB7dsWuL17yJh-oTC_WS252nwNMotfJHRmpcTE3pBpoQZIUe2j-6VcFEY3fN3-umIMBQ"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+            "sig": "YBmzkb2Fta8AzhRtCP2q_4r-PEgUi0IwE1ogAReS3Wex16MZFmzvi_RUmvOZKaAV5MXoxxHe1nW75dZq5AU-Dw"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "signed by a device nobody knows",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+            "sig": "tIMilWF44EbkhR7SNvfLkg4vzwIc-e9UxpzWtQPJXgUQKiNJSlUUyGPbDXmnF6FFKUBjm-EmNdLMn0nxLdsyCg"
+          }
+        ],
+        "no": "signer"
+      },
+      {
+        "why": "signed by a removed device",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "k65RcDDM4BhMR62uPqlhB3guEKYoatAUHooO2FaUMmo",
+            "sig": "K0ZOWN1BZv44x6XheP3ul8EoYFQvH-lleKOi-Z2IucM8iKZeeSnIHaqRayMlrh9RbkC77mJbsbh2ImCExi7aAA"
+          }
+        ],
+        "no": "signer"
+      },
+      {
+        "why": "signed by a device that was taken out",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "c6QsAwyaXi8iSQG1ket8271WSKwJ4W-DKdQvc8ngQjw",
+            "sig": "mDh8SlTfth4MlgkjO-FbzDP6UT2wMG7yoq7FvFbWWlY4aDilB1tfCAZqLcGNz2_TRF2sbCSF31MoG0WkfIIkCw"
+          }
+        ],
+        "no": "signer"
+      },
+      {
+        "why": "a row in the middle is missing",
+        "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "third",
+              "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+              "ref": "dev_00dadd520215fb10",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "sig": "_zfzA-MfSmWwp_orAObqYEcYUbcJyLRnfB2x1sl7BQPhTavm_DqmA_Dmmt526Z52z1w11QVFvCyxxE27hAtHAw"
+          }
+        ],
+        "no": "signer"
+      },
+      {
+        "why": "signed by the device itself",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "tablet",
+              "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+              "ref": "dev_d0af4df7ed4df850",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "6SSLdBJrUKbGYLCTwvE2hWo5xxpgNcmr0ZazJYMV7Izvy9cSBm-rvgzEVDd748MsTaMD0UHRD8gLIKNiW74wCQ"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+            "sig": "9r1ogaA3hrWZAYU9YThsJ8M7WMSUpiLJCbxiVGCMwGx5DUtDAoF1hwnBGWPqSlZ08CjPtsVoMXIyzU_AigZIAg"
+          }
+        ],
+        "no": "self"
+      },
+      {
+        "why": "a browser",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "web",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "gRNeTjUdIWpbqlmFraBGhSpJawqit-oHhkYIaoyLhiryTEPY0i5gEfJ2OIQzCruA0KMJrVwUXlRBqyz3iy-MDw"
+          }
+        ],
+        "no": "kind"
+      },
+      {
+        "why": "the device was taken out",
+        "key": "Ncg7mHaVv9tRApgwfVlY4IYBVpZlAMhtjMBGjBW_Gt4",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "stolen",
+              "key": "Ncg7mHaVv9tRApgwfVlY4IYBVpZlAMhtjMBGjBW_Gt4",
+              "ref": "dev_7061154b1f2fdd99",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "GkJ9sdzh3mVdkRVpTYWp78KhFR9nag7Z8oq_evFfWErL-WnTsmYyOMQe8TvJpLEjwyJyN_6PMwU6sZa0d2YlCA"
+          }
+        ],
+        "no": "out"
+      },
+      {
+        "why": "the device is in the list",
+        "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "boss laptop",
+              "key": "S1eubMLEgO1dQwHQQz3Npc1omtvp0qcghRnafUexjn0",
+              "ref": "dev_c5af97fe8b033d41",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "ZrX-0IP1QuDuv7G1lXlB7dsWuL17yJh-oTC_WS252nwNMotfJHRmpcTE3pBpoQZIUe2j-6VcFEY3fN3-umIMBQ"
+          }
+        ],
+        "no": "known"
+      },
+      {
+        "why": "the device is in the list as removed",
+        "key": "k65RcDDM4BhMR62uPqlhB3guEKYoatAUHooO2FaUMmo",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "old phone",
+              "key": "k65RcDDM4BhMR62uPqlhB3guEKYoatAUHooO2FaUMmo",
+              "ref": "dev_f11c6b08bb232c2c",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "ukonAzp7to9Upn8BkjpuDS65zXQ5IBw7ywCvFiijrVD_C3LLaLvNaTL5Wde3tQr2NhLwuHbcmelaOMNtviO_Cw"
+          }
+        ],
+        "no": "known"
+      },
+      {
+        "why": "a new key with the id of a device in the list",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_594f60b7290aa087",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "CLXiARQcjsuQ1bxfNA7RmAa7TkMbzSdBQBMQD-0aCt0bVD8W_r_3fBfs92m_41-OIpMoY-K93e-FQP-0Lvf8Dg"
+          }
+        ],
+        "no": "known"
+      },
+      {
+        "why": "a member brings a new leader",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "ceo",
+              "ref": "person_fresh"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "hlj22OT4vW6AkwkGK_jbgQg1WF9Aqn2y3Zp6L5waWkpIDlW7DfSXn_LRRWRWbuayzwa9Zn_fJjDyBLYrUdB2BA"
+          }
+        ],
+        "no": "role"
+      },
+      {
+        "why": "a member brings a device of a leader",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "p39TN6BFUN6jMWsaLEDH9hUdvq82aqXFMTxznknBn_osAyyahUEufONOZbyE3SeuBPbLo20qtVKkCVDCT3A2Bg"
+          }
+        ],
+        "no": "person"
+      },
+      {
+        "why": "a leader brings a device of the reader, who leads too",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "D3gjBnXohaa6C2IcJ3D16dzxlUr6StU9MK3iKwVjxmk",
+            "sig": "tEWw72rFgEdB09TGcfs8wVAEArF7tKLyV7jtze91cMnsAhRVv22J0HDS_RVjM-9X9MAr89H2JDv5ojKho6itBQ"
+          }
+        ],
+        "no": "person"
+      },
+      {
+        "why": "the new device of a new person brings a device of somebody who has one",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 5,
+              "kind": "human",
+              "name": "fresh",
+              "role": "member",
+              "ref": "person_fresh"
+            },
+            "by": "5lcwUtWpkK-qS_A_xZTmWJdrKD7uxuyBiBh3oJFUMjU",
+            "sig": "I1DS1ZnUzTXez2CL9VxM9NuVa3wxVYMbJSB_0atkRYqVo9QkOMG1eMt-kUVakkZDgT5nnNNVSXFFTKTf2wm9Ag"
+          },
+          {
+            "device": {
+              "n": 40,
+              "user": 3,
+              "kind": "phone",
+              "name": "tablet",
+              "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+              "ref": "dev_d0af4df7ed4df850",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 3,
+              "kind": "human",
+              "name": "member",
+              "role": "member",
+              "ref": "person_member"
+            },
+            "by": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+            "sig": "O7SDI319HoSy5W7yZomcAztisIxcwP4lHr_hyb8Dh1kvOweSMjMTpqv1bQY6c2MHAtHeaTTCWkC6RGMBXhvtCw"
+          }
+        ],
+        "no": "person"
+      },
+      {
+        "why": "a number nobody has, and no person in the row",
+        "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 5,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "pNnuJ-zOfbzczTmTmmNb8-hNgB2shPtedaTYB_z6w5SOZAbXjk5R3l9FkqThqVszCWe406w1d5BrwrLe9F4BCw"
+          }
+        ],
+        "no": "person"
+      },
+      {
+        "why": "the rows are about another device than the one that knocked",
+        "key": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+        "rows": [
+          {
+            "device": {
+              "n": 40,
+              "user": 1,
+              "kind": "phone",
+              "name": "new phone",
+              "key": "gIguzKCGpD_EgPPr8cRO8_fYqgod43MwOU-U04j1kAI",
+              "ref": "dev_fbc74f23bac52609",
+              "addedAt": 1798500000000
+            },
+            "user": {
+              "n": 1,
+              "kind": "human",
+              "name": "boss",
+              "role": "ceo",
+              "ref": "person_boss"
+            },
+            "by": "aD02gBDh6_X9tMZtYJ1hY6KGr4GGuWwldOstFaxvNbE",
+            "sig": "QUzJTNXAjf2KWeBM0oGJgK9TJanO6peaN-Te3i8vlPb4pZPYlcbwbwRKNgrB7-c9uMOAkgak9rt39iXSjJU6Bw"
+          }
+        ],
+        "no": "key"
+      }
+    ]
+  },
+  "own": {
+    "held": [
+      {
+        "t": "open",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "yes": "rOiC6WqKoTvkHJjh3zp73n6P8mEcCT812G_c2C2Dx8ybxNyyiqZpY9229qsA9Q1XMoCYGYdQOqlCg0p2mEmCCA",
+        "sig": "0nwHknGZY4ZH2tWj0oPu_6rmRiGr6ftdbxUiubZN8I_ReoPQoUh2vaGWo4pSMltsTCMu_yqOcC_v8_FZtgeCCA"
+      },
+      {
+        "t": "add",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "join": "sMFmldmfYuLZ8a0ONeTvfQ",
+        "yes": "2lsGwippi2EPEKnDqvlD6soeJlfv8ATLIkL2wFP2PkYGtLMnOTuYB-DNHiP7GYbDsWAcMqSqyeOB5ZscasVDAQ",
+        "sig": "BS1ZBxgcbtGqebG_9nBnqWBtWJxoHxTYJqkm6JWk6CJUZ0dwUbQUnp6XdAVSV3oqQ8UG4oKwTtscejBudkjvAw"
+      },
+      {
+        "t": "add",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+        "join": "eQ2AVL5XdhVgG-Y12kWtQg",
+        "yes": "VCmA8lbEJKP0ssCJB5gv_nEbVOdEp-a4e9cRMa9OFn14PR_5ajWzjCPDvHLpexOdg-7BRAqOyQxiO7NbZDpZCQ",
+        "sig": "AFOo_gcHjQ0C9ML2qaVU8-z8T9wMWJUKG7y7oIt5kSr_dGjf8VEBl3ngLQXJ7BQjmbZS19kQaqv5MONq_a0FBg"
+      },
+      {
+        "t": "remove",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "out": [
+          "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk"
+        ],
+        "stay": [],
+        "sig": "m0tIIEexMZ0oKlfAi6mLf5mRtGBJZq75kszUCSotKdsk4X4JGL1wU3_UjpxrJQMvGgtsuFmeA6cG-P_paoNuAw"
+      }
+    ],
+    "cases": [
+      {
+        "why": "one entry",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          }
+        ],
+        "in": [
+          "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4"
+        ]
+      },
+      {
+        "why": "two entries, one after the other",
+        "key": "b_yYVI2JOOStSKAv4Zs9daYRpRAPHYQ-ehAsSaPUYRs",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "key": "b_yYVI2JOOStSKAv4Zs9daYRpRAPHYQ-ehAsSaPUYRs",
+            "join": "MGgvYaZ9BNlqBu0cHTd2rQ",
+            "yes": "AtYP0vnp-7MYXkBErCjRTaf6yf_CKttIJ9eyNBdlTZi0ZciOp9XfNTkWkpTNJViHiE_kO8Aw7IM6h4pEpAaZCA",
+            "sig": "dDDAHPNBP7P8WtcZxROUdV_EzsAD3zgS2cNhHMNfOzQCPgGC1i2RZ7yFqJh7OjDeXse88RQfMAmghAolhzGECQ"
+          }
+        ],
+        "in": [
+          "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "b_yYVI2JOOStSKAv4Zs9daYRpRAPHYQ-ehAsSaPUYRs",
+          "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4"
+        ]
+      },
+      {
+        "why": "the first entry is in the list already",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "sMFmldmfYuLZ8a0ONeTvfQ",
+            "yes": "2lsGwippi2EPEKnDqvlD6soeJlfv8ATLIkL2wFP2PkYGtLMnOTuYB-DNHiP7GYbDsWAcMqSqyeOB5ZscasVDAQ",
+            "sig": "BS1ZBxgcbtGqebG_9nBnqWBtWJxoHxTYJqkm6JWk6CJUZ0dwUbQUnp6XdAVSV3oqQ8UG4oKwTtscejBudkjvAw"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          }
+        ],
+        "in": [
+          "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+          "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+          "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4"
+        ]
+      },
+      {
+        "why": "no entry",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [],
+        "no": "rows"
+      },
+      {
+        "why": "a removal among them",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          },
+          {
+            "t": "remove",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "out": [
+              "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U"
+            ],
+            "stay": [],
+            "sig": "KWLzGB0-BurQ4eHTrJPngPr_sB7byYK8AN3D4agqQBfa0krqGvTuNZCTe2LfPct7CN2uNBrsXfeF4trE8YG2Ag"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "changed after it was signed",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "AAAAAAAAAAAAAAAAAAAAAA",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "the device is in the list",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "sMFmldmfYuLZ8a0ONeTvfQ",
+            "yes": "2lsGwippi2EPEKnDqvlD6soeJlfv8ATLIkL2wFP2PkYGtLMnOTuYB-DNHiP7GYbDsWAcMqSqyeOB5ZscasVDAQ",
+            "sig": "BS1ZBxgcbtGqebG_9nBnqWBtWJxoHxTYJqkm6JWk6CJUZ0dwUbQUnp6XdAVSV3oqQ8UG4oKwTtscejBudkjvAw"
+          }
+        ],
+        "no": "known"
+      },
+      {
+        "why": "the device is in the list as removed",
+        "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+            "join": "G-vIjb8bnYkZjBOv6RBktw",
+            "yes": "x0dc-LsJpG1u4W40BP-J78rKpO4SOxJ0zgutqKLS7-5tibkxa7TrCNdUJ-kMti3ER0qTWsrFAgfOHdUkPs1EDg",
+            "sig": "UgIPIHc4swcg1MyCyouR26MRVlw4qEWR4zSG5fL73B99chmDEN6vMPHlTsy3v3yg4fZM-4F5RNs8IWhEy55rBA"
+          }
+        ],
+        "no": "known"
+      },
+      {
+        "why": "signed by a device nobody knows",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "mvp-EYZqsmf-PO7Xi2-KoA",
+            "yes": "IiqzsrN5_q4_2r-_Tmk84KG_z7KBPjU8SQquQ8P_ZJ1M7L-s2tjm5piDPQZy9F5M1vProfAHSkBLKd3-IVoLBg",
+            "sig": "z4xyGoxgNSBmZrH7e6fCAtCribaFarDDjld0Pot-Hv9DCoGHHY82sb-mv35t1L6rKdzodVFOy5U6IwlnTg-iCg"
+          }
+        ],
+        "no": "list"
+      },
+      {
+        "why": "signed by a removed device",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "bTRPfVXVqyZZcm6DIABYDw",
+            "yes": "waEhwdce6F5uS0BUtCZoDmgCKeE2IhDy4QFTaBnKrMdJx7kg7y3wzUvl1N9_T5boOAYUmwx_CpxvKzXoCP-SCQ",
+            "sig": "qWz9YKvRwb5lV9lrslWouyQq2MvLfhbGNxISBMf9hGgFaqzhgGvRN0A9AyfjN2U3Q4sxm-2jKAu3rYG4RyDCDg"
+          }
+        ],
+        "no": "list"
+      },
+      {
+        "why": "an entry of another person",
+        "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+        "rows": [
+          {
+            "t": "add",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "kBXAF7wfIIPD4vfeUekKose7cKdl30dX2dYnskppgGvKpoECHXgnUyjSbRM3CEXoFhvlkln4R90WeFMv-BhhAA",
+            "sig": "LAvvnHwuuKRspYIzAo-fLff8bOpXpPxodTjyB7NHZj6fd7w-4iHqMs0ZFEW595A6ORpx4DZAqDzpRiCC1SA4CQ"
+          }
+        ],
+        "no": "list"
+      },
+      {
+        "why": "the entries are about another device than the one that knocked",
+        "key": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+        "rows": [
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "key": "p4ulHI-b8NWLBmV4oQf82vYSM0kc-to0En9h5JV63j4",
+            "join": "dquk4o72X0UvvwCpOwpjFg",
+            "yes": "FTDEnUrFLEJt44oEKHBsABcq8DC-OSG2lJU7f2lYLN8eVraZihw72EY_qyadPTSZ_NXC-M2cDS7fNDQ7QZywBg",
+            "sig": "P_hnr8ga3RI5IuI1Cvz748c0hgFg-fq8Ulro50VPLcTtilnKvWfGicJMVKoPkUSg1eOObgIUcEaDq90E_WVwBQ"
+          }
+        ],
+        "no": "list"
+      }
+    ]
+  },
+  "friend": {
+    "held": [
+      {
+        "t": "open",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "yes": "rOiC6WqKoTvkHJjh3zp73n6P8mEcCT812G_c2C2Dx8ybxNyyiqZpY9229qsA9Q1XMoCYGYdQOqlCg0p2mEmCCA",
+        "sig": "0nwHknGZY4ZH2tWj0oPu_6rmRiGr6ftdbxUiubZN8I_ReoPQoUh2vaGWo4pSMltsTCMu_yqOcC_v8_FZtgeCCA"
+      },
+      {
+        "t": "add",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "join": "sMFmldmfYuLZ8a0ONeTvfQ",
+        "yes": "2lsGwippi2EPEKnDqvlD6soeJlfv8ATLIkL2wFP2PkYGtLMnOTuYB-DNHiP7GYbDsWAcMqSqyeOB5ZscasVDAQ",
+        "sig": "BS1ZBxgcbtGqebG_9nBnqWBtWJxoHxTYJqkm6JWk6CJUZ0dwUbQUnp6XdAVSV3oqQ8UG4oKwTtscejBudkjvAw"
+      },
+      {
+        "t": "add",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "key": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+        "join": "eQ2AVL5XdhVgG-Y12kWtQg",
+        "yes": "VCmA8lbEJKP0ssCJB5gv_nEbVOdEp-a4e9cRMa9OFn14PR_5ajWzjCPDvHLpexOdg-7BRAqOyQxiO7NbZDpZCQ",
+        "sig": "AFOo_gcHjQ0C9ML2qaVU8-z8T9wMWJUKG7y7oIt5kSr_dGjf8VEBl3ngLQXJ7BQjmbZS19kQaqv5MONq_a0FBg"
+      },
+      {
+        "t": "remove",
+        "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+        "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+        "out": [
+          "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk"
+        ],
+        "stay": [],
+        "sig": "m0tIIEexMZ0oKlfAi6mLf5mRtGBJZq75kszUCSotKdsk4X4JGL1wU3_UjpxrJQMvGgtsuFmeA6cG-P_paoNuAw"
+      }
+    ],
+    "cases": [
+      {
+        "why": "the friend’s first device",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "friend": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8"
+      },
+      {
+        "why": "the friend’s second device, the note from another device of the reader",
+        "key": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "signed": "U3GmhsvB_Qmkpvf3KPCkGlX_QcW5FnfUobyHx-Do-m9QIaDe9aJ04gO0tU2rL7lQmAJyGThzTUHvk2vYjScJAw"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          },
+          {
+            "t": "add",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "key": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ",
+            "join": "XSd_Ka2fZKy2QrF1bKI5vQ",
+            "yes": "1mOdNlh7fMaCQr8bZp1m84Cti3NmL6KAquPRW_HyVLTt5zaXeBXGu4qgpKVX1TD7PfL0SqZbcjAF-bDo_2hTBQ",
+            "sig": "V0oB7A5gFGWggRW_p4_ztBNKJP0UunFVm_uCxmTIjS0mxvU2F_iB09WsKPKkKywMsWdd-HAYftIgqhT_6C70Ag"
+          }
+        ],
+        "friend": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8"
+      },
+      {
+        "why": "a note and no chain",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          }
+        ],
+        "no": "rows"
+      },
+      {
+        "why": "the note is signed by a removed device",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "JDZweD6yUHQ_BTHO1GVKdnfzTsG_NpwzXcdmba5y9tk",
+            "signed": "eizXtaNr4dWwmsWLrl1duXGcS6zNAPMoQcWqZIevXSwY2FUnWLwRuCVCt0bxE9UD4jGKmPBJIyOp0axFRvIHDA"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "no": "note"
+      },
+      {
+        "why": "the note is signed by a device of the friend",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "signed": "HLK-n0w0CX7VN0E98zSI0haRSssLw4Cld2lX0ch2EF1JRUHCWKrK8J-LCmaqXu7dxgUth6kkEQnfmXStSu3zAQ"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "no": "note"
+      },
+      {
+        "why": "the note is about somebody else",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "them": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "5mxMAoLu2bz9GksrPloGCDTz2tVcVJrarjggga8t8IRR_ldRq7M2HYShUIR5OUQLsqDJHuy6phBeY0nntC8MDg"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "no": "note"
+      },
+      {
+        "why": "the note is changed after it was signed",
+        "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "1rJYZr6_mt5qbowS9ekAycnWkAlf4qrlbR8tBtxqLCc",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "no": "note"
+      },
+      {
+        "why": "the chain ends at another device",
+        "key": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          },
+          {
+            "t": "open",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "key": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "yes": "6kf3a6jAaLy_6CKeQ5QJe5fzic7qD3aZrZPoxweylYcquHQF2mTSkk04XkmKKSfU_sEEuR8PFR8GugEsm_pOAA",
+            "sig": "FKtLFzMDqYjewO26-hHVy28UbP4Fq4EyQUJ2uSfQ8xWjDcPiN9UiyraZd1yim_oL5tVTA_zDJf4qBLwRJpWbCg"
+          }
+        ],
+        "no": "list"
+      },
+      {
+        "why": "the chain does not begin with `open`",
+        "key": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          },
+          {
+            "t": "add",
+            "root": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "YtWfY-JqjUDi_3YJBJXrm32OTCVZD61-xJ-jyJccGYM",
+            "key": "Wl9pICfSXTp2b-yvgjdfIyfHgISzhYtNfCEvK-ASEiQ",
+            "join": "XSd_Ka2fZKy2QrF1bKI5vQ",
+            "yes": "1mOdNlh7fMaCQr8bZp1m84Cti3NmL6KAquPRW_HyVLTt5zaXeBXGu4qgpKVX1TD7PfL0SqZbcjAF-bDo_2hTBQ",
+            "sig": "V0oB7A5gFGWggRW_p4_ztBNKJP0UunFVm_uCxmTIjS0mxvU2F_iB09WsKPKkKywMsWdd-HAYftIgqhT_6C70Ag"
+          }
+        ],
+        "no": "list"
+      },
+      {
+        "why": "the chain belongs to somebody else",
+        "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+        "rows": [
+          {
+            "me": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "them": "oGldepokEPs5bv28hzQzwYrE7Xy1fkzuYwOneO7IHP8",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "signed": "ZRZ3fgkg_JrjR9uIoIIcLHbZAPg36RbsORyNP1kkibFAiIroJhrU1JJyqPZ67RX5ynF1HFfz-wsVV_yFT2XBBQ"
+          },
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "yes": "rOiC6WqKoTvkHJjh3zp73n6P8mEcCT812G_c2C2Dx8ybxNyyiqZpY9229qsA9Q1XMoCYGYdQOqlCg0p2mEmCCA",
+            "sig": "0nwHknGZY4ZH2tWj0oPu_6rmRiGr6ftdbxUiubZN8I_ReoPQoUh2vaGWo4pSMltsTCMu_yqOcC_v8_FZtgeCCA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "sMFmldmfYuLZ8a0ONeTvfQ",
+            "yes": "2lsGwippi2EPEKnDqvlD6soeJlfv8ATLIkL2wFP2PkYGtLMnOTuYB-DNHiP7GYbDsWAcMqSqyeOB5ZscasVDAQ",
+            "sig": "BS1ZBxgcbtGqebG_9nBnqWBtWJxoHxTYJqkm6JWk6CJUZ0dwUbQUnp6XdAVSV3oqQ8UG4oKwTtscejBudkjvAw"
+          }
+        ],
+        "no": "list"
+      }
+    ]
+  }
+}
