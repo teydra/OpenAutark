@@ -50,7 +50,7 @@ test('a name is saved without spaces around it and never empty or too long', () 
 test('an open request to join a company holds the folder; an ended one does not', () => {
   assert.equal(companyWaits({ status: 'waiting' }), true);
   assert.equal(companyWaits({ status: 'accepted' }), true);
-  assert.equal(companyWaits({ status: 'denied' }), false);
+  assert.equal(companyWaits({ status: 'declined' }), false);
   assert.equal(companyWaits(null), false);
   assert.equal(connectLine({ status: 'waiting' }), 'Waiting for the company');
   assert.equal(connectLine(undefined), 'Enter its Company ID');

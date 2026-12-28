@@ -211,11 +211,11 @@ test('the runtime says whether a company runs: what stands in the folder for a m
   writeFileSync(path.join(pc.folder(1), 'settings.json'), JSON.stringify(done)); // saved from outside, not read yet
   home.up(companyWaits(db));
   home.before(null, s.settings.get() as never);
-  assert.deepEqual(did, []);
+  assert.equal(did.length, 0);
   writeFileSync(path.join(pc.folder(1), 'settings.json'), JSON.stringify(ai));
   assert.throws(() => leaveHome(db, () => { home.up(companyWaits(db)); throw new Error('the file is in use'); }), /in use/);
   home.before(null, ai);
-  assert.deepEqual(did, [], 'the mark is away only until the Start is through');
+  assert.equal(did.length, 0, 'the mark is away only until the Start is through');
   markSetUp(s);
   home.up(companyWaits(db));
   assert.ok(did.includes('began'));
