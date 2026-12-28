@@ -146,9 +146,9 @@ export class Folders {
     return rootId(root) === kept.id ? { agentId, mode: kept.fresh ? 'fresh' : 'on', home, root, key: this.key(home), id: kept.id, why: '' } : undefined;
   }
 
-  /** Whether the folder is still the one it was when `folder` was evaluated (a look or a take ends when not). */
+  /** Whether the folder is still the one it was when `folder` was evaluated, and still this agent's: its id can move when two PCs' lists meet (a look or a take ends when not). */
   alive(folder: Folder): boolean {
-    return Boolean(folder.id) && rootId(folder.root) === folder.id;
+    return Boolean(folder.id) && rootId(folder.root) === folder.id && this.kv.get<Kept>(FOLDER_NS, folder.agentId)?.id === folder.id;
   }
 
   /** The fresh start of `folder` is done: from now on it is mirrored. */

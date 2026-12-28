@@ -242,7 +242,7 @@ test('one tile: online, offline, deleted, asking, still asking, loading and out 
   assert.equal(offerLine({ ...both, load: { ...load, stage: 'asking' }, off: true }, undefined), 'Office PC and Kitchen PC are offline. Turn on one of them to add North Star.');
   assert.equal(canAdd({ ...own, off: true }, undefined), false);
   assert.equal(offerLine({ ...own, off: true }, undefined), 'Office PC is offline. Turn it on to add North Star.');
-  assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device.');
+  assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device');
   assert.match(offerLine({ ...own, again: true }, { at: 'window', on: 'Office PC' }), /Type it on Office PC/, 'what to do now goes before what was');
   assert.equal(offerLine({ ...own, adding: 19_999 }, undefined), 'Adding it to this device…');
   assert.equal(offerLine({ ...own, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');

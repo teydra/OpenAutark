@@ -351,7 +351,7 @@ test('a session the device leaves while it connects never opens the provider; on
 test('a spoken line names the model that speaks now, also after the voice went to another one', async () => {
   const h = setup();
   withAccount(h.services, 'http://127.0.0.1:9/v1');
-  const handle = { model: 'gpt-realtime-9', session: { tell: () => undefined }, lose: () => undefined, close: () => undefined };
+  const handle = { hub: false, model: 'gpt-realtime-9', session: { tell: () => undefined }, lose: () => undefined, close: () => undefined };
   let speak: (text: string) => void = () => undefined;
   const voices = { openSocket: async (_request: unknown, listener: { said(text: string): void }) => { speak = (text) => listener.said(text); return handle; } };
   const realtime = new RealtimeCalls({ services: () => h.services, log: h.log, timers: h.timers, voices: () => voices as never });
@@ -359,6 +359,8 @@ test('a spoken line names the model that speaks now, also after the voice went t
   speak('Hello.');
   handle.model = 'gpt-realtime-mini';
   speak('All green.');
+  handle.hub = true;
+  speak('No seat.'); // never fall back to the original agent for a refused answer
   await tick();
   assert.deepEqual(h.chats.messages(h.solo.id, { limit: 50 }).filter((m) => m.kind === 'text').map((m) => [m.body, m.meta.model]), [['Hello.', 'gpt-realtime-9'], ['All green.', 'gpt-realtime-mini']]);
 });

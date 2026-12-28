@@ -16,11 +16,11 @@ import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResul
 import { forkParams, forkThread } from './fork.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
-import { CodexServer, pickAgain } from './server.ts';
+import { CodexServer, pickAgain, serverKey } from './server.ts';
 import { RPC_NO_METHOD, RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
 import { threadFree } from './interrupt.ts';
 import { cleanThreads, dropThread } from './background.ts';
-import { holdResume, QuietThreads, reopenThread } from './quiet-threads.ts';
+import { holdResume, LoadedThreads, QuietThreads, reopenThread } from './quiet-threads.ts';
 import { consumeResetCredit } from './reset-credit.ts';
 import { steerTurn } from './steered.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
@@ -49,7 +49,7 @@ export interface CodexEngineDeps {
   now?: () => number;
   idleMs?: number;
   /** Account-level limit pushes (also outside turns) → AccountService.updateLimits. */
-  onLimits?: (accountId: string, limits: AccountLimits) => void;
+  onLimits?: (accountId: string, limits: AccountLimits, source: Pick<Account, 'provider' | 'home'>) => void;
   env?: NodeJS.ProcessEnv;
   log?: (message: string, data: Record<string, unknown>) => void; // a warning for the runtime log (CodexServer: why a connection closed)
   /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
@@ -101,56 +101,56 @@ export class CodexEngine implements Engine {
   private readonly now: () => number;
   private readonly servers = new Map<string, CodexServer>();
   private readonly noInjection = new WeakSet<RpcClient>(); // method not found on this process only
-  private readonly loaded = new Map<string, Map<string, string>>(); // account → thread id → its cwd, for threads loaded in its current process
+  private readonly loaded = new Map<string, LoadedThreads>(); // server → thread id → its cwd
   private readonly efforts = new Map<string, string[]>(); // model → supported efforts (from model/list)
   private readonly running = new Map<string, TurnControl>(); // runId → control (steer)
   private readonly watchers = new Map<string, Set<(limits: AccountLimits, raw: unknown) => void>>();
   private readonly lastLimits = new Map<string, unknown>();
-  private readonly warming = new Map<string, Promise<void>>(); // account → its running prewarm
-  private readonly modes = new Map<string, string>(); // thread id → the security mode its last turn ran under (Sicher-Runde)
+  private readonly warming = new Map<string, Promise<void>>(); // server → its running prewarm
   private readonly trust: ManagedSessions;
   private readonly quiet: QuietThreads;
   constructor(deps: CodexEngineDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
-    this.trust = new ManagedSessions({ engine: this, store: deps.managed, locate: (account, ref, known) => codexRollout(account.home ?? (deps.env ?? process.env).CODEX_HOME, ref, known) });
+    this.trust = new ManagedSessions({ engine: this, scope: serverKey, store: deps.managed, locate: (account, ref, known) => codexRollout(account.home ?? (deps.env ?? process.env).CODEX_HOME, ref, known) });
     this.quiet = new QuietThreads({ loaded: (id) => this.loaded.get(id), current: (id) => this.servers.get(id)?.current, now: this.now });
   }
 
   canPromoteLive(account: Account): boolean {
-    const rpc = this.servers.get(account.id)?.current;
+    const rpc = this.servers.get(serverKey(account))?.current;
     return !rpc || !this.noInjection.has(rpc);
   }
-
   /** The account's server; B-057: made before any await, so concurrent first calls share it and a cold account never gets two app-servers. */
   private server(account: Account): CodexServer {
-    let server = this.servers.get(account.id);
+    const key = serverKey(account);
+    let server = this.servers.get(key);
     if (!server) {
+      const source = { id: account.id, provider: account.provider, home: account.home };
       server = new CodexServer({
         key: account.id, home: account.home, finder: this.deps.finder, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
-        onLimits: (params) => this.limitsPushed(account.id, params),
-        onExit: () => { this.loaded.delete(account.id); },
+        onLimits: (params) => this.limitsPushed(source, key, params),
+        onExit: () => { this.loaded.delete(key); },
         log: this.deps.log, tempDir: this.deps.tempDir,
       });
-      this.servers.set(account.id, server);
+      this.servers.set(key, server);
     }
     return server;
   }
 
   /** The threads loaded in an account's app-server, with the folder each was opened in. */
-  private loadedIn(accountId: string): Map<string, string> {
-    let threads = this.loaded.get(accountId);
-    if (!threads) this.loaded.set(accountId, threads = new Map());
+  private loadedIn(key: string): LoadedThreads {
+    let threads = this.loaded.get(key);
+    if (!threads) this.loaded.set(key, threads = new LoadedThreads());
     return threads;
   }
 
-  private limitsPushed(accountId: string, params: Record<string, unknown>): void {
-    this.lastLimits.set(accountId, params.rateLimits);
+  private limitsPushed(account: Pick<Account, 'id' | 'provider' | 'home'>, key: string, params: Record<string, unknown>): void {
+    this.lastLimits.set(key, params.rateLimits);
     const limits = normalizeCodexLimits(params, this.now());
     if (!limits) return;
-    this.deps.onLimits?.(accountId, limits);
-    for (const watcher of this.watchers.get(accountId) ?? []) watcher(limits, params.rateLimits);
+    this.deps.onLimits?.(account.id, limits, account);
+    for (const watcher of this.watchers.get(key) ?? []) watcher(limits, params.rateLimits);
   }
 
   /** A reading (the catalog lists every 30 min): the running server, else a process of its own that ends right after. */
@@ -168,7 +168,7 @@ export class CodexEngine implements Engine {
 
   /** The account and its limits – a reading that costs no process cycle (reads.ts checkCodexAccount, Einfach-Runde 2). */
   async checkAccount(account: Account, options: { details?: boolean } = {}): Promise<AccountCheck> {
-    try { return await checkCodexAccount(this.server(account), { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) }); }
+    try { return await checkCodexAccount(this.server(account), { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(serverKey(account), raw) }); }
     catch (error) {
       if ((error as { missing?: boolean } | undefined)?.missing) return { state: 'error', message: 'Codex is not installed.', missing: true };
       return { state: 'error', message: 'Codex is not installed or could not start.' };
@@ -189,7 +189,7 @@ export class CodexEngine implements Engine {
   /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }
 
-  run(input: EngineTurnInput): Promise<EngineTurnResult> { return this.quiet.during(input.account.id, (use) => this.turn(input, use)); }
+  run(input: EngineTurnInput): Promise<EngineTurnResult> { return this.quiet.during(serverKey(input.account), (use) => this.turn(input, use)); }
 
   private async turn(input: EngineTurnInput, use: (threadId: string) => void): Promise<EngineTurnResult> {
     const ref = input.session?.ref;
@@ -214,16 +214,17 @@ export class CodexEngine implements Engine {
     const names = new ToolNames(input.tools);
     const supported = this.efforts.get(input.model) ?? [];
     const effort = supported.length ? nearestEffort(input.effort, supported) : input.effort === 'max' ? 'xhigh' : input.effort;
-    const loaded = this.loadedIn(input.account.id);
+    const key = serverKey(input.account);
+    const loaded = this.loadedIn(key);
     let threadId: string;
     const generation = input.session?.generation ?? 1;
     const mode = securityMode(this.deps.security);
     // A Stop ends the wait, not the resume. Hold the session until it answers: a late seal must not undo the next turn's forget.
     const open = untilStopped(rpc, input.signal, () => server.beginTurn(), (answer) => {
       holdResume(server, rpc, ref!, answer, () => {
-        if (this.loaded.get(input.account.id) !== loaded) return;
-        loaded.set(ref!, input.cwd); this.modes.set(ref!, mode);
-        this.quiet.rest({ account: input.account.id, id: ref! });
+        if (this.loaded.get(key) !== loaded) return;
+        loaded.set(ref!, input.cwd); loaded.modes.set(ref!, mode);
+        this.quiet.rest({ account: key, id: ref! });
         void this.trust.sealed(input.account, ref!, server.cliVersion); // opening wrote to its file
       });
     });
@@ -237,7 +238,7 @@ export class CodexEngine implements Engine {
         const cwd = this.quiet.folder(loaded, ref);
         if (cwd !== undefined && !sameFolder(cwd, input.cwd)) return { text: '', stop: 'error', error: ERR.folder('Codex') }; // quiet renewal (agents/turn.ts)
         // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over. So does one whose recording is nearly full (recording.ts).
-        if (loaded.has(threadId) && ((this.modes.get(threadId) ?? mode) !== mode || rpc.recording.full(threadId))) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
+        if (loaded.has(threadId) && ((loaded.modes.get(threadId) ?? mode) !== mode || rpc.recording.full(threadId))) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
         if (!loaded.has(threadId)) {
           // After a process restart the thread must be resumed (dynamic tools persist with it: live 23.10., codex 0.163 – e2e/runtime-real-restart).
           try {
@@ -279,13 +280,13 @@ export class CodexEngine implements Engine {
       if (error instanceof RpcError && error.rpcCode === RPC_TIMEOUT) return { text: '', stop: 'error', error: { ...ERR.timeout(), message: 'Codex did not open the session in time.' } };
       return { text: '', stop: 'error', error: { ...ERR.unavailable('Codex could not open the session.'), ...(error instanceof RpcError ? {} : { details: { local: true } }) } }; // B-080: a closed connection is ours
     } finally { held(); } // from here the turn's own hold (runCodexTurn takes it before its first await)
-    if (loaded.has(threadId)) this.modes.set(threadId, mode); // a helper thread leaves after its turn
+    if (loaded.has(threadId)) loaded.modes.set(threadId, mode); // a helper thread leaves after its turn
     const control: TurnControl = { threadId, rpc, signal: input.signal };
     this.running.set(input.runId, control);
     const watcher = (limits: AccountLimits) => { try { input.onEvent({ type: 'limits', limits }); } catch { /* isolate */ } };
-    const set = this.watchers.get(input.account.id) ?? new Set();
+    const set = this.watchers.get(key) ?? new Set();
     set.add(watcher);
-    this.watchers.set(input.account.id, set);
+    this.watchers.set(key, set);
     try {
       const access = turnAccess(input, this.deps.cwd);
       let result: EngineTurnResult = await runCodexTurn({
@@ -300,7 +301,7 @@ export class CodexEngine implements Engine {
       if (!helper || input.keep) result.session = { ref: threadId, generation, ...(control.turnId ? { turn: control.turnId } : {}) }; // B-049 F7: the turn id per run
       else delete result.session;
       if (result.stop === 'limit' && result.error && result.error.retryAfterMs === undefined) {
-        result.error.retryAfterMs = retryAfterFrom(this.lastLimits.get(input.account.id), this.now());
+        result.error.retryAfterMs = retryAfterFrom(this.lastLimits.get(key), this.now());
       }
       return result;
     } finally {
@@ -328,13 +329,14 @@ export class CodexEngine implements Engine {
   async fork(input: EngineForkInput): Promise<EngineForkResult> {
     if (!(await this.trust.trusted(input.account, input.parentRef))) throw new Error(LEGACY_SESSION);
     const rpc = await this.server(input.account).rpc();
-    const loaded = this.loadedIn(input.account.id);
+    const key = serverKey(input.account);
+    const loaded = this.loadedIn(key);
     const cwd = input.cwd ?? this.quiet.folder(loaded, input.parentRef);
     if (!cwd) throw new Error('the folder of the forked session is unknown');
     const params = forkParams(input, await this.settings({ model: input.model, cwd, agentId: input.agentId }));
     const ref = await forkThread(params, (fork) => openAgentThread<{ thread?: { id?: string } }>(rpc, 'thread/fork', fork));
     loaded.set(ref, cwd);
-    void this.trust.sealed(input.account, ref, this.servers.get(input.account.id)?.cliVersion);
+    void this.trust.sealed(input.account, ref, this.servers.get(key)?.cliVersion);
     return { ref, generation: 1 };
   }
 
@@ -345,13 +347,14 @@ export class CodexEngine implements Engine {
    * The session sweep (agents/session-sweep.ts, `stale`) uses the open connection only, starts no server, and asks at the rollout itself (stale.ts), once more after the clean-up.
    */
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
-    const rpc = stale ? this.servers.get(account.id)?.current : await this.server(account).rpc();
+    const key = serverKey(account);
+    const rpc = stale ? this.servers.get(key)?.current : await this.server(account).rpc();
     if (!rpc) return 'kept';
     const check = async (): ReturnType<typeof staleThread> => stale
       ? staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref })) : 'delete';
     let action = await check();
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
-    if (action === 'delete' && this.loaded.get(account.id)?.has(ref)) {
+    if (action === 'delete' && this.loaded.get(key)?.has(ref)) {
       if (stale && !stale.free()) return 'kept';
       action = await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(check, check);
     }
@@ -367,8 +370,8 @@ export class CodexEngine implements Engine {
     }
     if (stale && !stale.free()) return 'deleted'; // bound or renewed while the request was in flight
     this.trust.forget(account, ref);
-    this.quiet.forget(account.id, ref, 'deleted');
-    this.loaded.get(account.id)?.delete(ref);
+    this.quiet.forget(key, ref, 'deleted');
+    this.loaded.get(key)?.delete(ref);
     return 'deleted';
   }
 
@@ -382,15 +385,16 @@ export class CodexEngine implements Engine {
     const started = await startHelperThread(rpc, { ...await this.settings(input), dynamicTools: [] });
     const id = str(started?.thread?.id);
     if (!id) throw new WorkforceError('unavailable', 'Codex did not start a session.');
-    this.loadedIn(input.account.id).set(id, input.cwd);
+    this.loadedIn(serverKey(input.account)).set(id, input.cwd);
     return { ref: id, generation: 1 };
   }
 
   /** B-057 (splits/release.ts): a released split thread leaves the running app-server's memory (thread/unsubscribe, like a helper thread). */
   async unload(account: Account, ref: string): Promise<void> {
-    this.quiet.forget(account.id, ref, 'released');
-    if (!this.loaded.get(account.id)?.delete(ref)) return; // not loaded here: nothing in memory
-    const rpc = this.servers.get(account.id)?.current; // C4: the open connection only – never a (re)start for this
+    const key = serverKey(account);
+    this.quiet.forget(key, ref, 'released');
+    if (!this.loaded.get(key)?.delete(ref)) return; // not loaded here: nothing in memory
+    const rpc = this.servers.get(key)?.current; // C4: the open connection only – never a (re)start for this
     if (!rpc) return;
     // Live test L3: its background terminals (code mode's exec_command with a yield) outlive a stopped turn and the
     // unsubscribe – nobody resumes a released split, so what it started ends with it (dropThread).
@@ -411,7 +415,7 @@ export class CodexEngine implements Engine {
 
   /** LEAN: this account's app-server is up – a helper thread starts in well under a second instead of after a process start. */
   warm(account: Account): boolean {
-    return this.servers.get(account.id)?.running === true;
+    return this.servers.get(serverKey(account))?.running === true;
   }
 
   /**
@@ -421,7 +425,8 @@ export class CodexEngine implements Engine {
    * started one idles out like any other (10 min without turns). Concurrent calls share one start.
    */
   prewarm(account: Account): Promise<void> {
-    const pending = this.warming.get(account.id);
+    const key = serverKey(account);
+    const pending = this.warming.get(key);
     if (pending) return pending;
     if (this.warm(account)) return Promise.resolve();
     const work = (async () => {
@@ -429,8 +434,8 @@ export class CodexEngine implements Engine {
       const started = await startHelperThread(rpc, await this.settings({ cwd: this.deps.cwd }));
       const id = str(started?.thread?.id);
       if (id) await rpc.request('thread/unsubscribe', { threadId: id }).catch(() => undefined);
-    })().finally(() => this.warming.delete(account.id));
-    this.warming.set(account.id, work);
+    })().finally(() => this.warming.delete(key));
+    this.warming.set(key, work);
     return work;
   }
 

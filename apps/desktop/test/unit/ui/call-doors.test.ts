@@ -118,25 +118,46 @@ test('7.1.19: a call to picked agents goes on in the call the sheet has opened; 
   assert.deepEqual(started, [['opened', 'ch_calls', 'call_7', { conversationId: 'ch_calls', chatRef: 'returned', author: 'owner' }], ['start', 'ch_1']]);
 });
 
-test('a meeting with a time stands once on the page: its card under Upcoming, not again in its group', async () => {
-  const chat = { id: 'ch_plan', title: 'Weekly plan', unread: 0, settings: { room: true } };
-  const meetings = [{ meetingId: 'ch_plan', title: 'Weekly plan', start: 2_000, end: 3_000, access: 'company' }];
-  const { draw } = await page(`
-    import { h, render } from 'preact';
-    import { CallsPage } from './calls/CallsPage.tsx';
-    export const draw = (root) => render(h(CallsPage, null), root);`, ['calls/CallsPage.tsx', 'meeting/open-meeting.ts', 'meeting/meeting-time.ts'], {
-    'lib/store.ts conversationMap': signalOf(new Map([['ch_plan', chat]])), 'lib/store.ts conversations': signalOf([chat]), 'lib/store.ts isMobile': signalOf(true),
-    'lib/store.ts route': signalOf({ view: 'calls' }), 'lib/context-menu.tsx useContextMenu': () => ({}), 'lib/session.ts can': () => true,
-    'lib/rpc.ts rpc': { call: async () => ({ meetings }) }, 'calls/InCall.tsx useNow': () => 1_000,
-    'chat/call/call-notices.ts liveCalls': signalOf([]), 'chat/call/call-notices.ts offeredCalls': signalOf([]), 'chat/call/CallHeader.tsx inCallHere': () => false,
-    'calls/call-live-store.ts demo': false, 'calls/calls-list-store.ts recentCalls': signalOf([]), 'calls/calls-list-store.ts callsSeenAt': signalOf(0),
-    'calls/calls-list-store.ts loadCalls': async () => {}, 'calls/calls-list-model.ts callSections': () => [], 'calls/calls-list-model.ts notCalledYet': () => [],
-    'calls/calls-list-model.ts roomList': () => [chat], 'meeting/meeting-model.ts whoIsIn': () => [],
-  }) as { draw(root: Node): void };
-  const root = new Node('main');
-  draw(root);
-  await new Promise((resolve) => setTimeout(resolve, 200)); await settle();
-  const cards = root.all('li').filter((one) => one.attributes['data-chat'] === 'ch_plan');
-  assert.equal(cards.length, 1, 'once');
-  assert.ok((cards[0]!.attributes.class ?? '').includes('meeting-card'), 'with Join and settings');
+test('the Meetings page: company meetings on top, yours below, each once, and New for the kind of its group', async () => {
+  const company = { id: 'ch_plan', title: 'Weekly plan', unread: 0, settings: { room: true } };
+  const lounge = { id: 'ch_lounge', title: 'Lounge', unread: 0, settings: { room: true } };
+  const own = { id: 'ch_own', title: 'Budget', unread: 0, settings: { meeting: 'restricted' } };
+  const planned = { meetingId: 'ch_plan', title: 'Weekly plan', start: 2_000, end: 3_000, access: 'company' };
+  const away = { meetingId: 'ch_away', title: 'Not here yet', start: 2_000, end: 3_000, access: 'restricted' };
+  const show = async (chats: Array<typeof company | typeof own>, meetings: object[]) => {
+    const newMeeting: { value: unknown } = signalOf(false);
+    const { draw } = await page(`
+      import { h, render } from 'preact';
+      import { CallsPage } from './calls/CallsPage.tsx';
+      export const draw = (root) => render(h(CallsPage, null), root);`, ['calls/CallsPage.tsx', 'meeting/open-meeting.ts', 'meeting/meeting-time.ts'], {
+      'lib/store.ts conversationMap': signalOf(new Map(chats.map((chat) => [chat.id, chat]))), 'lib/store.ts conversations': signalOf(chats), 'lib/store.ts isMobile': signalOf(true),
+      'lib/store.ts route': signalOf({ view: 'calls' }), 'lib/context-menu.tsx useContextMenu': () => ({}), 'lib/session.ts can': () => true,
+      'lib/rpc.ts rpc': { call: async () => ({ meetings }) }, 'calls/InCall.tsx useNow': () => 1_000,
+      'chat/call/call-notices.ts liveCalls': signalOf([]), 'chat/call/call-notices.ts offeredCalls': signalOf([]), 'chat/call/CallHeader.tsx inCallHere': () => false,
+      'calls/call-live-store.ts demo': false, 'calls/calls-list-store.ts recentCalls': signalOf([]), 'calls/calls-list-store.ts callsSeenAt': signalOf(0),
+      'calls/calls-list-store.ts loadCalls': async () => {}, 'calls/calls-list-model.ts callSections': () => [], 'calls/calls-list-model.ts notCalledYet': () => [],
+      'calls/calls-list-model.ts roomList': () => chats, 'meeting/meeting-model.ts whoIsIn': () => [], 'meeting/NewMeeting.tsx newMeeting': newMeeting,
+    }) as { draw(root: Node): void };
+    const root = new Node('main');
+    draw(root);
+    await new Promise((resolve) => setTimeout(resolve, 200)); await settle();
+    const lists = root.all('ul').filter((one) => ['Company', 'Yours'].includes(one.attributes['aria-label'] ?? ''));
+    return {
+      groups: Object.fromEntries(lists.map((one) => [one.attributes['aria-label'], one.all('li').map((row) => row.attributes['data-chat'])])),
+      cards: root.all('li').filter((one) => (one.attributes.class ?? '').includes('meeting-card')).map((one) => one.attributes['data-chat']),
+      tap(css: string, index = 0) { newMeeting.value = false; root.all('button').filter((one) => (one.attributes.class ?? '').includes(css))[index]!.fire('Click'); return { ...newMeeting.value as object }; },
+      count: (css: string) => root.all('button').filter((one) => (one.attributes.class ?? '').includes(css)).length,
+    };
+  };
+
+  const full = await show([own, lounge, company], [planned, away]);
+  assert.deepEqual(full.groups, { Company: ['ch_plan', 'ch_lounge'], Yours: ['ch_away', 'ch_own'] }, 'a time first, everything once');
+  assert.deepEqual(full.cards, ['ch_plan', 'ch_lounge', 'ch_own'], 'with Join and settings, where this device holds the chat');
+  assert.deepEqual([full.tap('meeting-add', 0), full.tap('meeting-add', 1)], [{ access: 'company' }, { access: 'restricted' }]);
+  assert.equal(full.count('meeting-first'), 0);
+
+  const none = await show([], []);
+  assert.deepEqual(none.groups, {});
+  assert.deepEqual([none.tap('meeting-first', 0), none.tap('meeting-first', 1)], [{ access: 'company' }, { access: 'restricted' }], 'an empty group offers its first meeting');
+  assert.equal(none.count('meeting-add'), 0, 'one way in, not two');
 });

@@ -1,7 +1,8 @@
 // The person's own preferences, on the page of the device they are using (27.12.2026: there is no Profile page any more):
 // the theme and Enter sends (the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css),
 // the sound (to-dos, blockers and important messages always arrive, notify/service.ts) and the PC's ring tone, played once
-// when chosen. They are the person's, so they count in all their companies; no switch for the usage count (usage-count.ts).
+// when chosen; which further things notify (finished work, replies) and the quiet hours. They are the person's, so they count
+// in all their companies; no switch for the usage count (usage-count.ts).
 // Owns: these rows. Never: a value of one device (GeneralPage.tsx) or the name and picture (the profile menu).
 
 import { DEFAULT_RINGTONE, RINGTONE_NAMES, RINGTONES } from '../../shared/model/ringtone.ts';
@@ -9,10 +10,19 @@ import { tryTone } from '../chat/call/ring-tone.ts';
 import { bridge } from '../lib/platform.ts';
 import { can, canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { act, Group, Row, Segmented, Select, Toggle } from './controls.tsx';
+import { act, CLEAR, Group, Row, Segmented, Select, TextField, Toggle } from './controls.tsx';
 
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 const TONES = RINGTONE_NAMES.map((value) => ({ value, label: RINGTONES[value].label }));
+
+/** What notifies beyond to-dos, blockers and important messages, which always do (settings notifications.pushFor). */
+const MORE = [
+  { value: 'none', label: 'Only what needs me', kinds: [] },
+  { value: 'done', label: 'Also finished work', kinds: ['done'] },
+  { value: 'reply', label: 'Also replies', kinds: ['reply'] },
+  { value: 'both', label: 'Replies and finished work', kinds: ['done', 'reply'] },
+] as const;
+const NIGHT = { from: '22:00', to: '07:00' };
 
 export function PersonPrefs() {
   const value = settings.value;
@@ -20,6 +30,14 @@ export function PersonPrefs() {
   const prefs = value.preferences;
   const locked = !canEditOwnerSettings();
   const save = (patch: Parameters<typeof updateSettings>[0]) => act(() => updateSettings(patch), 'Could not save');
+  const { enabled, pushFor, quietHours } = value.notifications;
+  const chosen: string[] = enabled ? pushFor.filter((kind) => kind === 'done' || kind === 'reply') : [];
+  const more = MORE.find((option) => option.kinds.length === chosen.length && option.kinds.every((kind) => chosen.includes(kind)))?.value ?? 'none';
+  const notifyMore = (next: string) => void save({ notifications: {
+    enabled: true,
+    pushFor: [...pushFor.filter((kind) => kind !== 'done' && kind !== 'reply'), ...MORE.find((option) => option.value === next)!.kinds],
+  } });
+  const quietAt = (end: 'from' | 'to', time: string) => { if (quietHours && time) void save({ notifications: { quietHours: { ...quietHours, [end]: time } } }); };
   return (
     <Group title="Preferences" hint={locked ? settingsLockNote() : 'These count in all your companies'}>
       {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
@@ -39,6 +57,18 @@ export function PersonPrefs() {
         <Row label="Ringtone" hint="When an agent calls">
           <Select label="Ringtone" value={value.notifications.ringtone ?? DEFAULT_RINGTONE} options={TONES}
             onChange={(ringtone) => { tryTone(ringtone); void save({ notifications: { ringtone } }); }} />
+        </Row>
+      )}
+      <Row label="Notify me about" hint="A chat’s own settings can override this">
+        <Select label="Notify me about" disabled={locked} value={more} options={MORE.map(({ value, label }) => ({ value, label }))} onChange={notifyMore} />
+      </Row>
+      <Row label="Quiet hours" hint={quietHours ? 'Replies and finished work stay silent; to-dos that can wait come later' : 'A time without notices for replies and finished work'}>
+        <Toggle label="Quiet hours" disabled={locked} checked={Boolean(quietHours)} onChange={(on) => void save({ notifications: { quietHours: on ? NIGHT : CLEAR } })} />
+      </Row>
+      {quietHours && (
+        <Row label="From – to" hint={quietHours.from === quietHours.to ? 'Both the same: no quiet time' : undefined}>
+          <TextField type="time" label="Quiet from" disabled={locked} value={quietHours.from} onCommit={(time) => quietAt('from', time)} />
+          <TextField type="time" label="Quiet to" disabled={locked} value={quietHours.to} onCommit={(time) => quietAt('to', time)} />
         </Row>
       )}
     </Group>

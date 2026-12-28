@@ -35,8 +35,10 @@ async function cwdOf(handle: fsp.FileHandle, ref: string): Promise<string | unde
 /** Whether the thread `ref` is as old as `stale` says, and belongs to its folders. The engine checks stale.free() before acting. `known`: the path its mark holds. */
 export async function staleThread(account: Account, ref: string, stale: StaleSession, known: string | undefined): Promise<'delete' | 'kept' | 'missing'> {
   if (!account.home || account.detected) return 'kept';
-  const file = await sweepRollout(account.home, ref, known);
-  if (file === null) return 'missing';
+  const file = await sweepRollout(account.home, ref, known, stale.rollouts);
+  // A plan can move. A complete search proves absence here, not in an unknown original home.
+  // Leave such a pending mark until the rollout turns up again or the mark expires (managed-path.ts).
+  if (file === null) return known === undefined ? 'kept' : 'missing';
   if (!file) return 'kept';
   let handle: fsp.FileHandle | undefined;
   try {

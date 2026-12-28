@@ -41,7 +41,7 @@ export function accountWatch(services: RuntimeServices, turn: Pick<RoutedTurn, '
       const current = account();
       const moment = at();
       const paid = current && paidSince(services.settings, current, reading, moment);
-      services.accounts.updateLimits(turn.account.id, reading);
+      services.accounts.updateLimits(turn.account.id, reading, turn.account);
       if (paid) watch.cutPaid(accountPaidError(account(), paid, 'turn', moment));
     },
     cuts() {

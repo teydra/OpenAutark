@@ -129,7 +129,7 @@ test('the sync stops while a pass runs and one waits: neither looks at another f
     const h = hashState(kinds.get('file')!, { sha: createHash('sha256').update(text).digest('hex'), size: text.length });
     return rels.filter((rel) => feed.get('file', `data:${rel}`)?.h === h);
   };
-  const start = async () => { pc.restart(); await pc.sync.core.ready; await settled(); };
+  const start = async () => { pc.restart(); await pc.sync.core.looked; await settled(); };
   for (const rel of rels) saveIn(folders, rel, 'as it was');
   await start();
   assert.deepEqual(told('as it was'), rels);

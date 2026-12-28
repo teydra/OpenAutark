@@ -42,7 +42,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsReply } from '../settings-reply.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
 import { paidPart, settingsNeed } from '../../security/rpc-needs.ts';
-import { clickDue, tapRefusal } from '../../security/person-click.ts';
+import { asideScope, clickDue, tapRefusal } from '../../security/person-click.ts';
 import { endFullAutark } from '../../security/full-autark.ts';
 import { refuseOnMemberPc } from '../../security/pc-security.ts';
 import { offerMoment } from '../../offers/offers.ts';
@@ -131,6 +131,9 @@ function updateSettings(params: unknown, ctx: HandlerContext) {
   if (refused && clickDue(paidPart(patch as Record<string, unknown>).click, services.settings)) throw new WorkforceError('forbidden', refused);
   if (!isPersonScope(ctx.scope) && (patch.profile === null || ['deviceUse', 'companyNote'].some((key) => Object.hasOwn(patch.profile ?? {}, key))) && securityOf(services.settings.get()).mode === 'secure') {
     throw new WorkforceError('forbidden', 'Only Trust AI agents can change the device note and the company note.');
+  }
+  if ((patch.calls === null || Object.hasOwn(patch.calls ?? {}, 'roomDefaults')) && (!isPersonScope(ctx.scope) || asideScope(ctx.scope) || takesCompanyCard(services.db))) {
+    throw new WorkforceError('forbidden', 'Only a CEO can set entry for new meetings on a company device.');
   }
   checkCompanyCard(services, patch.profile);
   if (patch.onboarding?.step && patch.onboarding.step !== 'tour' && services.host.app) claimByHand(services.host.app); // the first run goes on: this folder is the person's
@@ -276,6 +279,7 @@ export function register(table: HandlerTable): void {
       day: { type: ['object', 'null'] },
       calendar: { type: ['object', 'null'] },
       lifecycle: { type: ['object', 'null'] },
+      ai: { type: ['object', 'null'] },
     },
   } }, (params, ctx) => updateSettings(params, ctx));
   table.add('settings.securityLog', { agent: 'open', params: {

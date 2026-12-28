@@ -3,7 +3,7 @@
 // call with the person and the lead, then reused. An agent becomes a member when it turns `in` and stays one, so the call
 // has a home, a transcript and a chat every in-call agent can act in (the Bridge's steer and wakes need membership).
 // Listening agents are not added – they read the call through their "## Live call" section.
-// Who may come into a call is one rule, mayJoin: a call is as private as its chat; an invite-only meeting is nobody's but its members'.
+// Who may come into a call is one rule, mayJoin: a call is as private as its chat, plus a meeting's per-call approval.
 // Also who leads such a call: the person's personal manager (the org's head of staff – the agent hired from the
 // 'manager' template that reports to the person), else the top agent of the org.
 // The person's side of the same rule is personMayJoin – asked at the door of every call
@@ -11,15 +11,18 @@
 // The member-or-room part is shared with the screens (shared/model/call.ts personCanJoinCall).
 // Owns: the standing chat's id (kv 'calls' / 'chat') and its members, and who may join a call. Never: the call row (call-log.ts) or roles (hub).
 
-import { quiet } from '../call-row.ts';
+import { callRecordOf, quiet } from '../call-row.ts';
+import { callHub } from './hub-of.ts';
+import { agentAdmitted } from '../topics/admission.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import type { Agent } from '../../../shared/model/org.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { forUnnamedWork } from '../../../shared/model/agent-kind.ts';
-import { personCanJoinCall } from '../../../shared/model/call.ts';
+import { personCanJoinCall, type CallRecord } from '../../../shared/model/call.ts';
 import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
 import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import { invited } from '../../chat/own-pair.ts';
-import type { CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
+import type { CallLiveState, CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { isDirect } from '../../chat/direct.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -123,15 +126,43 @@ export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, c
   return isDirect(chat) ? 'this 1:1 is not yours' : 'not a member of this group – a member adds you first';
 }
 
+export const AGENT_APPROVAL_REQUIRED = 'this agent needs approval to join this meeting';
+
+/** A meeting's saved roster is complete, including an empty one. No snapshot yet on a fresh call. */
+export function meetingSeats(record?: Pick<CallRecord, 'present' | 'listening'>): Set<string> | undefined {
+  if (!record?.present && !record?.listening) return undefined;
+  return new Set([...(record.present ?? []), ...(record.listening ?? [])]);
+}
+
+/** A grant is necessary but does not put an agent back in its seat. Before the new holder has a hub, read the
+ * meeting's saved seats once. A fresh room can still borrow a lead that has never been on its roster. */
+export function voiceEligible(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, live?: CallLiveState): (id: string) => boolean {
+  const state = live ?? (callId ? callHub(s)?.state(callId) : undefined);
+  const seats = !state && callId && isMeetingChat(s, conversationId) ? meetingSeats(callRecordOf(s, conversationId, callId)) : undefined;
+  return (id) => {
+    if (!agentAdmitted(s, conversationId, callId, id)) return false;
+    if (!state) return seats?.has(id) ?? true;
+    if (state.conversationId !== conversationId) return false;
+    const role = state.agents.find((one) => one.agentId === id)?.role;
+    return role !== 'out' && role !== 'knocking';
+  };
+}
+
+/** Before opening a voice as an agent: no history, audio or new membership until the meeting lets it in. */
+export function requireVoiceAdmission(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, callId: string, agentId: string, live?: CallLiveState): void {
+  if (!voiceEligible(s, conversationId, callId, live)(agentId)) throw new WorkforceError('forbidden', AGENT_APPROVAL_REQUIRED);
+}
+
 /**
  * Whether an agent may come into a call (every way in asks here: call.invite, calls.invite, calls.role, the Gate, the
- * voice's bring_in) – undefined when it may, else why not. A member of the call's chat: yes. The standing "Calls" chat:
+ * voice's bring_in) – undefined when it may, else why not. Check approval before membership, even for a member. The standing "Calls" chat:
  * anyone, and it becomes a member when it turns `in`. A 1:1: nobody else, it is private. A group: members only – the
  * person's own tap adds the member first. An agent outside a group may knock (it reads nothing while it knocks) and the
  * person's tap on the knock lets it in; a yes heard by the voice (bring_in) is not that tap.
  */
-export function mayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, call: { conversationId: string }, agentId: string, by: CallRoleBy, role: Exclude<CallRole, 'out'> = 'in'): string | undefined {
+export function mayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, call: { conversationId: string; callId?: string }, agentId: string, by: CallRoleBy, role: Exclude<CallRole, 'out'> = 'in'): string | undefined {
   const { conversationId } = call;
+  if (role !== 'knocking' && !agentAdmitted(services, conversationId, call.callId ?? '', agentId)) return AGENT_APPROVAL_REQUIRED;
   const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === agentId && one.leftAt === undefined);
   if (member) return undefined;
   const chat = quiet(() => services.chats.get(conversationId), undefined);

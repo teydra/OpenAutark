@@ -17,7 +17,7 @@ export function pulledForLoad(s: Pick<RuntimeServices, 'db' | 'log' | 'clock'>, 
   if (mark !== 'broken' && mark.holder && mark.holder !== peer && !isCeoPc(s.db, peer)) return;
   const kv = new KvRepo(s.db);
   const position = kv.get<Position>(POSITION_NS, peer);
-  if (position?.first !== false || !kv.get('company', 'key')) return;
+  if (position?.first !== false || position.partial || position.scan || !kv.get('company', 'key')) return;
   if (position.retry.length) {
     const rounds = 1 + (kv.get<number>('company', 'loading-rounds') ?? 0);
     kv.set('company', 'loading-rounds', rounds, s.clock.now());

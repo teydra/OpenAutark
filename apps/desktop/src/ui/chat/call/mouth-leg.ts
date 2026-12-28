@@ -8,7 +8,7 @@
 // Owns: a leg's open mouths, and each one's peer connection, deaf track, audio element and level reader. Never: who speaks
 // when (the runtime).
 
-import { audioChoice } from './audio-devices.ts';
+import { choiceNow } from './audio-devices.ts';
 import type { LevelReader, MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegChannel, LegPeer } from './leg-peer.ts';
 import { PlaybackWatch } from './playback.ts';
@@ -61,7 +61,7 @@ export class Mouths {
     if (this.legs.has(agentId) || !mic) return;
     const mouth: MouthLeg = new MouthLeg(this.callId, agentId, this.deps, () => this.lost(agentId, mouth));
     this.legs.set(agentId, mouth);
-    void mouth.open(mic, audioChoice().output).catch(() => this.lost(agentId, mouth));
+    void mouth.open(mic, choiceNow().output).catch(() => this.lost(agentId, mouth));
   }
 
   /** This device's side of a mouth failed: it goes here, and the runtime closes its session – else posts go to a voice nobody hears. */
@@ -86,7 +86,7 @@ export class Mouths {
   }
 
   async sink(output: string): Promise<void> {
-    for (const mouth of this.legs.values()) await mouth.sink(output);
+    await Promise.all([...this.legs.values()].map((mouth) => mouth.sink(output))); // asked at once: a newer pick never overtakes this one
   }
 
   /** At every meter tick: one whose sound no longer comes out here goes, and the shared voice speaks for its agent. */

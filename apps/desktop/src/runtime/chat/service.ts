@@ -112,7 +112,7 @@ export class ChatServiceImpl implements ChatService {
   }
 
   create(input: Parameters<ChatService['create']>[0]): Conversation {
-    const conversation = createConversation({ db: this.s.db, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
+    const conversation = createConversation({ db: this.s.db, settings: this.s.settings, convs: this.convs, org: this.s.org, numbers: this.s.numbers, now: this.s.clock.now() }, input);
     this.emitConversation(conversation.id);
     return conversation;
   }
@@ -125,6 +125,7 @@ export class ChatServiceImpl implements ChatService {
     const image = conversation.settings.image;
     assertKeepsAccess(conversation, patch.settings);
     if (patch.settings) conversation.settings = cleanSettings(withKeep(conversation.settings, patch.settings, now));
+    if (patch.settings?.roomEntry !== undefined) delete conversation.settings.automaticEntry;
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);

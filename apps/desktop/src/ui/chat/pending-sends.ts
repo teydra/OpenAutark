@@ -1,6 +1,7 @@
 // This page's chat outbox. The draft itself plus what was sent, under chat-v2:<recordKey>:<clientId>.
 // A clientId names the same message on every try. Only a final answer for the original author and
 // chat can release it; a list or event (possibly from another view) is never an acknowledgement.
+// A Send remembers the audience it was written for – a later expansion means local review, not a fresh stamp.
 // The chat number is only an address. Resolve it again when showing, sending and giving a refusal back.
 // The chats send side by side, each its own lines in order: a large file holds up only the lines behind it in its chat.
 // Refused lines go back one at a time, whichever chat they are from. After a lost connection the upload of a held piece
@@ -9,6 +10,7 @@
 // Owns: delivery and the handoff of the stored line. Never: renders or guesses a missing identity.
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
+import { AUDIENCE_CHANGED } from '../../shared/model/room-visibility.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { checkChatTarget, type ChatTarget } from '../lib/chat-target.ts';
 import { authorConnected } from '../lib/draft-author.ts';
@@ -25,7 +27,7 @@ import { forgetAttached } from '../pwa/takes.ts';
 import { draftFor, draftScope, draftsReady, releaseChatFiles, saveDraftLocally, startDraftSaves } from './composer/draft.ts';
 import { renameTakes } from './composer/draft-takes.ts';
 import { noteSavedKeys } from './message-keys.ts';
-import { lineKey, valid, type BoundLine, type OutboxLine } from './outbox-line.ts';
+import { audienceOf, lineKey, valid, type BoundLine, type OutboxLine } from './outbox-line.ts';
 import { giveBack, isBare, returnPieces, withoutLost } from './refused-line.ts';
 import { here, hideOthersTranscribing, inList, mark, removePending, show, targetHere } from './sending-list.ts';
 
@@ -52,7 +54,9 @@ function offerReview(): void {
   if (!key) return;
   pushToast({
     tag: reviewTag, tone: 'error',
-    ...(waiting.get(key)?.earlier
+    ...(waiting.get(key)?.refused === AUDIENCE_CHANGED
+      ? { title: 'Message not sent', body: AUDIENCE_CHANGED }
+      : waiting.get(key)?.earlier
       ? { title: 'A message was not sent before the update.', body: 'Restore it only if you wrote it and it is not in this chat yet.' }
       : { title: 'Not sent: an agent was using this screen.', body: 'Restore the message only if you wrote it.' }),
     action: { label: 'Restore draft', run() {
@@ -137,6 +141,7 @@ function notSentText(error: unknown): string {
 export function paramsOf(line: BoundLine, attachments: readonly Attachment[] = line.attachments): ParamsOf<'messages.send'> {
   return {
     conversationId: line.conversationId, chatRef: line.chatRef, body: line.body,
+    ...(line.roomPublished ? { roomPublished: line.roomPublished } : {}),
     attachments: attachments.length ? [...attachments] : undefined,
     secrets: line.secrets?.length ? line.secrets : undefined,
     mentions: line.mentions,
@@ -300,9 +305,13 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
       throw new RpcError({ code: 'unavailable', message: 'Waiting for the connection.' });
     }
     checkChatTarget(target);
+    if (line.roomPublished !== audienceOf(line, conversations.peek())) {
+      throw new RpcError({ code: 'conflict', message: AUDIENCE_CHANGED });
+    }
   };
   mark(line, undefined);
   try {
+    check();
     const params = await withFiles(line, target, check);
     check();
     const message = await rpc.call('messages.send', params);
@@ -312,6 +321,9 @@ async function attempt(entry: BoundLine): Promise<Delivered> {
       return 'sent';
     }
   } catch (error) {
+    if (error instanceof RpcError && error.code === 'conflict' && error.data.message === AUDIENCE_CHANGED) {
+      return refuse(line, AUDIENCE_CHANGED, true);
+    }
     if (error instanceof RpcError && error.code === 'forbidden' && typeof error.data.details?.agentId === 'string') {
       return refuse(line, 'Not sent: an agent was using this screen. Your message is back in the field.', true);
     }

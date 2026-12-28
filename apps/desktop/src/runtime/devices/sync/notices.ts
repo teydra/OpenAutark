@@ -111,6 +111,9 @@ export class FeedNotices {
     if (!this.ceoPc(from)) throw new WorkforceError('forbidden', 'Live updates are only between the PCs of the company\'s CEOs.');
   }
 
+  /** A scan finished: ask once more even when no new line was found. */
+  scanned(id: string): void { if (this.linked.has(id)) this.tell(id); }
+
   private tell(id: string, notice?: Notice): void {
     void this.core.s.devices.call(id, CHANGED_METHOD, notice ?? {}).catch(() => undefined);
   }

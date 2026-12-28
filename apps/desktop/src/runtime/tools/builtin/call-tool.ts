@@ -38,7 +38,7 @@ function ringFeel(args: { volume?: unknown; vibrate?: unknown }): RingFeel {
   return { ...(volume !== undefined ? { volume } : {}), ...(typeof args.vibrate === 'boolean' ? { vibrate: args.vibrate } : {}) };
 }
 
-const callPerson = defineTool<{ why?: string; say?: string; to?: string | number; room?: string; devices?: 'all' | (string | number)[]; alert?: 'sound' | 'display'; volume?: number; vibrate?: boolean }>({
+const callPerson = defineTool<{ why?: string; say?: string; to?: string | number; room?: string; callId?: string; devices?: 'all' | (string | number)[]; alert?: 'sound' | 'display'; volume?: number; vibrate?: boolean }>({
   name: 'call.ring',
   replaces: { 'chat.call': true },
   description: 'Rings a person and talks with them in our 1:1, which it opens if needed. It respects when and where they asked not to be called. With room alone I join a call that is already running, without ringing anyone.',
@@ -47,6 +47,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
     properties: {
       to: { type: ['string', 'integer'], minLength: 1, description: 'A person by name, id or user number; "human" is the owner.' },
       room: { type: 'string', minLength: 1, description: "A running call's chat id, to join it instead of ringing." },
+      callId: { type: 'string', minLength: 1, maxLength: 128, description: 'With room: join only this running call, not another call in the same room.' },
       why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Shown on their incoming-call screen.' },
       say: { type: 'string', maxLength: SAY_MAX, description: 'My first sentence; default why.' },
       devices: { anyOf: [{ type: 'string', enum: ['all'] }, { type: 'array', items: { type: ['string', 'integer'] }, minItems: 1 }], description: '"all" (default), or their devices by number, name or id (devices.list).' },
@@ -60,6 +61,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
   needs: {},
   describe: (args, ctx) => internal(`Call the person: ${clip(String(args.why ?? ''), 80)}`, args.room ?? ctx.conversationId),
   async run(args, ctx) {
+    if (args.callId !== undefined && !args.room) return failure('Use callId only with room.');
     if (args.room) {
       if (args.to || args.devices) return failure('Use room to join, or to and devices to ring.');
       const target = args.room;
@@ -71,6 +73,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
       const rings = ringsOf(ctx.services);
       const hub = callHub(ctx.services);
       const call = hub?.byChat(target);
+      if (args.callId !== undefined && (!call || call.callId !== args.callId || call.state !== 'running')) return failure('That call is not running here.');
       if (!call) {
         if (rings?.current(target)?.state === 'running') return failure('The call in this room runs on another PC; I can join it from there.');
         return json({ ok: false, chatId: target, note: `Nobody is in ${chat.title || 'this room'} now.` });

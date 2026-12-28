@@ -5,9 +5,9 @@
 // moment, also while the microphone still opens: that one is then closed as soon as it is there and is never in use.
 // Owns: one call's microphone from its opening to its close. Never: what becomes of the blocks, or the words on the screen.
 
-import { liveMicrophone } from '../../lib/live-microphone.ts';
+import { liveMicrophone, type LiveMicrophone } from '../../lib/live-microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
-import { microphoneGives, microphoneIn } from './call-sound.ts';
+import { microphoneChanged, microphoneGives, microphoneIn } from './call-sound.ts';
 
 export interface MicrophoneUses {
   /** Each microphone that is in use from here on, the first and every later one. */
@@ -20,7 +20,7 @@ export class CallMicrophone {
   private readonly onSamples: SampleListener;
   private readonly openOne: (onSamples: SampleListener) => Promise<Microphone>;
   private readonly uses: MicrophoneUses;
-  private live: Pick<Microphone, 'close'> | null = null;
+  private live: LiveMicrophone | null = null;
   private inUse: Microphone | null = null;
   private closed = false;
 
@@ -33,14 +33,18 @@ export class CallMicrophone {
   /** Opens it; the first opening's error is the caller's. */
   async open(): Promise<void> {
     const live = await liveMicrophone(this.onSamples, this.openOne, {
-      source: (mic) => this.use(mic),
+      source: (mic) => { if (!mic) microphoneChanged(); this.use(mic); }, // the next one may be another, with other people at it
       deaf: (deaf) => { if (!this.closed) microphoneGives(this, !deaf); },
     });
     if (this.closed) live.close(); // hung up while it opened
     else this.live = live;
   }
 
+  /** Another one is asked for, once open() is through: the one in use closes first. */
+  again(): void { this.live?.again(); }
+
   close(): void {
+    if (!this.closed) microphoneChanged();
     this.use(null);
     this.closed = true;
     this.live?.close();

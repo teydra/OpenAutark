@@ -108,7 +108,7 @@ export class Notifications implements NotificationService {
       body: input.body.slice(0, 400),
     };
     const about = this.chatOf(clean.conversationId), chat = about?.settings;
-    const note = { ...clean, ...(about?.chatRef ? { chatRef: about.chatRef } : {}), toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
+    const note = { ...clean, ...(about?.chatRef ? { chatRef: about.chatRef } : {}), ...(chat?.roomPublished ? { roomPublished: chat.roomPublished } : {}), toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
     if (way.pcOnly) { this.deps.bus.emit('notify', { ...note, to: 'pc' }); this.pushHere(clean, chat); return; }
     const { atPc, unread } = this.deps;
     if (!atPc || way.now) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat), way.push); return; }

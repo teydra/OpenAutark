@@ -213,6 +213,9 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   needs?: ToolNeeds;
   /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). '*': every one. */
   hideArgs?: readonly string[];
+  /** A bounded text result for this caller alone. Redact normally, but never store a file, journal
+   *  its contents or replay it. Does not hide arguments, model history or what the agent quotes. */
+  hideResult?: true;
   /** Arguments that go straight into the vault: the leak guard (secrets/guard.ts) leaves them as given. */
   vaultArgs?: readonly string[];
   /** What must hold here for the tool to be offered (absent: nothing – every tool works in every mode). */

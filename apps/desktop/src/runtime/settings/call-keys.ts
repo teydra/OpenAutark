@@ -6,6 +6,7 @@
 
 import { FLOOR_SETTINGS_DEFAULT } from '../../shared/model/call-floor.ts';
 import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
+import { INITIAL_ROOM_ENTRY, validRoomDefaults } from '../../shared/model/room-defaults.ts';
 import { PHONE_KEY, validatePhone } from './phone-keys.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
@@ -31,6 +32,10 @@ export const CALLS_SECTION: SectionDef = {
     { key: 'floor', type: 'object', about: 'Turn-taking in calls with several agents', keys: [
       { key: 'mode', type: 'string', options: FLOOR_MODES, default: FLOOR_SETTINGS_DEFAULT.mode, about: 'on: everyone sees who speaks and who wants to, and a waiting agent speaks when the floor is free' },
     ] },
+    { key: 'roomDefaults', type: 'object', about: 'Entry for new meetings throughout the company. Existing meetings and who can see them stay unchanged', keys: [
+      { key: 'restricted', type: 'string', options: ['ask', 'open'], default: INITIAL_ROOM_ENTRY.restricted, about: 'Private meetings: invited members ask to enter or join directly' },
+      { key: 'company', type: 'string', options: ['ask', 'open'], default: INITIAL_ROOM_ENTRY.company, about: 'Company meetings: members ask to enter or join directly' },
+    ] },
     PHONE_KEY,
   ],
 };
@@ -47,5 +52,6 @@ export function validateCalls(calls: CallSettings, bad: (path: string, expected:
     if (!plain(floor) || Object.keys(floor).some((key) => key !== 'mode')) bad('calls.floor', 'an object with mode');
     if (floor.mode !== undefined && !(FLOOR_MODES as readonly unknown[]).includes(floor.mode)) bad('calls.floor.mode', 'off | on');
   }
+  if (calls.roomDefaults !== undefined && !validRoomDefaults(calls.roomDefaults)) bad('calls.roomDefaults', 'an object with restricted and company, each ask | open');
   if (calls.phone !== undefined) validatePhone(calls.phone, bad);
 }

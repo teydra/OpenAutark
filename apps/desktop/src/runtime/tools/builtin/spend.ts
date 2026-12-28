@@ -6,6 +6,7 @@
 
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal } from './util.ts';
+import { workTask } from '../work-task.ts';
 
 const KINDS = ['purchase', 'subscription', 'ads', 'other'] as const;
 
@@ -33,7 +34,7 @@ const note = defineTool<{ amount: number; currency: string; what: string; kind?:
     const booked = { amount: args.amount, currency: args.currency, kind: args.kind ?? 'purchase', ref: spendRef(args) };
     if (args.amount === 0) return failure('Nothing booked: the amount is 0.');
     if (!args.what.trim()) return failure('Nothing booked: say what it was for.');
-    ctx.services.spend.record({ agentId: ctx.agent.id, ...booked });
+    ctx.services.spend.record({ agentId: ctx.agent.id, ...booked, taskId: workTask(ctx).taskId });
     return json({ ok: true, booked });
   },
 });

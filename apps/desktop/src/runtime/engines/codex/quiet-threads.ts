@@ -26,6 +26,14 @@ const LEAVE_MS = 10_000;
 /** About half a minute at PACE.stop: closing takes Codex a few milliseconds, longer only on a starved PC. */
 const REOPENS_MAX = 65;
 
+export class LoadedThreads extends Map<string, string> {
+  readonly modes = new Map<string, string>(); // last security mode of the thread in this process
+  override delete(id: string): boolean {
+    this.modes.delete(id);
+    return super.delete(id);
+  }
+}
+
 interface Thread { account: string; id: string }
 type Loaded = Map<string, string>;
 interface Away { cwd: string | undefined; retry: boolean } // no folder once the split is released

@@ -32,6 +32,8 @@ export interface ManagedSessionsDeps {
   store?: ManagedPathStore;
   /** The native transcript the engine resumes `ref` from now (undefined: none); `known` is the path its mark holds. */
   locate(account: Account, ref: string, known: string | undefined): Promise<string | undefined>;
+  /** In-memory trust follows the server's home. Writes still compete for the same database row (account id + ref). */
+  scope?(account: Account): string;
   settleMs?: number;
 }
 
@@ -47,6 +49,7 @@ export class ManagedSessions {
     this.deps = deps;
   }
 
+  private scope(account: Account): string { return this.deps.scope?.(account) ?? account.id; }
   private key(account: Account, ref: string) { return { engine: this.deps.engine.id, account: account.id, ref }; }
   private begin(account: Account, ref: string): number {
     const mine = ++this.counter;
@@ -65,7 +68,7 @@ export class ManagedSessions {
 
   /** An own write of `ref` starts (a turn, a fork's reservation): trusted in this process, cold after a restart until its seal. */
   opened(account: Account, ref: string): void {
-    this.remember(account.id, ref);
+    this.remember(this.scope(account), ref);
     this.begin(account, ref);
     const store = this.deps.store;
     try { store?.pending(this.key(account, ref), store.transcript(this.key(account, ref))); } catch { /* no mark: cold after a restart */ }
@@ -73,7 +76,7 @@ export class ManagedSessions {
 
   /** An own write of `ref` ended under CLI version `cli`: trusted here, and its transcript sealed once it holds still. */
   sealed(account: Account, ref: string, cli: string | undefined): Promise<void> {
-    this.remember(account.id, ref);
+    this.remember(this.scope(account), ref);
     const store = this.deps.store;
     if (!store) return Promise.resolve();
     const mine = this.begin(account, ref);
@@ -94,7 +97,7 @@ export class ManagedSessions {
    * at each check and not remembered, so a transcript extended outside Autark after a restart stays cold until an own write.
    */
   async trusted(account: Account, ref: string): Promise<boolean> {
-    if (this.own.get(account.id)?.has(ref)) return true;
+    if (this.own.get(this.scope(account))?.has(ref)) return true;
     const store = this.deps.store;
     if (!store) return false;
     const key = this.key(account, ref);
@@ -105,7 +108,7 @@ export class ManagedSessions {
 
   /** The session was deleted: neither memory nor mark trusts its ref again. */
   forget(account: Account, ref: string): void {
-    this.own.get(account.id)?.delete(ref);
+    this.own.get(this.scope(account))?.delete(ref);
     this.writes.delete(`${account.id}\u0000${ref}`);
     try { this.deps.store?.remove(this.key(account, ref)); } catch { /* a stale row only ever means cold */ }
   }

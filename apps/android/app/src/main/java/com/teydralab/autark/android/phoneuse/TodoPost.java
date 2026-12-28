@@ -71,7 +71,7 @@ final class TodoPost {
         final long durationMs;
         /** A local pick is for this chat only (empty: a new task; null: not a pick). */
         final String pickChat;
-        final String pickRef;
+        final String pickRef, pickPublished;
         final boolean pickTask;
         final String pickTitle;
         // Only a camera opened during this lock session can contribute a shot on the lock screen.
@@ -80,7 +80,8 @@ final class TodoPost {
 
         boolean fits(BubbleNow.Row row, boolean locked, Object session) {
             return pickChat == null || fits(row == null ? "" : row.id, row != null && row.task, locked, session)
-                    && java.util.Objects.equals(pickRef, row == null ? null : row.chatRef);
+                    && java.util.Objects.equals(pickRef, row == null ? null : row.chatRef)
+                    && java.util.Objects.equals(pickPublished, row == null ? null : row.roomPublished);
         }
 
         boolean fits(String chat, boolean task, boolean locked, Object session) {
@@ -100,6 +101,11 @@ final class TodoPost {
         }
         Item(String kind, String path, String name, String mime, long bytes, long durationMs,
              String pickChat, boolean pickTask, String pickTitle, Object lockSession, String pickRef) {
+            this(kind, path, name, mime, bytes, durationMs, pickChat, pickTask, pickTitle, lockSession, pickRef, null);
+        }
+        Item(String kind, String path, String name, String mime, long bytes, long durationMs,
+             String pickChat, boolean pickTask, String pickTitle, Object lockSession, String pickRef, String pickPublished) {
+            this.pickPublished = pickPublished;
             this.pickRef = pickRef;
             this.pickChat = pickChat;
             this.pickTask = pickTask;

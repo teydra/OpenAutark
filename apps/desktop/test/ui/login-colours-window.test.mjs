@@ -174,7 +174,7 @@ test('every provider has one colour, the same for all its plans, in the rail, th
   await quiet.waitFor({ timeout: 60_000 });
   assert.equal(await quiet.locator('.account-limits').count(), 0, 'no line that waits for a reading its CLI never gives');
   await page.evaluate(() => window.__wfLogins(6));
-  // the phone's width: the plans stand in the list behind the rings in the top row (shell/PlanRings.tsx)
+  // the phone's width: the plans stand in the bubble the icon in the top row widens into (shell/PlanRings.tsx)
   // no desktop window is under 400 px (main/window-state.ts MIN_WIDTH): this width is a phone's
   await page.evaluate(() => { document.documentElement.dataset.platform = 'pwa'; location.hash = '#/'; });
   const rows = page.locator('.plan-list .plan-row');
