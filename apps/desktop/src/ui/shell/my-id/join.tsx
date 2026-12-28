@@ -81,7 +81,7 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean 
   return (
     <div class="my-id-stopped">
       <p data-first tabIndex={-1} role="alert">{whole(line)}</p>
-      {ownPad() ? <PhonePad mode="again" instead={props.instead} newNumbers={button === 'New numbers'} busy={form.busy || waits}
+      {ownPad() ? <PhonePad mode="again" instead={props.instead} newNumbers={button === 'New numbers'} busy={form.busy} waits={waits}
         press={(call) => void form.submit(call === 'scan' ? () => scanTo(props.instead) : newNumbers)} /> : <div class="my-id-buttons">
         {canScan() && <Button disabled={form.busy} onClick={() => void form.submit(() => scanTo(props.instead))}>Scan</Button>}
         <Button variant="primary" busy={form.busy} disabled={waits} onClick={() => void form.submit(newNumbers)}>{button}</Button>

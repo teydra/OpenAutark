@@ -1656,6 +1656,78 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     assert.deepEqual(errors, []);
   });
 
+  await t.test('Android: Scan stays usable while the retry waits for its time', async () => {
+    const mine = none('ask', { joining: { stop: 'busy', again: Date.now() + 120_000 } });
+    const { page, errors, open, put, see, calls, waitCalls } = await start({ phone: true, pad: true, mine });
+    const pad = async (waits) => {
+      const current = await page.waitForFunction((wanted) => {
+        const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+        return last?.mode === 'again' && last.scan && !last.busy && last.waits === wanted ? last.id : false;
+      }, waits, { timeout: 5000 });
+      return current.jsonValue();
+    };
+    const press = (id, call) => page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call });
+    await open();
+    await see(/^Could not connect\. Try again at /);
+    const id = await pad(true);
+    await press(id, 'again');
+    await press(id, 'scan');
+    await waitCalls('scan', 1);
+    assert.deepEqual((await calls('again', 'scan')).map(({ method }) => method), ['myId.scan'], 'the retry waits, the scan does not');
+    await put({ joining: { stop: 'busy', again: Date.now() - 1000 } });
+    await press(await pad(false), 'again');
+    await waitCalls('again', 1);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('Android: a new port of the app hears where the keys stand, though nothing moved', async () => {
+    const { page, errors, open } = await start({ phone: true, pad: true, mine: inOne({ asking: asks() }) });
+    await open();
+    const id = await page.waitForFunction(() => {
+      const last = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return last?.mode === 'enter' ? last.id : false;
+    }, undefined, { timeout: 5000 }).then((found) => found.jsonValue());
+    await page.evaluate(() => {
+      const { port1, port2 } = new MessageChannel();
+      window.onNewPort = [];
+      port1.onmessage = ({ data }) => { window.onNewPort.push(JSON.parse(data)); };
+      window.postMessage('autark-port', location.origin, [port2]);
+    });
+    await page.waitForFunction((wanted) => window.onNewPort.some((msg) => msg.t === 'myId.pad' && msg.id === wanted && msg.mode === 'enter'), id, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('Android: after a no the keys leave and the answer stays; the next request gets fresh keys', async () => {
+    const [first, second] = ['a'.repeat(32), 'c'.repeat(32)];
+    const request = (group) => asks({ entry: { group } });
+    const { page, errors, open, put, answer, calls, waitCalls, see, text, button } = await start({ phone: true, pad: true, mine: inOne({ asking: request(first) }) });
+    const last = (group) => page.waitForFunction((wanted) => {
+      const pad = window.shellMessages.filter((msg) => msg.t === 'myId.pad').at(-1);
+      return pad && (pad.group ?? null) === wanted && (wanted ? !pad.busy : !pad.mode) ? pad.id : false;
+    }, group, { timeout: 5000 }).then((found) => found.jsonValue());
+    await open();
+    await see('Enter its two numbers.');
+    const id = await last(first);
+    // As the app does it: the tried request is gone before the answer comes.
+    await answer('enter', { state: { asking: undefined }, result: { no: 'no-match' } });
+    await page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id, call: 'enter', value: '48' });
+    await waitCalls('enter', 1);
+    await see(/did not match/);
+    await last(null);
+    assert.doesNotMatch(await text(), /Enter its two numbers|Checking/);
+    assert.equal(await button('Decline').count(), 0, 'nothing left to decline');
+    await put({ asking: request(second) });
+    await see('Enter its two numbers.');
+    const fresh = await last(second);
+    assert.notEqual(fresh, id);
+    assert.doesNotMatch(await text(), /did not match/);
+    await answer('enter', { result: { no: 'none' } });
+    await page.evaluate((said) => window.toPage({ t: 'myId.pressed', ...said }), { id: fresh, call: 'enter', value: '61' });
+    await waitCalls('enter', 2);
+    assert.deepEqual((await calls('enter')).map(({ params }) => params), [{ digits: '48', group: first }, { digits: '61', group: second }]);
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('the PC: only a waiting entry has Cancel, also after full; a scan needs both digits afresh', async () => {
     const asking = asks({ entry: { group: 'typed' } });
     const { page, errors, button, open, put, answer, calls, waitCalls, see, text } = await start({ phone: false, mine: inOne({ asking }) });

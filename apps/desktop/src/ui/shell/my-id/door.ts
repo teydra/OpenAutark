@@ -119,3 +119,5 @@ export function onShowRequest(fn: () => void): () => void {
 export const ownPad = (): boolean => myIdHere() && onPhone() && nativeCan('myIdPad');
 export const tellPad = (where: Record<string, unknown>) => sendNative({ t: 'myId.pad', ...where });
 export const onPad = (fn: (msg: Record<string, unknown>) => void) => onNative('myId.pressed', fn);
+/** The app took a new port: it may not know the pad's place yet. */
+export const onNewPort = (fn: () => void) => onNative('port', fn);

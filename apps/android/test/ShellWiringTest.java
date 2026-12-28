@@ -441,6 +441,8 @@ public final class ShellWiringTest {
         check(keys.contains("MyIdScreen.glass(event)") && !keys.contains("setOnClickListener"), "the explanation is not another way to press a key");
         check(keys.contains("build(word.optBoolean(\"newNumbers\"))") && keys.contains("newNumbers ? \"New numbers\" : \"Try again\"")
                 && keys.contains("else if (\"again\".equals(mode)) call = \"again\";"), "the retry key takes the page's label, not a different action");
+        check(keys.contains("waits = word.optBoolean(\"waits\")") && keys.contains("if (\"again\".equals(mode)) PairLook.enable(action, !waits);")
+                && keys.contains("view.isEnabled()"), "a retry that has to wait holds its own key, not Scan");
     }
 
     private static String between(String all, String from, String to) {
