@@ -193,7 +193,11 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await win.emulateMedia({ colorScheme: 'dark' });
   await shot('06-answer-dark');
   await win.emulateMedia({ colorScheme: 'light' });
-  await size(640, 480);
+  await size(640, 480); // the phone layout: the tabs open as a sheet over the screen
+  await win.locator('.mobile-top [data-cell="browser"] button').click();
+  const narrow = win.locator('.phone-pane').getByRole('region', { name: 'Moonwalk' });
+  await narrow.locator('.moon-end-text').waitFor();
+  await fits(narrow, 'an answer in the smallest window');
   await shot('07-answer-640x480');
   await size(1360, 860);
   await paneOpen(true);
@@ -211,6 +215,16 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await shot('08-stopped');
   await end.getByRole('button', { name: 'Clear' }).click();
   await until('a cleared strip', async () => await end.count() === 0);
+
+  // the keys of a browser: the address, then a new tab, which starts empty and leaves the page's own address alone
+  await pane.getByRole('button', { name: 'Website address' }).focus();
+  await win.keyboard.press('Control+l');
+  await until('the address to type over', async () => (await address.inputValue().catch(() => '')).endsWith('/shop'));
+  await win.keyboard.press('Control+t');
+  await until('an empty field on the new tab', async () => (await address.inputValue().catch(() => null)) === '');
+  assert.ok(await address.evaluate((node) => node === document.activeElement), 'the new tab waits for an address');
+  await win.keyboard.press('Control+w');
+  await until('the shop again', async () => (await pane.getByRole('button', { name: 'Website address' }).textContent().catch(() => ''))?.includes('/shop'));
 
   // ---- 4. spoken into the same field ----
   if (await field.count() === 0) await pane.getByRole('button', { name: 'Moonwalk: give this tab a job' }).click();
