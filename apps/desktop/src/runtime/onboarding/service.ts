@@ -19,7 +19,7 @@
 // the start line, writes as the Manager anything but its first message, wakes anyone, invents profile facts, changes
 // accounts or a SYSTEM.md.
 
-import { inHome, leaveHome } from './user-home.ts';
+import { leaveHome } from './user-home.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -58,8 +58,7 @@ export class Onboarding {
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
-    const home = inHome(s.db); // asked before it is left
-    const begin = () => {
+    const begin = (home: boolean) => {
       const { managerId, conversationId, guided } = firstChat(s);
       if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
       if (home) noteStart(s.db, s.host.app.dataDir, s.clock.now());
@@ -69,7 +68,7 @@ export class Onboarding {
       s.log.info('first run done', { managerId, conversationId });
       return { conversationId };
     };
-    return leaveHome(s.db, home ? () => s.db.tx(begin) : begin);
+    return leaveHome(s.db, (home) => (home ? s.db.tx(() => begin(home)) : begin(home)));
   }
 
   /** The PCs whose agents this one still waits for; none once an agent is here. */

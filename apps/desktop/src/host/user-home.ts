@@ -33,9 +33,9 @@ const LARGEST = 1024;
 export function readHome(dir: string): UserHome | undefined {
   try {
     const file = path.join(dir, USER_HOME_FILE);
-    const found = lstatSync(file);
+    const found = again(() => lstatSync(file));
     if (!found.isFile() || found.size > LARGEST) return undefined;
-    const { version, user, begin } = JSON.parse(readFileSync(file, 'utf8'));
+    const { version, user, begin } = JSON.parse(again(() => readFileSync(file, 'utf8')));
     if (version !== 1 || typeof user !== 'string' || !personId(user)) return undefined;
     return { user, ...(begin === 'new' || begin === 'connect' ? { begin } : {}) };
   } catch {
@@ -86,13 +86,13 @@ export function removeHome(dir: string): void {
   try { persistChanges([], [dir]); } catch { /* as above */ }
 }
 
-/** Windows refuses a rename or a delete for a moment while another program has the file open. */
-function again(step: () => void): void {
+/** Windows refuses a file for a moment while another program has it open. */
+export function again<T>(step: () => T): T {
   for (const wait of [5, 15, 30]) {
     try { return step(); } catch (error) {
       if (!['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
     }
   }
-  step();
+  return step();
 }

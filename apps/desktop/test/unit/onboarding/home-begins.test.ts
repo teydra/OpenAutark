@@ -4,12 +4,13 @@
 // Owns: that comparison, the places where the app can die between the home and its company, and a join from a home over this
 // PC's own loopback. Never: a real profile, or another device.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { homeIn } from '../../../src/host/home-folder.ts';
-import { readHome, removeHome } from '../../../src/host/user-home.ts';
+import { readHome, removeHome, USER_HOME_FILE } from '../../../src/host/user-home.ts';
 import { isSetUp } from '../../../src/runtime/devices/connect.ts';
 import { EVERY_LINK } from '../../../src/runtime/devices/mesh.ts';
 import { PULL_METHOD, running } from '../../../src/runtime/devices/sync/pull.ts';
@@ -94,6 +95,18 @@ const agents = (runtime: Runtime) => ids(runtime).length;
 /** The file of a Start and its receipt: neither stays once the company stands. */
 const marks = ({ services: { db } }: Runtime, dir: string) => [existsSync(path.join(dir, START_FILE)), new KvRepo(db).has('company.state', 'startKept')];
 const cutOff = (dir: string) => writeFileSync(path.join(dir, START_FILE), JSON.stringify({ version: 1, id: 'cut-off' }));
+/** Until the returned call another program holds `file`: nobody can read it. */
+function hold(t: TestContext, file: string): () => void {
+  const real = fs.readFileSync as (...args: unknown[]) => unknown;
+  const held = t.mock.method(fs, 'readFileSync', ((...args: unknown[]) => {
+    if (args[0] === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real(...args);
+  }) as never);
+  syncBuiltinESMExports();
+  const free = () => { held.mock.restore(); syncBuiltinESMExports(); };
+  t.after(free);
+  return free;
+}
 const chats = (runtime: Runtime) => runtime.services.chats.list({ includeHidden: true }).length;
 const patch = (runtime: Runtime, params: unknown) =>
   handlers.get('settings.update')!.handler(params as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
@@ -549,6 +562,22 @@ test('a Start inside a transaction that is taken back: "done" is saved, so the c
   assert.throws(() => runtime.services.db.tx(() => { pressStart(runtime); throw new Error('taken back'); }), /taken back/);
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.equal(homeIn(here.first), undefined);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+});
+
+test('the mark cannot be read while the person presses Start, and the Start fails: nothing of a company stays, and the next one makes it whole', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const runtime = await here.start();
+  const before = everything(runtime);
+  const { settings } = runtime.services;
+  const save = settings.update;
+  settings.update = () => { throw new Error('the file is in use'); };
+  const free = hold(t, path.join(here.first, USER_HOME_FILE));
+  assert.throws(() => pressStart(runtime), /in use/);
+  free();
+  settings.update = save;
+  assert.deepEqual(everything(runtime), before);
+  pressStart(runtime);
   assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
 });
 

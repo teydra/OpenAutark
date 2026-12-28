@@ -8,7 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { allFolders, companyFolder } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { companyBegins, prepareCompany } from './home-steps.ts';
+import { companyBegins, companyWaits, prepareCompany } from './home-steps.ts';
 
 // The synchronous grant commit and markSetUp both have the database. Only a start in a home, or one that can make it, registers here.
 type Publish = (home: boolean, changing: boolean) => void;
@@ -98,19 +98,24 @@ function settle(db: Db, desktop: Desktop, home: UserHome | undefined, publish: P
   }, () => settle(db, desktop, home, publish));
 }
 
-/** Everything from removal to commit must be synchronous. Never restore over a committed company or a new binding. */
-export function leaveHome<T>(db: Db, commit: () => T): T {
+/**
+ * Everything from removal to commit must be synchronous. Never restore over a committed company or a new binding. Whether a
+ * home is left is decided once, before anything changes, and the commit is told: a file that cannot be read just now does not
+ * make it a company, for this process itself knows that it still waits for one.
+ */
+export function leaveHome<T>(db: Db, commit: (home: boolean) => T): T {
   const desktop = userHomes.on && desktops.get(db);
-  if (!desktop) return commit();
+  if (!desktop) return commit(false);
   const { dir, publish, leaving } = desktop;
   const home = homeIn(dir);
+  const left = home !== undefined || companyWaits(db);
   desktop.leaving = true;
   try {
     // A previous mark can reappear. Withdraw the independent CLI signal before a durable change, too.
     publish?.(false, true);
     removeHome(dir);
     delete desktop.publish;
-    return commit();
+    return commit(left);
   } finally {
     desktop.leaving = leaving;
     settle(db, desktop, home, publish);

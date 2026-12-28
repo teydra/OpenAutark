@@ -12,7 +12,7 @@ import { userHomes } from '../shared/model/my-id.ts';
 import { CREATING_FILE } from './company-folder.ts';
 import { FOLLOW_FILE } from './company-loading.ts';
 import { companyOwnership, privateFile } from './company-ownership.ts';
-import { noMark, readHome, USER_HOME_FILE, type UserHome } from './user-home.ts';
+import { again, noMark, readHome, USER_HOME_FILE, type UserHome } from './user-home.ts';
 
 function directory(dir: string): boolean {
   const stat = lstatSync(dir, { throwIfNoEntry: false });
@@ -123,7 +123,7 @@ export function folderKind(dir: string): 'home' | 'company' | undefined {
 export function homeIn(dir: string): UserHome | undefined {
   if (!userHomes.on || !readHome(dir)) return;
   try {
-    const user = unfinishedUser(dir);
+    const user = again(() => unfinishedUser(dir));
     const home = readHome(dir);
     if (user && home?.user === user) return home;
   } catch { /* a folder we cannot check is listed */ }
