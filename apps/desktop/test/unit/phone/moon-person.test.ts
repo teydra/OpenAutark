@@ -32,7 +32,7 @@ interface Options {
 }
 
 async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
-  const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark', title: 'Autark' });
+  const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
   const lines: string[] = [];
@@ -93,6 +93,15 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.ok(r.paid.length > 0 && r.paid.every((row) => row.agentId === HUMAN_ID && row.ref === `moonwalk:${running!.id}`), 'the person pays for their own job');
   assert.ok(r.steps.every((step) => step.by === 'Moonwalk' && /^moonwalk:[0-9a-f-]{36}$/.test(step.job!) && step.job === r.steps[0]!.job && step.agent === undefined));
   assert.doesNotMatch(JSON.stringify([r.states(), r.lines, r.notices()]), /test-marker/);
+});
+
+test('a start from the bubble keeps the app in front', async () => {
+  const r = await rig({ worker: [ANSWER] });
+  r.phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 });
+  await r.start();
+  assert.equal(r.end()!.kind, 'answer');
+  assert.ok(!r.order.includes('key home'));
+  assert.deepEqual(r.driver.opened, []);
 });
 
 test('the next job has a name of its own: the phone refuses the one whose ✕ was tapped for good', async () => {

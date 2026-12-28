@@ -169,6 +169,64 @@ async function main() {
     await until(() => pc.devices(), (list) => list.some?.((device) => device.self && device.caps?.appPhones?.includes(row.id)), 'the app’s phone use at the PC', 90_000);
   }, true);
 
+  await step('the person gives a job in Autark, stops it in the shop, then gets an answer there', async () => {
+    const order = 'In Probe shop add one Tea and tell me what is in the basket.';
+    const pill = (pattern) => until(() => phone.tell('moon-line'), (line) => pattern.test(line), String(pattern), 12_000);
+    const field = '.moon-sheet .moon-input';
+    const sheet = async () => {
+      await phone.openAt('#/chats');
+      if (!await phone.page.spot(field)) await phone.tap('button', 'Moonwalk');
+      await until(() => phone.page.spot(field), Boolean, 'the field for a job');
+    };
+    // Only the paired, throwaway company after setup. Never record pairing or its code.
+    await phone.page.go('#/chats');
+    await until(() => phone.page.find('button', 'Moonwalk'), (at) => at?.hit, 'the moon in the app');
+    const movie = '/sdcard/moon-person.mp4';
+    const film = adb('shell', 'screenrecord', '--size', '540x960', '--bit-rate', '2000000', '--time-limit', '55', movie).catch((error) => log(error.message));
+    try {
+      for (const stop of [true, false]) {
+        let resume;
+        const wait = new Promise((ok) => { resume = ok; });
+        const job = { plays: [() => 'u "Probe shop"', async (screen) => {
+          const press = tea(screen);
+          await Promise.race([wait, sleep(14_000)]);
+          return press;
+        }, one] };
+        playing = { job, asked: [] };
+        if (stop) await phone.tap('button', 'Moonwalk');
+        await phone.write(field, order);
+        await phone.picture(stop ? 'person-order' : 'person-again');
+        await phone.touch(() => phone.page.spot('.moon-sheet .moon-field button[type=submit]'), 'Start Moonwalk');
+        await until(() => playing.asked.filter((a) => a.who === 'worker').length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
+        try {
+          const line = await pill(/^\d+ \d+ Moonwalk: /);
+          fact('In the shop: ' + line);
+          await phone.picture(stop ? 'person-stop' : 'person-step');
+          if (stop) {
+            const [x, y] = line.split(' ').map(Number);
+            await phone.press({ x, y });
+            await pill(/^hidden$/);
+          }
+        } finally { resume(); }
+        if (stop) {
+          await sleep(1800);
+          await sheet();
+          await until(() => phone.page.text(), (text) => text?.includes('You stopped it.'), 'the stopped job in Autark');
+          await phone.picture('person-stopped');
+        } else {
+          fact('Answer over the shop: ' + await pill(/One thing is in the basket now/));
+          await phone.picture('person-answer');
+          await sleep(1800);
+        }
+      }
+    } finally {
+      playing = undefined;
+      await shell('pkill -INT -x screenrecord || true');
+      await film;
+      await adb('pull', movie, path.join(out, 'moon-person.mp4'));
+    }
+  });
+
   /** One turn of the agent; what its steps gave. */
   const turn = async (tag) => {
     await pc.call('messages.send', { conversationId: chat, body: `Do the job on the phone. CHAT=${chat} WORKDIR=- TAG=${tag} DEVICE=${row.n}` });

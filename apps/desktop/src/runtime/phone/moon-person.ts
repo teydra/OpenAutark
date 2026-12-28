@@ -16,6 +16,8 @@ import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end
 import { moonWords } from '../moonwalk/work.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
+import { OWN_APP } from './old-app.ts';
+import { screenOf as readScreen } from './moon-run.ts';
 import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
 
 type Screen = Pick<PhoneDriver, 'moon' | 'say' | 'key'>;
@@ -62,8 +64,9 @@ async function work(services: RuntimeServices, screen: Screen, { job, id }: { jo
   const step: PhoneStepOptions = { job: `moonwalk:${randomUUID()}`, by: MOONWALK, signal };
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
-  await phone.moon!(id, {}, step);
-  await screen.key(id, 'home', step);
+  const first = await phone.moon!(id, {}, step) as { screen?: unknown };
+  // A start from the floating bubble or by voice keeps the person's app, unlike the sheet in Autark.
+  if (OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
     job, phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
@@ -74,15 +77,18 @@ async function work(services: RuntimeServices, screen: Screen, { job, id }: { jo
 }
 
 /** Remembers why the phone refused a step: ✕ is the person's stop, Pause their hand on the phone. */
-function watched(screen: Screen, hand: Hand): MoonDriver {
+function watched(screen: Screen, hand: Hand): MoonDriver & Pick<Screen, 'key'> {
+  const refused = (error: unknown): never => {
+    if (error instanceof WorkforceError) {
+      if (error.details?.paused === true) hand.paused = true;
+      if (error.details?.ended === true) hand.ended = true;
+    }
+    throw error;
+  };
   return {
-    moon: (serial, args, step) => screen.moon!(serial, args, step).catch((error: unknown) => {
-      const why = error instanceof WorkforceError ? error.details as { paused?: unknown; ended?: unknown } | undefined : undefined;
-      if (why?.paused === true) hand.paused = true;
-      if (why?.ended === true) hand.ended = true;
-      throw error;
-    }),
-    say: (serial, line, buttons, step) => screen.say(serial, line, buttons, step),
+    moon: (serial, args, step) => screen.moon!(serial, args, step).catch(refused),
+    key: (serial, name, step) => screen.key(serial, name, step).catch(refused),
+    say: (serial, line, buttons, step) => screen.say(serial, line, buttons, step).catch(refused),
   };
 }
 

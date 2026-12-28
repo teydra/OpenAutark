@@ -2373,6 +2373,7 @@ final class TodoButton {
         waves = new TakeWaves(service, ORANGE);
         input.addView(waves, new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
         mic = icon(R.id.autark_action_dictate, R.drawable.ic_todo_mic, "Dictate", this::dictate);
+        input.addView(icon(View.generateViewId(), R.drawable.ic_todo_moon, "Start Moonwalk on this phone", this::moonwalk));
         input.addView(mic);
         sendIcon = icon(R.id.autark_action_send_task, R.drawable.ic_todo_send, "Send task", () -> { if (!aiTap()) submit(); });
         input.addView(sendIcon);
@@ -5334,6 +5335,29 @@ final class TodoButton {
                 catch (Exception error) { android.util.Log.w("autark", "to-do step failed: " + error.getClass().getName()); }
             });
         } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    /** The moon sends only what stands in this field, now. An AI's finger never starts a person's job. */
+    private void moonwalk() {
+        if (aiTap() || busy || asking || words() == null) return;
+        if (guarded()) { say("Unlock your phone to start Moonwalk."); return; }
+        if (dictation != null || recording != null) { say("Finish speaking first."); return; }
+        if (!joining.isEmpty() || shooting || shots.coming() || !post.bare() || shared.offers(company(), false)) {
+            say("Moonwalk takes words only. Keep the attachments for a task."); return;
+        }
+        String order = currentText();
+        if (order.trim().isEmpty()) { say("Type or dictate a job, then tap the moon."); return; }
+        UseLink pc = UseLink.linked();
+        if (pc == null || !pc.reachable()) { say("No connection. Try again when Autark is connected."); return; }
+        setBusy(true);
+        BubbleMoon.start(pc, order.trim(), main, problem -> {
+            boolean same = !closed && pc == UseLink.linked() && order.equals(currentText()) && post.bare();
+            if (same && problem == null) draftSent();
+            setBusy(false);
+            if (!same) return;
+            if (problem != null) say(problem);
+            else if (look == Look.PANEL) fold();
+        });
     }
 
     private void submit() { submit(false); }

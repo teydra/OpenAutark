@@ -10,6 +10,8 @@
    below 400 px the cells have the size of their buttons, so "Meetings" and a dashboard's name stay whole. In every tab and
    with fewer cells too: the plans and the Browser cell come while the app runs, and nothing beside them may change size. */
 @media (max-width: 399px) {
+  /* When the moon would take the title's last cell, plans are still in Settings › Models. */
+  .mobile-top:has([data-cell=moonwalk]) .frame-header-cells:has(> :nth-child(7)) > [data-cell=plans] { display: none; }
   .mobile-shell > .mobile-top .frame-header-cells { grid-auto-columns: 36px; }
   .mobile-shell > .mobile-top .frame-header-cells > .frame-header-cell { width: 36px; }
   .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
