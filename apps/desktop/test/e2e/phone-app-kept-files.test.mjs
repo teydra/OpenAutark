@@ -208,7 +208,8 @@ test('phone app: pictures and voice messages of a chat are there after a start w
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => { if (/\/files\//.test(request.url())) overHttp.push(request.url()); });
-    await page.goto(`http://localhost:${runtime.port}/`);
+    // Start on the list, not the default Tasks tab. The chat stays closed until openChat.
+    await page.goto(`http://localhost:${runtime.port}/#/chats`);
     await page.locator('.tab-bar').waitFor({ timeout: 60_000 });
     return page;
   };
