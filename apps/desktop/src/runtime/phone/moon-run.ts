@@ -1,16 +1,15 @@
 // Moonwalk on a phone: answers the calls of the job loop (shared/model/moon-call.ts) with steps of the Autark app, so the
-// page class, the loop and the guard of the browser work a phone as they are.
+// page class and the loop of the browser work a phone as they are.
 // Owns: which step a command becomes, what the phone's answer means, and the reading a step brings back for the next look.
 // Never: touches by itself. The app finds the thing again right before the touch (MoonScreen.java) and says no when the
-// screen moved on. Never: judges a press (moonwalk/guard.ts), knows whose phone it is (moon-tool.ts).
+// screen moved on. Never: judges a press (the worker does), knows whose phone it is (moon-tool.ts).
 import type { MoonAnswer, MoonCall, MoonHidden, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
-import type { EyesItem } from '../../shared/model/moon-look.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import { MoonLooks, whyNot } from '../../shared/model/moon-look.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
-import { BREAKS, held, said } from './moon-guard.ts';
+import { BREAKS, held, said } from './moon-words.ts';
 import { readScreen, type ScreenRead } from './moon-screen.ts';
 import { coverAt, listOf, middleOf, pointOf, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
@@ -51,8 +50,6 @@ export interface MoonPhoneSide {
 const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
 const SECRET = 'a secret field, only the person fills it: stop with x and say so';
-/** The loop never sends one here (moonwalk/job-state.ts): a touch that was broken off comes back as a "no" too, and may have had its effect. */
-const NO_PERMIT = 'no permission for a final press counts here: that one is the agent\'s';
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
 const NOT_HERE = 'this can\'t be done here: take another way or stop with x';
@@ -78,17 +75,6 @@ function really(text: string, old: string): string {
   const [all, part] = [held(text), held(old.replaceAll('\\n', '\n'))];
   const at = all.indexOf(part);
   return at < 0 || all.includes(part, at + 1) ? old : text.slice(at, at + part.length);
-}
-
-/** Is it the same field, and does Enter in it do no more than it did? */
-const sameEnter = (a: EyesItem | undefined, b: EyesItem | undefined): boolean => !!a && !!b && a.kind === 'field'
-  && JSON.stringify([a.name, a.about, a.place, a.floor, a.enter]) === JSON.stringify([b.name, b.about, b.place, b.floor, b.enter]);
-
-/** Did things that stand in both looks change places? One that only came or went moves nothing: a new mail on top is ordinary. */
-function turned(before: number[], now: number[]): boolean {
-  const [was, is] = [new Set(before), new Set(now)];
-  const stayed = now.filter((n) => was.has(n));
-  return before.filter((n) => is.has(n)).some((n, i) => n !== stayed[i]);
 }
 
 function nodeOf(value: unknown, index: number): MoonNode {
@@ -122,12 +108,6 @@ export class MoonPhone {
   private now: Now | null = null;
   /** The newest reading of the app. After a step it is not looked at yet. */
   private last: { screen: MoonScreen; changed: boolean; looked: boolean } | null = null;
-  /** The thing used last since the last look: the guard weighs Enter for it, as the page class does (browser/moon-page.ts). */
-  private hand: number | null = null;
-  /** The numbers of the last look in their order, and how often things that stayed had changed places from one look to the next. */
-  private order: number[] = [];
-  private turns = 0;
-
   constructor(side: MoonPhoneSide) { this.side = side; }
 
   /** The one function the page class asks. */
@@ -186,14 +166,8 @@ export class MoonPhone {
     const read = readScreen(closed ? { ...screen, nodes: [], title: '' } : screen);
     if (closed) read.read.lines = [[closed]];
     this.now = { screen, read };
-    this.hand = null;
     if (this.last) this.last.looked = true;
-    const view = this.looks.view(read.read, null, NOTHING, { pending: false });
-    const order = view.things.map(({ n }) => n);
-    if (turned(this.order, order)) this.turns += 1;
-    this.order = order;
-    // The loop compares these values between an answer and its press: after a change of places the job decides anew.
-    return { ...view, ...(view.binding ? { binding: { ...view.binding, values: `${view.binding.values}#${this.turns}` } } : {}) };
+    return this.looks.view(read.read, null, NOTHING, { pending: false });
   }
 
   private async send(step: MoonPhoneStep): Promise<Reply> {
@@ -211,7 +185,6 @@ export class MoonPhone {
   private node(n: number | undefined): MoonNode | undefined { return n !== undefined && this.looks.thing(n) ? this.now?.screen.nodes[this.row(n)] : undefined; }
 
   private async act(step: MoonStep, seen: number): Promise<string | null> {
-    if (step.permit) return NO_PERMIT;
     const { now } = this;
     if (seen !== this.looks.id || !now) return CHANGED;
     if (step.do === 'address') return this.open(step.whole ?? '');
@@ -228,7 +201,6 @@ export class MoonPhone {
     if (typeof ask === 'string') return ask;
     const reply = await this.send({ ...ask, seen: screen.id });
     if (!reply.done) return this.whyNot(reply, n);
-    if (n !== undefined && (step.do === 'press' || ask.act === 'text')) this.hand = n;
     return ask.act === 'scroll' && reply.screen && !reply.changed ? NO_MORE : null;
   }
 
@@ -255,26 +227,19 @@ export class MoonPhone {
       return BREAKS.test(text) && !screen.nodes[row]?.lines ? `the field with the cursor ${ONE_LINE}` : { act: 'text', row, mode: 'add', text };
     }
     const { last: key, held } = readKey(step.keys ?? '');
+    if (key === 'enter') {
+      // It goes where the cursor is: an app can move it by itself, so a field named for it has to hold it.
+      if (row < 0) return 'no field is chosen: press the thing itself';
+      if (step.n !== undefined && screen === now.screen && this.row(step.n) !== row) return CHANGED;
+    }
     if (this.side.pc && (held || !/^(?:enter|pageup|pagedown)$/.test(key))) {
-      // Enter with a key held sends in many programs. It goes where the cursor is, so it needs the field it was weighed for.
-      if (key === 'enter' && (row < 0 || !this.enters(step.n, row, screen, now))) return row < 0 ? 'no field is chosen: press the thing itself' : CHANGED;
       return { act: 'key', keys: step.keys ?? '', ...(row < 0 ? {} : { row }) };
     }
     if (held) return `a phone has no key ${step.keys ?? ''}`;
-    if (key === 'enter') return row < 0 ? 'no field is chosen: press the thing itself' : this.enters(step.n, row, screen, now) ? { act: 'enter', row } : CHANGED;
+    if (key === 'enter') return { act: 'enter', row };
     if (key === 'pageup' || key === 'pagedown') return this.scroll(screen, null, key === 'pageup');
     if (key === 'esc') return screen.front || screen.covers?.some((cover) => cover.name === KEYBOARD) ? { act: 'back' } : 'nothing lies in front that could be closed; b goes back';
     return `a phone has no key ${step.keys ?? ''}`;
-  }
-
-  /** Is the cursor in the field Enter was weighed for? An app can move it by itself, and what stands beside a field can change as it is written in. */
-  private enters(n: number | undefined, row: number, screen: MoonScreen, now: Now): boolean {
-    const { rows, read: { items, focus } } = now.read;
-    const by = n ?? this.hand;
-    const at = by === null ? focus : this.looks.thing(by)?.i ?? -1;
-    if (screen === now.screen) return items[at]?.kind === 'field' && rows[at] === row;
-    const { read, rows: newer } = readScreen(screen);
-    return sameEnter(items[at], read.items[newer.indexOf(row)]);
   }
 
   private scroll(screen: MoonScreen, row: number | null, up: boolean): MoonPhoneStep | string {

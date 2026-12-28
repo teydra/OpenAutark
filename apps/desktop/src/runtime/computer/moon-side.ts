@@ -2,7 +2,7 @@
 // after it. An element is worked by itself wherever Windows can do that, so the person's mouse stays theirs; only what needs
 // the pointer or the keyboard takes them, and never while the person uses them.
 // Owns: which window a job is in, how each step is done there, the wait until it stands still, and the word for what went wrong.
-// Never: judges a press (moonwalk/guard.ts), says what a row is (moon-pc-screen.ts), looks for a program to start (moon-open.ts),
+// Never: judges a press (the worker does), says what a row is (moon-pc-screen.ts), looks for a program to start (moon-open.ts),
 // or works in Autark's own windows and in Windows' questions about rights and passwords.
 
 import { WorkforceError } from '../../shared/errors.ts';

@@ -1,8 +1,7 @@
-// Phone startup: one worker already starting while the app opens, no speculative checks for unrelated controls.
-// Owns: scheduling only. The real guard is exercised by moon-work.test.ts. Never: a device or a real plan.
+// Phone startup: the one worker is already starting while the app opens.
+// Owns: scheduling only. Never: a device or a real plan.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { likely } from '../../../src/runtime/moonwalk/job-text.ts';
 import { workPhoneMoon } from '../../../src/runtime/phone/moon-work.ts';
 import { company, plan, program, speaks } from '../moonwalk/ask-company.ts';
 import { asDriver, driverOf, INBOX } from './moon-rig.ts';
@@ -33,17 +32,8 @@ test('an app and the plan worker start together, but the worker hears nothing un
   });
   assert.equal(early, true, 'the program started during the opening');
   assert.equal(result.end, 'answer');
-  assert.equal(cli.turns.length, 1, 'no guesses about unrelated buttons');
+  assert.equal(cli.turns.length, 1, 'one call and none beside it');
   assert.equal(cli.turns[0]?.session?.ref, 'warm1');
   assert.deepEqual(cli.ended, ['warm1']);
   assert.deepEqual(phone.asked, ['open']);
-});
-
-test('a setting named only in the summary of its row can be checked while the worker thinks', () => {
-  const page = { apps: true, order: [108, 109], names: { 108: 'Display & touch', 109: 'Wallpaper & style' },
-    kinds: {}, what: {}, state: {}, raw: '' };
-  const lines = ['[108 Display & touch] | Dark theme, font size, touch', '[109 Wallpaper & style] | Colors, themed icons, app grid'];
-  assert.deepEqual(likely(page, 'Turn on Dark theme.', 2, new Set(), lines), [108]);
-  assert.deepEqual(likely(page, 'Read battery level.', 2, new Set(), lines), []);
-  assert.deepEqual(likely(page, 'Turn on Dark theme.', 0, new Set(), lines), []);
 });

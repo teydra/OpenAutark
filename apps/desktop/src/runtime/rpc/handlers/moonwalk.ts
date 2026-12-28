@@ -82,15 +82,14 @@ export function register(table: HandlerTable): void {
   });
 
   table.add('moonwalk.go', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'The person looked at what a Moonwalk job is about to send or delete: it goes on at once.',
+    type: 'object', description: 'Nothing waits for a look any more: it only gives the state, for an app that still asks.',
     properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false,
   } }, (params, ctx) => {
     personsTabs(ctx);
     const o = input(params);
     onlyKeys(o, ['id']);
-    const live = moonLiveOf(ctx.services);
-    live.go(text(o, 'id', { max: 128 }));
-    return live.state();
+    text(o, 'id', { max: 128 });
+    return moonLiveOf(ctx.services).state();
   });
 
   table.add('moonwalk.say', { agent: 'person', secure: true, params: {

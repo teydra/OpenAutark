@@ -1,12 +1,11 @@
 // Moonwalk: the hands. One command on the things of the last look is done in the page, or refused in one line that says why.
 // Owns: what each command means on a page – where it goes, what is checked right before it, and that a thing which is gone,
-// covered or different by now is left alone. Never: decides whether a command is allowed (runtime/moonwalk/guard.ts before
-// the call, runtime/browser/commit-gate.ts for what sends or pays), or lets a value it types come back as text.
+// covered or different by now is left alone. Never: decides whether a command is allowed (runtime/browser/commit-gate.ts,
+// where the app asks the person), or lets a value it types come back as text.
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
 import { deep, quote, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
-import { TIME_OVER, type MoonPermit } from './moon-permit.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
 
@@ -18,7 +17,6 @@ const USED = 'the person used this page just now, so nothing was done: look wher
 const OPENED = 'a window of the page opened just now, so nothing was done: look at it';
 const CLOSED = 'the window of the page is closed by now, so nothing was done: look where it stands';
 const SWITCHED = 'another tab came to the front just now, so nothing was done: look at it';
-const UNSEEN = 'its tab or the job ended while it was pressed';
 const ONLY_ENTER = 'a field of one line takes no line break, so nothing was written: press enter as a key if that is meant';
 
 /** Where a thing lies in the tab: the point to press, and its box. */
@@ -36,8 +34,6 @@ export class MoonHands {
   private readonly pointer: MoonPointer;
   /** What goes into the field of a dialog when it is answered with OK. */
   private reply: { dialog: PageDialog; text: string } | undefined;
-  /** When the time of the job is over; the one allowed press does not go after it. */
-  private until = Infinity;
 
   constructor(tab: MoonTab, pointer: MoonPointer) {
     this.tab = tab;
@@ -47,19 +43,7 @@ export class MoonHands {
   /** One command. null: it was done; else one line that says why not. `seen`: the look its numbers come from. */
   async do(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
-    this.until = step.within === undefined ? Infinity : tab.lookedAt + step.within;
     pointer.sent = false;
-    try {
-      return await this.go(step, seen, expect);
-    } catch (error) {
-      // Nothing of the one allowed press reached the page yet, so it is certain that it did not go: a reason, no error.
-      if (step.permit && !pointer.sent && !(error instanceof MoonBusy)) return error instanceof Error ? error.message : String(error);
-      throw error;
-    }
-  }
-
-  private async go(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
-    const { tab, pointer } = this;
     if (tab.moving) await tab.moving;
     if (await this.yields()) return USED;
     if (!tab.current) return SWITCHED;
@@ -67,15 +51,12 @@ export class MoonHands {
     tab.chooser = null;
     try {
       if (seen !== tab.looks.id) throw new Refused('the page changed: look again before continuing');
-      if (tab.dialog || tab.looks.ask) return step.permit ? OPENED : await this.answer(step);
+      if (tab.dialog || tab.looks.ask) return await this.answer(step);
       this.reply = undefined;
       return await this.work(step, expect);
     } catch (error) {
       if (error instanceof Refused) return error.message;
-      const halted = error instanceof Halted;
-      // Of the one allowed press only a window it opened shows that it arrived. Any other end under it leaves that open.
-      if (step.permit && pointer.sent && !(halted && tab.dialog)) throw halted || tab.closed ? new Error(UNSEEN) : error;
-      if (halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
+      if (error instanceof Halted) return pointer.sent ? null : tab.dialog ? OPENED : SWITCHED; // what it did is on the page, the next look shows what came of it
       if (pointer.sent && (tab.moving || tab.closed)) return null; // it closed the very tab it was done in
       throw error;
     } finally {
@@ -133,9 +114,8 @@ export class MoonHands {
     return deep(read, (text) => tab.looks.clean(text, tab.seat.hidden)) as TargetRead | null;
   }
 
-  /** The job checked a particular page, even when the app did not need to ask the person. */
+  /** What the person agreed to is still the thing that stands there. */
   private async agree(element: string, expect: ExpectedTarget | undefined): Promise<void> {
-    if (!await this.tab.call<boolean>('unchanged')) throw new Refused('the page changed: look again before continuing');
     if (!expect) return;
     const read = await this.read(element);
     if (sameTarget(expect, read)) return;
@@ -157,25 +137,6 @@ export class MoonHands {
       if (round === 2) throw new Refused(`${thing.n} ${quote(thing.what)} does not stand still, so nothing was pressed`);
       spot = now;
     }
-  }
-
-  /** The one final press an agent allowed. The page proves it before the press and again while it arrives (moon-proof.ts); when nobody can tell whether it arrived, this throws. */
-  private async once(i: number, permit: MoonPermit): Promise<null> {
-    const { tab, pointer } = this;
-    const why = await tab.call<string | null>('permits', i, permit);
-    if (why) throw new Refused(why);
-    const { seat } = tab;
-    try {
-      if (tab.clock.now() >= this.until) throw new Refused(TIME_OVER); // a person at the mouse or a slow page may have used it up
-      await pointer.press('left');
-    } catch (error) {
-      if (error instanceof Refused) await tab.call('landed').catch(() => {});
-      throw error;
-    }
-    const end = tab.dialog ? null : await tab.call<{ none: boolean; why: string } | null>('landed');
-    if (end) throw end.none ? new Refused(end.why) : new Error(end.why);
-    if (!tab.dialog && !tab.has(seat)) throw new Halted(); // the tab behind it answered, and that one knows nothing of the press
-    return null;
   }
 
   // ---- the commands ----
@@ -212,7 +173,6 @@ export class MoonHands {
     switch (step.do) {
       case 'press': case 'double': case 'right': {
         const { x, y } = await this.reach(n, expect);
-        if (step.permit) return this.once(this.thing(n).i, step.permit);
         const again = async (): Promise<void> => {
           await this.agree(`__moon.el(${this.thing(n).i})`, expect);
           await this.at(n, { x, y });
