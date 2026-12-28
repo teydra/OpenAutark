@@ -55,6 +55,7 @@ import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.ts
 import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
+import { CameraWatch } from '../calls/ShareStrip.tsx';
 import { SharedStage, TileGrid } from './stage.ts';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
@@ -194,6 +195,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
 
           <RecordingSign conversationId={conversationId} />
+          <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
           {outside?.open && chat && <OutsideLink chat={chat} />}
           {scene.count === 0 && !scene.stage ? (

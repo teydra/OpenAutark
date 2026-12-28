@@ -17,6 +17,7 @@ import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
 import { registerMeetingStart } from './meeting-start.ts';
 import { registerCallPeer } from './call-peer.ts';
+import { registerPeerLook } from './linked-look.ts';
 import { watchStarts } from './start-notice.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
@@ -54,6 +55,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerMeetingStart(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerPeerLook(services, log); // call.look at a linked member's camera or screen
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   log.chatOf = (callId) => ring.chatOf(callId); // a phone hangs up a call another PC holds (CallLog.hangUp)

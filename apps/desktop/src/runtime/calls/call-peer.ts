@@ -61,7 +61,7 @@ function invitedByRow(s: Pick<RuntimeServices, 'chats'>, conversationId: string,
 }
 
 /** A restricted meeting this PC's person lost, or that was archived: nothing is sent or taken for it any more. */
-function lost(s: RuntimeServices, conversationId: string): boolean {
+export function lost(s: RuntimeServices, conversationId: string): boolean {
   const chat = quiet(() => s.chats.get(conversationId), undefined);
   return !!chat && isRestricted(chat.settings) && (chat.archivedAt !== undefined || !invited(s, chat.settings, s.chats.members(conversationId)));
 }
@@ -125,7 +125,7 @@ export function noteCounts(s: Pick<RuntimeServices, 'db' | 'chats'>, conversatio
 }
 
 /** The running call `callId` of the chat as this PC reads it, else undefined. */
-function runningHere(s: RuntimeServices, conversationId: string, callId: string): CallRecord | undefined {
+export function runningHere(s: RuntimeServices, conversationId: string, callId: string): CallRecord | undefined {
   const record = callRecordOf(s, conversationId, callId);
   return record && callState(record, s.clock.now()) === 'running' ? record : undefined;
 }
@@ -144,7 +144,7 @@ export function recordingToHolder(s: RuntimeServices, pc: string | undefined, co
 }
 
 /** A device leg that can hold a room peer connection (not the audio port: it never answers WebRTC). */
-const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && device.participant !== `device:${AUDIO_PORT_LEG}`;
+export const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant.startsWith('device:') && device.participant !== 'device:' && device.participant !== `device:${AUDIO_PORT_LEG}`;
 
 /** This PC's own legs, as its CallLog holds them; the RPC handlers and wiring.ts pass it. */
 export type LiveLegs = Pick<CallLog, 'live'>;
