@@ -58,7 +58,7 @@ async function ask(round: number): Promise<void> {
     const mine = ++asked;
     const answer = askMyId('myId.get').catch(() => null);
     const next = await inTime(answer).catch(() => undefined);
-    if (round !== deskRound.peek()) return;
+    if (round !== deskRound.peek() || mine !== asked) return;
     if (at !== turn) again = true;
     else if (next) put(next);
     else {
@@ -73,13 +73,15 @@ async function ask(round: number): Promise<void> {
 /** Asks this device for its My ID, one question at a time; done once the newest answer stands. */
 export function loadMyId(): Promise<void> {
   if (!myIdHere() || myIdPort() === null) return Promise.resolve();
-  if (loading) again = true;
-  const round = deskRound.peek();
-  return loading ??= ask(round).finally(() => { if (round === deskRound.peek()) loading = null; });
+  if (loading) { again = true; return loading; }
+  const read = ask(deskRound.peek()).finally(() => { if (loading === read) loading = null; });
+  return loading = read;
 }
 
 /** "Try again" after a question without an answer. */
 export function askAgain(): void {
+  // A refresh may already be waiting on the same silent device. Retry now, not after another timeout.
+  loading = null;
   myIdUnread.value = false;
   void loadMyId();
 }

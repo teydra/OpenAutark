@@ -481,15 +481,17 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
 
   await t.test('what is not answered or not saved has a way on', async (test) => {
     await test.test('My ID does not answer', async (inner) => {
-      const { page, on, button, until, phone, late, shoot, shows } = await start(inner, { silent: ['myId.get'], picking: false, begin: 'new' });
+      const { page, on, button, until, phone, late, shoot, shows, heard } = await start(inner, { silent: ['myId.get'], picking: false, begin: 'new' });
       await until('myId.get');
       await late();
       await shows(page.getByRole('heading', { name: 'Autark could not start here yet' }));
       await shoot('11-no-answer');
       await button('Enter a Company ID').click();
       await until('home.company');
+      const reads = (await heard('myId.get')).length;
       await phone({ silent: [] });
       await button('Try again').click();
+      await until('myId.get', reads + 1);
       await on('create');
     });
     await test.test('the terms and the name are not saved', async (inner) => {
