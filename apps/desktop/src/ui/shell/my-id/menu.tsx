@@ -3,7 +3,8 @@
 // A new device's request opens in place of the QR code at once, and once when the menu is opened; left without an answer it
 // stays as a line in the menu. When too many ask at once, only the code helps: it stays, with that line above it. An own request
 // comes back whenever the menu opens, until it ends; leaving its view inside the menu ends it, also while the press is still on
-// its way, closing the menu does not. Without My ID here there is only the account view, and everything looks as before.
+// its way, closing the menu does not. While the open company still has its own code for this person (company-code.tsx), that one stands
+// under the name, small and large, and a device that asks is answered in Settings › Devices.
 // Owns: the order of the views, where the focus goes between them, how long the QR code is asked for. Never: a call or a word.
 
 import type { ComponentChildren, RefObject } from 'preact';
@@ -15,6 +16,7 @@ import { AskRow, AskView } from './ask.tsx';
 import type { Asked } from './ask.tsx';
 import { BackRow, Notice, NumberLine, QrButton } from './bar.tsx';
 import type { Speaker } from './bar.tsx';
+import { AsksToJoin, LargeCode, SmallCode, useCompanyCode } from './company-code.tsx';
 import { freshNews, MyDevices, RemoveView } from './devices.tsx';
 import { ChoiceView, ConnectView } from './join.tsx';
 import { QrView } from './qr.tsx';
@@ -37,6 +39,10 @@ export interface MyIdMenuProps {
   show: () => void;
   close: () => void;
   settings: () => void;
+  /** Settings › Devices, where a device that asks for the open company is let in. */
+  devices: () => void;
+  /** The open company's name, where this page knows it. */
+  company?: string;
   /** A company of this device: its name, and its window to the front. */
   nameOf: (company: string | null) => string | undefined;
   openCompany: (company: string | null) => void;
@@ -45,6 +51,7 @@ export interface MyIdMenuProps {
 
 export function useMyIdMenu(props: MyIdMenuProps) {
   const state = useMyId();
+  const company = useCompanyCode(props.open); // none once this device has the one My ID
   const [views, setViews] = useState<View[]>([]);
   const [asked, setAsked] = useState<Asked>({ count: 1, kind: 'pc' }); // the last request, while its answer still stands
   const [added, setAdded] = useState('');
@@ -54,7 +61,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   const before = useRef<MyId | null>(state);
   const number = state?.is === 'in' ? state.number : undefined;
   const stands = props.open ? views.at(-1) : undefined;
-  const top = stands === 'qr' && !number ? undefined : stands; // no code without a number
+  const top = stands === 'qr' && !number && !company?.code ? undefined : stands; // no code without a number
   const asking = state?.asking;
   const joining = state?.joining;
 
@@ -128,25 +135,29 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   // The focus follows the view: into its field or to its sentence, else to where it was lost from. Never onto Back, which
   // would stand there lit up as if it were meant.
   const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
+  const last = useRef(top);
   useEffect(() => {
-    if (!props.open || !state) return;
+    const left = last.current;
+    last.current = top;
+    if (!props.open || (!state && top !== 'qr' && left !== 'qr')) return;
     const first = body.current?.querySelector<HTMLElement>('[data-first]');
     if (first) { first.focus({ preventScroll: true }); return; }
     const at = document.activeElement;
     if (at?.closest('.popover')) return;
     if (at && at !== document.body) return;
-    (top === 'qr' ? qr.current : props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
+    (((top === 'qr' || left === 'qr') && qr.current) || props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
   }, [top, props.open, step]);
 
   const speaker: Speaker | undefined = state?.elsewhere && {
     name: props.nameOf(state.elsewhere.company),
     show: () => { props.close(); props.openCompany(state.elsewhere!.company); },
   };
-  const row = asking && !state?.quiet ? <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} /> : undefined;
+  const joins = !state && company?.asking.length ? <AsksToJoin asking={company.asking} onOpen={() => { props.close(); props.devices(); }} /> : undefined;
+  const row = joins ?? (asking && !state?.quiet ? <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} /> : undefined);
   const news = state?.is === 'in' ? freshNews(state) : undefined;
 
   const view = (): ComponentChildren => {
-    if (!state) return undefined;
+    if (!state) return top === 'qr' && company?.code && <>{joins}<LargeCode code={company.code} company={props.company} note={company.note} onBack={back} /></>;
     switch (top) {
       case 'qr': return number && <>{asking && (asking.full || !isNew(state)) && <AskRow asking={asking} speaker={speaker} onOpen={() => add('ask')} />}<QrView number={number} onBack={back} onSettings={() => { props.close(); props.settings(); }} /></>;
       case 'ask': return <AskView asking={asking} asked={asking ?? asked} onLeave={back} onQr={() => to(['qr'])} onAdded={(device) => { setAdded(device); to(['added']); }} />;
@@ -179,6 +190,8 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     title: top === 'ask' ? askTitle(asking ?? asked) : undefined,
     line: top === 'qr' ? undefined : <NumberLine state={state} />,
     qr: top === 'ask' ? undefined : <QrButton state={state} button={qr} pressed={top === 'qr'} onPress={() => toggle('qr')} />,
+    /** Under the bar: the open company's code, small. */
+    small: top || state ? undefined : company && <SmallCode code={company.code} button={qr} onPress={() => toggle('qr')} />,
     notice: !top || top === 'account' ? <Notice state={state} speaker={speaker} onFirst={() => to([])} onConnect={() => add('connect')} onSetUpAgain={() => add('again')} /> : undefined,
     request: row,
     sections,

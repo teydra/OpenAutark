@@ -46,7 +46,7 @@ export const NO_INVITE_DEVICE = 'No device of the company that made this join co
 
 /** not_found: what was searched and what to do; `meeting` is why devices in other networks could not be asked. */
 export function notFoundText(meeting?: string): string {
-  const open = 'Open Autark on a device of that company – its Devices page shows the Company ID and My ID.';
+  const open = 'Open Autark on a device of that company and check the code there.';
   return meeting ? `${meeting.replace(/\.$/, '')} – no device with this code on this network. ${open}` : `No device with this code is online. ${open}`;
 }
 

@@ -60,17 +60,15 @@ export function readCode(value: string): { code?: string; problem?: string } {
 }
 
 /** "+" › Connect to an existing company (shell/LocalProfile.tsx): where the code to type stands. */
-export const FIND_CODE_HINT = 'It stands in Settings › Devices on a device of that company. The link of its QR works too.';
+export const FIND_CODE_HINT = 'On a device of that company: My ID in the profile menu, Company ID under Team, +. Older versions: Settings › Devices.';
 /** The "Enter a code" row's hint while nothing runs. */
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
 
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
 export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
-/** Settings › Devices: these codes are for others; entering one is elsewhere. */
-export const OWN_CODES_HINT = 'These are the codes of this company, for others to enter. To connect to another company, click + in the profile menu.';
-/** What the two IDs are, in one line each place that shows them: Devices, Team's "+" and a person's "Add a device". */
-export const IDS_HELP = 'Company ID is for new people. My ID is for more devices of the same person.';
+/** Settings › Devices, "Add a device": where the code for it stands. */
+export const ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu.';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
 export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it with the code it shows.';
 export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';

@@ -164,7 +164,7 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         String scanner = between(pair, "private static void scan()", "private static void code()");
         String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
-        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in Settings") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"Company ID or My ID")
+        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"My ID from the profile menu")
                 && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
         check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
         String reads = between(pair, "private static boolean scanned(", "private static void picked(");
