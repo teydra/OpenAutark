@@ -68,7 +68,7 @@ export function WhoCard() {
 }
 
 /** `note`: what comes after it, where that is not the menu. */
-export function CreateCard(props: { note?: string; onBack?: () => void }) {
+export function CreateCard(props: { note?: string; linked?: boolean; onBack?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const reading = photoReading.value; // a user saved now would go without the picture
@@ -83,11 +83,11 @@ export function CreateCard(props: { note?: string; onBack?: () => void }) {
     createUser(ready, photo).then((next) => { if (next) typedUser.value = { name: '' }; }).catch(() => { setFailed(true); }).finally(() => setBusy(false));
   };
   return (
-    <Card id="first-run-create" title="Create a new user" busy={busy}
+    <Card id="first-run-create" title={props.linked ? 'What is your name?' : 'Create a new user'} busy={busy}
       status={<StatusLine text={failed ? 'Could not save. Try again.' : ''} tone={failed ? 'error' : undefined} />}
       actions={<>
-        <Button variant="secondary" disabled={busy} onClick={props.onBack ?? (() => pressHome('who'))}>Back</Button>
-        <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>Create user</Button>
+        {!props.linked && <Button variant="secondary" disabled={busy} onClick={props.onBack ?? (() => pressHome('who'))}>Back</Button>}
+        <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>{props.linked ? 'Save name' : 'Create user'}</Button>
       </>}>
       <label class="first-run-field">
         <span>Name</span>

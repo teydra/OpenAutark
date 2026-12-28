@@ -281,6 +281,15 @@ test('My ID remembers New company only when chosen; Back clears it and never cre
   }
 });
 
+test('New company resumes naming a linked user with the new setup intent', async () => {
+  const p = picker();
+  await p.reply('list', list);
+  p.click('New company');
+  p.click('2 of 2');
+  await p.reply('select', { ...home, name: '', companies: [], resume: true });
+  assert.deepEqual(p.next('resume').action, { op: 'resume', setup: true });
+});
+
 test('New company after selecting a user asks for the name before doing anything', async () => {
   const p = picker();
   await p.reply('list', list);

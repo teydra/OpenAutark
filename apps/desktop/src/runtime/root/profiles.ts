@@ -14,7 +14,7 @@ import { isPairText } from '../../shared/company/index.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
-import { checkProfile as check, createLocalUser, oneLocalUser, profileCard as profile, registerLink, severalUsers, usersApart, withLocalUser } from './local-users.ts';
+import { checkProfile as check, createLocalUser, linkReservation, oneLocalUser, profileCard as profile, registerLink, severalUsers, usersApart, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, used, type App, type Bound } from './person.ts';
 import { renameRetrying, writeAtomic } from './text-doc.ts';
 
@@ -30,7 +30,7 @@ export function localProfile(app: App): LocalProfile | undefined {
   const own = bound(app);
   if (!app.companies || !own) return;
   const file = profileFile(app.companies.dir, own.id);
-  if (!existsSync(file)) return profile(own.id, nameOf(app.dataDir) ?? '');
+  if (!existsSync(file)) return profile(own.id, linkReservation(app.companies.dir, own.id) ? '' : nameOf(app.dataDir) ?? '');
   const saved = readJson(file);
   if (saved.id !== own.id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
   return profile(own.id, saved.name, saved.photo, saved.photoOf); // the username always follows the name
@@ -322,7 +322,7 @@ function reserveLocalCompany(app: App, profileId: string, start: Start): string 
   return ready({ id, handed });
 }
 
-/** Publish a new, empty home with a fresh registration. Neither the active profile nor a name is a fallback. */
+/** Publish a new, empty home with a fresh draft reservation. Neither the active profile nor a name is a fallback. */
 export function linkHome(app: App, setup: boolean): string {
   if (!app.companies || !usersApart.on) throw new WorkforceError('unavailable', NO_RECORD);
   const { dir } = app.companies;

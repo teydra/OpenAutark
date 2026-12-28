@@ -312,7 +312,7 @@ declare module '../api/methods.ts' {
     /** Main's own port only. Each action names the selection again; no global current user. */
     'localUsers.list': { params: Record<string, never>; result: { users: LocalUserCard[] } };
     'localUsers.create': { params: { name: string; photo?: string }; result: LocalUserHome };
-    'localUsers.link': { params: { setup: boolean } | { profileId: string; home: string | null }; result: { ok: true; id: string | null } };
+    'localUsers.link': { params: { setup: boolean } | { profileId: string; home: string | null; setup?: true }; result: { ok: true; id: string | null } };
     'localUsers.home': { params: { profileId: string }; result: LocalUserHome };
     'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
     'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };

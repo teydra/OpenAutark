@@ -77,6 +77,9 @@ test('only an explicitly requested New company resumes after My ID confirms and 
   const linked = state({ home, is: 'in' });
   assert.equal(resumeSetup(null, true), false);
   assert.equal(resumeSetup(state({ home, joining: joining({ proved: true }) }), true), false);
+  const unnamed = state({ home: { ...home, needsName: true }, is: 'in' });
+  assert.equal(homeStage(true, unnamed, false, 'who'), 'create');
+  assert.equal(resumeSetup(unnamed, true), false);
   assert.equal(resumeSetup(linked, false), false);
   assert.equal(resumeSetup(linked, true, 'joins'), false);
   assert.equal(resumeSetup(linked, true), true);

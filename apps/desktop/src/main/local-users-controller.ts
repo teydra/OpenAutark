@@ -37,7 +37,8 @@ function action(input: unknown): input is PickerAction {
   const only = (key: string) => keys.length === 2 && keys.includes(key);
   switch (a.op) {
     case 'link': return only('setup') && typeof a.setup === 'boolean';
-    case 'resume': case 'list': case 'refresh': case 'back': case 'cancel': return keys.length === 1;
+    case 'resume': return keys.length === 1 || (only('setup') && a.setup === true);
+    case 'list': case 'refresh': case 'back': case 'cancel': return keys.length === 1;
     case 'open': case 'select': return only('row') && typeof a.row === 'string';
     case 'join': return only('code') && isPairText(a.code);
     case 'newCompany': return only('company') && name(a.company, 200);
@@ -107,7 +108,7 @@ export function localUsersController(rpc: Pick<RpcClient, 'call'>) {
       }
       if (op === 'link' || op === 'resume') {
         const args = op === 'link' && page.view === 'list' ? { setup: input.setup }
-          : op === 'resume' && page.view === 'home' && page.resume !== undefined ? { profileId: page.profileId, home: page.resume } : undefined;
+          : op === 'resume' && page.view === 'home' && page.resume !== undefined ? { profileId: page.profileId, home: page.resume, ...(input.setup ? { setup: true as const } : {}) } : undefined;
         if (!args) return error('invalid');
         request.phase = 'write';
         page = { view: 'reload' };

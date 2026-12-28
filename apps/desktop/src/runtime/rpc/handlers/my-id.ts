@@ -110,7 +110,7 @@ export function register(table: HandlerTable): void {
 
   table.add('myId.newUser', { agent: 'person', params: {
     type: 'object',
-    description: 'Own screen, only while this device has no company: creates its user with this name and picture.',
+    description: 'Own screen, only while this device has no company: saves its user with this name and picture, keeping My ID if already linked.',
     properties: { name: { type: 'string', maxLength: 80 }, picture: { type: 'string', maxLength: 48000 } },
     required: ['name'],
   } }, async (params, ctx) => {
@@ -150,8 +150,7 @@ export function register(table: HandlerTable): void {
     const press = requireOwnScreen(ctx.scope);
     const o = input(params);
     const waiting = 'waiting' in o ? text(o, 'waiting', { max: 64 }) : undefined;
-    myId.joinCancel(press, waiting);
-    if (waiting === undefined) endConnect(ctx.services.host.app);
+    if (myId.joinCancel(press, waiting) && waiting === undefined) endConnect(ctx.services.host.app);
     return shown(ctx);
   });
 

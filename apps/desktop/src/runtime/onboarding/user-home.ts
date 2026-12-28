@@ -91,15 +91,14 @@ function followStep(db: Db, desktop: Desktop): void {
   if (step === 'done') leaveHome(db, () => {});
   else if (step && step !== 'tour') {
     // The step now remembers setup. Going Back must not replay the picker's intent.
-    if (desktop.home?.setup) {
-      try {
-        const mark = markIn(desktop.dir);
-        if (mark?.setup && mark.user === desktop.home.user) {
-          desktop.home = { user: mark.user };
-          writeHome(desktop.dir, desktop.home);
-        }
-      } catch { /* a failed mark must not block company setup */ }
-    }
+    try {
+      const mark = homeNow(desktop.dir);
+      // The chooser may have set setup while this window was already open.
+      if (mark?.setup) {
+        desktop.home = { user: mark.user };
+        writeHome(desktop.dir, desktop.home);
+      }
+    } catch { /* a failed mark must not block company setup */ }
     prepareCompany(db);
   }
 }

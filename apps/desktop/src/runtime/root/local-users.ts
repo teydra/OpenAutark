@@ -8,6 +8,7 @@ import { registrationId as CREATED } from '../../shared/home-user.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PC_MEMORY_FOLDER, REMOVED_FILE, USER_NOTES_FOLDER, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../../shared/model/local-user-picker.ts';
+import { hasLinkedId } from '../person/store.ts';
 import { allFolders, companyFolder, listCompanies, loginsFolder } from './companies.ts';
 import { hasOwners } from './home-owners.ts';
 import { bindingFile, nameOf, owners, profileFile, used, verifiedBindings, type App, type Bound } from './person.ts';
@@ -51,14 +52,14 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
   return result;
 }
 
-/** A My ID request needs its own notes and sign-ins before anything can arrive. It has no name until the other device answers. */
+/** A My ID draft reserves an isolated owner and store without publishing a user card. */
 export function registerLink(app: App): string {
   const id = randomUUID();
-  register(app, profileCard(id, ''));
+  register(app, { id });
   return id;
 }
 
-function register(app: App, result: LocalProfile): void {
+function register(app: App, result: LocalProfile | { id: string }): void {
   if (!app.companies) throw unavailable();
   const { id } = result;
   const root = path.join(app.companies.dir, '.profiles');
@@ -79,7 +80,7 @@ function register(app: App, result: LocalProfile): void {
     const notes = path.join(app.companies.dir, PC_MEMORY_FOLDER, USER_NOTES_FOLDER, id);
     try {
       mkdirSync(notes, { recursive: true });
-      writeFileSync(pending, JSON.stringify(result.name ? { version: 1, id, name: result.name, photo: result.photo } : { version: 2, id }), { flag: 'wx', mode: 0o600, flush: true });
+      writeFileSync(pending, JSON.stringify('name' in result ? { version: 1, id, name: result.name, photo: result.photo } : { version: 3, id }), { flag: 'wx', mode: 0o600, flush: true });
       renameSync(pending, path.join(folder, 'profile.json'));
     } catch {
       for (const made of [notes, path.dirname(notes)]) { // first: also when the unfinished card is held and stays, nobody was added
@@ -109,7 +110,7 @@ function card(file: string, id: string): LocalProfile | undefined {
 }
 
 /** Version 2 remembers the user, not an old display name or a right to reuse a plan store. */
-function registration(registry: string, id: string): { file: string; initial?: LocalProfile } | undefined {
+function registration(registry: string, id: string): { file: string; initial?: LocalProfile; link?: true } | undefined {
   if (!CREATED.test(id) || !directory(registry)) return;
   const folder = path.join(registry, id);
   if (!directory(folder)) return;
@@ -117,9 +118,15 @@ function registration(registry: string, id: string): { file: string; initial?: L
   const row = record(file, id);
   if (!row) return;
   if (row.version === 2) return { file };
+  if (row.version === 3) return { file, link: true };
   if (row.version !== 1) throw unavailable();
   checkProfile(row.name, row.photo);
   return { file, initial: profileCard(id, row.name.trim(), row.photo) };
+}
+
+/** Whether the id started as an isolated My ID draft. The local card is the only name for it. */
+export function linkReservation(dir: string, id: string): boolean {
+  return registration(path.join(dir, '.profiles', 'local'), id)?.link === true;
 }
 
 /** A company binding alone can predate local users. A matching reservation, on the other hand,
@@ -136,7 +143,7 @@ export interface LocalHome {
 }
 
 /** Only the two sources of identity: a verified, still-listed company binding or a committed registration.
- * A saved company card may update the display of that person; it can never add someone to the list. */
+ * A link draft also needs a saved name or a confirmed My ID; its isolated binding is not a user. */
 function homes(app: App, only?: string): Map<string, LocalHome> {
   const result = new Map<string, LocalHome>();
   if (!app.companies) return result;
@@ -167,9 +174,14 @@ function homes(app: App, only?: string): Map<string, LocalHome> {
         try {
           const created = registration(registry, id);
           if (!created) continue;
-          const profile = card(profileFile(dir, id), id) ?? created.initial ?? profileCard(id, '');
-          result.set(id, { profile, companies: result.get(id)?.companies ?? [] });
-        } catch { /* an incomplete registration cannot stand for a user */ }
+          const companies = result.get(id)?.companies ?? [];
+          // A binding for a draft is only isolation. Publish a user if a name was saved or the
+          // device actually joined (allow reopening to finish naming even after a crash).
+          if (created.link) result.delete(id);
+          const saved = card(profileFile(dir, id), id);
+          if (created.link && !saved && !hasLinkedId(dir, id)) continue;
+          result.set(id, { profile: saved ?? created.initial ?? profileCard(id, ''), companies });
+        } catch { /* an unreadable registration is not a new user */ }
       }
     }
     return result;

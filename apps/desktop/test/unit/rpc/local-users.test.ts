@@ -253,13 +253,14 @@ test('invalid input or lost selection reserves nothing; a failed launch is not r
   assert.equal(attempts, 1);
 });
 
-test('linking starts a separate home, not a company; the exact home reopens, Back forgets setup', async t => {
+test('repeated link and Back keep separate drafts out of the picker, also after restarting', async t => {
   const prior = usersApart.on;
   usersApart.on = true;
   t.after(() => { usersApart.on = prior; });
   const { host, app, first, here, opened, at } = pc();
   const before = readFileSync(bindingFile(first));
-  for (const setup of [true, false]) {
+  const drafts = new Set<string>();
+  for (const setup of [true, false, true]) {
     const { id } = await call(host, 'localUsers.link', { setup });
     assert.ok(id);
     assert.deepEqual(opened.pop(), { id });
@@ -267,17 +268,21 @@ test('linking starts a separate home, not a company; the exact home reopens, Bac
     const person = bound(target)!;
     assert.notEqual(person.id, here);
     assert.equal(person.id, person.storeId);
+    assert.ok(!drafts.has(person.id));
+    drafts.add(person.id);
     assert.notEqual(pcMemoryDir(app), pcMemoryDir(target));
     assert.equal(path.basename(pcMemoryDir(target)!), person.id);
     assert.deepEqual(homeHere(target), setup ? { begin: 'connect', setup: true } : { begin: 'connect' });
     assert.equal(listCompanies(app).length, 1);
     const profileId = person.id;
-    assert.equal((await call(host, 'localUsers.home', { profileId })).home, id);
-    await assert.rejects(call(host, 'localUsers.link', { profileId: here, home: id }), refused('not_found'));
-    await call(host, 'localUsers.link', { profileId, home: id });
-    assert.deepEqual(opened.pop(), { id });
+    const restart = { ...host, app: { ...app } };
+    assert.deepEqual((await call(restart, 'localUsers.list', {})).users.map(user => user.id), [here]);
+    await assert.rejects(call(restart, 'localUsers.home', { profileId }), refused('not_found'));
+    await assert.rejects(call(restart, 'localUsers.link', { profileId: here, home: id }), refused('not_found'));
+    await assert.rejects(call(restart, 'localUsers.link', { profileId, home: id, setup: true }), refused('not_found'));
     endConnect(target);
-    assert.deepEqual(homeHere(target), {});
+    assert.deepEqual(homeHere(at(id)), {});
+    assert.deepEqual((await call(restart, 'localUsers.list', {})).users.map(user => user.id), [here]);
     assert.deepEqual(readFileSync(bindingFile(first)), before);
   }
 });

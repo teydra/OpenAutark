@@ -26,6 +26,7 @@ import { homeIn } from '../../../host/home-folder.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
+import { resumeLinkSetup } from '../../person/home.ts';
 import { requireOwnScreen } from '../../person/own-screen.ts';
 import { stopLoad } from '../../remote/load-rows.ts';
 import { loadingOf } from '../../remote/loading.ts';
@@ -380,15 +381,16 @@ function registerLocalUsers(table: HandlerTable): void {
     type: 'object', description: 'Open My ID in a fresh user home, or resume a selected home (main only).',
     anyOf: [
       { type: 'object', properties: { setup: { type: 'boolean' } }, required: ['setup'], additionalProperties: false },
-      { type: 'object', properties: { profileId, home: { type: ['string', 'null'], minLength: 1, maxLength: 40 } },
+      { type: 'object', properties: { profileId, home: { type: ['string', 'null'], minLength: 1, maxLength: 40 }, setup: { const: true } },
         required: ['profileId', 'home'], additionalProperties: false },
     ],
   } }, (params, ctx) => {
     const host = pickerHost(ctx);
     if (!host.openCompany) throw new WorkforceError('unavailable', 'Open a user in the desktop app.');
-    if ('setup' in params) return host.openCompany({ id: linkHome(host.app, params.setup) });
+    if (!('profileId' in params)) return host.openCompany({ id: linkHome(host.app, params.setup) });
     const id = companyId(params.home);
     if (pickerHome(host.app, params.profileId).home !== id) throw new WorkforceError('not_found', 'Choose a listed user.');
+    if (params.setup) resumeLinkSetup({ ...host.app, dataDir: companyFolder(host.app, id)! }, params.profileId);
     return host.openCompany({ id });
   });
   table.add('localUsers.home', { agent: 'person-secure', secure: true, params: {

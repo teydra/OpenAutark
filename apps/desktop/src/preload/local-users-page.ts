@@ -173,7 +173,7 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
     if (result.view === 'home' && setup && (op === 'select' || op === 'create')) {
       setup = false;
       if (result.name.trim()) return edit('newCompany', result);
-      if (result.resume) return send({ op: 'resume' });
+      if (result.resume) return send({ op: 'resume', setup: true });
     }
     if (result.view === 'list') list(result);
     else if (result.view === 'home') home(result);

@@ -3,11 +3,17 @@
 // request has even begun.
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
+import { readHome, writeHome } from '../../../src/host/user-home.ts';
+import { userHomes } from '../../../src/shared/model/my-id.ts';
+import { listLocalUsers } from '../../../src/runtime/root/local-users.ts';
+import { bound } from '../../../src/runtime/root/person.ts';
+import { linkHome } from '../../../src/runtime/root/profiles.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyId, MyIdEntered, MyIdQr } from '../../../src/shared/model/my-id.ts';
 import { readScan } from '../../../src/shared/person/index.ts';
@@ -55,6 +61,74 @@ test('two PCs, by the calls alone: the number typed on one, the digits on the ot
   assert.deepEqual(await asked(office).then(({ count, kind }) => ({ count, kind })), { count: 1, kind: 'pc' });
   assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
   await both(office, laptop);
+});
+
+test('a PC link draft survives restart privately, rejects late approval after Back, and asks for a real name after linking', async (t) => {
+  const prior = userHomes.on;
+  userHomes.on = true;
+  t.after(() => { userHomes.on = prior; });
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = open(t, root(t), { server, start: { timers: quick } });
+  const nine = await number(office);
+  const at = root(t);
+  const launcher = open(t, at, { seed: TWO });
+  const main: ClientScope = { kind: 'owner', main: true, person: true };
+  const names = () => listLocalUsers(launcher.s.host.app).map(({ name }) => name).sort();
+
+  const draft = (setup: boolean) => {
+    const id = linkHome(launcher.s.host.app, setup);
+    const person = readHome(path.join(at.dir, id))!.user;
+    const restart = () => {
+      const pc = open(t, at, { id, person, seed: TWO, server, start: { timers: quick } });
+      Object.assign(pc.s, { settings: { update: () => {} } });
+      return pc;
+    };
+    return { id, person, restart };
+  };
+
+  const cancelled = draft(true);
+  const old = cancelled.restart();
+  await old.call('myId.connect', { number: nine });
+  const oldDigits = await shows(old);
+  const group = (await asked(office)).entry!.group;
+  assert.deepEqual((await old.call<MyId>('myId.cancel')).home, {});
+  const late = await office.call<MyIdEntered>('myId.enter', { digits: oldDigits, group });
+  assert.ok('no' in late);
+  old.wiring.stop();
+  assert.deepEqual((await cancelled.restart().get()).home, {});
+  assert.deepEqual(names(), ['Test']);
+
+  for (const setup of [false, true]) {
+    const { id, person, restart } = draft(setup);
+    const pc = restart();
+    assert.equal(bound(pc.s.host.app)?.id, person);
+    assert.deepEqual((await pc.get()).home, { begin: 'connect', ...(setup ? { setup: true } : {}) });
+    await pc.call('myId.connect', { number: nine });
+    const digits = await shows(pc);
+    await asked(office);
+    assert.ok('ok' in await office.call<MyIdEntered>('myId.enter', { digits }));
+    await until('the new PC is in My ID', async () => (await pc.get()).is === 'in');
+    assert.deepEqual((await pc.call<MyId>('myId.cancel')).home, { begin: 'connect', needsName: true, ...(setup ? { setup: true } : {}) });
+    const before = await number(pc);
+    pc.wiring.stop();
+    const restarted = restart();
+    assert.equal((await restarted.get()).home?.needsName, true);
+    assert.ok(names().includes(''), 'the confirmed user can reopen the name form');
+    assert.equal((await launcher.call<{ home: string }>('localUsers.home', { profileId: person }, main)).home, id);
+    let reopened: unknown;
+    launcher.s.host.openCompany = async input => { reopened = input; return { ok: true, id: input.id ?? null }; };
+    if (setup) {
+      // A user selected under New company after the earlier add-only launch must retain the new intent.
+      const current = readHome(restarted.dir)!;
+      writeHome(restarted.dir, { user: current.user, begin: 'connect' });
+      await launcher.call('localUsers.link', { profileId: person, home: id, setup: true }, main);
+      assert.deepEqual(reopened, { id });
+    }
+    const made = await restarted.call<MyId>('myId.newUser', { name: setup ? 'Chris' : 'Ada' });
+    assert.deepEqual(made.home, { begin: 'connect', name: setup ? 'Chris' : 'Ada', ...(setup ? { setup: true } : {}) });
+    assert.equal(await number(restarted), before);
+  }
+  assert.deepEqual(names(), ['Ada', 'Chris', 'Test']);
 });
 
 test('a joining PC without the meeting server finds the scanned PC on its own network, as the app is wired', async (t) => {

@@ -264,6 +264,13 @@ test('a fresh link takes only an intent; an existing home reopens only from its 
   assert.deepEqual(await handle({ op: 'resume', home: 'company-2' }), error('invalid'));
   assert.deepEqual(await handle({ op: 'resume' }), { view: 'opened' });
   assert.deepEqual(calls.at(-1)?.params, { profileId: first.id, home: 'company-9' });
+  const [linked] = await list();
+  const read = delay();
+  const selecting = handle({ op: 'select', row: linked.row });
+  read.resolve({ profile: { ...first, name: '' }, companies: [], home: 'company-9' });
+  await selecting;
+  assert.deepEqual(await handle({ op: 'resume', setup: true }), { view: 'opened' });
+  assert.deepEqual(calls.at(-1)?.params, { profileId: first.id, home: 'company-9', setup: true });
   await list();
   assert.deepEqual(await handle({ op: 'link', setup: true }), { view: 'opened' });
   assert.deepEqual(calls.at(-1)?.params, { setup: true });

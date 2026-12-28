@@ -9,7 +9,7 @@ export type PickerAction =
   | { op: 'select'; row: string }
   | { op: 'create'; name: string; photo?: string }
   | { op: 'link'; setup: boolean }
-  | { op: 'resume' }
+  | { op: 'resume'; setup?: true }
   | { op: 'back' }
   | { op: 'refresh' }
   | { op: 'open'; row: string }

@@ -19,7 +19,7 @@ and others can join with their own view. A device means a computer or a phone.
   under **On your other devices**. I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
 - **Another user or a new company.** On a PC press **+** in the profile menu. Choose a user, create one or link
   one with My ID. Adding a user alone creates no company. If they chose **New company**, setup opens for that user
-  as soon as the link is confirmed.
+  after the link is confirmed and the user's own name is saved. A device name is not a person's name.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.

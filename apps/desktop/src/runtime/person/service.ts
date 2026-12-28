@@ -245,10 +245,13 @@ export class MyIdService {
   }
 
   /** With a wait named, take back just that entry. Otherwise end this device's own request, even before its turn. */
-  joinCancel(press: Press, waiting?: string): void {
+  joinCancel(press: Press, waiting?: string): boolean {
     onlyAPress(press);
-    if (waiting !== undefined) return this.#joining.cancelEntry(waiting);
+    if (waiting !== undefined) { this.#joining.cancelEntry(waiting); return true; }
+    // A word already given continues even after restart. Back must not clear its setup intent.
+    if (this.#joining.run.bound || this.#look().joining?.by) return false;
     this.#asked++; this.#joining.run.cancel();
+    return true;
   }
 
   /** Two digits a new device shows, 0-9 (the field turns other scripts' digits into these). */
