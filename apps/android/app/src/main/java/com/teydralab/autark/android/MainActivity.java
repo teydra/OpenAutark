@@ -673,7 +673,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         return "Open company on this phone".equals(action) || "Continue setup".equals(action) ? action : null;
     }
 
-    static int selectedUser() { return Start.selected(); }
+    public static int selectedUser() { return Start.selected(); }
 
     private void selectUser(int slot) {
         if (home == null) return;
