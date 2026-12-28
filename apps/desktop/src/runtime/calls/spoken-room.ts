@@ -1,4 +1,4 @@
-// A direct request to enter a room must not ring a person. Match the entire title,
+// Owns: spoken room matching. A direct request to enter a room must not ring a person. Match the entire title,
 // not the first name that would be enough in a call ("Join Company" may go on).
 import type { CallTarget } from './auto-target.ts';
 import { asDigits } from './spoken-names.ts';

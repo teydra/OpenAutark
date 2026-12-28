@@ -1,15 +1,10 @@
 // After "Hey Autark": call, join, send, note a task, finish, stop, ask back or keep listening.
 // The phone asks at each pause with the words so far and once more after a long silence (`final`).
-// A small model reads the whole sentence, in any language, with this person's chats and open tasks in front of it
-// (spoken-model.ts). Three things never wait for it, because they are sure as they stand: the stop word, the end word as the
-// last one, and an exact name with nothing but a call around it – each also as a recognizer bends it (spoken-words.ts). Without
-// a model these still work, and all other words are kept as a request.
-// What the reading leads to is decided here, not by the model. What is not sure rings nobody: it is asked back, because the
-// wrong phone would ring. Names that sound alike are asked back however sure the model is: the words come from a recognizer,
-// which writes "Tomas" for Thomas and knows no Maier from Meyer, so names are compared by sound (soundOf). The answer to that
-// question is held to the same: "Anna Meyer" still names both, "the second one" or "the one who does the taxes" names one. And a
-// name in it counts by itself only when nothing else was said: "not Thomas" has his name in it too (review of PR 977, 23.12.2026).
-// "Call whom?" – "tell Clara I am late" is no answer but a new wish, and is read as one: Clara is told, her phone does not ring.
+// Stop, the closing word, a clear call and a full meeting title work without the model.
+// Otherwise spoken-model.ts reads the whole sentence with this person's chats and tasks.
+// This code decides what to do. Ask again for sound-alike names even if the model is sure:
+// "Anna Meyer" still names both, "the second one" can name just one. "Not Thomas" is no pick.
+// A correction replaces the question: "Call whom?" – "tell Clara I am late" sends, not rings.
 // A name that nobody said, or that a "no" stands behind, rings only when the model is very sure of it, or is asked back (unheard). Of an
 // order that was taken back nothing is kept as a dictation, neither its reason: "Call Thomas. It is about the offer. No, wait, Clara."
 // A message goes to somebody by itself only when the words write to them, not when they only say that somebody was or should be called
