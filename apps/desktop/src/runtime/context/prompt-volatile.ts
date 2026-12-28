@@ -147,7 +147,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['now', () => nowSection(services, input, zone, labels)],
     ['running-model', () => labels.length ? ['# Running model', ...labels].join('\n') : ''],
     ['split', () => (split ? splitSection(split) : '')], // B-057 S5: who it is, its part, the other parts, its rules
-    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
+    ['call', () => (split ? '' : liveOf(services)?.bridge.section(agent.id, conversationId) ?? '')], // calls rebuilt (P2): "## Live call" – who is in, what was said since my last step
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats

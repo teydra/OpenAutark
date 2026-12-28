@@ -3,7 +3,7 @@
 // Merged into Methods by module augmentation.
 // Owns: these method shapes. Never: behaviour.
 
-import type { AppCallAction, AppCallChoice, AppCallMode, AppCallReport, AppCallResult, AppCallRule } from '../model/app-calls.ts';
+import type { AppCallAction, AppCallChoice, AppCallMode, AppCallReport, AppCallResult, AppCallRule, AppCallTalkAction } from '../model/app-calls.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -25,7 +25,8 @@ declare module '../api/methods.ts' {
     'appCalls.helper': { params: { agentId: string }; result: void };
     /** `title` absent keeps the stored one, '' removes it. */
     'appCalls.set': { params: { app: string; mode: AppCallMode; title?: string }; result: { apps: AppCallRule[] } };
-    /** Answers, declines or ends the call of this meeting on the person's phone. Only one of the meeting's source.can. */
-    'appCalls.act': { params: { meetingId: string; action: AppCallAction }; result: void };
+    /** Answers, declines or ends the call of this meeting on the person's phone. Only one of the meeting's source.can.
+     *  'talk' lets the owner's AI talk on the answered call, 'myself' gives it back (source.talk). */
+    'appCalls.act': { params: { meetingId: string; action: AppCallAction | AppCallTalkAction }; result: void };
   }
 }

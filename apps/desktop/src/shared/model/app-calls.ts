@@ -1,6 +1,6 @@
 // Incoming phone and app calls in Meetings: the report a linked phone sends, the person's switch per app and what can be done
-// with such a call from its meeting. The sound of
-// such a call stays on the phone – Android gives an app no access to it, so nothing here carries audio.
+// with such a call from its meeting. The sound of such a call stays on the phone – Android gives an ordinary app no access to
+// it. The one exception is the owner's AI talking on it through a shell-rights helper (Full access); nothing here carries audio.
 // Owns: these shapes and their limits. Never: behaviour.
 
 export const APP_CALL_MODES = ['off', 'private', 'company', 'agent'] as const;
@@ -18,6 +18,10 @@ export type AppCallState = (typeof APP_CALL_STATES)[number];
 /** What the person can do with a call from its meeting; which of them the phone can say per call (Android's call-style notices). */
 export const APP_CALL_ACTIONS = ['answer', 'decline', 'hangup'] as const;
 export type AppCallAction = (typeof APP_CALL_ACTIONS)[number];
+
+/** On an answered call whose meeting has the owner's chosen agent: let that AI talk on it, or talk oneself again. */
+export const APP_CALL_TALK = ['talk', 'myself'] as const;
+export type AppCallTalkAction = (typeof APP_CALL_TALK)[number];
 
 /** Lengths in characters; `apps`, `callers`: how many are remembered per person. */
 export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50, callers: 50 } as const;
@@ -56,4 +60,4 @@ export interface AppCallRule {
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[] }
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[]; talk?: 'ready' | 'connecting' | 'talking' }

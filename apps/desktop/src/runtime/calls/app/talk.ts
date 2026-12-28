@@ -1,0 +1,144 @@
+// The meeting's AI voice on a phone app call: the voice joins the meeting's call over the Audio Port's own connection logic
+// (in-process: no server, no token, the port's setting stays off), then the phone's sound (line.ts) is joined to it. The voice
+// comes first, so the owner goes on talking until the AI is really there. One at a time.
+// Owns: the pair of connections and their end. Never: whether the AI may talk, or the meeting's lines (meetings.ts).
+
+import type { Lease } from '../../system/supervisor.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import { portLink, type AudioPortDeps, type PortSocket } from '../audio-port/server.ts';
+import { TRANSPORT } from '../voice/engine-choice.ts';
+import { ownerName } from '../voice/outside-leg.ts';
+import type { VoiceCalls } from '../voice/voice-calls.ts';
+import { callAudio, callLineCommand, endHelper, type CallAudio } from './line.ts';
+
+export interface TalkTarget { meetingId: string; deviceId: string; agentId: string; app: string; label: string }
+/** 'talking', 'stopped' (ended while it started) or the one sentence that says what is missing. */
+export type TalkStart = 'talking' | 'stopped' | { why: string };
+
+export type TalkDeps = Pick<AudioPortDeps, 'services' | 'log' | 'realtime' | 'voice' | 'leg'> & {
+  /** Brings the agent into the call: only the posts of an agent that is in are said (live/voice-events.ts). */
+  seat?(callId: string, agentId: string): void;
+  /** How long a ready helper may send nothing (line.ts). */
+  quietMs?: number;
+};
+
+const CANNOT = 'Your AI cannot talk on this call';
+const NO_VOICE = `${CANNOT}: it needs ChatGPT Live or GPT-Live, and neither is free now.`;
+const NO_ACCESS = `${CANNOT}: switch on Full access for this phone (Settings, Devices).`;
+
+/** The client end of a link that lives in this process. */
+class Loop implements PortSocket {
+  readyState = 1;
+  audio: ((pcm: Uint8Array) => void) | undefined;
+  private readonly frame: (frame: { t: string; callId?: string; message?: string; reason?: string }) => void;
+  private readonly listeners: Array<(data: unknown, binary: boolean) => void> = [];
+
+  constructor(frame: Loop['frame']) { this.frame = frame; }
+  on(event: string, listener: (data: unknown, binary: boolean) => void): void { if (event === 'message') this.listeners.push(listener); }
+  send(data: string | Uint8Array): void {
+    if (typeof data === 'string') this.frame(JSON.parse(data));
+    else this.audio?.(data);
+  }
+  close(): void { this.readyState = 3; }
+  /** From this end into the link. */
+  say(frame: object): void { for (const listener of this.listeners) listener(JSON.stringify(frame), false); }
+  hear(pcm: Uint8Array): void { for (const listener of this.listeners) listener(Buffer.from(pcm), true); }
+}
+
+interface Run { meetingId: string; over: boolean; end: () => void }
+
+export class AppCallTalk {
+  private readonly deps: TalkDeps;
+  private run: Run | undefined;
+
+  constructor(deps: TalkDeps) { this.deps = deps; }
+
+  talking(meetingId: string): boolean { return this.run?.meetingId === meetingId; }
+
+  /** `lost` is called once, when it ends without stop() after it was 'talking'. */
+  async start(target: TalkTarget, lost: () => void): Promise<TalkStart> {
+    if (this.run) return { why: `${CANNOT}: it is already talking on another one.` };
+    const s: RuntimeServices = this.deps.services();
+    const voice: VoiceCalls | undefined = this.deps.voice();
+    // any free WebRTC voice does: a caller's voice is picked among those only (voice-calls.ts)
+    if (!voice || !voice.candidates().some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')) return { why: NO_VOICE };
+    const pipe = s.phones?.fullAccessPipe;
+    if (!pipe) return { why: NO_ACCESS };
+    // ADB through the relay is capped per day (phone/app-shell.ts): a call's sound would soon run into it
+    if (s.phones?.relayed?.(target.deviceId)) return { why: `${CANNOT}: your phone needs to be on the same network as this PC.` };
+
+    let lease: Lease | undefined;
+    let early: string | undefined;
+    let audio: CallAudio | undefined;
+    let callId: string | undefined;
+    let live = false;
+    let settle: (why: string | undefined) => void = () => undefined;
+    const attached = new Promise<string | undefined>((resolve) => { settle = resolve; });
+    const run: Run = { meetingId: target.meetingId, over: false, end: () => undefined };
+    const unexpected = () => {
+      if (run.over) return;
+      if (!live) early = `${CANNOT}: the voice closed.`; // nobody stopped it: the meeting says why
+      run.end();
+      if (live) lost();
+    };
+    /** Over before it was 'talking': by stop(), or by itself. */
+    const gone = (): TalkStart => (early ? { why: early } : 'stopped');
+    const loop = new Loop((frame) => {
+      if (frame.t === 'attached') { callId = frame.callId; settle(undefined); }
+      else if (frame.t === 'error') settle(frame.message ?? 'the voice did not start');
+      else if (frame.t === 'ended') { settle(frame.reason ?? 'the voice closed'); unexpected(); }
+    });
+    const link = portLink(loop, { ...this.deps, phoneAudio: true }, () => undefined);
+    run.end = () => {
+      run.over = true;
+      if (this.run === run) this.run = undefined;
+      settle(undefined); // first: the link's own 'ended' below is no refusal
+      if (audio) audio.close();
+      else if (lease) endHelper(lease); // still starting: it must not outlive what stopped it
+      loop.audio = undefined;
+      loop.say({ t: 'end' });
+      link.close('ended');
+    };
+    this.run = run;
+    const fail = (why: string): TalkStart => {
+      if (run.over) return gone();
+      run.end();
+      return { why };
+    };
+
+    const label = target.label.replace(/[^\w .+()-]/g, '').trim().slice(0, 40) || 'app';
+    // the error is settled before the link's own 'ended' can reach unexpected(): fail() then says why
+    loop.say({ t: 'attach', chatId: target.meetingId, source: `caller:${label}` });
+    const refused = await attached;
+    if (refused !== undefined) return run.over ? { why: `${CANNOT}: ${refused}` } : fail(`${CANNOT}: ${refused}`);
+    if (run.over) return gone();
+
+    try {
+      this.deps.seat?.(callId!, target.agentId); // before the phone's sound is joined: what the agent posts from here on is said
+      const opened = await pipe(target.deviceId, callLineCommand(target.app));
+      if (run.over) { if (opened.lease) endHelper(opened.lease); return gone(); }
+      if (!opened.lease) return fail(opened.why ? `${CANNOT}: ${opened.why}` : NO_ACCESS);
+      lease = opened.lease;
+      const started = await callAudio(lease, undefined, this.deps.quietMs);
+      if (run.over) { started.close(); return gone(); }
+      audio = started;
+    } catch (error) {
+      const said = error instanceof Error ? error.message : String(error);
+      return fail(`${CANNOT}: ${said.replace(/\.$/, '')}.`);
+    }
+    live = true;
+    audio.onAudio((pcm) => loop.hear(pcm));
+    loop.audio = (pcm) => audio.write(pcm);
+    void audio.over.then(unexpected);
+    try {
+      voice.sessionOf(callId!)?.tell(`Say first, in one short sentence, that you are ${ownerName(s)}'s AI assistant, then ask how you can help.`);
+    } catch { /* the call ends: its 'ended' frame says so */ }
+    return 'talking';
+  }
+
+  /** Ends the helper and the voice's call at once; the phone's own call goes on. */
+  stop(meetingId?: string): void {
+    const run = this.run;
+    if (run && (meetingId === undefined || run.meetingId === meetingId)) run.end();
+  }
+}

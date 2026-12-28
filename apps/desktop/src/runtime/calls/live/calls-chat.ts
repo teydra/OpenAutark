@@ -106,11 +106,12 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
  * (settings.room) or the standing "Calls" chat: yes, and they become a member (quietly). A group or a 1:1 they are not in:
  * no – a group's members add them first. Another human with devices of their own needs scoped person support (not built).
  */
-export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID): string | undefined {
+export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID, phoneAudio?: boolean): string | undefined {
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return undefined; // the call log says not_found
   // A private phone call's meeting holds no live call here: a live call's lines reach its agents' other turns (live/bridge.ts).
-  if (isPrivatePhoneCall(chat.settings)) return 'this is a phone call, its sound stays on the phone';
+  // `phoneAudio`: the one exception, the owner's AI on their own app call (app/talk.ts; bridge.ts keeps its lines in that chat).
+  if (!phoneAudio && isPrivatePhoneCall(chat.settings)) return 'this is a phone call, its sound stays on the phone';
   const members = quiet(() => services.chats.members(conversationId), []);
   // By the person, not by the row: a `human` row of another CEO's meeting is not this PC's person.
   if (isRestricted(chat.settings)) return invited(services, chat.settings, members, personId) ? undefined : 'this meeting is for invited people only';

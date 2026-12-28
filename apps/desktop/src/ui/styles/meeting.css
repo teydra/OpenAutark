@@ -141,10 +141,14 @@
 .meeting-bar > strong { margin-left: 6px; font-weight: 700; }
 
 /* a phone or app call's own buttons in its meeting (meeting/AppCallBar.tsx) */
-.app-call-bar { display: flex; justify-content: center; flex: none; gap: 10px; padding: 8px 12px; }
+.app-call-bar { display: flex; flex-wrap: wrap; justify-content: center; flex: none; gap: 10px; padding: 8px 12px; }
+.app-call-wait { flex-basis: 100%; text-align: center; font-size: 13px; color: var(--muted); }
 .app-call-bar > button { min-width: 112px; min-height: 40px; border: 0; border-radius: 20px; background: var(--danger); color: var(--call-on-fill); font: inherit; font-weight: 600; cursor: pointer; }
 .app-call-bar > .app-call-answer { background: var(--success); color: var(--call-main-ink); }
+.app-call-bar > .app-call-talk, .app-call-bar > .app-call-myself { background: var(--text); color: var(--surface); }
 .app-call-bar > button:disabled { opacity: 0.6; cursor: default; }
+/* the call's own lines say where the sound goes: all their words, also on a phone */
+.chat-column:has(> .app-call-bar) .status-line:not(.toggle) > span { overflow: visible; white-space: normal; }
 
 /* ---------------------------------------------------------------- the Meetings page */
 .meeting-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 10px 4px; }

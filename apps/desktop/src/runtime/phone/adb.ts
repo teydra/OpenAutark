@@ -324,6 +324,16 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return { sdk, lease: supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'], leavesServer: true }) };
   }
 
+  /** One command on this phone that stays open with its pipes, binary-safe (an app call's sound, calls/app/line.ts). It ends with its adb process. */
+  async shellPipe(serial: string, command: string): Promise<Lease> {
+    const { supervisor } = this.deps;
+    if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
+    const device = await this.pick(serial);
+    const adb = await this.adb.path();
+    if (!adb) throw new WorkforceError('unavailable', 'adb is not on this PC any more.');
+    return supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'], leavesServer: true });
+  }
+
   // ------------------------------------------------------------------ internals
 
   /** A stopped step sends nothing more. One that goes to `device` keeps the run's hold on it (adb-relock.ts). */
