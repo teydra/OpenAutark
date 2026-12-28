@@ -3,7 +3,7 @@ package com.teydralab.autark.android.phonepc;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
-import com.teydralab.autark.android.person.Start;
+import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.io.IOException;
@@ -97,7 +97,7 @@ public final class PhonePc {
     /** Called only after confirmation. Persist identity before publishing the slot. A torn reservation is never reused. */
     public static synchronized boolean prepare(Context c, int user, String name, String company) {
         pairing = null;
-        if (user != Start.selected() || creation(c, user) == null) return false;
+        if (user != MainActivity.selectedUser() || creation(c, user) == null) return false;
         HostedPc existing = resume(c, user);
         if (existing != null) {
             if (!company.isEmpty()) return false; // a stale New company page must not open another one
@@ -110,15 +110,15 @@ public final class PhonePc {
         return pairing != null;
     }
 
-    public static String offer(Context c, boolean adding) { return creation(c, Start.selected()); }
+    public static String offer(Context c, boolean adding) { return creation(c, MainActivity.selectedUser()); }
     public static void ask(Activity activity, Runnable yes) {
-        HostedPc p = resume(activity, Start.selected());
+        HostedPc p = resume(activity, MainActivity.selectedUser());
         if (p != null && OwnStart.here(p.prefs(activity))) { yes.run(); return; }
         OwnStart.ask(activity, HostedPc.FETCH_MB, HostedPc.KEEP_MB, yes);
     }
     public static PhoneConnection.Pairing own(Context c, Consumer<PhoneConnection.Paired> done) {
         HostedPc p = pairing;
-        if (p == null || p != resume(c, Start.selected())) {
+        if (p == null || p != resume(c, MainActivity.selectedUser())) {
             HostedPc.MAIN.post(() -> done.accept(null));
             return new PhoneConnection.Pairing();
         }
@@ -132,7 +132,7 @@ public final class PhonePc {
     public static void added(Context c, String id, PhoneConnection.Paired paired) {
         HostedPc p = pairing;
         pairing = null;
-        if (p != null && p.prefs(c).getInt(USER, p.id == 0 ? 0 : -1) == Start.selected()) p.own.added(c, id, paired);
+        if (p != null && p.prefs(c).getInt(USER, p.id == 0 ? 0 : -1) == MainActivity.selectedUser()) p.own.added(c, id, paired);
     }
 
     public static void listen(Runnable listener) { ear = listener; }
