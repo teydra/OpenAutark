@@ -101,14 +101,14 @@ export const release = {
       "sizeMb": 134
     },
     "android": {
-      "version": "0.3.75",
-      "date": "2026-12-22",
-      "sizeMb": 7
+      "version": "0.3.76",
+      "date": "2026-12-28",
+      "sizeMb": 16
     },
     "androidFull": {
-      "version": "0.3.75",
-      "date": "2026-12-22",
-      "sizeMb": 7
+      "version": "0.3.76",
+      "date": "2026-12-28",
+      "sizeMb": 16
     }
   },
 };
