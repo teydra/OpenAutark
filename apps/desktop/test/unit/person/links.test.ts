@@ -224,6 +224,33 @@ test('a removed device that was off for months hears it, also through one that h
   assert.deepEqual(a.links.pins().map(({ pub }) => pub).includes(phone.me), false, 'nobody has to tell it again');
 });
 
+test('the laptop tells first, then the office that removed the phone: both hear it, and the phone stays out', async (t) => {
+  const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
+  const at = net();
+  const [a, b, p] = [site(t, at, office), site(t, at, laptop), site(t, at, phone)];
+  for (const one of [a, b, p]) one.links.reach();
+  await at.pass(MINUTE);
+  assert.ok(p.links.online(office.me) && p.links.online(laptop.me));
+
+  removes(office, phone.me);
+  laptop.speaker.take(office.me, list(office));
+  b.links.tell();
+  await at.pass(1_000);
+  assert.equal(phone.is, 'out');
+  assert.ok(b.notes.read().told[phone.me]);
+  assert.equal(a.notes.read().told[phone.me], undefined);
+  const held = list(phone);
+  a.links.tell();
+  await at.pass(1_000);
+  assert.ok(a.notes.read().told[phone.me], 'the one that removed it hears it too');
+  for (const one of [a, b]) {
+    assert.equal(one.pc.speaker.trusts(phone.me), false);
+    assert.ok(!one.links.pins().some(({ pub }) => pub === phone.me));
+  }
+  assert.ok(a.links.online(laptop.me));
+  assert.deepEqual([phone.is, list(phone), p.seen.ends, p.links.pins()], ['out', held, 1, []]);
+});
+
 /** The office removes the phone and never answers its last word. The phone has a line to the laptop as well. */
 async function unanswered(t: TestContext) {
   const { office, laptop, phone } = await people(t, ['office'], ['laptop', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'phone', Pc>;
@@ -244,13 +271,13 @@ async function unanswered(t: TestContext) {
   line.channel.send(says);
   await at.pass(1_000);
   assert.deepEqual([phone.is, line.heard.at(-1)?.t], ['out', 'heard']);
-  return { at, office, laptop, phone, p, remover, line, says };
+  return { at, office, laptop, phone, b, p, remover, line, says };
 }
 
-test('the line with a removed device\'s last word stands until the other side closes it, for ten seconds at most', async (t) => {
+test('the lines on which a removed device has its last word stand until the other side closes them, for ten seconds at most', async (t) => {
   const { at, laptop, office, p, remover, line } = await unanswered(t);
-  assert.deepEqual([line.closed(), p.links.online(laptop.me), p.seen.ends], [false, false, 0], 'that one line stands, every other one ended at once');
-  assert.deepEqual([p.links.pins().map(({ pub }) => pub), p.links.known()], [[office.me], []], 'the way to it stays, and it looks for nobody');
+  assert.deepEqual([line.closed(), p.links.online(laptop.me), p.seen.ends], [false, true, 0], 'and the one to the laptop, which has not said it yet');
+  assert.deepEqual([p.links.pins().map(({ pub }) => pub).sort(), p.links.known()], [[laptop.me, office.me].sort(), []], 'the way to both stays, and it looks for nobody');
   assert.equal(await remover.open(p.pc), undefined, 'no other line');
   await at.pass(LAST_MS - 2_000);
   assert.deepEqual([line.closed(), p.seen.ends], [false, 0]);
@@ -262,7 +289,36 @@ test('the line with a removed device\'s last word stands until the other side cl
   const other = await unanswered(t);
   other.line.channel.close();
   await other.at.settle();
-  assert.equal(other.p.seen.ends, 1, 'closed by the other side: done at once');
+  assert.equal(other.p.seen.ends, 0, 'the laptop still has to hear it');
+  other.laptop.speaker.take(other.office.me, list(other.office));
+  other.b.links.tell();
+  await other.at.pass(1_000);
+  assert.equal(other.p.seen.ends, 1, 'closed by the other sides: done at once');
+
+  const gone = await unanswered(t);
+  gone.line.channel.close();
+  await gone.at.settle();
+  assert.equal(gone.p.seen.ends, 0, 'one more line stands');
+  gone.b.links.stop();
+  await gone.at.settle();
+  assert.equal(gone.p.seen.ends, 1, 'the laptop closes without a word: done at once, too');
+});
+
+test('a removed device tells every device it has a line to that it heard it, not only the first one, and none looks for it any more', async (t) => {
+  const { office, laptop, tablet, phone } = await people(t, ['office'], ['laptop', 'office'], ['tablet', 'office'], ['phone', 'office']) as Record<'office' | 'laptop' | 'tablet' | 'phone', Pc>;
+  const at = net();
+  const [a, b, c, p] = [site(t, at, office), site(t, at, laptop), site(t, at, tablet), site(t, at, phone)];
+  for (const { links } of [a, b, c, p]) links.reach();
+  await at.pass(3 * MINUTE);
+  for (const { me } of [office, laptop, tablet]) assert.ok(p.links.online(me));
+  removes(office, phone.me);
+  a.links.tell();
+  await at.pass(LAST_MS / 2);
+  assert.deepEqual([phone.is, p.seen.ends, p.links.pins()], ['out', 1, []], 'it was done before its time was over');
+  for (const one of [a, b, c]) {
+    assert.ok(one.notes.read().told[phone.me], 'this one heard that it knows');
+    assert.ok(!one.links.pins().some(({ pub }) => pub === phone.me), 'nobody has to tell it again');
+  }
 });
 
 test('a removed device says nothing after its last word, and nothing it hears then counts', async (t) => {

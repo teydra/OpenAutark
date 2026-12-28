@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
 import { cardOf, Notes, plain } from '../../../src/runtime/person/notes.ts';
+import { Speaker } from '../../../src/runtime/person/speaker.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import { ANNA, open, root, TWO } from './app.ts';
 import { comesIn, home, press, until, type Home } from './homes.ts';
@@ -234,6 +235,47 @@ test('a device that is not alone says "ask" and begins nothing until the person 
   assert.equal(office.pc.is, 'none');
   assert.equal((await office.service.first({}, press())).is, 'in');
   await assert.rejects(office.service.first({}, press()), /already has a My ID/); // a second tap makes no second one
+});
+
+test('a busy PC or a key that cannot be made never makes a device leave', async (t) => {
+  const at = await meetingServer(t);
+  const [office, laptop] = [await home(t, 'Office', at), await home(t, 'Laptop', at)];
+  await office.service.start();
+  const number = await numberOf(office);
+  await comesIn(laptop, office);
+  await until('a line between them', async () => (await laptop.get()).devices.some(({ online }) => online)
+    && (await office.get()).devices.some(({ online }) => online));
+  const before = record(laptop);
+  const lock = laptop.pc.store.beginning();
+  try {
+    await assert.rejects(laptop.service.first({ instead: true }, press()), /Try again/);
+    assert.ok(record(laptop) === before);
+  } finally { lock.release(); }
+  t.mock.method(Speaker.prototype, 'prepareBeginning', async () => { throw new Error('Cannot make a key'); }, { times: 1 });
+  await assert.rejects(laptop.service.first({ instead: true }, press()), /Cannot make a key/);
+  assert.ok(record(laptop) === before);
+  assert.equal(await numberOf(laptop), number);
+  for (const app of [office, laptop]) {
+    const { devices } = await app.get();
+    assert.equal(devices.length, 2);
+    assert.ok(devices.every(({ left }) => !left));
+    assert.ok(devices.some(({ online }) => online));
+  }
+  assert.equal(at.records.size, 1);
+});
+
+test('a first start by itself backs off for the same lock as a press', async (t) => {
+  const at = await meetingServer(t);
+  const office = await home(t, 'Office', at);
+  const lock = office.pc.store.beginning();
+  try {
+    await office.service.start();
+    assert.equal(office.pc.is, 'none');
+    assert.equal(at.records.size, 0);
+  } finally { lock.release(); }
+  await office.service.start();
+  assert.ok(await numberOf(office));
+  assert.equal(at.records.size, 1);
 });
 
 test('"Use another My ID" as a first device: it leaves, the others keep it with Remove, and both have a number', async (t) => {

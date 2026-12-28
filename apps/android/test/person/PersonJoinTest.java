@@ -49,7 +49,8 @@ public class PersonJoinTest {
         tests.put("the device that let it in goes off before the list came: the phone is in once it is back, listed once", PersonJoinTest::goesOff);
         tests.put("the device never got the last word: the phone says that it is not in, and the next request brings it in", PersonJoinTest::neverCame);
         tests.put("the key store is shut at the start after it was let in: it waits and comes in with the same key", PersonJoinTest::shut);
-        tests.put("the disk is full at the moment of the last word: that word does not go out, and later it does", PersonJoinTest::fullDisk);
+        tests.put("the disk is full before the digits are typed: nothing is looked at, and later it comes in", PersonJoinTest::fullDisk);
+        tests.put("only the list cannot be written at the moment of the last word: that word does not go out, and later it does", PersonJoinTest::fullForTheWord);
         tests.put("killed at every step of joining: it is in after one more request at most, listed once", PersonJoinTest::killed);
         tests.put("the other own devices learn of it by the way that brought it in", PersonJoinTest::introduced);
         tests.put("it came in through a device that was out already: it hears so from the others", PersonJoinTest::throughRemoved);
@@ -469,10 +470,27 @@ public class PersonJoinTest {
         Play play = new Play(1).types();
         play.phone.phone.disk.full = true;
         play.lets(0);
+        equal("late", play.stop(), "it says that it did not work");
+        check(!play.heard(0, "end"), "no digits are looked at while a wrong try could not be written down");
         play.world.later(MINUTE);
-        check(!play.heard(0, "join"), "a word that is not written stays here");
         play.isOut("ask");
         play.phone.phone.disk.full = false;
+        play.types();
+        play.lets(0);
+        play.isIn();
+    }
+
+    private static void fullForTheWord() {
+        Play play = new Play(1).types();
+        play.phone.phone.disk.stuck = PersonRecord.FILE;
+        play.lets(0);
+        check(play.heard(0, "end"), "the digits were right");
+        check(!play.heard(0, "join"), "a word that is not written stays here");
+        equal("cancelled", play.old[0].last().end, "the other device does not wait for it");
+        equal("late", play.stop(), "it says that it did not work");
+        play.world.later(MINUTE);
+        play.isOut("ask");
+        play.phone.phone.disk.stuck = null;
         play.types();
         play.lets(0);
         play.isIn();

@@ -32,8 +32,8 @@ const NO: Record<Extract<AgentEntered, { no: string }>['no'], string> = {
   typed: 'The last numbers an agent passed on were wrong.',
   unsaid: ASK,
   none: 'No device is asking here right now. The person enters their My ID on the new device, or taps New numbers there, and says the two numbers it shows.',
-  full: 'Too many devices are asking, so numbers count for none of them now. The person puts both devices on the same Wi-Fi, opens the QR code under My ID and scans it with the new device, or tries again in 5 minutes.',
-  scan: 'Numbers do not count right now. The person opens the QR code under My ID and scans it with the new device, or tries again in 5 minutes.',
+  full: 'Too many devices are asking, so numbers count for none of them now. The person puts both devices on the same Wi-Fi, or tries again in 5 minutes.',
+  scan: 'That did not work. The person taps New numbers on the new device. If it fails again, they wait 5 minutes.',
 };
 
 function asking({ asking: now }: MyId, onlyTyped: boolean) {

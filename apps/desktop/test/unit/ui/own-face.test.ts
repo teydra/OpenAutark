@@ -29,7 +29,8 @@ const STUBS: Record<string, string> = {
   'lib/dialog.tsx': 'export const Dialog = () => null; export const DialogActions = () => null;',
   'lib/field/pick-files.ts': 'export const pickFiles = async () => [];',
   'lib/toasts.ts': 'export const toastError = () => {};',
-  'settings/connect-text.ts': `export const FIND_CODE_HINT = ''; export const readCode = () => ''; export const typedCode = () => '';`,
+  'settings/connect-text.ts': `export const findCodeHint = () => ''; export const readCode = () => ''; export const typedCode = () => '';`,
+  'shell/my-id/door.ts': 'export const myIdHere = () => false;',
   'settings/settings-lists.ts': `import { signal } from '@preact/signals';
     export const companyList = { items: signal([]), reload: () => { lab.reloads++; }, use() {} };`,
 };

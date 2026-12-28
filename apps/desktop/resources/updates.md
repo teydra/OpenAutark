@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.4
+- My ID now stands in the profile menu, on PC and phone: a small QR code with the number, right under your name. Tap it to see it large and to copy the number. With it your other phone or PC opens the company that is open right now. Settings › Devices now shows only your devices, who asks to join and the join code; the Company ID for new people is in Settings › Team under +. What a phone shows comes from the PC it is connected to: while that PC has an older version, both codes still stand in Settings › Devices, on the PC and on the phone. Nothing to repair.
+
 ## 0.3.77-beta.3
 - Spaces: you can now create, rename and archive one yourself, on PC and phone, in Settings › Team. Before, only an agent could. Other agents can't search work from chats started in a private space; older chats stay searchable. An agent's page has a new row, Space, to move it. An archived space can't be brought back; its agents keep working. Nothing to repair.
 - Invited people get one silent “Meeting started · Join” notice when a meeting starts. Tapping it opens the meeting; the microphone stays off until you join. Update all linked PCs and phones. Nothing to repair.

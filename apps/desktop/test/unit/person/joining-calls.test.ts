@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
@@ -54,6 +55,26 @@ test('two PCs, by the calls alone: the number typed on one, the digits on the ot
   assert.deepEqual(await asked(office).then(({ count, kind }) => ({ count, kind })), { count: 1, kind: 'pc' });
   assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
   await both(office, laptop);
+});
+
+test('a joining PC without the meeting server finds the scanned PC on its own network, as the app is wired', async (t) => {
+  // The search has its real time: the quick clock would cut the connection itself short.
+  const net = { timers: realTimers, port: 47_930, may: () => Promise.resolve(true), targets: () => ['127.0.0.2', '127.0.0.3'] };
+  const server = await meetingServer(t, { limits: LIMITS });
+  const office = open(t, root(t), { seed: ONE, server, start: { timers: quick, near: { ...net, bind: '127.0.0.2' } } });
+  await number(office);
+  const url = await until('a code that says where it listens', async () => {
+    const shown = await office.call<MyIdQr>('myId.qr', { size: 'large' });
+    return readScan(shown.url)?.at.length ? shown.url : undefined;
+  });
+  const laptop = open(t, root(t), { seed: TWO, start: { timers: quick, near: { ...net, bind: '127.0.0.3' } } }); // no server for this one
+  await laptop.call('myId.connect', { url });
+  const digits = await shows(laptop);
+  assert.equal((await asked(office)).scanned, true);
+  assert.deepEqual(await office.call<MyIdEntered>('myId.enter', { digits }), { ok: true, device: 'Tower' });
+  await until('the new one is in', async () => { const { is, joining } = await mine(laptop); return is === 'in' && !joining; });
+  assert.deepEqual(await devices(laptop), await devices(office));
+  assert.equal((await devices(laptop)).length, 2);
 });
 
 test('the answering window can take back a wait; an old press does not follow a scan', async (t) => {

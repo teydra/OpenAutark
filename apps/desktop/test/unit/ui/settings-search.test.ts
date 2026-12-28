@@ -118,6 +118,13 @@ test('F20: a space\'s name finds Team, also in a search before the Team page was
   assert.deepEqual(ids(searchSections('allotment', SECTIONS, settingsWords.value)), ['team']);
 });
 
+test('"my id" finds the Devices page only while that page leads to it; once My ID is in the profile menu nothing in Settings does', () => {
+  assert.deepEqual(ids(searchSections('my id', SECTIONS, {})), [], 'no fixed keyword');
+  assert.ok(ids(searchSections('my id', SECTIONS, settingsWords.value)).includes('devices'), 'this page has no My ID of its own, so Devices says where it stands');
+  assert.ok(ids(searchSections('company id', SECTIONS, {})).includes('team'), 'the Company ID stands under Team');
+  assert.match(readFileSync(path.join(SRC, 'settings/settings-words.ts'), 'utf8'), /myIdHere\(\) \? \[\] : \['my id'\]/);
+});
+
 test('Models offers no choice of the model for work or for decisions (owner 18.12.2026): the app picks both itself', () => {
   const page = readFileSync(path.join(SRC, 'settings/Settings.tsx'), 'utf8');
   const areas = [...page.matchAll(/title: '([^']+)', uses: \[([^\]]*)\]/g)].map((match) => [match[1]!, [...match[2]!.matchAll(/'([^']+)'/g)].map((use) => use[1]!)] as const);

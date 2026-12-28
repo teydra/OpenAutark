@@ -12,11 +12,11 @@
 // "Delete from this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
-import type { FolderMember, FolderVersion, FolderView } from '../../shared/model/folders.ts';
 import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device, type DeviceElsewhere } from '../../shared/model/devices.ts';
 import { codeDigits, validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
+import { isPersonNumber } from '../../shared/person/proof.ts';
 import { SCAN_START } from '../../shared/person/scan-code.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import { pairText, readPairCode } from '../../shared/company/codes.ts';
@@ -43,12 +43,17 @@ export function typedCode(value: string): string {
 /** The code a person's own device shows for a new device of theirs (My ID): it is scanned there and joins no company. */
 const MY_ID_CODE = 'This code belongs to a My ID.';
 
+/** The same on a device whose My ID stands in the profile menu (`inMenu`, my-id/door.ts myIdHere): nothing here speaks of it. */
+const NO_COMPANY_CODE = 'This is not the code of a company.';
+/** A person's own number typed there: it joins no company, the profile menu is where it goes. */
+const MY_ID_NUMBER = 'This is a My ID, not the code of a company. Use it under My ID in the profile menu.';
+
 /**
  * What the field holds: `code` once it is whole, as it is sent – the 9 digits, typed in groups (spaces or dashes), or the
  * QR's link when it names the company; `problem` when it cannot be one (nothing while it is incomplete).
  */
-export function readCode(value: string): { code?: string; problem?: string } {
-  if (value.trim().startsWith(SCAN_START)) return { problem: MY_ID_CODE };
+export function readCode(value: string, inMenu = false): { code?: string; problem?: string } {
+  if (value.trim().startsWith(SCAN_START)) return { problem: inMenu ? NO_COMPANY_CODE : MY_ID_CODE };
   if (/\/pair\b/.test(value)) {
     try { return { code: pairText(readPairCode(value)) }; } catch (error) { return { problem: (error as Error).message }; }
   }
@@ -56,25 +61,30 @@ export function readCode(value: string): { code?: string; problem?: string } {
   if (!/^\d*$/.test(digits)) return { problem: 'A code has 9 digits – or paste the link of its QR' };
   if (digits.length < 9) return {};
   if (digits.length > 9) return { problem: 'A code has 9 digits' };
-  return validRemoteId(digits) ? { code: digits } : { problem: 'A digit is off – check the code' };
+  if (validRemoteId(digits)) return { code: digits };
+  return { problem: inMenu && isPersonNumber(digits) ? MY_ID_NUMBER : 'A digit is off – check the code' };
 }
 
 /** "+" › Connect to an existing company (shell/LocalProfile.tsx): where the code to type stands. */
-export const FIND_CODE_HINT = 'It stands in Settings › Devices on a device of that company. The link of its QR works too.';
+export const FIND_CODE_HINT = 'On a device of that company: My ID in the profile menu, Company ID under Team, +. Older versions: Settings › Devices.';
+/** The same with My ID in the profile menu: that one joins no company. */
+export const findCodeHint = (inMenu: boolean): string => (inMenu ? 'On a device of that company: Company ID under Team, +. Older versions: Settings › Devices.' : FIND_CODE_HINT);
 /** The "Enter a code" row's hint while nothing runs. */
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
+/** The same with My ID in the profile menu. The field takes every code it took before, also the one an older device shows. */
+export const enterCodeHint = (inMenu: boolean): string => (inMenu ? 'The code a device of that company shows' : ENTER_CODE_HINT);
 
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
 export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
-/** Settings › Devices: these codes are for others; entering one is elsewhere. */
-export const OWN_CODES_HINT = 'These are the codes of this company, for others to enter. To connect to another company, click + in the profile menu.';
-/** What the two IDs are, in one line each place that shows them: Devices, Team's "+" and a person's "Add a device". */
-export const IDS_HELP = 'Company ID is for new people. My ID is for more devices of the same person.';
+/** Settings › Devices, "Add a device": where the code for it stands. */
+export const ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu';
+export const ADD_PERSON_HINT = 'A new person joins with the Company ID: Settings › Team, Add a person';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
 export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it with the code it shows.';
 export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
 export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
+export const teamAddHelp = (inMenu: boolean): string => (inMenu ? 'New people join with the Company ID (+). Everyone adds their own devices in their profile menu.' : TEAM_ADD_HELP);
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
 // ------------------------------------------------------------------ join codes (2.1.87, InviteRows.tsx)
@@ -121,18 +131,18 @@ export interface JoinLine {
 }
 
 /** "Dojo" or "Dojo as a device of Anna" – what the code joins, as the answering device named it. */
-function joins(out: Pick<RemoteOutgoing, 'kind' | 'company' | 'person'>): string {
+function joins(out: Pick<RemoteOutgoing, 'kind' | 'company' | 'person'>, inMenu: boolean): string {
   const company = out.company?.trim() || 'the company';
-  return out.kind === 'personal' ? `${company} as a device of ${out.person?.trim() || 'the person whose My ID you entered'}` : company;
+  return out.kind === 'personal' ? `${company} as a device of ${out.person?.trim() || `the person whose ${inMenu ? 'code' : 'My ID'} you entered`}` : company;
 }
 
 const because = (reason: string | undefined): string => (reason?.trim() ? `: ${reason.trim()}` : '');
 /** A reason's first sentence says what happened, the rest what to do. */
 const twoParts = (reason: string | undefined): string[] => /^(.+?)\. ([A-Z].*)$/s.exec(reason?.trim() ?? '')?.slice(1) ?? [];
 
-export function joinLine(out: RemoteOutgoing): JoinLine {
+export function joinLine(out: RemoteOutgoing, inMenu = false): JoinLine {
   switch (out.status) {
-    case 'confirm': return { title: `An agent asks to join ${joins(out)} with this device`, hint: 'Say yes only if this device should join – the code shows after it', act: 'confirm' };
+    case 'confirm': return { title: `An agent asks to join ${joins(out, inMenu)} with this device`, hint: 'Say yes only if this device should join – the code shows after it', act: 'confirm' };
     case 'waiting': return out.check ? {
       title: 'Which code does your other device show?',
       hint: 'Type the 4 digits you see there. Does it ask for a code instead, or show none? Then cancel and scan the QR code.',
@@ -140,18 +150,18 @@ export function joinLine(out: RemoteOutgoing): JoinLine {
     } : out.types && codeDigits(out.code).length === 8 ? {
       title: 'Type this code on your other device', hint: 'There, open Settings › Devices and type it beside this device', code: out.code, act: 'cancel',
     } : {
-      title: out.code && out.types ? `Type this code on ${out.name}` : out.kind ? `Joining ${joins(out)}` : `Looking for ${groupDigits(out.typed)}…`,
-      hint: out.invite ? 'Joining with a join code – nobody needs to accept' : out.code ? out.types ? `Joining ${joins(out)}` : `Now press Accept on ${out.name} where it shows this code` : 'Asking a device of the company…',
+      title: out.code && out.types ? `Type this code on ${out.name}` : out.kind ? `Joining ${joins(out, inMenu)}` : `Looking for ${groupDigits(out.typed)}…`,
+      hint: out.invite ? 'Joining with a join code – nobody needs to accept' : out.code ? out.types ? `Joining ${joins(out, inMenu)}` : `Now press Accept on ${out.name} where it shows this code` : 'Asking a device of the company…',
       ...(out.code ? { code: out.code } : {}), act: 'cancel',
     };
-    case 'accepted': return { title: `Joined ${joins(out)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
+    case 'accepted': return { title: `Joined ${joins(out, inMenu)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
     case 'declined': {
       const [what = '', then] = twoParts(out.reason);
       if (what.startsWith('The other device did not accept')) return { title: what, hint: then ?? '', tone: 'error', act: 'close' }; // this device's own words
       return { title: `Not accepted${because(out.reason)}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };
     }
     case 'expired': return { title: out.reason?.trim() || 'Nobody accepted in time', hint: 'Enter the code again and accept within a few minutes', tone: 'error', act: 'close' };
-    case 'cancelled': return { title: 'Cancelled', hint: ENTER_CODE_HINT, act: 'close' };
+    case 'cancelled': return { title: 'Cancelled', hint: enterCodeHint(inMenu), act: 'close' };
     default: {
       const [what, then] = twoParts(out.reason);
       return { title: `Could not join${because(what ?? out.reason)}`, hint: then ?? 'Check the code, and that a device of the company is on', tone: 'error', act: 'close' };
@@ -191,8 +201,10 @@ export function acceptDeviceLine(request: { name: string; user?: { name: string 
 /** In Accept's place while a Company ID join names nobody (2.1.83): the joining device picks its person first. */
 export const waitsForNameLine = (device: string): string => `${device.trim() || 'That device'} has not said who joins yet. On it, pick a person under Join as or type a new name – then accept here.`;
 
-/** Under Accept when a phone came with the Company ID: it makes a new person, the own phone takes the other code. */
+/** Under Accept when a phone came with the Company ID: it makes a new person, the own phone is added another way. */
 export const OWN_PHONE_HINT = 'Your own phone? Decline and scan My ID on it instead – it then uses your account.';
+/** The same where My ID stands in the profile menu (`inMenu`, as teamAddHelp). */
+export const ownPhoneHint = (inMenu: boolean): string => (inMenu ? 'Your own phone? Decline, and add it as another device of yours instead – it then uses your account.' : OWN_PHONE_HINT);
 
 /** Under Accept when a Company ID join named someone who is in the company already: the name is only that device's word. */
 export const existingPersonHint = (name: string): string => `It then opens everything ${name.trim()} can open here. Accept only if it is ${name.trim()}’s device.`;
@@ -385,64 +397,3 @@ export function linkHint(device: Pick<Device, 'kind' | 'status' | 'link'>, now =
   const time = link.rttMs < 1000 ? `${link.rttMs} ms` : `${(link.rttMs / 1000).toFixed(1)} s`;
   return link.slow ? `Slow connection · ${time}` : time;
 }
-
-// ---------------------------------------------------------------- synced folders (SyncedFolders.tsx)
-
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-/** A state in a word or two, with the dot that goes with it (settings.css .dot). */
-export interface FolderState { dot: 'online' | 'connecting' | 'pairing' | 'offline'; text: string }
-
-/** How one device's copy stands. Only what is known is said: of a device that is away nobody knows what changed on it. */
-export function memberState({ online, hold, reading, waiting, stuck }: FolderMember): FolderState {
-  if (!online) return { dot: 'offline', text: 'Offline' };
-  if (hold) return { dot: 'pairing', text: 'Paused' };
-  if (reading !== undefined) return { dot: 'connecting', text: reading ? `Reading ${count(reading, 'file', 'files')}` : 'Getting ready' };
-  if (waiting && stuck && stuck.files >= waiting) return { dot: 'pairing', text: count(waiting, 'file waits', 'files wait') };
-  return waiting ? { dot: 'connecting', text: `${count(waiting, 'file', 'files')} to come` } : { dot: 'online', text: 'Up to date' };
-}
-
-/** What a device's row says under its path: why it is paused, why something does not come (unless a file's own row says it: `named`), what cannot travel from it. */
-export function memberNote({ online, hold, waiting, stuck, problems }: FolderMember, named: FolderView['problems'] = []): string {
-  return [
-    online && hold ? hold : '',
-    online && !hold && stuck && !named.some(({ why }) => why === stuck.why) ? stuck.why : '',
-    (!online || hold) && waiting ? `${count(waiting, 'file', 'files')} still to come.` : '',
-    problems ? `${count(problems, 'file cannot', 'files cannot')} be synced from here.` : '',
-  ].filter(Boolean).join(' ');
-}
-
-/** The folder as a whole, the thing that needs the person first; "Up to date" only when every device is there and has everything. */
-export function folderState({ members, conflictCount }: FolderView): FolderState {
-  const names = (some: readonly FolderMember[]) => some.map(({ name }) => name).join(', ');
-  const away = members.filter(({ online }) => !online);
-  const paused = members.filter(({ online, hold }) => online && hold);
-  const busy = members.some((one) => memberState(one).dot === 'connecting');
-  const stuck = Math.max(0, ...members.filter(({ online, hold }) => online && !hold).map(({ waiting }) => waiting));
-  if (conflictCount) return { dot: 'pairing', text: `${count(conflictCount, 'file', 'files')} to decide` };
-  if (paused.length) return { dot: 'pairing', text: `Paused on ${names(paused)}` };
-  if (busy) return { dot: 'connecting', text: 'Syncing' };
-  if (stuck) return { dot: 'pairing', text: count(stuck, 'file waits', 'files wait') };
-  if (away.length) return { dot: 'offline', text: `${names(away)} offline, catches up later` };
-  return { dot: 'online', text: members.length === 2 ? 'Up to date on both devices' : `Up to date on all ${members.length} devices` };
-}
-
-/** The line under a folder's name: its state and how many files it holds. */
-export const folderHint = (view: FolderView): string =>
-  `${folderState(view).text} · ${count(Math.max(0, ...view.members.map(({ files }) => files)), 'file', 'files')}`;
-
-/** What a conflict asks, and its versions: where each is, how big, from when. */
-export function versionsHint(versions: readonly FolderVersion[], when: (ms: number) => string, size: (bytes: number) => string): string {
-  return `${versions.length === 2 ? 'Two' : versions.length} versions, which one stays? · ${versions.map(({ devices, size: bytes, at, deleted }) => `${devices.join(', ')}: ${deleted ? 'deleted' : size(bytes)}, ${when(at)}`).join(' · ')}`;
-}
-
-/** The choices of a conflict: each version, and both (all) when more than one still has a file. */
-export function keepWords(versions: readonly FolderVersion[]): Array<{ keep: string; label: string }> {
-  const living = versions.filter(({ deleted }) => !deleted).length;
-  return [
-    ...versions.map(({ keep, devices, deleted }) => ({ keep, label: deleted ? 'Delete it' : `Keep ${devices.join(', ')}` })),
-    ...(living > 1 ? [{ keep: 'both', label: living > 2 ? 'Keep all' : 'Keep both' }] : []),
-  ];
-}
-
-export const moreConflicts = (n: number): string => `${n} more to decide after these`;

@@ -17,6 +17,7 @@ import { nudgesMeeting } from './connect-signals.ts';
 import { startJoinNotices } from './join-notices.ts';
 import { localGone, watchNetwork } from './net-change.ts';
 import { phoneNets } from './phone-nets.ts';
+import { realTimers } from '../flow/timers.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
@@ -185,7 +186,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
   let peer: PeerServer | undefined;
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postPair(address, body, options);
-  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine }); // 11.1.30: a request rings on every device that shows it
+  const joinNotices = startJoinNotices(s, { online: (id) => mesh.online(id), mine, timers: realTimers }); // 11.1.30: a request rings on every device that shows it
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
   const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });

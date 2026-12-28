@@ -3,12 +3,20 @@
 // came back, and repeated taps queued repeated writes that all replayed then). A call that waited that long leaves the
 // queue and its caller hears `expired` – nothing of it was sent. (The desktop window's calls before its runtime ever
 // answered wait without a limit: a cold start may take longer, and the status line says "starting".)
-// Owns: the waiting requests and their one timer each. Never: sends, decides the error text or retries (callers decide).
+// A person's press on their own devices (My ID) does not wait here at all: what the window showed when they pressed may be
+// gone once a new connection opens, so on the desktop it goes over the open connection or not (liveChoice, lib/rpc.ts).
+// Owns: the waiting requests, their one timer each, and which calls never wait. Never: sends, decides the error text or retries (callers decide).
 
+import type { MethodName } from '../../shared/api/methods.ts';
 import type { RpcRequest } from '../../shared/api/protocol.ts';
+import { MY_ID_ON } from '../../shared/model/my-id.ts';
 
 /** How long a call made while not connected waits for the connection (a socket gets OPEN_LIMIT_MS to open, and the next attempt goes out at once). */
 export const QUEUE_LIMIT_MS = 8_000;
+
+const CHOICES: ReadonlySet<MethodName> = new Set<MethodName>(['myId.first', 'myId.connect', 'myId.again', 'myId.enter', 'myId.remove', 'myId.decline', 'myId.cancel']);
+/** A press that counts only on the connection it was made on. Taking a company in and stopping its load join them with My ID. */
+export const liveChoice = (method: MethodName, myId: boolean = MY_ID_ON): boolean => CHOICES.has(method) || (myId && (method === 'profiles.join' || method === 'myId.stopLoad'));
 
 /** The timers the queue uses (the window's in the app, a fake in unit tests). */
 export interface QueueTimers { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void }

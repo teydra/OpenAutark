@@ -62,7 +62,9 @@ test('lines the app and other tests rely on stay in the skills', () => {
   // the button's name in each app: Android pair/PairScreens.java, iPhone App/Views.swift
   assert.match(page('devices/phone-app').body, /\*\*Enter\s+ID\*\*/);
   assert.match(page('devices/phone-app').body, /\*\*Enter\s+a\s+code\s+instead\*\*/);
-  assert.match(page('devices/phone-app').body, /Settings › Devices › \*\*Add a device\*\*/);
+  // where the two codes stand (ui/shell/my-id/menu.tsx, ui/team/TeamNav.tsx)
+  assert.match(page('devices/phone-app').body, /the profile menu shows the person's \*\*My ID\*\*/);
+  assert.match(page('devices/phone-app').body, /Team, \*\*\+\*\* the \*\*Company ID\*\*/);
   assert.doesNotMatch(whole('devices'), /Remote ID|roster|tailscale serve/);
   // Owner 04.11. (Nachricht 3): no "ask back only when two candidates remain" rule. Like rules.md, I list, then I do it,
   // and one line names what reaches further than the person likely sees.

@@ -8,7 +8,8 @@ minApp: 0.3.76
 
 # PCs in different networks: the meeting server
 Linking a PC: `devices.connect` with a code – the person's My ID for one of their own PCs, the Company ID for a new
-person's (Settings › Devices on any device of the company shows both). The new PC then shows a code: 4 digits after the
+person's (on a device of the company: My ID in the profile menu, the Company ID under Team, +; before 0.3.77 both in
+Settings › Devices). The new PC then shows a code: 4 digits after the
 link of the QR code, which names the company, 8 after the plain digits. It is typed on a device of the company, in the
 row that asks to join, and Accept lets the PC in. In Secure mode the person enters the Company ID or My ID on the new PC
 themselves; in Trust AI mode my request goes out at once and `devices.connect` returns the code (from another caller the

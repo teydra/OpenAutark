@@ -79,7 +79,7 @@ export function site(t: TestContext, { time, at }: Net, one: Pc, kinds = new Kin
     notes, clock: { now: time.now } as LinksDeps['clock'], timers: time.timers, card: () => ({ name: one.mark ?? 'PC', kind: 'pc' }),
     ways: [(fp) => { const there = at.get(fp); if (!there) return undefined; const [mine, other] = socketPair(); there(other); return Promise.resolve(mine); }],
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
-    changed: () => { seen.changed++; if (one.is === 'out') links.end(() => { seen.ends++; }); else links.tell(); }, // as the service does it
+    changed: () => { seen.changed++; if (one.is === 'out') links.end(store.look(), () => { seen.ends++; }); else links.tell(); }, // as the service does it
     noted: () => on.noted?.(), others: () => { seen.others++; }, kinds,
   });
   at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));

@@ -3,7 +3,7 @@
 // User"): the names the lists this connection may read hold – Secrets (the names, purposes, tags and sources of the single
 // secrets and logins, as the page lists them), Apps (names and addresses), Skills & memory (names and descriptions), Models
 // (the accounts' names, providers and plans, from the store), Plugins (titles, folder names and what they are) and Devices
-// (names) – one lower-case text per page for sections.ts searchSections, which the settings search (SettingsNav.tsx) and
+// (names, and "my id" while the page says where it stands) – one lower-case text per page for sections.ts searchSections, which the settings search (SettingsNav.tsx) and
 // the palette's Settings group use.
 // Einfach-Runde 2 (point 15): the words come from the lists the pages show (settings-lists.ts, lib/devices.ts – liveLists),
 // held while a search holds text (wantSettingsWords for the settings search, useSettingsWords for the palette): read then,
@@ -24,6 +24,7 @@ import { devices, holdDevices } from '../lib/devices.ts';
 import { can } from '../lib/session.ts';
 import { accounts, agents } from '../lib/store.ts';
 import { plugins, pluginsLoad } from '../plugins/plugins.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { activeSpaces, ensureSpaces, teamPeople } from '../team/org-state.ts';
 import { appList, secretGroupList, secretList, skillList } from './settings-lists.ts';
 import type { PageWords } from './sections.ts';
@@ -50,7 +51,8 @@ export const settingsWords = computed<PageWords>(() => ({
   ...(can('apps.list') ? { apps: appWords(appList.items.value) } : {}),
   ...(can('skills.list') ? { skills: skillWords(skillList.items.value) } : {}),
   ...(can('plugins.list') ? { plugins: pluginWords(plugins.value ?? []) } : {}),
-  ...(can('devices.list') ? { devices: deviceWords(devices.value.map((device) => device.name)) } : {}),
+  // "my id" only while the way to add an own device starts on Devices (DevicesGroup.tsx); with the one My ID it is all in the menu
+  devices: deviceWords([...(myIdHere() ? [] : ['my id']), ...(can('devices.list') ? devices.value.map((device) => device.name) : [])]),
   ...(can('accounts.detect') ? { models: accountWords(accounts.value) } : {}),
 }));
 

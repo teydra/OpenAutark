@@ -15,8 +15,10 @@ import { can } from '../lib/session.ts';
 import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
 import { NewAgentRow } from '../chat/CreateButtons.tsx';
 import { AddPanel } from '../settings/AddPanel.tsx';
-import { TEAM_ADD_HELP } from '../settings/connect-text.ts';
+import { teamAddHelp } from '../settings/connect-text.ts';
+import { asksToAddPerson } from '../settings/sections.ts';
 import { useLoad } from '../lib/use-load.ts';
+import { myIdHere } from '../shell/my-id/door.ts';
 import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { agentMenu, personMenu } from './menus.ts';
 import { agentLine, AgentStatusAvatar, AiTag } from './parts.tsx';
@@ -62,7 +64,7 @@ function AddPerson() {
           <span class="row-preview">Company ID and QR for a new person</span>
         </span>
       </button>
-      <p class="team-add-hint">{TEAM_ADD_HELP}</p>
+      <p class="team-add-hint">{teamAddHelp(myIdHere())}</p>
       {open && <AddPanel kind="person" onClose={() => setOpen(false)} />}
     </>
   );
@@ -92,15 +94,17 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
   const shown = query
     ? rows.filter((row) => (row.agent ? `${row.agent.name} ${row.agent.role}` : `${row.person!.name} ${row.person!.title}`).toLowerCase().includes(query)).map((row) => ({ ...row, depth: 0 }))
     : rows;
+  // the search leads here for the Company ID too: then the row that shows it stands, not "Nobody found"
+  const adds = props.showAdd && can('remote.state') && (!query || asksToAddPerson(query));
   return (
     <div class="team-nav">
       {props.showAdd && <Spaces query={query} />}
       {shown.map((row) => row.agent ? <AgentRow key={row.agent.id} agent={row.agent} depth={row.depth} />
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
-      {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
+      {!shown.length && !(adds && query) && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}
       <Archived query={query} />
       {props.showAdd && !query && <NewAgentRow />}
-      {props.showAdd && !query && can('remote.state') && <AddPerson />}
+      {adds && <AddPerson />}
     </div>
   );
 }
