@@ -137,7 +137,7 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const wanted = params.code === undefined ? params : { ...params, code: pairText(pairCode(input(params), 'code')) };
-    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted);
+    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted, byPerson(ctx));
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
   });
