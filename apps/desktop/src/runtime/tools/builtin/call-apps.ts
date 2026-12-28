@@ -181,7 +181,7 @@ function standing(s: RuntimeServices, agentId: string): Record<string, unknown> 
   return {
     calls: `Incoming calls: ${who}.${exceptions.length ? ` ${choice === 'off' ? 'Kept for when calls are on (ask whether to switch them on)' : 'Except'}: ${exceptions.join('; ')}.` : ''}`,
     phones: phones.length ? phones : ['No Android phone is linked. Calls appear once theirs is.'],
-    limits: 'No sound: the call is heard and spoken only on the phone. A caller counts by the name the phone shows; only for the phone app and WhatsApp can a name widen who sees the call.',
+    limits: 'An agent answers an app\'s calls by itself only where they chose it for that app in Settings › Meetings › Calls from your phone; the voice speaks there, not you. Set here, an agent is told of the call and can press its buttons. Never on ordinary phone calls: their sound stays on the phone. A caller counts by the name the phone shows; only for the phone app and WhatsApp can a name widen who sees the call.',
   };
 }
 

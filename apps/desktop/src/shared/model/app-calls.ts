@@ -54,6 +54,13 @@ export interface AppCallRule {
   discovered?: true;
   /** The person's own meeting name; with it no caller name or number is stored or shown. */
   title?: string;
+  /** With mode 'agent': the person switched the app on for this agent in the settings, so it answers the app's calls. */
+  agentId?: string;
+  /** With agentId: the whole company sees the call's meeting. Absent: only the person and that agent. */
+  company?: true;
+  /** Only in appCalls.list: an ordinary phone app, where no AI can talk; an app whose sound Android keeps back. */
+  phone?: true;
+  unheard?: true;
 }
 
 /** `wantsCaller`: nothing was made yet; the phone sends the same report again with `caller`. */
