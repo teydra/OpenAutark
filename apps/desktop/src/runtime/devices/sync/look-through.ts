@@ -5,7 +5,7 @@ import { errorText } from '../basics.ts';
 import { hashState } from './apply.ts';
 import { selfId } from './home.ts';
 import type { Kind, State } from './kinds/kind.ts';
-import type { LatePart, Looks } from './looks.ts';
+import { FileClock, type LatePart, type Looks } from './looks.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
 
@@ -32,6 +32,7 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
   // Changes the scan uncovers predate the lines we now let through. A setting arriving while we
   // look must not give an offline edit or deletion a later logical time than the other PC's edit.
   const clock = { next: sync.feed.clock() };
+  looks.fileClock ??= new FileClock(clock.next);
   return async () => {
     if (stopped()) return;
     await through(slow.filter((kind) => kind.late), first ? known : new Set(sync.feed.names()), true, clock); // the files' part before this one may have ended since

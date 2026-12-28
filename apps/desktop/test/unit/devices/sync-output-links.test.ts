@@ -19,7 +19,7 @@ import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { agent } from '../chat/harness.ts';
 import { edit, until, withFolders, withSettings } from './sync-kinds-rig.ts';
-import { link, makePc, Net, relink, settle } from './sync-net.ts';
+import { gate, link, makePc, Net, relink, settle } from './sync-net.ts';
 
 function pcWithData(t: TestContext, net: Net, id: string) {
   const pc = makePc(net, id, { pageSize: 2 });
@@ -202,6 +202,49 @@ test('large indexed and unindexed wide notes keep the first read possible even a
   await b.sync.catchUp(a.id);
   assert.equal(Buffer.from(await b.files.read(large)).toString(), 'large note result');
   assert.equal(Buffer.from(await b.files.read(wide)).toString(), 'wide note result');
+});
+
+for (const edit of [false, true]) test('a held note arrives with all six cards before the first full pull finishes' + (edit ? ' even after a rewrite' : ''), async (t) => {
+  const { a, b } = pair(t);
+  const end = gate();
+  t.after(end.open);
+  await b.sync.core.looked;
+  const files = b.sync.core.kinds.get('file')!;
+  const refresh = files.refresh!;
+  files.refresh = async (changed) => { await end.passed; await refresh(changed); };
+  const ids: string[] = [];
+  for (let i = 0; i < 6; i++) ids.push(await a.output('answer ' + i));
+  const text = ids.map((id) => '/files/' + id).join('\n');
+  const note = a.memory.memoryWrite({ title: 'Held', text });
+  a.restart();
+  await a.sync.core.looked;
+  const body = edit ? 'Rewritten\n' + text : text;
+  const seen: boolean[] = [];
+  b.sync.core.onPulled(() => seen.push(b.memory.memoryRead(note.path)?.text === body && ids.every((id) => b.files.get(id))));
+  link(a, b);
+  const pulled = b.sync.core.pull(a.id);
+  const held = () => new KvRepo(b.h.db).get<{ scan?: number[] }>(POSITION_NS, a.id)?.scan;
+  await until(() => !!held());
+  assert.ok(held());
+  assert.deepEqual(seen, []);
+  // The replacement starts at zero, so the first two answers can both end at offset two.
+  const core = a.sync.core, serve = core.serve.bind(core);
+  let changed = false;
+  if (edit) core.serve = async (ask, id) => {
+    const page = await serve(ask, id);
+    if (!changed && page.skipped?.some(([kind, key]) => kind === 'memory-links' && key.startsWith('2f:'))) {
+      changed = true;
+      writeFileSync(path.join(a.data, 'memory', note.path), body);
+      const writes: Promise<void>[] = [];
+      await core.kinds.get('file')!.refresh!((...args) => { writes.push(core.touch(...args)); });
+      await Promise.all(writes);
+    }
+    return page;
+  };
+  end.open();
+  assert.ok(await pulled);
+  assert.equal(changed, edit);
+  assert.equal(seen[0], true);
 });
 
 test('startup before indexing, with a stale index too: the current notes bring their cards over multiple small pages', async (t) => {

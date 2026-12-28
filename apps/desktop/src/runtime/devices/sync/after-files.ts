@@ -6,7 +6,7 @@
 import type { KvRepo } from '../../store/kv.ts';
 import type { Wire } from './kinds/kind.ts';
 import { POSITION_NS, type Position } from './position.ts';
-import { sameWho, type Page, type Who } from './serve.ts';
+import { notePlace, sameWho, type Page, type Who } from './serve.ts';
 
 type Keys = Position['retry'];
 interface Removal { row: Wire; epoch: string; who: Who; moved: string }
@@ -21,16 +21,44 @@ export function scanBatch(kv: KvRepo, peer: string, position: Position, size: nu
   return keys.slice(0, size);
 }
 
+/** Asking again by key makes even an older sender pace a note like a failed write.
+ * Its cards can fill many more answers before the manifest arrives. While the batch
+ * is making progress, keep those continuations in it, out of the ordinary retries. */
+function continuing(asked: Keys, page: Page): Keys {
+  if (!Array.isArray(page.skipped)) return [];
+  const offsets = new Map<string, { at: number; sha?: string }>();
+  for (const [kind, id] of asked) {
+    if (kind === 'file') offsets.set(id, { at: -1 });
+    const place = notePlace(kind, id);
+    if (place) offsets.set(place.key, place);
+  }
+  const next: Keys = [];
+  let progress = false;
+  for (const pair of page.skipped) {
+    if (!Array.isArray(pair)) continue;
+    const place = notePlace(pair[0], pair[1]);
+    if (!place) continue;
+    const was = offsets.get(place.key);
+    if (!was) continue;
+    if (place.at > (was.sha && was.sha !== place.sha ? 0 : was.at)) progress = true;
+    next.push(pair);
+  }
+  return progress || next.length < asked.length ? next : []; // no progress: let the ordinary retries back off
+}
+
 /** A fresh row, an unreadable one or the continuation of a memory note supersedes an old removal.
  * Never take a saved removal across a change of identity or list. As for every fresh row, apply
  * checks current access, the version and whether the file changed on disk. */
 export function afterFiles(kv: KvRepo, peer: string, page: Page, moved: string, asked: Keys, batch: boolean) {
   const rows = [...page.rows];
+  const more = batch ? continuing(asked, page) : [];
+  const ordinary = more.length ? { ...page, skipped: page.skipped!.filter((pair) => !more.includes(pair)) } : page;
   const clear = new Set<string>();
   const seen = new Set(rows.map((row) => row?.k + '/' + row?.id));
   for (const pair of Array.isArray(page.skipped) ? page.skipped : []) {
     if (!Array.isArray(pair)) continue;
     const [kind, id] = pair.map(String);
+    // Even an unfamiliar continuation is evidence the note still exists. Do not replay a deletion over it.
     if (kind === 'memory-links') seen.add('file/' + id.slice(id.indexOf(':data:') + 1));
     else seen.add(kind + '/' + id);
   }
@@ -50,8 +78,9 @@ export function afterFiles(kv: KvRepo, peer: string, page: Page, moved: string, 
     let [head, tail] = position.scan ?? [0, 0];
     if (batch) {
       const saved = kv.get<Keys>(POSITION_NS, key(peer, head))!;
-      if (saved.length <= size) kv.delete(POSITION_NS, key(peer, head++));
-      else kv.set(POSITION_NS, key(peer, head), saved.slice(size), at);
+      const rest = [...more, ...saved.slice(size)];
+      if (!rest.length) kv.delete(POSITION_NS, key(peer, head++));
+      else kv.set(POSITION_NS, key(peer, head), rest, at);
     }
     for (let i = 0; i < held.length; i += size) {
       kv.set(POSITION_NS, key(peer, tail++), held.slice(i, i + size).map((row) => [row.k, row.id]), at);
@@ -67,7 +96,7 @@ export function afterFiles(kv: KvRepo, peer: string, page: Page, moved: string, 
       } else if (!clear.has(name) && kv.has(POSITION_NS, name)) kv.delete(POSITION_NS, name);
     }
   }
-  return { rows, batch, save };
+  return { rows, batch, save, ordinary };
 }
 
 export type FilePage = ReturnType<typeof afterFiles>;

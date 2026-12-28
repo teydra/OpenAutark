@@ -37,6 +37,11 @@ const MEMORY_LINKS = 'memory-links';
 const MEMORY_KEY = /^data:memory\/.+\.md$/i;
 /** A line asked for again: the version of a note and how many of its links went already; `failed`: the asker could not write it before. */
 interface Resume { at: number; failed: boolean; sha?: string }
+/** Used on both sides: when resuming a held note, a new hash starts its own sequence of pages. */
+export function notePlace(kind: string, value: string) {
+  const match = kind === MEMORY_LINKS && typeof value === 'string' ? /^(\d{1,10})(f?):([a-f0-9]{64}):(.+)$/.exec(value) : null;
+  if (match && MEMORY_KEY.test(match[4])) return { key: match[4], at: Number(match[1]), failed: !!match[2], sha: match[3] };
+}
 /** What a phone or browser keeps (ui/pwa/units.ts). */
 const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'agents', 'tasks', 'messages', 'reads']);
 
@@ -47,14 +52,14 @@ export const whoOf = (asker: Side, answerer: Side): Who => [asker, answerer].map
 export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said) && said[0] === here[0] && said[1] === here[1];
 
 /** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). */
-export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
+export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
 /** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
-export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
+export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
  * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
  */
-export interface Has { after: number; at: number; replay?: number; unread?: number }
+export interface Has { holding?: true; after: number; at: number; replay?: number; unread?: number }
 
 /** 'feed.pull': the lines after the asker's position that its user may have. */
 export async function servePage(sync: DeviceSync, params: unknown, id: string): Promise<Page> {
@@ -63,6 +68,10 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const ask = (params ?? {}) as Ask;
   const chatsFirst = peer.device.kind === 'pc' && ask.chatsFirst === true;
   if (peer.device.kind === 'pc' && !chatsFirst) await sync.ready; // a phone or browser takes PAGE_KINDS only, noted before the first look returns (pull.ts); so are the chats
+  // A PC that sends 'holding' can tell a partial answer from a complete one. An older
+  // PC has to wait as before, or it could start an agent without its latest notes.
+  const scan = peer.device.kind === 'pc' && !chatsFirst ? sync.scanning(id) : undefined;
+  if (scan && typeof ask.holding !== 'boolean') await scan;
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const phone = phoneChats(sync.s, peer); // two CEOs: a phone gets its own person's chats only
@@ -89,7 +98,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const place = chatsFirst && trusted ? chatsNext(sync, said, after, epoch) : undefined;
   const ordinary = () => servePage(sync, { ...ask, chatsFirst: false }, id);
   if (chatsFirst && !place) return ordinary();
-  const replay = noteHas(sync, peer, after);
+  const replay = noteHas(sync, peer, after, peer.device.kind === 'pc' && ask.holding === true);
   const rows: Wire[] = [];
   const out: Wire[] = [];
   const added = new Set<string>();
@@ -185,8 +194,8 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
   // The rest of a note first: one that fails there each time must not take the room of those that wait.
   for (const [kind, value] of again) {
-    const match = kind === MEMORY_LINKS ? /^(\d{1,10})(f?):([a-f0-9]{64}):(.+)$/.exec(value) : null;
-    if (match && MEMORY_KEY.test(match[4])) await add('file', match[4], undefined, { at: Number(match[1]), failed: Boolean(match[2]), sha: match[3] });
+    const place = notePlace(kind, value);
+    if (place) await add('file', place.key, undefined, place);
   }
   for (const [kind, key] of again) if (kind !== MEMORY_LINKS) await add(kind, key, undefined, { at: 0, failed: true });
   // A phone or browser goes past the lines it takes nothing of in one step: where a company syncs many files they are nearly
@@ -222,7 +231,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   // A PC batches retries (older versions take only the first page). Never drop a key while moving past its row:
   // the asker cannot infer the cards a note named from its manifest. Keep continuations first for older PCs.
   const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...(peer.device.kind === 'pc' ? unread : unread.slice(0, sync.pageSize))];
-  return { rows, next, more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
+  return { rows, next, ...(scan && typeof ask.holding === 'boolean' ? { scanning: true } : {}), more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
 }
 
 /**
@@ -240,11 +249,11 @@ function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
 }
 
 /** Keeps what `peer` has of this list (the delivery ticks and STATUS.md read it); returns how far lines are replayed to it. */
-function noteHas(sync: DeviceSync, peer: Peer, after: number): number {
+function noteHas(sync: DeviceSync, peer: Peer, after: number, holding: boolean): number {
   const kv = new KvRepo(sync.s.db);
   const before = kv.get<Has>(HAS_NS, String(peer.device.n));
   const replay = before && after < before.after ? sync.feed.latest() : before?.replay ?? 0;
-  kv.set(HAS_NS, String(peer.device.n), { after, at: sync.s.clock.now(), ...(replay > after ? { replay } : {}) } satisfies Has, sync.s.clock.now());
+  kv.set(HAS_NS, String(peer.device.n), { after, at: sync.s.clock.now(), ...(holding ? { holding } : {}), ...(replay > after ? { replay } : {}) } satisfies Has, sync.s.clock.now());
   if (after > (before?.after ?? 0)) { sync.s.bus.emit('sync.seen', {}); pruneSometimes(sync.s.db, sync.numbers, sync.s.clock.now(), sync.s.log); }
   return replay;
 }

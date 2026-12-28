@@ -19,6 +19,29 @@ export type LatePart = () => Promise<void>;
 /** One look: ends with its short part and gives the late one. `first`: the one the sync starts with. */
 export type Look = (first: boolean) => Promise<LatePart | undefined>;
 
+/** Files discovered together start at the same clock, not one tick per directory entry.
+ * A live save can have seen earlier pages, not ones that came while its watcher was
+ * waiting. Keep only clock advances, for this scan and the watcher passes it queued. */
+export class FileClock {
+  readonly next: number;
+  private readonly pages: Array<{ at: number; next: number }> = [];
+
+  constructor(next: number) { this.next = next; }
+
+  saw(at: number, next: number): void {
+    const last = this.pages.at(-1);
+    if (next <= (last?.next ?? this.next)) return;
+    if (last && last.at >= at) last.next = next;
+    else this.pages.push({ at, next });
+    if (this.pages.length > 4096) this.pages.splice(0, 2048); // even if the scan never ends; older saves use the baseline
+  }
+
+  forSave(at?: number): number {
+    if (at === undefined) return this.next; // no time on disk for a removal
+    return this.pages.findLast((page) => page.at < at)?.next ?? this.next;
+  }
+}
+
 export class Looks {
   /** Ends with the short part of the last look asked for; it never rejects. */
   ready: Promise<void> = Promise.resolve();
@@ -27,6 +50,8 @@ export class Looks {
   /** Keep the earliest clock for a waiting pass. It reads the disk only once it begins. */
   private next?: LatePart;
   private running = 0;
+  /** Common baseline for data files, including watcher passes queued during overlapping looks. */
+  fileClock?: FileClock;
   private startup?: Promise<void>;
   private readonly scans = new Map<string, Promise<void>>();
   private readonly timers = new Map<boolean, ReturnType<typeof setTimeout>>();
@@ -89,7 +114,7 @@ export class Looks {
     this.running++;
     this.late = this.late.then(async () => {
       if (this.next === part) this.next = undefined;
-      try { await part(); } catch (error) { this.failed(error); } finally { this.running--; clearTimeout(this.timers.get(true)); }
+      try { await part(); } catch (error) { this.failed(error); } finally { if (!--this.running) this.fileClock = undefined; clearTimeout(this.timers.get(true)); }
     });
   }
 }

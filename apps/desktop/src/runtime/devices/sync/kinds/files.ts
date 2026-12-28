@@ -89,17 +89,23 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
   if (indexed) return { ids: indexed, read: 0 };
   const note = new NoteIds();
   let read = 0;
-  while (read < entry.size && await guard.ok(rel)) {
-    const piece = await readPiece(file, read, { most: Math.min(256 * 1024, entry.size - read) });
-    if (piece?.size !== entry.size || !piece.data) break;
-    const bytes = Buffer.from(piece.data, 'base64');
-    if (!bytes.length) break;
-    note.add(bytes);
-    read += bytes.length;
+  try {
+    while (read < entry.size && await guard.ok(rel)) {
+      const piece = await readPiece(file, read, { most: Math.min(256 * 1024, entry.size - read) });
+      if (!piece?.data) break;
+      const bytes = Buffer.from(piece.data, 'base64');
+      read += bytes.length; // even a final piece of the wrong version used up the answer's budget
+      if (piece.size !== entry.size || !bytes.length) break;
+      note.add(bytes);
+      if (read === entry.size) {
+        const ids = note.verified(sha);
+        if (ids) return { ids, read };
+      }
+    }
+  } catch (cause) {
+    throw new WorkforceError('unavailable', 'This note could not be read.', { cause, details: { read } });
   }
-  const ids = read === entry.size ? note.verified(sha) : undefined;
-  if (!ids) throw new WorkforceError('unavailable', 'This note is not readable as it was listed.', { details: { read } });
-  return { ids, read };
+  throw new WorkforceError('unavailable', 'This note is not readable as it was listed.', { details: { read } });
 }
 
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
@@ -251,6 +257,10 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     name: 'file',
     async: true,
     late: true,
+    savedAt: (key) => {
+      const entry = kv.get<Seen>(NS, relOf(key));
+      return entry?.sha ? Math.floor(entry.mtime) : undefined;
+    },
     read: (key) => {
       const entry = kv.get<Seen>(NS, relOf(key));
       return entry?.sha ? { sha: entry.sha, size: entry.size } : undefined;
@@ -271,7 +281,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     }),
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
-    listen: (changed: Changed) => {
+    listen: (changed, atEvent) => {
       ended = false;
       const queued = new Set<string>();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -279,7 +289,9 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         if (!DATA.above(rel)) return;
         queued.add(rel);
         if (timer) return;
-        timer = setTimeout(() => { timer = undefined; const roots = [...queued]; queued.clear(); void scanRoots(roots, changed); }, 1000);
+        // The debounce and the queue behind a full scan can both outlive the scan's clock.
+        const heard = atEvent?.() ?? changed;
+        timer = setTimeout(() => { timer = undefined; const roots = [...queued]; queued.clear(); void scanRoots(roots, heard); }, 1000);
         unref(timer);
       };
       const bus = s.bus;

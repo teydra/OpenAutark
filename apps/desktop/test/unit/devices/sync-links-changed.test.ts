@@ -70,6 +70,24 @@ async function waiting(t: TestContext) {
   return { a, file, first, old, outputs, save, seen, serve, textOf };
 }
 
+test('a full answer spent reading a changed note defers the next note too', async (t) => {
+  const { a, file, save, serve } = await waiting(t);
+  save('x'.repeat(1_000_000));
+  writeFileSync(file, 'y'.repeat(1_000_000));
+  const rel = 'memory/second.md';
+  const second = 'data:' + rel;
+  const sha = createHash('sha256').update('second').digest('hex');
+  writeFileSync(path.join(a.data, rel), 'second');
+  new KvRepo(a.h.db).set('sync.files', rel, { sha, size: 6, mtime: 1 }, a.h.clock.now());
+  const feed = a.sync.core.feed;
+  feed.put('file', second, { l: feed.clock(), at: a.h.clock.now(), by: a.id, h: sha });
+  const reply = await serve({ after: feed.latest(), retry: [['file', KEY], ['file', second]] });
+  assert.equal(reply.rows.some((row) => row.id === second), false);
+  assert.ok(reply.skipped?.some(([kind, key]) => kind === 'memory-links' && key.endsWith(':' + second)));
+  const next = await serve({ after: feed.latest(), retry: [['file', second]] });
+  assert.ok(next.rows.some((row) => row.id === second));
+});
+
 test('a waiting note saved anew goes on with that version from its first link, though the feed never got its line', async (t) => {
   const { first, old, outputs, save, serve, textOf } = await waiting(t);
   const fresh = await outputs('new');

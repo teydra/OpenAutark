@@ -214,6 +214,19 @@ async function linkedOnce(t: TestContext, which: 'a' | 'b', found: string[] = []
 }
 
 for (const [which, whose] of [['a', 'the PC that is asked'], ['b', 'the PC that asks']] as const) {
+  test(`a pull waits for the files on ${whose}, even with no new lines to announce at the end`, async (t) => {
+    const { a, b, end } = await linkedOnce(t, which);
+    let complete = false;
+    b.sync.core.onPulled(() => { complete = true; });
+    const pulled = b.sync.core.pull(a.id);
+    assert.equal(await soon(pulled), 'waits');
+    assert.equal(complete, false);
+    end.open();
+    await until(() => complete, 3000);
+    assert.ok(complete, 'the pull resumed by itself');
+    assert.equal(await soon(pulled), true);
+  });
+
   test(`a new line reaches another PC while the look through the files never ends on ${whose}, also after a link-up`, async (t) => {
     const { net, a, b } = await linkedOnce(t, which);
     const say = chatOn(a);
@@ -247,12 +260,16 @@ test('a first pull gets chats and ordinary lines before the local file scan ends
   t.after(() => { end.open(); a.detach(); b.detach(); });
   const message = chatOn(a)('First');
   link(a, b);
-  assert.ok(await b.sync.core.pull(a.id));
+  const rows = gate();
+  b.sync.core.onPulled(() => rows.open(), 'logins');
+  const pulled = b.sync.core.pull(a.id);
+  await rows.passed;
   assert.ok(b.sync.core.feed.get('messages', message.id));
   assert.ok(net.calls.some((call) => call.from === b.id && call.method === PULL_METHOD && !(call.params as { chatsFirst?: boolean }).chatsFirst));
   assert.equal(b.sync.core.feed.get('file', 'one'), undefined);
   end.open();
   await b.sync.core.looked;
+  assert.equal(await pulled, true);
   assert.equal(b.sync.core.feed.get('file', 'one')?.l, 0);
 });
 

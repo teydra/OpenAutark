@@ -180,7 +180,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
   if (seeded) firstDirect(s, seeded.id);
   const offDirects = keepArchivedDirects(s);
-  const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
+  const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer), 'logins'); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
   s.texts?.start(); // the text feed: what it brought is settled now, then a look 30 s after the start, every 6 h and before each session
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();

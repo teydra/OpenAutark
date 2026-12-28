@@ -107,8 +107,10 @@ export interface Kind {
   retract?: true;
   /** Local events that name changed keys: [event, whether they say "removed", the field with the key or keys (default id)]. */
   events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
-  /** Other local signals that name changed keys of this kind; returns the off switch. */
-  listen?(changed: Changed): () => void;
+  /** When the bytes here were saved, not when a delayed scan found them. Never part of the shared state. */
+  savedAt?(key: string): number | undefined;
+  /** Other local signals; returns the off switch. A watcher that queues a scan can take its clock at the event. */
+  listen?(changed: Changed, atEvent?: () => Changed): () => void;
 }
 
 /** A local change of a thing, as the sync hears it; `quiet`: something else already sends it, only the line here follows. */

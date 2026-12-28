@@ -59,7 +59,7 @@ export function firstPulled(s: Pick<RuntimeServices, 'db'>, core: Pick<DeviceSyn
   if (!core || !waits.size) return Promise.resolve();
   return new Promise((resolve) => {
     const end = () => { clearTimeout(timer); off(); resolve(); };
-    const off = core.onPulled((peer) => { if (waits.delete(peer) && !waits.size) end(); });
+    const off = core.onPulled((peer) => { if (waits.delete(peer) && !waits.size) end(); }, 'logins');
     const timer = setTimeout(end, ms);
     unref(timer);
   });

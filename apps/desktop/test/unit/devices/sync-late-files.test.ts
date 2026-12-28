@@ -1,7 +1,7 @@
 // Real data files on two PCs whose lines arrive before the look through the files is over (devices/sync/looks.ts, pull.ts):
 // which copy stands in the end when both had the file before they met, when it was saved here while Autark was closed, and
 // when it was deleted here meanwhile and changed on the other PC. And which kinds are looked through that late at all.
-// Owns: these assertions. Never: how a pull waits for a look (sync-looks.test.ts) or a real folder watcher.
+// Owns: these assertions. Never: how a pull waits for a look (sync-looks.test.ts) or the operating system's file watcher.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +23,15 @@ async function waiting(a: Pc, b: Pc) {
   assert.ok(queued());
 }
 
+/** A pull can already have exchanged sign-ins while a file is still waiting. */
+async function ordinary(a: Pc, b: Pc) {
+  const end = gate();
+  const off = b.sync.core.onPulled((id) => { if (id === a.id) end.open(); }, 'logins');
+  void b.sync.core.pull(a.id);
+  await end.passed;
+  off();
+}
+
 const REL = 'memory/notes/a.md';
 
 /** A PC with a data folder; `start` starts its sync (again), its look through the files standing until `wait` ends. */
@@ -34,10 +43,15 @@ function withFile(t: TestContext, net: Net, id: string) {
   t.after(() => { pc.detach(); folders.done(); });
   const file = path.join(folders.data, ...REL.split('/'));
   mkdirSync(path.dirname(file), { recursive: true });
+  let tell: (() => void) | undefined;
   return {
     pc, store,
+    saved: () => tell!(),
     start: (wait: Promise<void> = Promise.resolve()) => {
-      const files = filesKind(pc.h.services, { tap: () => () => {} });
+      const files = filesKind(pc.h.services, { tap: (change) => {
+        tell = () => change('memory', ['notes', 'a.md']);
+        return () => { tell = undefined; };
+      } });
       pc.restart(undefined, [{ ...files, refresh: async (changed) => { await wait; await files.refresh!(changed); } }]);
     },
     /** Saved `minutes` from the rig's now. */
@@ -81,6 +95,101 @@ test('the same file on both PCs before they met: the older device\'s copy stands
   await until(() => b.text() === 'the company\'s');
   await settled();
   assert.deepEqual([a.text(), b.text()], ['the company\'s', 'the company\'s']);
+});
+
+/** Stop after the scan has passed a.md; the watcher now discovers its next save. */
+function pastFile(t: TestContext, pc: Pc) {
+  const end = gate(), passed = gate();
+  t.after(end.open);
+  const files = pc.sync.core.kinds.get('file')!;
+  const refresh = files.refresh!;
+  files.refresh = async (changed) => { await refresh(changed); passed.open(); await end.passed; };
+  return { end, passed };
+}
+
+test('while both scans wait, seeing a setting does not advance just the receiving PC’s file clock', async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  b.start();
+  await b.pc.sync.core.looked;
+  const x = pastFile(t, a.pc), y = pastFile(t, b.pc);
+  meet(net, a.pc, b.pc);
+  await Promise.all([x.passed.passed, y.passed.passed]);
+  a.pc.h.services.settings.update({ profile: { name: 'Before both edits' } } as never);
+  await until(() => b.store.current.profile.name === 'Before both edits');
+  assert.equal(b.store.current.profile.name, 'Before both edits');
+  // In the other direction a file goes, but is not yet applied. That is not a shared clock.
+  const feed = b.pc.sync.core.feed;
+  feed.put('file', 'data:memory/notes/other.md', { l: feed.clock(), at: b.pc.h.clock.now(), by: b.pc.id, gone: true });
+  await ordinary(b.pc, a.pc);
+  await waiting(b.pc, a.pc);
+  for (const one of [b, a]) {
+    for (const pc of [a.pc, b.pc]) pc.h.clock.advance(60_000);
+    one.save(one === b ? 'earlier on B' : 'later on A', 0);
+    one.saved();
+  }
+  await until(() => a.line()?.by === a.pc.id && b.line()?.by === b.pc.id && a.line()!.at > b.line()!.at);
+  assert.ok(a.line()!.at > b.line()!.at);
+  x.end.open(); y.end.open();
+  await Promise.all([a.pc.sync.core.pull(b.pc.id), b.pc.sync.core.pull(a.pc.id)]);
+  await settled();
+  assert.deepEqual([a.text(), b.text()], ['later on A', 'later on A']);
+});
+
+for (const settings of [false, true]) test('a watcher reports the earlier save after the later one arrived' + (settings ? ' with newer settings' : ''), async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  b.start();
+  await b.pc.sync.core.looked;
+  const { end, passed } = pastFile(t, b.pc);
+  meet(net, a.pc, b.pc);
+  await passed.passed; // The scan is past this file. The watcher will be first to notice the save.
+  await a.pc.sync.core.looked;
+  for (const one of [a, b]) one.pc.h.clock.advance(60_000);
+  b.save('earlier on B', 0);
+  for (const one of [a, b]) one.pc.h.clock.advance(5 * 60_000);
+  a.save('later on A', 0);
+  await a.pc.sync.core.kinds.get('file')!.refresh!((...args) => { void a.pc.sync.core.touch(...args); });
+  await waiting(a.pc, b.pc);
+  if (settings) {
+    a.pc.h.services.settings.update({ profile: { name: 'After edit' } } as never);
+    await until(() => b.store.current.profile.name === 'After edit');
+    assert.equal(b.store.current.profile.name, 'After edit');
+  }
+  b.saved(); // a late notification: the clock has already seen A's other changes
+  b.pc.h.clock.advance(5 * 60_000);
+  await until(() => b.line()?.by === b.pc.id);
+  const earlier = b.line()!;
+  end.open();
+  await b.pc.sync.core.looked;
+  await settled();
+  assert.equal(earlier.at, b.pc.h.clock.now() - 10 * 60_000);
+  assert.deepEqual([a.text(), b.text()], ['later on A', 'later on A']);
+});
+
+test('a live save after seeing the other PC’s settings keeps that clock, even during a slow scan', async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  b.start();
+  await b.pc.sync.core.looked;
+  const { end, passed } = pastFile(t, b.pc);
+  for (const name of ['One', 'Two', 'Three']) a.pc.h.services.settings.update({ profile: { name } } as never);
+  meet(net, a.pc, b.pc);
+  await passed.passed;
+  await a.pc.sync.core.looked;
+  await until(() => b.store.current.profile.name === 'Three');
+  assert.equal(b.store.current.profile.name, 'Three');
+  for (const one of [a, b]) one.pc.h.clock.advance(60_000);
+  a.save('earlier on A', 0);
+  await a.pc.sync.core.kinds.get('file')!.refresh!((...args) => { void a.pc.sync.core.touch(...args); });
+  await waiting(a.pc, b.pc);
+  for (const one of [a, b]) one.pc.h.clock.advance(5 * 60_000);
+  b.save('later on B', 0);
+  b.saved();
+  await until(() => b.line()?.by === b.pc.id);
+  assert.equal(b.line()?.by, b.pc.id, 'the watcher already indexed the save');
+  end.open();
+  await b.pc.sync.core.looked;
+  await until(() => a.text() === 'later on B');
+  await settled();
+  assert.deepEqual([a.text(), b.text()], ['later on B', 'later on B']);
 });
 
 test('a file saved here while Autark was closed stays against an older change that arrives before it was looked at', async (t) => {
@@ -177,7 +286,7 @@ test('a file deleted here while Autark was closed goes on the other PC too when 
   b.start(end.passed);
   net.calls.length = 0;
   meet(net, a.pc, b.pc);
-  assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  await ordinary(a.pc, b.pc);
   assert.deepEqual([a.text(), b.text()], ['as it was', undefined], 'it does not come back while nobody looked');
   end.open();
   await until(() => a.text() === undefined);
@@ -203,12 +312,13 @@ test('ordinary settings overtake more files than fit in retries; all files arriv
   b.restart(undefined, [{ ...take, refresh: () => end.passed }]);
   await a.sync.core.looked;
   link(a, b);
-  assert.ok(await b.sync.core.pull(a.id));
+  await ordinary(a, b);
   await waiting(a, b);
   a.h.services.settings.update({ profile: { name: 'After files' } } as never);
   await until(() => store.current.profile.name === 'After files');
   assert.equal(store.current.profile.name, 'After files');
   assert.equal(written.size, 0);
+  assert.equal(new KvRepo(b.h.db).get<{ partial?: true }>(POSITION_NS, a.id)?.partial, true);
   net.part(a, b);
   b.restart(undefined, [take]);
   meet(net, a, b);
@@ -249,11 +359,12 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
     },
   }]);
   meet(net, a.pc, b.pc);
-  assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  await ordinary(a.pc, b.pc);
   assert.ok(net.calls.some(({ from, to, method, params }) => from === a.pc.id && to === b.pc.id && method === 'rows'
     && (params as Page).rows.some((row) => row.k === 'file' && row.id === removed.id && row.s === null)), 'B received the removal');
   const ack = new KvRepo(a.pc.h.db).get<Has>(HAS_NS, String(b.pc.device.n));
   assert.ok(ack && ack.after >= removed.seq, 'A saw B acknowledge the removal');
+  assert.equal(ack.holding, true, 'the acknowledgement did not say the file was applied');
   assert.equal(b.text(), 'as it was', 'the file scan still holds the removal back');
 
   // The newest line never leaves. Put another one behind the removal before running retention.
@@ -264,6 +375,7 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
   end.open();
   await b.pc.sync.core.looked;
   assert.ok(await b.pc.sync.core.pull(a.pc.id));
+  assert.equal(new KvRepo(a.pc.h.db).get<Has>(HAS_NS, String(b.pc.device.n))?.holding, undefined);
   if (locked) {
     assert.ok(attempts > 0);
     assert.equal(b.text(), 'as it was');
@@ -293,6 +405,7 @@ test('a pending removal only fills an absent answer for the same two people, lis
   assert.deepEqual(ask({}, 'new').rows, []);
   assert.deepEqual(ask({ skipped: [['file', id]] }).rows, []);
   assert.deepEqual(ask({ skipped: [['memory-links', '2:sha:' + id]] }).rows, []);
+  assert.deepEqual(ask({ skipped: [['memory-links', '2f:' + 'a'.repeat(64) + ':' + id]] }).rows, []);
   const fresh = { ...row, s: { sha: 'saved again', size: 2 }, l: 2 };
   const answer = ask({ rows: [fresh] });
   assert.deepEqual(answer.rows, [fresh]);
@@ -320,8 +433,15 @@ test('a later link to C does not keep files from A waiting after B finished the 
   net.part(a, c); // C cannot bring the file from A.
   await Promise.all([a.sync.core.looked, b.sync.core.looked, c.sync.core.looked]);
   link(a, b);
-  assert.ok(await b.sync.core.pull(a.id));
+  await ordinary(a, b);
   await waiting(a, b);
+  let finished = false;
+  const pulled = b.sync.core.pull(a.id).then((ok) => { finished = true; return ok; });
+  const seen: boolean[] = [];
+  b.sync.core.onPulled((id) => { if (id === a.id) seen.push(written.has(key)); });
+  await ordinary(a, b);
+  assert.equal(finished, false);
+  assert.deepEqual(seen, []);
   assert.equal(scans, 2);
   link(b, c);
   await b.sync.core.ready; // The scan for C is queued behind the scan for A.
@@ -331,6 +451,8 @@ test('a later link to C does not keep files from A waiting after B finished the 
   await until(() => scans === 3 && written.has(key), 3000);
   assert.equal(scans, 3);
   assert.ok(written.has(key), 'the file from A arrives while the scan for C is still blocked');
+  assert.ok(await pulled);
+  assert.ok(seen.length && seen.every(Boolean), 'every completion saw the file');
 });
 
 test('a permanently unwritable file does not take every turn from a later file', async (t) => {
@@ -350,7 +472,7 @@ test('a permanently unwritable file does not take every turn from a later file',
   t.after(() => { end.open(); a.detach(); b.detach(); });
   await a.sync.core.looked;
   link(a, b);
-  assert.ok(await b.sync.core.pull(a.id));
+  await ordinary(a, b);
   await waiting(a, b);
   end.open();
   await b.sync.core.looked;
