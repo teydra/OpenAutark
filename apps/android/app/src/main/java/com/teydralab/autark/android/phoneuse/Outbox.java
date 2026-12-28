@@ -10,8 +10,8 @@
 // written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
 // was written (fields {job}; BubbleChat.holdLine). What the person wrote into an opened row of the quick area (kind "chat", fields
 // {chat, chatRef, name, task?}; BubbleNow.to) goes as one messages.send into that chat with files and a stable message id.
-// Without its reference the message stays on the phone for review. round()
-// is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
+// Without its reference the message stays on the phone for review. With it but on an older PC only the chats wait
+// for the update. round() goes oldest first, one at a time, until a link problem; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
 // app three times): one file, draft.json, beside the entries (keepDraft/draft/dropDraft; BubbleDraft writes it as it changes),
@@ -182,7 +182,22 @@ final class Outbox {
         final List<Entry> refused = new ArrayList<>();
         final List<String> why = new ArrayList<>();
         final List<Entry> held = new ArrayList<>();
-        boolean waiting;
+        final java.util.Set<String> update = new java.util.HashSet<>(); // entry ids; this PC cannot check a chat yet
+        boolean waiting; // the link itself stalled
+        boolean retry() { return waiting || !update.isEmpty(); }
+    }
+
+    /** The locked phone can wait briefly for this exact send. A later edit is a different message. */
+    private final Map<String, java.util.function.Consumer<SpokenTurn.Delivery>> receipts = new java.util.HashMap<>();
+
+    synchronized void watch(Entry entry, java.util.function.Consumer<SpokenTurn.Delivery> then) {
+        receipts.put(entry.id + ":" + entry.clientId, then);
+    }
+
+    void report(Entry entry, SpokenTurn.Delivery result) {
+        java.util.function.Consumer<SpokenTurn.Delivery> then;
+        synchronized (this) { then = receipts.remove(entry.id + ":" + entry.clientId); }
+        if (then != null) then.accept(result);
     }
 
     private static final String ENTRY = "entry.json", PUT = "put.json";
@@ -502,7 +517,7 @@ final class Outbox {
     }
 
     /** One round (a worker thread) over the link of the company at `place`: its entries oldest first, one at a time, until the
-     *  first that waits; another company's entries wait for its link. */
+     *  first link failure; another company's entries wait for its link. */
     Round round(Wire wire, String place) throws InterruptedException {
         Round round = new Round();
         for (Entry listed : entries()) {
@@ -515,17 +530,27 @@ final class Outbox {
             }
             changed.run();
             try {
-                if ("chat".equals(entry.kind)) checkChat(entry, wire);
-                if (holds(entry, wire)) { round.held.add(entry); continue; }
+                if ("chat".equals(entry.kind)) {
+                    checkDestination(entry);
+                    // The wire stays pinned throughout the round. No uploads, lock checks or sends on an older PC.
+                    if (!round.update.isEmpty() || !canCheck(wire)) {
+                        round.update.add(entry.id);
+                        report(entry, SpokenTurn.Delivery.UPDATE);
+                        continue;
+                    }
+                }
+                if (holds(entry, wire)) { round.held.add(entry); report(entry, SpokenTurn.Delivery.HELD); continue; }
                 Object result = deliver(entry, wire);
                 taken(entry, result, round);
                 round.sent.add(entry);
                 round.results.add(result);
+                Object failed = result instanceof Map ? ((Map<?, ?>) result).get("failed") : null;
+                report(entry, failed instanceof List && !((List<?>) failed).isEmpty() ? SpokenTurn.Delivery.HELD : SpokenTurn.Delivery.SENT);
             } catch (Refused refused) {
                 // Whole and by itself for the owner's Send or Delete, without automatic retries.
                 if (entry.written()) {
                     Entry held = rejected(entry, refused.getMessage());
-                    try { synchronized (this) { save(held); } round.held.add(held); }
+                    try { synchronized (this) { save(held); } round.held.add(held); report(entry, SpokenTurn.Delivery.HELD); }
                     catch (IOException noRoom) { round.waiting = true; } // refused again next time: nothing is lost
                     continue;
                 }
@@ -663,17 +688,20 @@ final class Outbox {
     }
 
     /** A number alone is not a destination. Do not retry on a PC that cannot check the reference. */
-    private static void checkChat(Entry entry, Wire wire) throws Waiting, Refused, InterruptedException {
+    private static void checkDestination(Entry entry) throws Refused {
         String ref = Json.str(entry.fields, "chatRef");
         if (entry.place.isEmpty() || ref == null || ref.trim().isEmpty())
             throw new Refused("Copy your words into the chat you want.");
-        checkLink(wire);
+    }
+
+    private static boolean canCheck(Wire wire) throws Waiting, Refused, InterruptedException {
+        Object session = wire.call("session.info", Json.map());
+        if (!(session instanceof Map)) throw new Waiting();
+        return Boolean.TRUE.equals(((Map<?, ?>) session).get("chatRefs"));
     }
 
     static void checkLink(Wire wire) throws Waiting, Refused, InterruptedException {
-        Object session = wire.call("session.info", Json.map());
-        if (!(session instanceof Map)) throw new Waiting();
-        if (!Boolean.TRUE.equals(((Map<?, ?>) session).get("chatRefs")))
+        if (!canCheck(wire))
             throw new Refused("Check the chat on the connected PC before sending.");
     }
 

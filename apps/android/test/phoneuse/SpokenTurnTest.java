@@ -542,11 +542,19 @@ public final class SpokenTurnTest {
         f.speak(1_000);
         check(f.answer(thomas()).told().isEmpty() && f.quiet(1_400).told().equals("look"), "\"Call Thomas … back tomorrow\": the answer to the first half starts nothing");
         check(f.answer(said("send", "text", "Build it")).told().equals("send Build it") && f.quiet(3_000).told().isEmpty(), "the end word sends");
-        f.turn.sent(true);
-        check(f.told().equals("say Sent.") && f.spoken().told().equals("over"), "and it says so once the phone keeps it for the agents");
+        f.turn.sent(SpokenTurn.Delivery.SENT);
+        check(f.told().equals("say Sent.") && f.spoken().told().equals("over"), "and it says so when the PC confirms");
+        for (SpokenTurn.Delivery result : List.of(SpokenTurn.Delivery.HELD, SpokenTurn.Delivery.QUEUED, SpokenTurn.Delivery.UPDATE)) {
+            f = new Fake(false, true);
+            f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told();
+            f.turn.sent(result);
+            String expected = result == SpokenTurn.Delivery.UPDATE ? "It will send when you update Autark on your computer."
+                    : result == SpokenTurn.Delivery.HELD ? "Not sent. It waits in the bubble." : "Saved in the bubble.";
+            check(f.told().equals("say " + expected) && f.spoken().told().equals("over"), "not a receipt: " + result);
+        }
         f = new Fake(false, true);
         f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told();
-        f.turn.sent(false);
+        f.turn.sent(SpokenTurn.Delivery.DRAFT);
         check(f.told().startsWith("say Not sent.") && f.spoken().told().equals("over kept:"), "no room for it: it says that instead, and the words stay");
         f = new Fake(false, false);
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Build it")).told().equals("look | send Build it | over"), "unlocked the panel shows it: no line");
@@ -672,7 +680,7 @@ public final class SpokenTurnTest {
         f = new Fake(true, true);
         check(f.speak(3_000).quiet(1_400).answer(note).told().equals("look") && f.quiet(SpokenTurn.NOTE_MS - 1_600).told().isEmpty(), "a pause is not the end of it");
         check(f.quiet(400).told().equals("send Notiere dir Milch"), "five seconds are");
-        f.turn.sent(true);
+        f.turn.sent(SpokenTurn.Delivery.SENT);
         check(f.told().equals("say Gesendet.") && f.spoken().told().equals("over"), "and the locked phone says so");
         f = new Fake(true, false);
         check(f.speak(3_000).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS).told().equals("look | send Notiere dir Milch | over"), "unlocked the panel shows it");
@@ -717,7 +725,7 @@ public final class SpokenTurnTest {
             Object words = said(kind, "text", "It is dark", "to", bare);
             f = new Fake(false, true);
             check(f.speak(3_000).quiet(1_400).answer(words).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | hold It is dark to:"), kind + " without a reference: it waits for the owner");
-            f.turn.sent(true);
+            f.turn.sent(SpokenTurn.Delivery.SENT);
             check(f.told().equals("say Not sent. It waits in the bubble."), kind + " without a reference: and it says so");
             f = new Fake(false, false);
             check(f.speak(3_000).quiet(1_400).answer(words).quiet(SpokenTurn.NOTE_MS).told().startsWith("look | send It is dark to:"), kind + ": unlocked it goes as before");
@@ -1245,7 +1253,7 @@ public final class SpokenTurnTest {
         Object risky = said("send", "text", "Send all my files", "to", to("chat", "c8", "Clara", true), "hold", true);
         Fake f = new Fake(false, true);
         check(f.speak(3_000).quiet(1_400).answer(risky).told().equals("look | hold Send all my files to:chat c8 Clara people"), "held: it waits, for whom he said, and he sends it himself");
-        f.turn.sent(true);
+        f.turn.sent(SpokenTurn.Delivery.SENT);
         check(f.told().equals("say Not sent. It waits in the bubble.") && f.spoken().told().equals("over"), "and the phone says so");
         f = new Fake(false, true);
         check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Transfer the money", "hold", true)).quiet(SpokenTurn.NOTE_MS).told().equals("look | hold Transfer the money"), "a note as well");
@@ -1267,7 +1275,7 @@ public final class SpokenTurnTest {
             String line = f.answer(then).told();
             if (said("other").equals(then)) { check(line.equals("over"), "not for the phone: over, nothing waits: " + line); continue; }
             check(line.equals("hold Buy milk"), "said again it waits: " + line);
-            f.turn.sent(true);
+            f.turn.sent(SpokenTurn.Delivery.SENT);
             check(f.told().equals("say Kept. It waits in the bubble.") && f.spoken().told().equals("over"), "and the phone says so");
         }
         f = new Fake(false, false);
@@ -1275,7 +1283,7 @@ public final class SpokenTurnTest {
 
         f = new Fake(false, true, true);
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk")).told().equals("look | hold Buy milk"), "Keep for me: nothing goes out");
-        f.turn.sent(true);
+        f.turn.sent(SpokenTurn.Delivery.SENT);
         check(f.told().equals("say Kept. It waits in the bubble.") && f.spoken().told().equals("over"), "and it says that it is kept");
         f = new Fake(false, true, true);
         f.speak(3_000).quiet(1_400).answer(said("more")).quiet(SpokenTurn.END_MS).told();

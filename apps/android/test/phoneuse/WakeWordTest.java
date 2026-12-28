@@ -384,7 +384,7 @@ public final class WakeWordTest {
                 && closingRead.contains("if (hasDraft) question.put(\"draft\", true)") && takes.contains("if (line == null && kept.isEmpty()) closing = readClosing(heard);"),
                 "only a complete take and only a closing order; the draft itself stays here");
         // run 51163493262: a line begun earlier, on the phone or in the PC's Tasks field, went out with every spoken note
-        String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
+        String sends = part(button, "        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<SpokenTurn.Delivery> sent) {", "\n        }"), alone = part(button, "    private void sendAlone(", "    private void sendLocked(");
         String wakeHost = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        private boolean dark()");
         check(woken.contains("wakeFieldVisible = !dark && look == Look.PANEL && words() != null && words().isShown();")
                 && woken.indexOf("wakeFieldVisible =") < woken.indexOf("ensure();") && woken.contains("else if (words() != null) wakeDictate();")
@@ -462,6 +462,10 @@ public final class WakeWordTest {
         check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
         String talk = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java");
+        String receipt = part(talk, "    @Override public void send(SpokenTurn.Request request) {", "\n    }");
+        check(receipt.contains("if (locked)") && receipt.contains("sending = true;") && receipt.contains("take.deaf(true);")
+                && receipt.indexOf("take.deaf(true);") < receipt.indexOf("host.send(") && talk.contains("!speaking && !sending"),
+                "no more dictation on the locked phone while the receipt is pending, even when the ready tone ends");
         String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
