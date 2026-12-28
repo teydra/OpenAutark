@@ -308,7 +308,9 @@ export interface StaleSession {
   folders: readonly string[];
   /** Recorded folders of parts. They may no longer exist; never follow links at their former paths. */
   worktrees?: readonly string[];
-  /** Still true: no thread is bound to it and no part waits to fork it. */
+  /** One sweep's bounded directory listings. Only to skip a search, never proof that a session is present or gone. */
+  rollouts?: { directories: Map<string, string[]>; remaining: number };
+  /** Still true: ours to delete, no thread is bound to it and no part waits to fork it. */
   free(): boolean;
 }
 
