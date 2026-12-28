@@ -45,6 +45,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
     <form class="my-id-form" onSubmit={(event) => { event.preventDefault(); connect(); }}>
       {props.said && <p role="alert">{whole(props.said)}</p>}
       {warning && <p>{whole(warning)}</p>}
+      {props.state.home && <p>On your other device, open your profile and find My ID.</p>}
       {ownPad() ? <PhonePad mode="connect" instead={instead} busy={form.busy} press={(call, value) => {
         if (call === 'scan') { void form.submit(() => scanTo(instead)); return; }
         const { number } = readMyNumber(value);

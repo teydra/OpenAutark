@@ -41,9 +41,9 @@ export function useConnectState() {
 const profileName = (): string => settings.value?.profile.name?.trim() ?? '';
 
 /** "Enter a code", or – while this device's own request runs or until its outcome is closed – that request.
- *  `code`: typed under "+" › Connect before this window opened. */
-export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string }) {
-  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} />;
+ *  `code`: typed under "+" › Connect before this window opened. `hint`: the field's line in place of the usual one. */
+export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string; hint?: string }) {
+  return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} hint={props.hint} />;
 }
 
 /** A typed code still looks for its company: remote.state says nothing of it yet, and the person may have gone Back meanwhile. */
@@ -52,13 +52,13 @@ export const joinStarts = signal(false);
 /** The given code went out by itself; from then on the person presses Join. */
 let sentGiven = false;
 
-function EnterCode({ given }: { given?: string }) {
+function EnterCode({ given, hint }: { given?: string; hint?: string }) {
   const [typed, setTyped] = useState('');
   const form = useSubmit();
   const inMenu = myIdHere();
   const code = readCode(typed, inMenu);
   const problem = form.error || code.problem;
-  const says = problem ?? enterCodeHint(inMenu);
+  const says = problem ?? hint ?? enterCodeHint(inMenu);
   const join = () => code.code && void form.submit(async () => {
     const name = profileName();
     joinStarts.value = true;
