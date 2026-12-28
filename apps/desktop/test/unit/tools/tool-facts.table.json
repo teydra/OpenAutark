@@ -33,6 +33,7 @@
   "calendar.connect": {"gate":["accounts fp=222020d947d0ba990a3b6bfac9872020:accounts"],"gateEmpty":["accounts fp=91bf8157cb8f3e15634dd6c80ea6c8c7:accounts"],"hidden":["url"],"vault":[],"core":[],"notOffered":[]},
   "calendar.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["secretary","secretary/bare"],"notOffered":[]},
   "calendar.save": {"gate":["message fp=b6adfc383ab378642b29a51f534fe610:message"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "call.apps": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.ask": {"gate":[],"gateEmpty":[],"hidden":["*"],"vault":[],"core":[],"notOffered":[]},
   "call.incoming": {"gate":["message fp=5c8f749f8cd271d25771824830e25b50:message"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.invite": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
