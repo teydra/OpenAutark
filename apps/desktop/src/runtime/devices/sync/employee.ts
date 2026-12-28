@@ -42,7 +42,7 @@ export function withdrawnMeeting(row: Wire): boolean {
     && Array.isArray(row.members) && row.members.some((m: Wire) => m.member_id === HUMAN_ID && m.left_at === row.archived_at);
 }
 
-const ORIGIN = 'sync.origin';
+export const ORIGIN = 'sync.origin';
 /** The person's own to-dos that went to their company once (task key → that PC). */
 const OWN = 'sync.own';
 /** Columns that hold a member id, per table. */
