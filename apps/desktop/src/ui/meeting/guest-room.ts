@@ -17,6 +17,7 @@ import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
 import type { GuestMedia, GuestState } from './guest-media.ts';
+import { GuestReadingPlayer } from './guest-reading-player.ts';
 export type { GuestMedia, GuestState } from './guest-media.ts';
 
 /** A microphone that is allowed already opens sooner: then the page says nothing about it. */
@@ -44,6 +45,8 @@ export class GuestRoom {
   private relays: readonly MediaRelay[] = [];
   private shares: string[] = [];
   private readonly speech = new Speaking();
+  private readonly reading = new GuestReadingPlayer();
+  private readonly sides = new Set<string>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private said = 0;
   private lastVolume = 100;
@@ -76,6 +79,7 @@ export class GuestRoom {
     if (volume) this.lastVolume = volume;
     this.media.setVolume(volume);
     this.set({ volume });
+    this.updateReading();
   }
 
   /** Who is on the screen, by the app's own rules (meeting-model.ts). */
@@ -120,6 +124,7 @@ export class GuestRoom {
     const mine = () => run === this.run;
     try {
       this.media.voice(); // inside the click: from here the browser lets this page play sound
+      this.reading.prepare();
       if (!this.state.muted) {
         const asks = setTimeout(() => { if (mine()) this.set({ asksMic: true }); }, MIC_ASKS_MS);
         await this.openMic().finally(() => clearTimeout(asks));
@@ -155,12 +160,20 @@ export class GuestRoom {
       relayed: () => this.relays.length > 0,
       state: (id, state) => {
         if (!state || state === 'connected') this.links.delete(id); else this.links.set(id, state);
+        this.updateReading();
         this.count();
         this.changed();
       },
       mic: () => Promise.resolve(voice),
       play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
       media: (id, media) => this.received(id, media),
+      side: {
+        open: (id, send) => {
+          if (send) this.sides.add(id); else this.sides.delete(id);
+          this.updateReading();
+        },
+        message: (id, text) => this.reading.message(id, text),
+      },
       videoCodecs: () => this.media.videoCodecs(),
       large: this.media.large, both: true,
       takesTab: (id) => !!this.state.people.find((person) => person.id === id)?.guest,
@@ -177,7 +190,12 @@ export class GuestRoom {
 
   private roster(people: GuestPerson[]): void {
     this.set({ people });
+    this.updateReading();
     this.follow();
+  }
+
+  private updateReading(): void {
+    this.reading.follow(this.state, this.you, this.far, (id) => this.sides.has(id) && !this.links.has(id));
   }
 
   /** `late`: the relay came after the first connections began, so they are offered again with it. */
@@ -209,6 +227,7 @@ export class GuestRoom {
     }
     this.media.play(`${id} tab`, media?.tabSound ?? null);
     if (media) this.far.set(id, media); else this.far.delete(id);
+    this.updateReading();
     this.changed();
   }
 
@@ -330,6 +349,8 @@ export class GuestRoom {
     if (this.state.phase === 'over') return;
     this.run++;
     this.session = undefined;
+    this.sides.clear();
+    this.reading.close();
     this.audio?.close();
     this.audio = undefined;
     for (const id of [...this.far.keys()]) this.received(id, null);

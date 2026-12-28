@@ -18,11 +18,12 @@ import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
 import { newId } from '../../../shared/ids.ts';
 import type { Topic } from '../../../shared/api/protocol.ts';
 import { CALL_LOST, VoiceSessions, VoiceTargetChanged, type VoiceSource } from '../../../shared/voice/conversation.ts';
-import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
+import type { ConversationRpc, GuestLine, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { chatTarget, checkChatTarget, waitForChatTarget, type ChatTarget } from '../../lib/chat-target.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
+import { beginGuestReading } from '../call/guest-reading.ts';
 import { speechTicket } from '../call/room-speech.ts';
-import { checkAudience, voiceRefusal } from '../call/call-target.ts';
+import { checkAudience, checkCallTarget, voiceRefusal } from '../call/call-target.ts';
 import { startLeft } from '../call/start-turn.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
@@ -54,6 +55,7 @@ export interface PageConversationDeps {
   holdTopic(topic: Topic): () => void;
   capture: CaptureDeps;
   speech: SpeechOutput;
+  guestReading?: typeof beginGuestReading;
   /** Keeps the screen on; null when this browser cannot. */
   wakeLock(): Promise<{ release(): unknown } | null>;
   /** Calls `listener` once the page is hidden; returns the removal. */
@@ -86,6 +88,7 @@ export class PageConversation {
   private readonly call: typeof rpc.call; // with the page's stay in a call (call/stay.ts)
   private readonly sessions: VoiceSessions;
   private readonly meter: TurnMeter;
+  private playback?: { finish?: (interrupted: boolean) => void };
   private capture: ConversationCapture | null = null;
   private author = ''; // one microphone, one author, even across a break
   private opening: Promise<void> | null = null; // the microphone opening (a second tap meanwhile waits for it)
@@ -124,8 +127,8 @@ export class PageConversation {
         subscribe: async (topic) => deps.holdTopic(topic),
       },
       publish: (mic, error, chats) => this.published(mic, error, chats),
-      speak: (micId, text) => { meter.spoken(); deps.speech.speak(text, () => this.sessions.spokenDone(micId)); },
-      silence: () => deps.speech.cancel(),
+      speak: (micId, text, guest) => this.speak(micId, text, guest),
+      silence: () => this.silence(),
       newId: deps.newId,
       after: deps.after,
       language: () => deps.language?.(),
@@ -137,6 +140,33 @@ export class PageConversation {
       voicedElsewhere: (conversationId) => deps.voicedElsewhere?.(conversationId) ?? false,
     });
     deps.rpc.onOpen?.(() => { void this.sessions.resync(); }); // a call the PC ended while the connection was away
+  }
+
+  /** From the actual start on this device until this line ends or is cut. Late callbacks never touch a successor. */
+  private speak(micId: string, text: string, guest?: () => GuestLine | undefined): void {
+    this.meter.spoken();
+    const playback: PageConversation['playback'] = {};
+    this.playback = playback;
+    this.deps.speech.speak(text, (interrupted = false) => {
+      if (this.playback !== playback) return;
+      this.playback = undefined;
+      playback.finish?.(interrupted);
+      this.sessions.spokenDone(micId);
+    }, () => {
+      if (this.playback !== playback || playback.finish || !this.deps.guestReading) return;
+      const line = guest?.();
+      if (!line) return;
+      try { checkCallTarget({ ...line, author: this.author }); } catch { return; }
+      const { conversationId, callId, row, text } = line;
+      playback.finish = this.deps.guestReading({ conversationId, callId, row, text });
+    });
+  }
+
+  private silence(): void {
+    const playback = this.playback;
+    this.playback = undefined;
+    playback?.finish?.(true);
+    this.deps.speech.cancel();
   }
 
   /** staying may repeat a request without a stay. Check again at the actual dispatch, inside that retry too. */
@@ -342,7 +372,7 @@ export class PageConversation {
     const capture = this.capture;
     this.capture = null;
     capture?.close();
-    this.deps.speech.cancel();
+    this.silence();
     for (const release of this.releases.splice(0)) { try { release(); } catch { /* ignore */ } }
   }
 }
@@ -395,6 +425,7 @@ export function createBrowserConversation(publish: PageConversationDeps['publish
     holdTopic: holdChatTopic,
     capture: browserCapture,
     speech: browserSpeech(),
+    guestReading: beginGuestReading,
     wakeLock: screenWakeLock,
     onHide: onPageHidden,
     microphoneProblem: () => recordingProblem(), // one recording path (lib/microphone.ts PCM), no MediaRecorder needed

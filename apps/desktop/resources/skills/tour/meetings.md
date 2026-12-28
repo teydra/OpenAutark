@@ -39,7 +39,8 @@ a written record afterwards. They live on the Meetings page.
 
 - **Guests without Autark** join from a browser through a link, with camera, screen and chat. "Invite guests" makes the
   link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
-  invite-only meeting lets nobody in without asking.
+  invite-only meeting lets nobody in without asking. Without a live voice, the guest’s browser can read my
+  spoken replies in its own voice. Try it with an admitted guest: a quiet note stays silent.
 - **A separate guest chat** beside the team chat, gone when the call ends.
 - **I say something for them** in a running meeting: "Tell them the report is ready." I: `call.say`.
 - **A recording outside a meeting:** I can ask them in the chat to record sound or a camera video, and on a computer

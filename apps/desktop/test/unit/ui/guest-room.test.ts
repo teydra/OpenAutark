@@ -9,6 +9,7 @@ import test, { type TestContext } from 'node:test';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { hostGuests, joinAsGuest, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
 import { browserMedia, GuestRoom, type GuestMedia } from '../../../src/ui/meeting/guest-room.ts';
+import { GuestReadingPlayer } from '../../../src/ui/meeting/guest-reading-player.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 import { guestLink as oldGuestLink } from '../../helpers/guest-link-v1.ts';
 import { startRelay } from '../rendezvous/rig.ts';
@@ -664,4 +665,140 @@ test('a microphone the sound output does not take is closed again', async (t) =>
   await assert.rejects(asked);
   assert.equal(open().mics, 0);
   media.close();
+});
+
+function localSpeech(t: TestContext) {
+  const local = { localService: true, lang: 'de-DE' };
+  const remote = { localService: false, lang: 'en-US', default: true };
+  const out = { voices: [remote, local], spoken: [] as SpeechSynthesisUtterance[], cancelled: 0 };
+  const synth = Object.assign(new EventTarget(), {
+    getVoices: () => out.voices,
+    speak: (line: SpeechSynthesisUtterance) => { if (line.text) out.spoken.push(line); },
+    cancel: () => { out.cancelled++; },
+  });
+  class Line { text: string; constructor(text: string) { this.text = text; } }
+  for (const [key, value] of Object.entries({ speechSynthesis: synth, SpeechSynthesisUtterance: Line })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => { if (before) Object.defineProperty(globalThis, key, before); else Reflect.deleteProperty(globalThis, key); });
+  }
+  return { out, local, remote, synth };
+}
+
+const start = (key: string, text = key) => JSON.stringify({ read: 'start', token: key.repeat(64), text });
+const stop = (key: string) => JSON.stringify({ read: 'stop', token: key.repeat(64) });
+
+test('only an admitted member link can read; Live, losing the role, speaker off, disconnect and leave cut it off', { timeout: 20_000 }, async (t) => {
+  const { out } = localSpeech(t);
+  const net = await rig(t);
+  const { host, seen, fragment, letIn } = await hosted(net);
+  void net.room.join(fragment, 'Jo');
+  await until('waiting', () => net.room.state.phase === 'waiting');
+  assert.equal(net.seen.peers.length, 0);
+  const jo = await letIn('Jo');
+  await until('offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  host.signal(HOST.id, jo, { op: 'answer', sdp: FULL });
+  await until('heard', () => net.seen.played.has(HOST.id));
+  const peer = net.seen.peers[0];
+  peer.connectionState = 'connected';
+  peer.onconnectionstatechange?.();
+  const side = peer.channels.find((one) => one.label === 'autark-guests-v1')!;
+  side.send = () => assert.fail('guests never reply on this channel');
+  side.readyState = 'open';
+  side.onopen?.();
+  const say = (key: string) => side.onmessage?.({ data: start(key) });
+  say('a');
+  assert.equal(out.spoken.length, 1);
+  peer.channel!.onmessage?.({ data: '1:camera' });
+  assert.equal(out.cancelled, 1);
+  say('b');
+  peer.channel!.onmessage?.({ data: '0:off' });
+  say('b'); // already heard live
+  say('c');
+  for (const role of ['guest', 'agent'] as const) {
+    host.people([{ ...HOST, [role]: true }]);
+    await until(role, () => !!net.room.state.people.find((person) => person.id === HOST.id)?.[role]);
+    say('d');
+  }
+  assert.equal(out.cancelled, 2);
+  assert.equal(out.spoken.length, 2);
+  host.people([HOST]);
+  await until('member again', () => !net.room.state.people.find((person) => person.id === HOST.id)?.agent);
+  net.room.setVolume(35);
+  say('d');
+  assert.equal(out.spoken.at(-1)?.volume, 0.35);
+  net.room.toggleSpeaker();
+  say('e');
+  net.room.toggleSpeaker();
+  say('e');
+  say('f');
+  peer.connectionState = 'disconnected';
+  peer.onconnectionstatechange?.();
+  assert.equal(out.cancelled, 4);
+  peer.connectionState = 'connected';
+  peer.onconnectionstatechange?.();
+  say('1');
+  side.close();
+  assert.equal(out.cancelled, 5);
+  say('2');
+  net.room.leave();
+  say('3');
+  assert.deepEqual(out.spoken.map((line) => line.text), ['a', 'c', 'd', 'f', '1']);
+  assert.deepEqual(net.room.state.lines, []);
+});
+
+test('one local reading per token, even across peers; only matching stops interrupt or remove pending lines', (t) => {
+  const { out, local } = localSpeech(t);
+  const player = new GuestReadingPlayer();
+  player.update(new Set(['A', 'B']), false, 100);
+  player.message('unknown', start('f'));
+  for (const data of ['bad', 'null', '[]', start('g'), start('A'), start('f', '  '), start('a', 'x'.repeat(4097)),
+    ' '.repeat(25000) + start('a'), JSON.stringify({ ...JSON.parse(start('a')), name: 'Kim' })]) player.message('A', data);
+  player.message('A', start('a'));
+  player.message('B', start('a'));
+  player.message('A', start('b'));
+  player.message('B', start('c'));
+  player.message('B', stop('b'));
+  player.message('B', stop('d'));
+  player.message('A', start('d'));
+  player.message('A', JSON.stringify({ ...JSON.parse(stop('a')), text: 'extra' }));
+  assert.deepEqual(out.spoken.map((line) => line.text), ['a']);
+  assert.equal(out.spoken[0].voice, local);
+  assert.equal(out.cancelled, 0);
+  player.message('B', stop('a'));
+  assert.equal(out.cancelled, 1);
+  player.message('A', start('e'));
+  const ended = {} as SpeechSynthesisEvent;
+  out.spoken[0].onend!(ended); // delayed end of a cancelled utterance
+  assert.deepEqual(out.spoken.map((line) => line.text), ['a', 'c']);
+  out.spoken[1].onend!(ended);
+  player.message('A', start('c'));
+  out.spoken[2].onend!(ended);
+  assert.deepEqual(out.spoken.map((line) => line.text), ['a', 'c', 'e']);
+  player.close();
+  assert.equal(out.cancelled, 1);
+});
+
+test('no browser default or remote synthesis while waiting for device voices; leave clears pending and active lines', (t) => {
+  const { out, local, remote, synth } = localSpeech(t);
+  const player = new GuestReadingPlayer();
+  out.voices = [remote];
+  player.prepare();
+  player.update(new Set(['A']), false, 100);
+  player.message('A', start('a'));
+  player.message('A', stop('a'));
+  player.message('A', start('b'));
+  assert.equal(out.spoken.length, 0);
+  out.voices.push(local);
+  synth.dispatchEvent(new Event('voiceschanged'));
+  assert.equal(out.spoken[0].text, 'b');
+  player.close();
+  assert.equal(out.cancelled, 1);
+  out.voices = [];
+  player.update(new Set(['A']), false, 100);
+  player.message('A', start('a'));
+  player.close();
+  out.voices.push(local);
+  synth.dispatchEvent(new Event('voiceschanged'));
+  assert.equal(out.spoken.length, 1);
 });

@@ -17,7 +17,7 @@ import { deviceStore } from '../call/audio-devices.ts';
 
 export interface SpeechOutput {
   /** Reads `text` aloud; `done` runs once when it finished, failed or was cut by someone else (not after this channel's own cancel). */
-  speak(text: string, done: () => void): void;
+  speak(text: string, done: (interrupted?: boolean) => void, starting?: () => void): void;
   /** Stops this channel's line and drops its queued lines (other channels' lines go on). */
   cancel(): void;
 }
@@ -27,7 +27,7 @@ export interface SpeechReading { voice?: string; language?: string }
 
 /** The platform's speech engine: plays one line, reports its end (finished, failed or cut – once), stops the current one. */
 export interface SpeechEngine {
-  play(text: string, reading: SpeechReading, ended: () => void): void;
+  play(text: string, reading: SpeechReading, ended: (interrupted?: boolean) => void): void;
   stop(): void;
   /** It has a voice here now. The Linux app has none: Electron lists speech-dispatcher's voices only with --enable-speech-dispatcher (checked 07.12.2026, Electron 45). */
   canSpeak?(): boolean;
@@ -35,7 +35,7 @@ export interface SpeechEngine {
   onVoices?(listener: () => void): () => void;
 }
 
-interface Line { channel: number; text: string; reading: () => SpeechReading; done: () => void }
+interface Line { channel: number; text: string; reading: () => SpeechReading; done: (interrupted?: boolean) => void; starting?: () => void }
 
 export class DeviceSpeech {
   private readonly engine: SpeechEngine;
@@ -54,7 +54,7 @@ export class DeviceSpeech {
   channel(reading: () => SpeechReading = () => ({})): SpeechOutput {
     const id = ++this.channels;
     return {
-      speak: (text, done) => { this.queue.push({ channel: id, text, reading, done }); this.next(); },
+      speak: (text, done, starting) => { this.queue.push({ channel: id, text, reading, done, starting }); this.next(); },
       cancel: () => this.cancel(id),
     };
   }
@@ -71,14 +71,15 @@ export class DeviceSpeech {
     this.current = line;
     let reading: SpeechReading = {};
     try { reading = line.reading(); } catch { reading = {}; }
-    this.engine.play(line.text, reading, () => this.ended(line));
+    line.starting?.();
+    if (this.current === line) this.engine.play(line.text, reading, (interrupted) => this.ended(line, interrupted));
   }
 
-  private ended(line: Line): void {
+  private ended(line: Line, interrupted?: boolean): void {
     if (this.current !== line) return; // a line this queue already cut or finished
     this.current = null;
     this.quietSince = this.now();
-    try { line.done(); } finally { this.next(); }
+    try { line.done(interrupted); } finally { this.next(); }
   }
 
   private cancel(channel: number): void {
@@ -144,7 +145,7 @@ export function synthesisEngine(): SpeechEngine {
       if (chosen) { utterance.voice = chosen; utterance.lang = chosen.lang; }
       utterance.onend = () => ended();
       // Failed, interrupted or canceled: the line is over either way (DeviceSpeech ignores the end of a line it cut itself).
-      utterance.onerror = () => ended();
+      utterance.onerror = (event) => ended(event.error === 'interrupted' || event.error === 'canceled');
       try { engine.speak(utterance); } catch { ended(); }
     },
     stop() {
