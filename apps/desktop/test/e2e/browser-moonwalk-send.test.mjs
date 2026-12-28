@@ -33,6 +33,9 @@ const hidden = (name, value) => `<input type="hidden" name="${name}" value="${va
 const ANNA = 'anna@mail.example';
 const LINES = { ...PERMIT, fields: [{ name: 'Message', text: 'Hi Ben\nSee you' }] };
 const line = `<input aria-label="Message" value="${TEXT}">`;
+const labelled = `<label>Your message <input value="${TEXT}"></label>${send}`;
+const under = (name, place) => `<main><header><h2>${name}</h2></header><div role="log"><p>Where?</p></div>${place}</main>`;
+const icon = (alt) => `<img alt="${alt}" width="20" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`;
 const contact = (gap) => `<h1>Contact us</h1><form><label>Name <input value="Pat"></label>${gap}<label>E-mail <input type="email" value="pat@mail.example"></label>${gap}${note}${send}</form>`;
 const CONTACT = { button: 'Send', to: 'Contact us', fields: [{ name: 'Name', text: 'Pat' }, { name: 'E-mail', text: 'pat@mail.example' }, ...PERMIT.fields] };
 const OUTSIDE = letter().replace('<form>', '<form id="mail">').replace(send, '') + '<button form="mail">Send</button>';
@@ -76,6 +79,12 @@ const GOES = [
   ['a button that stands outside its form', OUTSIDE, PERMIT],
   ['a letter with a subject and a tool for files', letter('<input aria-label="Subject" value="Monday">', '<button type="button">Attach files</button>'),
     { ...PERMIT, fields: [{ name: 'Subject', text: 'Monday' }, ...PERMIT.fields] }],
+  ['a short chat name that ends before the field begins', under('Ed', `<form>${labelled}</form>`), { ...CHAT, to: 'Ed' }],
+  ['a short chat name over a field without a form', under('Ed', `<div>${labelled}</div>`), { ...CHAT, to: 'Ed' }],
+  ['a short chat name over the tools beside the field', under('Ed', `<div style="display:flex"><button aria-label="Emoji">😊</button><button>📎</button><div style="flex:1">${editor()}${send}</div></div>`), { ...CHAT, to: 'Ed' }],
+  ['a button that is a picture sign', letter().replace(send, '<button aria-label="Send">📤</button>'), PERMIT],
+  ['a chat name with a picture sign', chat(`<h1>Ben ${icon('🌻')}</h1>`), { ...CHAT, to: 'Ben 🌻' }],
+  ['a picture sign the agent has seen', letter('', '<p>📷</p>'), { ...PERMIT, also: ['📷'] }],
   ['a button that names its keys', letter().replace('<button', '<button aria-label="Send \u202a(Ctrl-Enter)\u202c"'), { ...PERMIT, button: 'Send (Ctrl-Enter)' }, 'Send (Ctrl-Enter)'],
 ];
 
@@ -124,7 +133,12 @@ const STAYS = [
   ['two names over the fields', `<main><h1>Ben</h1><header>Anna</header>${editor()}${send}</main>`, CHAT, /also shows "Anna"/],
   ['a quoted message over the field', chat('<h1>Ben</h1><blockquote>Replying to Anna</blockquote>'), CHAT, /also shows "Replying to Anna"/],
   ['a hidden field that names the chat', `<form><h2>Ben</h2>${hidden('chat', 'Anna')}${note}${send}</form>`, CHAT, /hidden field "chat" is filled in/],
+  ['a short copy line that ends before the field begins', `<main><h2>Ben Adler of the garden club</h2><p>Cc: Ed</p><form>${labelled}</form></main>`, { ...CHAT, to: 'Ben Adler of the garden club' }, /also shows "Cc: Ed"/],
+  ['a second short name over the field', under('Ed', `<p>Al</p><form>${labelled}</form>`), { ...CHAT, to: 'Ed' }, /also shows "Al"/],
   // What goes along.
+  ['a camera beside the text', `<main><h1>Ben</h1>${editor()}<div>📷</div>${send}</main>`, CHAT, /also shows "📷"/],
+  ['a small picture that says only a sign', letter('', icon('🖼')), PERMIT, /also shows "🖼"/],
+  ['a file that is a link with only a sign', letter('', '<a href="/plan">📄</a>'), PERMIT, /also shows "📄"/],
   ['another text', letter().replace(TEXT, `${TEXT}\nP.S. You owe me.`), PERMIT, /"Message" does not hold exactly/],
   ['a ticked box nobody named', letter('<label><input type="checkbox" checked> Send to all</label>'), PERMIT, /is filled in too/],
   ['a ticked box around the fields', `<section><label><input type="checkbox" checked>Reply all</label><div>${to()}${note}${send}</div></section>`, PERMIT, /"Reply all" is filled in too/],

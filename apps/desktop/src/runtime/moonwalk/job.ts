@@ -188,7 +188,7 @@ class Walk extends JobState {
       head = '';
       this.failed = [];
       this.extra = [];
-      if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || performance.now() - this.t0 > limits.seconds * 1000) {
+      if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || this.late()) {
         this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.` };
         return;
       }

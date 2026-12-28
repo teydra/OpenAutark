@@ -49,7 +49,7 @@ test('without a permission the press stays with the agent, as before', async () 
 
 test('what does not fit on the page is handed back with the reason, and the permission is spent', async () => {
   const r = await run(mail({ misfit: () => 'the recipient is "Anna"' }), ['102\n102', '102', END]);
-  handedBack(r, /your permission does not fit what the page shows \(the recipient is "Anna"\)/);
+  handedBack(r, /your permission was not used \(the recipient is "Anna"\)/);
   assert.equal(r.permits.length, 1);
   assert.equal(r.unused, undefined);
 });
@@ -249,6 +249,12 @@ test('a page that changes between the check and the press gets no press', async 
   const r = await run(site, ['102', END], { check: () => { site.cur.items[1]!.state = '"Hi, you owe me"'; return 'final yes'; } });
   handedBack(r, /"Message" holds another text/);
   assert.equal(r.unused, undefined);
+});
+
+test('when the looks used up the time of the job, the press stays with the agent', async () => {
+  const late = await run(mail(), undefined, { limits: { seconds: 0.3 }, check: async () => { await new Promise((resolve) => setTimeout(resolve, 400)); return 'final yes'; } });
+  handedBack(late, /your permission was not used \(the time for this job was over\)/);
+  assert.deepEqual(late.permits, []);
 });
 
 test('a stop during the press ends the job, and the report still says that it was pressed', async () => {

@@ -86,18 +86,20 @@ export const MOON_PROOF = String.raw`
   // A form's fields can carry the names of its own properties, so these are asked of the prototype.
   const attributes = (el) => [...Object.getOwnPropertyDescriptor(Element.prototype, 'attributes').get.call(el)];
 
+  const SIGN = /[\p{Emoji_Presentation}\u{1F000}-\u{1FAFF}]|\p{Extended_Pictographic}\uFE0F/u;
   const large = (n) => { const r = n.getBoundingClientRect(); return r.width > 48 && (r.height > 48 || n.tagName === 'AUDIO'); };
   const drawnBy = (n, at) => { const s = getComputedStyle(n, at); return /^(?:none|normal)$/.test(s.content) || s.display === 'none' ? '' : s.content.replace(/attr\(\s*([\w-]+)[^)]*\)/g, (_, a) => n.getAttribute(a) ?? '').replace(/(?:url|counters?)\([^)]*\)|"/g, ' '); };
   // Everything that is drawn under root, in the order it is read: fields, words, names of buttons, pictures.
   function pieces(root, skip = () => false) {
     const all = [];
-    const add = (n, text, more) => { if (/[\p{L}\p{N}]/u.test(text)) all.push({ n, x: n.nodeType === 3 ? n.parentElement ?? n.getRootNode().host : n, text: bare(text), ...more }); };
+    // A sign that is a picture, such as a camera beside the text, can stand for a file; on a button it is only its icon.
+    const add = (n, text, more) => { const x = n.nodeType === 3 ? n.parentElement ?? n.getRootNode().host : n; if (/[\p{L}\p{N}]/u.test(text) || (SIGN.test(text) && !nearest(x, BUTTONS + ',input[type=reset]'))) all.push({ n, x, text: bare(text), ...more }); };
     const go = (n) => {
       if (n.nodeType === 3) { add(n, n.nodeValue, { node: true }); return; }
       if (n.nodeType !== 1 || skip(n)) return;
       if (/^(?:svg|img|canvas|video|audio)$/i.test(n.tagName)) {
         if (!shown(n)) return; const text = n.tagName === 'IMG' ? n.alt : [...n.querySelectorAll('text')].map((t) => t.textContent).join(' ');
-        if (/[\p{L}\p{N}]/u.test(text)) add(n, text); else if (large(n)) all.push({ n, x: n, text: '', picture: true });
+        if (!/[\p{L}\p{N}]/u.test(text) && large(n)) all.push({ n, x: n, text: '', picture: true }); else add(n, text, { sign: SIGN.test(text) });
         return;
       }
       if (!visible(n)) return;
@@ -211,7 +213,7 @@ export const MOON_PROOF = String.raw`
     };
     const read = pieces(scope, (n) => n === el || quiet.has(n)); const texts = new Map(); const said = (at) => { if (!texts.has(at)) texts.set(at, bare(words(at))); return texts.get(at); };
     /** Does a piece, or a sentence it is a part of, fit? */
-    const says = (p, ok) => { if (ok(p.text, p.x)) return true; for (let at = p.x, k = 0; p.node && at && k < 6 && at !== scope && at !== document.body; at = at.parentElement, k += 1) { if (ok(said(at), at)) return true; if (at.matches(PRESSES)) return false; } return false; };
+    const says = (p, ok) => { if (ok(p.text, p.x)) return true; for (let at = p.x, k = 0; (p.node || p.sign) && at && k < 6 && at !== scope && at !== document.body; at = at.parentElement, k += 1) { if (ok(said(at), at)) return true; if (at.matches(PRESSES)) return false; } return false; };
     let area = null; // recipients often become words beside a field that then stands empty
     if (!heading) {
       const why = take(permit.toField, permit.to);
@@ -225,10 +227,16 @@ export const MOON_PROOF = String.raw`
     const known = new Set([to, permit.toField ?? '', ...permit.fields.map((f) => f.name ?? ''), ...(permit.also ?? [])].map(plain)); known.delete('');
     const one = (s, button) => { const t = plain(s); return known.has(t) || sends(t) || ${TITLES}.test(t) || ${COUNT}.test(t) || (button && ${TOOLS}.test(t.replace(/_/g, ' '))); };
 
-    // What stands around a form belongs to it as well: its heading, a line right above or below it.
-    const zone = { top: low.top, bottom: low.bottom, left: low.left, right: low.right };
+    // What stands around a form belongs to it as well: its heading, a line right above or below it. A short one may end before the
+    // field begins, behind a label or a tool, so the column is that of the form, or of what holds field and button together.
+    const rect = (x) => x.getBoundingClientRect(); const drawn = (r) => r.width > 2 && r.height > 2;
+    const spread = (a, r) => { if (drawn(r)) { a.left = Math.min(a.left, r.left); a.right = Math.max(a.right, r.right); } return a; };
+    let row = form ?? first; for (const up = pathOf(el); !form && !up.has(row);) row = parentOf(row);
+    const zone = spread({ top: low.top, bottom: low.bottom, left: low.left, right: low.right }, rect(row));
     for (const x of [el, ...inside]) if ((x === el || editor(x) || x.matches(CONTROLS)) && shown(x)) { const r = x.getBoundingClientRect(); if (r.width > 2 && r.height > 2) { zone.top = Math.min(zone.top, r.top); zone.bottom = Math.max(zone.bottom, r.bottom); zone.left = Math.min(zone.left, r.left); zone.right = Math.max(zone.right, r.right); } }
-    const wide = form ? zone : low; const drawn = (r) => r.width > 2 && r.height > 2; const above = (r) => drawn(r) && r.bottom <= low.top + 1 && r.left < wide.right && r.right > wide.left;
+    const wide = form ? { ...zone } : spread({ left: low.left, right: low.right }, rect(row));
+    for (let at = parentOf(row); at && rect(at).top >= low.top - 60 && rect(at).bottom <= zone.bottom + 60; at = parentOf(at)) spread(wide, rect(at));
+    const above = (r) => drawn(r) && r.bottom <= low.top + 1 && r.left < wide.right && r.right > wide.left;
     const close = (r) => drawn(r) && r.left < zone.right && r.right > zone.left && r.bottom > zone.top - 120 && r.top < zone.bottom + 120;
     const home = (n) => n.tagName === 'A' && n.origin === location.origin && n.pathname === '/' && !n.search && !n.hash;
     const round = box ? [] : pieces(document.body, (n) => n === scope || n === el || n.matches('nav,footer,[role=navigation],[role=contentinfo]') || home(n) || log(n))

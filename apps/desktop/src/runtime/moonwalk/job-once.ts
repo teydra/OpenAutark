@@ -31,6 +31,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   const before = new Set(walk.at.last.lines);
   let lost = '';
   walk.alive();
+  if (walk.late()) return no('the time for this job was over'); // the answers it waited for may have used it up
   try {
     const why = await page.do({ do: 'press', n, permit });
     if (why) return no(why);

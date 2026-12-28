@@ -152,6 +152,11 @@ export class JobState {
     if (this.over.signal.aborted) throw new Stopped('stopped');
   }
 
+  /** Is the time of the job over? */
+  late(): boolean {
+    return performance.now() - this.t0 > this.limits.seconds * 1000;
+  }
+
   /** The names of the logins for this site. They are looked up beside the first step already, so that they are there when a login page comes. */
   protected loginsHere(): Promise<string[]> {
     return loginsFor(this.host(), this.loginsOf);
@@ -265,7 +270,7 @@ export class JobState {
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: says, claim };
   }
 
-  /** What can't be taken back stays with the agent too. `why`: the permission it gave for this press does not fit the page. */
+  /** What can't be taken back stays with the agent too. `why`: the reason why the permission it gave for this press was not used. */
   async leave(c: MoonLine, press: Press, why = ''): Promise<void> {
     const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
     const button = String(press.press.button);
@@ -274,7 +279,7 @@ export class JobState {
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
-      answer: `I left ${label} undone: ${why ? `your permission does not fit what the page shows (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      answer: `I left ${label} undone: ${why ? `your permission was not used (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
     };
   }
 
