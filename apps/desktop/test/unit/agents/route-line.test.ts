@@ -1,5 +1,5 @@
 // The quiet switch line (route-line.ts): a turn on another model than the last one says why in the route's own words, an
-// effort or temperature that was asked for says so; everything else shows in the live bar.
+// effort or temperature that was asked for says so; everything else shows in the work view.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

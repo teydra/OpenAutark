@@ -24,7 +24,7 @@ test('a waiting step says what it waits for and since when', { timeout: 900_000,
   // ---- 1. A command with a why, waited on. The wait ends well before the command: only then its end wakes the agent.
   const login = await newChat('Login fix');
   await openChat(login);
-  assert.equal(await page.locator('.live-bar').count(), 0, 'nobody works: no line');
+  assert.equal(await page.locator('.work-view').count(), 0, 'nobody works: no line');
   await send(login, `Start the checks. ${exec({ command: 'sleep 125 && echo ok', background: true, why: 'Waits for the checks of the login fix' })}`);
   const first = await commandId(login, /Started in the background as (bg_[0-9a-f]{8})/, 'the command starts in the background');
   const startedAt = Date.now();
@@ -38,7 +38,7 @@ test('a waiting step says what it waits for and since when', { timeout: 900_000,
   await checkStep('Started a wait for the checks of the login fix', 'the turn that left the command in the background');
   await looks('wait-02-activity', SIZES, checkNow(loginWords, 'Waiting for the checks'));
   await openChat(login);
-  assert.equal(await page.locator('.live-bar-dot.waiting').count(), 1, `the wait lasts for all looks (${Math.round((Date.now() - startedAt) / 1000)} s after the command began; the runner was too slow if not)`);
+  assert.equal(await page.locator('.work-say', { hasText: loginWords }).count(), 1, `the wait lasts for all looks (${Math.round((Date.now() - startedAt) / 1000)} s after the command began; the runner was too slow if not)`);
   await barGone('the wait is over', 90_000);
   await quiet(login, 'the turn that waited ends');
   assert.equal((await wakesOf(login)).length, 0, 'the command still runs when the wait is over (else the next step proves nothing)');
@@ -58,7 +58,7 @@ test('a waiting step says what it waits for and since when', { timeout: 900_000,
   await send(plain, `Wait for it. ${exec({ wait: second.id, seconds: 120 })}`);
   await waitingLine('a wait without a why');
   const scriptWords = 'Waiting for the script check-login.sh';
-  await looks('wait-03-no-why', [WIDE, PHONE], checkLine(scriptWords, 'Waiting for the s'));
+  await looks('wait-03-no-why', [WIDE, PHONE], checkLine(scriptWords, 'Waiting for some', 'Waiting for something to finish'));
   await openActivity();
   await checkStep(scriptWords, 'while it waits without a why');
   await looks('wait-04-no-why-activity', [WIDE], checkNow(scriptWords, scriptWords));

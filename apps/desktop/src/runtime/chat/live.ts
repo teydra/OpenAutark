@@ -1,12 +1,12 @@
 // Who is working, and where: the running runs, each with its current step and the chats it works for – the one source
-// of every "working" the person sees (chat header, chat list, live bar, Team, Work page; every window, linked PC, phone).
+// of every "working" the person sees (chat header, chat list, work view, Team, Work page; every window, linked PC, phone).
 // An agent works exactly while it has a running run: this PC's come from the dispatcher (agent.activity, memory only, so
 // a restart starts with none); other PCs' from their live state (devices/sync/live.ts → setRemote, gone after LIVE_TTL_MS
 // or when the link goes). Nothing about running work is stored, so no lost write leaves an agent "working".
 // - `step`: the run journal's current step (itemStep, thoughtStep; a thought headline also sets `thinking`), or the
 //   agent's own first sentence of its newest working note, held against tool steps for SAID_HOLD_MS. A step that waits
 //   (kind 'wait', 2.1.189) shows at once, also under such a sentence, with `waiting` until its call's result is there; the
-//   same wait taken up again keeps its time. `plain` says the same step in the person's words, for the live bar.
+//   same wait taken up again keeps its time. `plain` says the same step in the person's words, for the work view.
 // - `chats`: its own chat (a split part's: its group's), a chat whose person's line was steered into it, the chat its
 //   task was started from (handedChat), and for a run without a chat the chat it posted into last. Nothing else.
 // Announced as agent.activity (rpc/server.ts allActivity) – a change at once, further ones together after GAP_MS;
@@ -70,7 +70,7 @@ export function stepOf(item: RunItem): string | undefined {
   return undefined;
 }
 
-/** The same item in the person's own words: the live bar's line while no helper wrote one. */
+/** The same item in the person's own words: the work view's line while no helper wrote one. */
 export function plainOf(item: RunItem): string {
   if (item.kind === 'reasoning') return PLAIN_THINKING;
   if (item.kind === 'tool_call') return plainStep(itemStep(item), (parsedArgs(item.data.args) as { why?: unknown } | null)?.why);

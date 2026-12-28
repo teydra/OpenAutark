@@ -1,5 +1,5 @@
 // Who is working, from the one source: the running runs (store.activity, kept by lib/follow-work.ts; each run with what it
-// does now and the chats it works for, runtime/chat/live.ts – this PC's and the person's other PCs'). Every place that says an agent works – the chat header, list row and face, the live bar,
+// does now and the chats it works for, runtime/chat/live.ts – this PC's and the person's other PCs'). Every place that says an agent works – the chat header, list row and face, the work view,
 // members, Team, the Work page – asks here, so all say the same at the same moment on every device; what a run does now
 // reads the same everywhere through chat/live-text.ts doingText.
 // Owns: the per-chat and per-agent views of the running runs. Never: stores, keeps or guesses a working state of its own

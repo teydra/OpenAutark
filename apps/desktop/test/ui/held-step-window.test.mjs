@@ -1,7 +1,7 @@
 // Electron window check of a step held inside a chat turn (task 24.1.16, 11.12.2026 – a tester's older-person run on
-// 0.3.53: the held step ran in the chat turn and the chat showed only the live bar; the card was in Tasks, behind a notice,
+// 0.3.53: the held step ran in the chat turn and the chat showed only the work view; the card was in Tasks, behind a notice,
 // with five choices). Demo engine, isolated profile, Secure mode (set in Settings, commands ask):
-//   * the person is in the chat: under the live bar stands the step's card – the same to-do as under Tasks – with
+//   * the person is in the chat: under the work view stands the step's card – the same to-do as under Tasks – with
 //     Allow once, No and More; "Always: …" and "Switch to Trust AI" only after More; no "Settings › Security" line;
 //   * the same at phone width (390x844), the card whole and above the composer;
 //   * "Allow once" there: the card goes, she stays in the chat, the command runs, nothing waits under Tasks;
@@ -23,7 +23,7 @@ import { switchToSecure } from './lib/secure-mode.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('a step held in a chat turn: its card stands in the chat under the live bar – Allow once, No, More – and Allow once goes on there', { timeout: 240_000 }, async (t) => {
+test('a step held in a chat turn: its card stands in the chat under the work view – Allow once, No, More – and Allow once goes on there', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-held-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -67,14 +67,14 @@ test('a step held in a chat turn: its card stands in the chat under the live bar
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
   const [request] = await rpc.call('security.requests');
 
-  // The card, in the chat, under the live bar, above the composer: the same to-do as under Tasks.
+  // The card, in the chat, under the work view, above the composer: the same to-do as under Tasks.
   const card = page.locator('.held-step');
   await card.waitFor({ timeout: 20_000 });
   assert.equal(await card.getAttribute('data-task-id'), request.todoId, 'one card, one source: the request\'s own to-do');
-  const bar = await page.locator('.live-bar').boundingBox();
+  const bar = await page.locator('.work-view').boundingBox();
   const cardBox = await card.boundingBox();
   const composer = await page.locator('.composer').boundingBox();
-  assert.ok(bar && cardBox.y >= bar.y + bar.height - 1, `the card stands under the live bar: ${JSON.stringify({ bar, cardBox })}`);
+  assert.ok(bar && cardBox.y >= bar.y + bar.height - 1, `the card stands under the work view: ${JSON.stringify({ bar, cardBox })}`);
   assert.ok(cardBox.y + cardBox.height <= composer.y + 1, 'and above the composer');
   // Three things in front: Allow once, No, More.
   const front = async () => (await card.locator('.ask-answers > .w-choice > .w-options').first().locator('button').allTextContents()).map((text) => text.trim());
@@ -87,7 +87,7 @@ test('a step held in a chat turn: its card stands in the chat under the live bar
   const toast = page.locator('[data-notice^="toast-"]');
   await page.waitForTimeout(800); // a toast, if one were coming, has come by now
   assert.equal(await toast.count(), 0, 'no toast in the chat that shows the card');
-  assert.equal((await page.locator('.live-bar-text').first().textContent()).trim(), 'Waits for you: allow a step', 'the live bar says it waits for the person');
+  assert.equal((await page.locator('.work-say').first().textContent()).trim(), 'Waits for you: allow a step', 'the work view says it waits for the person');
   assert.doesNotMatch(await page.locator('.chat-sub').textContent(), /Running/, 'and so does the header');
   await shot('held-01-chat-card');
   const more = card.locator('.w-more');

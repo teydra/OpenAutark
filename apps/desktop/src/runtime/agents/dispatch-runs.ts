@@ -149,7 +149,7 @@ export class RunningTurns {
 
   /** Starts the turn of `group` for an agent that has none running (the dispatcher checked). */
   start(services: RuntimeServices, agent: Agent, group: WakeGroup): void {
-    let conversationId = group.conversationId; // a task's run works in the task's room (agents/turn-prepare.ts makes it): its live bar shows there
+    let conversationId = group.conversationId; // a task's run works in the task's room (agents/turn-prepare.ts makes it): its work view shows there
     if (!mailMarker(group.origin) && !conversationId && group.taskId) {
       try { const task = services.tasks.get(group.taskId); conversationId = task ? roomOf(task) : undefined; } catch { conversationId = undefined; }
     }

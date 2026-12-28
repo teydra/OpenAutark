@@ -64,7 +64,7 @@ export function MoonLine(props: { job: MoonwalkJob; shown?: string | undefined }
   const seconds = useSeconds(job.startedAt);
   return (
     <div class="moon-line" title={job.agentId ? undefined : orderOf(job)}>
-      <span class="live-bar-dot" aria-hidden="true" />
+      <span class="work-dot" aria-hidden="true" />
       <span class="moon-who">{job.agentId ? agentName(job.agentId) : 'Moonwalk'}</span>
       <span class="moon-step">{job.step}</span>
       <span class="moon-time">{seconds}s</span>

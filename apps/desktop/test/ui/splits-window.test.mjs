@@ -8,7 +8,7 @@
 //      #2 answers → gathered;
 //   3. "Launch check" chat: #1 hangs ([[hang:bash]] – running until stopped), #2 answers, #3 waits for #1 (after).
 // Checked:
-//   (a) the running group in its chat: the live bar's part line ("1 part working" in the header), its group's rows
+//   (a) the running group in its chat: the work view's part line ("1 part working" in the header), its group's rows
 //       (spinner / done / waiting, the asked effort, one model name); a part row opens its own steps, rows above stay;
 //   (c) #/team/<agent>/split/<split>: title, status, error of the failed part, brief, answer of a done part, a running
 //       part's start time, live model and Stop (title menu); the worktree part's page has no Merge / Discard cell (merging is the
@@ -80,11 +80,11 @@ function layoutProblems() {
   const shown = (el) => el.getClientRects().length > 0;
   const wide = (el, label) => { if (shown(el) && el.scrollWidth > el.clientWidth + 1) out.push(`${label} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`); };
   wide(document.documentElement, 'html');
-  for (const sel of ['.shell', '.mobile-shell', '.message-scroller', '.agent-scroll', '.team-nav', '.team-rows', '.team-splits', '.live-bar']) for (const el of document.querySelectorAll(sel)) wide(el, sel);
+  for (const sel of ['.shell', '.mobile-shell', '.message-scroller', '.agent-scroll', '.team-nav', '.team-rows', '.team-splits', '.work-view']) for (const el of document.querySelectorAll(sel)) wide(el, sel);
   // Boxes that do not scroll: their children stay inside (scrollWidth would also count the phone's invisible 44 px hit
   // rings – mobile.css ::after – around the last button of a row); row lists may hang 4 px to the left, so their hover
   // background runs past the text that lines up (chat.css .live-steps, splits.css).
-  for (const sel of ['.agent-column', '.split-rows', '.split-facts', '.live-bar-parts', '.composer', '.composer-actions']) {
+  for (const sel of ['.agent-column', '.split-rows', '.split-facts', '.work-group', '.composer', '.composer-actions']) {
     for (const el of document.querySelectorAll(sel)) {
       if (!shown(el)) continue;
       const box = el.getBoundingClientRect();
@@ -94,7 +94,7 @@ function layoutProblems() {
       }
     }
   }
-  for (const head of document.querySelectorAll('.split-row-head, .team-split-row, .run-item.split-step > .run-item-head, .live-bar-row, .split-branch-line')) {
+  for (const head of document.querySelectorAll('.split-row-head, .team-split-row, .run-item.split-step > .run-item-head, .work-head, .split-branch-line')) {
     if (!shown(head)) continue;
     const box = head.getBoundingClientRect();
     const kids = [...head.children].filter((kid) => shown(kid) && kid.getBoundingClientRect().width > 0);
@@ -212,38 +212,38 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   const g3 = await group(G3, (g) => g.splits[0].status === 'running' && g.splits[1].status === 'done', 'group 3 runs #1 and finished #2');
   assert.match(g3.splits[2].status, /^(pending|queued)$/);
 
-  // The running group in its chat: its part's line in the live bar (the header's live line "1 part working" opens
+  // The running group in its chat: its part's line in the work view (the header's live line "1 part working" opens
   // it); open, the group's rows – spinner, done, waiting –, the running part's model with its asked effort ("· High")
-  // and one model name in every row; a part row opens its own steps and the rows above it stay (the bar keeps its height).
-  const partLine = page.locator('.live-bar .live-bar-item', { has: page.locator('.live-bar-job', { hasText: 'Draft the landing copy' }) });
-  const live = partLine.locator('.live-bar-parts');
+  // and one model name in every row; a part row opens its own steps; the view grows upwards, so what stands under it stays.
+  const partLine = page.locator('.work-view .work-job', { has: page.locator('.work-tap', { hasText: 'Draft the landing copy' }) });
+  const live = partLine.locator('.work-group');
   const openBar = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');
     await page.waitForFunction(() => /1 part working/.test(document.querySelector('.chat-sub .chat-live')?.getAttribute('title') ?? ''), null, { timeout: 20_000 });
     await partLine.waitFor({ timeout: 10_000 });
-    if ((await partLine.locator('.live-bar-caret').getAttribute('aria-expanded')) !== 'true') await page.locator('.chat-sub .chat-live').click();
+    if ((await partLine.locator('.work-tap').getAttribute('aria-expanded')) !== 'true') await page.locator('.chat-sub .chat-live').click();
     await live.locator('.split-row').nth(2).waitFor({ timeout: 15_000 });
   };
   const chatFixed = ['.chat-header', '.chat-header .chat-title-button', '.composer'];
   await go(`#/chat/${launch.id}`, '.message-scroller');
   await expectStable(page, chatFixed, openBar);
-  assert.equal(await page.locator('.live-bar .live-bar-parts').count(), 1, 'one line per running group in the bar');
+  assert.equal(await page.locator('.work-view .work-group').count(), 1, 'one line per running group in the bar');
   // 22.12.2026: the header's "1 part working" follows the live activity at once, the rows a read 250 ms later (split-model.ts
   // COALESCE_MS). A bar opened in between still shows #2 running (CI, PR 929, twice) – wait for the read, then compare.
-  await page.waitForFunction(() => document.querySelectorAll('.live-bar-parts .split-icon')[1]?.classList.contains('done'), null, { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForFunction(() => document.querySelectorAll('.work-group .split-icon')[1]?.classList.contains('done'), null, { timeout: 10_000 }).catch(() => undefined);
   assert.deepEqual(await live.locator('.split-icon').evaluateAll((icons) => icons.map((i) => i.className.replace('split-icon ', ''))), ['running', 'done', 'waiting']);
   assert.equal(await live.locator('.split-icon.running .spinner').count(), 1);
   // The running part names the model it runs on (the live activity's – its run row gets the model only when it ends).
-  await page.waitForFunction(() => /^\S.* · High$/.test(document.querySelector('.live-bar-parts .split-row:nth-child(1) .split-row-model')?.textContent ?? ''), null, { timeout: 10_000 });
+  await page.waitForFunction(() => /^\S.* · High$/.test(document.querySelector('.work-group .split-row:nth-child(1) .split-row-model')?.textContent ?? ''), null, { timeout: 10_000 });
   const models = (await live.locator('.split-row-model').allTextContents()).map((s) => s.trim());
   assert.equal(models[0].split(' · ')[0], models[1].split(' · ')[0], `the same model name in every row (${models.join(' | ')})`);
   const heads = await live.locator('.split-row-head').evaluateAll((list) => list.map((h) => Math.round(h.getBoundingClientRect().height)));
   assert.ok(heads.every((h) => h === 24), `fixed 24 px rows (${heads})`);
-  await expectStable(page, [...chatFixed, '.message-scroller', '.live-bar-parts .split-row:nth-child(1) > .split-row-head', '.live-bar-parts .split-row:nth-child(2) > .split-row-head'], async () => {
+  await expectStable(page, chatFixed, async () => {
     await live.locator('.split-row-head').nth(1).click();
     await live.locator('.split-row-body .run-items').waitFor({ timeout: 15_000 });
   });
-  await noProblems('live bar 1280×800');
+  await noProblems('work view 1280×800');
   await shot('splits-04-chat-live-light');
   await theme('dark');
   await shot('splits-05-chat-live-dark');
@@ -315,7 +315,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
     await size(w, h);
     await openBar();
     await partLine.scrollIntoViewIfNeeded();
-    await noProblems(`live bar ${name}`);
+    await noProblems(`work view ${name}`);
     await shot(`splits-19-chat-live-${name}-light`);
     await theme('dark');
     await shot(`splits-20-chat-live-${name}-dark`);

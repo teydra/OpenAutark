@@ -110,7 +110,7 @@ test('B-059 #18: a turn that ignores its abort is released after the grace – s
   assert.equal(h.org.get('ag_tom')!.status, 'idle');
   assert.deepEqual(h.finishedRuns, [{ runId, status: 'interrupted' }]);
   assert.ok(h.runItems.some((item) => item.runId === runId && item.kind === 'note' && item.data.released === true && item.data.stopKind === 'human'));
-  assert.equal(h.chats.messages(chat).some((message) => message.runId === runId), false, '13.11.2026: no row – the live bar just ends');
+  assert.equal(h.chats.messages(chat).some((message) => message.runId === runId), false, '13.11.2026: no row – the work view just ends');
   assert.equal(openWakes(h.db).length, 0, 'the Stop settled its wakes done');
   h.chats.send({ conversationId: chat, body: 'next', authorId: 'human' });
   await flush();

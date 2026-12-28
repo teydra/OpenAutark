@@ -40,8 +40,8 @@
   .split-rows { --split-model-w: 80px; --split-time-w: 56px; }
   .split-row-model:has(.split-model-effort) .split-model-name { display: none; }
 }
-.live-bar-parts > .split-rows { --split-model-w: 80px; --split-time-w: 56px; margin-left: -4px; } /* a split part's line in a chat's live bar, opened */
-.live-bar-parts .split-row-model:has(.split-model-effort) .split-model-name { display: none; }
+.work-group > .split-rows { --split-model-w: 80px; --split-time-w: 56px; margin-left: -4px; } /* a split part's job in a chat's work view, opened */
+.work-group .split-row-model:has(.split-model-effort) .split-model-name { display: none; }
 @media (pointer: coarse) { .split-row-head { height: 32px; } }
 
 /* the parent's step line: its rows open in the step's body */

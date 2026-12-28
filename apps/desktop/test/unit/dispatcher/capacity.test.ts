@@ -105,7 +105,7 @@ test('a normal line from another chat is folded into the running turn, framed; o
   assert.match(steered[0], / · Lena \(CEO\) · .*\] Where are my messages\?$/m);
   assert.doesNotMatch(steered[1], /Lena: Where are my messages/, 'a folded line is not folded twice');
   assert.equal(call.request.signal.aborted, false, 'a normal line never cuts the turn');
-  assert.deepEqual(statusLines(h, mine.id), [], '13.11.2026: no waiting line – the live bar shows the work');
+  assert.deepEqual(statusLines(h, mine.id), [], '13.11.2026: no waiting line – the work view shows the work');
   assert.equal(h.chats.members(mine.id).find((member) => member.memberId === 'ag_jonas')!.readSeq, before, 'the waiting chat\'s cursor stays');
   assert.ok(h.runItems.some((item) => item.kind === 'note' && (item.data.steered as { conversationId?: string } | undefined)?.conversationId === mine.id));
   call.finish();

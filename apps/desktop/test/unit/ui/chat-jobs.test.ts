@@ -124,6 +124,9 @@ test('waiting, paused and open jobs fold under one line; it stands alone only fo
   assert.deepEqual(seen(rows), [['run_1', 'working']]);
   assert.equal(foldText(folded), '3 more: 1 waiting, 1 paused, 1 open');
   assert.equal(foldText(folded, true), '1 waiting, 1 paused, 1 open');
+  const banners = { ...folded[1], task: { ...folded[1].task!, title: 'Order the banners' } };
+  assert.equal(foldText([banners]), 'Also paused: Order the banners', 'one job is told by its name');
+  assert.equal(foldText([banners], true), 'Paused: Order the banners');
   assert.equal(foldText([]), '');
   const alone = (list: TaskView[]) => { const fold = foldJobs(jobs([], list)); return foldStands(fold.rows, fold.folded, NOW); };
   assert.equal(alone([paused(NOW - 1000)]), true);
