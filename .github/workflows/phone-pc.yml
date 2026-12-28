@@ -228,7 +228,11 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          for try in 1 2 3; do # a runner sometimes gets a broken archive ("Error on ZipFile unknown archive", 28.12.2026)
+            "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null && break
+            [ "$try" != 3 ] || exit 1
+            rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/.downloadIntermediates"; sleep 10
+          done
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\nhw.gps=yes\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini" # code.mjs gives it a position
