@@ -162,7 +162,8 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
       const line = await entry.boundingBox();
       assert.ok(line.y + line.height <= before.y + 0.5 && line.height >= 44, 'above the tab bar, big enough for a finger');
       const counts = entry.locator('.who-counts');
-      if (width >= 360) assert.ok(await counts.evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'read whole');
+      assert.ok(await counts.evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'nothing cut');
+      assert.deepEqual(await counts.locator('span:not(.who-ruler)').allInnerTexts(), ['1 needs you', '4 working', width === 320 ? '+1' : '1 at a limit']);
       await shoot(`first-screen-${width}`);
       if (shots && width !== 320) {
         const other = await page.addStyleTag({ content: UNDER_TOP });
@@ -231,6 +232,46 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
     await page.keyboard.press('Escape');
     await view.waitFor({ state: 'hidden' });
     assert.ok(await entry.isVisible(), 'back on the same screen');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('two questions at once: each row leads to its own; a part that waits stands before the folded ones', async () => {
+    const ask = (id, askedRun) => ({ ...TASKS.find((one) => one.id === 't-ask'), id, ledger: { askedFor: 't-app', askedRun } });
+    const runs = RUNS.map(({ taskId, ...one }) => (one.split ? one : { ...one, ...(taskId ? { taskId } : {}) })); // a part's run names no task
+    const { page, errors, shoot, entry, view } = await start({ ...BUSY, runs, tasks: [...TASKS, ask('t-ask-2', 'p-2'), ask('t-ask-3', 'p-3')] });
+    const dev = block(view, 'Dev');
+    const opened = async (row, want) => {
+      await page.evaluate(() => window.go({ view: 'tasks' }));
+      await entry.tap();
+      await row.tap();
+      await view.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.route.value.task), want);
+    };
+    await entry.tap();
+    await dev.getByRole('button', { name: /1 more part working/ }).waitFor();
+    assert.equal(await dev.locator('.who-row.needs').count(), 2, 'only those that ask, without a tap');
+    assert.equal(await dev.locator('.who-row').count(), 3);
+    await shoot('part-asks-360');
+    await page.keyboard.press('Escape');
+    await view.waitFor({ state: 'hidden' });
+    await opened(dev.locator('.who-line', { hasText: '#3 Tests' }), 't-ask-3');
+    await opened(dev.locator('.who-line', { hasText: '#2 Pictures' }), 't-ask-2');
+    await opened(dev.locator('.who-line', { hasText: 'Build the phone app' }), 't-app');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('letters twice as large: names whole in height, the step still has room', async () => {
+    const { page, errors, shoot, entry, view } = await start(BUSY);
+    await page.evaluate(() => document.documentElement.style.setProperty('--ui-text', '2'));
+    await entry.tap();
+    await view.waitFor();
+    await shoot('large-letters-360');
+    const bad = await view.evaluate((one) => [
+      ...[...one.querySelectorAll('.who-name')].filter((el) => parseFloat(getComputedStyle(el).lineHeight) < parseFloat(getComputedStyle(el).fontSize)),
+      ...[...one.querySelectorAll('.who-doing')].filter((el) => el.clientWidth < 100),
+      ...[...one.querySelectorAll('.who-list *')].filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5),
+    ].map((el) => `${el.className}: ${el.textContent}`));
+    assert.deepEqual(bad, []);
     assert.deepEqual(errors, []);
   });
 

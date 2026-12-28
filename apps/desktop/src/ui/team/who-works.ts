@@ -74,22 +74,42 @@ const atLimit = (held: HeldWork | undefined): boolean => !!held && (held.until !
 /** What the agents without a model have in common: "at a limit", or "waiting for AI" when a limit is not the whole reason. */
 export const heldWord = (held: readonly AgentWork[]): string => (held.every((one) => atLimit(one.held)) ? 'at a limit' : 'waiting for AI');
 
-export interface CountPart { state: WorkState; text: string }
+export interface CountPart { state: WorkState; count: number; text: string }
 
 /** The entry's line in pieces: "1 needs you", "5 working", "2 waiting", "2 at a limit" – only those there are. */
 export function countParts(work: Work): CountPart[] {
   const working = work.atWork.filter((one) => one.state === 'working').length;
   const waiting = work.atWork.length - working;
-  const parts: Array<CountPart | false> = [
-    work.needs.length > 0 && { state: 'needs', text: `${work.needs.length} ${work.needs.length === 1 ? 'needs' : 'need'} you` },
-    working > 0 && { state: 'working', text: `${working} working` },
-    waiting > 0 && { state: 'waiting', text: `${waiting} waiting` },
-    work.held.length > 0 && { state: 'held', text: `${work.held.length} ${heldWord(work.held)}` },
+  const said: Array<[WorkState, number, string]> = [
+    ['needs', work.needs.length, work.needs.length === 1 ? 'needs you' : 'need you'],
+    ['working', working, 'working'],
+    ['waiting', waiting, 'waiting'],
+    ['held', work.held.length, heldWord(work.held)],
   ];
-  return parts.filter((part): part is CountPart => part !== false);
+  return said.filter(([, count]) => count > 0).map(([state, count, word]) => ({ state, count, text: `${count} ${word}` }));
 }
 
-/** Why a turn that was taken up has not started. */
+const LEADS: ReadonlySet<WorkState> = new Set(['needs', 'working']);
+
+/** The same line where it does not fit: who needs the person and how many work stay in words, the rest is one number, "+3". */
+export function shortCounts(parts: readonly CountPart[]): CountPart[] {
+  const leading = parts.filter((part) => LEADS.has(part.state));
+  const kept = leading.length ? leading : parts.slice(0, 1);
+  const rest = parts.filter((part) => !kept.includes(part));
+  const more = rest.reduce((sum, part) => sum + part.count, 0);
+  return more ? [...kept, { state: 'waiting', count: more, text: `+${more}` }] : kept;
+}
+
+/** The line that folds an agent's parts: "3 parts working", "2 parts working · 1 waiting"; `more`: others of them stand above it. */
+export function partsText(parts: ReadonlyArray<Pick<AgentActivity, 'waiting' | 'queued'>>, more = false): string {
+  const waiting = parts.filter(rests).length;
+  const moving = parts.length - waiting;
+  const first = moving || waiting;
+  const said = `${first} ${more ? 'more ' : ''}${first === 1 ? 'part' : 'parts'} ${moving ? 'working' : 'waiting'}`;
+  return moving && waiting ? `${said} · ${waiting} waiting` : said;
+}
+
+/** Why a turn that was taken up has not started, where its PC does not say more. */
 export const QUEUED_TEXT: Record<NonNullable<AgentActivity['queued']>, string> = {
   memory: 'Waiting for free memory',
   budget: 'Waiting for free memory',

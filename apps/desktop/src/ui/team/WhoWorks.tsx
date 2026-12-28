@@ -3,14 +3,14 @@
 // above the phone's tab bar and at the foot of the desktop's sidebar; it takes no room while nobody works. It opens the view
 // (WhoWorksPanel, mounted once in shell/Shell.tsx) in the one panel area, and so does openWhoWorks() from anywhere else.
 // A line opens its task or chat, a name the agent's page; on a phone the view closes first, on a wide window it stays beside.
-// An agent's parts fold into one line under it. Its commands and cloud jobs (lib/agent-jobs.ts) stand there too, also after its
+// An agent's parts fold into one line under it; one that waits for the person stands above that line. Its commands and cloud jobs (lib/agent-jobs.ts) stand there too, also after its
 // turn has ended: put a job into `agentJobs` and it has its row here, give `jobDoor` its actions and the row opens them.
 // The grouping and the counts are who-works.ts; what a run does is chat/live-text.ts, as everywhere.
 // Owns: the entry, the view and its rows. Never: loads runs or jobs, or shows a run or a chat its lists do not hold.
 
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { barStopPart, barStopRun, doingText, runTimes, sinceText } from '../chat/live-text.ts';
 import { StopRun } from '../chat/StopRun.tsx';
@@ -27,10 +27,10 @@ import { toastError } from '../lib/toasts.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { openWork } from '../lib/working.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, isHeld, openAsk } from '../tasks/asks.ts';
+import { askOf, isHeld } from '../tasks/asks.ts';
 import { canOpenChat, openTask } from '../tasks/jump.ts';
 import { pcLabel } from './runs-on.ts';
-import { countParts, groupWork, heldWord, JOB_TEXT, QUEUED_TEXT, rests, type AgentWork, type Work } from './who-works.ts';
+import { countParts, groupWork, heldWord, JOB_TEXT, partsText, QUEUED_TEXT, rests, shortCounts, type AgentWork, type Work } from './who-works.ts';
 
 const TICK_MS = 30_000;
 const FACES = 3;
@@ -50,19 +50,37 @@ const everyone = (work: Work): AgentWork[] => [...work.needs, ...work.atWork, ..
 export function WhoWorksEntry() {
   const work = workNow();
   const parts = countParts(work);
-  if (!parts.length) return null;
   const said = parts.map((part) => part.text).join(', ');
+  const { ruler, fits } = useFits(said);
+  if (!parts.length) return null;
   return (
     <button type="button" class="who-entry" aria-haspopup="dialog" aria-label={`Who is working: ${said}`} title={said} onClick={openWhoWorks}>
       <span class="who-faces" aria-hidden="true">
         {everyone(work).slice(0, FACES).map((one) => <AgentAvatar key={one.agentId} agentId={one.agentId} size={22} />)}
       </span>
       <span class="who-counts tabular">
-        {parts.map((part) => <span key={part.state} class={part.state}>{part.text}</span>)}
+        <span class="who-ruler" ref={ruler}>{parts.map((part) => part.text).join(' · ')}</span>
+        {(fits ? parts : shortCounts(parts)).map((part) => <span key={part.state} class={part.state}>{part.text}</span>)}
       </span>
       <Icon name="caret-right" size={14} />
     </button>
   );
+}
+
+/** Whether the whole line has room: an unseen copy of it is measured, so the shorter line never changes the answer. */
+function useFits(said: string) {
+  const ruler = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const element = ruler.current;
+    if (!element) return undefined;
+    const measure = () => setFits(element.scrollWidth <= element.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [said]);
+  return { ruler, fits };
 }
 
 /** The view, once for the app. */
@@ -107,7 +125,7 @@ function AgentBlock({ work, now }: { work: AgentWork; now: number }) {
         {work.runs.map((run) => <RunRow key={run.runId} run={run} title={workTitle(run)} name={name} now={now} />)}
         {work.parts.length > 0 && <Parts work={work} now={now} />}
         {work.jobs.map((job) => <JobRow key={job.id} job={job} now={now} />)}
-        {work.state === 'held' && held && (
+        {held && !work.runs.length && !work.parts.length && (
           <button type="button" class="who-line" onClick={leaveTo(() => (held.taskIds[0] ? openTask(held.taskIds[0]) : go.work(agentId)))}>
             {held.taskIds[0] && taskTitle(held.taskIds[0]) && <span class="who-title">{taskTitle(held.taskIds[0])}</span>}
             <span class="who-why">{held.why}{held.until !== undefined && held.until > now ? ` Next try ${resetClock(held.until, now)}.` : ''}</span>
@@ -133,7 +151,8 @@ function workTitle(run: AgentActivity): string | undefined {
 /** Where a run's line leads: the question it waits on, its task, its chat, else its agent's page. */
 function openRun(run: AgentActivity): void {
   const chat = chatOf(run);
-  if (run.taskId && askFor(run.taskId)) openAsk(run.taskId);
+  const ask = askOf(run);
+  if (ask) openTask(ask);
   else if (run.taskId && taskTitle(run.taskId)) openTask(run.taskId);
   else if (chat) go.chat(chat);
   else go.work(run.agentId);
@@ -145,7 +164,7 @@ const Dot = ({ state }: { state: 'on' | 'rests' | 'needs' }) => (state === 'need
 function RunRow({ run, title, name, now }: { run: AgentActivity; title?: string; name: string; now: number }) {
   const needs = isHeld(run);
   const times = runTimes(run, now);
-  const doing = !needs && run.queued !== undefined && !run.step ? QUEUED_TEXT[run.queued] : doingText(run);
+  const doing = !needs && run.queued !== undefined && !run.step && !run.note.trim() ? QUEUED_TEXT[run.queued] : doingText(run);
   const part = barStopPart(run, can('splits.stop'));
   const own = barStopRun(run, can('runs.cancel'));
   const chatId = run.chats?.[0];
@@ -182,17 +201,21 @@ function Fold(props: { icon?: ComponentChildren; title?: string; text: string; o
   );
 }
 
-/** An agent's running parts as one line; open from the start only where one of them waits for the person. */
+/** An agent's running parts as one line, with what they work on where no turn of its own above says it; those that wait for the person stand before it, each with its row. */
 function Parts({ work, now }: { work: AgentWork; now: number }) {
-  const needs = work.parts.some(isHeld);
-  const [open, setOpen] = useState<boolean>();
-  const shown = open ?? needs;
-  const count = work.parts.length;
-  const moving = work.parts.some((part) => !rests(part));
+  const [open, setOpen] = useState(false);
+  const needing = work.parts.filter(isHeld);
+  const others = work.parts.filter((part) => !needing.includes(part));
+  const row = (part: AgentActivity) => <RunRow key={part.runId} run={part} title={partLabel(part.split!)} name={agentName(work.agentId)} now={now} />;
   return (
-    <Fold icon={<Dot state={needs ? 'needs' : moving ? 'on' : 'rests'} />} text={`${count} ${count === 1 ? 'part' : 'parts'} ${moving ? 'working' : 'waiting'}`} open={shown} onToggle={() => setOpen(!shown)}>
-      {work.parts.map((part) => <RunRow key={part.runId} run={part} title={partLabel(part.split!)} name={agentName(work.agentId)} now={now} />)}
-    </Fold>
+    <>
+      {needing.map(row)}
+      {others.length > 0 && (
+        <Fold icon={<Dot state={others.every(rests) ? 'rests' : 'on'} />} title={work.runs.length ? undefined : workTitle(others[0]!)} text={partsText(others, needing.length > 0)} open={open} onToggle={() => setOpen(!open)}>
+          {others.map(row)}
+        </Fold>
+      )}
+    </>
   );
 }
 

@@ -15,7 +15,8 @@
 .who-faces > .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
 .who-faces > .avatar + .avatar { margin-left: -5px; }
 .who-counts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.who-counts > span + span::before { content: ' · '; color: var(--muted); font-weight: 400; }
+.who-counts > .who-ruler { display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; } /* the whole line, measured (useFits) */
+.who-counts > span:not(.who-ruler) + span::before { content: ' · '; color: var(--muted); font-weight: 400; }
 .who-counts > .needs { color: var(--warn); font-weight: 600; }
 .who-counts > .working { color: var(--text); }
 
@@ -26,7 +27,7 @@
 .who-agent + .who-agent { border-top: 1px solid var(--line); }
 .who-agent > .avatar { flex: none; margin-top: 2px; }
 .who-lines { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
-.who-name { align-self: flex-start; max-width: 100%; overflow: hidden; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: 20px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.who-name { align-self: flex-start; max-width: 100%; overflow: hidden; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .who-name:hover { text-decoration: underline; }
 .who-row { display: flex; align-items: center; gap: 4px; }
 .who-line {
@@ -36,16 +37,17 @@
 .who-lines > .who-line { flex: none; }
 button.who-line:hover { background: var(--hover); }
 .who-title { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
-.who-now { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.who-now { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-width: 0; } /* large letters: the time goes under the step */
 .who-now > .icon { flex: none; color: var(--muted); }
 .who-now > .who-bell { color: var(--warn); }
-.who-doing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-doing { flex: 1 1 7em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-since, .who-where { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .who-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-why { overflow-wrap: anywhere; }
 .who-row.needs > .who-line { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.who-row.needs + .who-row.needs { margin-top: 4px; }
 .who-row.needs > .who-line:hover { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
-.who-row.needs .who-doing { color: var(--warn); font-weight: 600; }
+.who-row.needs .who-doing { color: var(--warn); font-weight: 600; white-space: normal; }
 .who-row > .stop-run { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: var(--r-sm); }
 .who-row > .stop-run > span:not(.icon) { display: none; } /* its label says the word */
 .who-under { padding: 2px 0 4px 12px; border-left: 2px solid var(--line); }

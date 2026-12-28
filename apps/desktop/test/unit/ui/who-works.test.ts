@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { HeldWork, OpenWork } from '../../../src/shared/api/events.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import type { AgentJob } from '../../../src/ui/lib/agent-jobs.ts';
-import { countParts, groupWork, heldWord, rests, type Work, type WorkInput } from '../../../src/ui/team/who-works.ts';
+import { countParts, groupWork, heldWord, partsText, rests, shortCounts, type Work, type WorkInput } from '../../../src/ui/team/who-works.ts';
 
 const run = (agentId: string, startedAt: number, extra: Partial<AgentActivity> = {}): AgentActivity => ({ agentId, runId: `run_${agentId}_${startedAt}`, note: '', startedAt, ...extra });
 const part = (agentId: string, idx: number, extra: Partial<AgentActivity> = {}): AgentActivity => run(agentId, 100 + idx, {
@@ -50,6 +50,23 @@ test('parts stand under their agent by number and never count as agents', () => 
   assert.deepEqual(work.atWork[0]!.parts.map((one) => one.split!.idx), [1, 2, 3]);
   assert.equal(work.atWork[0]!.state, 'working', 'its own turn waits, a part of it works');
   assert.equal(line(work), '1 working');
+});
+
+test('the folded parts say how many work and how many wait, and that others stand above', () => {
+  const [moves, waits] = [part('ada', 1), part('ada', 2, { waiting: true })];
+  assert.equal(partsText([moves]), '1 part working');
+  assert.equal(partsText([moves, waits, moves]), '2 parts working · 1 waiting');
+  assert.equal(partsText([waits, waits]), '2 parts waiting');
+  assert.equal(partsText([moves, moves], true), '2 more parts working');
+});
+
+test('the short line keeps who needs the person and how many work; the rest is one number', () => {
+  const short = (input: Partial<WorkInput>) => shortCounts(countParts(group(input))).map((one) => one.text).join(' · ');
+  const waits = run('cy', 3, { waiting: true });
+  const open = [held('dee', { until: 9 }), held('eve', { until: 9 })];
+  assert.equal(short({ runs: [run('ada', 1), run('bo', 2), waits], open, needsYou: (one) => one.agentId === 'ada' }), '1 needs you · 1 working · +3');
+  assert.equal(short({ runs: [waits], open }), '1 waiting · +2', 'nobody moves: the first of them stays in words');
+  assert.equal(short({ runs: [run('ada', 1)] }), '1 working');
 });
 
 test('a turn that was taken up but has not started waits', () => {
