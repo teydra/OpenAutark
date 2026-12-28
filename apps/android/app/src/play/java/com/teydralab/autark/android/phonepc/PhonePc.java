@@ -30,6 +30,8 @@ public final class PhonePc {
     public static void licences(Context context) {}
     /** Null: the start screen offers no company without a PC. */
     public static String offer(Context context, boolean adding) { return null; }
+    public static String creation(Context context, int user) { return null; }
+    public static boolean prepare(Context context, int user, String name, String company) { return false; }
     public static void ask(Activity activity, Runnable yes) {}
     public static PhoneConnection.Pairing own(Context context, Consumer<PhoneConnection.Paired> done) { return new PhoneConnection.Pairing(); }
     public static void dropped(Context context) {}

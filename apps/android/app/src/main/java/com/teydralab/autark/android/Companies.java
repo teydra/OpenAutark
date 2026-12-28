@@ -80,6 +80,14 @@ final class Companies {
         for (String key : OLD_KEYS) pairing.put(key, null);
     }
 
+    /** Stored in the same write as the pairing. Legacy rows stay with this installation's original My ID. */
+    int owner(String id) { return owner(byId(id)); }
+    private static int owner(Map<String, Object> row) { return row == null ? 0 : (int) num(row.get("owner"), 0); }
+    boolean accepts(PhoneConnection.Paired paired, int user) {
+        Map<String, Object> same = stored(paired);
+        return same == null || owner(same) == user;
+    }
+
     String currentId() { return screen == null ? current : bySign(screen); }
 
     /** The current company's pairing, or null when the phone is paired with none. */
@@ -177,9 +185,12 @@ final class Companies {
     }
 
     /** The accounts on this phone: each person's name in the companies it is in, once. */
-    List<String> users() {
+    List<String> users() { return users(owner(currentId())); }
+
+    List<String> users(int slot) {
         List<String> names = new ArrayList<>();
         for (Map<String, Object> row : list) {
+            if (owner(row) != slot) continue;
             PhoneConnection.Paired kept = paired(row);
             Object user = kept == null || kept.company == null ? null : kept.company.row.get("user");
             // The card follows a rename; the pairing's own record keeps the name of that day ("CEO").
@@ -194,7 +205,10 @@ final class Companies {
      *  picture come from the new page), else a new one. Becomes current; returns its id. */
     String add(PhoneConnection.Paired paired) { return add(paired, false); }
 
-    String add(PhoneConnection.Paired paired, boolean extra) {
+    String add(PhoneConnection.Paired paired, boolean extra) { return add(paired, extra, owner(currentId())); }
+
+    String add(PhoneConnection.Paired paired, boolean extra, int user) {
+        if (!accepts(paired, user)) return null;
         Map<String, Object> same = stored(paired);
         LeaveWishes wishes = new LeaveWishes(store);
         // An extra grant must never take over an existing origin, stand beside a record without a key that may be its company, or bring back a company the person is leaving.
@@ -212,6 +226,7 @@ final class Companies {
             current = "c" + n;
             list.add(record(current, FIRST_PORT + n - 1, paired));
         }
+        if (user != 0) byId(current).put("owner", user);
         if (paired.company != null) forgotten.remove(paired.company.companyPub);
         if (!extra) save();
         return current;

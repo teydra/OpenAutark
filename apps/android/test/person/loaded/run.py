@@ -19,11 +19,14 @@ stubs = {
     "android.content.Context": "",
     package + ".person.Start": """
         public interface Shelf {
+            boolean person(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot);
             int count(android.content.Context app);
             java.util.Collection<String> held(android.content.Context app);
-            void store(android.content.Context app, Object grant, String company, byte[] seed, String ref, java.util.function.Consumer<String> stored);
+            void store(android.content.Context app, int slot, Object grant, String company, byte[] seed, String ref, java.util.function.Consumer<String> stored);
         }
     """,
+    package + ".HomeRule": "static boolean on() { return true; }",
+    package + ".HomePage": "static boolean adopt(android.content.Context app, com.teydralab.autark.android.person.Profile said, String picture, int slot, boolean companies) { return false; }",
     package + ".CompanyLink": """
         static java.util.List<String> companies(android.content.Context app) { return new java.util.ArrayList<>(); }
         static Object wishes(android.content.Context app) { return null; }
@@ -31,7 +34,8 @@ stubs = {
     package + ".HeldCompanies": "static java.util.List<String> keys(java.util.List<String> companies, Object wishes) { return companies; }",
     package + ".CompanyOffers": """
         static com.teydralab.autark.android.relay.PhoneConnection.Paired got;
-        static void loaded(android.content.Context app, String key, com.teydralab.autark.android.relay.PhoneConnection.Paired paired, java.util.function.Consumer<String> stored) {
+        static void loaded(android.content.Context app, int slot, String key, com.teydralab.autark.android.relay.PhoneConnection.Paired paired, java.util.function.Consumer<String> stored) {
+            if (slot != 3) throw new AssertionError();
             got = paired;
             stored.accept("c-1");
         }

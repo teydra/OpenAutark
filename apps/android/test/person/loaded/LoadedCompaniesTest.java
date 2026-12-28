@@ -30,7 +30,7 @@ public final class LoadedCompaniesTest {
     /** What the asker hears, once. */
     private static String stored(byte[] company, byte[] seed, String ref, Map<String, Object> grant) {
         List<String> heard = new ArrayList<>();
-        new LoadedCompanies().store(null, grant, pub(company), seed, ref, heard::add);
+        new LoadedCompanies().store(null, 3, grant, pub(company), seed, ref, heard::add);
         check(heard.size() == 1, "one answer");
         return heard.get(0);
     }

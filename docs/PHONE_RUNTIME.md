@@ -215,8 +215,8 @@ company everybody knows, with its Manager, chats, tasks and settings.
 **Who does what.** The app shows its page itself, as it always did, and only needs a PC to talk to. Here that PC is the runtime inside it.
 
 ```
-Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runtime-cli --attended --own --key-in --peer self
-                          │   the key first, then {"phone": this phone's id, name and public key}
+New company        ──▶ OwnStart ──▶ PcRun ──stdin──▶ runtime-cli --attended --own --key-in --peer self
+                          │   the key first, then {"name", "company"} only with --founder-in, then {"phone": …}
                           ◀── {"grant": …}: this phone is the owner's device     {"peer": port on 127.0.0.1}
                           ▼
                   the pairing a typed Company ID would have made; relay/OnThisPhone says where its PC is

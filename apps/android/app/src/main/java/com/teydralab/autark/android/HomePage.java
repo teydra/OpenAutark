@@ -6,6 +6,9 @@
 package com.teydralab.autark.android;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import com.teydralab.autark.android.person.Start;
+import org.json.JSONArray;
 import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -36,7 +39,9 @@ final class HomePage {
         void homeSilent(String code);
         boolean linked();
         /** A company on this phone itself: the question first, then the pairing levels while it is made. */
-        void newCompanyFromHome();
+        void newCompanyFromHome(int slot, String name, String company);
+        void chooseFromHome(int slot);
+        void doneFromHome();
         /** The app's own feedback form over the page. */
         void feedbackFromHome();
     }
@@ -47,7 +52,10 @@ final class HomePage {
     private final Host host;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable late = this::late;
-    private final FirstUser user;
+    private FirstUser user;
+    private final SharedPreferences people;
+    private boolean adding, picking, creating;
+    private String begin;
     /** The terms the person accepted, read once and after each change. */
     private int accepted;
     private Entrance entrance;
@@ -58,21 +66,59 @@ final class HomePage {
     HomePage(Context context, Host host) {
         this.app = context.getApplicationContext();
         this.host = host;
-        this.user = user(app);
+        this.people = app.getSharedPreferences("people", Context.MODE_PRIVATE);
+        this.user = user(app, Start.selected());
         this.accepted = user.terms();
     }
 
-    private static FirstUser user(Context app) { return FirstUser.in(new File(app.getNoBackupFilesDir(), FirstUser.FOLDER)); }
+    private static FirstUser user(Context app, int slot) { return FirstUser.in(new File(Start.folder(app, slot), FirstUser.FOLDER)); }
+
+    /** Only the native home may pick a different My ID. Never reuse a former user's directory for a new one. */
+    void enter(boolean adding, boolean picking) {
+        this.adding = adding;
+        this.picking = picking;
+        creating = false;
+        begin = null;
+    }
+
+    int lastUser() { return people.getInt("selected", 0); }
+
+    void selected() {
+        user = user(app, Start.selected());
+        accepted = user.terms();
+    }
+
+    private void choose(JSONObject in, Consumer<JSONObject> answer, String id) {
+        int last = people.getInt("last", 0);
+        int slot = in.optInt("slot", -1);
+        String action = in.optString("begin", "");
+        if (slot == -1 && ("new".equals(action) || "connect".equals(action))) {
+            slot = last + 1;
+            if (!people.edit().putInt("last", slot).commit()) { end(answer, id, "error", "Could not save this user."); return; }
+        } else if (slot < 0 || slot > last || !action.isEmpty()) { end(answer, id, "error", HomeRule.NOT_HERE); return; }
+        if (!people.edit().putInt("selected", slot).commit()) { end(answer, id, "error", "Could not select this user."); return; }
+        begin = action;
+        creating = in.optBoolean("creating");
+        picking = false;
+        end(answer, id, "result", new JSONObject());
+        host.chooseFromHome(slot);
+    }
 
     /** On My ID's thread, with or without a page: the person as another of their devices says them (FirstUser.adopt). A phone that has companies
      *  and nobody here yet stays as it is. */
-    static boolean adopt(Context app, Profile said, String picture, boolean companies) {
-        FirstUser user = user(app);
+    static boolean adopt(Context app, Profile said, String picture, int slot, boolean companies) {
+        FirstUser user = user(app, slot);
         if (companies && user.shown() == null) return false;
         boolean[] wanted = {false};
         String no = FirstUser.tried(() -> wanted[0] = user.adopt(said, picture));
         if (no != null) Log.w("Autark", "home: the person was not taken over: " + no);
         return wanted[0];
+    }
+
+    /** Prefer this user's local name when requesting a place in another company. */
+    static String name(Context app, int slot) {
+        FirstUser.Shown shown = user(app, slot).shown();
+        return shown == null ? null : shown.name;
     }
 
     /** The version of the terms the person accepted here; 0: none. */
@@ -171,6 +217,10 @@ final class HomePage {
                 host.pairFromHome(waits);
                 break;
             }
+            case "linked":
+                people.edit().putBoolean("linked" + Start.selected(), true).apply();
+                end(answer, id, "result", new JSONObject());
+                break;
             case "look": look(answer, id); break;
             case "accept": {
                 int version = params(in).optInt("version");
@@ -185,10 +235,24 @@ final class HomePage {
                 if (no == null) look(answer, id); else end(answer, id, "error", no);
                 break;
             }
-            case "newCompany":
+            case "choose": choose(params(in), answer, id); break;
+            case "done":
                 end(answer, id, "result", new JSONObject());
-                host.newCompanyFromHome();
+                host.doneFromHome();
                 break;
+            case "newCompany": {
+                int slot = Start.selected();
+                FirstUser.Shown shown = user.shown();
+                String company = params(in).optString("company", "").trim();
+                if (shown == null || !shown.name.equals(params(in).optString("name", "")) || PhonePc.creation(app, slot) == null) {
+                    end(answer, id, "error", "Check the selected user and try again.");
+                    break;
+                }
+                creating = false;
+                end(answer, id, "result", new JSONObject());
+                host.newCompanyFromHome(slot, shown.name, company);
+                break;
+            }
             case "feedback":
                 end(answer, id, "result", new JSONObject());
                 host.feedbackFromHome();
@@ -206,6 +270,15 @@ final class HomePage {
     private void look(Consumer<JSONObject> answer, String id) {
         try {
             JSONObject all = new JSONObject().put("accepted", accepted).put("app", UpdateCheck.installedName(app)).put("own", PhonePc.offer(app, false) != null);
+            int slot = Start.selected();
+            JSONArray users = new JSONArray();
+            for (int i = 0; i <= people.getInt("last", 0); i++) {
+                FirstUser.Shown one = user(app, i).shown();
+                if (one != null || i == 0 && adding || people.getBoolean("linked" + i, false))
+                    users.put(new JSONObject().put("slot", i).put("name", one == null ? "My ID on this phone" : one.name));
+            }
+            all.put("users", users).put("slot", slot).put("adding", adding).put("picking", picking)
+                .put("creating", creating).put("begin", begin).put("creation", PhonePc.creation(app, slot));
             FirstUser.Shown shown = user.shown();
             if (shown != null) all.put("name", shown.name).put("picture", shown.picture); // a null picture leaves it out
             end(answer, id, "result", all);

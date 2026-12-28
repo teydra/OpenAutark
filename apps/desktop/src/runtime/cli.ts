@@ -43,7 +43,7 @@ import { defaultPcName } from './devices/identity.ts';
 import { createPhoneNets, usePhoneNets } from './devices/phone-nets.ts';
 import { adbAlone } from './phone/adb-here.ts';
 import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
-import { checkOwnFolder, linkOwnPhone, startOwn, tellPeerPort } from './remote/own-company.ts';
+import { checkOwnFolder, linkOwnPhone, readFounder, startOwn, tellPeerPort } from './remote/own-company.ts';
 import { phonePrograms } from './remote/phone-programs.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
@@ -161,7 +161,8 @@ async function main(): Promise<void> {
   if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
   if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
   await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
-  const company = own ? await startOwn({ s: runtime.services, remote }) : remote.ids().companyId ?? null;
+  const founder = own && keyed && process.argv.includes('--founder-in') ? readFounder((await keyed.next()).value) : undefined;
+  const company = own ? await startOwn({ s: runtime.services, remote, founder }) : remote.ids().companyId ?? null;
   // Awake only while agents work (day/keep-awake.ts): "awake all day on mains" is a PC's default, and the runtime cannot see
   // here that the phone runs on battery. Before the join, so a person's later choice stands.
   if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });

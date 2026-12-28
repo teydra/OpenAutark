@@ -14,7 +14,7 @@ import { createNodeHost, dropKeyFile } from '../../../src/runtime/host-node.ts';
 import { createRuntime } from '../../../src/runtime/main.ts';
 import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
 import { b64url, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
-import { checkOwnFolder, linkOwnPhone, parseOwnPhone, startOwn, tellPeerPort } from '../../../src/runtime/remote/own-company.ts';
+import { checkOwnFolder, linkOwnPhone, parseOwnPhone, readFounder, startOwn, tellPeerPort } from '../../../src/runtime/remote/own-company.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -90,7 +90,14 @@ test('a phone alone: the company at the first start, its phone linked, the same 
   assert.equal(running.remote.ids().companyId ?? null, null);
   assert.deepEqual(await linkOwnPhone(running.remote, phone, () => undefined), { grant: null, why: 'This company cannot link the phone.' });
 
-  const companyId = await startOwn(running);
+  assert.throws(() => readFounder('{"name":""}'), /did not name/);
+  const founder = readFounder('{"name":" Ava ","company":"Example"}');
+  const companyId = await startOwn({ ...running, founder });
+  assert.equal(running.s.settings.get().profile.name, 'Ava');
+  assert.equal(running.s.settings.get().profile.company, 'Example');
+  await startOwn({ ...running, founder: { name: 'Someone else', company: 'Different' } });
+  assert.equal(running.s.settings.get().profile.name, 'Ava');
+  assert.equal(running.s.settings.get().profile.company, 'Example');
   assert.ok(companyId);
   assert.equal(running.remote.ids().companyId, companyId);
   assert.ok(isSetUp(running.s));

@@ -147,6 +147,25 @@ public final class PhonePc {
     public static String offer(Context context, boolean adding) { return carried(context) && able(context) ? OwnStart.offer(prefs(context), adding) : null; }
 
     /** The person tapped it: the question with the size, then `yes`. */
+    public static String creation(Context context, int user) {
+        if (offer(context, false) == null) return null;
+        SharedPreferences kept = prefs(context);
+        if (kept.getBoolean(REMOVING, false) || kept.contains(COMPANY)) return null;
+        if (OwnStart.own(kept) && kept.getInt("founderUser", 0) != user) return null;
+        if (OwnStart.here(kept)) return "Open company on this phone";
+        return OwnStart.unfinished(kept) ? "Continue setup" : "New company";
+    }
+
+    /** Pin the user before the first download. A restart can only resume as that same person. */
+    public static boolean prepare(Context context, int user, String name, String company) {
+        if (creation(context, user) == null) return false;
+        SharedPreferences kept = prefs(context);
+        if (OwnStart.own(kept)) return true;
+        if (company.isEmpty() || company.length() > 80 || name.isEmpty() || name.length() > 80) return false;
+        return kept.edit().putInt("founderUser", user).putString("founder",
+            com.teydralab.autark.android.relay.Json.write(com.teydralab.autark.android.relay.Json.map("name", name, "company", company))).commit();
+    }
+
     public static void ask(Activity activity, Runnable yes) { OwnStart.ask(activity, FETCH_MB, KEEP_MB, yes); }
 
     /** Then: from here to the pairing, as pair/PairRun.start with a code. */
@@ -343,6 +362,8 @@ public final class PhonePc {
             catch (IOException e) { throw new LinuxFailure(LinuxFailure.Reason.OTHER, "no folder for the phone's Linux", e); }
         }
 
+        private String founder;
+        @Override public String founder() { return founder; }
         @Override public String key() throws IOException { return box(app, linux()).key(); }
 
         @Override public Process start() throws IOException {
@@ -352,6 +373,8 @@ public final class PhonePc {
                 // it listens on 127.0.0.1 only: a PC's company it reaches by itself, and its own is for this app. The networks a phone passes through find no port that stays open
                 "--peer", own ? "self" : "off", "--attended", "--key-in", "--name", name(app)));
             if (own) command.add("--own");
+            founder = own && OwnStart.unfinished(prefs(app)) ? prefs(app).getString("founder", null) : null;
+            if (founder != null) command.add("--founder-in");
             if (phone != null) { command.add("--phone"); command.add(phone); }
             return linux().start(command, new File(linux().logs, "runtime.log"));
         }

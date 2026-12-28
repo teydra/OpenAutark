@@ -9,6 +9,7 @@
 package com.teydralab.autark.android;
 
 import android.content.Context;
+import com.teydralab.autark.android.person.Start;
 import android.util.Log;
 import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.pair.PairRun;
@@ -53,7 +54,7 @@ final class CompanyOffers {
     static Offers.Listener listener(Context app) {
         return new Offers.Listener() {
             @Override public void offered() { MainActivity.offers(app, CompanyOffers::changed); }
-            @Override public void added(String key, PhoneConnection.Paired paired) { MainActivity.offers(app, (shown) -> shown.store(key, Collections.emptyList(), paired, null)); }
+            @Override public void added(String key, PhoneConnection.Paired paired) { MainActivity.offers(app, (shown) -> shown.store(key, Collections.emptyList(), paired, null, shown.companies.owner(shown.companies.currentId()))); }
             @Override public void ask(String key, String code) { MainActivity.offers(app, (shown) -> shown.ask(key, code)); }
             @Override public void off(String key, String on) { MainActivity.offers(app, (shown) -> shown.say(key, "off", true, "on", on)); }
             @Override public void failed(String key) { MainActivity.offers(app, (shown) -> shown.say(key, "error", NOT_ADDED)); }
@@ -102,7 +103,7 @@ final class CompanyOffers {
     /** "Ask to join": a company of the person's other devices (My ID) that does not let this phone in by one tap. The ordinary request; `name`: as the page shows it. */
     void join(String key, String name) {
         if (companies.screen() != null || !key.matches("[A-Za-z0-9_-]{43}")) { say(key, "error", NOT_ADDED); return; }
-        request(key, ConnectionAddress.DEFAULT_RELAY, Crypto.companyId(key), name, OfferRows.person(companies, companies.currentId()), null);
+        request(key, ConnectionAddress.DEFAULT_RELAY, Crypto.companyId(key), name, HomePage.name(app, Start.selected()), null);
     }
 
     /** A device of the company has to accept first: the ordinary request, in the name of the person on screen. */
@@ -115,7 +116,9 @@ final class CompanyOffers {
     private void request(String key, String relay, String code, String name, String known, LeaveWishes.Wish deleted) {
         if (!ASKING.begin(key)) return;
         code = key + "#" + code; // PairTarget: only a device of this very company is asked
-        String person = OfferRows.joins(companies, known);
+        int slot = Start.selected();
+        List<String> names = companies.users(slot);
+        String person = known != null && !known.isEmpty() ? known : names.isEmpty() ? null : names.get(0);
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
         running.have = HeldCompanies.keys(companies, CompanyLink.wishes(app));
         running.mark = DeviceMark.of(app);
@@ -135,21 +138,21 @@ final class CompanyOffers {
         }, (paired, why) -> MainActivity.offers(app, (shown) -> {
             ASKING.end(key);
             OfferCode.ended(key);
-            shown.store(key, running.companies, paired, running.cancelled() ? "Cancelled." : why);
+            shown.store(key, running.companies, paired, running.cancelled() ? "Cancelled." : why, slot);
         }));
     }
 
     private void asking(String key) { say(key, "asking", true); }
 
-    private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why) {
-        String id = paired == null ? null : keep(key, extras, paired);
+    private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why, int slot) {
+        String id = paired == null ? null : keep(key, extras, paired, slot);
         if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return; }
         say(key, "ok", true, "id", id);
         listed.run();
     }
 
-    private String keep(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired) {
-        String id = OfferRows.add(companies, key, extras, paired);
+    private String keep(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, int slot) {
+        String id = OfferRows.add(companies, key, extras, paired, slot);
         if (id == null) return null;
         CompanyLink.removedMark(app).clear(id);
         LeaveJob.tell(app); // a wish this withdrew leaves no job behind
@@ -157,10 +160,10 @@ final class CompanyOffers {
     }
 
     /** One that another of the person's devices gave (LoadedCompanies). Any thread; My ID's own answer tells the page. */
-    static void loaded(Context app, String key, PhoneConnection.Paired paired, Consumer<String> stored) {
+    static void loaded(Context app, int slot, String key, PhoneConnection.Paired paired, Consumer<String> stored) {
         MainActivity.offers(app, (shown) -> {
             String id = null;
-            try { id = shown.keep(key, Collections.emptyList(), paired); }
+            try { id = shown.keep(key, Collections.emptyList(), paired, slot); }
             catch (RuntimeException refused) { Log.w("Autark", "a loaded company was not stored: " + refused.getClass().getName()); }
             stored.accept(id);
             if (id != null) shown.listed.run();

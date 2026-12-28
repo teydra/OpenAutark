@@ -215,7 +215,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         PairScreens.feedback(() -> feedbackKeys(true));
         PairScreens.again(() -> CompanyOffers.last(this));
-        PairScreens.own(adding -> PhonePc.offer(this, adding), () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
+        PairScreens.own(adding -> home == null ? PhonePc.offer(this, adding) : null, () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
@@ -563,6 +563,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void open(PhoneConnection.Paired paired) {
         if (forgetting != null && forgetting.equals(companies.currentId())) return; // its Forget runs: its page never loads again
         leaveHome();
+        selectUser(companies.owner(companies.currentId()));
         if (!parked) PairScreens.stop();
         String gate = CompanyLink.gate(preferences);
         if (link == null || !link.company.equals(companies.currentId())) {
@@ -633,15 +634,28 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** A phone without a company: the person's page where it is switched on and stands, else the pairing levels. */
     private void showStart(String code) {
         if (home == null || !HomeRule.opens(companies.size(), companies.screen(), HomePage.silent())) { showPair(code, false); return; }
+        selectUser(home.lastUser());
+        home.enter(false, false);
+        openHome(code);
+    }
+
+    private void selectUser(int slot) {
+        if (home == null) return;
+        Start.select(this, slot, new LoadedCompanies());
+        home.selected();
+    }
+
+    private void openHome(String code) {
         if (tooOld()) return;
         PairScreens.stop();
         leaveWeb();
+        teardown();
         if (pairing != null) { pairing.cancel(); pairing = null; }
         parked = false;
         joined = null;
         String gate = CompanyLink.gate(preferences);
         String at = home.open(code, gate);
-        if (at == null) { showPair(code, false); return; }
+        if (at == null) { homeSilent(code); return; }
         origin = at;
         PhoneWeb.admit(origin, gate); // before the page asks for its first file
         loadPage(HomeRule.PATH);
@@ -659,9 +673,27 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean atHome() { return home != null && home.stands(origin); }
 
     @Override public boolean linked() { return link != null; }
-    @Override public void pairFromHome(String code) { showPair(code, false, () -> showStart(null)); }
-    @Override public void homeSilent(String code) { showPair(code, false); }
-    @Override public void newCompanyFromHome() { PhonePc.ask(this, () -> { if (atHome()) { pairFromHome(null); PairScreens.alone(); } }); }
+    @Override public void pairFromHome(String code) { showPair(code, companies.size() > 0, () -> openHome(null)); }
+    @Override public void homeSilent(String code) { showPair(code, companies.size() > 0); }
+    @Override public void chooseFromHome(int slot) {
+        if (!atHome() || companies.screen() != null) return;
+        leaveWeb();
+        selectUser(slot);
+        openHome(null);
+    }
+    @Override public void doneFromHome() {
+        PhoneConnection.Paired previous = companies.current();
+        if (previous != null) open(previous);
+        else { home.enter(false, false); openHome(null); }
+    }
+    @Override public void newCompanyFromHome(int slot, String name, String company) {
+        PhonePc.ask(this, () -> {
+            if (!atHome() || Start.selected() != slot) return;
+            if (!PhonePc.prepare(this, slot, name, company)) { told("Could not start a company on this phone."); return; }
+            pairFromHome(null);
+            PairScreens.alone();
+        });
+    }
 
     /** The person's report from the page without a company: no company's page could take it. */
     @Override public void feedbackFromHome() {
@@ -740,15 +772,20 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
+        int user = Start.selected();
         running[0] = pairing = pair(id, (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
             if (paired != null) {
+                if (!companies.accepts(paired, user)) {
+                    PairScreens.failed("This company is already on this phone for another user.");
+                    return;
+                }
                 PairScreens.stop();
                 String shown = companies.currentId();
-                for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
+                for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true, user);
                 List<String> devices = companies.deviceIdsExcept(null);
-                String added = companies.add(paired);
+                String added = companies.add(paired, false, user);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 CompanyLink.removedMark(this).clear(added);
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
@@ -771,7 +808,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** With a code to the company's PC, or with this phone as its first one: the same finished pairing. */
     private PhoneConnection.Pairing pair(String id, java.util.function.Consumer<PhoneConnection.Paired> done) {
-        return PairScreens.OWN.equals(id) ? PhonePc.own(this, done) : PairRun.start(this, id, companies.users(), HeldCompanies.keys(companies, CompanyLink.wishes(this)), done);
+        if (PairScreens.OWN.equals(id)) return PhonePc.own(this, done);
+        List<String> names = companies.users(Start.selected());
+        String person = home == null ? null : HomePage.name(this, Start.selected());
+        if (person != null) { names.remove(person); names.add(0, person); }
+        return PairRun.start(this, id, names, HeldCompanies.keys(companies, CompanyLink.wishes(this)), done);
     }
 
     /** The company's local entrance could not open its port: the reason, and the company opens again every few seconds. */
@@ -1155,6 +1196,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private String placeNow() { return pageUp ? PhoneRoutes.place(web.getUrl()) : PhoneRoutes.opened(pendingRoute, false); }
 
     private void openAgain() {
+        if (atHome()) { openHome(null); return; }
         PhoneConnection.Paired paired = companies.current();
         if (paired != null) open(paired); else showStart(null);
     }
@@ -1187,7 +1229,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     @Override public void addCompany() {
         if (companies.screen() != null) told("Another company is added on the phone's own screen.");
         else if (parked && joined == null) unpark();
-        else showPair(null, true);
+        else if (home != null && !HomePage.silent()) {
+            home.enter(true, true);
+            openHome(null);
+        } else showPair(null, true);
     }
 
     @Override public void forget() { confirmForget(); }

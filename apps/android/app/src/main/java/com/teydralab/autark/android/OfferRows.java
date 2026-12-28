@@ -54,13 +54,17 @@ final class OfferRows {
     /** The company `key` joins the list behind the one on screen; returns its id. Null, and nothing changes: the pairing is
      *  another company's, or one of its PCs stands in the row of another company or of one whose key is not known. */
     static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired) {
-        if (paired.company == null || !paired.company.companyPub.equals(key)) return null;
+        return add(companies, key, extras, paired, companies.owner(companies.currentId()));
+    }
+
+    static String add(Companies companies, String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, int user) {
+        if (paired.company == null || !paired.company.companyPub.equals(key) || !companies.accepts(paired, user)) return null;
         String shown = companies.chosen();
         List<PhoneConnection.Paired> here = new ArrayList<>(companies.behind().values());
         if (companies.current() != null) here.add(companies.current());
         for (PhoneConnection.Paired kept : here) if ((kept.company == null || !kept.company.companyPub.equals(key)) && shares(kept, paired)) return null;
-        for (PhoneConnection.Paired extra : extras) companies.add(extra, true);
-        String id = companies.add(paired);
+        for (PhoneConnection.Paired extra : extras) companies.add(extra, true, user);
+        String id = companies.add(paired, false, user);
         if (shown != null) companies.choose(shown);
         return id;
     }

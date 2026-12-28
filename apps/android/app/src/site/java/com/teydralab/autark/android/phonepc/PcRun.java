@@ -33,6 +33,8 @@ final class PcRun {
         void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException;
         /** The key that opens the runtime's stored secrets (KeyBox), or null when this phone keeps it and can no longer read it. */
         String key() throws IOException;
+        /** Optional second private line for --founder-in. */
+        default String founder() { return null; }
         Process start() throws IOException;
         void stop(Process process);
         /** Ends the Linux programs of a start that is over: when Android ends proot alone, what ran in it stays and counts against its limit. */
@@ -237,7 +239,11 @@ final class PcRun {
     private End live(Process started, String key) throws InterruptedException {
         try {
             // The runtime reads its key before anything else, so nothing may come earlier: tell() finds no process until this is out.
-            try { write(started.getOutputStream(), "{\"key\":\"" + key + "\"}"); }
+            try {
+                write(started.getOutputStream(), "{\"key\":\"" + key + "\"}");
+                String founder = machine.founder();
+                if (founder != null) write(started.getOutputStream(), founder);
+            }
             catch (IOException e) { watcher.log("the runtime took no key", e); } // how it ended says the rest
             synchronized (this) { process = started; }
             if (ends()) return null;

@@ -78,3 +78,15 @@ test('only the app\'s word makes it the home; a link waits until the company was
   assert.deepEqual(seen, ['home', 'other'], 'a company is linked: its page takes over');
   stop();
 });
+
+test('only native user slots are selectable and setup starts with the selected user, not a company code', () => {
+  const look = readLook({ users: [{ slot: 2, name: ' Ada ' }, { slot: -1, name: 'Past' }, null, { name: 'Missing' }],
+    slot: 2, adding: true, creating: true, begin: 'connect', creation: 'New company' });
+  assert.deepEqual(look.users, [{ slot: 2, name: 'Ada' }]);
+  assert.equal(look.slot, 2);
+  assert.equal(look.begin, 'connect');
+  assert.equal(look.creating, true);
+  assert.equal(look.creation, 'New company');
+  assert.equal(readLook({ users: [], begin: 'newCompany', own: true }).creation, undefined);
+  assert.equal(readLook({ users: [], begin: 'newCompany' }).begin, undefined);
+});

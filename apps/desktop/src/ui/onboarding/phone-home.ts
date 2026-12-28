@@ -17,7 +17,17 @@ export const phoneHome = signal(false);
 export const phoneLink = signal(false);
 
 /** What the app knows of this phone. `own`: it can make a company itself. */
-export interface HomeLook { accepted: number; app: string; own: boolean; name?: string; picture?: string }
+export interface PhoneUser { slot: number; name: string }
+export interface HomeLook {
+  users?: PhoneUser[];
+  slot?: number;
+  adding?: boolean;
+  picking?: boolean;
+  creating?: boolean;
+  begin?: 'new' | 'connect';
+  creation?: string;
+  accepted: number; app: string; own: boolean; name?: string; picture?: string;
+}
 /** Null until the app has said it. */
 export const homeLook = signal<HomeLook | null>(null);
 
@@ -49,7 +59,15 @@ export function readLook(row: Record<string, unknown>): HomeLook {
   const word = (value: unknown, max: number) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined);
   const name = word(row.name, NAME_MAX);
   const face = picture(row.picture, FACE_MAX);
+  const users: PhoneUser[] = [];
+  if (Array.isArray(row.users)) for (const one of row.users as Record<string, unknown>[]) {
+    const title = word(one?.name, NAME_MAX);
+    if (title && Number.isSafeInteger(one.slot) && Number(one.slot) >= 0) users.push({ slot: Number(one.slot), name: title });
+  }
   return {
+    ...(Array.isArray(row.users) ? { users, slot: Number(row.slot), adding: row.adding === true, picking: row.picking === true,
+      creating: row.creating === true, creation: word(row.creation, 80),
+      ...(row.begin === 'new' || row.begin === 'connect' ? { begin: row.begin } : {}) } : {}),
     accepted: Number.isSafeInteger(row.accepted) && (row.accepted as number) > 0 ? row.accepted as number : 0,
     app: word(row.app, 40) ?? '', own: row.own === true, ...(name ? { name } : {}), ...(face ? { picture: face } : {}),
   };

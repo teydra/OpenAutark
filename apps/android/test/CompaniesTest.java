@@ -316,6 +316,18 @@ public final class CompaniesTest {
         Companies companies = new Companies(store, new MapStore());
         LeaveWishes wishes = new LeaveWishes(store);
         check(HeldCompanies.keys(companies, wishes).isEmpty(), "a new phone holds none");
+        MapStore saved = new MapStore();
+        Companies users = new Companies(saved, new MapStore());
+        equal("c1", users.add(first, false, 4));
+        equal("c2", users.add(extra, false, 7));
+        users = new Companies(saved, new MapStore());
+        equal(4, users.owner("c1"));
+        equal(7, users.owner("c2"));
+        equal(Arrays.asList(), users.users(0));
+        equal(Arrays.asList("Ana"), users.users(4));
+        check(users.add(first, false, 7) == null, "another user cannot replace a held company");
+        equal("c2", users.currentId());
+        equal(2, users.size());
         companies.add(first);
         equal("c2", companies.add(extra, true));
         companies.setCurrent("c1");

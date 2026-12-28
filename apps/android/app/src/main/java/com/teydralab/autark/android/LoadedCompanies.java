@@ -20,11 +20,11 @@ final class LoadedCompanies implements Start.Shelf {
     @Override public Collection<String> held(Context app) { return HeldCompanies.keys(CompanyLink.companies(app), CompanyLink.wishes(app)); }
 
     /** The grant must be for exactly the company and the key that were asked for, and for this phone's place there. */
-    @Override public void store(Context app, Object grant, String company, byte[] seed, String ref, Consumer<String> stored) {
+    @Override public void store(Context app, int slot, Object grant, String company, byte[] seed, String ref, Consumer<String> stored) {
         PhoneConnection.Paired paired = Offers.paired(grant, company, seed);
         if (paired == null || !paired.deviceId.equals(ref)) { stored.accept(null); return; }
-        CompanyOffers.loaded(app, company, paired, stored);
+        CompanyOffers.loaded(app, slot, company, paired, stored);
     }
 
-    @Override public boolean person(Context app, Profile said, String picture) { return HomeRule.on() && HomePage.adopt(app, said, picture, count(app) > 0); }
+    @Override public boolean person(Context app, Profile said, String picture, int slot) { return HomeRule.on() && HomePage.adopt(app, said, picture, slot, slot == 0 && count(app) > 0); }
 }

@@ -60,20 +60,34 @@ export function checkOwnFolder(dataDir: string): void {
   if (taken) throw new Error(ELSEWHERE);
 }
 
+/** Only on the private pipe of a new, attended phone company. Never read names from a command line. */
+export function readFounder(line: unknown): { name: string; company: string } {
+  if (typeof line === 'string') {
+    try {
+      const row = JSON.parse(line) as Record<string, unknown>;
+      const valid = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.length <= 80;
+      if (valid(row.name) && valid(row.company)) return { name: row.name.trim(), company: row.company.trim() };
+    } catch { /* do not quote the line */ }
+  }
+  throw new Error('The phone did not name the user and company.');
+}
+
 export interface OwnStart {
+  founder?: ReturnType<typeof readFounder>;
   s: Pick<RuntimeServices, 'settings' | 'db' | 'clock' | 'chats'>;
   remote: Pick<RemoteService, 'ids' | 'keyReady'>;
   waitMs?: number;
 }
 
 /** Makes this folder's company, or finds the one made before; its Company ID once the key is here. */
-export async function startOwn({ s, remote, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string> {
+export async function startOwn({ s, remote, founder, waitMs = KEY_WAIT_MS }: OwnStart): Promise<string> {
   if (elsewhere((sql) => s.db.get(sql))) throw new Error(ELSEWHERE);
   const kv = new KvRepo(s.db);
   const mark = (stage: Stage) => kv.set(OWN.ns, OWN.key, stage, s.clock.now());
   const making = kv.get<Stage>(OWN.ns, OWN.key) !== 'made';
   if (making) {
     mark('making');
+    if (founder) s.settings.update({ profile: founder });
     createCompanyRoom(s); // here, because the end of the first run makes it only for a company without this mark; not twice
     markSetUp(s);
     // Awake only while agents work: "awake all day on mains" is a PC's default (cli.ts). Once only, so a person's later choice

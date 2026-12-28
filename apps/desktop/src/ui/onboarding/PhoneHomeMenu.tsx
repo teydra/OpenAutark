@@ -26,7 +26,7 @@ import { askCompany, askLook, callHome, type HomeLook } from './phone-home.ts';
 const nothing = (): void => undefined; // the menu stays open
 
 /** `step`: what the phone's Back does here; false when the menu itself stands there. */
-export function PhoneHomeMenu(props: { look: HomeLook; step: MutableRef<(() => boolean) | undefined> }) {
+export function PhoneHomeMenu(props: { look: HomeLook; choose: () => void; create: () => void; step: MutableRef<(() => boolean) | undefined> }) {
   const { look } = props;
   const gear = useRef<HTMLSpanElement>(null);
   const [busy, setBusy] = useState(false);
@@ -51,11 +51,12 @@ export function PhoneHomeMenu(props: { look: HomeLook; step: MutableRef<(() => b
     none ? { above: <p class="home-none">No company yet</p>, items: [] } : { items: [], below: <CompanyTiles rows={offerRows.value} close={nothing} /> },
     ...my.sections,
     {
-      above: look.own
-        ? <button type="button" role="menuitem" class="button primary home-new" disabled={busy} onClick={() => ask(callHome('newCompany'), 'Could not continue')}><Icon name="plus" size={18} />New company</button>
-        : <p class="home-none">Make your company on a PC with this My ID. It then shows up here.</p>,
+      above: look.creation
+        ? <button type="button" role="menuitem" class="button primary home-new" disabled={busy} onClick={props.create}><Icon name="plus" size={18} />{look.creation}</button>
+        : <p class="home-none">This phone can’t host another company here. Connect one below or create it on a PC.</p>,
       items: [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: 'Enter its Company ID', onSelect: () => ask(askCompany(), 'Could not continue') }],
     },
+    ...(look.adding ? [{ items: [{ label: 'Done', onSelect: () => ask(callHome('done'), 'Could not go back') }] }] : []),
     { items: [{ label: 'Feedback', icon: 'megaphone' as const, onSelect: () => ask(callHome('feedback'), 'Could not open feedback') }] },
   ];
   const view = my.top === 'account' ? <Settings look={look} request={my.request} devices={my.devices} onBack={my.back} /> : my.body;
@@ -65,7 +66,7 @@ export function PhoneHomeMenu(props: { look: HomeLook; step: MutableRef<(() => b
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}
-      <BarLine />
+      <BarLine onAdd={my.top ? undefined : props.choose} />
       {view || <MenuRows sections={sections} label="Profile" />}
     </section>
   );

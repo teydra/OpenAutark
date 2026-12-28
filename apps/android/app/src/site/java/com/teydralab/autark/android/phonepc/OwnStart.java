@@ -192,7 +192,7 @@ final class OwnStart {
         String its = own(kept) ? kept.getString(PC, null) : null;
         if (its == null || id == null) return;
         for (PhoneConnection.Pc one : paired.pcs) if (one.fingerprint.equals(its)) {
-            kept.edit().putString(PhonePc.COMPANY, id).putBoolean(PhonePc.ON, true).putBoolean(KEPT, true).remove(SEED).remove(AGREED).commit();
+            kept.edit().putString(PhonePc.COMPANY, id).putBoolean(PhonePc.ON, true).putBoolean(KEPT, true).remove(SEED).remove("founder").remove(AGREED).commit();
             return;
         }
     }

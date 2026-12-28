@@ -14,6 +14,10 @@ the demonstration needs.
 
 ## Show these
 
+- **A user first** (Android). On first start or with **+**, choose a user, create one or connect with My ID.
+  They can stop there. For **New company** the same user continues to the name and confirmation.
+  Only the app from openautark.com can host a company, one per phone. Connecting to an existing one still works.
+
 - **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
   in the profile menu. On a fresh Android phone choose **Connect to my other device**, scan it, then type the two numbers from the phone on the first device. Tap a company on the phone to load it. For iPhone use **iPhone or older Autark app**.
   Needs: the Android app from openautark.com or the iPhone app from the

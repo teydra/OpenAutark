@@ -467,6 +467,7 @@ public final class PcRunTest {
     private static void keyFirst() throws Exception {
         Phone phone = new Phone();
         CountDownLatch written = new CountDownLatch(1), go = new CountDownLatch(1);
+        phone.founder = "{\"name\":\"Ava\",\"company\":\"Example\"}";
         phone.hold = () -> { written.countDown(); try { go.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); } };
         PcRun run = phone.on(CODE);
         written.await();
@@ -476,6 +477,7 @@ public final class PcRunTest {
         run.get("claude");
         go.countDown();
         phone.runtime().says("{\"company\":null}");
+        same(phone.founder, phone.runtime.hears(), "the founder comes immediately after the key");
         same("{\"join\":\"" + CODE + "\"}", phone.runtime.hears(), "the code comes after the key");
         phone.runtime.says("{\"join\":\"joined\"}");
         same("STARTING, STARTING, JOINING, ON", phone.said(4), "joined as ever");
@@ -641,7 +643,8 @@ public final class PcRunTest {
         final LinkedBlockingQueue<Integer> peers = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Long> dues = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
-        volatile String key = KEY;
+        volatile String key = KEY, founder;
+        @Override public String founder() { return founder; }
         /** Runs as the key is about to be written. */
         volatile Runnable hold = () -> { };
         /** The runtime's stdin is closed from the start. */
