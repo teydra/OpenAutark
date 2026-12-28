@@ -30,7 +30,7 @@ export function CameraWatch(props: { conversationId: string }) {
   const share = callShares.value.find((one) => one.kind === 'camera');
   if (share?.conversationId !== props.conversationId) return null;
   const { looked } = said(props.conversationId, share.kind);
-  return looked ? <p class="meeting-notice" role="status">{looked}</p> : null;
+  return looked ? <p class="meeting-notice watching" role="status">{looked}</p> : null;
 }
 
 export function ShareStrip(props: { conversationId: string }) {

@@ -176,8 +176,9 @@ async function meeting(turn) {
     await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
     await host.goto(ownPageUrl(runtime));
     await host.locator('.app-frame').waitFor();
+    await host.waitForFunction(() => !location.hash.includes('token='));
     await host.evaluate(() => { location.hash = '#/calls'; });
-    await host.locator('.meeting-invite').first().click();
+    await host.getByRole('button', { name: 'Invite guests to Company room', exact: true }).click();
     const field = host.getByLabel('Guest link', { exact: true });
     await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
     const link = await field.inputValue();

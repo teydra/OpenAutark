@@ -126,8 +126,7 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
       recording && h('p', { class: 'meeting-notice recording', role: 'status' }, recordingNotice(recording)),
       // A member reports the names, not which source each agent sees.
       seenBy.length > 0 && h('p', {
-        class: 'meeting-notice', role: 'status',
-        style: { flex: 'none', whiteSpace: 'normal', overflowWrap: 'anywhere', maxHeight: '4em', overflow: 'auto' },
+        class: 'meeting-notice watching', role: 'status',
       }, `Your video is visible to ${seenBy.join(' and ')}`),
       scene.stage
         ? h(SharedStage<Icon>, { look, tiles: scene.tiles, screen: scene.stage.self ? h(OwnScreen, { tile: scene.stage }) : h(BigScreen, { tile: scene.stage }) })

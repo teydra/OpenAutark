@@ -184,6 +184,10 @@ for (const order of ['organizer-first', 'member-first']) test(`an agent sees the
     return video && video.videoWidth > 0 && video.currentTime > 0;
   });
   await expect('organizer in, camera', /Camera of Lena/, 'Lena · camera');
+  const banner = lenas.page.locator('.meeting-stage > .meeting-notice.watching');
+  await banner.waitFor({ timeout: 10_000 });
+  assert.ok(await banner.evaluate((p) => p.clientHeight <= 4 * parseFloat(getComputedStyle(p).fontSize) + 1),
+    'a line naming the watcher must not take half the stage away from the screen');
   await lenas.page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
   await kim.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
 
