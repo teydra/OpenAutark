@@ -11,10 +11,11 @@ import { ActionButton, Group, Note, Row, Select, Toggle, act, type Option } from
 import { pcThere, thePc } from './place.ts';
 
 type Choice = Option<string> & { engine: VoiceEngineId };
+const VIDEO_NO_PLAN = '$0.05/min on your API key · $0.07/min while it looks at a shared screen or camera';
 const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit' };
 const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' };
 
-const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Video · OpenAI Live 1.2 · API key', hint: 'Talks on your ChatGPT plan, without one for $0.05/min · $0.07/min while it watches a screen or camera' };
+const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Video · OpenAI Live 1.2 · API key', hint: 'Talks on your ChatGPT plan · $0.07/min on your API key while it looks at a shared screen or camera' };
 
 /**
  * The call voice: one plain choice, no Auto (the CEO, 17.12.2026) – what calls use now. Offered: the engines this company has a
@@ -22,8 +23,9 @@ const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Vid
  */
 export function CallVoice() {
   const options: Choice[] = [];
-  if (accounts.value.some((account) => account.provider === 'codex')) options.push(PLAN);
-  if (accounts.value.some((account) => account.provider === 'openai' && account.auth !== 'cli')) options.push(GPT_LIVE, VIDEO);
+  const plan = accounts.value.some((account) => account.provider === 'codex');
+  if (plan) options.push(PLAN);
+  if (accounts.value.some((account) => account.provider === 'openai' && account.auth !== 'cli')) options.push(GPT_LIVE, plan ? VIDEO : { ...VIDEO, hint: VIDEO_NO_PLAN });
   // The socket engines share routing.voice. Set the model and engine together, including on a PC with both keys.
   for (const account of accounts.value) {
     const { provider } = account;
