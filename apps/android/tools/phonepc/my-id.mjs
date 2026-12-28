@@ -1,6 +1,7 @@
 // The proof of My ID on the phone (MyIdScreen, MyIdPad, person/, and the page's ui/shell/my-id) as its person meets it: a throwaway
 // company, the app in an emulator, and PCs that want to join, each the desktop's own My ID service (test/unit/person/joining-homes.ts).
-// 1 the profile menu shows the phone's number and its QR code; 2 a PC asks with the typed number: Android says so behind the home screen,
+// 1 the phone waits for the My ID of its company's PC, which has none; the person says that PC is gone for good and begins on the phone,
+// and the profile menu shows the phone's number and its QR code; 2 a PC asks with the typed number: Android says so behind the home screen,
 // the page says so in front, and only the right two digits under the person's own finger let it in; 3 the same by the code on the phone's
 // screen; 4 the person removes the first PC, and it is out on both sides; 5 a PC gets in by the scanned code over the phone's own
 // network while neither of them has a meeting server (a typed number needs one); 6 the phone's own camera reads the code of another PC,
@@ -103,7 +104,8 @@ async function main() {
   const page = (expression) => phone.page.eval(expression);
   const has = (selector) => page(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((el) => el.getClientRects().length > 0)`);
   const text = (selector) => page(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`);
-  const FIRST = '.my-id-show, .my-id-choices, button.my-id-asks', ASK = '.my-id-ask';
+  const GONE = '.my-id-notice button.my-id-quietly';
+  const FIRST = `.my-id-show, .my-id-choices, button.my-id-asks, ${GONE}`, ASK = '.my-id-ask';
   /** The profile menu in its first view, whatever of it stood open. */
   const menu = async () => {
     if (!await has('.profile-menu')) await glass.tap('button.profile-button');
@@ -168,11 +170,18 @@ async function main() {
     await glass.measure();
     await phone.picture('the-app');
     try { await menu(); } catch (error) { await phone.picture('no-my-id-in-the-menu'); throw error; }
-    if (await has('.my-id-choices')) {
-      await phone.picture('is-this-your-first-device');
-      await glass.tap('.my-id-choices button', 'Yes');
-      fact('1: the phone asks whether it is the person’s first device; "Yes" under the finger is taken');
-    }
+    // Phone and PC share a company, so the phone takes its My ID from there and asks nothing. This PC has no My ID to give (a headless
+    // runtime), as one that never comes back: then the person says so, and only then the phone asks.
+    const { name } = (await company.call('devices.list')).find((one) => one.kind === 'pc'), waits = `Your My ID comes from ${name} by itself. Update Autark there and leave it on.`;
+    let line;
+    try { await yes(async () => (line = (await text('.my-id-notice [role="status"]')).trim()) === waits, 'the phone to say that its My ID comes from the PC', ASKS); } catch (error) { await phone.picture('no-word-of-the-pc'); throw new Error(`${error.message}; it says "${line}"`); }
+    if (await has('.my-id-choices, .my-id-show')) throw new Error('the phone waits for the PC and yet asks or has a number of its own');
+    await phone.picture('my-id-comes-from-the-pc');
+    await glass.tap(GONE, `${name} is gone for good`);
+    await yes(() => has('.my-id-choices'), 'the question whether this is the first device', 15_000);
+    await phone.picture('is-this-your-first-device');
+    await glass.tap('.my-id-choices button', 'Yes');
+    fact('1: the phone waits for the My ID of its PC by name; once the person says that PC is gone for good it asks whether it is their first device, and "Yes" under the finger is taken');
     await yes(async () => /^\d{9}$/.test((await text('.my-id-number')).replace(/\D/g, '')), 'the number of this phone', 90_000);
     number = (await text('.my-id-number')).replace(/\D/g, '');
     if (!server.records.has(number)) throw new Error('the number on the phone is none of this meeting server');
