@@ -191,6 +191,20 @@ test('a tap that takes long says so after 20 seconds and still waits; one tapped
   assert.equal(offerLine({ ...running, off: false }, { at: 'failed', text: 'It could not be added.' }), 'It could not be added.');
 });
 
+test('another window loads the company this one opened a window for: the line tells of the load', () => {
+  takeOffers([LAB]);
+  offerSteps.value = new Map([['a', { at: 'window' }]]);
+  const filling: OfferRow = { ...LAB, load: { id: 'company-2', stage: 'filling' } };
+  takeOffers([filling]);
+  assert.deepEqual(offerSteps.value.get('a'), { at: 'window' }, 'its own window is still open');
+  assert.equal(offerLine(filling, offerSteps.value.get('a')), 'Teydra Lab is coming from Office PC. You can go on working.');
+  const retryHint = 'Try again in the window you started it in.';
+  const stopped: OfferRow = { ...LAB, load: { id: 'company-2', stage: 'asking', retryHint } };
+  takeOffers([stopped]);
+  assert.equal(offerLine(stopped, offerSteps.value.get('a')), retryHint);
+  assert.match(offerLine({ ...filling, own: true }, { at: 'window' }), /^Go on in the window that just opened\./, 'on an own device the open window is the next thing to do');
+});
+
 test('one line per state, in plain words', async () => {
   const taken = { ...LAB, ask: true };
   assert.equal(offerLine(LAB, undefined), 'On Office PC');

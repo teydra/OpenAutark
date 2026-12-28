@@ -5,6 +5,7 @@
 // without a known path the day folders are searched newest first.
 // Owns: finding a thread's rollout file. Never: reads a rollout's content (the mark hashes its tail, stale.ts reads its first line), or the home's login files.
 
+import type { StaleSession } from '../types.ts';
 import { promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
@@ -42,7 +43,7 @@ export async function codexRollout(home: string | undefined, threadId: string, k
 }
 
 /** For the sweep only: null proves absence, undefined means keep. Never delete at a different path than the mark's. */
-export async function sweepRollout(home: string, threadId: string, known?: string): Promise<string | null | undefined> {
+export async function sweepRollout(home: string, threadId: string, known?: string, cache?: StaleSession['rollouts']): Promise<string | null | undefined> {
   if (!valid(threadId)) return undefined;
   const root = path.resolve(home, 'sessions');
   try {
@@ -53,6 +54,21 @@ export async function sweepRollout(home: string, threadId: string, known?: strin
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
       }
+    }
+    // Hundreds of pending marks can be from a previous login folder. Don't re-read every day for each one.
+    // A cached miss can only defer the mark. On a hit, search again from scratch before checking the file.
+    if (known === undefined && cache) {
+      const possible = await search(root, threadId, async (dir) => {
+        const seen = cache.directories.get(dir);
+        if (seen) return seen;
+        const entries = await fsp.readdir(dir);
+        if (entries.length < cache.remaining) {
+          cache.remaining -= entries.length + 1;
+          cache.directories.set(dir, entries);
+        }
+        return entries;
+      });
+      if (!possible) return undefined;
     }
     // Even an absent known path might mean the rollout moved. A partial search proves nothing.
     const found = await search(root, threadId, (dir) => fsp.readdir(dir));

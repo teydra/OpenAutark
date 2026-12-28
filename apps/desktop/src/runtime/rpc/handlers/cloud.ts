@@ -8,6 +8,7 @@ import '../../../shared/api/methods-cloud.ts';
 import type { CloudMachineView } from '../../../shared/model/cloud-machine.ts';
 import '../../contracts/cloud.ts';
 import type { CloudService } from '../../contracts/cloud.ts';
+import { actorOf } from '../actor.ts';
 import { id, input, optId, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
@@ -18,8 +19,17 @@ function cloudOf(ctx: HandlerContext): CloudService {
   return ctx.services.cloud;
 }
 
-function viewOf(cloud: CloudService, machine: string): CloudMachineView {
-  const view = cloud.jobs.line.views(cloud.jobs.open()).find((one) => one.id === machine);
+function views(ctx: HandlerContext, cloud: CloudService) {
+  const { others } = actorOf(ctx);
+  // Work still occupies the machine even when the caller may not see who or what it is for.
+  const open = cloud.jobs.open();
+  const hidden = new Set(open.filter((job) => others(job.conversationId)).map((job) => job.id));
+  const all = cloud.jobs.line.views(open);
+  return hidden.size ? all.map((view) => ({ ...view, jobs: view.jobs.filter((job) => !hidden.has(job.id)) })) : all;
+}
+
+function viewOf(ctx: HandlerContext, cloud: CloudService, machine: string): CloudMachineView {
+  const view = views(ctx, cloud).find((one) => one.id === machine);
   if (!view) throw new WorkforceError('not_found', 'This cloud machine is not here any more.');
   return view;
 }
@@ -27,21 +37,21 @@ function viewOf(cloud: CloudService, machine: string): CloudMachineView {
 export function register(table: HandlerTable): void {
   table.add('cloud.list', { agent: 'open', secure: true, params: {
     type: 'object', description: "This PC's cloud machines with their state and open jobs.", properties: {}, additionalProperties: false,
-  } }, (_params, ctx) => { const cloud = cloudOf(ctx); return cloud.jobs.line.views(cloud.jobs.open()); });
+  } }, (_params, ctx) => { const cloud = cloudOf(ctx); return views(ctx, cloud); });
 
   table.add('cloud.start', { agent: 'person', secure: true, params: {
     type: 'object', description: "Starts this PC's first cloud machine, or a failed one anew (id, else the first): Claude Code opens in a window here and asks the person its questions.", properties: { id: ID }, additionalProperties: false,
   } }, (params, ctx) => {
     if (ctx.scope.kind === 'device') throw new WorkforceError('forbidden', 'Start it in Autark on the PC: Claude Code asks its questions in a window there.');
     const cloud = cloudOf(ctx);
-    return viewOf(cloud, cloud.machines.start(optId(input(params), 'id')).id);
+    return viewOf(ctx, cloud, cloud.machines.start(optId(input(params), 'id')).id);
   });
 
   table.add('cloud.check', { agent: 'open', secure: true, params: {
     type: 'object', description: 'Looks at the machine once now; the state it finds stands. Costs no model call and wakes nothing.', properties: { id: ID }, required: ['id'], additionalProperties: false,
   } }, async (params, ctx) => {
     const cloud = cloudOf(ctx);
-    return viewOf(cloud, (await cloud.machines.check(id(input(params)))).id);
+    return viewOf(ctx, cloud, (await cloud.machines.check(id(input(params)))).id);
   });
 
   table.add('cloud.rename', { agent: 'person', secure: true, params: {
@@ -49,7 +59,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const cloud = cloudOf(ctx);
     const o = input(params);
-    return viewOf(cloud, cloud.machines.rename(id(o), text(o, 'name', { max: 60 }).trim()).id);
+    return viewOf(ctx, cloud, cloud.machines.rename(id(o), text(o, 'name', { max: 60 }).trim()).id);
   });
 
   table.add('cloud.remove', { agent: 'person', secure: true, params: {

@@ -282,7 +282,8 @@ export function visibleAgents(db: Db, person: Pick<Person, 'id' | 'scopes' | 'st
  */
 export function ownersOwnAgent(org: Pick<OrgService, 'spaces'>, ceoId: string, agent: Pick<Agent, 'spaceId' | 'managerId' | 'createdBy'>): boolean {
   if ((agent.managerId === undefined || agent.managerId === HUMAN_ID) && agent.createdBy !== ceoId) return true;
-  return agent.spaceId !== undefined && org.spaces().some((space) => space.id === agent.spaceId && space.kind === 'private');
+  // Archiving a private space closes the space, not its agents' privacy.
+  return agent.spaceId !== undefined && org.spaces(true).some((space) => space.id === agent.spaceId && space.kind === 'private');
 }
 
 /** May the person see this space (the spaces their scopes name)? */

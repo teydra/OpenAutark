@@ -138,11 +138,13 @@ export const ERR = {
   folder: (engine: string): WorkforceErrorData => ({ code: 'conflict', message: `The working folder of this ${engine} session changed.`, details: { rebase: true, folder: true } }),
 };
 
-/** Same folder (resolved; case-insensitive on Windows). */
-export function sameFolder(a: string, b: string): boolean {
-  const norm = (dir: string) => { const full = path.resolve(dir); return process.platform === 'win32' ? full.toLowerCase() : full; };
-  return norm(a) === norm(b);
+/** Folder identity (resolved; case-insensitive on Windows). */
+export function folderKey(dir: string): string {
+  const full = path.resolve(dir);
+  return process.platform === 'win32' ? full.toLowerCase() : full;
 }
+
+export function sameFolder(a: string, b: string): boolean { return folderKey(a) === folderKey(b); }
 
 /**
  * The live context (EngineTurnInput.system.volatile), or one of its two parts (system.live), as the block an engine sends with a

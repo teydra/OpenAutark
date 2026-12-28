@@ -8,7 +8,7 @@
 
 import { effect } from '@preact/signals';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
-import { chosenAudio, inputConstraints, microphonePicks, rememberAudio } from './audio-devices.ts';
+import { choiceNow, chosenAudio, inputConstraints, microphonePicks, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { GONE_FOR_MS, whenEnded } from './gone-devices.ts';
 
@@ -63,7 +63,7 @@ export class ChosenMicrophone {
 
   /** Another one is chosen than the one tried last, or that one was refused and picked again: permission or the device may be back. */
   private behind(): boolean {
-    return this.ended || this.used !== chosenAudio.peek().input || (this.refused !== undefined && this.refused !== microphonePicks.peek());
+    return this.ended || this.used !== choiceNow().input || (this.refused !== undefined && this.refused !== microphonePicks.peek());
   }
 
   /** Goes on to the choice as it stands, one swap at a time, until both are the same. */
@@ -98,7 +98,7 @@ export class ChosenMicrophone {
   }
 
   private async chosen(): Promise<Microphone> {
-    const input = chosenAudio.peek().input;
+    const { input } = choiceNow();
     this.used = input;
     this.ended = false;
     this.refused = microphonePicks.peek(); // until one is open
@@ -107,7 +107,7 @@ export class ChosenMicrophone {
       if (!input) throw error;
       mic = await this.opener(inputConstraints(undefined));
       this.used = undefined;
-      if (chosenAudio.peek().input === input) rememberAudio({ input: undefined });
+      if (choiceNow().input === input) rememberAudio({ input: undefined });
     }
     this.refused = undefined;
     return mic;

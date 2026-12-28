@@ -12,7 +12,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Conversation } from '../../shared/model/chat.ts';
-import type { ChatService, OrgService } from '../contracts.ts';
+import type { ChatService, OrgService, RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
@@ -20,12 +20,14 @@ import { cleanSettings } from './clean-settings.ts';
 import { withKeep } from './keep.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { ownChats, type OwnDeps } from './own-pair.ts';
-import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { roomDefaults } from '../../shared/model/room-defaults.ts';
+import { accessOf, isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { activePerson } from '../people/repo.ts';
 
 interface CreateDeps {
   db: Db;
   convs: ConversationRepo;
+  settings?: RuntimeServices['settings'];
   org?: OrgService;
   numbers?: OwnDeps['numbers'];
   now: number;
@@ -69,6 +71,13 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
     createdAt: now,
     updatedAt: now,
   };
+  // Decide once, before the insert and first event. A per-meeting choice wins. App calls bring their own entry rules.
+  const { settings } = conversation;
+  const access = accessOf(settings);
+  if (access && !settings.temporary && !settings.source && !settings.roomEntry) {
+    settings.roomEntry = roomDefaults(deps.settings?.get().calls?.roomDefaults)[access];
+    if (access === 'restricted') settings.automaticEntry = settings.roomEntry;
+  }
   const spaceId = input.spaceId ?? (agentIds.length ? org?.get(agentIds[0])?.spaceId : undefined);
   if (spaceId) conversation.spaceId = spaceId;
   const lead = pickLead({ agentIds, createdBy: input.createdBy, explicit: input.lead, org });

@@ -23,14 +23,15 @@ import { ActionButton, Group, Row, Segmented, TextField, Toggle } from '../setti
 import { chooseGuests, guestAccess } from './guest-host.ts';
 import { lengthOptions, meetingTimeText, timeDraft, whenFromInput } from './meeting-time.ts';
 import { canInvite, inviteTo, meetingName, openMeeting, runningMeeting } from './open-meeting.ts';
+import { RoomControls } from './RoomControls.tsx';
 
-export function MeetingSettings(props: { conversationId: string }) {
+export function MeetingSettings(props: { conversationId: string; raiseOn?: object }) {
   const { conversationId } = props;
   const chat = conversationMap.value.get(conversationId);
   const missing = !chat;
   useEffect(() => { if (missing) void ensureConversation(conversationId).catch(() => undefined); }, [conversationId, missing]);
   return (
-    <Panel open onClose={closeMeetingSettings} title="Meeting settings" class="meeting-settings">
+    <Panel open raiseOn={props.raiseOn} onClose={closeMeetingSettings} title="Meeting settings" class="meeting-settings">
       {chat && isMeeting(chat.settings) ? <Rows chat={chat} /> : <p class="muted">This meeting is not available</p>}
     </Panel>
   );
@@ -104,6 +105,7 @@ function Rows(props: { chat: ConversationSummary }) {
           </Row>
         )}
       </Group>
+      <RoomControls key={chat.id} chat={chat} />
       <Members chat={chat} rows={visibleMemberRows(chat)} heading={restricted ? 'Invited people and AI agents' : 'People and AI agents'} />
       <Group>
         {can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}

@@ -10,6 +10,7 @@
 
 import { signal } from '@preact/signals';
 import { toastError } from '../lib/toasts.ts';
+import { microphoneChanged } from '../chat/call/call-sound.ts';
 import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 
 export interface PhoneRoutes { routes: string[]; current?: string; error?: string }
@@ -68,6 +69,12 @@ export function routeToggleHint(routes: PhoneRoutes | null): string {
   return next ? `Sound: ${routeLabel(routes?.current ?? 'earpiece')} – tap for ${routeLabel(next)}` : 'Sound';
 }
 
+/** From the phone to a headset or back is another microphone; earpiece and loudspeaker share the phone's own. */
+function otherMicrophone(from: string | undefined, to: string | undefined): boolean {
+  const own = (route: string) => route === 'earpiece' || route === 'speaker';
+  return !!from && !!to && from !== to && !(own(from) && own(to));
+}
+
 let listening = false;
 
 /** Asks the app for its routes (and listens for every later answer) – nothing where the app cannot route. */
@@ -78,6 +85,7 @@ export function askPhoneRoutes(): boolean {
     onNative('call.audioRoutes', (msg) => {
       const next = readRoutes(msg);
       if (!next) return;
+      if (otherMicrophone(phoneRoutes.peek()?.current, next.current)) microphoneChanged();
       phoneRoutes.value = next;
       if (next.error) toastError(next.error, 'Sound not switched'); // a tap Android refused, for a meeting; the call screen lies over the status lines on a phone and says it itself (InCall)
     });

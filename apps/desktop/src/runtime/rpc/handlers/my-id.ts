@@ -57,14 +57,54 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => service(ctx).get({ window: inThisWindow(ctx.scope) }));
 
+  table.add('myId.loads', { agent: 'person', params: {
+    type: 'object', description: 'Own window: recent taps and unanswered questions about devices.', properties: {},
+  } }, (_params, ctx) => {
+    service(ctx);
+    if (!inThisWindow(ctx.scope)) throw new WorkforceError('forbidden', 'Only in Autark on this PC.');
+    return ctx.services.loadHolder?.view() ?? { waiting: [], loads: [] };
+  });
+
+  table.add('myId.mine', { agent: 'person', params: {
+    type: 'object', description: 'Own screen: this device is mine, in answer to this question.',
+    properties: { key: { type: 'string', maxLength: 100 }, by: { type: 'string', maxLength: 100 } },
+    required: ['key', 'by'],
+  } }, (params, ctx) => {
+    service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    const o = input(params);
+    return { ok: ctx.services.loadHolder?.mine(keyOf(o), text(o, 'by', { max: 100 }), press) ?? false };
+  });
+
+  table.add('myId.load', { agent: 'person', params: {
+    type: 'object', description: 'Own screen: add a company from another of your devices.',
+    properties: { key: { type: 'string', maxLength: 100 } }, required: ['key'],
+  } }, (params, ctx) => {
+    service(ctx);
+    const press = requireOwnScreen(ctx.scope);
+    if (!ctx.services.loadTap) throw new WorkforceError('unavailable', 'My ID is not available here.');
+    return ctx.services.loadTap.load(keyOf(input(params)), press);
+  });
+
+  table.add('myId.companies', { agent: 'person', params: {
+    type: 'object',
+    description: 'Own window: companies on your other devices, not on this one.',
+    properties: {},
+  } }, (_params, ctx) => {
+    service(ctx);
+    if (!inThisWindow(ctx.scope)) throw new WorkforceError('forbidden', 'Only in Autark on this PC.');
+    return ctx.services.personCompanies?.menu() ?? [];
+  });
+
   table.add('myId.first', { agent: 'person', params: {
     type: 'object',
-    description: 'Own screen: this is the person\'s first device, so it takes a My ID. instead: it leaves its present one with this.',
-    properties: { instead: { type: 'boolean' } },
+    description: 'Own screen: this is the person\'s first device, so it takes a My ID. instead: it leaves its present one with this. apart: the profiles in others that are somebody else\'s.',
+    properties: { instead: { type: 'boolean' }, apart: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: MAX_KEYS } },
   } }, (params, ctx) => {
     const myId = service(ctx);
     const press = requireOwnScreen(ctx.scope);
-    return myId.first({ instead: optBool(input(params ?? {}), 'instead') ?? false }, press);
+    const o = input(params ?? {});
+    return myId.first({ instead: optBool(o, 'instead') ?? false, apart: o.apart === undefined ? [] : keys(o, 'apart') }, press);
   });
 
   table.add('myId.connect', { agent: 'person', params: {

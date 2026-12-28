@@ -23,6 +23,7 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
+import { MoonwalkSettings } from './Moonwalk.tsx';
 import { PersonPrefs } from './PersonPrefs.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
@@ -37,6 +38,7 @@ import { resolveVisibleSection } from './sections.ts';
 import { leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
+import { SpendGroup } from './SpendGroup.tsx';
 import { AbilityRows, UseRows, useAbilities, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
@@ -64,7 +66,9 @@ function ModelsPage() {
   return (
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
+      <SpendGroup />
       <CallVoice />
+      <MoonwalkSettings />
       {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
       {areas.map(({ id, title, Own, ...area }) => (
         <Group key={id} title={title} id={id}>

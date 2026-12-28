@@ -144,7 +144,7 @@ test('shell gates: the owner and phones keep the chat view but not manual chat c
   session.value = null;
   assert.equal(chatRouteAllowed(), true, 'before the session answers, a chat route renders as before');
   as(OWNER);
-  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
+  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:moonwalk', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
   assert.equal(paletteActions().has('a:new-task'), false, 'New task in this chat needs an open chat');
   as(FULL);
   const actions: ReadonlySet<string> = paletteActions('ch_main');

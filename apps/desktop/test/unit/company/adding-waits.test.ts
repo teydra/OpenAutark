@@ -3,7 +3,7 @@
 // no folder; what a restart broke off is tidied away. Two made-up PCs (account-rig.ts) on a clock of their own.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -324,6 +324,24 @@ test('a restart in the middle: the lock of a process that is gone holds nobody u
   writeFileSync(path.join(two.dir(added.id), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST })); // it joined, and its mark was left
   await two.offers(a2Dir).tidyNow();
   assert.equal(hasMark(two, added.id), false, 'a company that joined stays');
+});
+
+test('an empty folder whose key was refused for good goes after seven days; one that may have a place stays', async () => {
+  const { two, a2Dir, b } = await twoPcs('refused');
+  await unused(two, a2Dir, b);
+  const [, left] = two.ids();
+  const file = path.join(two.dir(left!), FOLLOW_FILE);
+  const tidied = async (days: number, more: object) => {
+    writeFileSync(file, JSON.stringify({ key: b, from: FIRST, asked: 'holder', device: 'key', operation: 'a'.repeat(32), ...more }));
+    const then = new Date(Date.now() - days * 86_400_000);
+    utimesSync(file, then, then);
+    await two.offers(a2Dir).tidyNow();
+    return hasMark(two, left!);
+  };
+  assert.equal(await tidied(8, {}), false, 'no answer yet');
+  assert.equal(await tidied(8, { retired: true, unanswered: true }), false, 'an earlier request had no answer');
+  assert.equal(await tidied(6, { retired: true }), false, 'too early');
+  assert.equal(await tidied(8, { retired: true }), true);
 });
 
 test('the first reservation and its profile appear together, also if writing the reservation fails', async (t) => {

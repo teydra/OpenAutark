@@ -1,6 +1,6 @@
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
-// settings/settings-words.ts –, opened with the settings search set to it) and actions (new task in this chat, Tasks, feedback, "Keyboard
+// settings/settings-words.ts –, opened with the settings search set to it) and actions (new task in this chat, Tasks, feedback, "Who is working", "Keyboard
 // shortcuts" (not on a phone), "Set up team again" for the owner while a Manager exists, "Stop all
 // agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
@@ -37,6 +37,8 @@ import { shortcutHint } from '../lib/hotkeys.ts';
 import type { CallScope } from '../../shared/model/call-live.ts';
 import { toastError } from '../lib/toasts.ts';
 import { startScoped } from '../calls/call-live-store.ts';
+import { openWhoWorks } from '../team/WhoWorks.tsx';
+import { openMoonwalk } from '../workspace/moonwalk.ts';
 
 interface Entry {
   id: string;
@@ -55,6 +57,7 @@ function buildEntries(): Entry[] {
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
     ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
+    { id: 'a:moonwalk', group: 'Actions', label: 'Moonwalk: a job for the browser', icon: 'moon', run: openMoonwalk },
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
       ? [{ id: 'a:work-resume' as const, group: 'Actions', label: workStop.value.why === 'restored' ? 'Start agent work' : 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
@@ -67,6 +70,7 @@ function buildEntries(): Entry[] {
     ? [{ id: 'a:shortcuts', group: 'Actions', label: 'Keyboard shortcuts', icon: 'command', run: () => { shortcutsOpen.value = true; } }] : [];
   const actions: Entry[] = [
     ...own.filter((entry) => allowed.has(entry.id)),
+    { id: 'a:who-works', group: 'Actions', label: 'Who is working', icon: 'users-three', run: openWhoWorks },
     ...setup,
     ...shortcuts,
   ];

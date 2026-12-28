@@ -33,6 +33,10 @@ export function microphoneIn(stream: MediaStream | null | undefined, open: boole
   callMicrophone.value = [...microphones].at(-1) ?? null;
 }
 
+/** Counts up when another microphone takes the place of the one in use (before it is heard) or the one in use closes. */
+export const microphoneChanges = signal(0);
+export function microphoneChanged(): void { microphoneChanges.value = microphoneChanges.peek() + 1; }
+
 const silent = new Set<object>();
 /** A microphone of this window's call gives no sound, also after it was opened again (7.1.33). */
 export const microphoneSilent = signal(false);

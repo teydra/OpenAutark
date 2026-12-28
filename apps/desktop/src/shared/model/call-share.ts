@@ -44,7 +44,7 @@ export const SEEN_MAX = 8;
 export const CALL_VIDEOS_MAX = 32;
 
 /** One picture of a look: JPEG or PNG as base64 (no data: prefix), its size, when it was taken; `cut`: only the part the person marked; `drawn`: which of the asked tiles are in it. */
-export interface LookFrame { mime: string; dataBase64: string; width: number; height: number; at: number; cut?: boolean; drawn?: number[] }
+export interface LookFrame { mime: string; dataBase64: string; width: number; height: number; at: number; cut?: boolean; drawn?: number[]; kind?: CallShareKind }
 
 /** The most pictures one look takes (one a second). */
 export const LOOK_FRAMES_MAX = 5;
@@ -69,7 +69,7 @@ declare module '../api/methods.ts' {
 
 declare module '../api/events.ts' {
   interface EventMap {
-    /** An agent (`by`) looks: the page of `device` in `callId` answers with `frames` pictures of what it shows, or of the `tiles` in one picture (topic 'chats'). */
-    'calls.look': { callId: string; requestId: number; device: string; frames: number; by: string; tiles?: LookTile[] };
+    /** An agent (`by`) looks: the page of `device` in `callId` answers with `frames` pictures of what it shows, or of the `tiles` in one picture (topic 'chats'); `away`: the PC holding the meeting asks for a member's own share. */
+    'calls.look': { callId: string; requestId: number; device: string; frames: number; by: string; tiles?: LookTile[]; away?: true };
   }
 }

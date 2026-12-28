@@ -90,7 +90,7 @@ export class CloudLine {
     return this.takers().some((one) => one.id === machine && this.usable(one)) ? machine : undefined;
   }
   /** The same, but with one machine that is always this one. */
-  private place(job: CloudJob): string | undefined {
+  place(job: CloudJob): string | undefined {
     const [only, more] = this.deps.machines.list();
     return this.doer(job) ?? (only && !more ? only.id : undefined);
   }

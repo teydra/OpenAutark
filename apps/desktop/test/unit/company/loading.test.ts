@@ -68,6 +68,28 @@ test('an unanswered folder cannot make a key or take one from a link; a finished
   } finally { db.close(); other.close(); }
 });
 
+test('a restart with the last rows acknowledged but files still held keeps loading until replay', () => {
+  const dir = mkdtempSync(path.join(tmp, 'held-'));
+  mark(dir, 'shop', 'holder');
+  const db = database(dir);
+  const kv = new KvRepo(db);
+  kv.set('company', 'key', { pub: 'shop' }, 1);
+  kv.set('sync.pos', 'holder', { first: false, partial: true, scan: [0, 1], retry: [] }, 1);
+  db.close();
+  assert.equal(loadingOf(dir), 'filling');
+  const again = new Db(path.join(dir, 'workforce.db'));
+  const saved = new KvRepo(again);
+  try {
+    const s = { db: again, log: silentLog, clock: new ManualClock() };
+    saved.set('sync.pos', 'holder', { first: false, partial: true, retry: ['bad row'] }, 2);
+    for (let i = 0; i < 3; i++) pulledForLoad(s, dir, 'holder');
+    assert.equal(saved.get('company', 'loading-rounds'), undefined);
+    assert.equal(loadingOf(dir), 'filling');
+    saved.set('sync.pos', 'holder', { first: false, retry: [] }, 3);
+    assert.equal(loadingOf(dir), undefined);
+  } finally { again.close(); }
+});
+
 test('the first full pull releases work once, only from the holder or a CEO; three full rounds let one broken row through', () => {
   const dir = mkdtempSync(path.join(tmp, 'pull-'));
   mark(dir, 'shop', 'holder');

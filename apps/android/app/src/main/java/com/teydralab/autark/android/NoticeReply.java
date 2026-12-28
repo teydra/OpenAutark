@@ -17,17 +17,19 @@ import com.teydralab.autark.android.phoneuse.UseLink;
 
 public final class NoticeReply extends BroadcastReceiver {
     static final String INSTANCE = "autark.replyInstance";
-    private static final String CHAT = "conversationId", REF = "chatRef", TAG = "tag", TEXT = "reply";
+    private static final String CHAT = "conversationId", REF = "chatRef", PUBLISHED = "roomPublished", TAG = "tag", TEXT = "reply";
 
     /** The Reply action of the chat `conversationId`'s notice under `tag`; `chatRef` stays that chat's when its number changes. */
-    static Notification.Action action(Context app, String conversationId, String chatRef, String tag, String instance) {
+    static Notification.Action action(Context app, String conversationId, String chatRef, String tag, String instance, String roomPublished) {
         // Extras alone do not distinguish PendingIntents. An old action must not acquire a newer notice's target.
         Intent intent = new Intent(app, NoticeReply.class).setAction("autark.reply." + instance)
-                .putExtra(CHAT, conversationId).putExtra(REF, chatRef).putExtra(TAG, tag).putExtra(INSTANCE, instance);
+                .putExtra(CHAT, conversationId).putExtra(REF, chatRef).putExtra(TAG, tag).putExtra(INSTANCE, instance)
+                .putExtra(PUBLISHED, roomPublished);
         PendingIntent send = PendingIntent.getBroadcast(app, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE); // mutable: Android writes the typed text into it
-        RemoteInput input = new RemoteInput.Builder(TEXT).setLabel("Reply").build();
-        return new Notification.Action.Builder(null, "Reply", send).addRemoteInput(input).setAllowGeneratedReplies(false).build();
+        String label = roomPublished == null ? "Reply" : "Reply to company";
+        RemoteInput input = new RemoteInput.Builder(TEXT).setLabel(label).build();
+        return new Notification.Action.Builder(null, label, send).addRemoteInput(input).setAllowGeneratedReplies(false).build();
     }
 
     @Override public void onReceive(Context context, Intent intent) {
@@ -42,7 +44,7 @@ public final class NoticeReply extends BroadcastReceiver {
         // Keep the receiver alive for the reply, with room to update the notice before its broadcast limit.
         PendingResult pending = goAsync();
         Handler main = new Handler(Looper.getMainLooper());
-        NoticeLine.send(link.pinned(), intent.getStringExtra(REF), text.toString(), timeout -> {
+        NoticeLine.send(link.pinned(), intent.getStringExtra(REF), intent.getStringExtra(PUBLISHED), text.toString(), timeout -> {
             main.postDelayed(timeout, 8_000);
             return () -> main.removeCallbacks(timeout);
         }, end -> {

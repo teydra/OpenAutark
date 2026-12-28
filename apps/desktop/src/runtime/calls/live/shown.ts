@@ -29,15 +29,15 @@ export function readShown(services: RuntimeServices, hub: CallLive, log: CallSou
  */
 export function sight(services: RuntimeServices, hub: CallLive, log: CallSource, timers: Timers): Pick<Live, 'see' | 'stop'> {
   const idle = new Map<string, unknown>();
-  const see = (callId: string, agentId: string, devices: readonly string[]): void => {
+  const see = (callId: string, agentId: string, devices: readonly string[], away: readonly string[] = []): void => {
     const key = `${callId} ${agentId}`;
     timers.clear(idle.get(key));
     idle.delete(key);
     const entry = hub.entry(callId);
     if (!entry) return;
-    choose(entry, agentId, devices);
+    choose(entry, agentId, devices, away);
     readShown(services, hub, log, callId);
-    if (devices.length) idle.set(key, timers.set(() => see(callId, agentId, []), SEEN_IDLE_MS));
+    if (devices.length || away.length) idle.set(key, timers.set(() => see(callId, agentId, []), SEEN_IDLE_MS));
   };
   return { see, stop: () => { for (const timer of idle.values()) timers.clear(timer); idle.clear(); } };
 }

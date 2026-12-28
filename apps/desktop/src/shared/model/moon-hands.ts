@@ -17,11 +17,17 @@ const USED = 'the person used this page just now, so nothing was done: look wher
 const OPENED = 'a window of the page opened just now, so nothing was done: look at it';
 const CLOSED = 'the window of the page is closed by now, so nothing was done: look where it stands';
 const SWITCHED = 'another tab came to the front just now, so nothing was done: look at it';
+const ONLY_ENTER = 'a field of one line takes no line break, so nothing was written: press enter as a key if that is meant';
 
 /** Where a thing lies in the tab: the point to press, and its box. */
 interface Spot extends Place { left: number; top: number; w: number; h: number }
 /** The cursor stands in a field. `had`: something is marked, `live`: it searches while one types, `set`: it takes its value whole. */
 interface Ready extends Refusal { had?: number; live?: boolean; set?: boolean }
+
+/** What an element with this tag gets. A field of one line gets one line: a break typed into it is Enter, which is a step of its own. */
+function lineFor(tag: string | undefined, text: string): string {
+  return tag === 'INPUT' ? text.replace(/[\n\v\f\r\u2028\u2029]+$/, '').replace(/[\n\v\f\r\u2028\u2029]+/g, ' ') : text;
+}
 
 export class MoonHands {
   private readonly tab: MoonTab;
@@ -181,7 +187,9 @@ export class MoonHands {
         await this.agree('__moon.hand()', expect);
         const expected = n === undefined ? undefined : this.thing(n).i;
         const focused = () => expected === undefined ? tab.call<boolean>('holds', null) : tab.call<boolean>('holds', null, null, expected);
-        return step.do === 'write' ? pointer.type(text, focused) : pointer.key(step.keys ?? '', focused);
+        if (step.do === 'key') return pointer.key(step.keys ?? '', focused);
+        const line = lineFor((await tab.call<{ tag?: string }>('kind', null)).tag, text);
+        return text && !line ? ONLY_ENTER : pointer.type(line, focused);
       }
       case 'scroll': {
         const i = n === undefined ? null : this.thing(n).i;
@@ -208,7 +216,6 @@ export class MoonHands {
   private async fill(step: MoonStep, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
     const { n, i, kind, what } = this.thing(step.n);
-    const { text = '' } = step;
     const element = `__moon.el(${i})`;
     const why = (answer: Refusal): string | null => whyNot(answer, n, what);
     const hidden = step.do === 'secret';
@@ -216,6 +223,10 @@ export class MoonHands {
     if (field.gone || field.changed) return why(field);
     if (hidden && (!step.host || await tab.evaluate<string>('location.hostname') !== step.host)) return `${n} is not on ${step.host ?? 'its site'} any more, nothing was written`;
     if (hidden && !step.open && field.type !== 'password') return `${n} "${what}" is no password field, everybody could read it there`;
+    const given = step.text ?? '';
+    const text = lineFor(field.tag, given);
+    if (given && !text) return ONLY_ENTER;
+    if (hidden && !given.startsWith(text)) return `${n} "${what}" takes one line and this value has several, so nothing was written`;
     if (kind !== 'field' && kind !== 'choice') {
       const it = hidden ? undefined : [...tab.looks.all()].find((other) => other.kind === kind && other.what.toLowerCase() === text.toLowerCase());
       return `${n} "${what}" takes no text, it is pressed${it ? `; press ${it.n} for "${it.what}"` : ''}`;

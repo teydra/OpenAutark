@@ -4,11 +4,14 @@
 // view is 'listening' or 'transcribing' and not right after a reply was spoken (echo guard). The sink also hears when each
 // take's speech ended (`spoke`). Replies are read through device-speech.ts; a reading that does not sound yet leaves the
 // microphone open. Barge-in (`bargeIn`, ui/lib/barge-in.ts): with echo cancellation, a voice clearly above the echo – or a
-// take already running when a reading starts – stops the reading and is kept whole. One recording path
+// take already running when a reading starts – stops the reading and is kept whole. The microphone is the one chosen for calls
+// on this device (call/audio-devices.ts), also when another is picked meanwhile: a running take goes on with it. One that does
+// not open gives way to the default and is forgotten, as in call/chosen-microphone.ts. One recording path
 // (lib/microphone.ts → shared/voice/wav.ts), WAV only.
 // Owns: the capture's microphone/take lifetime. Never: the conversation loop (shared/voice/conversation.ts),
 // chat messages or reading aloud.
 
+import { effect } from '@preact/signals';
 import type { VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import type { ChatTarget } from '../../lib/chat-target.ts';
 import { uploadRef } from '../../lib/files.ts';
@@ -19,6 +22,7 @@ import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
 import { BARGE_IN, BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
 import { deviceSpeech } from './device-speech.ts';
+import { choiceNow, chosenAudio, inputConstraints, rememberAudio } from '../call/audio-devices.ts';
 import { CallMicrophone } from '../call/call-microphone.ts';
 import { callMuted } from '../call/mute.ts';
 
@@ -34,7 +38,8 @@ const BARGE_PRE_ROLL_BYTES = bytesOf(PRE_ROLL_MS + BARGE_IN.holdMs);
 /** Where captured speech goes: the page's conversation loop. */
 export interface CaptureSink {
   /** One uploaded utterance, said to the conversation that listened when it was cut (`listening`). */
-  utterance(micId: string, fileId: string, session?: string): Promise<void>;
+  utterance(micId: string, fileId: string, session?: string, ticket?: string): Promise<void>;
+  roomTicket?(): string | undefined;
   /** The conversation that listens now: an upload can take longer than it does (7.1.6). */
   listening?(): string | undefined;
   /** A take's speech ended at `at` (its upload starts now). */
@@ -44,7 +49,8 @@ export interface CaptureSink {
 }
 
 export interface CaptureDeps {
-  openMicrophone(onSamples: SampleListener): Promise<Microphone>;
+  /** `constraints`: the chosen microphone; none: the default. */
+  openMicrophone(onSamples: SampleListener, constraints?: MediaTrackConstraints): Promise<Microphone>;
   upload(blob: Blob, name: string, target?: ChatTarget & { beforeCall(): void }): Promise<{ id: string }>;
   now(): number;
   /** This device reads something aloud now (or just stopped): the microphone may hear it (echo guard). */
@@ -55,7 +61,7 @@ export interface CaptureDeps {
 
 export const browserCapture: CaptureDeps = {
   // 85 ms blocks, as before PCM: the barge-in levels are tuned to them (a 32 ms block dips between syllables); the turn detector frames itself.
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true, watched: true }), // sinkless: as in call/realtime-call.ts
+  openMicrophone: (onSamples, constraints) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85, sinkless: true, watched: true, constraints }), // sinkless: as in call/realtime-call.ts
   upload: (blob, name, target) => uploadRef(blob, name, undefined, undefined, target),
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),
@@ -72,8 +78,15 @@ export class ConversationCapture {
   private micId: string | null = null;
   private status: VoiceSessionView['status'] = 'starting';
   private mic: CallMicrophone | null = null;
+  private used?: string; // the choice the last opening asked for
+  private openings = 0;
+  private opening = false; // until the latest opening is the microphone in use
+  private unfollow?: () => void;
   private take: Uint8Array[] | null = null; // the running take's 16 kHz PCM16
   private preRoll: Uint8Array[] = [];
+  private previousTicket?: string;
+  private ticket?: string;
+  private eligible = 0;
   private preBytes = 0;
   private encoder: Pcm16Encoder | null = null;
   private rate = 0;
@@ -97,8 +110,26 @@ export class ConversationCapture {
   /** Opens the microphone (blocks before the first `follow` are dropped). */
   async open(): Promise<void> {
     this.deps.turnModels?.().then((models) => { if (!this.closed) this.models = models; }, modelsLost);
-    this.mic = new CallMicrophone((samples, rate) => this.samples(samples, rate), (onSamples) => this.deps.openMicrophone(onSamples), { opened: (mic) => { this.aec = echoCancelled(mic.stream); } });
+    this.mic = new CallMicrophone((samples, rate) => this.samples(samples, rate), (onSamples) => this.openChosen(onSamples), { opened: (mic) => { this.opening = false; this.aec = echoCancelled(mic.stream); } });
     await this.mic.open();
+    if (this.closed) return;
+    this.unfollow = effect(() => { if (chosenAudio.value.input !== this.used) this.mic?.again(); });
+  }
+
+  private async openChosen(onSamples: SampleListener): Promise<Microphone> {
+    const input = this.used = choiceNow().input;
+    this.opening = true;
+    this.ticket = this.previousTicket = undefined; // a take that began on another microphone stays out of the room's topics
+    const mine = ++this.openings;
+    if (!input) return this.deps.openMicrophone(onSamples);
+    try { return await this.deps.openMicrophone(onSamples, inputConstraints(input)); } catch (error) {
+      if (this.closed || mine !== this.openings) throw error; // another one is picked already
+      const usual = await this.deps.openMicrophone(onSamples);
+      if (this.closed || mine !== this.openings) return usual; // never in use: call-microphone.ts closes it
+      this.used = undefined;
+      if (choiceNow().input === input) rememberAudio({ input: undefined });
+      return usual;
+    }
   }
 
   /** Follows the microphone's view; the first view binds the capture to its id. */
@@ -114,6 +145,7 @@ export class ConversationCapture {
   close(): void {
     this.discard();
     this.closed = true;
+    this.unfollow?.();
     this.mic?.close();
     this.mic = null;
   }
@@ -122,8 +154,17 @@ export class ConversationCapture {
     const micId = this.micId;
     if (this.closed || !micId) return;
     if (callMuted.peek()) { this.discard(); this.detector.reset(); return; } // B-085 mute: a block is silence, a take in progress goes
+    const fresh = !this.encoder;
     if (!this.encoder || rate !== this.rate) { this.encoder = new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); this.rate = rate; }
     const pcm = this.encoder.push(samples);
+    // Require uninterrupted consent for the whole take, including pre-roll.
+    // The encoder can carry a sample over, so skip the first block after a change.
+    // Only the microphone the person chose counts: not one another window has picked away from, nor one still opening.
+    const { input } = choiceNow(); // first: a pick it finds may open another microphone right here
+    const ticket = input === this.used && !this.opening ? this.sink.roomTicket?.() : undefined;
+    this.eligible = !ticket ? 0 : ticket === this.previousTicket ? this.eligible + 1 : Number(fresh);
+    this.previousTicket = ticket;
+    if (this.ticket !== ticket) this.ticket = undefined;
     this.take?.push(pcm);
     this.keepPreRoll(pcm);
     const sounding = this.deps.speaking?.();
@@ -172,13 +213,14 @@ export class ConversationCapture {
     let from = this.preRoll.length - 1;
     for (let bytes = 0; from > 0 && bytes < before;) bytes += this.preRoll[--from].byteLength;
     this.take = this.preRoll.slice(from);
+    this.ticket = this.take.length <= this.eligible ? this.previousTicket : undefined;
   }
 
   private finish(): void {
     const take = this.take;
     this.take = null;
     this.barged = false;
-    if (take) this.send(new Blob([pcm16Wav(take, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }));
+    if (take) this.send(new Blob([pcm16Wav(take, PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }), this.ticket);
   }
 
   /** Drops a running take. */
@@ -188,7 +230,7 @@ export class ConversationCapture {
   }
 
   /** Uploads the take at once; it reaches the sink after the takes before it. */
-  private send(blob: Blob): void {
+  private send(blob: Blob, ticket?: string): void {
     const micId = this.micId;
     if (this.closed || !micId || !blob.size) return;
     this.sink.spoke?.(micId, this.deps.now());
@@ -198,7 +240,10 @@ export class ConversationCapture {
     this.handing = this.handing.then(async () => {
       try {
         const ref = await upload;
-        if (!this.closed) await this.sink.utterance(micId, ref.id, session);
+        if (!this.closed) {
+          if (ticket && ticket === this.sink.roomTicket?.()) await this.sink.utterance(micId, ref.id, session, ticket);
+          else await this.sink.utterance(micId, ref.id, session);
+        }
       } catch (error) {
         if (!this.closed) this.onFailure(error, session);
       }

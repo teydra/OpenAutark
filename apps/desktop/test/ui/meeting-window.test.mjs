@@ -1,7 +1,7 @@
 // 3.1.184 (owner 10.12.2026): Electron window check of the meeting screen and the Meetings page in an isolated test profile
 // with the demo engine and the screens' demo call (localStorage 'autark.demoCall' – drawn camera and screen, no audio, no
 // runtime call; set, then reload):
-//   * the page: "Meetings" first, a card per room with who is in and Join/Open; "Create meeting" opens the empty meeting;
+//   * the page: "Meetings" first, a card per room with who is in and Join/Open; "New" at a group opens the form, then the empty meeting;
 //   * a meeting not joined (tiles read-only, one Join), joined (You, a person with camera, an agent speaking with its line,
 //     one listening, one knocking, captions, the controls), a shared screen on the stage with the strip, the chat beside it,
 //     Leave back to not joined;
@@ -181,7 +181,8 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator(`.calls-section.compact .calls-entry[data-chat="${design.id}"]`).count(), 0, 'the running meeting is one card, not a call row too');
   assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');
   assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
-  assert.equal(await page.getByRole('button', { name: /Create meeting/ }).count(), 1, 'one Create meeting across both panes');
+  assert.equal(await page.getByRole('button', { name: 'New company meeting' }).count(), 1, 'one way to a new company meeting across both panes');
+  assert.equal(await page.getByRole('button', { name: /Create your own meeting/ }).count(), 1, 'and one to the first of your own');
   await shot('pc-page');
 
   // ---------------------------------------------------------------- a meeting's own settings, on pc
@@ -283,8 +284,8 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await go(`#/meeting/${standup.id}`, '.meeting-empty');
   assert.match(await view.textContent(), /Nobody here/);
   await shot('pc-empty');
-  await go('#/calls', '.meeting-new');
-  await page.locator('.meeting-new').click();
+  await go('#/calls', '.meeting-add');
+  await page.getByRole('button', { name: 'New company meeting' }).click();
   await page.getByLabel('Meeting name').fill('Planning');
   const typedLink = page.locator('#new-meeting-link');
   await typedLink.fill('Room 3');

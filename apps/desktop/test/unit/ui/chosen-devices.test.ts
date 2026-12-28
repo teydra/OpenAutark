@@ -3,6 +3,8 @@
 // and back on the default when the chosen one is gone. The new microphone is in use before the old one closes; picks made in a
 // row end on the last; a refused microphone keeps the choice and is tried again when it is picked again; nobody plays before
 // they are on the chosen speaker; an empty device list says nothing about a device, and an unplugged one never undoes a later pick.
+// 28.12.2026 (found in a review: one window heard another microphone than the picked one): a pick in another window is this window's
+// too, and a pick that cannot be remembered holds in its own window.
 // Owns: these assertions only. Never: a real device or connection.
 
 import { afterEach, beforeEach, test } from 'node:test';
@@ -29,8 +31,11 @@ class FakeAudio {
   }
 }
 Object.assign(globalThis, { Audio: FakeAudio });
+/** This window, for what the browser tells it about the others. */
+const page = new EventTarget();
+Object.assign(globalThis, { addEventListener: page.addEventListener.bind(page) });
 
-const { AUDIO_KEY, audioChoice, chosenAudio, goneFrom, rememberAudio } = await import('../../../src/ui/chat/call/audio-devices.ts');
+const { AUDIO_KEY, audioChoice, choiceNow, chosenAudio, goneFrom, microphonePicks, rememberAudio } = await import('../../../src/ui/chat/call/audio-devices.ts');
 const { callMicrophone } = await import('../../../src/ui/chat/call/call-sound.ts');
 const { ChosenMicrophone } = await import('../../../src/ui/chat/call/chosen-microphone.ts');
 const { GONE_FOR_MS, leaveGoneDevices } = await import('../../../src/ui/chat/call/gone-devices.ts');
@@ -38,6 +43,10 @@ const { Players } = await import('../../../src/ui/chat/call/players.ts');
 
 const settle = async () => { for (let round = 0; round < 6; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
 const stream = (name: string, track = new EventTarget()) => ({ name, getAudioTracks: () => [track] }) as unknown as MediaStream;
+
+/** A pick in another window: it writes the store; the browser tells this window a moment later. */
+const elsewhere = (choice: Record<string, string>) => { kept.set(AUDIO_KEY, JSON.stringify(choice)); };
+const told = (key: string | null = AUDIO_KEY) => { page.dispatchEvent(Object.assign(new Event('storage'), { key })); };
 
 /** Microphones that open by name ('' the default) unless `refused` holds it, and a log of what happened in which order. */
 function rig(refused: string[] = []) {
@@ -77,6 +86,49 @@ test('a choice reaches what follows it; the same choice again, or another store\
   assert.deepEqual(JSON.parse(kept.get(AUDIO_KEY)!), { output: 'headset' });
 });
 
+test('a pick in another window is this window\'s choice as soon as it asks or is told, and counts once', () => {
+  const from = microphonePicks.peek();
+  elsewhere({ input: 'headset' });
+  assert.deepEqual(choiceNow(), { input: 'headset' }, 'it asks before it is told');
+  assert.deepEqual(chosenAudio.peek(), { input: 'headset' }, 'and what follows the choice hears of it');
+  told();
+  choiceNow();
+  assert.equal(microphonePicks.peek() - from, 1, 'one pick is one try');
+  elsewhere({ input: 'headset', output: 'desk' });
+  told('something else');
+  assert.deepEqual(chosenAudio.peek(), { input: 'headset' }, 'another key says nothing about it');
+  told();
+  assert.deepEqual(chosenAudio.peek(), { input: 'headset', output: 'desk' }, 'told is enough');
+  assert.equal(microphonePicks.peek() - from, 1, 'a speaker is no pick of a microphone');
+  elsewhere({ input: 'table', output: 'desk' });
+  assert.deepEqual(rememberAudio({ output: 'cable' }), { input: 'table', output: 'cable' }, 'a pick here keeps what was picked there');
+  assert.deepEqual(choiceNow(), { input: 'table', output: 'cable' });
+  kept.clear();
+  told(null);
+  assert.deepEqual(chosenAudio.peek(), {}, 'an emptied store: the defaults');
+});
+
+test('a pick that cannot be remembered holds in this window', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+  const cases: Record<string, PropertyDescriptor> = {
+    'no store': { value: undefined },
+    'a blocked store': { get: () => { throw new Error('SecurityError'); } },
+    'a full store': { value: { getItem: (key: string) => kept.get(key) ?? null, setItem: () => { throw new Error('QuotaExceededError'); } } },
+  };
+  for (const [name, store] of Object.entries(cases)) {
+    rememberAudio({ input: undefined, output: undefined });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, ...store });
+    try {
+      const from = microphonePicks.peek();
+      rememberAudio({ input: 'headset' });
+      rememberAudio({ output: 'desk' });
+      assert.deepEqual(choiceNow(), { input: 'headset', output: 'desk' }, name);
+      assert.deepEqual(chosenAudio.peek(), { input: 'headset', output: 'desk' }, name);
+      assert.equal(microphonePicks.peek() - from, 1, name);
+    } finally { Object.defineProperty(globalThis, 'localStorage', real); }
+  }
+});
+
 test('the people hear the chosen microphone from the start', async () => {
   rememberAudio({ input: 'headset' });
   const { mic, log } = rig();
@@ -102,6 +154,17 @@ test('another microphone during the call: it is in use before the old one closes
   rememberAudio({ input: 'headset' });
   await settle();
   assert.equal(log.at(-1), 'close ', 'a microphone that closed follows nothing');
+});
+
+test('a pick in another window during the call: the people hear that microphone too', async () => {
+  const { mic, log } = rig();
+  await mic.open();
+  await settle();
+  elsewhere({ input: 'headset' });
+  told();
+  await settle();
+  assert.deepEqual(log, ['open ', 'open headset', 'swap headset', 'close ']);
+  mic.close();
 });
 
 test('picks in a row, also while the first one opens, end on the last with one microphone open', async () => {

@@ -21,6 +21,8 @@ import { CALL_LOST, VoiceSessions, VoiceTargetChanged, type VoiceSource } from '
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { chatTarget, checkChatTarget, waitForChatTarget, type ChatTarget } from '../../lib/chat-target.ts';
 import { checkAuthor, localAuthor } from '../../lib/draft-author.ts';
+import { speechTicket } from '../call/room-speech.ts';
+import { checkAudience, voiceRefusal } from '../call/call-target.ts';
 import { startLeft } from '../call/start-turn.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
@@ -77,7 +79,7 @@ export class ConversationCancelled extends Error {
 }
 
 /** A start on its way; `over`: the person hung its chat up meanwhile (`ended`), its microphone went (`dropped`: a dictation took it, the page hid), or the PC stayed away (`lost`) – nobody ended it then, so the person reads that it did not start. */
-interface Start { conversationId: string; chatRef?: string; over?: 'ended' | 'dropped' | 'lost' }
+interface Start { conversationId: string; chatRef?: string; roomPublished?: string; over?: 'ended' | 'dropped' | 'lost' }
 
 export class PageConversation {
   private readonly deps: PageConversationDeps;
@@ -142,12 +144,12 @@ export class PageConversation {
     if (!target && !attempt) return this.call;
     return staying((method, params, timeoutMs?: number) => {
       target?.beforeCall();
-      return this.deps.rpc.call(method, params, timeoutMs);
+      return this.deps.rpc.call(method, params, timeoutMs).catch(voiceRefusal);
     }, attempt);
   }
 
   /** Every attempt, including the first after a break. Keep the same check for the bytes read before each upload chunk. */
-  private async bound<T>(source: { conversationId: string; chatRef?: string } | undefined, over: () => boolean,
+  private async bound<T>(source: { conversationId: string; chatRef?: string; roomPublished?: string } | undefined, over: () => boolean,
     send: (target?: ChatTarget & { beforeCall(): void }) => Promise<T>, timeoutMs = DROP_GRACE_MS): Promise<T> {
     if (source?.chatRef === undefined) {
       if (source && this.deps.target) throw new VoiceTargetChanged();
@@ -158,6 +160,7 @@ export class PageConversation {
     const beforeCall = () => {
       if (over()) throw new VoiceTargetChanged();
       try { checkAuthor(author); checkChatTarget(target); } catch { throw new VoiceTargetChanged(); }
+      checkAudience(source);
     };
     try { await waitForChatTarget(target, timeoutMs); } catch { throw new VoiceTargetChanged(); }
     beforeCall();
@@ -165,7 +168,7 @@ export class PageConversation {
   }
 
   /** The call of a start: with a call's id the start fails when the link stays away (start()). Without one a page talks without a call too, so it goes on (calledLate). */
-  private async opened(send: (attempt: StartAttempt) => Promise<unknown>, { conversationId, callId, chatRef }: Start & { callId?: string }, over: () => boolean, session?: string): Promise<unknown> {
+  private async opened(send: (attempt: StartAttempt) => Promise<unknown>, { conversationId, callId, chatRef, roomPublished }: Start & { callId?: string }, over: () => boolean, session?: string): Promise<unknown> {
     const start = [...this.starts].find((one) => one.conversationId === conversationId && one.chatRef === chatRef && !one.over);
     const attempt: StartAttempt = {}; // without a call id even the quiet retry is the same tap, not a new Join
     try {
@@ -175,7 +178,7 @@ export class PageConversation {
     } catch (error) {
       // A server-side target refusal isn't permission to carry on without a call.
       if (chatRef && error instanceof RpcError && error.code === 'unavailable' && !connectionFailure(error)) throw new VoiceTargetChanged();
-      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, start ?? { conversationId, chatRef }, over, attempt, session);
+      if (connectionFailure(error) && callId === undefined) void this.calledLate(error, start ?? { conversationId, chatRef, roomPublished }, over, attempt, session);
       throw error;
     }
   }
@@ -193,8 +196,11 @@ export class PageConversation {
     this.callless.add(start);
     try {
       if (!over()) await linkedAgain(error);
-      const send = () => this.bound(start, over, (target) => this.checked(target, attempt)('calls.start', { conversationId, ...(chatRef ? { chatRef } : {}), handoff: false }));
-      const call = over() ? undefined : await throughBreak(send, over).catch(() => undefined);
+      const send = () => this.bound(start, over, (target) => this.checked(target, attempt)('calls.start', { conversationId, ...(chatRef ? { chatRef } : {}), ...(start.roomPublished ? { roomPublished: start.roomPublished } : {}), handoff: false }));
+      const call = over() ? undefined : await throughBreak(send, over).catch((error: unknown) => {
+        if (error instanceof VoiceTargetChanged && this.chats().some(chat => chat.id === session)) this.stop(conversationId, chatRef);
+        return undefined;
+      });
       if (!call || !this.sessions.called(session, call)) void leaveLost(this.call, conversationId, call?.callId, start.over === 'ended', chatRef);
     } finally { this.callless.delete(start); }
   }
@@ -205,20 +211,21 @@ export class PageConversation {
   chats(): VoiceSessionEntry[] { return this.sessions.sessions(); }
 
   /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string, chatRef?: string): Promise<VoiceSessionView> {
+  async start(conversationId: string, callId?: string, chatRef?: string, roomPublished?: string): Promise<VoiceSessionView> {
     chatRef ??= this.deps.target?.(conversationId)?.chatRef;
     if (this.deps.target && !chatRef) throw new VoiceTargetChanged();
     if (chatRef !== undefined) {
       if (!this.capture) this.author = localAuthor();
       try { checkAuthor(this.author); checkChatTarget({ conversationId, chatRef }); } catch { throw new VoiceTargetChanged(); }
     }
-    const start: Start = { conversationId, chatRef };
+    const start: Start = { conversationId, chatRef, roomPublished };
+    if (chatRef !== undefined) checkAudience(start);
     this.starts.add(start);
     try {
       if (!this.capture) this.opening = this.openCapture().finally(() => { this.opening = null; });
       if (this.opening) await this.opening;
       if (start.over) throw new ConversationCancelled();
-      return await this.sessions.start(conversationId, callId, chatRef);
+      return await this.sessions.start(conversationId, callId, chatRef, roomPublished);
     } catch (error) {
       // The link stayed away: the start this one took over from may have a call on the PC that no voice is in (call-start.ts free)
       if (connectionFailure(error)) void leaveLost(this.call, conversationId, callId, start.over === 'ended', chatRef);
@@ -272,7 +279,12 @@ export class PageConversation {
     const problem = this.deps.microphoneProblem();
     if (problem) throw new Error(problem);
     const capture = new ConversationCapture(
-      { utterance: (micId, fileId, session) => this.sessions.utterance(micId, fileId, session), listening: () => this.sessions.sessions()[0]?.id, bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
+      {
+        utterance: (micId, fileId, session, ticket) => this.sessions.utterance(micId, fileId, session, ticket),
+        roomTicket: () => speechTicket(() => this.chats()[0]),
+        listening: () => this.sessions.sessions()[0]?.id,
+        bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at),
+      },
       (error, session) => { if (this.capture === capture) this.takeLost(error instanceof Error ? error.message : 'The utterance could not be sent.', session); },
       { ...this.deps.capture, upload: (blob, name) => {
         const chat = this.chats()[0]; // the same synchronous cut as listening() above, not the listener at retry

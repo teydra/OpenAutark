@@ -1,12 +1,14 @@
 // RPC contract part: money (spend journal) and secrets. Handlers: runtime/rpc/handlers/security.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
-import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog } from '../model/security.ts';
+import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendList } from '../model/security.ts';
 import type { BrowserSource } from '../model/browser-export.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
     // ----------------------------------------------------------------- money, secrets
+    /** What agents bought (spend.note, priced app tools), from this PC's journal. The owner, a secure device or a CEO. */
+    'spend.list': { params: void; result: SpendList };
     'secrets.list': { params: void; result: SecretInfo[] };
     /** `description` = its purpose (B-044); a new `id` (PC only) stores the value of a metadata file that has none yet. */
     'secrets.save': { params: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; route?: string; tags?: string[]; description?: string }; result: SecretInfo };

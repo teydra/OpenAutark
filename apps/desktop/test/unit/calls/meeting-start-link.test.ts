@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { callDevices, callHolder, callRecord, callState } from '../../../src/shared/model/call.ts';
 import { soundLeg } from '../../../src/shared/model/call-audio.ts';
+import { grantRoom } from '../../../src/runtime/calls/topics/admission.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { register } from '../../../src/runtime/rpc/handlers/calls.ts';
@@ -16,13 +17,13 @@ const table = new HandlerTable();
 register(table);
 const start = table.get('calls.start')!.handler as Handler<'calls.start'>;
 
-async function meeting(t: TestContext) {
+async function meeting(t: TestContext, direct = true) {
   const net = new Net();
   const kim = makePc(net, 'dev_kim'), lena = makePc(net, 'dev_lena');
   link(kim, lena, LENA);
   kim.h.db.run(`INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)`, [LENA]);
   const chat = kim.h.chats.create({
-    agentIds: [], people: [LENA], createdBy: 'human', title: 'Review', settings: { meeting: 'restricted' },
+    agentIds: [], people: [LENA], createdBy: 'human', title: 'Review', settings: { meeting: 'restricted', ...(direct ? { roomEntry: 'open' as const } : {}) },
   });
   await settle();
   assert.ok(chat.chatRef);
@@ -43,7 +44,7 @@ async function meeting(t: TestContext) {
     topics: new Set(), extras: {} as HandlerContext['extras'],
   });
   const target = { conversationId: chat.id, chatRef: chat.chatRef };
-  const join = (pc: Pc) => start({ ...target, stay: pc.id }, ctx(pc));
+  const join = (pc: Pc, callId?: string) => start({ ...target, stay: pc.id, ...(callId ? { callId } : {}) }, ctx(pc));
   const realtime = () => (table.get('calls.realtimeOpen')!.handler as Handler<'calls.realtimeOpen'>)(target, ctx(lena));
   const rows = (pc: Pc) => pc.h.chats.messages(chat.id, { limit: 100 }).map(callRecord).filter((row) => row !== undefined);
   const check = (id: string, present: Pc[]) => {
@@ -55,7 +56,7 @@ async function meeting(t: TestContext) {
       for (const one of present) assert.equal(soundLeg(row, 'user:' + one.device.user), one.id + '/device:pc');
     }
   };
-  return { kim, lena, join, rows, check, realtime };
+  return { kim, lena, join, rows, check, realtime, chat };
 }
 
 test('a realtime probe on the linked PC leaves no call behind before ordinary Join', async (t) => {
@@ -86,4 +87,23 @@ test('invited PC joins first: no window on the company PC joins until its own ta
   assert.equal((await join(kim)).callId, first.callId);
   await settle();
   check(first.callId, [kim, lena]);
+});
+
+test('default restricted entry: no call before the host, then only an approved tap joins', async (t) => {
+  const { kim, lena, join, rows, check, chat } = await meeting(t, false);
+  await assert.rejects(async () => join(lena), /Wait for the host/);
+  await settle();
+  assert.deepEqual(rows(kim), []);
+  assert.deepEqual(rows(lena), []);
+  const { callId } = await join(kim);
+  await settle();
+  await assert.rejects(async () => join(lena, callId), /Ask to join/);
+  await settle();
+  check(callId, [kim]);
+  // The actual request, decision and both sides of the grant are covered in room-topics-peer.
+  for (const pc of [kim, lena]) grantRoom(pc.h.services, chat.id, callId, 'person', 'user:' + lena.device.user);
+  check(callId, [kim]);
+  assert.equal((await join(lena, callId)).callId, callId);
+  await settle();
+  check(callId, [kim, lena]);
 });

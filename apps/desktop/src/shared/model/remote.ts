@@ -152,7 +152,7 @@ export interface RemoteState {
   removed?: { at: number; company?: string };
 }
 
-/** A code with its QR, as the Devices page shows it. */
+/** A code with its QR, as the profile menu (My ID) and Team (Company ID) show it. */
 export interface CodeQr { code: string; url: string; qrDataUrl: string }
 
 /** A join code's role (2.1.87): worker – a member person of its own (a CEO's device makes it); own – one more device of the maker's person. */
@@ -177,7 +177,7 @@ export interface Offer {
   ask?: true;
   code?: string;
   /** Desktop only. Not a second offer: the copy this PC is still getting. */
-  load?: { id: string; operation?: string; retryHint?: string; stage: 'asking' | 'filling' | 'busy' };
+  load?: { id: string; person?: true; full?: true; operation?: string; retryHint?: string; stage: 'asking' | 'filling' | 'busy' };
   /** This PC is adding it now, for so many milliseconds. */
   adding?: number;
 }
@@ -216,9 +216,12 @@ declare module '../api/methods.ts' {
     'profiles.holds': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { live?: boolean } };
     'profiles.removeDevice': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.takeRemoval': { params: { ticket: string; folder: string }; result: { person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } } };
-    'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
+    'profiles.takeFollow': { params: { ticket: string; folder: string; device: object; half?: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** The lines to the person's own devices, for a company of this PC that does not hold them (runtime/person/line-ticket.ts). */
+    'profiles.handOver': { params: { ticket: string; folder: string }; result: { grant: object; holder: object; undo?: string } | import('./my-id.ts').MyLoadNo };
+    'profiles.takeLoad': { params: { ticket: string; folder: string }; result: { ask: object; peer: string; n: string; full?: boolean } };
+    'profiles.undoLoad': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.useLine': { params: { ticket: string; folder: string }; result: LineGiven };
     'profiles.takeLine': { params: { ticket: string; folder: string }; result: LineWish };
     /** Owner: accept (with the `code` the new device shows) or decline a request waiting here or on another device (`via`) – the joining side names its person. */

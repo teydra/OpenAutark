@@ -58,9 +58,9 @@ const STATUS_FROM_OUTSIDE = ['paused', 'idle'] as const;
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- spaces
-  table.add('spaces.list', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => {
+  table.add('spaces.list', { agent: 'open', person: 'member', params: { type: 'object', properties: { includeArchived: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
     const person = personOf(ctx);
-    const spaces = ctx.services.org.spaces();
+    const spaces = ctx.services.org.spaces(optBool(input(params), 'includeArchived') ?? false);
     return person ? spaces.filter((space) => maySeeSpace(person, space.id)) : spaces;
   });
   table.add('spaces.save', { agent: 'team', params: {
@@ -85,6 +85,11 @@ export function register(table: HandlerTable): void {
     const sort = optNum(o, 'sort', { min: -1_000_000, max: 1_000_000 });
     if (sort !== undefined) space.sort = sort;
     return ctx.services.org.saveSpace(space);
+  });
+  // The person's own step: agents keep their space id, so closing a space is not one of their tools.
+  table.add('spaces.archive', { agent: 'person', params: { type: 'object', properties: { id: { type: 'string', maxLength: 128 } }, additionalProperties: false } }, (params, ctx) => {
+    ctx.services.org.archiveSpace(id(input(params)));
+    return { ok: true };
   });
 
   // ---------------------------------------------------------------- agents

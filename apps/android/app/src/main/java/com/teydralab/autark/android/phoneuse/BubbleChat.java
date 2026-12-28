@@ -152,9 +152,14 @@ final class BubbleChat {
     }
 
     static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments, Object spoken, String chatRef) {
+        return chatLine(chat, text, clientId, attachments, spoken, chatRef, null);
+    }
+
+    static Map<String, Object> chatLine(String chat, String text, String clientId, List<String[]> attachments, Object spoken, String chatRef, String roomPublished) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("conversationId", chat);
         if (chatRef != null) params.put("chatRef", chatRef);
+        if (roomPublished != null) params.put("roomPublished", roomPublished);
         params.put("body", text == null ? "" : text);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);

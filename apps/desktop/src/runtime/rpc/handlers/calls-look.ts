@@ -27,6 +27,7 @@ function frame(raw: unknown): LookFrame {
     height: num(o, 'height', { min: 1, max: 10_000 }),
     at: num(o, 'at', { min: 0 }),
     ...(optBool(o, 'cut') ? { cut: true } : {}),
+    ...(o['kind'] === undefined ? {} : { kind: oneOf(o, 'kind', KINDS) }),
     ...(Array.isArray(o['drawn']) ? { drawn: o['drawn'].slice(0, SEEN_MAX).filter((one): one is number => Number.isInteger(one)) } : {}),
   };
 }
@@ -107,7 +108,7 @@ export function register(table: HandlerTable): void {
         type: 'array', maxItems: LOOK_FRAMES_MAX,
         items: {
           type: 'object',
-          properties: { mime: { type: 'string', maxLength: 40 }, dataBase64: { type: 'string', maxLength: LOOK_FRAME_CHARS }, width: { type: 'integer' }, height: { type: 'integer' }, at: { type: 'number' }, cut: { type: 'boolean' }, drawn: { type: 'array', maxItems: SEEN_MAX, items: { type: 'integer' } } },
+          properties: { mime: { type: 'string', maxLength: 40 }, dataBase64: { type: 'string', maxLength: LOOK_FRAME_CHARS }, width: { type: 'integer' }, height: { type: 'integer' }, at: { type: 'number' }, cut: { type: 'boolean' }, drawn: { type: 'array', maxItems: SEEN_MAX, items: { type: 'integer' } }, kind: { type: 'string', enum: [...KINDS] } },
           required: ['mime', 'dataBase64', 'width', 'height', 'at'], additionalProperties: false,
         },
       },

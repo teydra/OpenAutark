@@ -44,7 +44,7 @@ test('sharing into another person’s meeting and looking elsewhere: the line sa
   // A seat counts as talking in this window: the line must be there all the same.
   const context = { now: NOW, open: 'ch_a', talking: () => true, sharing: { callId: 'call_x', kind: 'screen' as const } };
   const { done, actions: run } = actions();
-  const [notice] = callNotices([theirs], context, run);
+  const [notice] = callNotices([theirs], { ...context, room: () => assert.fail('Stop takes priority over room suggestions') }, run);
   assert.equal(notice.text, 'Your screen is shared · Call with Kim');
   assert.deepEqual(notice.actions?.map((action) => action.label), ['Stop', 'Open']);
   assert.equal(callNotices([{ ...theirs, last: running.last }], context, run)[0].text, notice.text, 'no line of the talk pushes the words off');

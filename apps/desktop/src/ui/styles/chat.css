@@ -14,7 +14,7 @@
   padding: 0 14px 0 16px; color: var(--text);
 }
 .chat-row:hover { background: var(--hover); }
-.chat-row.active { background: var(--selected); }
+.chat-row.active, .chat-row:has(.chat-row-open[aria-busy=true]) { background: var(--selected); }
 .chat-row:has(.chat-row-open:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .chat-row-avatar { display: grid; flex: none; }
 /* the avatar lies above the row overlay: a 1:1 partner opens their page (.to-agent), any other the chat details (.to-details, B-078) */

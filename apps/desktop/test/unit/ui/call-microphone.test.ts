@@ -1,12 +1,14 @@
 // 7.1.33: a call notices by itself that its microphone gives no sound – from the start or later –, opens it again in the same
 // call, and says so on the screen when that does not help (src/ui/chat/call/call-microphone.ts over lib/live-microphone.ts,
 // call-sound.ts microphoneSilent, call-phase.ts). Asserted on the two voices that send blocks: the realtime voice
-// (chat/call/realtime-call.ts) and the chat's voice conversation (composer/conversation-audio.ts). When a microphone counts as
-// dead, and how often it is opened again, is asserted in live-microphone.test.ts.
+// (chat/call/realtime-call.ts) and the chat's voice conversation (composer/conversation-audio.ts), which also listens to the
+// microphone chosen for calls on this device and goes over to another pick at once. When a microphone counts as dead, and how
+// often it is opened again, is asserted in live-microphone.test.ts.
 // Owns: these assertions only. Never: a real microphone, audio graph, runtime or wait (the clock is node:test's).
 
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { chosenAudio, microphonePicks, rememberAudio } from '../../../src/ui/chat/call/audio-devices.ts';
 import { callPhaseOf } from '../../../src/ui/chat/call/call-phase.ts';
 import * as callSound from '../../../src/ui/chat/call/call-sound.ts';
 import { setCallMuted } from '../../../src/ui/chat/call/mute.ts';
@@ -61,7 +63,7 @@ function setUp(...next: Kind[]): void {
 }
 
 let capture: ConversationCapture | null = null;
-afterEach(() => { stopRealtime(); capture?.close(); capture = null; setCallMuted(false); mock.timers.reset(); mock.restoreAll(); });
+afterEach(() => { stopRealtime(); capture?.close(); capture = null; setCallMuted(false); rememberAudio({ input: undefined, output: undefined }); mock.timers.reset(); mock.restoreAll(); });
 
 /** The realtime voice up in CHAT; `bytes`: how much PCM reached the PC; `heard`: samples of the fake's 0.1 signal, not silence. */
 async function realtime(): Promise<{ bytes(): number; heard(): number }> {
@@ -182,13 +184,154 @@ test('the voice conversation: the same, and the echo guard asks the microphone t
     openMicrophone: (onSamples) => openMicrophone((samples, rate) => { heard++; onSamples(samples, rate); }),
     upload: async () => ({ id: 'file_1' }), now: () => Date.now(),
   });
+  const changes = callSound.microphoneChanges.peek();
   await capture.open();
+  assert.equal(callSound.microphoneChanges.peek(), changes, 'the first one takes nobody\'s place');
   capture.follow({ id: 'mic_1', conversationId: CHAT, status: 'listening' });
   await pass(1_500);
   assert.equal(asked, 2);
+  const again = callSound.microphoneChanges.peek();
+  assert.ok(again > changes, 'the next one may be another device');
+  await pass(1_500);
+  assert.equal(callSound.microphoneChanges.peek(), again);
   assert.deepEqual(openNow(), [mics[1]]);
   assert.ok(heard > 0);
   assert.deepEqual(mics.map((mic) => mic.echoAsked), [1, 1]);
   capture.close();
   assert.equal(openNow().length, 0);
+  assert.ok(callSound.microphoneChanges.peek() > again);
+});
+
+/** The chat's voice conversation; `wants`: the device each opening asked for (undefined: the default), or that another one
+ *  was still open: the phone gives the sound to one recorder only. Which one is in use shows in `echoAsked`. */
+function conversation() {
+  const wants: unknown[] = [];
+  const talk = capture = new ConversationCapture({ utterance: async () => undefined }, () => undefined, {
+    openMicrophone: (onSamples, constraints) => {
+      wants.push(openNow().length ? 'beside another' : (constraints?.deviceId as ConstrainDOMStringParameters | undefined)?.exact);
+      return openMicrophone(onSamples);
+    },
+    upload: async () => ({ id: 'file_1' }), now: () => Date.now(),
+  });
+  talk.follow({ id: 'mic_1', conversationId: CHAT, status: 'listening' });
+  return { talk, wants };
+}
+
+test('the voice conversation listens to the microphone chosen for calls; another pick takes its place at once', async () => {
+  setUp('sound');
+  rememberAudio({ input: 'headset' });
+  const { talk, wants } = conversation();
+  await talk.open();
+  assert.deepEqual(wants, ['headset']);
+  await pass(960);
+  const changes = callSound.microphoneChanges.peek();
+  rememberAudio({ input: 'desk' });
+  assert.equal(mics[0]!.closed, 1, 'the old one is closed in the same step');
+  assert.ok(callSound.microphoneChanges.peek() > changes, 'and whoever asks knows that it changed');
+  await settle();
+  assert.deepEqual(wants, ['headset', 'desk']);
+  assert.deepEqual(openNow(), [mics[1]]);
+  await pass(3_000);
+  rememberAudio({ input: 'desk' });
+  rememberAudio({ output: 'speaker' }, { getItem: () => JSON.stringify(chosenAudio.peek()), setItem: () => undefined });
+  await settle();
+  assert.equal(asked, 2, 'the same one again, or a loudspeaker, opens nothing');
+  rememberAudio({ input: undefined });
+  await settle();
+  assert.deepEqual(wants, ['headset', 'desk', undefined]);
+  assert.equal((console.warn as unknown as { mock: { callCount(): number } }).mock.callCount(), 0, 'nobody calls that a silent microphone');
+  talk.close();
+  rememberAudio({ input: 'headset' });
+  await settle();
+  assert.deepEqual([asked, openNow().length], [3, 0], 'closed: a pick opens nothing');
+});
+
+test('the voice conversation: of several picks only the last one is ever in use, whatever becomes of the others', async () => {
+  setUp('sound', 'sound', 'refused', 'sound', 'sound');
+  const { talk, wants } = conversation();
+  const opened = talk.open();
+  rememberAudio({ input: 'early' }); // while the first one opens
+  await opened;
+  await settle();
+  assert.deepEqual(wants, [undefined, 'early']);
+  const [refusal, usual] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  hold = refusal.promise;
+  rememberAudio({ input: 'broken' });
+  await settle();
+  hold = usual.promise;
+  refusal.resolve();
+  await settle();
+  assert.deepEqual(wants, [undefined, 'early', 'broken', undefined], 'refused: the default opens in its place');
+  hold = null;
+  rememberAudio({ input: 'desk' });
+  await settle();
+  const desk = mics.at(-1)!;
+  usual.resolve();
+  await settle();
+  const late = mics.at(-1)!;
+  assert.deepEqual(wants.slice(4), ['desk']);
+  assert.equal(chosenAudio.peek().input, 'desk', 'the late default does not take the newer choice back');
+  assert.notEqual(late, desk);
+  assert.deepEqual(openNow(), [desk]);
+  assert.deepEqual([desk.echoAsked, late.echoAsked], [1, 0], 'the late one never was in use');
+  rememberAudio({ input: undefined });
+  await settle();
+  assert.deepEqual(wants.slice(4), ['desk', undefined], 'back to the default: that is still another one than the one in use');
+});
+
+test('the voice conversation: a picked microphone that gives no sound gets the whole wait of a first one', async () => {
+  setUp('nothing');
+  const { talk } = conversation();
+  await talk.open();
+  const wait = async () => { const from = asked; let ms = 0; while (asked === from && ms < 20_000) { await pass(32); ms += 32; } return ms; };
+  const first = await wait();
+  assert.ok(await wait() > first * 1.5, 'the wait grows with every try in a row');
+  rememberAudio({ input: 'desk' });
+  await settle();
+  const picked = await wait();
+  assert.ok(Math.abs(picked - first) <= 150, `${picked} ms, the first one had ${first} ms`);
+});
+
+test('the voice conversation: a refusal that comes after the next pick changes nothing', async () => {
+  setUp('sound', 'refused', 'sound');
+  const { talk, wants } = conversation();
+  await talk.open();
+  const slow = Promise.withResolvers<void>();
+  hold = slow.promise;
+  rememberAudio({ input: 'broken' });
+  await settle();
+  hold = null;
+  rememberAudio({ input: 'headset' });
+  await settle();
+  slow.resolve();
+  await settle();
+  assert.deepEqual(wants, [undefined, 'broken', 'headset'], 'nothing opens in its place');
+  assert.equal(chosenAudio.peek().input, 'headset');
+  assert.equal(openNow().length, 1);
+  assert.equal(callSound.microphoneSilent.peek(), false, 'and the screen says nothing of it');
+});
+
+test('the voice conversation: a chosen microphone that does not open gives way to the default and is forgotten; when neither opens, the choice stays', async () => {
+  setUp('refused', 'sound', 'refused', 'sound');
+  rememberAudio({ input: 'headset' });
+  const { talk, wants } = conversation();
+  await talk.open();
+  assert.deepEqual(wants, ['headset', undefined]);
+  assert.equal(chosenAudio.peek().input, undefined);
+  await pass(3_000);
+  assert.equal(asked, 2, 'and it is not opened over and over');
+  const picks = microphonePicks.peek();
+  rememberAudio({ input: 'desk' });
+  await settle();
+  assert.deepEqual(wants, ['headset', undefined, 'desk', undefined]);
+  assert.equal(chosenAudio.peek().input, undefined);
+  assert.equal(microphonePicks.peek(), picks + 2, 'who shares hears of both');
+  assert.equal(openNow().length, 1);
+  talk.close();
+  mock.timers.reset();
+  mock.restoreAll();
+  setUp('refused');
+  rememberAudio({ input: 'headset' });
+  await assert.rejects(conversation().talk.open(), /Could not start audio source/);
+  assert.equal(chosenAudio.peek().input, 'headset');
 });

@@ -164,7 +164,7 @@ public final class ShellWiringTest {
         check(pair.contains("import android.widget.ScrollView;") && start.contains("put(scrolling(page), look.bg, look.bg);") && !start.contains("put(page,"), "the first level is put on a scroll view, not as a bare column");
         String scanner = between(pair, "private static void scan()", "private static void code()");
         String typed = between(pair, "private static void code(boolean keyboardUp)", "EditText[] field");
-        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in Settings") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"Company ID or My ID")
+        check(start.contains("Parts.ON ? ID_HELP : \"Your own PC: My ID in the profile menu") && typed.contains("Parts.ON ? \"Enter the 9 digits. \" + ID_HELP : \"My ID from the profile menu")
                 && pair.contains("an older My ID from Settings") && pair.contains("If My ID is in your profile menu"), "the company field distinguishes a My ID in Settings from the one in the profile menu");
         check(scanner.contains("Parts.ON ? \"Scan a code from Settings › Devices\" : \"Point at the QR code of a Company ID or My ID\""), "the scanner explains which codes it takes on each phone");
         String reads = between(pair, "private static boolean scanned(", "private static void picked(");
@@ -209,12 +209,12 @@ public final class ShellWiringTest {
         String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
         check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
         check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
-        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
+        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, chatRef, tag, instance, roomPublished));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
         check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("NoticeLine.send(link.pinned(),")
                 && reply.contains("AppNotices.replied(app, tag, instance, end == NoticeLine.End.SENT ? null :"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
-        check(reply.contains("link.pinned(), intent.getStringExtra(REF), text.toString()") && notices.contains("chat != null && chatRef != null") && notices.contains("Json.str(data, \"chatRef\")")
-                && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)")
-                && notices.contains("setRemoteInputHistory("), "it goes with the chat's reference; not taken, the notice stays and shows the typed words");
+        check(reply.contains("link.pinned(), intent.getStringExtra(REF), intent.getStringExtra(PUBLISHED), text.toString()") && notices.contains("chat != null && chatRef != null")
+                && notices.contains("Json.str(data, \"chatRef\"), Json.str(data, \"roomPublished\")") && reply.contains(".putExtra(PUBLISHED, roomPublished)")
+                && reply.contains("(end == NoticeLine.End.NOT_SENT ? \"Not sent: \" : \"Maybe not sent: \") + text)") && notices.contains("setRemoteInputHistory("), "it goes with the displayed chat and audience; not taken, the notice stays and shows the typed words");
         check(reply.contains("setAction(\"autark.reply.\" + instance)") && notices.contains("builder.getExtras().putString(NoticeReply.INSTANCE, instance)")
                 && notices.contains("!instance.equals(shown.getNotification().extras.getString(NoticeReply.INSTANCE))")
                 && notices.contains("manager.notify(UUID.randomUUID().toString(), FAILED_REPLY,"),
@@ -430,6 +430,8 @@ public final class ShellWiringTest {
         check(between(screen, "boolean ready()", "void close()").contains("if (activity.inFront()) main.postDelayed(status,")
                 && between(screen, "void close()", "void front()").contains("main.removeCallbacks(status)")
                 && between(screen, "void away()", "boolean asks()").contains("main.removeCallbacks(status)"), "a quick return rechecks availability only while the page is here");
+
+        check(main.contains("if (myId != null) optional(() -> Start.hold(") && main.contains("if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE));"), "with My ID off the page neither holds it nor lets go of it");
 
         String keys = source("MyIdPad.java");
         check(keys.contains("if (from < to && pad.getContentDescription() == null) explain(pad)")

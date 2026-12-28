@@ -1,0 +1,53 @@
+// Owns: the place for the app's number keys. A fresh entry gets fresh keys. The matching call goes through door.ts like
+// every other; the phone accepts it only for what the person just typed on its own keys. Never: a keyboard on a PC.
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { canScan, onPad, tellPad } from './door.ts';
+
+let pads = 0;
+
+interface Keys {
+  mode: 'connect' | 'enter' | 'again';
+  busy: boolean;
+  group?: string;
+  instead?: boolean;
+  newNumbers?: boolean; // label only; the call stays 'again'
+  press: (call: string, value: string) => void;
+}
+
+export function PhonePad(props: Keys) {
+  const box = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  const { mode, group, instead, newNumbers } = props;
+  const scan = mode !== 'enter' && canScan();
+  useLayoutEffect(() => {
+    const id = String(++pads);
+    const off = onPad((message) => {
+      if (message.id !== id || latest.current.busy || typeof message.call !== 'string') return;
+      if (message.call !== mode && !(scan && message.call === 'scan')) return;
+      latest.current.press(message.call, typeof message.value === 'string' ? message.value : '');
+    });
+    let frame = 0;
+    let last = '';
+    // Menus move while opening and when text, keyboard or scroll position changes. Only changed bounds cross the port.
+    const place = () => {
+      const field = box.current;
+      if (!field) return;
+      const { x, y, width, height } = field.getBoundingClientRect();
+      let top = 0;
+      let bottom = innerHeight;
+      for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+        if (getComputedStyle(parent).overflowY === 'visible') continue;
+        const bounds = parent.getBoundingClientRect();
+        top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom);
+      }
+      const where = { id, mode, group, instead, newNumbers, scan, busy: latest.current.busy, viewport: innerWidth, x, y, width, height, from: top - y, to: bottom - y };
+      const next = JSON.stringify(where);
+      if (last !== next) { last = next; tellPad(where); }
+      frame = requestAnimationFrame(place);
+    };
+    place();
+    return () => { cancelAnimationFrame(frame); off(); tellPad({ id }); };
+  }, [mode, group, instead, newNumbers, scan]);
+  return <div data-first tabIndex={-1} ref={box} style={{ width: '100%', flexShrink: 0, height: mode === 'again' ? 52 : mode === 'enter' ? 260 : 312 }} />;
+}

@@ -15,7 +15,7 @@
 import { fingerprintOf } from '../security/policy.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { ExpectedTarget, TargetRead } from '../../shared/model/commit-target.ts';
-import { classifyBrowserCommit, commitSwitchOf, type BrowserTargetDescription } from './commit-classify.ts';
+import { classifyBrowserCommit, commitSwitchOf, type BrowserTargetDescription, type CommitClass } from './commit-classify.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { StepOptions } from './batch.ts';
 import type { BrowserAction } from './page.ts';
@@ -36,7 +36,7 @@ export function mayCommit(step: CommitStep): boolean {
 const SWITCHES = ['message', 'publish', 'money'] as const;
 
 /** Whether any of the three switches is not open for this agent – only then are steps described at all (Secure mode: money always). */
-export function commitAsks(ctx: Pick<ToolContext, 'agent' | 'services'>): boolean {
+export function commitAsks(ctx: Who): boolean {
   const security = ctx.services.security;
   if (!security) return false;
   try { return SWITCHES.some((capability) => security.check({ agentId: ctx.agent.id, capability, fingerprint: '' }) !== 'open'); } catch { return true; } // unreadable settings: the step is described and the gate decides (it fails closed)
@@ -56,6 +56,26 @@ export function ownBefore(ctx: ToolContext, steps: ReadonlyArray<{ submit?: bool
 const hostOf = (url?: string): string => { try { return url ? new URL(url).hostname : ''; } catch { return ''; } };
 const WHAT = { message: 'send a message', publish: 'publish a post', money: 'pay or order' } as const;
 
+type Who = Pick<ToolContext, 'agent' | 'services'> | { agent: { id: string }; services: ToolContext['services'] };
+
+/** What the step would do whose switch is not open for `ctx`; undefined when nothing holds it. */
+function heldBy(ctx: Who, step: CommitStep, target: TargetRead | null): { capability: typeof SWITCHES[number]; found: CommitClass; url?: string } | undefined {
+  const desc: BrowserTargetDescription = {
+    action: step.action as BrowserAction, ...(step.key ? { key: step.key } : {}), ...(step.action === 'type' ? { typesNewline: true } : {}), ...(target ?? {}),
+  };
+  const found = classifyBrowserCommit(desc, step.submit === true);
+  const capability = commitSwitchOf(found, desc.url);
+  const open = (): boolean => { try { return ctx.services.security!.check({ agentId: ctx.agent.id, capability: capability!, fingerprint: '' }) === 'open'; } catch { return false; } };
+  return !capability || open() ? undefined : { capability, found, ...(desc.url ? { url: desc.url } : {}) };
+}
+
+/** The same look without a question: what the step would do ("pay or order") when its switch is not open. */
+export function commitHolds(ctx: Who, step: CommitStep, target: TargetRead | null): string | undefined {
+  if (!ctx.services.security || !mayCommit(step)) return undefined;
+  const held = heldBy(ctx, step, target);
+  return held && WHAT[held.capability];
+}
+
 /**
  * Before one affected step: describes it (`read`), classifies it and – when its switch is not open – asks the gate.
  * `blocked` is the refusal for the agent (nothing ran); `expect` the role and name the driver must still find at the click.
@@ -64,14 +84,10 @@ export async function commitVerdict(ctx: ToolContext, step: CommitStep, read: ()
   const security = ctx.services.security;
   if (!security || !mayCommit(step)) return {};
   const target = await read();
-  const desc: BrowserTargetDescription = {
-    action: step.action as BrowserAction, ...(step.key ? { key: step.key } : {}), ...(step.action === 'type' ? { typesNewline: true } : {}), ...(target ?? {}),
-  };
-  const found = classifyBrowserCommit(desc, step.submit === true);
-  const capability = commitSwitchOf(found, desc.url);
-  const open = (): boolean => { try { return security.check({ agentId: ctx.agent.id, capability: capability!, fingerprint: '' }) === 'open'; } catch { return false; } };
-  if (!capability || open()) return {};
-  const host = hostOf(desc.url);
+  const held = heldBy(ctx, step, target);
+  if (!held) return {};
+  const { capability, found } = held;
+  const host = hostOf(held.url);
   const role = target?.role ?? '', name = target?.name ?? '';
   const shown = security.redact?.(target?.preview ?? '') ?? target?.preview ?? '';
   const summary = `Browser on ${host || 'a page'}: ${step.action.replace(/_/g, ' ')}${step.key ? ` ${step.key}` : ''}${name ? ` "${name.slice(0, 60)}"` : ''} would ${WHAT[capability]} (${found.reason})${shown ? ` – text: "${shown}"` : ''}`;

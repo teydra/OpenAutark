@@ -4,9 +4,9 @@
 // PC holding the call has (calls/call-live-store.ts), adds what the agents do, who knocks, captions and the clock. Top to
 // bottom: the app's header row (the room's name and clock, how many are here, + Add), the dark stage – a thin row with the
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
-// screen large with the others in a strip); who knocks and who speaks next; the captions – and the
+// screen large with the others in a strip); entry requests, private questions and who speaks next; the captions – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
-// read-only, a line that says whom this device hears, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
+// read-only, a line that says whom this device hears, Join or Request and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
 
@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import { meetingLink } from '../../shared/model/outside-meeting.ts';
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { roomMatching } from '../../shared/model/room-topics.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
 import { endPicture } from '../calls/AgentPicture.tsx';
 import { demo, liveInChat } from '../calls/call-live-store.ts';
@@ -44,10 +45,13 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap, ensureConversation, settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
+import { IconButton } from '../lib/ui.tsx';
 import { invitedLine, meetingScene, notInLine, outsideLine, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
-import { canInvite, inviteTo, joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
+import { canInvite, inviteTo, meetingName, runningMeeting } from './open-meeting.ts';
+import { RoomEnd } from './RoomEnd.tsx';
+import { RoomJoin, RoomResponses } from './RoomResponses.tsx';
+import { RoomSpeechControl } from './RoomSpeechControl.tsx';
 import { Control, Controls } from './MeetingControls.tsx';
 import { guestRoom, hasGuest, removeGuest } from './guest-host.ts';
 import { ChatTabs, GuestAsks, GuestChat, GuestSheet } from './MeetingGuests.tsx';
@@ -55,6 +59,7 @@ import { RecordControl, RecordingSign, RecordSheet } from './MeetingRecording.ts
 import { OutsideLink } from './OutsideLink.tsx';
 import { MeetingSettings } from './MeetingSettings.tsx';
 import { look, ScreenTile } from './MeetingTiles.tsx';
+import { CameraWatch } from '../calls/ShareStrip.tsx';
 import { SharedStage, TileGrid } from './stage.ts';
 
 export function MeetingView(props: { conversationId: string; phone: boolean }) {
@@ -68,7 +73,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const now = useNow();
   const [adding, setAdding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [joining, setJoining] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [chatWith, setChatWith] = useState<'team' | 'guests'>('team');
 
@@ -115,10 +119,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   if (notRoom) return null;
   if (missing) return <Header zone={phone ? 'phone' : 'main'} lead={backCell(back)} title="Meeting" />;
 
-  const join = () => {
-    setJoining(true);
-    joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined')).finally(() => setJoining(false));
-  };
   const toList = () => navigate({ view: 'calls' });
   const restricted = !!chat && isRestricted(chat.settings);
   const invited = restricted ? invitedLine(chat.members.filter((member) => !member.leftAt).sort((a, b) => Number(b.memberId === HUMAN_ID) - Number(a.memberId === HUMAN_ID))
@@ -162,11 +162,10 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     <>
       {invited && <p class="meeting-invited">{invited}</p>}
       {notIn && <p class="meeting-not-in" role="status">{notIn}</p>}
-      <div class="meeting-join-row">
-        <JoinButton busy={joining} onJoin={join} />
+      <RoomJoin key={callId ?? conversationId} chat={chat} callId={callId}>
         <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} pressed={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
         {chat && <OutsideLink chat={chat} />}
-      </div>
+      </RoomJoin>
     </>
   );
   const knocking = joined && state ? knockingAgents(state) : [];
@@ -194,6 +193,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
 
           <RecordingSign conversationId={conversationId} />
+          {joined && callId && roomMatching(chat) && <RoomSpeechControl key={`speech:${callId}`} conversationId={conversationId} callId={callId} />}
+          {joined && callId && <RoomEnd key={`end:${callId}`} conversationId={conversationId} callId={callId} />}
+          <CameraWatch conversationId={conversationId} />
           {outside && <p class="meeting-notice outside" role="status">{outside.text}</p>}
           {outside?.open && chat && <OutsideLink chat={chat} />}
           {scene.count === 0 && !scene.stage ? (
@@ -211,8 +213,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
 
           {(scene.count > 0 || scene.stage) && joinRow}
 
-          {(guests.asking.length > 0 || (joined && state)) && (
+          {(guests.asking.length > 0 || joined) && (
             <div class="meeting-asks">
+              {joined && callId && <RoomResponses key={callId} conversationId={conversationId} callId={callId} />}
               <GuestAsks conversationId={conversationId} />
               {joined && state && knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
               {joined && state && <FloorQueue state={state} />}
@@ -251,14 +254,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
       {joined && <RecordSheet conversationId={conversationId} />}
       {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
-  );
-}
-
-function JoinButton(props: { busy: boolean; onJoin(): void }) {
-  return (
-    <button type="button" class="meeting-join" disabled={props.busy} aria-busy={props.busy || undefined} onClick={props.onJoin}>
-      {props.busy ? <Spinner size={16} /> : <Icon name="phone" size={18} />}<span>Join</span>
-    </button>
   );
 }
 

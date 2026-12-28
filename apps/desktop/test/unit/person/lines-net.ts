@@ -61,14 +61,13 @@ export function net(): Net {
 }
 
 /** Autark on that PC, as far as the lines are concerned. */
-export function site(t: TestContext, { time, at }: Net, one: Pc): Site {
+export function site(t: TestContext, { time, at }: Net, one: Pc, kinds = new Kinds()): Site {
   one.now = time.now;
   const { store, speaker } = one;
   const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0, others: 0 };
   const fails: Site['fails'] = {};
   const on: Site['on'] = {};
   const notes = new Notes(store.notes);
-  const kinds = new Kinds();
   const links: Links = new Links({
     store: { look: () => { seen.looks++; return store.look(); } },
     speaker: {
@@ -80,7 +79,7 @@ export function site(t: TestContext, { time, at }: Net, one: Pc): Site {
     notes, clock: { now: time.now } as LinksDeps['clock'], timers: time.timers, card: () => ({ name: one.mark ?? 'PC', kind: 'pc' }),
     ways: [(fp) => { const there = at.get(fp); if (!there) return undefined; const [mine, other] = socketPair(); there(other); return Promise.resolve(mine); }],
     sign: (data) => { seen.signs++; return fromB64url(speaker.sign(data)); },
-    changed: () => { seen.changed++; if (one.is === 'out') links.end(() => { seen.ends++; }); else links.tell(); }, // as the service does it
+    changed: () => { seen.changed++; if (one.is === 'out') links.end(store.look(), () => { seen.ends++; }); else links.tell(); }, // as the service does it
     noted: () => on.noted?.(), others: () => { seen.others++; }, kinds,
   });
   at.set(fpOf(one.me), (wire, from = 'meeting') => void links.answer(wire, from));

@@ -48,7 +48,7 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; sharing?: { callId: string; kind: 'screen' | 'camera' } }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; room?(call: LiveCall): Notice | undefined; sharing?: { callId: string; kind: 'screen' | 'camera' } }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void; stop(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -103,6 +103,8 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
       id: `call-on:${call.callId}`, tone: 'warn', text: `Your ${context.sharing.kind} is shared · ${where}`, priority: NOTICE_PRIORITY.call,
       actions: [{ label: 'Stop', primary: true, run: () => actions.stop(call.conversationId) }, { label: 'Open', run: () => actions.open(call.conversationId) }],
     };
+    const room = context.room?.(call);
+    if (room) return room;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
       actions: [{ ...join, primary: true }],
@@ -134,7 +136,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 }
 
 /** Registers the provider (once per app start); `answer`, `talking` and `leave` come from the chat header (CallHeader.tsx). */
-export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking']; leave: (conversationId: string) => void }): () => void {
+export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking']; room?: CallNoticeContext['room']; leave: (conversationId: string) => void }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // People in a call hear each other in every view
@@ -149,7 +151,7 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   const offNotice = registerNotice(() => {
     void ringClock.value;
     const at = route.value, share = callShare.value;
-    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}), ...(share?.seat ? { sharing: { callId: share.callId, kind: share.kind } } : {}) }, actions);
+    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, room: header.room, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}), ...(share?.seat ? { sharing: { callId: share.callId, kind: share.kind } } : {}) }, actions);
   });
   return () => { offRemoved(); offNotice(); };
 }

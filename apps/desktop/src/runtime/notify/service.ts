@@ -108,7 +108,7 @@ export class Notifications implements NotificationService {
       body: input.body.slice(0, 400),
     };
     const about = this.chatOf(clean.conversationId), chat = about?.settings;
-    const note = { ...clean, ...(about?.chatRef ? { chatRef: about.chatRef } : {}), toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
+    const note = { ...clean, ...(about?.chatRef ? { chatRef: about.chatRef } : {}), ...(chat?.roomPublished ? { roomPublished: chat.roomPublished } : {}), toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
     if (way.pcOnly) { this.deps.bus.emit('notify', { ...note, to: 'pc' }); this.pushHere(clean, chat); return; }
     const { atPc, unread } = this.deps;
     if (!atPc || way.now) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat), way.push); return; }
@@ -164,7 +164,7 @@ export class Notifications implements NotificationService {
       this.recent.set(`${clean.kind}:${tag}`, now);
       if (this.recent.size > 200) this.prune(now);
     }
-    const pushed: Pushed = { ...clean, id: randomUUID(), silent: !settings.sound || chat?.sound === false };
+    const pushed: Pushed = { ...clean, id: randomUUID(), silent: clean.silent === true || !settings.sound || chat?.sound === false };
     const meeting = /^#\/meeting\/([A-Za-z0-9._~-]{1,200})$/.exec(clean.route ?? '')?.[1];
     this.deps.host.notify({ title: pushed.title, body: pushed.body, silent: pushed.silent, ...(tag ? { tag } : {}), ...(meeting ? { meetingId: meeting } : {}) }).catch((error: unknown) => {
       this.deps.log.warn('notification failed', { error });

@@ -39,6 +39,7 @@
 @import "./tasks-page.css"; /* Quests round 20.11.2026: the Tasks page */
 @import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */
 @import "./team.css";
+@import "./who-works.css"; /* who is working: its line above the tab bar and its view; after mobile.css and live-bar.css */
 @import "./profile.css";
 @import "./activity.css";
 @import "./people.css"; /* F-52: people of the organisation */
@@ -48,6 +49,7 @@
 @import "./workspace-browser.css";
 @import "./workspace-chrome.css"; /* B-055: the person's browser like Chrome, named cursors */
 @import "./workspace-tabs.css"; /* the pane's app tabs (Notes, Media, Video, Screen) and find in page */
+@import "./moon-bar.css"; /* Moonwalk's strip under the page: the field for a job, who works, how it ended */
 @import "./long-text.css"; /* a text file of any length in the Media tab */
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
 @import "./file-view.css"; /* the Media tab's views of documents (workspace/file-view) */

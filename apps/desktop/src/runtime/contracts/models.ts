@@ -150,7 +150,8 @@ export interface AccountService {
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
   markLimited(id: string, until: number, limits?: AccountLimits): void;
-  updateLimits(id: string, limits: AccountLimits): void;
+  /** A local reading names its source: a Codex plan can change its login folder mid-turn. A synced reading has no local home. */
+  updateLimits(id: string, limits: AccountLimits, source?: Pick<Account, 'provider' | 'home'>): void;
   /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or its server on this PC not answering ('unreachable'); true when its state changed. */
   markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean;
   /** 06.12.2026: switches the account off with the reason (the provider refused the plan), or – undefined – clears the reason only; true when it changed (optional so simple fakes stay valid). */

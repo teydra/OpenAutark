@@ -27,6 +27,7 @@ const STUBS: Record<string, string> = {
   'lib/hotkeys.ts': `export const comboLabel = () => ''; export const shortcutHint = () => undefined;`,
   'lib/platform.ts': `export const bridge = host.bridge; export const platform = bridge ? 'desktop' : 'pwa'; export const isMobile = { value: true };`,
   'lib/rpc.ts': `import { signal } from '@preact/signals';
+    export const desktopPort = undefined;
     export const rpc = { call: () => new Promise(() => {}), on: () => () => {}, onOpen: () => () => {}, status: signal('closed') };
     export const errorText = (error) => String(error); export class RpcError extends Error { data = {}; }`,
   'lib/toasts.ts': 'export const toastError = () => {}; export const notices = []; export const pushToast = (toast) => notices.push(toast);',

@@ -29,6 +29,7 @@ import { keyedQueue } from '../../../../shared/serial.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { indexedBlobs, NoteIds } from '../../../knowledge/memory-blobs.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
+import { entryKey } from '../../../root/layout.ts';
 import { DevicesRepo } from '../../repo.ts';
 import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
 import { allowanceOf } from '../../folders/allowance.ts';
@@ -48,8 +49,9 @@ const FAR_PIECE = 128 * 1024;
 /** A write that waits longer for its path is answered as failed and comes again: the lines behind it in its run go on. */
 const TURN_MS = 5_000;
 
-/** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it. */
-export type WatcherTap = (listener: (name: string, parts?: readonly string[]) => void) => () => void;
+/** An owner's watcher tap (RootWatcher.tap when it exists): `name` the data folder entry, `parts` below it.
+ * The live tap says whether it saw a rename. A tap without that detail may still name a moved folder. */
+export type WatcherTap = (listener: (name: string, parts?: readonly string[], renamed?: boolean) => void) => () => void;
 export interface FileOptions {
   tap?: WatcherTap;
   /** The rename that puts a pulled file in place (tests make it refuse; default the writer's). */
@@ -67,7 +69,8 @@ const relOf = (key: string) => (key.startsWith(PREFIX) ? key.slice(PREFIX.length
 /** The stored files named by one outgoing note. The memory watcher's index may lag the manifest (especially at start) and
  *  has no row for a note without links; then look at just this note, through the same guard as servePiece. A different
  *  version never lends its links to this one: while the note cannot be read as `sha` this throws, and it goes later, with
- *  its cards. Unlike text in memory, a manifest's own sha is not a link. `read`: the bytes this look took from the disk. */
+ *  its cards. Unlike text in memory, a manifest's own sha is not a link. `read`: the bytes this look took from the disk
+ *  (in the error's details when they were for nothing), so an answer someone waits for stays within its limit. */
 export async function memoryLinks(s: RuntimeServices, key: string, sha: string): Promise<{ ids: string[]; read: number }> {
   const none = { ids: [], read: 0 };
   const rel = relOf(key);
@@ -75,28 +78,67 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
   const entry = new KvRepo(s.db).get<Seen>(NS, rel);
   if (!entry || entry.sha !== sha) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
   if (entry.size < 64) return none;
-  const indexed = indexedBlobs(s.db, rel.slice('memory/'.length), sha);
-  if (indexed) return { ids: indexed, read: 0 };
+  // Other PCs do not wait for the look through the files (looks.ts): until it comes here, the entry and the index can both
+  // stand for an older text, and its cards are not this note's any more.
   const guard = new Guard(DATA.base(s.paths, rel), DATA);
   const file = path.join(guard.root, ...rel.split('/'));
+  const info = await guard.ok(rel) ? await lstat(file).catch(() => undefined) : undefined;
+  if (!info?.isFile() || info.size !== entry.size) throw new WorkforceError('unavailable', 'This note changed since it was listed.');
+  // The index only for the very file the scanner saw. With another time (an entry without a ctime, a file moved away and
+  // back) the note itself is read, and only the listed text passes.
+  const same = entry.mtime === info.mtimeMs && entry.ctime === info.ctimeMs;
+  const indexed = same ? indexedBlobs(s.db, rel.slice('memory/'.length), sha) : undefined;
+  if (indexed) return { ids: indexed, read: 0 };
   const note = new NoteIds();
   let read = 0;
-  while (read < entry.size && await guard.ok(rel)) {
-    const piece = await readPiece(file, read, { most: Math.min(256 * 1024, entry.size - read) });
-    if (piece?.size !== entry.size || !piece.data) break;
-    const bytes = Buffer.from(piece.data, 'base64');
-    if (!bytes.length) break;
-    note.add(bytes);
-    read += bytes.length;
+  try {
+    while (read < entry.size && await guard.ok(rel)) {
+      const piece = await readPiece(file, read, { most: Math.min(256 * 1024, entry.size - read) });
+      if (!piece?.data) break;
+      const bytes = Buffer.from(piece.data, 'base64');
+      read += bytes.length; // even a final piece of the wrong version used up the answer's budget
+      if (piece.size !== entry.size || !bytes.length) break;
+      note.add(bytes);
+      if (read === entry.size) {
+        const ids = note.verified(sha);
+        if (ids) return { ids, read };
+      }
+    }
+  } catch (cause) {
+    throw new WorkforceError('unavailable', 'This note could not be read.', { cause, details: { read } });
   }
-  const ids = read === entry.size ? note.verified(sha) : undefined;
-  if (!ids) throw new WorkforceError('unavailable', 'This note is not readable as it was listed.');
-  return { ids, read };
+  throw new WorkforceError('unavailable', 'This note is not readable as it was listed.', { details: { read } });
 }
 
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   const turns = keyedQueue();
+  // A full scan can reach this path before the watcher's own pass. Keep the time and the
+  // clock of the last named notification by path. Moving a whole folder can name
+  // just that folder, leaving even the change times of the files inside untouched.
+  type Stamp = { rel: string; at: number; changed: Changed; renamed?: boolean };
+  type Notice = Stamp & { folder?: Stamp };
+  const notices = new Map<string, Notice>();
+  const noticeFor = (key: string): Stamp | undefined => {
+    if (!notices.size) return;
+    const exact = notices.get(key);
+    if (exact) return exact;
+    for (let end = key.lastIndexOf('/'); end > 0; end = key.lastIndexOf('/', end - 1)) {
+      const folder = notices.get(key.slice(0, end))?.folder;
+      if (folder) return folder;
+    }
+  };
+  type Local = Seen & { heard?: number; moved?: number };
+  const savedAt = (entry?: Local): number | undefined => {
+    if (!entry?.sha) return entry?.heard; // a removal only has a time if the watcher saw it
+    // A copy or rename can keep an old mtime. A late notification is not itself a
+    // later save. Neither a future date nor a queue can postpone a known change.
+    const now = s.clock.now();
+    const disk = Math.max(entry.mtime, entry.ctime ?? 0, entry.moved ?? 0);
+    // A second edit can reach the disk before its own notification reaches us.
+    if (entry.ctime && entry.ctime <= now && entry.ctime > (entry.heard ?? now)) return Math.floor(entry.ctime);
+    return Math.floor(Math.min(now, entry.heard ?? now, disk));
+  };
   /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
   let ended = false;
   /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
@@ -108,14 +150,26 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   });
 
   /** The guard of the folder a path lies in (<data>, or the workspace for skills/) – one per job. */
-  const guards = (): ((rel: string) => Guard) => {
+  const guards = () => {
     const made = new Map<string, Guard>();
-    return (rel) => {
+    const guardOf = (rel: string) => {
       const base = DATA.base(s.paths, rel);
       let guard = made.get(base);
       if (!guard) made.set(base, (guard = new Guard(base, DATA)));
       return guard;
     };
+    // Only after lookAt has checked the path. One stat per moved folder per pass,
+    // even if the watcher named a folder with thousands of files under it.
+    const folders = new Map<string, number | 'gone' | undefined>();
+    const folder = async (dir: string) => {
+      if (!folders.has(dir)) {
+        const file = path.join(guardOf(dir).root, ...dir.split('/'));
+        const info = await lstat(file).catch((e) => (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' as const : undefined);
+        folders.set(dir, info === 'gone' ? info : info?.isDirectory() && info.ctimeMs > info.mtimeMs ? info.ctimeMs : undefined);
+      }
+      return folders.get(dir);
+    };
+    return { guardOf, folder };
   };
 
   /** A security topic file's bytes when they are the app's accepted text (undefined: missing, and the app has none); false: not (yet), or unreadable. */
@@ -138,27 +192,47 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   };
 
   /**
-   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. `heard`: whether the
-   * change is still taken – if not, no entry is written, or no later look would tell of it.
+   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. A pass
+   * reports it with the clock of the notice it used, before looking at anything else.
    */
-  const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
+  const check = async (rel: string, pass = guards(), changed?: Changed): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
+    const key = entryKey(rel);
+    let notice = noticeFor(key);
     const old = kv.get<Seen>(NS, rel);
-    const now = await lookAt(rel, old, guardOf(rel));
-    if (now === undefined || now === 'skip' || !heard()) return false;
-    if (now === 'gone') {
-      if (!old?.sha) return false;
-      kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
-      return true;
+    const now = await lookAt(rel, old, pass.guardOf(rel));
+    if (now === undefined || now === 'skip') return false;
+    if (notice && notices.get(key) === notice) notices.delete(key); // not a folder shared by its other files
+    if (now === 'gone' && !old?.sha) return false;
+    if (now !== 'gone' && old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
+    let moved: number | undefined;
+    if (notice && entryKey(notice.rel) !== key) {
+      // A rename can replace a folder outright. For a tap without the event type
+      // a missing file still needs confirmation that the folder went away.
+      if (now !== 'gone') moved = notice.at;
+      else if (!notice.renamed && await pass.folder(notice.rel) !== 'gone') notice = undefined;
+    } else if (!notice && now !== 'gone' && old?.sha && old.sha !== now.sha && old.ctime && now.ctime && now.ctime <= old.ctime && rel.includes('/')) {
+      // No watcher while closed. Different bytes with no newer change time can
+      // have come in with the folder. Only use a change time later than its last
+      // directory edit: creating a sibling advances the modification time as well.
+      const at = await pass.folder(rel.slice(0, rel.lastIndexOf('/')));
+      if (typeof at === 'number') moved = at;
     }
-    if (old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
-    kv.set(NS, rel, now, s.clock.now());
-    return old?.sha !== now.sha;
+    // Never update a stopped pass's manifest: no later look would report the change.
+    if (changed && ended) return false;
+    const entry = now === 'gone' ? { sha: '', size: 0, mtime: 0 } : now;
+    kv.set(NS, rel, { ...entry, heard: notice?.at, moved }, s.clock.now());
+    if (old?.sha === entry.sha) return false;
+    if (changed) (notice?.changed ?? changed)('file', PREFIX + rel, now === 'gone');
+    return true;
   };
 
   /** This PC's own state first: whether it saved the file later than the change made at `at` – the later writer wins. */
-  const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> =>
-    await check(rel, guardOf) && Math.floor(kv.get<Seen>(NS, rel)?.mtime ?? 0) >= at;
+  const savedLater = async (rel: string, at: number, pass = guards()): Promise<boolean> => {
+    if (!await check(rel, pass)) return false;
+    const entry = kv.get<Local>(NS, rel);
+    return !!entry?.sha && savedAt(entry)! >= at;
+  };
 
   /**
    * Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had. Each that
@@ -168,10 +242,10 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const scan = async (root: string, changed: Changed): Promise<void> => {
     if (ended) return;
     const rels = new Set<string>();
-    const guardOf = guards();
+    const pass = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
       const start = top.length >= root.length ? top : root;
-      const guard = guardOf(start);
+      const guard = pass.guardOf(start);
       if (!await guard.ok(start)) continue;
       const file = path.join(guard.root, ...start.split('/'));
       const info = await lstat(file).catch(() => undefined);
@@ -182,9 +256,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
       if (ended) return;
-      try {
-        if (await check(rel, guardOf, () => !ended)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
-      } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
+      try { await check(rel, pass, changed); }
+      catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
   };
   const scanRoots = scanLine(scan);
@@ -202,12 +275,12 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const sha = String(state.sha ?? '');
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
     if (!rel || !SHA256.test(sha)) throw new Error('not a data file');
-    const guardOf = guards();
-    const later = await savedLater(rel, ctx.at, guardOf);
+    const pass = guards();
+    const later = await savedLater(rel, ctx.at, pass);
     const mine = kv.get<Seen>(NS, rel);
     if (mine?.sha === sha) return ctx.overtaken?.() ? 'overtaken' : undefined; // the same bytes: an older version of them does not set the newer line back
     if (later) return 'kept';
-    const guard = guardOf(rel);
+    const guard = pass.guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
     const file = path.join(guard.root, ...rel.split('/'));
     const peers = [ctx.from.id, ...DATA.holders(s).filter((peer) => peer !== ctx.from.id && s.devices.online(peer))];
@@ -235,13 +308,15 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     }
     if (late) return 'overtaken';
     if (!stays) return undefined;
-    await check(rel, guardOf); // saved here while its pull ran: that file stays and goes back
+    await check(rel, pass); // saved here while its pull ran: that file stays and goes back
     return 'kept';
   };
 
   return {
     name: 'file',
     async: true,
+    late: true,
+    savedAt: (key) => savedAt(kv.get<Local>(NS, relOf(key))),
     read: (key) => {
       const entry = kv.get<Seen>(NS, relOf(key));
       return entry?.sha ? { sha: entry.sha, size: entry.size } : undefined;
@@ -251,7 +326,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     write: (key, state, ctx) => inTurn(relOf(key), () => write(key, state, ctx)),
     drop: (key, ctx) => inTurn(relOf(key), async () => {
       const rel = relOf(key);
-      const guard = guards()(rel);
+      const guard = guards().guardOf(rel);
       if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
       if (await savedLater(rel, ctx.at)) return 'kept';
       if (ctx.overtaken?.()) return 'overtaken';
@@ -262,15 +337,36 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     }),
     emit: () => {}, // the file's owner hears its folder
     refresh: (changed) => scanRoots(DATA.tops, changed),
-    listen: (changed: Changed) => {
+    listen: (changed, atEvent) => {
       ended = false;
-      const queued = new Set<string>();
+      let queued = new Map<string, Notice | undefined>();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const soon = (rel: string) => {
+      let batch: Changed | undefined;
+      const soon = (rel: string, named = false, renamed?: boolean) => {
         if (!DATA.above(rel)) return;
-        queued.add(rel);
+        // The debounce and the queue behind a full scan can both outlive the scan's clock.
+        const heard = batch ??= atEvent?.() ?? changed;
+        const key = entryKey(rel);
+        if (named) {
+          const stamp = { rel, at: s.clock.now(), changed: heard, renamed };
+          // An edit of a sibling reports a change of its folder too. It must
+          // neither date other files nor move an earlier rename forward in time.
+          const folder = renamed === false ? notices.get(key)?.folder : stamp;
+          notices.set(key, { ...stamp, folder });
+        }
+        queued.set(rel, notices.get(key));
         if (timer) return;
-        timer = setTimeout(() => { timer = undefined; const roots = [...queued]; queued.clear(); void scanRoots(roots, changed); }, 1000);
+        timer = setTimeout(() => {
+          const pass = queued;
+          queued = new Map();
+          timer = undefined;
+          batch = undefined;
+          const clear = () => {
+            // Folders and paths without an entry need not have reached check().
+            for (const [rel, notice] of pass) if (notice && notices.get(entryKey(rel)) === notice) notices.delete(entryKey(rel));
+          };
+          void scanRoots([...pass.keys()], heard).then(clear, clear);
+        }, 1000);
         unref(timer);
       };
       const bus = s.bus;
@@ -281,8 +377,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('skills.changed', () => soon('skills')),
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
-      if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'))));
-      return () => { ended = true; for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      if (options.tap) offs.push(options.tap((name, parts, renamed) => soon([name, ...(parts ?? [])].join('/'), parts !== undefined, renamed)));
+      return () => { ended = true; notices.clear(); for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }

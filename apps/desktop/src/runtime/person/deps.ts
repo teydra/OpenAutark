@@ -1,6 +1,7 @@
 // What My ID needs from the Autark around it: the record on disk, the clock, this device's name, and the two ways to its others.
 // Owns: the shape only. Never: who fills it in (start.ts; the tests), and what is done with it (service.ts, joining.ts).
 
+import type { MyId } from '../../shared/model/my-id.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
@@ -23,9 +24,12 @@ export interface MyIdDeps {
   alone(): boolean;
   /** Companies of this person on this device. */
   companies(): number;
+  /** The other local profiles that have a My ID on this PC and may be the same person's (start.ts). */
+  profiles?(): Pick<MyId, 'others' | 'incomplete'>;
   changed(): void;
   /** Who deals with further kinds of messages from the person's other devices (own-devices.ts). */
   kinds?: Kinds;
+  warn?(from: string, given: unknown): number;
   /** The own network, when this PC may listen there without a question (near.ts). */
   near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
   /** Who has a number on the own network (join/near-ask.ts). */

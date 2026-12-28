@@ -13,7 +13,7 @@ import { companyOwnership } from './company-ownership.ts';
 import { decideStop, openStop, stopDecided } from './stop-mark.ts';
 
 export const FOLLOW_FILE = '.follow.json';
-export interface FollowMark { key: string; from: string; pressed?: number; asked?: string; holder?: string; operation?: string; device?: string; recover?: true; unanswered?: true; stop?: { pid: number; nonce: string } }
+export interface FollowMark { key: string; from: string; person?: string; agent?: string; retired?: true; pressed?: number; asked?: string; holder?: string; operation?: string; device?: string; recover?: true; unanswered?: true; stop?: { pid: number; nonce: string } }
 /** Older marks predate the device field. Keep that uncertainty even across a retry that fails before asking. */
 export const mayHavePlace = (mark: FollowMark): boolean => !mark.operation || !!mark.unanswered || !!mark.device || !!mark.holder;
 export type Loading = 'asking' | 'filling' | 'busy';
@@ -36,6 +36,9 @@ export function readMark(dir: string): FollowMark | 'held' | 'broken' | undefine
     if (typeof mark?.key !== 'string' || (!orphan && typeof mark.from !== 'string')) return madeForJoin(dir) ? 'broken' : undefined;
     return {
       key: mark.key, from: mark.from ?? '',
+      ...(typeof mark.person === 'string' ? { person: mark.person } : {}),
+      ...(typeof mark.agent === 'string' ? { agent: mark.agent } : {}),
+      ...(mark.retired === true ? { retired: true as const } : {}),
       ...(mark.stop && typeof mark.stop.nonce === 'string' && alive(mark.stop.pid) ? { stop: mark.stop } : {}),
       ...(typeof mark.pressed === 'number' && Number.isFinite(mark.pressed) ? { pressed: mark.pressed } : {}),
       ...(typeof mark.asked === 'string' ? { asked: mark.asked } : {}),
@@ -119,8 +122,8 @@ function stageOf(dir: string, db: DatabaseSync, mark: FollowMark, waitForSetup =
       const link = JSON.parse(String(allow || '{}')) as { personId?: string; joinedAs?: string };
       if (link.personId || link.joinedAs === 'employee' || link.joinedAs === 'colleague') continue;
     }
-    const position = JSON.parse(String(value)) as { first?: boolean; retry?: unknown[] } | null;
-    if (position?.first === false && (!position.retry?.length || Number(rounds?.value) >= 3)) return undefined;
+    const position = JSON.parse(String(value)) as { first?: boolean; retry?: unknown[]; partial?: boolean; scan?: unknown } | null;
+    if (position?.first === false && !position.partial && !position.scan && (!position.retry?.length || Number(rounds?.value) >= 3)) return undefined;
   }
   return 'filling';
 }
@@ -163,7 +166,7 @@ export function committedLoad(dir: string, mark: FollowMark): boolean {
 /** A claim is local to this exact add, never just the company or folder. Holding the target's SQLite writer
  * until publication orders it against a position commit, even if the tap came from another runtime. A later
  * last page cannot start work or release the mark until rollback. A dead requester leaves no live claim. */
-export function claimStop(dir: string, key: string, operation: string, write: (mark: FollowMark) => void): 'paused' | { nonce: string; release(): void } | undefined {
+export function claimStop(dir: string, key: string, operation: string, write: (mark: FollowMark) => void, replace?: string): 'paused' | { nonce: string; release(): void } | undefined {
   if (!/^[0-9a-f]{32}$/.test(operation)) return;
   const claim = (db?: DatabaseSync) => {
     const mark = followMarkAt(dir);
@@ -182,8 +185,10 @@ export function claimStop(dir: string, key: string, operation: string, write: (m
           db.prepare('SELECT 1 FROM devices WHERE self = 0 OR paired_at IS NOT NULL').get()) return;
       // No company here yet, so no signed goodbye. The other PC may already have registered us.
       // Retire this operation under the same writer as applyGrant; only a fresh tap can use the place.
-      if (stage === 'asking' && mayHavePlace(mark)) {
+      if (replace && (stage !== 'asking' || !mark.person || mark.person !== replace)) return;
+      if (stage === 'asking' && mayHavePlace(mark) && !replace) {
         delete mark.operation;
+        if (mark.person) delete mark.pressed;
         write(mark);
         return 'paused' as const;
       }

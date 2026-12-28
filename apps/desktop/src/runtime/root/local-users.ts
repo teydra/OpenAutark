@@ -110,6 +110,14 @@ function registration(registry: string, id: string): { file: string; initial?: L
   return { file, initial: profileCard(id, row.name.trim(), row.photo) };
 }
 
+/** A company binding alone can predate local users. A matching reservation, on the other hand,
+ * must have a readable registration before the company can be counted separately. */
+export function registeredProfile(registry: string, id: string): string | null {
+  if (!CREATED.test(id) || !directory(path.join(registry, id))) return null;
+  if (!registration(registry, id)) throw unavailable();
+  return id;
+}
+
 export interface LocalHome {
   profile: LocalProfile;
   companies: CompanyEntry[];

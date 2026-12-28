@@ -22,11 +22,11 @@ function waiting(services: object): PendingCalls<{ device: string }> {
 }
 
 /** Asks the device for its pictures; rejects when none came in time or the caller stopped. */
-export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string; tiles?: LookTile[] }, signal?: AbortSignal): Promise<LookFrame[]> {
-  const { callId, device, seconds, by, tiles } = ask;
+export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string; tiles?: LookTile[]; away?: true }, signal?: AbortSignal): Promise<LookFrame[]> {
+  const { callId, device, seconds, by, tiles, away } = ask;
   const frames = Math.max(1, seconds); // 0: one picture now; n: one a second
   return waiting(services).call<LookFrame[]>(
-    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(tiles ? { tiles } : {}) }),
+    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(tiles ? { tiles } : {}), ...(away ? { away } : {}) }),
     { meta: { device }, deadline: LOOK_WAIT_MS + seconds * 1_000, ...(signal ? { signal } : {}) },
   );
 }

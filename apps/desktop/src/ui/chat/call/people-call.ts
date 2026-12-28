@@ -21,7 +21,7 @@ import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can, session } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
-import { audioChoice, devices, goneFrom } from './audio-devices.ts';
+import { choiceNow, devices, goneFrom } from './audio-devices.ts';
 import { soundArrived } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
@@ -306,13 +306,13 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
     // A newer list must win even if an older list is still waiting for the relay.
     const stale = () => stopped || round !== asked;
     again ||= relinked;
-    rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
+    rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers, audio }) => {
       if (stale()) return;
       if (known.size) {
         const kept = peers.filter((peer) => known.has(peer.id));
         if (kept.length < known.size) apply(me, kept); // drop removed legs without waiting for a relay login
       }
-      answer(me, peers); // only after any old camera recipients have gone
+      answer(me, peers, audio); // only after any old camera recipients have gone
       const update = (late: boolean) => {
         if (stale()) return;
         apply(me, peers, again || late);
@@ -372,7 +372,7 @@ export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, tal
   const changed = () => {
     void leaveGoneDevices({
       talking: () => running.size > 0,
-      gone: async () => goneFrom(await devices(), audioChoice()),
+      gone: async () => goneFrom(await devices(), choiceNow()),
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       usualInput: () => setInput(undefined),
       usualOutput: () => setOutput(undefined),

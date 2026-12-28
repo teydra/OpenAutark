@@ -1,3 +1,4 @@
+// The invited PC hears of the start once and silently; its notice leads to the meeting without opening the microphone.
 // Removing an invitation while the meeting is live: two real app windows on two linked PCs, both in an invite-only
 // meeting with microphone and camera; each shows the other their screen. What arrives and what is captured is read from each window's WebRTC and media.
 // The removed person's app ends the call and lets go of both devices, the organizer's meeting goes on, and leaving it
@@ -87,7 +88,7 @@ async function launch(t, discovery) {
   return { page, client, errors };
 }
 
-for (const order of ['organizer-first', 'together', 'member-first']) test(`one meeting, even after removing a linked member: ${order}`, { timeout: 420_000 }, async (t) => {
+for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test(`one meeting, even after removing a linked member: ${order}`, { timeout: 420_000 }, async (t) => {
   const kim = await launch(t, '127.0.0.6,127.0.0.5');
   const lenas = await launch(t, '127.0.0.5,127.0.0.6');
   const host = kim.client;
@@ -117,7 +118,7 @@ for (const order of ['organizer-first', 'together', 'member-first']) test(`one m
     await page.reload();
     await page.waitForSelector('.shell', { timeout: minute });
   }
-  const { id } = await host.call('chats.create', { title: 'Design review', access: 'restricted', people: [lena.id] });
+  const { id } = await host.call('chats.create', { title: 'Design review', access: 'restricted', people: [lena.id], ...(order === 'ask' ? {} : { roomEntry: 'open' }) });
   await until('the meeting on the invited PC', () => guest.call('chats.get', { id }).then(() => true, () => false), Boolean, 40_000);
 
   const both = [['Kim', kim.page], ['Lena', lenas.page]];
@@ -130,15 +131,39 @@ for (const order of ['organizer-first', 'together', 'member-first']) test(`one m
     await page.locator('.meeting-view .meeting-join').click();
     await page.getByRole('button', { name: 'Leave', exact: true }).waitFor({ timeout: minute });
   };
+  // Whoever is not in hears of the start, once and silently; who starts it does not.
+  for (const client of [host, guest]) await client.call('events.subscribe', { topics: ['system'] });
+  const starts = (client) => client.events.filter((frame) => frame.event === 'notify' && frame.data.title === 'Meeting started · Join').map((frame) => frame.data);
+  const memberFirst = order === 'member-first';
+  const heard = memberFirst ? host : guest;
   let first;
   if (order === 'together') {
     await Promise.all(both.map(([, page]) => join(page)));
   } else {
-    const member = order === 'member-first';
-    await join(member ? lenas.page : kim.page);
-    [first] = await until('the other PC sees the first call', () => running(member ? host : guest), (calls) => calls.length === 1, minute);
-    if (member) assert.deepEqual(await capturing(kim.page), [], 'a reservation is not an open microphone');
-    await join(member ? kim.page : lenas.page);
+    await join(memberFirst ? lenas.page : kim.page);
+    [first] = await until('the other PC sees the first call', () => running(memberFirst ? host : guest), (calls) => calls.length === 1, minute);
+    if (memberFirst) assert.deepEqual(await capturing(kim.page), [], 'a reservation is not an open microphone');
+    const other = memberFirst ? kim.page : lenas.page;
+    await until('the start notice on the other PC', () => starts(heard).length, (count) => count > 0, minute);
+    const [notice] = starts(heard);
+    assert.deepEqual([notice.body, notice.silent, notice.route], ['Design review', true, '#/meeting/' + id]);
+    // Where the notice leads: the meeting with its Join, nothing captured yet.
+    await other.evaluate((route) => { location.hash = route; }, notice.route);
+    await other.locator('.meeting-view .meeting-join').waitFor();
+    await pause(2_000);
+    assert.deepEqual(await capturing(other), []);
+    assert.equal(await other.getByText('Meeting started · Join').count(), 0, 'its toast goes on the meeting screen');
+    await shot(other, '00-invited-from-notice');
+    if (order === 'ask') {
+      const button = (text) => lenas.page.locator('.meeting-view .meeting-join').filter({ hasText: text });
+      await button('Request').click({ timeout: minute });
+      await button('Pending').waitFor({ timeout: minute });
+      const knock = kim.page.locator('.meeting-view .call-knock').filter({ hasText: 'wants to join' });
+      await knock.getByRole('button', { name: 'Let in' }).click({ timeout: minute });
+      await button('Join').waitFor({ timeout: minute });
+      assert.deepEqual(await capturing(lenas.page), [], 'approval alone does not open the microphone');
+    }
+    await join(other);
   }
   const [callId] = await until('one call on the company PC', () => running(host), (calls) => calls.length === 1, minute);
   if (first) assert.equal(callId, first);
@@ -236,5 +261,13 @@ for (const order of ['organizer-first', 'together', 'member-first']) test(`one m
   await kim.page.getByRole('button', { name: 'Leave', exact: true }).click();
   await until('the organizer lets go of microphone and camera', () => capturing(kim.page), (kinds) => kinds.length === 0);
   await until('the last person ends the meeting on the company PC', () => running(host), (calls) => calls.length === 0);
+  t.diagnostic('start notices: ' + JSON.stringify({ kim: starts(host).length, lena: starts(guest).length }));
+  if (order === 'together') {
+    // Who is still on the way in when the other's Join lands may hear of it once; its toast goes on the meeting screen.
+    for (const client of [host, guest]) assert.ok(starts(client).length <= 1, 'never a second notice');
+  } else {
+    assert.equal(starts(heard).length, 1, 'no second notice on a join or a removal');
+    assert.deepEqual(starts(memberFirst ? guest : host), [], 'who started it hears nothing');
+  }
   assert.deepEqual([...kim.errors, ...lenas.errors], []);
 });

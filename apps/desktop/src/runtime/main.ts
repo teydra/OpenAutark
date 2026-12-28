@@ -180,7 +180,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
   if (seeded) firstDirect(s, seeded.id);
   const offDirects = keepArchivedDirects(s);
-  const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
+  const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer), 'logins'); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
   s.texts?.start(); // the text feed: what it brought is settled now, then a look 30 s after the start, every 6 h and before each session
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
@@ -224,7 +224,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
-  const myId = startMyId(s, { demo: options.fakeEngine, ...options.myId });
+  const myId = startMyId(s, { identity: core.identity, demo: options.fakeEngine, ...options.myId });
   // The peer listener (re)opened: linked PCs may reach this PC again – dial them now.
   const offPeerOpened = network.peer.onOpened(() => core.mesh.reconnect());
   core.catalog.start();

@@ -14,8 +14,8 @@ a written record afterwards. They live on the Meetings page.
 ## Show these
 
 - **A meeting room of their own.** A named room for everyone in the company or only for the people and agents they
-  pick, on request with a Meet, Teams or Zoom link. Try: Meetings › "Create meeting". Sending a link to anyone stays
-  their move.
+  pick, on request with a Meet, Teams or Zoom link. Try: Meetings › "New" beside "Company" or
+  "Yours". Sending a link to anyone stays their move.
 - **I come into the meeting.** I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
   meeting: "Come into the meeting and tell me what's open today." I: `call.invite`, `call.leave`; "step back" keeps me
   listening in the background.

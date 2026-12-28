@@ -10,11 +10,15 @@ import { settings } from '../lib/store.ts';
 import { people } from '../lib/people.ts';
 import { withSelf } from '../lib/self-identity.ts';
 
+/** Every space the session may see, archived ones too: their agents and person scopes keep the id. */
 export const spaces = signal<Space[]>([]);
 let wired = false;
 
+/** The spaces a person still chooses from: an archived one leaves every list. */
+export const activeSpaces = (): Space[] => spaces.value.filter((space) => space.archivedAt === undefined).sort((a, b) => a.sort - b.sort || a.createdAt - b.createdAt);
+
 function load(): void {
-  rpc.call('spaces.list').then((list) => { spaces.value = list; }).catch(() => undefined);
+  rpc.call('spaces.list', { includeArchived: true }).then((list) => { spaces.value = list; }).catch(() => undefined);
 }
 
 /** Loads spaces where allowed and keeps them fresh (idempotent). */

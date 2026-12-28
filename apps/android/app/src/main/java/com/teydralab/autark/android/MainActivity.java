@@ -1426,7 +1426,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onStart();
         if (myId != null) optional(() -> Start.hold(this, Start.PAGE, app -> CompanyLink.companies(app).size(), MyIdNotice.at(getApplicationContext()))); // My ID, off: person/Start
     }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (!isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); if (myId != null && !isChangingConfigurations()) optional(() -> Start.let(Start.PAGE)); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }

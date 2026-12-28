@@ -5,8 +5,8 @@
 // there is the new-tab page) or one of the app's own panels: the Tasks page, Activity, a chat's Notes, a Media item or the
 // library, a chat's Video work, this PC's Screen, an agent's own browser (which brings its own toolbar in the address row's
 // place), a file or folder by its path, a view from <data>/pages, a website running on another PC (RemoteWebTab.tsx,
-// B-076: its live picture, with its own toolbar in the address row's place). Its parts read the space from SpaceContext
-// (space.ts); only the shown tab exists: a panel mounts when shown and a website's native page lives by main's rules.
+// B-076: its live picture, with its own toolbar in the address row's place). Under the page stands Moonwalk's strip
+// (MoonBar.tsx: a job for this tab, and who works in it now). Its parts read the space from SpaceContext (space.ts); only the shown tab exists: a panel mounts when shown and a website's native page lives by main's rules.
 // The phone shows its PC's spaces (phone-tabs.ts); a PWA without them has no browser: app tabs still show, and an
 // empty surface says so.
 // Owns: which tab is shown and the surface's parts. Never: tab logic (pages.ts) or page content.
@@ -25,6 +25,8 @@ import { FolderView } from './FolderView.tsx';
 import { fullView } from './full-view.ts';
 import { MediaLibrary } from './MediaLibrary.tsx';
 import { MediaView } from './MediaView.tsx';
+import { MoonBar, MoonButton } from './MoonBar.tsx';
+import { moonTabOf } from './moonwalk.ts';
 import { NotesView } from './NotesView.tsx';
 import { PageView } from './PageView.tsx';
 import { userPagesLoad } from './user-pages.ts';
@@ -58,7 +60,8 @@ function AppTabView(props: { entry: AppEntry }) {
   if (entry.kind === 'remote') {
     return (
       <div class="workspace-body tab-browser remote-browser" role="region" aria-label="Website on another PC">
-        <RemoteWebTab key={entry.id} device={entry.device} tab={entry.tab} url={entry.url} title={entry.title} trail={<PaneMenu id={entry.id} />} />
+        <RemoteWebTab key={entry.id} device={entry.device} tab={entry.tab} url={entry.url} title={entry.title}
+          trail={<>{moonTabOf(entry) && <MoonButton entry={entry} />}<PaneMenu id={entry.id} /></>} />
       </div>
     );
   }
@@ -90,6 +93,7 @@ export function WorkspacePane(props: { space: string }) {
         <TabStrip tabs={tabInfosOf(space)} shown={id} />
         {!own && <BrowserHeader id={id} />}
         <Boundary key={id}>{isAppTab(entry) ? <AppTabView entry={entry} /> : phone && !listed ? <div class="browser-body" /> : <BrowserPage id={id} />}</Boundary>
+        <MoonBar entry={entry} />
       </div>
     </SpaceContext.Provider>
   );

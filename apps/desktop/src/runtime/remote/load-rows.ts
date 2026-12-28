@@ -2,6 +2,7 @@
 // last list of offers from another PC. Only an unfinished folder can be stopped; look again after every wait.
 // Owns: these local rows and Stop under the add's lock. Never: decides who may tap, or removes a finished company.
 
+import { statfsSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { claimStop, committedLoad, followMarkAt, mayHavePlace } from '../../host/company-loading.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
@@ -34,7 +35,7 @@ function loads(app: App) {
     const dir = companyFolder(app, id)!;
     const mark = followMarkAt(dir);
     if (!mark) return [];
-    const retryHint = loading === 'asking' && mark.asked && mark.from !== here?.folder ? retryFrom(mark.from) : undefined;
+    const retryHint = !mark.person && loading === 'asking' && mark.asked && mark.from !== here?.folder ? retryFrom(mark.from) : undefined;
     return [{ id, dir, label, loading, mark, current, retryHint }];
   });
 }
@@ -52,6 +53,14 @@ const token = ({ mark, dir, loading }: ReturnType<typeof loads>[number]) =>
   mark.operation && !mark.stop && (!mark.recover || (loading === 'filling' && committedLoad(dir, mark)))
   ? createHash('sha256').update(session).update(mark.operation).digest('hex') : undefined;
 
+// A hint only: never prevent a pull on the basis of a free-space estimate.
+function noRoom(dir: string): boolean {
+  try {
+    const { bavail, bsize } = statfsSync(dir);
+    return bavail * bsize < 2 * 1024 ** 3;
+  } catch { return false; }
+}
+
 export function loadRows(app: App, offered: Offer[], there: Offer[] = [], fromPeer?: (key: string, peer: string) => Offer | undefined): Offer[] {
   const rows = new Map(offered.map((row) => [row.key, row]));
   for (const row of loads(app)) {
@@ -59,14 +68,15 @@ export function loadRows(app: App, offered: Offer[], there: Offer[] = [], fromPe
     const { key } = mark;
     const adding = app.companies && heldSince(lockOf(app.companies.dir, key));
     const named = rows.get(key) ?? there.find((item) => item.key === key);
-    const peer = loading === 'asking' && mark.asked;
+    const peer = !mark.person && loading === 'asking' && mark.asked;
     const original = peer ? fromPeer?.(key, peer) : named;
-    const retryHint = row.retryHint ?? (peer && fromPeer && !original ? 'The PC you asked is not offering this company now.'
+    const retryHint = mark.person ? undefined : row.retryHint ?? (peer && fromPeer && !original ? 'The PC you asked is not offering this company now.'
       : loading === 'asking' && original?.ask && (peer || mayHavePlace(mark)) ? 'Your other PC needs to finish the earlier request first.' : undefined);
     const offer = !row.retryHint && original ? original : { key, name: named?.name ?? label, icon: named?.icon, on: '', off: true as const };
     const operation = token(row);
     rows.set(key, { ...offer, ...(adding !== undefined ? { adding } : {}),
-      load: { id, stage: loading, ...(operation ? { operation } : {}), ...(retryHint ? { retryHint } : {}) } });
+      load: { id, stage: loading, ...(mark.person ? { person: true as const } : {}),
+        ...(mark.person && loading === 'filling' && noRoom(row.dir) ? { full: true as const } : {}), ...(operation ? { operation } : {}), ...(retryHint ? { retryHint } : {}) } });
   }
   return [...rows.values()];
 }

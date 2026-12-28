@@ -9,6 +9,7 @@ import com.teydralab.autark.android.relay.PageLink;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -67,11 +68,11 @@ final class NoticeLine {
         end.accept(outcome);
     }
 
-    static void send(PageLink.Pinned wire, String chatRef, String text, Deadline deadline, Consumer<End> end) {
-        new NoticeLine(wire, end).start(chatRef, text, deadline);
+    static void send(PageLink.Pinned wire, String chatRef, String roomPublished, String text, Deadline deadline, Consumer<End> end) {
+        new NoticeLine(wire, end).start(chatRef, roomPublished, text, deadline);
     }
 
-    private synchronized void start(String ref, String text, Deadline deadline) {
+    private synchronized void start(String ref, String roomPublished, String text, Deadline deadline) {
         disarm = deadline.arm(this::timeout);
         if (ref == null || ref.trim().isEmpty()) { finish(End.NOT_SENT); return; }
         ask("chats.list", Json.map("chatRef", ref), (rows, code) -> {
@@ -81,8 +82,13 @@ final class NoticeLine {
                 finish(End.NOT_SENT);
                 return;
             }
+            // The chat number can move, but the reply is only for the audience on the displayed notice.
+            // Compare here; send that original value so the PC can check again if sharing races the send.
+            Object current = row.get("settings") instanceof Map<?, ?> settings ? settings.get("roomPublished") : null;
+            if (!Objects.equals(roomPublished, current)) { finish(End.NOT_SENT); return; }
             Map<String, Object> line = Json.map("conversationId", id, "chatRef", ref, "body", text,
                     "clientId", "msg_" + UUID.randomUUID().toString().replace("-", ""));
+            if (roomPublished != null) line.put("roomPublished", roomPublished);
             ask("messages.send", line, (result, refused) -> finish(end(refused)));
         });
     }

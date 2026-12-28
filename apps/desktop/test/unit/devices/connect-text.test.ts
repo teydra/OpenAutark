@@ -10,14 +10,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, deviceFacts, deviceState, folderHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, typedDigits, versionsHint, wholeCode, wrongCodeLine,
-  COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
+  acceptDeviceLine, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
+  ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
+import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from '../../../src/ui/settings/folder-text.ts';
 import { NOT_ACCEPTED } from '../../../src/runtime/remote/join-parts.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FolderMember, FolderVersion } from '../../../src/shared/model/folders.ts';
 import { luhnDigit, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
+import { isPersonNumber } from '../../../src/shared/person/proof.ts';
+import { SCAN_START } from '../../../src/shared/person/scan-code.ts';
 
 const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
 const KEY = 'WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI'; // a company key as a certificate names it
@@ -46,6 +49,27 @@ test('"Enter a code": a whole code only with its check digit – a typo is said 
   assert.equal(readCode(typo).problem, 'A digit is off – check the code');
   assert.match(readCode('Tower').problem ?? '', /9 digits/, 'no address any more');
   assert.match(ENTER_CODE_HINT, /Company ID.*My ID/);
+});
+
+// 26.12.2026: once My ID stands in the profile menu, the fields speak of the company's codes alone. Only what leads there names
+// it: the line under Add a device (ADD_OWN_HINT), and the answer to a My ID typed as a company's code.
+test('with My ID in the profile menu the code fields speak of the company alone, read the same codes, and send a typed My ID to that menu', () => {
+  const STATUSES = ['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const;
+  const lines = STATUSES.flatMap((status) => (['company', 'personal', undefined] as const).map((kind) => joinLine(out(status, kind ? { kind } : {}), true)));
+  const texts = [
+    enterCodeHint(true), findCodeHint(true), teamAddHelp(true), ownPhoneHint(true), COMPANY_ID_HINT,
+    ...lines.flatMap(({ title, hint }) => [title, hint]), ...[typo, 'Tower', `${SCAN_START}x`].map((typed) => readCode(typed, true).problem),
+  ];
+  for (const text of texts) assert.doesNotMatch(text ?? '', /My ID/i, text);
+  for (const typed of ['', '482 913', CODE, groupDigits(CODE), `https://openautark.com/pair/#${CODE}`, typo, 'Tower']) assert.deepEqual(readCode(typed, true), readCode(typed), typed);
+  const mine = [...'0123456789'].map((last) => CODE.slice(0, 8) + last).find(isPersonNumber)!;
+  for (const typed of [mine, groupDigits(mine)]) {
+    assert.deepEqual(readCode(typed, true), { problem: 'This is a My ID, not the code of a company. Use it under My ID in the profile menu.' });
+    assert.deepEqual(readCode(typed), { problem: 'A digit is off – check the code' }, 'until then as today');
+  }
+  // Until then every word is today's.
+  assert.deepEqual([enterCodeHint(false), findCodeHint(false), teamAddHelp(false), ownPhoneHint(false)], [ENTER_CODE_HINT, FIND_CODE_HINT, TEAM_ADD_HELP, OWN_PHONE_HINT]);
+  assert.equal(OWN_PHONE_HINT, 'Your own phone? Decline and scan My ID on it instead – it then uses your account.');
 });
 
 test('the ID rows: what the code is for, and how other devices find this one', () => {
@@ -160,7 +184,7 @@ test('a join code row: open until, used, expired, revoked, wrong tries – never
 
 test('no join text names one device "the PC" or "your PC"', () => {
   const texts = [
-    ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT, joinCodeHint(true), joinCodeHint(false), JOIN_MADE_HINT,
+    ADD_OWN_HINT, ADD_PERSON_HINT, ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT, joinCodeHint(true), joinCodeHint(false), JOIN_MADE_HINT,
     ...(['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const).flatMap((status) => {
       const line = joinLine(out(status, { kind: 'company' }));
       return [line.title, line.hint];

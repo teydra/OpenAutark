@@ -10,12 +10,15 @@ import type { SecretGroup, SecretGroupInput, SecretGroupSaved, SecretInfo } from
 import type { Device } from '../../shared/model/devices.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { FileRef } from '../../shared/model/system.ts';
+import type { SpendList } from '../../shared/model/security.ts';
 
 // ------------------------------------------------------------------ money
 
 /** The cost journal (spend/ledger.ts): model cost and other bookings, read for display only (spend.list). */
 export interface SpendLedger {
-  record(input: { agentId: string; amount: number; currency: string; kind: 'tokens' | 'purchase' | 'subscription' | 'ads' | 'other'; ref?: string }): void;
+  record(input: { agentId: string; amount: number; currency: string; kind: 'tokens' | 'purchase' | 'subscription' | 'ads' | 'other'; ref?: string; taskId?: string }): void;
+  /** What was bought, newest first, with a sum per currency; a model's own cost (kind 'tokens') is no purchase. */
+  list(): SpendList;
 }
 
 export interface SecretService {
@@ -177,6 +180,8 @@ export interface NotificationInput {
   buttons?: string[];
   /** A to-do that may not wait for the morning (its priority high or urgent, or a call waits on it): quiet hours never hold it. */
   urgent?: boolean;
+  /** Shown without sound or vibration on every device, whatever the owner's Sound setting says. */
+  silent?: boolean;
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another

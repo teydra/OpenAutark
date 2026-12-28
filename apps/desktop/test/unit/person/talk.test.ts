@@ -64,6 +64,31 @@ function gates() {
 const answers = (sent: Message[]) => sent.filter(({ t }) => t === 'answer').map(({ id, b, no }) => no === undefined ? [id, b] : [id, { no }]);
 const BAD = { code: 'bad_request' };
 
+test('the challenge is made only after both introductions, stays on one line and changes with the next', async () => {
+  const { open, kinds } = here(B);
+  const a = open(B);
+  assert.equal(a.line.companyNonce(), undefined);
+  a.line.tell();
+  assert.equal(a.line.companyNonce(), undefined);
+  a.says({ t: 'have', v: 1, h: SAME });
+  const challenge = a.line.companyNonce();
+  assert.equal(challenge?.length, 22);
+  assert.equal(a.line.companyNonce(), challenge);
+  let deliveries = 0;
+  kinds.on('companies', () => { deliveries++; });
+  a.says({ t: 'companies', v: 1, b: {} });
+  a.ends();
+  const b = open(B);
+  b.line.tell();
+  b.says(LIST);
+  await settle();
+  assert.equal(deliveries, 0, 'a message still waiting on the old line cannot introduce the new one');
+  assert.equal(b.line.companyNonce()?.length, 22);
+  assert.notEqual(b.line.companyNonce(), challenge);
+  b.line.close();
+  assert.equal(b.line.companyNonce(), undefined);
+});
+
 test('the words of the line itself are no kind for a caller, and a kind has one handler', async () => {
   const { kinds, talk, open } = here(B);
   const b = open(B);
@@ -405,6 +430,31 @@ test('several rounds within a minute ask once and have the same news', async () 
   time.run(1);
   void talk.refresh(5_000);
   assert.deepEqual([pings(b.sent).length, pings(c.sent).length], [2, 2]);
+});
+
+test('an ask that has to count from now asks again within the minute, and only what is said after it counts', async () => {
+  const { time, talk, open } = here(B);
+  const b = open(B);
+  const pong = (at: number) => b.says({ t: 'pong', v: 1, n: pings(b.sent)[at]!.n, h: SAME });
+  const first = sofar(talk.refresh(5_000));
+  pong(0);
+  await settle();
+  assert.deepEqual(first.now, { heard: [B], silent: [] });
+  const again = sofar(talk.refresh(5_000, undefined, true));
+  await settle();
+  assert.deepEqual([again.now, pings(b.sent).length], [undefined, 2]);
+  pong(0);
+  await settle();
+  assert.equal(again.now, undefined); // the word of before is none
+  time.run(5_000);
+  await settle();
+  assert.deepEqual(again.now, { heard: [], silent: [B] });
+  // Whoever waits already is answered with it.
+  time.run(HELD_MS);
+  const [waits, now] = [sofar(talk.refresh(5_000)), sofar(talk.refresh(5_000, undefined, true))];
+  pong(3);
+  await settle();
+  assert.deepEqual([waits.now, now.now, time.waiting()], [{ heard: [B], silent: [] }, { heard: [B], silent: [] }, 0]);
 });
 
 test('the device on whose account it is asked is left out, and with nobody else there is nothing to wait for', async () => {

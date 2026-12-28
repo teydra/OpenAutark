@@ -9,15 +9,31 @@ import assert from 'node:assert/strict';
 
 const globals = globalThis as Record<string, unknown>;
 globals.window = { workforce: { platform: 'win32', connect: () => Promise.reject(new Error('not in this test')) }, addEventListener: () => undefined, removeEventListener: () => undefined };
+// The app's own window, by its address: only that one has a port to this PC's runtime.
+Object.assign(globals.window as object, { top: globals.window, location: { protocol: 'app:', host: 'app' } });
 
 const { platform } = await import('../../../src/ui/lib/platform.ts');
-const { rpc } = await import('../../../src/ui/lib/rpc.ts');
+const { desktopPort, rpc } = await import('../../../src/ui/lib/rpc.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 const { settings } = await import('../../../src/ui/lib/store.ts');
-const { addOffer, canAdd, lookForOffers, offerLine, offerRows, offersHere, offerSteps, stopOffer, takeOffers } = await import('../../../src/ui/settings/company-offers.ts');
+const { addOffer, menuRows, canAdd, lookForOffers, offerLine, offerRows, offersHere, offerSteps, stopOffer, takeOffers } = await import('../../../src/ui/settings/company-offers.ts');
 
 const LAB = { key: 'a', name: 'North Star', on: 'Kitchen PC' };
 const CODE = '000000000';
+
+test('off leaves the menu alone; on puts the person line first, once, and its tap never uses a company offer', async () => {
+  const old = [{ ...LAB, key: 'b' }, LAB];
+  const own = [{ ...LAB, on: 'Office PC' }];
+  assert.equal(menuRows(old, own, false), old);
+  assert.equal(menuRows(undefined, own, false), undefined);
+  const rows = menuRows(old, own, true)!;
+  assert.deepEqual(rows, [{ ...own[0], own: true }, old[0]]);
+  assert.equal(canAdd(rows[0]!, undefined), false);
+  assert.equal(offerLine(rows[0]!, undefined), 'On Office PC');
+  const calls = answer({});
+  await addOffer(rows[0]!);
+  assert.deepEqual(calls, []);
+});
 
 /** The runtime's answers for one test; every call is kept. */
 function answer(answers: Record<string, unknown>): { method: string; params: unknown }[] {
@@ -175,4 +191,162 @@ test('the owner\'s window sees them; a session that may not list them does not',
   assert.equal(offersHere(), true);
   session.value = { kind: 'device', allowedMethods: ['companies.list', 'devices.list'] } as unknown as typeof session.value;
   assert.equal(offersHere(), false);
+});
+
+const { myIdOn } = await import('../../../src/ui/shell/my-id/door.ts');
+const { myId } = await import('../../../src/ui/shell/my-id/state.ts');
+const { askForOffer, leaveOffers, missedOffer, openAdded, oldOffer, startOffers, takeOwn } = await import('../../../src/ui/settings/company-offers.ts');
+const { loadedText, loadStep, missedText, olderText, warningText, OTHER_USER, NOT_ADDED } = await import('../../../src/ui/settings/company-load.ts');
+
+const own = { ...LAB, own: true as const, on: 'Office PC' };
+/** This PC is in a My ID, and its window holds one open connection: only over that one does My ID take a press. */
+function withId(t: import('node:test').TestContext) {
+  const status = rpc.status.peek();
+  myIdOn.value = true;
+  myId.value = { is: 'in' } as never;
+  desktopPort!.value = Symbol();
+  rpc.status.value = 'open';
+  t.after(() => { myIdOn.value = false; myId.value = null; desktopPort!.value = null; rpc.status.value = status; });
+}
+
+test('with My ID, the button uses the person line only, even after an error', async (t) => {
+  withId(t);
+  const responses = { 'companies.offers': { offers: [] }, 'myId.load': new Error('mistake') as unknown };
+  const calls = answer(responses);
+  await addOffer(own);
+  assert.equal(offerLine(own, offerSteps.peek().get('a')), NOT_ADDED);
+  assert.equal(canAdd(own, offerSteps.peek().get('a')), true);
+  responses['myId.load'] = new Error(OTHER_USER);
+  await addOffer(own);
+  assert.equal(offerLine(own, offerSteps.peek().get('a')), OTHER_USER);
+  assert.equal(canAdd(own, offerSteps.peek().get('a')), false);
+  await addOffer(own);
+  assert.deepEqual(tapped(calls).map(({ method }) => method), ['myId.load', 'myId.load']);
+  offerSteps.value = new Map();
+  responses['myId.load'] = { ok: true, id: 'company-test' };
+  await addOffer(own);
+  assert.equal(offerLine(own, offerSteps.peek().get('a')), 'North Star is on this device now.');
+  assert.equal(canAdd(own, offerSteps.peek().get('a')), false);
+  assert.equal(tapped(calls)[2].method, 'myId.load');
+  assert.equal(oldOffer(LAB), true);
+  assert.equal(offerLine(LAB, undefined), 'Update Autark on Kitchen PC to add North Star with one tap.');
+  myId.value = { is: 'out' } as never;
+  assert.equal(canAdd(own, undefined), false);
+  assert.deepEqual(menuRows([{ ...LAB, load: { id: 'company-test', stage: 'asking', person: true } }], [], true), []);
+});
+
+test('one tile: online, offline, deleted, asking, still asking, loading and out of space', (t) => {
+  withId(t);
+  const load = { id: 'company-test', stage: 'filling' as const, person: true as const };
+  const both = { ...own, also: ['Kitchen PC'] };
+  assert.equal(offerLine(both, undefined), 'On Office PC and Kitchen PC');
+  assert.equal(offerLine({ ...both, also: ['Kitchen PC', 'S23'] }, undefined), 'On Office PC, Kitchen PC and S23');
+  assert.equal(offerLine({ ...both, off: true }, undefined), 'Office PC and Kitchen PC are offline. Turn on one of them to add North Star.');
+  assert.equal(offerLine({ ...both, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');
+  assert.equal(offerLine({ ...both, load }, undefined), 'North Star is coming from Office PC. You can go on working.');
+  assert.equal(offerLine({ ...both, load, off: true }, undefined), 'Loading waits. Turn on Office PC or Kitchen PC and it goes on by itself.');
+  assert.equal(offerLine({ ...both, load: { ...load, stage: 'asking' }, off: true }, undefined), 'Office PC and Kitchen PC are offline. Turn on one of them to add North Star.');
+  assert.equal(canAdd({ ...own, off: true }, undefined), false);
+  assert.equal(offerLine({ ...own, off: true }, undefined), 'Office PC is offline. Turn it on to add North Star.');
+  assert.equal(offerLine({ ...own, again: true }, undefined), 'You deleted it from this device');
+  assert.match(offerLine({ ...own, again: true }, { at: 'window', on: 'Office PC' }), /Type it on Office PC/, 'what to do now goes before what was');
+  assert.equal(offerLine({ ...own, adding: 19_999 }, undefined), 'Adding it to this device…');
+  assert.equal(offerLine({ ...own, adding: 20_000 }, undefined), 'Still adding it. Office PC is opening North Star. This can take a few minutes.');
+  assert.equal(offerLine({ ...own, load }, undefined), 'North Star is coming from Office PC. You can go on working.');
+  assert.equal(offerLine({ ...own, load, off: true }, undefined), 'Loading waits. Turn on Office PC and it goes on by itself.');
+  assert.equal(offerLine({ ...own, load: { ...load, full: true } }, undefined), 'There is not enough room on this device. Free 2 GB and it goes on by itself.');
+  assert.equal(canAdd({ ...own, load }, undefined), false);
+});
+
+test('Stop stays with the load it belongs to: one from before My ID keeps its own row, one by My ID stops over it', async (t) => {
+  withId(t);
+  const operation = 'a'.repeat(64);
+  const older = { ...LAB, load: { id: 'company-9', stage: 'filling' as const, operation } };
+  const other = { ...LAB, key: 'b', name: 'South Star' };
+  const rows = menuRows([older], [{ ...LAB, on: 'Office PC' }, other], true)!;
+  assert.deepEqual(rows, [{ ...other, own: true }, older], 'the same company once, with the row that can stop it');
+  const calls = answer({ 'myId.stopLoad': {}, 'companies.offers': { offers: [] } });
+  await stopOffer(older);
+  const mine = { ...own, load: { ...older.load, person: true as const } };
+  offerSteps.value = new Map([['a', { at: 'failed', text: 'earlier' }]]);
+  await stopOffer(mine);
+  assert.equal(offerSteps.peek().has('a'), false);
+  const stop = { method: 'myId.stopLoad', params: { id: 'company-9', key: 'a', operation } };
+  assert.deepEqual(tapped(calls), [stop, stop]);
+  assert.deepEqual(menuRows([mine], [], true), [], 'a load by My ID is never shown by the older list');
+});
+
+test('a refusal says why; joining is a second press except for Accept', async (t) => {
+  withId(t);
+  const reasons = [
+    ['removed', 'Removed on 23 Dec. Somebody in North Star has to let it in again.'],
+    ['below', 'S23 let this device in and was removed from North Star. Press Remove for S23 on Office PC, or ask to join.'],
+    ['rights', 'Office PC may not add devices to North Star.'],
+    ['claim', 'Office PC has a question about this device. Press "It is mine" there.'],
+    ['gone', 'Office PC does not have North Star any more.'],
+    ['accept', 'The window that just opened shows a code. Type it on Office PC, in Settings › Devices, and press Accept.'],
+  ];
+  for (const [reason, text] of reasons) {
+    const calls = answer({ 'myId.load': { reason, on: own.on, above: 'S23', at: new Date(2026, 11, 23).getTime(), code: CODE },
+      'companies.offers': { offers: [] }, 'companies.list': { companies: [] }, 'profiles.createCompany': {} });
+    takeOwn([{ ...LAB, on: own.on }]);
+    await addOffer(own);
+    const step = offerSteps.peek().get(own.key);
+    assert.equal(offerLine(own, step), text);
+    const joins = () => calls.filter(({ method }) => method === 'profiles.createCompany').length;
+    assert.equal(joins(), reason === 'accept' ? 1 : 0);
+    await askForOffer(own);
+    assert.equal(joins(), ['gone', 'claim'].includes(reason) ? 0 : 1);
+    assert.ok(!calls.some(({ method }) => method === 'companies.addHere'));
+  }
+  assert.equal(offerLine(own, loadStep(own.name, { reason: 'future', on: '' } as never)), NOT_ADDED);
+});
+
+test('the menu closes on the way: what a company of My ID still has to say is there at the next opening, until My ID lists it no more', async (t) => {
+  withId(t);
+  t.after(() => takeOwn([]));
+  const offers = { 'companies.offers': { offers: [] }, 'companies.list': { companies: [] }, 'profiles.createCompany': {} };
+  for (const [reason, at] of [['accept', 'window'], ['rights', 'failed']] as const) {
+    answer({ ...offers, 'myId.load': { reason, on: own.on, code: CODE } });
+    takeOwn([{ ...LAB, on: own.on }]);
+    const tap = addOffer(own);
+    takeOwn();
+    await tap;
+    takeOffers([]);
+    assert.equal(offerSteps.peek().get(own.key)?.at, at);
+    assert.equal(missedOffer(), own.key);
+    startOffers();
+    const shown = offerSteps.peek().get(own.key);
+    assert.equal(shown?.at, at);
+    assert.match(offerLine(own, shown)!, reason === 'accept' ? /Type it on Office PC, in Settings › Devices, and press Accept/ : /./);
+    leaveOffers();
+    startOffers();
+    assert.equal(offerSteps.peek().has(own.key), false, 'it was seen');
+    leaveOffers();
+  }
+  offerSteps.value = new Map([[own.key, { at: 'window', on: own.on }]]);
+  takeOwn([]);
+  takeOffers([]);
+  assert.equal(offerSteps.peek().has(own.key), false, 'it is in, or nobody has it any more');
+  assert.equal(missedOffer(), undefined);
+});
+
+test('Show opens the speaking window, even the first one; receipts name who pressed', async (t) => {
+  withId(t);
+  const calls = answer({ 'myId.load': { reason: 'window', company: null }, 'companies.offers': { offers: [] } });
+  await addOffer(own);
+  const state = offerSteps.peek().get('a');
+  assert.equal(offerLine(own, state), 'Another window of Autark on this PC holds your My ID. Open it there.');
+  assert.ok(state?.at === 'elsewhere');
+  await openAdded(state.company);
+  assert.deepEqual(tapped(calls)[1], { method: 'companies.open', params: { id: null } });
+  const one = { name: 'S23', company: own.name, on: own.on, silent: [LAB.on] } as never;
+  assert.equal(loadedText(one), 'S23 loaded North Star');
+  assert.equal(loadedText(Object.assign({}, one, { agent: 'Manager' })), 'S23 loaded North Star. Manager pressed it.');
+  const open = Object.assign({}, one, { unconfirmed: true });
+  assert.equal(loadedText(open), 'S23 was given North Star and has not confirmed it yet.');
+  assert.equal(loadedText(Object.assign({}, open, { agent: 'Manager' })), 'S23 was given North Star and has not confirmed it yet. Manager pressed it.');
+  assert.deepEqual(missedText(one), ['Kitchen PC was off, so Office PC could not ask it.']);
+  assert.equal(olderText(LAB.on), 'Kitchen PC has an older Autark. Update it to see its companies here.');
+  assert.equal(warningText('Phone', 'S23'), 'Phone says that S23 was removed. Is S23 yours?');
 });

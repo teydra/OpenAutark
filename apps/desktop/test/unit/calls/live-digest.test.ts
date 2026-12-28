@@ -76,6 +76,8 @@ test('a late item of a run that is over counts for nothing: the line is the runn
   assert.match(doing(), /^Ava: working \d+s · step 0$/);
   item('tool_call', 'shell.exec', { callId: 'c2', args: JSON.stringify({ command: 'git status' }) });
   assert.match(doing(), /step 1 · now: running "git status"$/);
+  item('tool_call', 'shell.exec', { callId: 'c2', args: JSON.stringify({ command: 'git status' }) });
+  assert.match(doing(), /step 1 · now: /, 'a call that says anew what it does is still one step');
 });
 test('a turn held at the memory gate: the card says it waits, the voice hears it once after the grace – not "working 0s · step 0" and silence', () => {
   const s = liveSetup();

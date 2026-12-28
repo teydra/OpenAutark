@@ -88,6 +88,7 @@ function area() {
   const root = body.appendChild(new Node('div'));
   const { h, render, signal, Panel, PanelActions, PanelHost, Menu, panelOpen, layers } = context.page;
   const open: string[] = [];
+  const requests = new Map<string, object>();
   /** Two views that keep their own state, as search and the panel its entry opens do. */
   const search = signal(false);
   const found = signal(false);
@@ -97,7 +98,7 @@ function area() {
   const View = ({ of, title }: { of: { value: boolean }; title: string }) => h(Panel, { open: of.value, title, onClose: () => { of.value = false; } });
   const show = () => render(h('div', null,
     h(PanelHost, null), h(View, { of: search, title: 'Search' }), h(View, { of: found, title: 'Found' }), h(Rows, null),
-    ...open.map((title) => h(Panel, { key: title, open: true, title, width: title === 'Wide' ? 720 : undefined,
+    ...open.map((title) => h(Panel, { key: title, open: true, title, raiseOn: requests.get(title), width: title === 'Wide' ? 720 : undefined,
       onClose: () => { open.splice(open.indexOf(title), 1); show(); } },
       h('p', null, `body of ${title}`), h(PanelActions, null, h('button', null, `Save ${title}`)))),
   ), root);
@@ -110,6 +111,7 @@ function area() {
     host: () => root.having('panel-host')[0]!,
     titles: () => root.having('panel-view').map((panel) => panel.attributes['aria-label']),
     async openPanel(title: string) { open.push(title); show(); await settle(); },
+    async showAgain(title: string) { requests.set(title, {}); show(); await settle(); },
     /** As a browser sends it: the capturing listeners first, and none after one that keeps the key. */
     async escape() {
       let kept = false;
@@ -149,6 +151,26 @@ test('a form\u2019s buttons sit in the panel\u2019s foot, and a wide panel widen
   assert.doesNotMatch(page.host().attributes.class ?? '', /wide/);
   await page.openPanel('Wide');
   assert.match(page.host().attributes.class ?? '', /wide/);
+});
+
+test('asking again brings that same panel and its footer forward; Back closes it and restores the new opener', async () => {
+  const page = area();
+  await settle();
+  await page.openPanel('Wide');
+  const first = page.host().having('panel-view')[0]!;
+  await page.openPanel('Second');
+  const field = page.field();
+  field.focus();
+  await page.showAgain('Wide');
+  assert.deepEqual(page.titles(), ['Second', 'Wide']);
+  assert.equal(page.host().having('panel-view')[1], first);
+  assert.match(first.having('dialog-footer')[0]!.textContent, /Save Wide/);
+  assert.match(page.host().attributes.class ?? '', /wide/);
+  assert.equal(page.focused(), 'Wide');
+  await page.back();
+  assert.deepEqual(page.titles(), ['Second']);
+  assert.equal(Node.focused, field);
+  assert.doesNotMatch(page.host().attributes.class ?? '', /wide/);
 });
 
 test('the focus goes back to where it was, also when the panel was opened from search', async () => {

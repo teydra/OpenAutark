@@ -13,10 +13,37 @@
 // Owns: the held words, which session the running answer is on, and asking the device for a mouth. Never: a session's life
 // (voice-calls.ts), who speaks (CallAgentState.speaking) or the floor's rules (floor/arbiter.ts).
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { FLOOR_BID_TTL_MS } from '../../../shared/model/call-floor.ts';
-import { MAX_MOUTHS, MOUTH, SHARED_VOICE, type MouthControl } from '../../../shared/model/call-live.ts';
+import { MAX_MOUTHS, MOUTH, SHARED_VOICE, type CallLiveHub, type CallLiveState, type MouthControl } from '../../../shared/model/call-live.ts';
 import { quiet } from '../call-row.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
+
+/** A device's offer may arrive after Leave, or the agent may leave while its engine opens.
+ * Drop the pending place on the role change itself (even a quick rejoin is a different seat).
+ * Check once more before attach: an engine may answer despite abort, or before a roster update emits. */
+export function openingMouth(hub: CallLiveHub | undefined, callId: string, agentId: string, here: AbortSignal, cancel: () => void) {
+  if (!hub?.state) return; // no live roster in headless calls
+  const present = (state?: CallLiveState) => state?.state === 'running' && state.agents.some((agent) =>
+    agent.agentId === agentId && (agent.role === 'in' || agent.role === 'listening'));
+  const gone = () => new WorkforceError('conflict', 'This agent is no longer in the call.');
+  if (!present(hub.state(callId))) throw gone();
+  const stop = new AbortController();
+  const signal = AbortSignal.any([here, stop.signal]);
+  const leave = () => {
+    if (stop.signal.aborted) return;
+    stop.abort();
+    cancel();
+  };
+  const release = hub.onChange((state) => {
+    if (state.callId === callId && !present(state)) leave();
+  });
+  const checkSeat = () => {
+    if (!present(hub.state(callId))) leave();
+    if (signal.aborted) throw gone();
+  };
+  return { signal, checkSeat, release };
+}
 
 interface Words { agentId: string; text: string; at: number }
 interface Talk {
@@ -91,6 +118,16 @@ export class CallMouths {
     if (talk?.on !== agentId) return; // it speaks through the shared voice: the engine's barge-in does it
     talk.told.delete(agentId);
     this.shut(entry, agentId);
+  }
+
+  /** A deliberate exit: unlike a lost mouth, no queued word should follow it to the shared voice. */
+  left(entry: LiveEntry, agentId: string): void {
+    const talk = this.talks.get(entry);
+    if (talk) {
+      talk.waiting = talk.waiting.filter((words) => words.agentId !== agentId);
+      talk.told.delete(agentId);
+    }
+    if (entry.voices.has(agentId)) this.shut(entry, agentId);
   }
 
   /** A mouth ended (sick, lost, its slot taken, out of turn): what is still to be said of it goes to the shared voice. */

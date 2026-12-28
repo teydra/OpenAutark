@@ -8,6 +8,10 @@ import type { TaskView } from '../model/tasks.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
+    /** This revision of this watch only. Stopping a watch leaves the task and its other ways to wake alone. */
+    'tasks.stopWatch': { params: { id: string; rev: number; since: number }; result: TaskView };
+    /** The hook's local address, only when the person asks to see it. */
+    'tasks.watchUrl': { params: { id: string; rev: number; since: number }; result: { url: string } };
     /**
      * Pauses this one task: a turn at work on it is stopped, no new part of it starts, and it wakes nobody until it is
      * resumed. Parts already at work finish their piece. Other tasks of the same agent go on.
