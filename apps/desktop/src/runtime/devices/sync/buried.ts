@@ -50,10 +50,12 @@ export function pastOf(db: Db, line: Entry): Past | undefined {
 }
 
 /** An older app of the same person passes over all this and keeps what it has when another thing comes under its number:
- * the removals of the others go ahead of the line, by name, or what was deleted would stay there. */
+ * the removals of the others go ahead of the line, by name, or what was deleted would stay there. Not ahead of a chat that
+ * lives: for an older app a chat deleted stays so, whatever chat comes next. It keeps the one it has until it is updated. */
 export function goneBefore(db: Db, line: Entry): Wire[] {
   const { kind: k, id } = line;
   if (k !== 'tasks' && k !== 'conversations') return [];
+  if (!line.gone && k === 'conversations' && !taskRoom(db, id)) return [];
   const now = line.gone ? removedChat(line) : thingHere(db, k, id);
   return !now ? [] : open(db, k, id).gone.filter((one) => later(line, one) && sameThing(db, k, id, thingOf(k, id, one.h)!, now) === false)
     .map((one) => ({ k, id, ...ver(one), s: null, ...thingOf(k, id, one.h), ...(k === 'tasks' ? { roomRef: null } : {}) })); // without roomRef it takes a task's removal for that of any task
@@ -76,9 +78,10 @@ export type Met = { take?: Ver; drop?: Wire; note: (now: Ver) => void } | 'stays
 /**
  * What an arriving task or chat, or its removal, is to what this PC holds under the number. Undefined: nothing here says
  * they are two things, and the versions decide as ever. `ownPc`: it comes from another PC of this person, which says what
- * it knows; any other says no names, and only what plainly is another thing than the one removed here comes in.
+ * it knows; any other says no names, and only what plainly is another thing than the one removed here comes in. `hears`: it
+ * learns from a line what else had the number. An older app never does: two PCs would go above each other without end.
  */
-export function meet({ db, feed, now, self }: { db: Db; feed: Feed; now: number; self: string }, wire: Wire, ownPc: boolean): Met | undefined {
+export function meet({ db, feed, now, self }: { db: Db; feed: Feed; now: number; self: string }, wire: Wire, ownPc: boolean, hears = false): Met | undefined {
   const { k, id } = wire;
   if ((k !== 'tasks' && k !== 'conversations') || !isStamp(id)) return undefined;
   const line = feed.get(k, id);
@@ -151,6 +154,7 @@ export function meet({ db, feed, now, self }: { db: Db; feed: Feed; now: number;
     const base = line ?? { gone: true, h: of(told, came)!.h, ...ver(of(told, came)!) };
     const was = own(raised, line ?? base);
     if (!grew && !outranked) return 'stays';
+    if (ownPc && !hears && plain && !base.gone) { save(); return 'stays'; } // an older app would go above it again with its removal, and so on
     const v = above();
     feed.put(k, id, { ...v, gone: base.gone, h: base.h });
     save(v, was);
@@ -159,7 +163,7 @@ export function meet({ db, feed, now, self }: { db: Db; feed: Feed; now: number;
   });
   /** What came counts; above what is here and what only this PC knew, or the sender would not hear that again. */
   const take = (drop?: Told): Met => {
-    const v = (ownPc && more) || (line && !later(wire, line)) ? above() : ver(wire);
+    const v = (ownPc && hears && more) || (line && !later(wire, line)) ? above() : ver(wire);
     if (grew && here && !drop) oncemore();
     return { take: v, note: noted(v), ...(drop ? { drop: { k, id, ...ver(drop), s: null, ...thingOf(k, id, drop.h) } } : {}) };
   };

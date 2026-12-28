@@ -45,8 +45,8 @@ function newer(wire: Wire, line: Entry, from: Peer, self: Self): boolean {
   return wire.at !== line.at ? wire.at > line.at : wire.by > line.by;
 }
 
-/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order. */
-export interface Answered { inOrder?: boolean }
+/** What an answer says of its lines (chats-first.ts). `inOrder`: a chat's come in their order. `past`: that PC weighs what a line says of its number's earlier things (buried.ts). */
+export interface Answered { inOrder?: boolean; past?: boolean }
 
 /** Writes the lines of an answer that are newer than what is here; returns those that did not work. The chat list hears of them once, at the end (chat-hold.ts). */
 export async function applyLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, answered: Answered = {}): Promise<Array<[string, string]>> {
@@ -54,7 +54,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   try { return await writeLines(sync, incoming, from, first, answered); } finally { told(); }
 }
 
-async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder }: Answered): Promise<Array<[string, string]>> {
+async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: Peer, first: boolean, { inOrder, past }: Answered): Promise<Array<[string, string]>> {
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
@@ -91,7 +91,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
         if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
       }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
-      const met = from.user.role === 'ceo' ? meet({ db: s.db, feed: sync.feed, now: s.clock.now(), self: self.id }, took.wire, self.user.role === 'ceo' && from.user.n === self.user.n && from.device.kind === 'pc') : undefined;
+      const met = from.user.role === 'ceo' ? meet({ db: s.db, feed: sync.feed, now: s.clock.now(), self: self.id }, took.wire, self.user.role === 'ceo' && from.user.n === self.user.n && from.device.kind === 'pc', past) : undefined;
       if (met === 'again') again = true;
       const counted = typeof met === 'object' && met.take ? { ...met, take: met.take } : undefined;
       if (!counted && differentChat(took.wire)) continue;

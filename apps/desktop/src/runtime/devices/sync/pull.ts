@@ -390,7 +390,7 @@ export class DeviceSync {
         held.push(row);
         return false;
       }) : files.rows;
-      const failed = await this.apply(rows, from, position.first, answered);
+      const failed = await this.apply(rows, from, position.first, { ...answered, past: page.past === true });
       this.exchanged(rows);
       if (!current()) return undefined; // the run after it asks from the saved position
       if (page.rows.some((row) => row?.k === 'devices' || row?.k === ASSIGNED)) keepOne(this);

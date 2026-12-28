@@ -55,8 +55,8 @@ export const sameWho = (said: unknown, here: Who): boolean => Array.isArray(said
 
 /** A request for lines, and its answer. `chats`: how far the asker's chats are; an answer with it brings only chats, and `next` stays; null: no chat is missing. `chatsFirst`: they go ahead of the other lines (chats-first.ts). `past`: the asker weighs what a line says of its number's earlier things (buried.ts). */
 export interface Ask { holding?: boolean; after?: number; epoch?: string; retry?: Array<[string, string]>; who?: Who; deviceUse?: boolean; relist?: boolean; past?: boolean; chats?: ChatsPlace; chatsFirst?: boolean }
-/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). */
-export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null }
+/** `skipped`: unread lines and continuations of a note's links – the asker asks for them again (`retry`). `past`: as in Ask, of the one that answers. */
+export interface Page { scanning?: true; rows: Wire[]; next: number; more: boolean; epoch: string; who: Who; skipped?: Array<[string, string]>; chats?: ChatsPlace | null; past?: true }
 /**
  * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
  * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
@@ -205,7 +205,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
     if (unlikeNow) return unlikeNow;
     if (!far.next && place.next === START && !rows.length && !skipped.length) return { ...await ordinary(), chats: null }; // no chat changed: no answer of its own for that
     if (out.length) reached(sync.s, out, self, peer);
-    return { rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
+    return { past: true, rows, next: after, more: true, epoch, who: whoOf(peer, self), chats: far, ...(skipped.length ? { skipped } : {}) };
   }
   const again = (Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)]);
   // The rest of a note first: one that fails there each time must not take the room of those that wait.
@@ -247,7 +247,7 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
   // A PC batches retries (older versions take only the first page). Never drop a key while moving past its row:
   // the asker cannot infer the cards a note named from its manifest. Keep continuations first for older PCs.
   const retry = [...skipped.filter(([kind]) => kind === MEMORY_LINKS), ...(peer.device.kind === 'pc' ? unread : unread.slice(0, sync.pageSize))];
-  return { rows, next, ...(scan && typeof ask.holding === 'boolean' ? { scanning: true } : {}), more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
+  return { past: true, rows, next, ...(scan && typeof ask.holding === 'boolean' ? { scanning: true } : {}), more: moreLinks || (folders ? end : next) < sync.feed.latest(), epoch, who: whoOf(peer, self), ...(retry.length ? { skipped: retry } : {}) };
 }
 
 /**

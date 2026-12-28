@@ -220,7 +220,6 @@ for (const kind of ['task', 'room'] as const) for (const edits of [1, 60]) test(
   for (const pc of [b, c, lena]) assert.equal(seen(pc, kind)[0], 'Garden', pc.id);
 });
 
-// Her app may be an earlier one, which passes over what the line says of the deleted one (`over`).
 for (const kind of KINDS) for (const both of [false, true]) test(`an older app on C, which still has Paint: ${kind}, ${both ? 'both deleted' : 'Paint deleted'}`, async () => {
   await Promise.all(ORDERS.map(async (order) => {
     const trio = await apart(), { a, b, c, meet, later } = trio;
@@ -229,7 +228,7 @@ for (const kind of KINDS) for (const both of [false, true]) test(`an older app o
       pc.handlers.set(PULL_METHOD, async (params, from) => {
         const older = pc === c || from === c.id;
         const page = await pull(older ? { ...(params as object), past: undefined } : params, from) as Page;
-        if (older) page.rows = page.rows.map(({ past: _past, ...wire }) => wire);
+        if (older) { page.rows = page.rows.map(({ past: _past, ...wire }) => wire); delete page.past; }
         return page;
       });
     }
@@ -243,7 +242,8 @@ for (const kind of KINDS) for (const both of [false, true]) test(`an older app o
     if (both) remove(a, kind);
     const said = order.map((pair) => pair.join('')).join(' ');
     for (let i = 0; i < 4; i++) for (const [x, y] of order) { later(MINUTE); await meet(trio[x], trio[y]); }
-    for (const pc of [a, b, c]) assert.deepEqual(seen(pc, kind), whole(kind, both ? undefined : 'Garden'), `${pc.id} after ${said}`);
+    // C, and what was deleted on both, may keep or bring back a deleted one until C is updated: nothing that lives is lost by it.
+    if (!both) for (const pc of kind === 'chat' ? [a, b] : [a, b, c]) assert.deepEqual(seen(pc, kind), whole(kind, 'Garden'), `${pc.id} after ${said}`);
     const lines = () => [a, b, c].map((pc) => pc.sync.core.feed.latest());
     const quiet = lines();
     for (const [x, y] of order) await meet(trio[x], trio[y]);
@@ -251,6 +251,7 @@ for (const kind of KINDS) for (const both of [false, true]) test(`an older app o
   }));
 });
 
+// Her app may be an earlier one, which passes over what the line says of the deleted one (`over`).
 for (const kind of KINDS) test(`the other CEO's earlier app costs nobody what lives: ${kind}`, async (t) => {
   const { b, c, lena, meet, later } = await withLena(t);
   let said = 0;
