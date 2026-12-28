@@ -154,6 +154,7 @@ export class RemoteService {
   stop(): void {
     this.stopped = true;
     this.offCompany();
+    this.target.stop();
     this.shown?.stop();
     this.deps.responder?.answer(undefined);
   }

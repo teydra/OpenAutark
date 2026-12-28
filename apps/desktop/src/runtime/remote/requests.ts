@@ -130,6 +130,9 @@ export class TargetRequests {
     for (const request of [...this.bySession.values()]) if (isOpen(request)) this.end(request, 'declined', reason);
   }
 
+  /** The company stops: no timer of an open request outlives its database, and nobody waits on. */
+  stop(): void { for (const request of [...this.bySession.values()]) { this.drop(request); for (const wake of [...request.waiters]) wake(); } }
+
   // ---------------------------------------------------------------- protocol steps
 
   private async onAsk(body: Record<string, unknown>, address: string): Promise<Reply> {
