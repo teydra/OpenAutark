@@ -11,7 +11,10 @@ import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,15 +25,21 @@ import java.util.List;
 
 // Owns: the sound of one app's call, for a computer connected over adb. stdin plays into that app's call microphone, stdout
 // is the app's call sound (both PCM16 LE mono 24000 Hz, nothing else on stdout), stderr says "ready" or "error: <reason>".
-// While attached the app hears stdin in place of the phone's microphone and its call sound leaves no speaker. End of stdin
-// detaches and exits 0; a killed process is detached by Android itself. Started as the shell user (adb shell -T):
+// While attached the app hears stdin, and silence whenever stdin has nothing, never the phone's microphone; its call sound
+// leaves no speaker. stdout runs without a break, silence included. End of stdin detaches and exits 0. A computer that hangs
+// or a link that dies closes nothing, so stdin must never stay empty for 5 s (the computer sends at least a sample a second):
+// else it detaches and exits non-zero. A killed process is detached by Android itself. Known limit: a microphone the app
+// opened while this was attached stays deaf after the detach, until the app opens it again. Android 13+ (12 refuses the
+// policy to the shell). Started as the shell user (adb shell -T):
 //   CLASSPATH=<apk> app_process / com.teydralab.autark.android.shell.AppCallLine <package>
 // Never: runs inside the app, stores or logs sound, or attaches to a system, shell or Autark package.
 // The shell context follows the idea of scrcpy's Workarounds (Genymobile/scrcpy, Apache-2.0); independent code.
 public final class AppCallLine {
     private static final int RATE = 24000, CHUNK = RATE / 50 * 2; // 20 ms in bytes
+    private static final int QUIET_MS = 5_000; // nothing on stdin for this long: the computer or the link is gone
     private static final String POLICY = "android.media.audiopolicy.";
     private static volatile boolean done;
+    private static volatile Throwable broken; // the call sound could not be passed on
 
     public static void main(String[] args) {
         try {
@@ -38,7 +47,7 @@ public final class AppCallLine {
             OutputStream sound = new FileOutputStream(Os.dup(FileDescriptor.out));
             Os.dup2(FileDescriptor.err, 1);
             if (android.os.Process.myUid() != 2000) throw new IllegalStateException("not the shell user");
-            if (Build.VERSION.SDK_INT < 31) throw new IllegalStateException("needs Android 12");
+            if (Build.VERSION.SDK_INT < 33) throw new IllegalStateException("needs Android 13");
             if (args.length != 1) throw new IllegalStateException("one package name expected");
             String target = args[0];
             if (target.startsWith("com.teydralab.autark") || target.startsWith("com.teydra."))
@@ -95,34 +104,57 @@ public final class AppCallLine {
                     sound.write(chunk, 0, count);
                 }
             } catch (Throwable e) {
-                if (!done) fail(e);
+                if (!done) broken = e;
             }
         });
+        // Android gives the app its real microphone back whenever this track runs dry, so it never may: write without a break,
+        // silence where stdin has nothing. A full buffer first, so the line is running before "ready".
+        byte[] chunk = new byte[CHUNK], silence = new byte[CHUNK];
+        int buffered = voice.getBufferSizeInFrames() * 2;
+        feed(voice, new byte[buffered], buffered);
         System.err.println("ready");
         System.err.flush();
         hear.start();
 
         InputStream in = new FileInputStream(FileDescriptor.in);
-        byte[] chunk = new byte[CHUNK];
-        int have = 0;
-        for (int count; (count = in.read(chunk, have, CHUNK - have)) >= 0; ) {
+        StructPollfd input = new StructPollfd();
+        input.fd = FileDescriptor.in;
+        input.events = (short) OsConstants.POLLIN;
+        long heard = SystemClock.uptimeMillis();
+        for (int have = 0; broken == null; ) {
+            if (Os.poll(new StructPollfd[] {input}, 0) <= 0) {
+                if (SystemClock.uptimeMillis() - heard > QUIET_MS)
+                    broken = new IllegalStateException("nothing from the computer");
+                feed(voice, silence, CHUNK); // blocks while the buffer is full: this sets the pace
+                continue;
+            }
+            int count = in.read(chunk, have, CHUNK - have);
+            if (count < 0) break;
+            heard = SystemClock.uptimeMillis();
             have += count;
             int whole = have & ~1; // whole samples only
-            for (int at = 0, written; at < whole; at += written) {
-                written = voice.write(chunk, at, whole - at);
-                if (written <= 0) throw new IllegalStateException("microphone stopped (" + written + ")");
-            }
+            feed(voice, chunk, whole);
             if (have > whole) chunk[0] = chunk[whole];
             have -= whole;
         }
 
+        voice.pause();
+        voice.flush();
+        voice.release();
         done = true;
         ear.stop();
         hear.join(500);
-        voice.release();
         ear.release();
         for (Object policy : policies)
             AudioManager.class.getMethod("unregisterAudioPolicy", policy.getClass()).invoke(audio, policy);
+        if (broken != null) throw new Exception(broken);
+    }
+
+    private static void feed(AudioTrack voice, byte[] sound, int length) {
+        for (int at = 0, written; at < length; at += written) {
+            written = voice.write(sound, at, length - at);
+            if (written <= 0) throw new IllegalStateException("microphone stopped (" + written + ")");
+        }
     }
 
     // One loopback mix for one app: up is what its call microphone records, down is what its call plays.
