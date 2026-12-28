@@ -415,7 +415,12 @@ async function main() {
       throw new Error(`${error.message}; the line says "${(await strip()).replace(/\d/g, '·')}"`);
     }
     await phone.picture(`${pictures}-added`);
+    const before = await phone.page.eval('location.origin');
     await glass.tap('#company-strip button', 'Open');
+    await yes(async () => {
+      await phone.attach();
+      return phone.page.eval(`location.origin !== ${JSON.stringify(before)}`);
+    }, `Open to switch to the company page of ${name}`, 90_000);
     await seeChat(phone, chat, `the chat "${chat}" of ${name} on the phone`);
     await glass.measure();
     await phone.picture(`${pictures}-its-chats-are-there`);

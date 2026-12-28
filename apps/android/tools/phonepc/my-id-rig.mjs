@@ -47,18 +47,28 @@ export function personOn(folder, id) {
   return (pc) => writeFileSync(path.join(pc.data, '.local-profile.json'), JSON.stringify({ id, storeId: id }));
 }
 
-/** A company's first screen is Tasks. Go to Chats as the person would and look for the chat only this company has.
+/** The company's first screen is Tasks. Read its Chats page, independently of aiming a touch at a tab label.
  *  Open and Done can replace the whole WebView; a cold-start proof also watches for a flash of the user picker. */
 export async function seeChat(phone, title, what, watch) {
-  await yes(async () => {
+  await until(async () => {
     if (watch) await watch(); // cold start: observe the page immediately after phone.open()
     else await phone.attach();
     const page = phone.page;
-    if (await page.eval(`[...document.querySelectorAll('.chat-row .row-title')].some((el) => el.getClientRects().length && el.innerText.includes(${JSON.stringify(title)}))`)) return true;
-    const tab = await page.spot('.tab-bar .tab:not(.active) .tab-label', 'Chats');
-    if (tab?.hit && await page.eval('document.readyState === "complete"')) await page.tapAimed(tab);
-    return false;
-  }, what, 90_000);
+    const seen = await page.eval(`(() => {
+      const chats = location.hash.split('?')[0] === '#/chats';
+      const rows = [...document.querySelectorAll('.chat-row .row-title')].filter((el) => el.getClientRects().length);
+      return {
+        ready: document.readyState === 'complete',
+        tabBar: !!document.querySelector('.tab-bar'),
+        chats,
+        list: !!document.querySelector('.chat-list'),
+        rows: rows.length,
+        found: rows.some((el) => el.innerText.trim() === ${JSON.stringify(title)}),
+      };
+    })()`);
+    if (seen.ready && seen.tabBar && !seen.chats) await page.go('#/chats');
+    return seen; // a timeout says which screen and how many rows, not their contents
+  }, (seen) => seen.chats && seen.list && seen.found, what, 90_000);
 }
 
 /** A started company gets its name and a chat to know it by; gives whether that chat is still there. */

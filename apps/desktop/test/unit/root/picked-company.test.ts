@@ -19,7 +19,7 @@ import { createForProfile, handedCode, joinProfile, localProfile, madeToJoin, pr
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-picked-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-/** Dana has the first company and a recorded plan, Kim has company-2. */
+/** Dana has the first company and a recorded plan. Kim is another legacy profile of the same PC user. */
 function pc() {
   const first = path.join(mkdtempSync(path.join(tmp, 'pc-')), 'App');
   const dir = first + ' Companies';
@@ -31,7 +31,7 @@ function pc() {
   const dana = randomUUID();
   bind(first, { id: dana, storeId: dana });
   saveProfile(app, 'Dana');
-  const kim = bound(add({ company: 'Shop', name: 'Kim' }))!.id;
+  const kim = bound(add({ company: 'Shop', name: 'Kim', own: true }))!.id;
   const plan = path.join(dir, 'logins', '.profiles', dana, 'claude', 'plan');
   mkdirSync(plan, { recursive: true });
   recordHome(app, { provider: 'claude', home: plan });
@@ -169,13 +169,17 @@ test('a company that is there counts, even if the owner record could not be clos
   assert(bound(office)?.company === 'Office' && bound(app)?.id === dana);
 });
 
-test('an owner record nobody can read keeps no one from making a company, picked or new, and is left as it is', () => {
-  const { app, dir, add, dana, give, persons } = pc();
+test('an unreadable owner record still allows a company for the legacy user but not for a new registered user', () => {
+  const { app, at, dir, add, dana, give, persons, leftOver } = pc();
   const record = path.join(dir, '.profiles', 'owners.db');
   writeFileSync(record, 'unreadable');
   const office = add({ company: 'Office', profileId: dana });
   assert(bound(office)?.id === dana && bound(office)?.storeId === dana && bound(office)?.company === 'Office');
-  assert.equal(localProfile(add({ company: 'New', name: 'Lee' }))?.name, 'Lee');
+  assert.equal(localProfile(add({ company: 'New', name: 'Lee', own: true }))?.name, 'Lee');
+  assert.throws(() => add({ company: 'Separate', name: 'Pat' }), { code: 'unavailable', message: /Nothing was changed/ });
+  assert(!existsSync(at('company-5').dataDir));
+  assert(!existsSync(path.join(dir, '.profiles', 'local')));
+  assert.deepEqual(leftOver(), []);
   assert.deepEqual(persons().slice(0, 3), ['Dana', 'Kim', 'Dana']);
   assert.throws(give, { code: 'unavailable' }); // so no window can give a company away meanwhile
   assert.equal(bound(app)?.id, dana);
