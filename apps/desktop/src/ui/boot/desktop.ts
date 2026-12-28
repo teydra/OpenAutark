@@ -10,6 +10,7 @@
 
 import { computed, effect } from '@preact/signals';
 import type { BubbleCall, NavigateRequest } from '../../shared/api/desktop.ts';
+import { switchToTab } from '../workspace/pages.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
@@ -46,6 +47,7 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
  * a new device that asks to join My ID: the profile menu with that request.
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
+  if (request.moonTab) { switchToTab(request.moonTab); return; }
   if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.view === 'my-id') { showMyIdRequest(); return; }
   if (request.meeting && request.conversationId) { await openMeetingNotice(request.conversationId); return; }

@@ -27,6 +27,7 @@ export interface AppTrayDeps {
   onStopWork?(): void;
   onResumeWork?(): void;
   /** Shows (true) or hides (false) the floating bubble. */
+  onMoonwalk?(): void;
   onBubble?(show: boolean): void;
 }
 
@@ -38,8 +39,9 @@ export function trayTooltip(name: string, count: number, work: TrayWorkStop = nu
 }
 
 /** The tray menu: Open, Show/Hide bubble (once the bubble runs: `bubble` = it shows), the emergency stop (or its Resume), Quit. */
-export function trayMenu(deps: Pick<AppTrayDeps, 'onOpen' | 'onQuit' | 'onStopWork' | 'onResumeWork' | 'onBubble'>, work: TrayWorkStop = null, bubble: boolean | null = null, companies: MenuItemConstructorOptions[] = []): MenuItemConstructorOptions[] {
+export function trayMenu(deps: Pick<AppTrayDeps, 'onOpen' | 'onQuit' | 'onStopWork' | 'onResumeWork' | 'onBubble' | 'onMoonwalk'>, work: TrayWorkStop = null, bubble: boolean | null = null, companies: MenuItemConstructorOptions[] = []): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [{ label: 'Open', click: () => deps.onOpen() }];
+  if (bubble !== null && deps.onMoonwalk) items.push({ label: 'Moonwalk', click: deps.onMoonwalk });
   if (bubble !== null && deps.onBubble) items.push({ label: bubble ? 'Hide bubble' : 'Show bubble', click: () => deps.onBubble?.(!bubble) });
   if (work?.kind === 'ready' && deps.onStopWork) items.push({ label: 'Stop all agent work', ...(work.shortcut ? { accelerator: WORK_STOP_KEYS, registerAccelerator: false } : {}), click: () => deps.onStopWork?.() });
   if (work?.kind === 'stopped' && deps.onResumeWork) items.push({ label: work.why === 'restored' ? 'Start agent work' : 'Resume agent work', click: () => deps.onResumeWork?.() });

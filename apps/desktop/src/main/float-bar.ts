@@ -382,6 +382,12 @@ export class FloatBar {
     }
   }
 
+  async moonWords(wav: string): Promise<string> {
+    const data = Buffer.from(wav, 'base64');
+    const fileId = await this.upload('moonwalk.wav', 'audio/wav', data);
+    return (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text.trim();
+  }
+
   private async transcribe(data: Uint8Array): Promise<string> {
     const fileId = await this.upload(`dictation-${Date.now()}.wav`, 'audio/wav', data);
     return this.spoken.add(fileId, (await this.deps.rpc.call('voice.transcribe', { fileId }, 120_000)).text);

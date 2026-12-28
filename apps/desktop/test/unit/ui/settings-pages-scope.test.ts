@@ -48,7 +48,8 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
 
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
-  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx') + read('settings/Moonwalk.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary', 'moonwalk.minutes', 'moonwalk.slow'] },
+  models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
+  moonwalk: { source: read('settings/Moonwalk.tsx'), holds: ['moonwalk.minutes', 'moonwalk.slow'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */
@@ -67,7 +68,7 @@ test('the pages stand by whose they are – this device, this user, this company
   assert.deepEqual(SECTIONS.map((section) => [section.id, section.scope]), [
     ['general', 'device'], ['pc', 'pc'], ['security', 'pc'], ['devices', 'device'],
     ['calendar', 'user'], ['meetings', 'user'],
-    ['team', 'company'], ['models', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
+    ['team', 'company'], ['models', 'company'], ['moonwalk', 'company'], ['skills', 'company'], ['secrets', 'company'], ['apps', 'company'], ['plugins', 'company'],
     ['about', undefined],
   ]);
   assert.deepEqual([...SETTINGS_PAGES], SECTIONS.map((section) => section.id), 'the router holds the same list in the same order');

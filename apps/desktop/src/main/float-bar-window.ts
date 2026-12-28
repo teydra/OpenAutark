@@ -22,6 +22,7 @@ import type { FloatLook, Rect } from './float-bar-place.ts';
 import { heyOnPc, type HeyDeps } from './float-hey.ts';
 import { keptPlace } from './float-bar-kept.ts';
 import { floatPage } from './float-bar-page.ts';
+import { moonWindow, type MoonWindowDeps } from './moon-window.ts';
 import { PageWatch } from './float-bar-watch.ts';
 
 export const FLOAT_PARTITION = 'wf-float';
@@ -67,6 +68,7 @@ export function readAction(value: unknown): FloatAction | null {
 
 export interface OpenFloatBar {
   bar: FloatBar;
+  moon?: ReturnType<typeof moonWindow>;
   /** The PC woke up or was unlocked, or its screens changed: the bubble stands there and answers. */
   wake(): void;
   /** Quit. */
@@ -243,6 +245,7 @@ export function startFloatBar(
     nativeImage: { createFromBuffer(buffer: Buffer): NativeImage };
   },
   deps: {
+    followMoon?: MoonWindowDeps['follow'];
     rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; oldFile: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
@@ -256,6 +259,7 @@ export function startFloatBar(
   const { window, renderer } = deps;
   const { screen } = electron;
   const { BrowserWindow, globalShortcut } = electron;
+  let moonKeys: boolean | undefined;
   const opened = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut }, {
     rpc: deps.rpc,
     shot: async (point) => {
@@ -268,7 +272,7 @@ export function startFloatBar(
     open: (request: NavigateRequest) => { window.show(); renderer.sendWhenLoaded(IPC.navigate, request); },
     call: pageCall(window, renderer),
     endCall: (conversationId) => renderer.sendWhenLoaded(IPC.bubbleEnd, conversationId), // after a navigate still queued for a loading page
-    shownChanged: (shown) => { deps.tray.setBubble(shown); renderer.send(IPC.bubbleState, { available: true, out: shown }); }, // and the rail icon (0.3.20)
+    shownChanged: (shown) => { deps.tray.setBubble(shown); renderer.send(IPC.bubbleState, { available: true, out: shown, ...(moonKeys !== undefined ? { moonKeys } : {}) }); }, // and the rail icon (0.3.20)
     primaryArea: () => screen.getPrimaryDisplay().workArea,
     home: deps.home,
     closing: deps.closing,
@@ -276,6 +280,16 @@ export function startFloatBar(
     hey: deps.hey,
     log: deps.log,
   });
+  if (deps.followMoon) {
+    const moon = opened.moon = moonWindow(electron, {
+      rpc: deps.rpc, follow: deps.followMoon, hear: wav => opened.bar.moonWords(wav),
+      show(tab) { window.show(); renderer.sendWhenLoaded(IPC.navigate, { moonTab: tab } satisfies NavigateRequest); },
+      log: deps.log,
+    });
+    moonKeys = moon.keyed;
+    const close = opened.close;
+    opened.close = () => { moon.close(); close(); };
+  }
   window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over
   return opened;
 }
