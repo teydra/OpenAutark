@@ -1,8 +1,8 @@
 // The one watcher on the open data folder (B-044 Phase 1, contract §5): change detection by operating-system events, never by polling. Where the system watches a
-// whole tree with one native handle (Windows, macOS) that is ONE recursive fs.watch on <data>. Elsewhere (Linux)
+// whole tree with one native handle (Windows, macOS) that is ONE recursive fs.watch on <data>. Elsewhere
 // Node would walk the tree and watch every file in it – Chromium's caches, blobs, CLI homes, browser profiles – so
-// there it is one watch on <data> itself (its entries) plus one recursive watch per owned folder, armed when the
-// folder appears. An event goes by its first path segment to the owner registered for that entry (register →
+// there it is one watch on <data> itself (its entries) plus a tree watch per owned folder (on Linux one handle per
+// directory, not per file), armed when the folder appears. An event goes by its first path segment to the owner registered for that entry (register →
 // unregister; agents → AgentCore, settings.json → the settings store …). Events of app-managed entries (layout.ts
 // EXCLUDED – they can have no owner), of entries without an owner (Chromium's caches, the database journal), of
 // temporary files of atomic writes (*.tmp) and of rejected copies (<name>.rejected.<ext>) are dropped at once.
@@ -18,7 +18,7 @@
 // Owns: the watch handles, the owners and the debounce. Never: reads an owner's files beyond the hash of a
 // marked path, decides what a change means (the owners do), or polls.
 
-import { existsSync, lstatSync, mkdirSync, watch as fsWatch, type FSWatcher } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, watch as fsWatch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import type { Clock, Logger } from '../contracts.ts';
 import { entryKey, isExcluded, splitRel } from './layout.ts';
@@ -57,7 +57,7 @@ interface RootWatcherOptions {
   rearmMs?: number;
   /** For the case rule of entry names (tests); default process.platform. */
   platform?: NodeJS.Platform;
-  /** true: ONE recursive watch on <data>; false: <data> itself plus one recursive watch per owned folder. Default: true where the system watches a tree natively (Windows, macOS). */
+  /** true: ONE recursive watch on <data>; false: <data> itself plus one tree watch per owned folder. Default: true where the system watches a tree natively (Windows, macOS). */
   recursive?: boolean;
 }
 
@@ -70,8 +70,8 @@ export class RootWatcher implements OwnWrites {
   private readonly platform: NodeJS.Platform;
   private readonly recursive: boolean;
   private watcher?: FSWatcher;
-  /** Without one recursive watch on <data>: one recursive watch per owned folder (by entry key). */
-  private readonly folders = new Map<string, FSWatcher>();
+  /** Without one recursive watch on <data>: one tree watch per owned folder (by entry key). */
+  private readonly folders = new Map<string, Pick<FSWatcher, 'close'>>();
   private started = false;
   private retryAt = 0;
   private readonly owners = new Map<string, Owner>();
@@ -189,16 +189,66 @@ export class RootWatcher implements OwnWrites {
     return true;
   }
 
-  /** Without one recursive watch on <data>: watches an owned folder (none for a file entry or a folder not there yet – the watch on <data> names it when it comes). */
+  /** The watch on <data> names the entry itself when it comes, goes or is replaced. */
   private armFolder(key: string): void {
     const owner = this.owners.get(key);
     if (this.recursive || !this.watcher || !owner || this.folders.has(key)) return;
     const dir = path.join(this.root, owner.name);
-    try { if (!lstatSync(dir).isDirectory()) return; } catch { return; }
     try {
-      this.folders.set(key, this.open(dir, true, (handle) => this.folders.get(key) === handle, (name, renamed) => this.event(name === null ? null : `${owner.name}/${name}`, renamed)));
+      if (this.platform === 'linux' || this.platform === 'android') {
+        const tree = this.watchTree(dir, owner.name);
+        if (tree) this.folders.set(key, tree);
+      } else if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+        this.folders.set(key, this.open(dir, true, (handle) => this.folders.get(key) === handle, (name, renamed) => this.event(name === null ? null : `${owner.name}/${name}`, renamed)));
+      }
     } catch (error) {
       this.options.log?.warn('data folder entry not watched', { entry: owner.name, error: String(error) });
+    }
+  }
+
+  /** Linux: Node's recursive walk can see the same name after a swap, report
+   * nothing and keep watching the old directory. Take the parent's actual
+   * rename instead, and follow the new subtree even when its name stayed. */
+  private watchTree(dir: string, rel: string): Pick<FSWatcher, 'close'> | undefined {
+    const children = new Map<string, Pick<FSWatcher, 'close'>>();
+    let handle: FSWatcher | undefined;
+    const close = () => {
+      const current = handle;
+      handle = undefined;
+      current?.close();
+      for (const child of children.values()) child.close();
+      children.clear();
+    };
+    const follow = (name: string) => {
+      children.get(name)?.close();
+      children.delete(name);
+      const child = this.watchTree(path.join(dir, name), `${rel}/${name}`);
+      if (child) children.set(name, child);
+    };
+    try {
+      const here = lstatSync(dir, { throwIfNoEntry: false });
+      if (!here?.isDirectory()) return; // no file handles, no links
+      handle = this.open(dir, false, (h) => handle === h, (name, renamed) => {
+        if (!name) { this.unknown(); return; }
+        try {
+          if (renamed) {
+            // A moved directory can also name itself on its old handle.
+            const now = lstatSync(dir, { throwIfNoEntry: false });
+            if (now?.ino !== here.ino || now.dev !== here.dev) return;
+            follow(name);
+          }
+          this.event(`${rel}/${name}`, renamed);
+        } catch (error) { this.failed(error); }
+      });
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) follow(entry.name);
+      }
+      return { close };
+    } catch (error) {
+      close();
+      // Its parent is already watching for the replacement.
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return;
+      throw error;
     }
   }
 
@@ -211,13 +261,14 @@ export class RootWatcher implements OwnWrites {
       if (handle && live(handle)) report(name === null || name === undefined ? null : String(name), event === 'rename');
     });
     const opened = handle;
-    opened.on('error', (error) => {
-      if (!live(opened)) return;
-      this.options.log?.warn('data folder watcher stopped', { error: String(error) });
-      this.close();
-      this.retryAt = this.now() + (this.options.rearmMs ?? REARM_MS);
-    });
+    opened.on('error', (error) => { if (live(opened)) this.failed(error); });
     return opened;
+  }
+
+  private failed(error: unknown): void {
+    this.options.log?.warn('data folder watcher stopped', { error: String(error) });
+    this.close();
+    this.retryAt = this.now() + (this.options.rearmMs ?? REARM_MS);
   }
 
   private close(): void {
