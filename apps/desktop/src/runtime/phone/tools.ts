@@ -253,9 +253,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const shortcuts = phoneShortcuts(adb);
 
-  const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main'; serial?: string }>({
+  const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main' | 'second'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. For a job in an app use phone.moonwalk with app. Here use the icon name or package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. For a job on the person's screen use phone.moonwalk with app. Here use the icon name or package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode only the person's screen is available. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -263,12 +263,13 @@ export function phoneTools(adb: Phone): ToolDef[] {
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
         shortcut: { type: 'string', maxLength: 700, description: 'An id from phone.shortcuts: straight to a settings page, an app\'s shortcut or the home screen.' },
-        screen: { type: 'string', enum: ['main'], description: 'main: in front of the person, when they should see it or an app does not run on a second screen.' },
+        screen: { type: 'string', enum: ['main', 'second'], description: 'main: in front of the person. second: refuse instead of falling back to main, also on later reads and actions this turn until an explicit main open. Android apps can still move themselves.' },
       },
       additionalProperties: false,
     },
     category: 'device', remote: true, onPhone: true,
-    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.shortcut !== undefined ? { since: SHORTCUTS_SINCE } : args.screen === undefined ? {} : { since: '0.3.76-beta.1' }) }),
+    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.screen === 'second' ? { since: '0.3.77-beta.6' }
+      : args.shortcut !== undefined ? { since: SHORTCUTS_SINCE } : args.screen === undefined ? {} : { since: '0.3.76-beta.1' }) }),
     // an open is a use in the app it opens
     needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
       if (typeof args.shortcut === 'string' && args.shortcut) {
@@ -283,11 +284,17 @@ export function phoneTools(adb: Phone): ToolDef[] {
     } }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app ?? args.shortcut)} on the phone`, ctx, false), // a link can start an action in an app; tel: only fills the dialer
     async run(args, ctx) {
+      const place = step(ctx);
+      if (args.screen === 'second') {
+        if (!adb.requireSecond) return failure('This driver cannot require a second screen.');
+        adb.requireSecond(place); // before resolving a shortcut or a private link: either may fail
+        if (!place.screen) return failure("Only this company's own agents have a second screen here.");
+      }
       if (!args.url && !args.package && !args.app && !args.shortcut) return failure('Give url, app, package or shortcut.');
       if (args.shortcut && (args.url || args.package || args.app)) return failure('shortcut goes alone: its id says what opens.');
-      const entry = args.shortcut ? await shortcuts.of(args.shortcut, args.serial, step(ctx)) : undefined;
+      const entry = args.shortcut ? await shortcuts.of(args.shortcut, args.serial, place) : undefined;
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
-      const opened = await adb.open(entry?.serial ?? args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
+      const opened = await adb.open(entry?.serial ?? args.serial, { ...(entry?.target ?? { url: link?.text, package: args.package, app: args.app }), ...(args.screen === undefined ? {} : { screen: args.screen }) }, place);
       const named = link !== undefined && link.text !== args.url;
       const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
       if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });

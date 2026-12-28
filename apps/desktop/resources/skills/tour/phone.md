@@ -36,7 +36,8 @@ the demonstration needs.
   Android app with phone use switched on. `devices/phone-use`.
 - **A screen of my own on their phone** (Android 14 or newer). I work in an app on a second screen that they do not see,
   while they keep using the phone, even when it is locked. Two agents each get their own. Try: "Open the calculator on
-  your own screen and tell me what 17 times 23 is." I: `phone.open`; the answer says screen "second". Needs: Trust AI,
+  your own screen and tell me what 17 times 23 is." I: `phone.open` with `screen: "second"` so Autark refuses rather
+  than opening it on theirs. An app can still move itself there. On success: `phone.ui_tree` and `phone.act`. Needs: Trust AI,
   and Full access in the app or an ADB connection. `devices/second-screen`.
 - **Unlocking and PINs I never see** (Android). A small bar appears on the phone; they lock it, open the unlock
   screen, tap Start on the bar, draw the pattern or enter the PIN once, and tap Save. From then on I can enter it and

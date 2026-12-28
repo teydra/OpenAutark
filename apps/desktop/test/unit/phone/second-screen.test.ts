@@ -92,6 +92,94 @@ const refused = (code: string, words: RegExp) => (error: unknown) => {
   return true;
 };
 
+const SECOND = { package: 'com.maps', screen: 'second' } as const;
+
+async function staysOffMain(h: ReturnType<typeof rig>, step = CLARA) {
+  for (const attempt of [
+    () => h.phone.uiTree(undefined, step), () => h.phone.uiTree(undefined, step),
+    () => h.phone.screenshot(PIXEL, step), () => h.phone.state(undefined, step),
+    () => h.phone.tap('phone_1', 1, 1, step), () => h.phone.tap(undefined, 1, 1, { ...step, bubble: true }),
+    () => h.phone.swipe(undefined, { x: 2, y: 1 }, { x: 1, y: 2 }, undefined, step),
+    () => h.phone.type(undefined, 'hello', step), () => h.phone.key(undefined, 'back', step), () => h.phone.key(undefined, 'wake', step),
+  ]) await assert.rejects(attempt(), /second screen/i);
+  assert.deepEqual(h.person, []);
+}
+
+test('second only: no ADB, Secure mode, old Android or failed start never fall back, not even on a later step', async () => {
+  for (const [h, why] of [
+    [rig({ link: () => ({ shown: 'phone_1' }) }), /Full access/],
+    [rig({ trust: false }), /Secure mode/],
+    [rig({ sdk: 33 }), /needs Android 14/],
+    [rig({ answer: (op) => op === 'start' ? { error: 'no display', code: 'failed' } : undefined }), /did not start.*no display/],
+  ] as const) {
+    await assert.rejects(h.phone.open(undefined, SECOND, CLARA), why);
+    await assert.rejects(h.phone.open(undefined, { package: 'com.maps' }, CLARA), why);
+    await staysOffMain(h);
+    await h.phone.open(undefined, { package: 'com.maps', screen: 'main' }, CLARA);
+    await h.phone.tap(undefined, 1, 1, CLARA);
+    assert.deepEqual(h.person, ['open com.maps', 'tap']);
+  }
+});
+
+test('second only: no place to work, or a target that belongs to the person', async () => {
+  const h = rig();
+  const guest = { ...CLARA, screen: undefined };
+  await assert.rejects(h.phone.open(undefined, SECOND, guest), /second screen/i);
+  await staysOffMain(h, guest);
+  await assert.rejects(h.phone.open(undefined, { url: 'tel:123', screen: 'second' }, CLARA), /call belongs/);
+  await assert.rejects(h.phone.open(undefined, { iphone: 'app', screen: 'second' }, CLARA), /second screen/i);
+  await staysOffMain(h);
+  assert.equal(h.starts(), 0);
+});
+
+test('second only: a refusal before there is a seat covers this run, not another agent or a later run', async () => {
+  const h = rig({ trust: false });
+  await assert.rejects(h.phone.open(undefined, SECOND, CLARA), /Secure mode/);
+  await h.phone.tap(undefined, 1, 1, { ...CLARA, screen: 'ag_max:c1', job: 'run_max' });
+  await h.phone.uiTree(undefined, { ...CLARA, job: 'run_2' });
+  await assert.rejects(h.phone.tap(undefined, 1, 1, CLARA), /second screen/i);
+  assert.deepEqual(h.person, ['tap', 'tree']);
+});
+
+test('second only: a lost display stays off main even after reading the reason; reopening works', async () => {
+  const h = rig();
+  await h.phone.open(undefined, SECOND, CLARA);
+  await h.phone.tap(PIXEL, 1, 1, CLARA);
+  await assert.rejects(h.phone.key(undefined, 'wake', CLARA), /second screen/i);
+  await assert.rejects(h.phone.uiTree(undefined, { ...CLARA, bubble: true }), /second screen/i);
+  h.helpers[0].exit(1);
+  await tick(); await tick();
+  await assert.rejects(h.phone.uiTree(undefined, CLARA), /link is gone/);
+  await staysOffMain(h);
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await h.phone.tap(undefined, 1, 1, CLARA);
+  assert.deepEqual(h.asked(), ['start', 'open', 'tap']);
+  h.mode.trust = false;
+  h.settings();
+  await staysOffMain(h);
+});
+
+test('second only: losing the screen during a read never directs the next tap to main', async () => {
+  const h = rig({ answer: (op) => op === 'tree' ? { silent: true } : undefined });
+  await h.phone.open(undefined, SECOND, CLARA);
+  const reading = h.phone.uiTree(undefined, CLARA);
+  await tick(); await tick();
+  h.helpers[0].exit(1);
+  await assert.rejects(reading, (error: Error) => {
+    assert.match(error.message, /link is gone/);
+    assert.doesNotMatch(error.message, /steps go to the person's/);
+    return true;
+  });
+  await staysOffMain(h);
+});
+
+test('second only: the app put itself on main; report the move and never follow it', async () => {
+  const h = rig({ answer: (op, r) => op === 'open' && r.package === 'com.moves' ? { elsewhere: 'com.moves' } : undefined });
+  await h.phone.open(undefined, SECOND, CLARA);
+  await assert.rejects(h.phone.open(undefined, { package: 'com.moves' }, CLARA), /put itself on the person's screen/);
+  await staysOffMain(h);
+});
+
 test('an app opens on the agent\'s own screen, and every later step goes there: nothing reaches the person\'s', async () => {
   const h = rig();
   assert.deepEqual(await h.phone.open(undefined, { package: 'com.maps' }, CLARA), { opened: 'com.maps', screen: 'second' });
