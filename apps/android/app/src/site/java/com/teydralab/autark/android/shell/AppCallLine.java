@@ -219,6 +219,7 @@ public final class AppCallLine {
             attachBaseContext(shell);
         }
 
+        @android.annotation.TargetApi(31)
         @Override public AttributionSource getAttributionSource() {
             return new AttributionSource.Builder(android.os.Process.myUid()).setPackageName(getPackageName()).build();
         }
