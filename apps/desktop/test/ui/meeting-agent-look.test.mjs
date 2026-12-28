@@ -1,5 +1,5 @@
-// An agent looks at what a member of a meeting shows from another linked PC (call.look): first with the organizer's
-// window in the call, then after the organizer left and only the member and the agent are in it. Two real app windows
+// An agent looks at what a member of a meeting shows from another linked PC (call.look): with the organizer's window in
+// the call, after the organizer left, and (member-first) before the organizer joined at all. Two real app windows
 // on two linked PCs; Chromium's fake camera and microphone, the screen of the virtual display, the fake engine.
 // Run: npm run build && node --test --import ./test/ui/lib/env.mjs test/ui/meeting-agent-look.test.mjs
 
@@ -87,7 +87,7 @@ async function launch(t, discovery) {
 }
 
 
-test('an agent sees the screen and camera of a member on a linked PC', { timeout: 420_000 }, async (t) => {
+for (const order of ['organizer-first', 'member-first']) test(`an agent sees the screen and camera of a member on a linked PC: ${order}`, { timeout: 420_000 }, async (t) => {
   const kim = await launch(t, '127.0.0.8,127.0.0.7');
   const lenas = await launch(t, '127.0.0.7,127.0.0.8');
   const host = kim.client;
@@ -95,7 +95,7 @@ test('an agent sees the screen and camera of a member on a linked PC', { timeout
   const shot = async (page, name) => {
     if (!process.env.SCREENSHOTS) return;
     await mkdir(process.env.SCREENSHOTS, { recursive: true });
-    await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `agent-look-${name}.png`) });
+    await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `agent-look-${order}-${name}.png`) });
   };
   await host.call('settings.update', { profile: { name: 'Kim', company: 'Studio' } });
   const peer = await until('the peer listener', async () => {
@@ -127,10 +127,6 @@ test('an agent sees the screen and camera of a member on a linked PC', { timeout
     await page.locator('.meeting-view .meeting-join').click();
     await page.getByRole('button', { name: 'Leave', exact: true }).waitFor({ timeout: minute });
   };
-  await join(kim.page);
-  await until('the invited PC knows the running meeting', () => running(guest), (calls) => calls.length === 1, minute);
-  await join(lenas.page);
-  for (const [name, page] of [['Kim', kim.page], ['Lena', lenas.page]]) await until(name + ' hears the other', () => flow(page), (now) => now.audio > 0, minute);
 
   /** The agent's own answer to one call.look. */
   const look = async () => {
@@ -154,6 +150,24 @@ test('an agent sees the screen and camera of a member on a linked PC', { timeout
     await lenas.page.getByRole('button', { name: kind === 'screen' ? 'Stop sharing' : 'Turn camera off', exact: true }).waitFor({ timeout: 20_000 });
   };
 
+  if (order === 'member-first') {
+    // The organizer has not joined yet: the member starts the meeting and is alone in it with the agent.
+    await join(lenas.page);
+    await until('the company PC knows the running meeting', () => running(host), (calls) => calls.length === 1, minute);
+    await show('screen');
+    await expect('organizer not in yet, screen', /Screen of Lena/);
+    await show('camera');
+    await expect('organizer not in yet, camera', /Camera of Lena/);
+    await lenas.page.getByRole('button', { name: 'Turn camera off', exact: true }).click();
+    await lenas.page.getByRole('button', { name: 'Turn camera on', exact: true }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(await capturing(kim.page), [], 'looking opens nothing on the organizer PC');
+    await join(kim.page);
+  } else {
+    await join(kim.page);
+    await until('the invited PC knows the running meeting', () => running(guest), (calls) => calls.length === 1, minute);
+    await join(lenas.page);
+  }
+  for (const [name, page] of [['Kim', kim.page], ['Lena', lenas.page]]) await until(name + ' hears the other', () => flow(page), (now) => now.audio > 0, minute);
   await show('screen');
   await seesScreen('Kim sees the screen of Lena', kim.page);
   await expect('organizer in, screen', /Screen of Lena/);
