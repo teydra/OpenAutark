@@ -116,8 +116,8 @@ button.live-bar-line:hover { background: var(--hover); color: var(--text); }
   .live-bar-stop > .stop-run > span:not(.icon) { display: none; }
   @media (pointer: coarse) { .live-bar-stop { width: 34px; } }
 }
-/* On phone-sized columns keep the title and step ahead of time; the line's title still has it. */
+/* On phones give active steps the room. Keep the wait duration: there is no hover for the title. */
 @container chat-column (max-width: 400px) {
-  .live-bar-time { display: none; }
+  .live-bar-time:not([data-waiting]) { display: none; }
 }
 .mobile-shell .live-bar { width: auto; margin: 0 10px 6px; } /* the phone composer's side margin (mobile.css) */

@@ -171,7 +171,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
                     {line.meter && <GlanceMeter meter={line.meter} />}
                   </span>
                 </> : <>{identity}<span class="live-bar-text">{text}</span></>}
-                <span class="live-bar-time tabular">{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
+                <span class="live-bar-time tabular" data-waiting={run.waiting || undefined}>{time.said && <span class="live-bar-more-time">{time.said}</span>}{time.now}{time.total && <span class="live-bar-more-time">{time.total}</span>}</span>
               </button>
               {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} part={part} beforeFocusLost={focusAfterStop} name={[name, run.split?.title ?? title].filter(Boolean).join(': ')} shown={run.taskId ? undefined : { agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>
