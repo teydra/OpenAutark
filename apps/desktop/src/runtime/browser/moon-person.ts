@@ -1,14 +1,14 @@
 // The person's own Moonwalk job: they say what to do, it works in a tab of their side panel, and they watch, stop or go on.
 // No agent and no turn stands behind it. What is wrong before it runs (no words, no account, one is running) goes to the
 // caller at once; how it goes on and ends stands in the list of running jobs (moon-live.ts).
-// Owns: which tab it takes, the wait until the person's hand is off it, its limits, and its end in a person's words.
+// Owns: which tab it takes, the wait until the person's hand is off it, and its end in a person's words.
 // Never: works the page itself (moon-work.ts), asks for an approval, or puts the person's words into a web address.
 
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
-import type { MoonwalkEnd, MoonwalkEndKind, MoonwalkStart } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, type MoonwalkEnd, type MoonwalkEndKind, type MoonwalkStart } from '../../shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import type { MoonResult } from '../moonwalk/job-result.ts';
@@ -22,8 +22,6 @@ import type { SideCaller } from './side.ts';
 
 /** Without a tab and without a site in the job's words it begins here. The words themselves never go into the address. */
 export const MOON_HOME = 'https://www.google.com/';
-/** The person watches and can stop at any time, so their job gets more room than an agent's. */
-export const PERSON_LIMITS = { calls: 30, dollars: 0.25, seconds: 240 } as const;
 /** They have just clicked Start in that very tab: so long the job waits for their hand to leave it. */
 const HAND_WAIT_MS = 4000;
 const HAND_LOOK_MS = 400;
@@ -76,9 +74,10 @@ async function work(services: RuntimeServices, job: { job: string; start?: strin
   const caller: SideCaller = { services, agent: { id: HUMAN_ID, name: 'Moonwalk' }, conversationId: undefined, person: true };
   const hand = { theirs: false };
   const run = afterHand(sideMoon(caller, { tab, space: GLOBAL_SPACE }, { onTab: live.tab }), hand, signal, wait);
+  const own = services.settings.get().moonwalk; // read as each job starts: a change counts from the next one
   const worked = await workMoon(services, {
     job: job.job, url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
-    limits: PERSON_LIMITS, onStep: live.step,
+    limits: moonwalkLimits(own), human: own?.slow, onStep: live.step,
   }, line);
   return endOf(services, worked, hand.theirs && !signal.aborted);
 }

@@ -1,5 +1,6 @@
 /* Moonwalk's strip under the page (ui/workspace/MoonBar.tsx): the field for a job, the line of the one that runs, and
-   how the person's own job ended. It takes its height from the page above it, so nothing lies over the page. */
+   how the person's own job ended. It takes its height from the page above it, so nothing lies over the page.
+   Owns: these looks. Never: the page above it or its address row. */
 .moon-bar {
   display: flex; flex: none; flex-direction: column; gap: 6px; box-sizing: border-box; min-width: 0; padding: 8px;
   border-top: 1px solid var(--line); background: var(--surface); -webkit-app-region: no-drag; app-region: no-drag;

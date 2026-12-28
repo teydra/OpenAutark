@@ -23,6 +23,7 @@ import { Group, Note, Row } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
+import { MoonwalkSettings } from './Moonwalk.tsx';
 import { PersonPrefs } from './PersonPrefs.tsx';
 import { PcBehavior } from './PcBehavior.tsx';
 import { PLACE } from './place.ts';
@@ -65,6 +66,7 @@ function ModelsPage() {
     <>
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
       <CallVoice />
+      <MoonwalkSettings />
       {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
       {areas.map(({ id, title, Own, ...area }) => (
         <Group key={id} title={title} id={id}>

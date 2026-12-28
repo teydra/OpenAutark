@@ -4,6 +4,8 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
@@ -27,6 +29,8 @@ function rig(mode: 'trust' | 'secure', switches: Partial<Record<'message' | 'pub
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
   settings.update({ profile: { name: 'Mia' }, security: { ...securityDefaults(mode), ...switches } } as never);
   const services = Object.assign(h.services, { settings }) as unknown as RuntimeServices;
+  const at = (name: string) => path.join(os.tmpdir(), `wf-moon-gate-${name}`);
+  services.paths = { data: at('data'), workspace: at('work'), resources: at('res'), temp: at('tmp') } as RuntimeServices['paths']; // without them every look at a switch throws, and that counts as held
   const security = new Security({ services: () => services, waitMs: 5_000 });
   services.security = security;
   const seen = { reads: 0 };
@@ -58,6 +62,18 @@ test('with every switch open the page is not even read', async () => {
   const r = rig('trust');
   assert.deepEqual(await r.judge(SEND), {});
   assert.equal(r.seen.reads, 0);
+});
+
+test('Trust AI holds nothing, whatever an older Ask stored there says', async () => {
+  const r = rig('trust', { message: 'ask', publish: 'ask', money: 'ask' });
+  assert.deepEqual(await r.judge(SEND), {});
+  assert.deepEqual(await r.judge(PAY), {});
+});
+
+test('in Secure mode a send the person allowed goes on, and money still stays with them', async () => {
+  const r = rig('secure', { message: 'yes', publish: 'yes', money: 'yes' });
+  assert.deepEqual(await r.judge(SEND), {});
+  assert.match((await r.judge(PAY)).blocked ?? '', /\("Place order"\)/);
 });
 
 test('a thing that is gone is looked for again; the person at the page is no refusal', async () => {
