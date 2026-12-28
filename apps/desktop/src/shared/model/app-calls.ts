@@ -58,7 +58,7 @@ export interface AppCallRule {
   agentId?: string;
   /** With agentId: the whole company sees the call's meeting. Absent: only the person and that agent. */
   company?: true;
-  /** Only in appCalls.list: an ordinary phone app, where no AI can talk; an app whose sound Android keeps back. */
+  /** Only in appCalls.list: Android's own call service, where no AI can answer; an app or a phone whose call sound Android keeps back. */
   phone?: true;
   unheard?: true;
 }
