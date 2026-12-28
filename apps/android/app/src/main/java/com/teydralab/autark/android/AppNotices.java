@@ -1,6 +1,6 @@
 // Owns: the app's own message notifications (B-084, decision 9; a WebView has no Web Push): the PC's 'notify' events that
 // the app's background socket (phoneuse/UseLink) hears become one notification per chat or task on the channel
-// "Messages" – only while the app is not on screen (MainActivity reports that through resumed()); while it is, the web
+// "Messages" (a silent one on "Quiet messages": no sound, no banner) – only while the app is not on screen (MainActivity reports that through resumed()); while it is, the web
 // UI shows its own toast. A tap opens MainActivity with the place as the extra "route" (PhoneRoutes), and opening the
 // app clears them. Each bundled chat carries its number of messages for the launcher's icon badge; a task is one
 // outstanding notice. A notice with its own tag and closeAfterMs (the PC's due notice, "3 to-dos due", built once by the
@@ -32,7 +32,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class AppNotices {
-    private static final String CHANNEL = "messages";
+    private static final String CHANNEL = "messages", QUIET = "messages_quiet";
     private static final int ID = 4120, FAILED_REPLY = 4122;
     private static volatile boolean resumed;
 
@@ -54,7 +54,7 @@ public final class AppNotices {
     /** The app is on screen now (phoneuse/AskNotice: a question then needs no notification). */
     public static boolean onScreen() { return resumed; }
 
-    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, taskId?, toast?, push?, route?, tag?, closeAfterMs?}) from the PC. */
+    /** One 'notify' event's data ({kind, title, body, conversationId?, chatRef?, taskId?, toast?, push?, route?, tag?, closeAfterMs?, silent?}) from the PC. */
     public static void event(Context context, Map<String, Object> data) {
         if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
         if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
@@ -66,15 +66,16 @@ public final class AppNotices {
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
         Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
         notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
-                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(), Json.str(data, "chatRef"));
+                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList(), Json.str(data, "chatRef"),
+                Boolean.TRUE.equals(data.get("silent")));
     }
 
     /** Shows (or replaces) the notification with this tag; nothing while the app is on screen. */
-    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null); }
+    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList(), null, false); }
 
     /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
-     *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer); `chatRef`: the chat's reference for its Reply field. */
-    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons, String chatRef) {
+     *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer); `chatRef`: the chat's reference for its Reply field; `silent`: on the quiet channel. */
+    static synchronized void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons, String chatRef, boolean silent) {
         if (resumed || PhoneRoutes.valid(route) == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -82,10 +83,12 @@ public final class AppNotices {
         String line = text == null ? "" : text.length() > 600 ? text.substring(0, 600) + "…" : text;
         Intent open = new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent tap = PendingIntent.getActivity(app, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
+        // Sound and banner are the channel's, not the notification's (minSdk 26): a silent notice needs its own.
+        NotificationChannel channel = silent ? new NotificationChannel(QUIET, "Quiet messages", NotificationManager.IMPORTANCE_LOW)
+                : new NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
         channel.setShowBadge(true);
         manager.createNotificationChannel(channel);
-        Notification.Builder builder = branded(new Notification.Builder(app, CHANNEL)); // minSdk 26: channels always exist
+        Notification.Builder builder = branded(new Notification.Builder(app, channel.getId())); // minSdk 26: channels always exist
         builder.setContentTitle(title == null || title.isEmpty() ? "Autark" : title)
                 .setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line)).setContentIntent(tap).setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setNumber(count(manager, tag));

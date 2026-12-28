@@ -177,6 +177,8 @@ export interface NotificationInput {
   buttons?: string[];
   /** A to-do that may not wait for the morning (its priority high or urgent, or a call waits on it): quiet hours never hold it. */
   urgent?: boolean;
+  /** Shown without sound or vibration on every device, whatever the owner's Sound setting says. */
+  silent?: boolean;
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another

@@ -128,6 +128,10 @@ test('store-events: a toast is seen already where its Open leads – its chat, o
   assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'chat', id: 'ch_b' }, []), false);
   assert.equal(atToastTarget(todo, { view: 'tasks' }, []), true);
   assert.equal(atToastTarget(todo, { view: 'team' }, []), false);
+  const start = { conversationId: 'ch_a', tag: 'call-start:ch_c' };
+  assert.equal(atToastTarget(start, { view: 'meeting', chat: 'ch_a' }, []), true, 'its meeting screen has the Join');
+  assert.equal(atToastTarget(start, { view: 'meeting', chat: 'ch_b' }, []), false);
+  assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'meeting', chat: 'ch_a' }, []), false, 'a chat line is not seen on the meeting screen');
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat\'s to-do not on the list is seen in its chat');
   assert.equal(atToastTarget({ taskId: 'task_1', conversationId: 'ch_a' }, { view: 'tasks' }, [{ id: 'task_1' }]), true, 'its row on For you');
   assert.equal(atToastTarget({ conversationId: 'ch_a' }, { view: 'tasks' }, []), false, 'a chat message is seen in its chat');

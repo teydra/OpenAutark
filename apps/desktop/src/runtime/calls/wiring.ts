@@ -17,6 +17,7 @@ import { watchEmpty } from './empty-call.ts';
 import { bindCallsEnd } from './end-here.ts';
 import { registerMeetingStart } from './meeting-start.ts';
 import { registerCallPeer } from './call-peer.ts';
+import { watchStarts } from './start-notice.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { RealtimeCalls } from './realtime/session.ts';
@@ -47,7 +48,9 @@ export interface CallParts { log: CallLog; realtime: RealtimeCalls; rings: Rings
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; fetch?: PushFetch } = {}): CallParts {
   const log = new CallLog(() => services, options.timers ?? realTimers);
-  watches.set(services, watchEmpty(services, log, options.timers ?? realTimers)); // 5.1.33: a call whose last device is on a PC that is gone
+  const emptied = watchEmpty(services, log, options.timers ?? realTimers); // 5.1.33: a call whose last device is on a PC that is gone
+  const started = watchStarts(services, options.timers ?? realTimers); // the silent "Meeting started" notice
+  watches.set(services, () => { emptied(); started(); });
   const realtime = new RealtimeCalls({ services: () => services, log, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   registerMeetingStart(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
