@@ -1,6 +1,6 @@
 // The guest's side of a meeting (ui/meeting/guest-room.ts) over a local relay, with the host's end of the link
-// (guest-link.ts) and fake devices and connections: nothing goes out before Let in, what a refused microphone leaves, one
-// picture at a time, an older host, whose voice is played, who wrote a line, that the microphone button tells the truth and
+// (guest-link.ts) and fake devices and connections: nothing goes out before Let in, what a refused microphone leaves,
+// camera and screen together, an older host, whose voice is played, who wrote a line, that the microphone button tells the truth and
 // that leaving or failing releases everything, also what the browser was still asking for.
 // Owns: these assertions. Never: real media (test/e2e/meeting-guest.test.mjs), who is let in (guest-link.test.ts).
 
@@ -222,14 +222,98 @@ test('joined muted, the microphone is not asked for before Unmute', { timeout: 2
   assert.deepEqual([net.seen.mics, net.room.state.muted], [1, false]);
 });
 
-test('one picture at a time: the screen takes the camera\'s place, and a share ended by the browser ends here', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t);
-  await net.room.toggle('camera');
-  await net.room.toggle('screen');
-  const [camera, screen] = net.seen.pictures;
-  assert.deepEqual([camera.stopped, screen.stopped, net.room.state.picture?.kind], [true, false, 'screen']);
+test('camera and screen finish opening in either order; only the exact stream that ended disappears', async (t) => {
+  const { room, seen } = await rig(t);
+  const prompt = Promise.withResolvers<void>();
+  seen.prompt = prompt.promise;
+  const opening = room.toggle('camera');
+  seen.prompt = undefined;
+  await room.toggle('screen');
+  prompt.resolve();
+  await opening;
+  const [screen, camera] = seen.pictures;
+  const scene = room.scene();
+  assert.equal(scene.count, 1);
+  assert.equal(scene.tiles[0].stream?.getVideoTracks()[0], camera);
+  assert.equal(scene.stage?.stream?.getVideoTracks()[0], screen);
+  assert.deepEqual([screen.stopped, camera.stopped], [false, false]);
+
+  await room.toggle('camera');
+  assert.deepEqual([screen.stopped, camera.stopped, room.scene().tiles[0].stream], [false, true, undefined]);
+  await room.toggle('camera');
+  camera.dispatchEvent(new Event('ended'));
+  assert.equal(room.scene().tiles[0].stream?.getVideoTracks()[0], seen.pictures[2]);
+  assert.equal(room.scene().stage?.stream?.getVideoTracks()[0], screen);
   screen.dispatchEvent(new Event('ended'));
-  assert.equal(net.room.state.picture, undefined);
+  assert.equal(room.scene().stage, undefined);
+  assert.equal(room.scene().tiles[0].stream?.getVideoTracks()[0], seen.pictures[2]);
+});
+
+test('a late permission cannot restart a stopped camera, a closed picker leaves the camera alone', async (t) => {
+  const { room, seen } = await rig(t);
+  const prompt = Promise.withResolvers<void>();
+  seen.prompt = prompt.promise;
+  const older = room.toggle('camera');
+  seen.prompt = undefined;
+  await room.toggle('camera');
+  seen.prompt = Promise.reject(new Error('cancelled'));
+  await room.toggle('screen');
+  assert.equal(room.state.camera?.getVideoTracks()[0], seen.pictures[0]);
+  assert.equal(room.state.problem, undefined);
+  await room.toggle('camera');
+  prompt.resolve();
+  await older;
+  assert.equal(room.state.camera, undefined);
+  assert.deepEqual(seen.pictures.map((track) => track.stopped), [true, true]);
+});
+
+test('one connection carries both pictures each way, with screen alone for an older app', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t);
+  const { room } = net;
+  const { host, seen, fragment, letIn } = await hosted(net);
+  await room.toggle('camera');
+  void room.join(fragment, 'Jo');
+  const jo = await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  host.signal(HOST.id, jo, { op: 'answer', sdp: FULL });
+  const peer = net.seen.peers[0];
+  await until('both incoming tracks', () => !!peer.remoteTracks[3]);
+  const channel = peer.channel!;
+  const said: string[] = [];
+  channel.send = (data) => { said.push(data); };
+  channel.readyState = 'open';
+  channel.onopen?.();
+  assert.ok(said.includes('takes:both'));
+  await room.toggle('screen');
+  const [camera, screen] = net.seen.pictures;
+  await until('screen only', () => said.includes('0:screen'));
+  assert.equal(peer.slots[2].track, null);
+  assert.equal(peer.slots[3].track, screen);
+  assert.equal(camera.stopped, false);
+  channel.onmessage?.({ data: 'takes:both' });
+  await until('both go out', () => said.includes('0:both'));
+  assert.equal(peer.slots[0].track, net.voice.tracks[0]);
+  assert.equal(peer.slots[2].track, camera);
+  assert.equal(peer.slots[3].track, screen);
+  channel.onmessage?.({ data: 'seen:["Ava"]' });
+  assert.deepEqual(room.seenBy(), ['Ava']);
+  await room.toggle('screen');
+  await until('camera remains', () => peer.slots[3].track === null);
+  assert.equal(peer.slots[2].track, camera);
+  assert.equal(screen.stopped, true);
+  assert.equal(peer.offers, 1);
+
+  channel.onmessage?.({ data: '0:both' });
+  const scene = room.scene();
+  assert.equal(scene.count, 2);
+  assert.equal(scene.stage?.id, HOST.id);
+  assert.equal(scene.stage?.stream?.getVideoTracks()[0], peer.remoteTracks[3]);
+  assert.equal(scene.tiles.find((tile) => tile.id === HOST.id)?.stream?.getVideoTracks()[0], peer.remoteTracks[2]);
+  channel.onmessage?.({ data: '0:screen' });
+  assert.equal(room.scene().tiles.find((tile) => tile.id === HOST.id)?.stream, undefined);
+  assert.equal(room.scene().stage?.id, HOST.id);
+  await room.toggle('camera');
+  assert.deepEqual(room.seenBy(), []);
 });
 
 test('only the host\'s side brings the agents\' voice: what another guest sends as one is not played', { timeout: 20_000 }, async (t) => {
@@ -282,7 +366,9 @@ test('leaving, and the host ending it, release microphone, camera and connection
   void net.room.join(fragment, 'Jo');
   await letIn('Jo');
   await until('connected', () => net.seen.peers.length === 1);
+  await net.room.toggle('screen');
   net.room.leave();
+  assert.equal(net.seen.pictures[1].stopped, true);
   assert.deepEqual([net.room.state.phase, net.room.state.gone, net.seen.peers[0].closed, net.seen.pictures[0].stopped, net.seen.closed], ['over', undefined, true, true, 1]);
 
   void net.room.join(fragment, 'Jo again');
@@ -374,7 +460,7 @@ test('a camera or screen still asked for when the guest leaves stays off, also a
   await until('waiting again', () => net.room.state.phase === 'waiting');
   prompt.resolve();
   await Promise.all(asked);
-  assert.deepEqual([net.seen.pictures.map((track) => track.stopped), net.room.state.picture], [[true, true], undefined]);
+  assert.deepEqual([net.seen.pictures.map((track) => track.stopped), net.room.state.camera, net.room.state.screen], [[true, true], undefined, undefined]);
 });
 
 test('lines keep who wrote them: a guest with a member\'s name is a guest', { timeout: 20_000 }, async (t) => {

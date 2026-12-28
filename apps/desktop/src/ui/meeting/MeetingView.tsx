@@ -28,7 +28,7 @@ import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
 import { agentPictures } from '../chat/call/agent-pictures.ts';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
-import { callShare } from '../chat/call/call-view.ts';
+import { callShares } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { peopleHeard, peopleMuted, peopleSpeaking, peopleUnlinked, peopleVideo, tileKey } from '../chat/call/people-call.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
@@ -281,9 +281,9 @@ function usePictures(conversationId: string, callId: string | undefined, joined:
     fake?.stop();
     for (const picture of fake?.pictures ?? []) for (const track of picture.stream.getTracks()) track.stop();
   }, [fake]);
-  const own = callShare.value;
+  const own = callShares.value.filter((one) => one.conversationId === conversationId && one.callId === callId);
   return [
-    ...(joined && own?.conversationId === conversationId ? [{ personId: HUMAN_ID, kind: own.kind, stream: own.stream }] : []),
+    ...(joined ? own.map(({ kind, stream }) => ({ personId: HUMAN_ID, kind, stream })) : []),
     ...(joined ? [...peopleVideo.value, ...(fake?.pictures ?? [])].filter((picture) => picture.callId === callId) : []),
     ...(joined ? agentPictures.value.filter((one) => one.callId === callId).map(({ agentId, stream, shown }) => ({ personId: agentId, kind: 'screen' as const, stream, shown })) : []),
   ];

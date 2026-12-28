@@ -52,7 +52,7 @@ function pair(large: { alex?: boolean; sam?: boolean } = {}) {
   const b = side(B, 'Sam');
   const seen = new PeopleSeen();
   const make = (own: typeof a, other: () => PeopleAudio, takes = false, hears?: string) => new PeopleAudio({
-    large: takes,
+    large: takes, both: true,
     peer: () => { const peer = new FakePeer(true); own.peers.push(peer); return peer; },
     mic: async () => own.stream,
     play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
@@ -69,7 +69,7 @@ function pair(large: { alex?: boolean; sam?: boolean } = {}) {
   });
   const alex: PeopleAudio = make(a, () => sam, large.alex);
   const sam: PeopleAudio = make(b, () => alex, large.sam, 'leg:Alex');
-  const connect = async () => {
+  const connect = async (beforeOpen?: (answerer: FakePeer) => void) => {
     sam.update(B, [{ id: A, name: 'Alex' }]);
     alex.update(A, [{ id: B, name: 'Sam' }]);
     await settle();
@@ -82,6 +82,7 @@ function pair(large: { alex?: boolean; sam?: boolean } = {}) {
       update(slot.track);
     });
     wire(left, right); wire(right, left);
+    beforeOpen?.(right);
     const local = left.channel!;
     const remote = new FakeChannel(local.label);
     local.other = remote; remote.other = local;
@@ -228,6 +229,75 @@ async function look(side: Side, line: number | undefined) {
   side.looks.shift()!();
   await settle();
 }
+
+test('camera and screen share one connection but stop separately, with the smaller camera while sharing', async () => {
+  const t = pair({ sam: true });
+  const face = { kind: 'camera' as const, track: camera() };
+  const display = { kind: 'screen' as const, track: track('video', { width: 2560, height: 1440 }) };
+  const voice = track('audio');
+  await t.connect();
+  const from = t.a.peers.at(-1)!;
+  from.line = 3_000_000;
+  t.alex.setAlone(true);
+  t.alex.setVideo(face);
+  await settle();
+  assert.deepEqual(cameraOf(t.a), LARGE);
+  t.alex.setVideo(display, face);
+  t.alex.setVoice(voice);
+  t.alex.setMuted(true);
+  await settle();
+  const both = t.b.media.at(-1)!;
+  assert.deepEqual([both.video?.kind, both.video?.stream.id, both.extraCamera?.kind, both.extraCamera?.stream.id],
+    ['screen', 'remote-3', 'camera', 'remote-2']);
+  assert.deepEqual([both.voiced, both.voice?.id, both.muted], [true, 'remote-1', true]);
+  assert.deepEqual(from.slots.map((slot) => slot.track), [t.a.mic, voice, face.track, display.track]);
+  assert.deepEqual([t.a.mic.enabled, voice.enabled], [false, true]);
+  assert.deepEqual(cameraOf(t.a), [{ maxBitrate: 250_000, maxFramerate: 10, scaleResolutionDownBy: 4 }]);
+  assert.deepEqual(from.slots[3].parameters.encodings, [{ maxBitrate: 1_500_000, maxFramerate: 8, scaleResolutionDownBy: 2 }]);
+
+  t.alex.setVideo(face);
+  await settle();
+  assert.equal(t.b.media.at(-1)?.video?.stream, both.extraCamera?.stream);
+  assert.equal(t.b.media.at(-1)?.extraCamera, undefined);
+  assert.equal(from.slots[3].track, null);
+  assert.deepEqual(from.slots[2].replaced, [face.track], 'camera stayed live throughout');
+  await look(t.a, 3_000_000);
+  assert.deepEqual(cameraOf(t.a), LARGE);
+
+  t.alex.setVideo(display, face);
+  await settle();
+  t.alex.setVideo(display);
+  await settle();
+  assert.equal(t.b.media.at(-1)?.video?.stream, both.video?.stream);
+  assert.equal(t.b.media.at(-1)?.extraCamera, undefined);
+  assert.equal(from.slots[2].track, null);
+  assert.deepEqual(from.slots[3].replaced, [display.track, null, display.track]);
+  assert.equal(from.offers, 1);
+  assert.equal(t.b.media.at(-1)?.voice, both.voice);
+  await t.close();
+});
+
+test('both captures already on at the answerer: screen alone until the channel says otherwise', async () => {
+  const t = pair();
+  const face = { kind: 'camera' as const, track: camera() };
+  const display = { kind: 'screen' as const, track: track('video') };
+  t.sam.setVideo(display, face);
+  await t.connect((peer) => {
+    assert.deepEqual(peer.slots[2].replaced, []);
+    assert.equal(peer.slots[3].track, display.track);
+  });
+  const from = t.b.peers.at(-1)!;
+  await settle();
+  assert.equal(from.slots[2].track, face.track);
+  assert.equal(t.a.media.at(-1)?.video?.kind, 'screen');
+  assert.equal(t.a.media.at(-1)?.extraCamera?.kind, 'camera');
+  t.sam.setVideo(null);
+  await settle();
+  assert.deepEqual(from.slots.slice(2).map((slot) => slot.track), [null, null]);
+  assert.equal(t.a.media.at(-1)?.video, undefined);
+  assert.equal(t.a.media.at(-1)?.extraCamera, undefined);
+  await t.close();
+});
 
 test('the camera goes out in 720p while it goes to one device alone that takes it, small again with a second one; a screen stays as it is', async () => {
   const t = pair({ sam: true });

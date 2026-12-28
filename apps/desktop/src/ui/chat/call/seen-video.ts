@@ -14,10 +14,10 @@ import { CALL_VIDEOS_MAX, type LookTile } from '../../../shared/model/call-share
 import { liveInChat, liveStates } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can, sessionConnection } from '../../lib/session.ts';
-import { callShare, pictures, showing, shownNow, type Taken } from './call-view.ts';
+import { pictures, showing, shownNow, type Taken } from './call-view.ts';
 import { peopleCalls, peopleVideo, seenPeers, type PersonVideo } from './people-call.ts';
 import { SEEN_LABEL, seenLayout, voiceSize, type SeenTile } from './seen-layout.ts';
-import { lastLook } from './share-link.ts';
+import { lastLook, requested } from './share-link.ts';
 
 /** How long a video may take to bring its first picture: usually a tenth of a second, seconds on a PC at its limit (LOOK_WAIT_MS leaves room for more). */
 const FIRST_PICTURE_MS = 4_000;
@@ -41,8 +41,12 @@ function tell(callId: string, conversationId: string, videos: readonly PersonVid
 }
 
 /** The picture a person sends now, or undefined when none comes. */
-async function received(callId: string, from: string): Promise<Source | undefined> {
-  const shown = peopleVideo.peek().find((one) => one.callId === callId && one.from === from);
+function remote(callId: string, { from, kind }: LookTile): PersonVideo | undefined {
+  const sources = peopleVideo.peek().filter((one) => one.callId === callId && one.from === from && (!kind || one.kind === kind));
+  return sources.length === 1 ? sources[0] : undefined;
+}
+
+async function received(shown?: PersonVideo): Promise<Source | undefined> {
   if (!shown) return undefined;
   let video = readers.get(shown.stream);
   if (!video) {
@@ -62,10 +66,9 @@ function firstPicture(video: HTMLVideoElement): Promise<boolean> {
 }
 
 /** What this device itself shows, as call-view.ts gives it: only the marked part when one is marked. */
-async function own(conversationId: string, callId: string): Promise<Source | undefined> {
-  const share = callShare.peek();
+async function own(conversationId: string, callId: string, share: ReturnType<typeof requested>): Promise<Source | undefined> {
   if (!share || !showing(share, callId)) return undefined;
-  const shown = await shownNow(conversationId);
+  const shown = await shownNow(conversationId, showing, share);
   return shown ? { image: shown.canvas, width: shown.canvas.width, height: shown.canvas.height, kind: share.kind } : undefined;
 }
 
@@ -74,11 +77,16 @@ const CHECK_STRIP = 64;
 
 /** The tiles in one picture; one whose video does not come is left out, and `drawn` says which are in it. `into`: the live voice's canvas, with its check words above (voice-sight.ts); nothing is painted once `still` says the choice has changed. */
 export async function composed(callId: string, conversationId: string, tiles: readonly LookTile[], into?: { canvas: HTMLCanvasElement; check: string; still(): boolean }): Promise<Taken | null> {
-  const share = callShare.peek();
-  const sources = await Promise.all(tiles.map((tile) => (tile.from ? received(callId, tile.from) : own(conversationId, callId))));
+  const local = tiles.map((tile) => tile.from ? undefined : requested(tile.kind));
+  const others = tiles.map((tile) => tile.from ? remote(callId, tile) : undefined);
+  const sources = await Promise.all(tiles.map((tile, i) => tile.from ? received(others[i]) : own(conversationId, callId, local[i])));
   const drawn = sources.flatMap((source, index) => (source ? [{ ...source, index, name: tiles[index].name }] : []));
   if (!drawn.length || (into && !into.still())) return null;
-  if (drawn.some(({ index }) => !tiles[index].from) && (!share || !showing(share, callId))) return null;
+  for (const { index } of drawn) {
+    const tile = tiles[index], share = local[index];
+    if (tile.from ? others[index]?.stream !== remote(callId, tile)?.stream
+      : !share || share !== requested(tile.kind) || !showing(share, callId)) return null;
+  }
   const layout = seenLayout(drawn);
   const top = into ? CHECK_STRIP : 0;
   const width = Math.max(layout.width, into ? 480 : 0);
@@ -105,19 +113,22 @@ export async function composed(callId: string, conversationId: string, tiles: re
 async function answer(ask: EventMap['calls.look'], tiles: readonly LookTile[]): Promise<void> {
   const mine = told.get(ask.callId);
   if (!mine?.device || mine.device !== ask.device) return;
-  const share = callShare.peek();
+  const local = tiles.map((tile) => tile.from ? undefined : requested(tile.kind));
+  const others = tiles.map((tile) => tile.from ? remote(ask.callId, tile) : undefined);
   const link = sessionConnection();
-  const includesOwn = tiles.some((tile) => !tile.from);
-  const valid = () => !includesOwn || (share && share.conversationId === mine.conversationId
-    && showing(share, ask.callId) && sessionConnection() === link && told.get(ask.callId)?.device === mine.device);
+  const valid = () => sessionConnection() === link && told.get(ask.callId)?.device === mine.device && tiles.every((tile, i) => {
+    if (tile.from) return others[i]?.stream === remote(ask.callId, tile)?.stream;
+    const share = local[i];
+    return !!share && share === requested(tile.kind) && share.conversationId === mine.conversationId && showing(share, ask.callId);
+  });
   if (!valid()) return;
   looking += 1;
   try {
     const frames = await pictures(ask.frames, async () => valid() ? composed(ask.callId, mine.conversationId, tiles) : null);
     if (!valid()) return;
     const sent = await rpc.call('calls.lookFrame', { requestId: ask.requestId, frames }).catch(() => undefined); // none too: the agent need not wait
-    const mineToo = frames.some((frame) => frame.drawn?.some((index) => !tiles[index].from));
-    if (sent?.taken && mineToo && valid()) lastLook.value = { by: ask.by, at: Date.now() };
+    const kinds = local.flatMap((share, i) => share && frames.some((frame) => frame.drawn?.includes(i)) ? [share.kind] : []);
+    if (sent?.taken && kinds.length && valid()) lastLook.value = { by: ask.by, at: Date.now(), kinds };
   } finally {
     looking -= 1;
     release();
@@ -147,7 +158,13 @@ export function watchSeen(calls: ReadonlySignal<readonly LiveCall[]>, talking: (
     rpc.onOpen(() => { for (const one of told.values()) one.what = ''; untracked(tellAll); }),
     rpc.on('calls.look', (ask) => { if (ask.tiles) void answer(ask, ask.tiles); }),
     effect(() => {
-      const next = new Map(liveStates.value.flatMap((state) => (state.shares ?? []).flatMap((share): Array<[string, string[]]> => (share.person && share.seenBy ? [[`${state.callId} ${share.device}`, share.seenBy]] : []))));
+      // The peer notice names people, not sources. A second source must not overwrite the first one's watchers.
+      const next = new Map<string, string[]>();
+      for (const state of liveStates.value) for (const share of state.shares ?? []) {
+        if (!share.person || !share.seenBy?.length) continue;
+        const key = `${state.callId} ${share.device}`;
+        next.set(key, [...new Set([...(next.get(key) ?? []), ...share.seenBy])]);
+      }
       if (JSON.stringify([...next]) !== JSON.stringify([...seenPeers.peek()])) seenPeers.value = next;
     }),
     effect(() => { void liveStates.value; void peopleVideo.value; release(); }),

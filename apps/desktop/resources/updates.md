@@ -7,6 +7,8 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.3
+- In a meeting you can keep your camera on while you share your screen. Turn either off without interrupting the other or your microphone. Older apps show the screen only while both are on. Update all participants’ apps to see both. Nothing to repair.
+- If you join a meeting on a linked PC before the host, Camera and Share wait for the connection. You no longer have to tap twice. Nothing to repair.
 - Invited people get one silent “Meeting started · Join” notice when a meeting starts. Tapping it opens the meeting; the microphone stays off until you join. Update all linked PCs and phones. Nothing to repair.
 - Agents in a meeting can now look at the screen or camera of someone on another linked PC, also when nobody is at the PC holding the meeting. That person sees that the agent looked. Update all linked PCs. Nothing to repair.
 - On a PC, selecting “New” or the same meeting’s settings again brings that form back to the front without losing what you typed. Nothing to repair.

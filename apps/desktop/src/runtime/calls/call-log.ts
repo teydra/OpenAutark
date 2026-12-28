@@ -195,7 +195,7 @@ export class CallLog {
   }
 
   /** What a device of this PC shows in a call held here (calls.share, null: nothing) – on its leg, so it goes with it. */
-  share(callId: string, deviceKey: string, kind: CallShareKind | null): void { setShare(this.legs(callId), deviceKey, kind); }
+  share(callId: string, deviceKey: string, kind: CallShareKind | 'both' | null): void { setShare(this.legs(callId), deviceKey, kind); }
   /** Who shows what in a call held here (call.look, "## Live call"). */
   shares(callId: string): CallShare[] { return sharesOf(this.legs(callId)); }
   private legs(callId: string): Member[] { const call = this.calls.get(callId); return call ? [call.holder, ...call.joined] : []; }

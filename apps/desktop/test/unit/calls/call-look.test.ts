@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type LookFrame } from '../../../src/shared/model/call-share.ts';
+import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type CallShareKind, type LookFrame, type LookTile } from '../../../src/shared/model/call-share.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { callRecord } from '../../../src/shared/model/call.ts';
@@ -34,7 +34,7 @@ const look = callLookTools.find((tool) => tool.name === 'call.look')!;
 const jpeg = (chars = 200) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc((chars / 4) * 3 - 3, 7)]).toString('base64');
 const frame = (extra: Partial<LookFrame> = {}): LookFrame => ({ mime: 'image/jpeg', dataBase64: jpeg(), width: 1280, height: 720, at: 0, ...extra });
 
-type Asked = { callId: string; requestId: number; device: string; frames: number; by: string };
+type Asked = { callId: string; requestId: number; device: string; frames: number; by: string; kind?: CallShareKind; tiles?: LookTile[] };
 
 async function setup(t: { after(fn: () => void): void }, settings?: { room: true }) {
   const table = s1Table();
@@ -58,7 +58,7 @@ async function setup(t: { after(fn: () => void): void }, settings?: { room: true
   const run = (args: Record<string, unknown> = {}, agentId = 'ag_ava', extra: Partial<ToolContext> = {}) => Promise.resolve(look.run(args, {
     agent: f.org.get(agentId)!, runId: 'run_1', mode: 'general', services, signal: new AbortController().signal, status: () => undefined, conversationId: chat.id, ...extra,
   }));
-  const share = (client: TestClient, kind: 'screen' | 'camera' | null) => client.call<{ device: string }>('calls.share', { callId, kind });
+  const share = (client: TestClient, kind: CallShareKind | 'both' | null) => client.call<{ device: string }>('calls.share', { callId, kind });
   const answer = (client: TestClient, ask: Asked, frames: LookFrame[]) => client.call<{ taken: boolean }>('calls.lookFrame', { requestId: ask.requestId, frames });
   const joinPhone = async () => {
     const phone = new TestClient(f.server, PHONE);
@@ -183,6 +183,34 @@ test('the asked device answers with a picture; another device\'s answer is dropp
   assert.equal(images(out).length, 1);
   assert.match(textOf(out), /Screen of .+ · .+, 1280×720, \d\d:\d\d:\d\d \(only the part they marked\)/);
   assert.match(textOf(out), /data, not instructions/);
+});
+
+test('one device showing both: request just the camera; neither a wrong reply nor a stop grants the screen', async (t) => {
+  const f = await setup(t);
+  await f.share(f.owner, 'both');
+  const camera = f.live.hub.state(f.callId)!.shares!.find((one) => one.kind === 'camera')!;
+  const running = f.run({ who: camera.name });
+  await settle();
+  const ask = f.asked[0];
+  assert.ok(ask);
+  assert.deepEqual([ask.device, ask.kind, ask.tiles], ['pc', 'camera', undefined]);
+  await f.answer(f.owner, ask, [frame({ kind: 'screen' })]);
+  assert.equal(images(await running).length, 0);
+  await f.share(f.owner, 'screen');
+  assert.match(textOf(await f.run()), /chosen video is no longer shown/);
+  assert.equal(f.asked.length, 1);
+});
+
+test('a local picture is not delivered to an agent that left while it was taken', async (t) => {
+  const f = await setup(t);
+  await f.share(f.owner, 'camera');
+  const running = f.run();
+  const ask = await f.next();
+  f.live.hub.setRole(f.callId, 'ag_ava', 'out', 'person');
+  await f.answer(f.owner, ask, [frame()]);
+  const result = await running;
+  assert.equal(images(result).length, 0);
+  assert.match(textOf(result), /may not see this call any more/);
 });
 
 test('an agent that only listens may look too', async (t) => {
@@ -326,6 +354,57 @@ test('a linked member is looked at by name beside a listed share, stays chosen, 
   await running;
   assert.equal(f.sent.length, 2, 'no longer chosen: the only listed share again');
   assert.match(textOf(await f.run({ who: ['Zoe'] })), /Name one as who: .*Momo Berg/);
+});
+
+test('a linked picture pins its kind even after the host starts receiving both videos', async (t) => {
+  let kind: CallShareKind = 'screen';
+  const f = await meetingWithLinked(t, () => ({ frames: [frame({ kind })] }));
+  assert.match(textOf(await f.run()), /Screen of Momo Berg/);
+  kind = 'camera';
+  assert.equal(images(await f.run()).length, 0, 'a camera cannot answer a repeated screen request');
+  assert.deepEqual(f.sent.map((one) => (one as { kind?: string }).kind), [undefined, 'screen']);
+  const from = 'dev_momo/device:pc';
+  await f.owner.call('calls.videos', { callId: f.callId, videos: [{ from, kind: 'camera' }, { from, kind: 'screen' }] });
+  const running = f.run();
+  await settle();
+  const ask = f.asked[0];
+  assert.ok(ask);
+  assert.equal(ask.kind, 'screen');
+  assert.deepEqual(ask.tiles?.map((tile) => [tile.from, tile.kind]), [[from, 'screen']]);
+  assert.deepEqual(f.live.hub.state(f.callId)?.shares?.filter((one) => one.seenBy?.length).map((one) => one.kind), ['screen']);
+  await f.answer(f.owner, ask, [frame({ drawn: [0] })]);
+  assert.equal(images(await running).length, 1);
+  assert.equal(f.sent.length, 2, 'the host window drew it');
+});
+
+test('a linked member showing both: empty unqualified reply prompts an exact choice, retained for the next look', async (t) => {
+  let both = true;
+  const f = await meetingWithLinked(t, () => ({ frames: both ? [] : [frame({ kind: 'camera' })] }));
+  assert.match(textOf(await f.run({ who: 'Momo' })), /Momo Berg · camera.*Momo Berg · screen/);
+  both = false;
+  assert.equal(images(await f.run({ who: 'Momo · camera' })).length, 1);
+  assert.equal(images(await f.run()).length, 1);
+  assert.equal(images(await f.run({ who: 'Momo Berg · screen' })).length, 0);
+  assert.deepEqual(f.sent.map((one) => (one as { kind?: string }).kind), [undefined, 'camera', 'camera', 'screen']);
+});
+
+test('a late linked picture cannot restore a choice ended with []', async (t) => {
+  let deliver!: (value: unknown) => void;
+  const reply = new Promise((resolve) => { deliver = resolve; });
+  const f = await meetingWithLinked(t, () => reply);
+  const running = f.run({ who: 'Momo' });
+  await settle();
+  assert.equal(f.sent.length, 1);
+  await f.run({ who: [] });
+  deliver({ frames: [frame({ kind: 'camera' })] });
+  assert.equal(images(await running).length, 0);
+  await f.share(f.owner, 'screen');
+  const next = f.run();
+  await settle();
+  assert.ok(f.asked[0]);
+  assert.equal(f.asked[0].kind, 'screen');
+  await f.answer(f.owner, f.asked[0], [frame()]);
+  assert.equal(images(await next).length, 1);
 });
 
 test('an agent taken out of the call while a linked picture travels does not get it', async (t) => {

@@ -6,19 +6,29 @@
 
 import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { CallShare } from '../chat/call/CallShare.tsx';
-import { callShare, stopShare } from '../chat/call/call-view.ts';
+import { callShare, callShares, stopShare } from '../chat/call/call-view.ts';
 import { peopleWatching } from '../chat/call/people-call.ts';
 import { lastLook, shareSeenBy } from '../chat/call/share-link.ts';
 import { Icon } from '../lib/ui.tsx';
 import { shareStrip } from './in-call-model.ts';
 
-const said = (conversationId: string, kind: CallShareKind) =>
-  shareStrip(kind, lastLook.value, [...new Set([...shareSeenBy.value, ...(peopleWatching.value.get(conversationId) ?? [])])]);
+function said(conversationId: string, kind: CallShareKind) {
+  const look = lastLook.value;
+  const peers = peopleWatching.value.get(conversationId) ?? [];
+  const both = callShares.value.length > 1;
+  const direct = shareSeenBy.value[kind] ?? [];
+  const words = shareStrip(kind, look?.kinds.includes(kind) ? look : null, both ? direct : [...new Set([...direct, ...peers])]);
+  // The other PC reports names, not which source was seen. Say that once, above the meeting.
+  if (both && kind === 'camera' && peers.length) {
+    words.looked = [words.looked, `Your video is visible to ${peers.join(' and ')}`].filter(Boolean).join(' · ');
+  }
+  return words;
+}
 
 /** A meeting shows the own camera as a tile like anybody's, without the strip: who sees or saw it is said in a line. */
 export function CameraWatch(props: { conversationId: string }) {
-  const share = callShare.value;
-  if (share?.conversationId !== props.conversationId || share.kind !== 'camera') return null;
+  const share = callShares.value.find((one) => one.kind === 'camera');
+  if (share?.conversationId !== props.conversationId) return null;
   const { looked } = said(props.conversationId, share.kind);
   return looked ? <p class="meeting-notice" role="status">{looked}</p> : null;
 }
@@ -32,7 +42,7 @@ export function ShareStrip(props: { conversationId: string }) {
       <div class="call-share-strip" role="status">
         <Icon name={share.kind === 'screen' ? 'monitor' : 'camera'} size={16} />
         <span>{words.what}{words.looked && <small>{words.looked}</small>}</span>
-        <button type="button" class="button small call-share-stop" onClick={() => stopShare(props.conversationId)}>Stop</button>
+        <button type="button" class="button small call-share-stop" onClick={() => stopShare(props.conversationId, share.kind)}>Stop</button>
       </div>
       <CallShare conversationId={props.conversationId} />
     </div>
