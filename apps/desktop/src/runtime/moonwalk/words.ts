@@ -33,8 +33,11 @@ export const bare = (s: string): string => s
   .replace(/\[(?:(?:field|box|pick|choice|item|upload|drawing field|open) )?\d{3,4} ?/g, '')
   .replace(/[\]|#]/g, ' ').replace(/["“”„']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** A Windows path written as it is, C:\notes\new.txt or \\server\share: its backslashes are its own. Doubled ones are read as escaped. */
+const PATH = /^(?:[a-z]:\\(?!\\)|\\\\[^\\"])/i;
+
 /** The text in a quoted piece: \n is a new line, any other sign after a backslash stands for itself. */
-export const un = (s: string | null | undefined): string => (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
+export const un = (s: string | null | undefined): string => (PATH.test(s ?? '') ? s!.replace(/\\"/g, '"') : (s ?? '').replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)));
 
 // ---- addresses ----
 

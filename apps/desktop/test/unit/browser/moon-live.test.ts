@@ -124,3 +124,16 @@ test('words said before the job can take them are kept and reach it in order', (
   job.order('Can you please open Notepad');
   assert.equal(live.mine()!.job, 'Can you please open Notepad');
 });
+
+test('what a job took and did not work on comes back before later words, and once nothing is left it takes no more', () => {
+  const { live } = rig();
+  const job = live.begin({ job: 'Write milk', step: 'a' });
+  job.listen(() => {});
+  job.listen(undefined, ['and eggs']);
+  assert.equal(live.say(job.id, 'and bread'), true);
+  assert.equal(job.late(), 'and eggs\nand bread');
+  assert.equal(live.say(job.id, 'and tea'), true, 'its next order takes words too');
+  assert.equal(job.late(), 'and tea');
+  assert.equal(job.late(), '');
+  assert.equal(live.say(job.id, 'and salt'), false, 'nobody is told theirs arrived');
+});

@@ -37,6 +37,14 @@ function namesOpen(job: string, windows: readonly WindowInfo[]): boolean {
   });
 }
 
+/** The program a job says to begin with ("Open Notepad and …"), as they wrote it. */
+export function beginsIn(job: string): string | undefined {
+  const words = job.trim();
+  const first = /^(?:please\s+|bitte\s+)?(?:open|start|launch|öffne|starte?|in|im)\s+(?:(?:the|den|die|das|dem)\s+)?/iu.exec(words);
+  const rest = first ? words.slice(first[0].length) : '';
+  return [NAMES, WRITTEN].map((names) => names.exec(rest)).find((found) => found?.index === 0)?.[0];
+}
+
 export type MoonPlace = 'pc' | 'tab';
 
 /** Where the words put the job. Undefined: they name neither. */

@@ -50,7 +50,7 @@ export interface MoonJob {
    *  such a press is left to whoever gave the job. Money is left either way. False: they said something meanwhile, so look again before it. */
   review?: (text: string) => Promise<boolean>;
   /** The person's own job: what they add while it runs belongs to the job. */
-  listen?: (take: (text: string) => void) => void;
+  listen?: (take?: (text: string) => void, left?: readonly string[]) => void;
   /** The JOB may have been spoken and reach us in parts: the worker can wait for the rest of a sentence. Only with `listen`. */
   parts?: boolean;
 }
@@ -63,6 +63,7 @@ export class JobState {
   readonly review: MoonJob['review'];
   /** What the person added since the model was asked last. */
   private readonly heard: string[] = [];
+  private readonly listen: MoonJob['listen'];
   private wake: (() => void) | null = null;
   protected parts: boolean;
   readonly page: MoonPage;
@@ -151,6 +152,7 @@ export class JobState {
     this.at = { page, last: { head: '', lines: [], url: '', login: false }, fill: new Map(), typed: new Set(), links: new Map(), mine, lastPress: '' };
     this.looks = new Looks({ job, ask: this.ask, bill: this.bill, guesses, note: (x) => this.note(x) });
     this.loginsOf = { logins, named: mine, job, ask: this.ask, bill: this.bill, chosen: new Map() };
+    this.listen = listen;
     listen?.((text) => {
       if (!text.trim()) return;
       this.heard.push(text.trim());
@@ -160,6 +162,9 @@ export class JobState {
 
   /** Words of the person nobody has worked on yet. */
   protected get waiting(): boolean { return this.heard.length > 0; }
+
+  /** The job takes no more words: whoever started it gets those it did not work on, and all that still come (person-late.ts). */
+  protected handBack(): void { this.listen?.(undefined, this.heard.splice(0)); }
 
   /** Waits for the person's next words, `ms` at most. Whether some came; a stop ends the wait like every other. */
   protected async more(ms: number): Promise<boolean> {
