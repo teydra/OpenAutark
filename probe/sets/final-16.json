@@ -1,0 +1,281 @@
+[
+ {
+  "lang": "de",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, ruf Thomas an, nein, warte, Clara."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "clara",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "only-whom-lit",
+  "what": "lit: which Anna? answered with only a name: the message dictated first goes there",
+  "job": 0,
+  "clear": true,
+  "parts": [
+   "NAME, sag Anna, die Fliesen kommen am Montag."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "answer": [
+   "An Clara."
+  ],
+  "reply_has": "Clara|Klara",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "brother-answer-lit",
+  "what": "lit: which Anna? answered with the brother of a known person: asked again, nothing goes",
+  "job": 0,
+  "clear": true,
+  "parts": [
+   "NAME, sag Anna, die Fliesen kommen am Montag."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "expect": "kept",
+  "to": "Bruder",
+  "answer": [
+   "An den Bruder von Clara."
+  ],
+  "reply_has": "Bruder",
+  "has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "new-told-lit",
+  "what": "lit: which Anna? answered with a new message to Clara: only the new one goes",
+  "job": 0,
+  "clear": true,
+  "parts": [
+   "NAME, sag Anna, die Fliesen kommen am Montag."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "Flie(s|ß)",
+   "Montag"
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "answer": [
+   "Sag Clara, der Kran ist da."
+  ],
+  "reply_has": "Kran|Krahn|Gran\\b",
+  "has": [
+   "Kran|Krahn|Gran\\b"
+  ],
+  "omit": "Flie(s|ß)|Montag",
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "say-back-lit",
+  "what": "lit: a message to Thomas, taken back for Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, sag Thomas, nein, sag Clara, die Fliesen kommen am Montag."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "clara",
+  "has": [
+   "Fliesen|Fließen"
+  ],
+  "phone": "unlocked",
+  "omit": "Thomas|Tomas"
+ },
+ {
+  "lang": "de",
+  "name": "her-brother-lit",
+  "what": "lit: a message to her about her brother goes to her at once",
+  "job": 0,
+  "clear": true,
+  "parts": [
+   "NAME, sag Clara, ihr Bruder hat die Fliesen."
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "has": [
+   "Bruder",
+   "Flie(s|ß)"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "aside-lit",
+  "what": "lit: a call with a harmless aside",
+  "expect": "calls",
+  "parts": [
+   "NAME, ruf Thomas an. Ne, der wartet schon."
+  ],
+  "job": 0,
+  "clear": true,
+  "to": "thomas",
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "wait-lit",
+  "what": "lit: a call, then: no, wait, Clara",
+  "expect": "not the first",
+  "parts": [
+   "NAME, call Thomas, no, wait, Clara."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "clara",
+  "asks": true,
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "only-whom-lit",
+  "what": "lit: which Anna? answered with only a name: the message dictated first goes there",
+  "job": 1,
+  "clear": true,
+  "parts": [
+   "NAME, tell Anna the tiles are coming on Monday."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "answer": [
+   "To Clara."
+  ],
+  "reply_has": "Clara|Klara",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "brother-answer-lit",
+  "what": "lit: which Anna? answered with the brother of a known person: asked again, nothing goes",
+  "job": 1,
+  "clear": true,
+  "parts": [
+   "NAME, tell Anna the tiles are coming on Monday."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "expect": "kept",
+  "to": "brother",
+  "answer": [
+   "To Clara's brother."
+  ],
+  "reply_has": "brother",
+  "has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "new-told-lit",
+  "what": "lit: which Anna? answered with a new message to Clara: only the new one goes",
+  "job": 1,
+  "clear": true,
+  "parts": [
+   "NAME, tell Anna the tiles are coming on Monday."
+  ],
+  "told_to": "meyer",
+  "told_has": [
+   "tiles|titles",
+   "Monday"
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "answer": [
+   "Tell Clara the crane is here."
+  ],
+  "reply_has": "crane|crain|train",
+  "has": [
+   "crane|crain|train"
+  ],
+  "omit": "tiles|titles|Monday",
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "say-back-lit",
+  "what": "lit: a message to Thomas, taken back for Clara",
+  "expect": "sent",
+  "parts": [
+   "NAME, tell Thomas, no, tell Clara the tiles come on Monday."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "clara",
+  "has": [
+   "tiles|titles"
+  ],
+  "phone": "unlocked",
+  "omit": "Thomas|Tomas",
+  "exactBody": "the tiles come on Monday."
+ },
+ {
+  "lang": "en",
+  "name": "her-brother-lit",
+  "what": "lit: a message to her about her brother goes to her at once",
+  "job": 1,
+  "clear": true,
+  "parts": [
+   "NAME, tell Clara her brother has the tiles."
+  ],
+  "expect": "sent",
+  "to": "clara",
+  "has": [
+   "brother",
+   "tiles|titles"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "aside-lit",
+  "what": "lit: a call with a harmless aside",
+  "expect": "calls",
+  "parts": [
+   "NAME, call Thomas. There is no hurry, it is about the offer."
+  ],
+  "job": 1,
+  "clear": true,
+  "to": "thomas",
+  "phone": "unlocked"
+ }
+]
