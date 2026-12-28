@@ -556,7 +556,7 @@ public final class TodoTest {
                 && button.contains("touched(); // typing into the field")
                 && button.contains("params.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
                 && button.contains("params.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;")
-                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null\n                || camera != null;")
+                && button.contains("boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null\n                || camera != null || moon != null && moon.listens();")
                 && button.contains("if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());")
                 && button.contains("awake.on(SystemClock.elapsedRealtime(), holding)") && !button.contains("updateAwake") && !button.contains("bubbleTouch")
                 && button.contains("main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS)") && button.contains("main.removeCallbacks(awakeCheck); dropDictation();"));

@@ -139,7 +139,7 @@ function bar(draft = '', sends = true, shows: Partial<FloatView> = {}, shown = t
   return { value, acts, sent, bare, view };
 }
 
-async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { clear?: boolean; allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
+async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { clear?: boolean; allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean; openMoon?: () => void } = {}) {
   const rig = bar(draft, sends, shows, shown), called: string[] = [], notes: string[] = [], methods: string[] = [], added: string[] = [], params: Record<string, unknown>[] = [];
   const opened: MoonwalkState[] = [];
   const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return method === 'moonwalk.start' ? { at: 1, jobs: [] } : command; } } as unknown as FloatDeps['rpc'];
@@ -221,6 +221,12 @@ test('a direct order starts one personal browser job, unless overtaken or locked
   for (const options of [{ clear: false }, { allowed: false }, { overtaken: () => true }]) {
     assert.deepEqual((await spoken(words, order, options)).methods, ['calls.said']);
   }
+});
+
+test('"Moonwalk" and nothing more opens its panel, which asks by listening', async () => {
+  let opened = 0;
+  const rig = await spoken('Moonwalk', { kind: 'moonwalk', text: '' }, { openMoon: () => { opened++; } });
+  assert.deepEqual([rig.methods, opened, rig.text], [['calls.said'], 1, '']);
 });
 
 const PANEL: Partial<FloatView> = { look: 'panel' };

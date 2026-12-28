@@ -168,7 +168,7 @@ public final class BubbleMediaTest {
         check(button.contains("camera != null ? PANEL_UNDER_CAMERA : 1f") && button.contains("PANEL_UNDER_CAMERA = 0.6f")
                 && button.contains("panel.animate().alpha(panelRest())") && button.contains("shownPanel.setAlpha(alpha == 0f ? 0f : panelRest())"),
                 "the panel stays, see-through, while the preview shows – also after a screenshot gave its alpha back");
-        check(button.contains("|| camera != null;") && button.contains("if (off) { holdCut(); closeCamera(); }"),
+        check(button.contains("|| camera != null || moon != null && moon.listens();") && button.contains("if (off) { holdCut(); closeCamera(); }"),
                 "the screen stays on while the preview shows, and a locked phone closes the camera");
         check(button.contains("if (busy) { cameraLater.add(got); cameraLaterEpoch = epoch; return; }") && button.contains("if (camera != null || busy) return;"),
                 "a shot taken while Send reads the draft joins afterwards, not lost and not into the sent post");

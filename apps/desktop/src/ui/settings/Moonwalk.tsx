@@ -17,6 +17,7 @@ import { Group, Row, Segmented, Select, act } from './controls.tsx';
 
 const SPEEDS: Array<{ value: MoonwalkSpeed; label: string }> = [{ value: 'deliberate', label: 'Deliberate' }, { value: 'balanced', label: 'Balanced' }, { value: 'fast', label: 'Fast' }];
 const PLACES: Array<{ value: NonNullable<Own['panel']>; label: string }> = [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }];
+const POINTERS: Array<{ value: NonNullable<Own['pointer']>; label: string }> = [{ value: 'own', label: 'Its own' }, { value: 'mine', label: 'Mine' }];
 const save = (moonwalk: Own) => void act(() => updateSettings({ moonwalk }), 'Could not save');
 
 /** What the person always wants, in their own words. Saved when they leave the field. */
@@ -62,7 +63,7 @@ function WaysIn() {
     return (out ? 'Say ' : 'Show the bubble, then say ') + example;
   };
   return (
-    <Group title="Start a job" hint="Tell Moonwalk what to do. It clicks and types for you, leaving the last press to you for things like paying.">
+    <Group title="Start a job" hint="Tell Moonwalk what to do. It clicks and types for you, and asks you when something is unclear.">
       <Row label={phone ? 'On this phone' : 'On the web'} hint={phone ? 'Tap the moon at the top of the app' : 'Press the moon beside the address in Autark’s browser'}>
         <button type="button" class="button primary small" onClick={start}>Open Moonwalk</button>
       </Row>
@@ -70,12 +71,12 @@ function WaysIn() {
       {missing && <Row label="Phone use is off" hint="Moonwalk needs access to the screen to work in your apps">
         <button type="button" class="button ghost small" onClick={() => jump('devices', phone.on ? 'Use its screen and apps' : 'Agents may work on this phone')}>Set up</button>
       </Row>}
-      {quick && <Row label="Keyboard shortcut" hint={bubble.moonKeys ? `Press ${keys} or choose Moonwalk in the tray to start a browser job.` : `${keys} is unavailable. Choose Moonwalk in the tray to start a browser job.`} />}
+      {quick && <Row label="Keyboard shortcut" hint={bubble.moonKeys ? `Press ${keys} or choose Moonwalk in the tray, then just talk. Press ${keys} again to stop.` : `${keys} is unavailable. Choose Moonwalk in the tray, then just talk.`} />}
       {quick && os === 'windows' && <Row label="By voice" hint={voiceHint(!!settings.value?.voice.hey, bubble.out)}>
         {!settings.value?.voice.hey ? <button type="button" class="button ghost small" onClick={() => jump('general', 'Hey Autark')}>Set up</button>
           : !bubble.out && <button type="button" class="button ghost small" onClick={() => bridge?.bubbleHandle?.('press')}>Show bubble</button>}
       </Row>}
-      {phone && !missing && <Row label="From any app" hint="Open the bubble, type or dictate a job, then tap the moon beside the microphone">
+      {phone && !missing && <Row label="From any app" hint="Open the bubble, tap the moon and just talk. It starts while you speak. Tap again to stop.">
         {!bubbleState.value.out && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'bubble.pull' })}>Show bubble</button>}
       </Row>}
       {phone && !missing && wake !== undefined && <Row label="By voice" hint={voiceHint(wake, bubbleState.value.out)}>
@@ -101,6 +102,9 @@ export function MoonwalkSettings() {
       <Row label="Speed" hint="Deliberate moves the pointer and types at a person's pace, so you can follow. In the browser, Balanced and Fast work alike.">
         <Segmented label="Moonwalk speed" value={moonwalkSpeed(own)} options={SPEEDS} onChange={(speed) => save({ speed })} />
       </Row>
+      {!!bridge && <Row label="Mouse pointer" hint="With its own, yours stays free where the program allows it. With yours, you see it go to each press.">
+        <Segmented label="Which pointer Moonwalk uses" value={own?.pointer ?? 'own'} options={POINTERS} onChange={(pointer) => save({ pointer })} />
+      </Row>}
       {!!bridge && <Row label="Panel opens" hint="At the top of the screen. You can also drag it there.">
         <Segmented label="Where Moonwalk's panel opens" value={own?.panel ?? 'center'} options={PLACES} onChange={(panel) => save({ panel })} />
       </Row>}

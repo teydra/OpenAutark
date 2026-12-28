@@ -45,6 +45,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
         void send(SpokenTurn.Request request, Consumer<SpokenTurn.Delivery> sent);
+        /** The person's Moonwalk session on this phone; `words`: its first job, or "" when they only named it. */
+        void moonwalk(String words);
         /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
         void over(boolean keep);
     }
@@ -269,7 +271,9 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public void moonwalk(String words, boolean browser) {
         if (locked || host.locked() || !take.clearWake() || host.drafted()) return;
         if (alone()) { WakeLine.show(context, "Connect to your PC for Moonwalk."); return; }
-        link.callAsync("moonwalk.start", Json.map("job", words, "phone", !browser), new UseLink.Answer() {
+        if (!browser) { host.moonwalk(words); return; }
+        if (words.trim().isEmpty()) return;
+        link.callAsync("moonwalk.start", Json.map("job", words, "phone", false), new UseLink.Answer() {
             @Override public void result(Object state) { /* the bubble follows moonwalk.state */ }
             @Override public void error(String message) {
                 main.post(() -> {

@@ -1,0 +1,82 @@
+// What the person says to one Moonwalk session: the job starts on their first words, the next go into it, and nothing is lost between two jobs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { moonEar } from '../../../src/main/moon-ear.ts';
+import { moonTalk, type MoonTurn } from '../../../src/main/moon-talk.ts';
+import type { MoonwalkJob, MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
+
+const tick = () => new Promise<void>((done) => setImmediate(done));
+
+function session() {
+  const calls: string[] = [], ended: Array<[MoonTurn, boolean]> = [], waits: Array<() => void> = [];
+  const own = { at: 0, over: 0, jobs: [] as MoonwalkJob[], refuse: 0, error: Object.assign(new Error('Busy.'), { code: 'conflict' }) as Error };
+  const state = (): MoonwalkState => ({ at: ++own.at, jobs: structuredClone(own.jobs) });
+  const refused = () => { if (own.refuse > 0) { own.refuse--; throw own.error; } };
+  const talk = moonTalk({
+    async start(job) { calls.push('start ' + job); await tick(); refused(); own.jobs = [{ id: 'j' + calls.length, job, step: 'Reading', startedAt: 1 } as unknown as MoonwalkJob]; return state(); },
+    async say(id, words) { calls.push('say ' + words); await tick(); refused(); return state(); },
+    async stop(id) { calls.push('stop'); own.jobs = own.jobs.map((job) => ({ ...job, end: { kind: 'stopped', text: 'Stopped.' } }) as MoonwalkJob); return state(); },
+    changed() {}, ended: (turn, mine) => ended.push([turn, mine]), over: () => { own.over++; }, later: (then) => waits.push(then), now: () => 1,
+  });
+  const end = (text: string) => { own.jobs = own.jobs.map((job) => ({ ...job, end: { kind: 'answer', text } }) as MoonwalkJob); talk.state(state()); };
+  const settle = async () => { for (let i = 0; i < 12; i++) { await tick(); waits.splice(0).forEach((then) => then()); } };
+  return { talk, calls, ended, own, end, settle };
+}
+
+test('first words start the job, later ones go into it, and the next job knows the earlier order', async () => {
+  const { talk, calls, ended, end, settle } = session();
+  talk.words('Find my open orders');
+  talk.words('from this month');
+  assert.equal(talk.view().order, 'Find my open orders from this month', 'both stand there before the job has an id');
+  await settle();
+  assert.deepEqual(calls, ['start Find my open orders', 'say from this month']);
+  end('Three.');
+  assert.deepEqual([ended[0]![0].order, ended[0]![1]], ['Find my open orders from this month', true]);
+  assert.equal(talk.view().order, '');
+  talk.words('Cancel the first');
+  await settle();
+  assert.match(calls.at(-1)!, /^start Cancel the first\n[^]*Find my open orders from this month$/);
+});
+
+test('words into a job that just ended begin the next one, and words that never get through come back', async () => {
+  const { talk, calls, own, end, settle } = session();
+  talk.words('Open the shop');
+  await settle();
+  own.refuse = 1;
+  talk.words('and sort by price');
+  end('Open.');
+  await settle();
+  assert.match(calls.at(-1)!, /^start [^]*and sort by price$/);
+  end('Sorted.');
+  own.refuse = 99;
+  talk.words('Buy it');
+  await settle();
+  assert.deepEqual([talk.view().problem, talk.view().back?.words, talk.view().order], ['Busy.', 'Buy it', '']);
+});
+
+test('"stop" alone ends the job, also one that has no id yet, and with nothing running the session', async () => {
+  const { talk, calls, own, settle } = session();
+  talk.words('Open the shop');
+  talk.words('Stop.');
+  await settle();
+  assert.deepEqual(calls, ['start Open the shop', 'stop']);
+  assert.equal(own.over, 0);
+  talk.words('stop it');
+  assert.equal(own.over, 1);
+});
+
+test('the ear reads a sentence while it is spoken, ends it at a pause, and cuts one without a pause', async () => {
+  const live: string[] = [], parts: string[] = [], takes: number[] = [];
+  const ear = moonEar({ async hear(samples, before, now) { if (!now) takes.push(samples.length); return now ? 'so far' : 'words'; }, live: (words) => live.push(words), part: (words) => parts.push(words), unheard: () => assert.fail('heard') });
+  const speak = async (ms: number, loud = 0.2) => { for (let at = 0; at < ms; at += 32) { ear.sound(Float32Array.from({ length: 512 }, (_, i) => Math.sin(i / 5) * loud)); await tick(); } };
+  await speak(2000, 0.0005);
+  assert.deepEqual([live, parts, ear.speaking()], [[], [], false], 'a quiet room is nobody');
+  await speak(2500);
+  assert.ok(live.length >= 2 && ear.speaking() && !parts.length, 'words while they still speak');
+  await speak(1000, 0.0005);
+  assert.equal(parts.length, 1);
+  assert.equal(ear.speaking(), false);
+  await speak(13_000);
+  assert.ok(parts.length >= 3, 'a minute without a breath still arrives');
+  assert.ok(takes.every((length) => length <= 6100 * 16));
+});

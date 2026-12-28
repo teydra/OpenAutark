@@ -81,17 +81,6 @@ export function register(table: HandlerTable): void {
     return live.state();
   });
 
-  table.add('moonwalk.go', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'Nothing waits for a look any more: it only gives the state, for an app that still asks.',
-    properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false,
-  } }, (params, ctx) => {
-    personsTabs(ctx);
-    const o = input(params);
-    onlyKeys(o, ['id']);
-    text(o, 'id', { max: 128 });
-    return moonLiveOf(ctx.services).state();
-  });
-
   table.add('moonwalk.say', { agent: 'person', secure: true, params: {
     type: 'object', description: 'Words the person adds to a running Moonwalk job that takes them (`hears`).',
     properties: { id: { type: 'string', maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['id', 'text'], additionalProperties: false,
