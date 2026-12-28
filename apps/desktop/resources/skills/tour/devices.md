@@ -49,5 +49,7 @@ and others can join with their own view. A device means a computer or a phone.
   Team). The owner keeps the company's data on their computer, so I promise nobody privacy from the owner.
 - **Roles:** several CEOs are possible; a person can be cut off at once and removed for good.
 - **Several companies** side by side, each in its own window (`companies.list`); they can be left or removed.
-- **A company that lives on a phone alone,** without any computer (Android).
+- **Companies that live on a phone alone** (Android app from the website): with **+**, choose the user
+  and start another company. Each has its own Linux, files and keys. Show switching back to the first;
+  stopping or deleting one leaves the others in place. Never use Delete for the demonstration.
 - **Backup:** a whole company exported and imported (`tour/safety`).

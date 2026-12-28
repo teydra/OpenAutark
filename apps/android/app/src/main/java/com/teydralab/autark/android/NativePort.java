@@ -738,10 +738,10 @@ final class NativePort {
                 break;
             case "phonePc":
                 if (AgentScreen.sign(activity) != null && !in.optBoolean("licences") && !in.optBoolean("on") && !phonePcHere()) { sendPhonePc(); break; }
-                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
+                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity, listener.company()); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
-                else if (in.has("get")) PhonePc.get(text(in, "get"));
-                else if (in.has("on")) { if (in.optBoolean("on")) { PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); BatteryExempt.ask(activity, activity.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE)); } else PhonePc.off(activity); }
+                else if (in.has("get")) PhonePc.get(activity, listener.company(), text(in, "get"));
+                else if (in.has("on")) { if (in.optBoolean("on")) { PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); BatteryExempt.ask(activity, activity.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE)); } else PhonePc.off(activity, listener.company()); }
                 sendPhonePc();
                 break;
             case "mic.start": micStart(text(in, "id")); break;

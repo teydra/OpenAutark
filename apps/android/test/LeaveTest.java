@@ -199,13 +199,13 @@ public final class LeaveTest {
         check(count(main, ", null, true)") == 1 && between(main, "@Override public void confirmForget()", "static final String FORGET_TEXT").contains("null, true)"), "only the question that says what is lost gives that yes");
         check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null, false); }"), "the Forget menu still asks the PC");
         check(main.contains("if (deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id);"), "no switch while a Delete… waits for its PC");
-        check(main.contains("String added = companies.add(paired);\n                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); }"), "a company joined again while its Delete… waits for a PC stays");
+        check(main.contains("String added = companies.add(paired, false, user);\n                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); }"), "a company joined again while its Delete… waits for a PC stays");
 
         // 2.1.118: when the kept wish is told, and what a process that ended in between still does.
         String unfinished = between(main, "for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())", "List<String> live = new ArrayList<>();");
         check(unfinished.contains("if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told || wish.alone, !wish.told && !wish.alone);"), "a start deletes what a process that ended left standing, before its company opens");
         check(count(main, "LeaveJob.tell(") == 3 && between(main, "private void forgetCurrent(", "private void reopen()").contains("LeaveJob.tell(this);") && between(main, "private static void forgetNative(", "private void forgetNote()").contains("LeaveJob.tell(app);"), "told as soon as the company is off this phone");
-        check(between(main, "String added = companies.add(paired);", "if (parked && companies.setCurrent(shown))").contains("LeaveJob.tell(this)"), "a pairing that withdraws a wish leaves no job behind");
+        check(between(main, "String added = companies.add(paired, false, user);", "if (parked && companies.setCurrent(shown))").contains("LeaveJob.tell(this)"), "a pairing that withdraws a wish leaves no job behind");
         check(count(main, "LeaveJob.front(this, true)") == 1 && count(main, "LeaveJob.front(this, false)") == 1, "and whenever the app comes to the front");
         String job = source("LeaveJob.java"), teller = source("relay/LeaveTeller.java");
         String manifest = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android", "."), "app/src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);

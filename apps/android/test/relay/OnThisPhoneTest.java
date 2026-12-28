@@ -24,11 +24,26 @@ public final class OnThisPhoneTest {
 
     public static void main(String[] args) throws Exception {
         theHolder();
+        twoHostedCompanies();
         meetingServerAway();
         meetingServerBlocked();
         comesUpWhileBlocked();
         anotherKeyOnThePort();
         System.out.println("OnThisPhoneTest: " + assertions + " assertions passed.");
+    }
+
+    private static void twoHostedCompanies() {
+        List<String> none = Collections.emptyList();
+        OnThisPhone.at("first", 40300);
+        OnThisPhone.at("second", 40301);
+        check(OnThisPhone.addresses("first", none).equals(List.of("http://127.0.0.1:40300")), "opening the second leaves the first port");
+        OnThisPhone.stopped("second", "Stopped");
+        check(OnThisPhone.waiting(List.of("second")).equals("Stopped") && OnThisPhone.up("first"), "only the second stopped");
+        OnThisPhone.at("second", 40302);
+        OnThisPhone.gone("first");
+        check(!OnThisPhone.belongs("first") && OnThisPhone.addresses("second", none).equals(List.of("http://127.0.0.1:40302")),
+            "the first was deleted; the second keeps its new port");
+        OnThisPhone.gone("second");
     }
 
     private static void theHolder() {

@@ -20,7 +20,7 @@ public final class OnThisPhone {
         Here(String fingerprint, int port, String why) { this.fingerprint = fingerprint; this.port = port; this.why = why; }
     }
 
-    private static volatile Here here;
+    private static final java.util.Map<String, Here> HERE = new java.util.concurrent.ConcurrentHashMap<>();
     /** What wakes each running connection when the port comes, changes or goes. */
     private static final List<Runnable> CONNECTIONS = new CopyOnWriteArrayList<>();
 
@@ -33,38 +33,44 @@ public final class OnThisPhone {
     public static void stopped(String fingerprint, String why) { put(fingerprint == null ? null : new Here(fingerprint, 0, why)); }
 
     /** No PC of any company belongs on this phone. */
-    public static void gone() { put(null); }
+    public static void gone() { HERE.clear(); wakeAll(); }
+    public static void gone(String fp) { if (fp != null && HERE.remove(fp) != null) wakeAll(); }
 
     private static void put(Here next) {
-        synchronized (CONNECTIONS) {
-            Here before = here;
-            if (before == next || (before != null && next != null && before.port == next.port && before.fingerprint.equals(next.fingerprint) && before.why.equals(next.why))) return;
-            here = next;
-        }
+        if (next == null || next.fingerprint.isEmpty()) return;
+        Here before = HERE.put(next.fingerprint, next);
+        if (before != null && before.port == next.port && before.why.equals(next.why)) return;
+        wakeAll();
+    }
+
+    private static void wakeAll() {
         for (Runnable wake : CONNECTIONS) wake.run();
     }
 
     /** True while `fp` runs on this phone and can be dialed. */
     static boolean up(String fp) {
-        Here now = here;
+        Here now = fp == null ? null : HERE.get(fp);
         return now != null && now.port > 0 && now.fingerprint.equals(fp);
     }
 
     /** True when `fp` belongs on this phone, also while it cannot be dialed. */
     static boolean belongs(String fp) {
-        Here now = here;
+        Here now = fp == null ? null : HERE.get(fp);
         return now != null && now.fingerprint.equals(fp);
     }
 
     /** Why the one of `fps` that belongs on this phone cannot be dialed now, or null when it can or none does. */
     static String waiting(List<String> fps) {
-        Here now = here;
-        return now != null && now.port == 0 && fps.contains(now.fingerprint) ? now.why : null;
+        for (String fp : fps) {
+            Here now = fp == null ? null : HERE.get(fp);
+            if (now != null && now.port == 0) return now.why;
+        }
+        return null;
     }
 
     /** The addresses to dial `fp` at: this phone's own first while it runs here, then the ones its pairing keeps. */
     static List<String> addresses(String fp, List<String> kept) {
-        Here now = here;
+        Here now = fp == null ? null : HERE.get(fp);
         if (now == null || now.port == 0 || !now.fingerprint.equals(fp)) return kept;
         List<String> out = new ArrayList<>(kept.size() + 1);
         out.add("http://127.0.0.1:" + now.port);

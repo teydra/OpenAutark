@@ -20,7 +20,9 @@ import javax.crypto.spec.GCMParameterSpec;
  * Owns: the Keystore entry of the phone's PC. Never: keeps or logs what it closes.
  */
 final class KeyLock implements KeyBox.Lock {
-    private static final String STORE = "AndroidKeyStore", ALIAS = "autark-phonepc-key", CIPHER = "AES/GCM/NoPadding";
+    private static final String STORE = "AndroidKeyStore", CIPHER = "AES/GCM/NoPadding";
+    private final String alias;
+    KeyLock(int id) { alias = Hosts.alias(id); }
     private static final int TAG_BITS = 128, SHORTEST_IV = 12;
 
     /** One byte for the length of the IV, the IV, the closed bytes with their tag. */
@@ -46,7 +48,7 @@ final class KeyLock implements KeyBox.Lock {
         return cipher.doFinal(closed, 1 + iv, closed.length - 1 - iv);
     }
 
-    @Override public void forget() throws GeneralSecurityException, IOException { store().deleteEntry(ALIAS); }
+    @Override public void forget() throws GeneralSecurityException, IOException { store().deleteEntry(alias); }
 
     private static KeyStore store() throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance(STORE);
@@ -54,14 +56,14 @@ final class KeyLock implements KeyBox.Lock {
         return store;
     }
 
-    private static SecretKey kept() throws GeneralSecurityException, IOException {
-        Key key = store().getKey(ALIAS, null);
+    private SecretKey kept() throws GeneralSecurityException, IOException {
+        Key key = store().getKey(alias, null);
         return key instanceof SecretKey ? (SecretKey) key : null;
     }
 
-    private static SecretKey made() throws GeneralSecurityException {
+    private SecretKey made() throws GeneralSecurityException {
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE);
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
         return generator.generateKey();
     }

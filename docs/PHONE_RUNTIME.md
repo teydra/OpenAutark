@@ -14,7 +14,7 @@ source is named; what nobody has measured yet says so.
 | **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; the Android home is built and not yet tried with an iPhone, the server is not built). A prototype was built for Apple's simulator: API-key agents with a small shell and git inside an iPhone app while it is open; no real iPhone was used. What it showed, and why it is not built into Autark, stands under "iPhone, plainly". |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
-below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
+below). A phone can host companies without a separate PC ("A company that lives only on the phone").
 Claude Code and Codex run in both, and both come back by themselves ("It keeps going").
 Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
 contains none of it.
@@ -92,7 +92,7 @@ Settings page ──remote.invite──▶ the person's PC (the one the phone is
 PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended   (joins, then answers over the peer link like any PC)
 ```
 
-- `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
+- `PhonePc` routes each company to its `HostedPc`, which holds its switch. `PhonePcService` manages their notices, wake locks and network,
   `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
   still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
   the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps. What it does with a start
@@ -207,8 +207,8 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
 
 ## A company that lives only on the phone
 
-**What the person sees.** A phone without a company offers a third way in beside "Enter ID" and "Scan QR code": **Start without a PC**.
-It names the size once (45 MB to fetch, 125 MB kept) and asks; one line shows each step, and Cancel takes everything away again. Then the
+**What the person sees.** In the website APK, on first start or with **+**, choose a user, then **New company**.
+Each new company asks before setting up its own Linux (45 MB to fetch, 125 MB kept); one line shows each step, and Cancel takes everything away again. Then the
 ordinary page of a new company opens at its first card, "AI": an API key, or Claude Code or Codex after "Get". From there it is the
 company everybody knows, with its Manager, chats, tasks and settings.
 
@@ -226,13 +226,17 @@ New company        ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
   devices of the company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
-- **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
+- **Off and on.** "Stop" in a company’s Android notice ends that runtime, also over a restart of the phone. Opening that company starts it again.
   There is no switch in Settings for it, because those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
-- **One company of this kind per phone.** While it is there, "Run agents on this phone" in another company says so and stays off.
+- **Several companies.** Host zero keeps the original installation (preferences, Linux, key box, Keystore alias and Files root).
+  Later hosts use monotonically increasing suffixes. A deletion never gives an older Files grant access to new work. Only the APK assets
+  and native libraries are shared; each host has its own Linux, home, alarm, port, running process and Stop action. These directories
+  separate data but are not an OS sandbox: programs run under the same Android app user.
+  A confirmed but interrupted setup belongs to the selected local user and can be continued by that user alone.
 - **It exists once.** A lost phone, an uninstalled app or cleared app data is a lost company, until a PC is added as a further device and
   has its copy. There is no backup in this stage. So every Forget, Delete or Remove asks one question that names the company and says
   whether there is another copy. If the phone falls out of the app's list in any other way, the company stays, and the start screen
-  offers "Open your company on this phone".
+  offers "Open company on this phone".
 - **After a restart** of the phone, an update of the app, or when Android ended the app, it is back by itself, see the next section.
 
 ## It keeps going

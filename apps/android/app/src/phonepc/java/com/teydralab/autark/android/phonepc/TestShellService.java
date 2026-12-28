@@ -39,7 +39,9 @@ public final class TestShellService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        try { home = AndroidPhone.linux(this); } catch (IOException e) { throw new IllegalStateException(e); }
+        // This disposable emulator host stands in for a listed company in files-app.sh.
+        getSharedPreferences(Hosts.prefs(0), MODE_PRIVATE).edit().putString(HostedPc.COMPANY, "probe").apply();
+        try { home = AndroidPhone.linux(this, 0); } catch (IOException e) { throw new IllegalStateException(e); }
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Autark on this phone", NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);

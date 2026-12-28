@@ -215,7 +215,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         PairScreens.feedback(() -> feedbackKeys(true));
         PairScreens.again(() -> CompanyOffers.last(this));
-        PairScreens.own(this::ownOffer, () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
+        PairScreens.own(this::ownOffer, () -> {
+            int slot = Start.selected();
+            PhonePc.ask(this, () -> {
+                if (PhonePc.prepare(this, slot, "", "")) PairScreens.alone();
+            });
+        });
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
@@ -564,6 +569,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (forgetting != null && forgetting.equals(companies.currentId())) return; // its Forget runs: its page never loads again
         leaveHome();
         selectUser(companies.owner(companies.currentId()));
+        PhonePc.view(this, companies.currentId());
         if (!parked) PairScreens.stop();
         String gate = CompanyLink.gate(preferences);
         if (link == null || !link.company.equals(companies.currentId())) {
@@ -642,8 +648,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Without the picker, an existing local company can still reopen for its own founder.
      *  Never create a new company from a silent page's unconfirmed user. */
     private String ownOffer(boolean adding) {
-        if (home == null) return PhonePc.offer(this, adding);
-        if (!HomePage.silent()) return null;
+        if (home != null && !HomePage.silent()) return null;
         String action = PhonePc.creation(this, Start.selected());
         return "Open company on this phone".equals(action) || "Continue setup".equals(action) ? action : null;
     }
@@ -1627,7 +1632,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pageRests && !setup) openAgain();
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         if (myId != null) myId.front();
-        optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
+        if (link != null && !setup && !atHome()) optional(() -> PhonePc.view(this, link.company));
+        optional(() -> PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch

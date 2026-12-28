@@ -47,8 +47,8 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "relay": said(no, relay(app, relay)); return;
             case "devtools": WebView.setWebContentsDebuggingEnabled(true); said(no, "on"); return;
             case "on": PhonePc.on(app, companies.currentId(), companies.current().deviceId, code); said(no, "asked"); return;
-            case "off": PhonePc.off(app); said(no, "asked"); return;
-            case "remove": PhonePc.remove(app); said(no, "asked"); return;
+            case "off": PhonePc.off(app, companies.currentId()); said(no, "asked"); return;
+            case "remove": PhonePc.remove(app, companies.currentId()); said(no, "asked"); return;
             case "state": said(no, Json.write(PhonePc.state(app, companies.currentId()))); return;
             case "agents": said(no, Json.write(AgentsHere.state(app))); return;
             case "received": said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
