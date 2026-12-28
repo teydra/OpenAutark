@@ -6,10 +6,9 @@
 //   the helper (sleeper.ts), and kept current while the app runs (wake-keeper.ts). 12.1.21 (24.12.2026): also without a meeting
 //   server or a linked device – the helper then connects to nothing and only starts what is open or due.
 //   W (19.11.2026, owner: "vom Handy … auch erwachen lassen. Auch wenn die App komplett zu ist"): my own paired phones are
-//   pinned too, so a phone wakes this PC itself through the meeting server when none of my PCs is online.
+//   pinned too, so a phone wakes this PC itself over a direct channel when none of my PCs is online.
 // - sendWake: the Start button (devices.wake → mesh.ts wake): the meeting server finds the helper by its key's Remote ID,
-//   and one sealed request carries the signed wake (wake-sign.ts) – the relay's existing 'find' and 'pair' frames, so the
-//   meeting server needs no change.
+//   and a direct channel carries the sealed, signed wake (wake-sign.ts).
 // - helperWaits (23.12.2026, devices.waiting): the same find without the wake. A helper that waits proves that the PC is on
 //   and only its Autark is closed – what the views may then say (ui/settings/device-start.ts). It starts nothing.
 // - startResting (24.12.2026, 12.1.3): the start this PC asks for by itself (rest-wake.ts). Its wake is marked, so the helper there
@@ -32,8 +31,8 @@ import { MAX_PINS, WAKE_FILE, signWake, wakeFpOf, type WakeFile } from './wake-s
 
 const NS = 'device';
 const KEY = 'wake';
-/** How long a wake waits for the helper's answer through the meeting server. */
-export const WAKE_REPLY_MS = 10_000;
+/** How long a wake waits for the direct connection and the helper's answer. */
+export const WAKE_REPLY_MS = 20_000;
 /** How long the question "is only its Autark closed?" waits for the meeting server: a view shows the answer, so it is short. */
 export const WAITING_MS = 4_000;
 
@@ -76,10 +75,10 @@ const ownPhone = (record: DeviceRecord): boolean =>
   record.kind === 'phone' && !record.self && !record.revokedAt && record.status !== 'revoked' && !record.personId && Boolean(record.publicKey);
 
 /** The helper's file: the meeting server when one is set, and my own linked PCs and phones as its pins (none: nobody could wake this one). */
-export function wakeFileFor(input: { relay: string | undefined; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
+export function wakeFileFor(input: { relay: string | undefined; stun?: string[]; key: WakeFile['key']; devices: readonly DeviceRecord[] }): WakeFile {
   const pinned = [...input.devices.filter(ownPc), ...input.devices.filter(ownPhone)];
   const pins = pinned.map((record) => ({ fp: record.fingerprint, pub: record.publicKey! })).slice(0, MAX_PINS);
-  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), key: input.key, pins };
+  return { v: 1, ...(input.relay ? { relay: input.relay } : {}), ...(input.stun ? { stun: input.stun } : {}), key: input.key, pins };
 }
 
 /** Writes (owner-only file mode where the system has one) or removes <dir>/wake.json; true when written. Never throws. */
@@ -117,7 +116,7 @@ async function findHelper(waker: Waker | undefined, record: DeviceRecord | undef
   if (!record || !ownPc(record)) throw new WorkforceError('not_found', 'That PC is not one of your linked PCs.');
   const pub = record.caps.wakeKey;
   if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be started from here yet – start it there once.`, record.id);
-  if (!waker) throw unavailable('Starting goes through the meeting server, and this PC is not connected to one.', record.id);
+  if (!waker) throw unavailable('Finding the wake helper needs a meeting server, and this PC is not connected to one.', record.id);
   const fp = wakeFpOf(pub);
   return { record, fp, entry: (await waker.find(remoteIdOf(fp), signal, { fp })).find((found) => found.fp === fp && found.pub === pub) };
 }
