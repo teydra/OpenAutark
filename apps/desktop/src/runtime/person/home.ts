@@ -28,7 +28,7 @@ export function homeHere(app: App): MyIdHome | undefined {
   if (!mark) return undefined;
   let name: string | undefined;
   try { name = localProfile(app)?.name.trim(); } catch { /* asked again */ }
-  return { ...(mark.begin ? { begin: mark.begin } : {}), ...(name ? { name } : {}) };
+  return { ...(mark.setup ? { setup: true as const } : {}), ...(mark.begin ? { begin: mark.begin } : {}), ...(name ? { name } : {}) };
 }
 
 function setBegin(dir: string, begin?: HomeBegin): void {

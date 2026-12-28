@@ -11,7 +11,7 @@ import type { RpcClient } from './runtime/rpc-client.ts';
 
 type Page =
   | { view: 'list'; rows: Map<string, string> }
-  | { view: 'home'; profileId: string; rows: Map<string, string | null>; shown: Extract<PickerResult, { view: 'home' }> }
+  | { view: 'home'; resume?: string | null; profileId: string; rows: Map<string, string | null>; shown: Extract<PickerResult, { view: 'home' }> }
   | { view: 'reload'; profileId?: string };
 
 type Request = { phase: 'read' | 'lookup' | 'write' };
@@ -36,7 +36,8 @@ function action(input: unknown): input is PickerAction {
   if (!keys.includes('op')) return false;
   const only = (key: string) => keys.length === 2 && keys.includes(key);
   switch (a.op) {
-    case 'list': case 'refresh': case 'back': case 'cancel': return keys.length === 1;
+    case 'link': return only('setup') && typeof a.setup === 'boolean';
+    case 'resume': case 'list': case 'refresh': case 'back': case 'cancel': return keys.length === 1;
     case 'open': case 'select': return only('row') && typeof a.row === 'string';
     case 'join': return only('code') && isPairText(a.code);
     case 'newCompany': return only('company') && name(a.company, 200);
@@ -58,7 +59,7 @@ export function localUsersController(rpc: Pick<RpcClient, 'call'>) {
   let closed = false;
   let active: Request | undefined;
 
-  function home({ profile, companies }: LocalUserHome, expected?: string): PickerResult {
+  function home({ profile, companies, home: resume }: LocalUserHome, expected?: string): PickerResult {
     if (!profile.id || (expected !== undefined && profile.id !== expected)) return error(expected ? 'unavailable' : 'reload');
     const labels = companyNames(companies);
     const rows = new Map<string, string | null>();
@@ -67,8 +68,8 @@ export function localUsersController(rpc: Pick<RpcClient, 'call'>) {
       rows.set(row, id);
       return { row, label: labels[index] };
     });
-    const shown = { view: 'home' as const, ...card(profile), companies: items };
-    page = { view: 'home', rows, profileId: profile.id, shown };
+    const shown = { view: 'home' as const, ...(resume !== undefined ? { resume: true as const } : {}), ...card(profile), companies: items };
+    page = { view: 'home', resume, rows, profileId: profile.id, shown };
     return shown;
   }
 
@@ -103,6 +104,15 @@ export function localUsersController(rpc: Pick<RpcClient, 'call'>) {
         });
         page = { view: 'list', rows };
         return { view: 'list', users: items };
+      }
+      if (op === 'link' || op === 'resume') {
+        const args = op === 'link' && page.view === 'list' ? { setup: input.setup }
+          : op === 'resume' && page.view === 'home' && page.resume !== undefined ? { profileId: page.profileId, home: page.resume } : undefined;
+        if (!args) return error('invalid');
+        request.phase = 'write';
+        page = { view: 'reload' };
+        const result = await rpc.call('localUsers.link', args);
+        return active !== request ? error('cancelled') : result.ok ? { view: 'opened' } : error('reload');
       }
       if (op === 'create') {
         if (page.view !== 'list') return error(page.view === 'reload' ? 'reload' : 'invalid');

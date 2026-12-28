@@ -7,8 +7,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyId } from '../../shared/model/my-id.ts';
 import { Header } from '../lib/header.tsx';
 import { ANSWER_MS } from '../lib/in-time.ts';
-import { isMobile } from '../lib/platform.ts';
+import { bridge, isMobile, platform } from '../lib/platform.ts';
 import { loadAll, loadError } from '../lib/store.ts';
+import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
@@ -57,6 +58,7 @@ export function WhoCard() {
   return (
     <Card id="first-run-who" title="Who uses this device?" actions={null}>
       <div class="first-run-choices">
+        {platform === 'desktop' && bridge?.showLocalUsers && <Choice title="Choose a user" text="Use someone already on this PC." onClick={() => { void bridge?.showLocalUsers?.().catch(error => toastError(error, 'Could not open users')); }} />}
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>

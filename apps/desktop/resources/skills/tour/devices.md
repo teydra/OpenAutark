@@ -14,9 +14,12 @@ and others can join with their own view. A device means a computer or a phone.
 ## Show these
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
-  on the others. Try: open the profile menu on the new device and type My ID from the profile menu of this one, then type
-  the two numbers it shows here. I: `devices.add_mine`, `devices/linking-pcs`. Needs: a second device with the app, and one
-  My ID per person, by which their devices know each other. On a fresh PC or Android phone choose **Connect to my other device** first, then add a company under **On your other devices** (`devices/phone-app`).
+  on the others. On a new PC or Android phone choose **Connect to my other device**. Enter the My ID from the
+  other device's profile menu, then enter the two digits shown on the new device on the other one. Choose a company
+  under **On your other devices**. I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
+- **Another user or a new company.** On a PC press **+** in the profile menu. Choose a user, create one or link
+  one with My ID. Adding a user alone creates no company. If they chose **New company**, setup opens for that user
+  as soon as the link is confirmed.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.

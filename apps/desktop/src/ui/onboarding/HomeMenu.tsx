@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deviceList } from '../lib/devices.ts';
 import { ANSWER_MS } from '../lib/in-time.ts';
+import { bridge } from '../lib/platform.ts';
 import { can } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -24,10 +25,13 @@ import { CompanyTiles } from '../shell/CompanyTiles.tsx';
 import { OwnFace } from '../shell/LocalProfile.tsx';
 import { useMyIdMenu } from '../shell/my-id/menu.tsx';
 import { BarLine, companyItems, importCompany, openCompany, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
+import { myId } from '../shell/my-id/state.ts';
 import { goStep } from './first-run.ts';
 import { LeftNotice } from './HomeCards.tsx';
-import { connectLine, HOLDS_LINE, joinHolds } from './home-model.ts';
+import { connectLine, HOLDS_LINE, joinHolds, resumeSetup } from './home-model.ts';
 
+// A window has one home. A stale My ID answer after Back must not send it straight into setup again.
+let resumed = false;
 const nothing = (): void => undefined; // the menu stays open
 
 export function HomeMenu(props: { onConnect: () => void }) {
@@ -63,6 +67,12 @@ export function HomeMenu(props: { onConnect: () => void }) {
     setBusy(true);
     goStep('ai').catch((error) => toastError(error, 'Could not continue')).finally(() => setBusy(false));
   };
+  const resume = resumeSetup(myId.value, known, holds);
+  useEffect(() => {
+    if (!resume || resumed) return;
+    resumed = true;
+    start();
+  }, [resume]);
   const cancel = () => {
     setBusy(true);
     rpc.call('remote.cancel').catch((error) => toastError(error, 'Could not cancel')).finally(() => setBusy(false));
@@ -100,7 +110,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}
-      <BarLine />
+      <BarLine onAdd={bridge?.showLocalUsers && (() => { void bridge?.showLocalUsers?.().catch(error => toastError(error, 'Could not open users')); })} />
       {view || <MenuRows sections={sections} label="Profile" />}
     </section>
   );

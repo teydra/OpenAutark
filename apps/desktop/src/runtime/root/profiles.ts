@@ -7,14 +7,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, watchFile, unwatchFile } from 'node:fs';
 import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
-import { readHome } from '../../host/user-home.ts';
+import { readHome, writeHome } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { isPairText } from '../../shared/company/index.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
-import { checkProfile as check, createLocalUser, oneLocalUser, profileCard as profile, severalUsers, usersApart, withLocalUser } from './local-users.ts';
+import { checkProfile as check, createLocalUser, oneLocalUser, profileCard as profile, registerLink, severalUsers, usersApart, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, used, type App, type Bound } from './person.ts';
 import { renameRetrying, writeAtomic } from './text-doc.ts';
 
@@ -320,6 +320,19 @@ function reserveLocalCompany(app: App, profileId: string, start: Start): string 
     return made.id;
   });
   return ready({ id, handed });
+}
+
+/** Publish a new, empty home with a fresh registration. Neither the active profile nor a name is a fallback. */
+export function linkHome(app: App, setup: boolean): string {
+  if (!app.companies || !usersApart.on) throw new WorkforceError('unavailable', NO_RECORD);
+  const { dir } = app.companies;
+  if (!hasOwners(dir)) owners(app, () => {});
+  return owners(app, () => {
+    const user = registerLink(app);
+    return publish(dir, { id: user, storeId: user }, {
+      reserve: stage => writeHome(stage, { user, begin: 'connect', ...(setup ? { setup: true } : {}) }),
+    }).id;
+  });
 }
 
 /** Was this company made under "+" › Connect? A restart comes without `--start=join`. */

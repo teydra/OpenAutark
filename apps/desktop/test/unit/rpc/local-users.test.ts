@@ -12,6 +12,8 @@ import { codeLink, codeOf } from '../../../src/shared/company/codes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import type { Host } from '../../../src/runtime/host.ts';
+import { homeHere, endConnect } from '../../../src/runtime/person/home.ts';
+import { pcMemoryDir } from '../../../src/runtime/knowledge/pc-memory.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, type App } from '../../../src/runtime/root/person.ts';
@@ -60,6 +62,8 @@ function pc() {
 function actions(profileId: string): Array<[Method, unknown]> {
   return [
     ['localUsers.list', {}],
+    ['localUsers.link', { setup: true }],
+    ['localUsers.link', { profileId, home: null }],
     ['localUsers.create', { name: 'Lou' }],
     ['localUsers.home', { profileId }],
     ['localUsers.open', { profileId, id: null }],
@@ -103,6 +107,7 @@ test('picker schemas require explicit choices; only Connect takes a code', async
   const profileId = randomUUID();
   const invalid: Array<[Method, unknown]> = [
     ['localUsers.list', { facts: true }],
+    ['localUsers.link', { setup: true, profileId }],
     ['localUsers.create', { name: 'Lou', profileId }],
     ['localUsers.create', { name: 'Lou', photo: null }],
     ['localUsers.home', { name: 'Lou' }],
@@ -176,8 +181,9 @@ test('open rechecks the first and later companies after reassignment, removal an
 });
 
 test('a user with older profile ids opens every company of theirs through any of them, and no added user\'s', async (t) => {
+  const prior = usersApart.on;
   usersApart.on = true;
-  t.after(() => { usersApart.on = false; });
+  t.after(() => { usersApart.on = prior; });
   const { host, here, opened, at } = pc();
   const other = randomUUID(), store = randomUUID();
   const own = (id: string, owner: { id: string; storeId: string }) => { mkdirSync(at(id).dataDir, { recursive: true }); bind(at(id).dataDir, owner); };
@@ -245,4 +251,33 @@ test('invalid input or lost selection reserves nothing; a failed launch is not r
   const home = await call(host, 'localUsers.home', { profileId });
   assert.equal(home.companies.length, 1);
   assert.equal(attempts, 1);
+});
+
+test('linking starts a separate home, not a company; the exact home reopens, Back forgets setup', async t => {
+  const prior = usersApart.on;
+  usersApart.on = true;
+  t.after(() => { usersApart.on = prior; });
+  const { host, app, first, here, opened, at } = pc();
+  const before = readFileSync(bindingFile(first));
+  for (const setup of [true, false]) {
+    const { id } = await call(host, 'localUsers.link', { setup });
+    assert.ok(id);
+    assert.deepEqual(opened.pop(), { id });
+    const target = at(id);
+    const person = bound(target)!;
+    assert.notEqual(person.id, here);
+    assert.equal(person.id, person.storeId);
+    assert.notEqual(pcMemoryDir(app), pcMemoryDir(target));
+    assert.equal(path.basename(pcMemoryDir(target)!), person.id);
+    assert.deepEqual(homeHere(target), setup ? { begin: 'connect', setup: true } : { begin: 'connect' });
+    assert.equal(listCompanies(app).length, 1);
+    const profileId = person.id;
+    assert.equal((await call(host, 'localUsers.home', { profileId })).home, id);
+    await assert.rejects(call(host, 'localUsers.link', { profileId: here, home: id }), refused('not_found'));
+    await call(host, 'localUsers.link', { profileId, home: id });
+    assert.deepEqual(opened.pop(), { id });
+    endConnect(target);
+    assert.deepEqual(homeHere(target), {});
+    assert.deepEqual(readFileSync(bindingFile(first)), before);
+  }
 });

@@ -30,7 +30,7 @@ function picker() {
       case 'localUsers.list': return { users: [second, first] };
       case 'localUsers.home': return params.profileId === first.id ? { profile: first, companies } : { profile: second, companies: [] };
       case 'localUsers.create': return { profile: second, companies: [] };
-      case 'localUsers.open': case 'localUsers.start': case 'remote.find': return { ok: true, id: 'private' };
+      case 'localUsers.link': case 'localUsers.open': case 'localUsers.start': case 'remote.find': return { ok: true, id: 'private' };
       default: throw new Error('unexpected RPC');
     }
   }
@@ -249,4 +249,22 @@ test('a legacy blank card can open its company but not launch a new one', async 
   assert.deepEqual(await handle({ op: 'newCompany', company: 'Shop' }), error('invalid'));
   assert.deepEqual(await handle({ op: 'open', row: home.companies[1].row }), { view: 'opened' });
   assert.deepEqual(calls[2].params, { profileId: first.id, id: 'other' });
+});
+
+test('a fresh link takes only an intent; an existing home reopens only from its selected row', async () => {
+  const { handle, calls, list, delay } = picker();
+  const [user] = await list();
+  assert.deepEqual(await handle({ op: 'link', setup: true, profileId: first.id }), error('invalid'));
+  assert.deepEqual(await handle({ op: 'resume' }), error('invalid'));
+  const d = delay();
+  const selection = handle({ op: 'select', row: user.row });
+  d.resolve({ profile: first, companies: [], home: 'company-9' });
+  assert.deepEqual(await selection, { view: 'home', resume: true, name: first.name, companies: [] });
+  assert.deepEqual(await handle({ op: 'link', setup: true }), error('invalid'));
+  assert.deepEqual(await handle({ op: 'resume', home: 'company-2' }), error('invalid'));
+  assert.deepEqual(await handle({ op: 'resume' }), { view: 'opened' });
+  assert.deepEqual(calls.at(-1)?.params, { profileId: first.id, home: 'company-9' });
+  await list();
+  assert.deepEqual(await handle({ op: 'link', setup: true }), { view: 'opened' });
+  assert.deepEqual(calls.at(-1)?.params, { setup: true });
 });

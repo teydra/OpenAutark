@@ -35,7 +35,10 @@ function pc() {
   return { app, dir, root, registry, record, setup, restart };
 }
 
-test('adding a namesake and switching back leave existing links, photos, settings and plan homes alone', () => {
+test('adding a namesake and switching back leave existing links, photos, settings and plan homes alone', (t) => {
+  const prior = usersApart.on;
+  usersApart.on = false;
+  t.after(() => { usersApart.on = prior; });
   const { app, dir, root, setup, restart } = pc();
   const first = setup(1);
   const second = setup(2);
@@ -75,6 +78,9 @@ test('adding a namesake and switching back leave existing links, photos, setting
 });
 
 test('companies from before there were users are one row, which any of their ids opens; an added user has their own', (t) => {
+  const prior = usersApart.on;
+  usersApart.on = false;
+  t.after(() => { usersApart.on = prior; });
   const { app, setup, restart } = pc();
   const [here, other, bare] = [randomUUID(), randomUUID(), randomUUID()];
   const store = randomUUID();
@@ -88,7 +94,6 @@ test('companies from before there were users are one row, which any of their ids
   assert.deepEqual(rows(), [here, other, bare, added.id].sort());
   assert.deepEqual(opened(other), ['company-2']);
   usersApart.on = true;
-  t.after(() => { usersApart.on = false; });
   assert.deepEqual(rows(), [here, added.id].sort(), 'the current company names the row');
   for (const id of [here, other, bare]) assert.deepEqual(opened(id), [null, 'company-2', 'company-3']);
   assert.deepEqual(opened(added.id), ['company-4']);
@@ -280,7 +285,10 @@ test('an adding that fails leaves no folder for notes, also when its unfinished 
   assert.deepEqual(listLocalUsers(app), []);
 });
 
-test('an older binding names its person separately from its store even when the owner record is unavailable', () => {
+test('an older binding names its person separately from its store even when the owner record is unavailable', (t) => {
+  const prior = usersApart.on;
+  usersApart.on = false;
+  t.after(() => { usersApart.on = prior; });
   const { app, setup, restart, root } = pc();
   const first = setup(1);
   const known = setup(2);
@@ -301,8 +309,9 @@ test('an older binding names its person separately from its store even when the 
 });
 
 test("an added user's company whose binding file is lost stays theirs, by what its last start recorded", (t) => {
+  const prior = usersApart.on;
   usersApart.on = true;
-  t.after(() => { usersApart.on = false; });
+  t.after(() => { usersApart.on = prior; });
   const { app, dir, setup } = pc();
   const first = setup(1);
   startPerson(first);

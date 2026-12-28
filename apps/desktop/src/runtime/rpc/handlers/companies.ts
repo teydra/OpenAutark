@@ -20,7 +20,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, linkHome, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
 import { homeIn } from '../../../host/home-folder.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
@@ -338,7 +338,9 @@ function pickerCard({ id, name, photo }: LocalProfile): LocalUserCard {
 
 function pickerHome(app: App, profileId: string): LocalUserHome {
   const { profile, companies } = openLocalUser(app, profileId);
+  const home = companies.find(entry => entry.home && !entry.loading && homeIn(companyFolder(app, entry.id)!)?.user === profileId);
   return {
+    ...(home ? { home: home.id } : {}),
     profile: pickerCard(profile),
     companies: companies.filter((entry) => !entry.home && !entry.loading).map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
   };
@@ -373,6 +375,21 @@ function registerLocalUsers(table: HandlerTable): void {
     const { app } = pickerHost(ctx);
     const created = createLocalUser(app, params.name, params.photo);
     return pickerHome(app, created.id);
+  });
+  table.add('localUsers.link', { agent: 'person-secure', secure: true, params: {
+    type: 'object', description: 'Open My ID in a fresh user home, or resume a selected home (main only).',
+    anyOf: [
+      { type: 'object', properties: { setup: { type: 'boolean' } }, required: ['setup'], additionalProperties: false },
+      { type: 'object', properties: { profileId, home: { type: ['string', 'null'], minLength: 1, maxLength: 40 } },
+        required: ['profileId', 'home'], additionalProperties: false },
+    ],
+  } }, (params, ctx) => {
+    const host = pickerHost(ctx);
+    if (!host.openCompany) throw new WorkforceError('unavailable', 'Open a user in the desktop app.');
+    if ('setup' in params) return host.openCompany({ id: linkHome(host.app, params.setup) });
+    const id = companyId(params.home);
+    if (pickerHome(host.app, params.profileId).home !== id) throw new WorkforceError('not_found', 'Choose a listed user.');
+    return host.openCompany({ id });
   });
   table.add('localUsers.home', { agent: 'person-secure', secure: true, params: {
     type: 'object', description: 'The selected user and their companies here (main only).',

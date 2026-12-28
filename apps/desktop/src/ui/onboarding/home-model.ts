@@ -23,6 +23,11 @@ export function homeStage(on: boolean, state: MyId | null, unread: boolean, pres
   return state.home.begin === 'new' ? 'create' : 'who';
 }
 
+/** A pending join is not confirmation, and a user linked without choosing New company stays at home. */
+export function resumeSetup(state: MyId | null, known: boolean, holds?: JoinHolds): boolean {
+  return known && !holds && state?.is === 'in' && state.home?.setup === true;
+}
+
 /** The folder belongs to a user without a company: no rail, no chats, no pane, and only the settings that are his. */
 export const isHome = (stage: HomeStage): boolean => stage !== 'today' && !isUnknown(stage);
 /** Whether there is a home here is not known: neither a company's things nor a question may show. */

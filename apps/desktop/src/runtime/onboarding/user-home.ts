@@ -89,7 +89,19 @@ function followStep(db: Db, desktop: Desktop): void {
   if (desktop.leaving) return; // leaveHome looks at what stands once its commit is through
   const step = desktop.settings.get().onboarding?.step;
   if (step === 'done') leaveHome(db, () => {});
-  else if (step && step !== 'tour') prepareCompany(db); // "New company" is open: its AI card shows what this PC has
+  else if (step && step !== 'tour') {
+    // The step now remembers setup. Going Back must not replay the picker's intent.
+    if (desktop.home?.setup) {
+      try {
+        const mark = markIn(desktop.dir);
+        if (mark?.setup && mark.user === desktop.home.user) {
+          desktop.home = { user: mark.user };
+          writeHome(desktop.dir, desktop.home);
+        }
+      } catch { /* a failed mark must not block company setup */ }
+    }
+    prepareCompany(db);
+  }
 }
 
 /**

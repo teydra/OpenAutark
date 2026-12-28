@@ -15,13 +15,32 @@ import { homeKey } from '../../../src/runtime/accounts/company-homes.ts';
 import { knownHomes, recordHome } from '../../../src/runtime/accounts/home-access.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { keepRemoved, removedIn, seenIn } from '../../../src/runtime/root/home-owners.ts';
-import { createLocalUser, listLocalUsers, openLocalUser } from '../../../src/runtime/root/local-users.ts';
+import { createLocalUser, listLocalUsers, openLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, owners, profileFile, readJson, recorded } from '../../../src/runtime/root/person.ts';
 import { createForLocalUser, createForProfile, dropHandedCode, handedCode, joinForLocalUser, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-create-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const photo = 'data:image/jpeg;base64,abcd';
+
+// Older versions could reassign even a registered user's companies. Keep testing their data and race handling.
+function legacy(t: TestContext) {
+  const prior = usersApart.on;
+  usersApart.on = false;
+  t.after(() => { usersApart.on = prior; });
+}
+
+test('the picker keeps two registered users apart even when their names match', () => {
+  assert.equal(usersApart.on, true);
+  const { app, make, rows } = pc();
+  const a = createLocalUser(app, 'Dana');
+  const b = createLocalUser(app, 'Dana');
+  const first = make(a.id);
+  make(b.id);
+  assert.throws(() => joinProfile(first, profileEntries(first, listCompanies(first)), b.id), { code: 'not_found' });
+  assert.deepEqual(rows(a.id), ['company-2']);
+  assert.deepEqual(rows(b.id), ['company-3']);
+});
 
 function pc() {
   const first = path.join(mkdtempSync(path.join(tmp, 'pc-')), 'App');
@@ -128,7 +147,8 @@ test('only an explicit local selection starts a named company', () => {
   assert(!existsSync(profileFile(dir, user.id)));
 });
 
-test('the verified person keeps the chosen older store, not the current company’s or the display name', () => {
+test('the verified person keeps the chosen older store, not the current company’s or the display name', (t) => {
+  legacy(t);
   const { app, dir, at, make, rows } = pc();
   const shown = randomUUID();
   const host = randomUUID();
@@ -184,7 +204,8 @@ test('losing a last company retains the latest profile, not a second copy of the
   assert.throws(() => make(user.id), { code: 'bad_request' });
 });
 
-test('reassignment between namesakes leaves the original registration but not a claim on the reassigned store', () => {
+test('reassignment between namesakes leaves the original registration but not a claim on the reassigned store', (t) => {
+  legacy(t);
   const { app, restart, rows, make, store } = pc();
   const former = createLocalUser(app, 'Dana');
   const current = createLocalUser(app, 'Dana');
@@ -221,6 +242,7 @@ function beforeOwnerWrite(t: TestContext, finish: () => void): void {
 }
 
 test('creating a second company during reassignment keeps the first user’s plans and removals after restart', (t) => {
+  legacy(t);
   const { app, at, make, rows, store } = pc();
   const first = createLocalUser(app, 'Dana');
   const second = createLocalUser(app, 'Kim');
@@ -251,6 +273,7 @@ test('creating a second company during reassignment keeps the first user’s pla
 });
 
 test('a creation that waited for the last company’s reassignment makes nothing, and the plans follow that company', (t) => {
+  legacy(t);
   const { app, at, make, rows, store } = pc();
   const first = createLocalUser(app, 'Dana');
   const second = createLocalUser(app, 'Kim');
@@ -271,6 +294,7 @@ test('a creation that waited for the last company’s reassignment makes nothing
 });
 
 test('a later reassignment rechecks which profile the original company still belongs to', (t) => {
+  legacy(t);
   const { app, make, rows, store, at } = pc();
   const original = createLocalUser(app, 'Dana');
   const next = createLocalUser(app, 'Kim');
@@ -286,7 +310,8 @@ test('a later reassignment rechecks which profile the original company still bel
   assert(profileLogins(at('company-2')) === store(original.id));
 });
 
-test('reassignment can use the first owner record before any old company has started', () => {
+test('reassignment can use the first owner record before any old company has started', (t) => {
+  legacy(t);
   const { app, at, rows } = pc();
   const sibling = at('company-2');
   const target = at('company-3');

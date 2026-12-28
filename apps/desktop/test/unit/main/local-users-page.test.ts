@@ -265,3 +265,30 @@ test('lost New company reply clears the form; no details or automatic replay aft
   assert.deepEqual(p.next('open').action, { op: 'open', row: 'fresh' });
   p.quiet();
 });
+
+test('My ID remembers New company only when chosen; Back clears it and never creates a company', async () => {
+  for (const choice of ['link', 'setup', 'back']) {
+    const p = picker();
+    await p.reply('list', list);
+    if (choice !== 'link') p.click('New company');
+    if (choice === 'back') {
+      p.back();
+      await p.reply('back', list);
+    }
+    p.click('Link with My ID');
+    assert.deepEqual(p.next('link').action, { op: 'link', setup: choice === 'setup' });
+    p.quiet();
+  }
+});
+
+test('New company after selecting a user asks for the name before doing anything', async () => {
+  const p = picker();
+  await p.reply('list', list);
+  p.click('New company');
+  p.click('2 of 2');
+  await p.reply('select', home);
+  p.quiet();
+  p.type('Studio');
+  p.submit();
+  assert.deepEqual(p.next('newCompany').action, { op: 'newCompany', company: 'Studio' });
+});

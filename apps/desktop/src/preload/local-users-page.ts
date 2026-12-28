@@ -69,10 +69,11 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
   let draft: ReturnType<typeof userForm> | undefined;
   let active: Promise<PickerResult> | undefined;
   let looking = false;
+  let setup = false;
   let escape = () => window.close();
   let refreshable = false;
 
-  function changeUser() { void send({ op: 'back' }); }
+  function changeUser() { setup = false; void send({ op: 'back' }); }
   function refresh() { void send({ op: 'refresh' }); }
   function switchUser() { return button('Switch user', 'quiet back', changeUser); }
 
@@ -90,10 +91,18 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
   }
 
   function list(result: List) {
-    escape = () => window.close();
-    main.append(node('h1', '', title));
+    escape = setup ? changeUser : () => window.close();
+    if (setup) main.append(button('Back', 'quiet back', changeUser));
+    main.append(node('h1', '', setup ? 'New company' : title));
+    main.append(node('p', 'hint', setup ? 'Choose the user who will own this company.' : 'Choose a user, or add one without a company.'));
     if (result.users.length) main.append(choices(result, send));
-    main.append(button('Add another user', 'primary', () => edit('create')));
+    main.append(button('Add another user', 'primary', () => edit('create')),
+      button('Link with My ID', '', () => void send({ op: 'link', setup })));
+    if (!setup) main.append(button('New company', '', () => {
+      setup = true;
+      main.replaceChildren();
+      list(result);
+    }));
   }
 
   function home(result: Home) {
@@ -108,10 +117,11 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
       }
       main.append(node('h2', '', 'Companies'), rows);
     } else main.append(node('p', 'empty', 'No companies yet'));
+    if (result.resume) main.append(button('Open user menu', '', () => void send({ op: 'resume' })));
     if (result.name.trim()) {
       main.append(button('New company', 'primary', () => edit('newCompany', result)),
         button('Join an existing company', '', () => edit('join', result)));
-    } else main.append(node('p', 'hint', 'Set your name in the profile menu (Your account) before adding a company.'));
+    } else if (!result.resume) main.append(node('p', 'hint', 'Set your name in the profile menu (Your account) before adding a company.'));
   }
 
   function failure({ reason }: Failure) {
@@ -158,7 +168,13 @@ export function mountLocalUsers(invoke: (action: PickerAction) => Promise<Picker
     main.replaceChildren();
     main.inert = false;
     refreshable = result.view === 'list' || result.view === 'home';
+    if (result.view === 'opened' && (op === 'link' || op === 'resume')) return window.close();
     if (result.view === 'opened') return refresh();
+    if (result.view === 'home' && setup && (op === 'select' || op === 'create')) {
+      setup = false;
+      if (result.name.trim()) return edit('newCompany', result);
+      if (result.resume) return send({ op: 'resume' });
+    }
     if (result.view === 'list') list(result);
     else if (result.view === 'home') home(result);
     else failure(result);

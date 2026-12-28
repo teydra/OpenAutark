@@ -125,7 +125,7 @@ export interface MyIdJoining {
 export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'copied' | 'sealed' | 'newer';
 
 /** This device's user has no company yet. `begin`: what was pressed on "Who uses this device?", as long as it is not done. */
-export interface MyIdHome { begin?: 'new' | 'connect'; name?: string }
+export interface MyIdHome { setup?: true; begin?: 'new' | 'connect'; name?: string }
 
 export interface MyId {
   is: MyIdIs;

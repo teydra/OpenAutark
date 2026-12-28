@@ -71,10 +71,12 @@ export function openCompany(params: { id: string | null }): void {
   rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
 }
 
+const importItem: MenuItem = { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } };
+
 const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
   { label: 'New company', icon: 'plus', description: 'Start a new one on this device', onSelect: () => form('new') },
   { label: 'Connect to an existing company', icon: 'plugs', description: myIdHere() ? 'Enter its Company ID' : 'Enter its Company ID or your My ID', onSelect: () => form('join') },
-  { label: 'Import a company', icon: 'download-simple', description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } }, // 16.11.2026
+  importItem,
 ];
 
 /** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
@@ -264,7 +266,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
   const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
-  const add = phone ? () => { close(); addCompany(); } : listed ? () => { close(); setAdding(true); } : undefined;
+  const add = phone ? () => { close(); addCompany(); } : onUsers ?? (listed ? () => { close(); setAdding(true); } : undefined);
   return (
     <>
       <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (open) { close(); return; } loadCompanies(); my.begin(); setOpen(true); }}>
@@ -286,7 +288,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           <BarLine onAdd={my.top ? undefined : add} />
         </>}
         view={account ? <AccountView onBack={my.back} onUsers={onUsers} onJoin={onJoin} removeHere={removeHere(phone)} request={my.request} devices={my.devices} /> : my.body}
-        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(isMobile.value && platform !== 'desktop' ? [] : [settingsSection()])]}
+        sections={[...(my.request ? [{ above: my.request, items: [] }] : []), ...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), ...my.sections, ...(onUsers ? [{ items: [importItem] }] : []), ...(isMobile.value && platform !== 'desktop' ? [] : [settingsSection()])]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}
         header={phoneActing && <div class="company-head"><span class="profile-name">{companyMenuName(phoneActing.name)}</span>{phoneActing.person && <span class="profile-company">{phoneActing.person}</span>}</div>}

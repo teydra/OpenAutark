@@ -47,6 +47,19 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
   checkProfile(name, photo);
   if (!app.companies) throw unavailable();
   const result = profileCard(randomUUID(), name.trim(), photo);
+  register(app, result);
+  return result;
+}
+
+/** A My ID request needs its own notes and sign-ins before anything can arrive. It has no name until the other device answers. */
+export function registerLink(app: App): string {
+  const id = randomUUID();
+  register(app, profileCard(id, ''));
+  return id;
+}
+
+function register(app: App, result: LocalProfile): void {
+  if (!app.companies) throw unavailable();
   const { id } = result;
   const root = path.join(app.companies.dir, '.profiles');
   const registry = path.join(root, 'local');
@@ -66,7 +79,7 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
     const notes = path.join(app.companies.dir, PC_MEMORY_FOLDER, USER_NOTES_FOLDER, id);
     try {
       mkdirSync(notes, { recursive: true });
-      writeFileSync(pending, JSON.stringify({ version: 1, id, name: result.name, photo: result.photo }), { flag: 'wx', mode: 0o600, flush: true });
+      writeFileSync(pending, JSON.stringify(result.name ? { version: 1, id, name: result.name, photo: result.photo } : { version: 2, id }), { flag: 'wx', mode: 0o600, flush: true });
       renameSync(pending, path.join(folder, 'profile.json'));
     } catch {
       for (const made of [notes, path.dirname(notes)]) { // first: also when the unfinished card is held and stays, nobody was added
@@ -76,7 +89,6 @@ export function createLocalUser(app: App, name: string, photo?: string | null): 
       rmdirSync(folder);
       throw unavailable();
     }
-    return result;
   } catch { throw unavailable(); }
 }
 
