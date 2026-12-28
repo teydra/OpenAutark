@@ -17,6 +17,7 @@ import type {
   CreateTaskInput, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
+import type { DesktopTick } from '../shared/model/task-check.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeItem, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
@@ -191,6 +192,7 @@ export interface TaskService {
   finish(id: string, input: FinishInput, by: string): TaskView;
   /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
   newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
+  tickDesktop(row: DesktopTick, by: string, readOn?: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];

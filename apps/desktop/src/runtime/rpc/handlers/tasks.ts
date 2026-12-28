@@ -5,7 +5,7 @@
 // runtime-written).
 // A plugin's create, update, give and finish stand under its own name and touch only its own tasks (rpc/plugin-writes.ts).
 // Owns: param checks and scope rules. Never: business logic – it delegates to the task service. The owner's
-// phones reach these methods too (`who` 'device').
+// phones reach these methods too, except for the desktop row check.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { hookUrl } from '../../watch/hook.ts';
@@ -24,7 +24,7 @@ import { answered } from '../../security/answer-relay.ts';
 
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
-import { readerDevice } from '../actor.ts';
+import { actorOf, readerDevice } from '../actor.ts';
 import { asPlugin, createAsPlugin, finishAsPlugin, giveAsPlugin, updateAsPlugin } from '../plugin-writes.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 import { allActivity } from '../../chat/live.ts';
@@ -216,6 +216,19 @@ export function register(table: HandlerTable): void {
     undoTask(ctx.services.paths.data, taskOrThrow(ctx.services, id(input(params))).id));
 
   // ---------------------------------------------------------------- human to-dos
+  const counter = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER - 1 };
+  const time = { type: ['integer', 'null'], minimum: 0, maximum: 8_640_000_000_000_000 };
+  table.add('todos.tickDesktop', { agent: 'person', desktopOnly: true, params: {
+    type: 'object', description: 'Check the displayed to-do in the desktop Tasks window only.',
+    properties: {
+      id: { type: 'string', maxLength: 128 }, clientId: { type: 'string', maxLength: 100 },
+      rev: counter, at: time, repeat: { type: ['string', 'null'], minLength: 1, maxLength: 32 }, repeatFrom: time, doneCount: counter,
+    },
+    required: ['id', 'clientId', 'rev', 'at', 'repeat', 'repeatFrom', 'doneCount'], additionalProperties: false,
+  } }, (row, ctx) => {
+    const o = input(row);
+    return ctx.services.tasks.tickDesktop({ ...row, id: id(o), clientId: text(o, 'clientId', { max: 100 }) }, actorOf(ctx).id, readerDevice(ctx));
+  });
   table.add('todos.list', { agent: 'open', params: {
     type: 'object',
     description: 'Human to-dos: open tasks assigned to the human, across all chats.',
