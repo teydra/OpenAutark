@@ -12,6 +12,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
+import { withLateWords } from '../moonwalk/person-late.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
@@ -44,10 +45,10 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
   live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
-  return work(services, screen, { job: order, id: device.id }, live, hand, options).catch((error: unknown) => {
+  return withLateWords(live, order, (next) => work(services, screen, { job: next, id: device.id }, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
-  }).then((end) => {
+  })).then((end) => {
     live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
     if (!session && !live.signal.aborted && !hand.ended) notice(services, device.id, end);
   });

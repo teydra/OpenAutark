@@ -139,7 +139,7 @@ function bar(draft = '', sends = true, shows: Partial<FloatView> = {}, shown = t
   return { value, acts, sent, bare, view };
 }
 
-async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { clear?: boolean; allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
+async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { clear?: boolean; allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean; openMoon?: () => void } = {}) {
   const rig = bar(draft, sends, shows, shown), called: string[] = [], notes: string[] = [], methods: string[] = [], added: string[] = [], params: Record<string, unknown>[] = [];
   const opened: MoonwalkState[] = [];
   const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return method === 'moonwalk.start' ? { at: 1, jobs: [] } : command; } } as unknown as FloatDeps['rpc'];

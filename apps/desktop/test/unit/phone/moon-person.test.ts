@@ -29,9 +29,11 @@ interface Options {
   refuses?: (step: number) => WorkforceError | undefined;
   use?: 'on' | 'off' | null;
   commOnly?: boolean;
+  /** The job gave the phone back and still stands there as running. */
+  released?: () => void;
 }
 
-async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
+async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false, released }: Options = {}) {
   const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android.phonepc', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
@@ -56,6 +58,7 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
       useOf: (id: string) => (id === MINE.id && use !== null ? use : undefined),
       moon: {
         moon,
+        holdMoon: () => () => released?.(),
         say: async (serial: string | undefined, line: string, _buttons: unknown, step?: PhoneStepOptions) => { said(serial, step); lines.push(line); return { serial: MINE.id }; },
         key: async (serial: string | undefined, key: string, step?: PhoneStepOptions) => {
           said(serial, step);
@@ -94,6 +97,19 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.ok(r.paid.length > 0 && r.paid.every((row) => row.agentId === HUMAN_ID && row.ref === `moonwalk:${running!.id}`), 'the person pays for their own job');
   assert.ok(r.steps.every((step) => step.by === 'Moonwalk' && /^moonwalk:[0-9a-f-]{36}$/.test(step.job!) && step.job === r.steps[0]!.job && step.agent === undefined));
   assert.doesNotMatch(JSON.stringify([r.states(), r.lines, r.notices()]), /test-marker/);
+});
+
+test('words in the instant the job ends become its next order on the same screen, and one notice tells both', async () => {
+  let ends = 0;
+  const r = await rig({
+    worker: ['u "Mail"', ANSWER, '= "Anna, at eight." "Lunch at noon?"'],
+    released: () => { if (!ends++) assert.equal(r.live.say(r.live.mine()!.id, 'And who wrote first?'), true); },
+  });
+  await r.start();
+  assert.deepEqual([r.end()!.kind, r.end()!.text], ['answer', 'Yes, Anna asks about lunch. [masked]\nAnna, at eight.']);
+  assert.equal(r.live.state().jobs[0]!.job, `${JOB}\nAnd who wrote first?`);
+  assert.equal(r.order.filter((one) => one === 'key home').length, 1);
+  assert.equal(r.notices().length, 1);
 });
 
 test('a start from the bubble keeps the app in front', async () => {
