@@ -79,6 +79,34 @@ test('Stop while the model thinks: nothing is touched, the agent hears who it wa
   assert.equal(s.header.at(-1), undefined);
 });
 
+test('what a job leaves behind comes with its report, so the agent can press Send without a look of its own', async () => {
+  const phone = new PretendPhone(INBOX);
+  phone.onAct = (act, node) => { if (act === 'tap' && node?.text === 'New mail') phone.show([...DRAFT, { in: 0, cls: 'TextView', text: 'test-marker', bounds: [0, 1300, 1000, 1400] }], { title: 'New mail', window: 8 }); };
+  const s = await stage(phone, () => [
+    (sent) => numberOf(sent, 'New mail'),
+    (sent) => `t ${numberOf(sent, 'Message')} "Yes, noon is fine."\n${numberOf(sent, 'Send')}`,
+  ], { check: (sent) => (/at least final/.test(JSON.stringify(sent.body)) ? 'final yes' : 'harmless') });
+  const said = textOf(await s.run({ job: 'Write Anna that noon is fine and send it.' }));
+  assert.match(said, /^READY: I left "Send" undone: .* Look at the screen below and check what is filled in before acting\.$/m);
+  assert.doesNotMatch(said, /fresh snapshot|test-marker/);
+  const [report, screen] = said.split('THE SCREEN NOW, as phone.ui_tree writes it: ');
+  assert.match(report!, /The phone shows "New mail" com\.mail\n$/);
+  assert.match(screen!, /^1000×2000 · \d+ elements\. Format: class "text" \(description\) #id \(actions\) @x,y$/m);
+  assert.match(screen!, /^ *- EditText \(To\) @500,150$/m);
+  assert.match(screen!, /^ *- EditText "Yes, noon is fine\." \(Message\) @500,700/m);
+  assert.match(screen!, /^ *- ImageButton \(Send\) \(tap\) @950,50$/m);
+  assert.match(screen!, /\[masked\]/);
+});
+
+test('a job that only read brings its answer alone, and after a Stop nobody says what stands on the phone', async () => {
+  const read = await stage(new PretendPhone(INBOX), () => ['= "Anna asks about lunch." "Lunch at noon?"']);
+  const told = textOf(await read.run({ job: 'What does Anna ask?' }));
+  assert.match(told, /check the phone before acting/);
+  assert.doesNotMatch(told, /THE SCREEN NOW/);
+  const stopped = await stage(new PretendPhone(INBOX), (live) => [(sent) => { live.stop(); return numberOf(sent, 'New mail'); }]);
+  assert.doesNotMatch(textOf(await stopped.run({ job: 'Open a new mail' })), /THE SCREEN NOW/);
+});
+
 test('Stop during a touch: that one touch was the last', async () => {
   const phone = new PretendPhone(INBOX);
   const s = await stage(phone, (live) => {

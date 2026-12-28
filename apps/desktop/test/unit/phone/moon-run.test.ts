@@ -151,13 +151,62 @@ test('an app opens by its name, also one that is called like a site', async () =
   const phone = new PretendPhone(INBOX);
   const opened: string[] = [];
   const { page } = await open(phone, {
-    open: async (app) => { if (app === 'Nope') throw new Error('No app is called "Nope".'); opened.push(app); phone.show(INBOX, { pkg: 'com.booking', window: 12 }); },
+    step: async (step) => {
+      if (step.act === 'open') {
+        if (step.app === 'Nope') throw new Error('No app is called "Nope".');
+        opened.push(step.app ?? '');
+        phone.show(INBOX, { pkg: 'com.booking', window: 12 });
+      }
+      return phone.step(step);
+    },
   });
   assert.equal(await page.do({ do: 'address', text: 'Booking.com' }), null);
+  await page.settle();
   await page.look();
   assert.match(page.url, /com\.booking/);
+  assert.deepEqual(phone.asked, ['still', 'open'], 'the screen it opened with came along');
   assert.equal(await page.do({ do: 'address', text: 'Nope' }), 'No app is called "Nope".');
   assert.deepEqual(opened, ['Booking.com']);
+});
+
+test('a job that begins in an app needs one request until its first look is over', async () => {
+  const phone = new PretendPhone(INBOX);
+  const hand = new MoonPhone({ step: phone.step });
+  await hand.start('Mail');
+  const page = await new MoonTabPage(hand.run, { apps: true, now: () => 0 }).open();
+  assert.match(page.url, /com\.mail/);
+  await page.look();
+  assert.deepEqual(phone.asked, ['open']);
+  await page.look();
+  assert.deepEqual(phone.asked, ['open', 'read'], 'the look after it is a new one');
+  const none = new MoonPhone({ step: async () => ({ done: false, why: 'gone' }) });
+  await assert.rejects(none.start('Mail'), /did not open/);
+});
+
+test('what a job leaves behind: the newest screen without what secret fields hold, and none where nobody may look or a step broke off', async () => {
+  const phone = new PretendPhone([...INBOX, { in: 0, cls: 'EditText', edit: true, password: true, text: 'hunter2', bounds: [0, 900, 1000, 1000] }]);
+  let broken = false;
+  const hand = new MoonPhone({
+    step: async (step) => { if (broken) throw new Error('the link broke'); return phone.step(step); },
+    closed: (pkg) => (pkg === 'com.closed' ? 'closed' : undefined),
+  });
+  assert.equal(hand.left, null);
+  const page = await new MoonTabPage(hand.run, { apps: true, now: () => 0 }).open();
+  await page.look();
+  assert.match(JSON.stringify(hand.left), /Anna/);
+  assert.doesNotMatch(JSON.stringify(hand.left), /hunter2/);
+  phone.now = { ...phone.now, pkg: 'com.closed' };
+  await page.look();
+  assert.equal(hand.left, null);
+  phone.now = { ...phone.now, pkg: 'com.mail', locked: true };
+  await page.look();
+  assert.equal(hand.left, null);
+  phone.now = { ...phone.now, locked: false };
+  await page.look();
+  assert.ok(hand.left);
+  broken = true;
+  await page.look().catch(() => {});
+  assert.equal(hand.left, null, 'nobody knows what that step did');
 });
 
 test('a closed app and a locked phone are not touched', async () => {

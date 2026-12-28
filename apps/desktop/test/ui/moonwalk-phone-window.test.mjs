@@ -59,8 +59,7 @@ function pretendPhone() {
   const unknown = [];
   const answers = {
     state: () => ({ interactive: true, locked: false, biometric: false, pkg: screen.now.pkg, title: 'Mail', target: { pkg: 'com.mail', title: 'Mail' } }),
-    open: () => { screen.show(INBOX, { title: 'Inbox', window: 7 }); return { opened: 'Mail' }; },
-    moon: (args) => screen.step(args),
+    moon: (args) => { if (args.act === 'open') screen.show(INBOX, { title: 'Inbox', window: 7 }); return screen.step(args); },
     say: ({ text }) => { said.push(text); return {}; },
     done: () => ({}),
     alive: () => ({}),

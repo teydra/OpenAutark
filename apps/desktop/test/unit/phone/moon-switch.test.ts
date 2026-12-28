@@ -35,7 +35,7 @@ async function run(rows: Row[], aim: string, checks: [string, string], job: stri
     // the switch itself, not the line around it: it is the last of that name
     return answered([...text.matchAll(new RegExp(`\\[(?:\\w+ )?(\\d{3,4}) [^\\]]*?${aim}`, 'g'))].at(-1)?.[1] ?? '999');
   });
-  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args as Parameters<PretendPhone['step']>[0]), open: async () => {}, appFor: async () => ({ pkg: phone.now.pkg }) };
+  const phoneOf = { moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args as Parameters<PretendPhone['step']>[0]), appFor: async () => ({ pkg: phone.now.pkg }) };
   await workPhoneMoon(h.services, {
     job, phone: phoneOf as unknown as PhoneMoonWork['phone'], signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
   }, { fetch: mock.fetch, pause: noPause });

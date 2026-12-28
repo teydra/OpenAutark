@@ -20,7 +20,7 @@ export interface MoonPhoneStep {
    *  phone does so by itself. */
   still?: true;
   seen?: number;
-  act?: 'tap' | 'hold' | 'drag' | 'text' | 'enter' | 'scroll' | 'back';
+  act?: 'open' | 'tap' | 'hold' | 'drag' | 'text' | 'enter' | 'scroll' | 'back';
   row?: number;
   x?: number;
   y?: number;
@@ -33,13 +33,13 @@ export interface MoonPhoneStep {
   old?: string;
   /** scroll: towards the beginning. */
   up?: boolean;
+  /** open: the app, by the name under its icon. Its first still screen comes in the same answer. */
+  app?: string;
 }
 
 export interface MoonPhoneSide {
   /** One step on the phone. It rejects when the link breaks or the job ends. */
   step(step: MoonPhoneStep): Promise<unknown>;
-  /** Opens an app by the name under its icon. */
-  open?(app: string): Promise<unknown>;
   /** Why nothing is touched in this app; undefined: it may be worked. */
   closed?(pkg: string): string | undefined;
 }
@@ -52,6 +52,7 @@ const NO_PERMIT = 'a phone takes no permission for a final press: that one is th
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
 const WHY_LENGTH = 300;
+const HIDDEN = '••••••••';
 /** The app's name for the keyboard among what lies over the app. */
 export const KEYBOARD = 'keyboard';
 /** Nothing secret is typed on a phone, and what its password fields hold never leaves it. */
@@ -125,7 +126,7 @@ export class MoonPhone {
   readonly run = async (call: MoonCall): Promise<MoonAnswer> => {
     switch (call.op) {
       case 'begin': case 'end': return {};
-      case 'look': return { view: this.view((await this.send(this.now ? {} : { still: true })).screen) }; // the first one: the app may be just opening
+      case 'look': return { view: this.view(await this.look()) };
       case 'settle': return this.settle();
       case 'do': {
         const why = await this.act(call.step, call.seen);
@@ -142,7 +143,26 @@ export class MoonPhone {
     }
   };
 
+  /** Opens the app a job begins in. It rejects with the phone's own reason. */
+  async start(app: string): Promise<void> {
+    if (!(await this.send({ act: 'open', app })).done) throw new Error('The phone did not open the app.');
+  }
+
+  /** The screen as the last step left it, for whoever goes on from here. Null when nobody may read it or a step broke off after it. */
+  get left(): MoonScreen | null {
+    const screen = this.last?.screen;
+    if (!screen || screen.locked || this.side.closed?.(screen.pkg)) return null;
+    const { secrets } = screen === this.now?.screen ? this.now.read : readScreen(screen);
+    return { ...screen, nodes: screen.nodes.map((node, row) => (secrets.has(row) && node.text ? { ...node, text: HIDDEN } : node)) };
+  }
+
   // ---- reading ----
+
+  /** The screen an app opened with came along with the opening, so a job's first look costs no second way to the phone. */
+  private async look(): Promise<MoonScreen | null> {
+    if (!this.now && this.last) return this.last.screen;
+    return (await this.send(this.now ? {} : { still: true })).screen; // the first one: the app may be just opening
+  }
 
   /** A step brings the still screen after it along, so the wait for it costs no second way to the phone. */
   private async settle(): Promise<MoonAnswer> {
@@ -206,10 +226,9 @@ export class MoonPhone {
 
   private async open(address: string): Promise<string | null> {
     const app = address.startsWith(APP) ? address.slice(APP.length).trim() : '';
-    if (!app || !this.side.open) return 'a phone opens apps by their name: u "App name"';
-    this.last = null;
+    if (!app) return 'a phone opens apps by their name: u "App name"';
     try {
-      await this.side.open(app);
+      await this.start(app);
       return null;
     } catch (error) {
       return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, WHY_LENGTH);

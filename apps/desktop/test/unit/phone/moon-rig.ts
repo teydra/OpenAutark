@@ -51,12 +51,14 @@ export function driverOf(phone: PretendPhone, apps: Record<string, () => void> =
   const opened: unknown[] = [];
   return {
     opened,
-    moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args),
-    open: async (_serial: string | undefined, target: { app?: string }) => {
-      opened.push(target);
-      const show = apps[target.app ?? ''];
-      if (!show) throw new WorkforceError('not_found', `no app is called ${target.app}`);
-      show();
+    moon: async (_serial: string | undefined, args: Record<string, unknown>) => {
+      if (args.act === 'open') {
+        opened.push(args.app);
+        const show = apps[String(args.app)];
+        if (!show) throw new WorkforceError('not_found', `no app is called ${String(args.app)}`);
+        show();
+      }
+      return phone.step(args);
     },
     appFor: async (_serial: string | undefined, target?: { app?: string }) =>
       (target?.app === 'Mail' ? { pkg: 'com.mail', label: 'Mail' } : target?.app ? { pkg: `name:${target.app}` } : { pkg: phone.now.pkg, label: phone.now.title }),

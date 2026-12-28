@@ -88,7 +88,9 @@ export class MoonTabPage implements MoonPage {
       const { signal } = this.options;
       signal?.throwIfAborted();
       signal?.addEventListener('abort', this.stop, { once: true });
-      await this.look();
+      const first = await this.fresh();
+      this.take(first);
+      if (this.apps) this.next = first; // on a phone each look is a way of its own: the loop's first one, right after this, takes it again
     } catch (error) {
       await this.close();
       throw error;
@@ -98,10 +100,18 @@ export class MoonTabPage implements MoonPage {
 
   async look(): Promise<MoonLook> {
     const kept = this.next && this.now() - this.next.at <= SAME_LOOK_MS ? this.next : null;
-    const view = kept ? kept.view : (await this.call({ op: 'look' })).view;
-    this.seenAt = kept ? kept.at : this.now();
-    this.next = null;
+    return this.take(kept ?? await this.fresh());
+  }
+
+  private async fresh(): Promise<{ view: MoonView; at: number }> {
+    const { view } = await this.call({ op: 'look' });
     if (!view) throw new Error('the tab gave no look');
+    return { view, at: this.now() };
+  }
+
+  private take({ view, at }: { view: MoonView; at: number }): MoonLook {
+    this.seenAt = at;
+    this.next = null;
     this.fill(view);
     return { head: view.head, lines: view.lines, url: view.url };
   }

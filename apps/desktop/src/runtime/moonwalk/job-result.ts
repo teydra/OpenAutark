@@ -60,6 +60,9 @@ export interface MoonResult extends MoonEnd {
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
+/** What a result asks of the agent before its own press. Where the screen comes along with the report, that one is meant. */
+export const FRESH_LOOK = 'Take a fresh snapshot';
+
 const TITLE: Record<MoonEndKind, string> = {
   answer: 'ANSWER (no final action confirmed)', pressed: 'PRESSED ONCE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
 };
@@ -67,12 +70,12 @@ const TITLE: Record<MoonEndKind, string> = {
 /** One piece stays on one line, so no words of a page or of the worker can stand there as a line of the program. */
 const flat = (line: string): string => line.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ');
 
-/** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
-export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab'): string {
+/** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. `below`: the screen as it is now follows the report. */
+export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab', below = false): string {
   const page = on === 'tab' ? 'page' : 'phone';
   const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
-    r.end === 'answer' ? `${TITLE.answer}: check the ${on} before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
+    r.end === 'answer' ? `${TITLE.answer}: check the ${below ? 'screen below' : on} before acting on any claim of success.` : `${TITLE[r.end]}: ${below ? r.answer.replaceAll(FRESH_LOOK, 'Look at the screen below') : r.answer}`,
     claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
     r.said?.length ? `The ${page} then said: ${r.said.map(quote).join(' / ')}` : '',

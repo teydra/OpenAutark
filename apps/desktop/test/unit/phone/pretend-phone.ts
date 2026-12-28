@@ -52,6 +52,7 @@ export class PretendPhone {
       const screen = this.read();
       return { changed: !!old && JSON.stringify(old.nodes) !== JSON.stringify(screen.nodes), screen };
     }
+    if (act === 'open') return { done: true, changed: true, screen: this.read() };
     this.before?.();
     this.before = null;
     const why = this.whyNot(step, old);

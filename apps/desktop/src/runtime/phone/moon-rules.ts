@@ -26,6 +26,7 @@ THE SCREEN comes line by line, as it looks. [923 Edit] is a button or a row that
 HOW
 - The app of the JOB is not open: open it with u, whatever the screen shows now.
 - Everything this screen allows for the JOB goes into one answer: every field, every tick, and then the save.
+- You do not see a field the JOB names: it is further down, or something hides it, like "More fields". Scroll or open that. Never write its words into another field; when it is nowhere, stop with x.
 - What you need is not here, but you know which button or search leads there: use it at once. A search is shorter than scrolling.
 - A list shows only a part of each thing. When the JOB asks for something the list does not show, open the thing.
 - When your last press finishes the JOB and it asks nothing you have not seen yet, write the = line right after it in the same answer: one sentence that names the thing and what it is now, without words of the screen. The program checks that the app took it and gives you the screen if not. After a search read first what it brought.

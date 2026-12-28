@@ -36,7 +36,7 @@ test('one job in one call: the app is opened on the person\'s screen, read and a
   const { ctx, spend } = await services();
   const mock = models(['= "Yes, Anna asks about lunch. test-marker" "Lunch at noon?"']);
   const out = await moonTool(asDriver(driver), { fetch: mock.fetch, pause: noPause }).run({ job: 'Is there a mail from Anna?', app: 'Mail' }, ctx);
-  assert.deepEqual(driver.opened, [{ app: 'Mail', screen: 'main' }]);
+  assert.deepEqual([driver.opened, phone.asked], [['Mail'], ['open']], 'one request to the phone for the whole job');
   assert.equal(mock.work.length, 1);
   assert.ok(JSON.stringify(mock.work[0]!.body.system).includes(JSON.stringify(PHONE_RULES).slice(1, 200)));
   assert.match(JSON.stringify(mock.work[0]!.body.messages), /Lunch at noon\?/);
@@ -137,7 +137,7 @@ test('a phone or an app that can\'t do it says so before anything opens or a mod
   assert.deepEqual([phone.asked, fine.opened, mock.sent.length], [[], [], 0]);
 });
 
-test('with a game in front that shows nothing to read, the app opens all the same and its first look waits for the window', async () => {
+test('with a game in front that shows nothing to read, the app opens all the same and brings its first screen', async () => {
   const phone = new PretendPhone(HOME);
   let open = false;
   const driver = driverOf(phone, { Mail: () => { open = true; phone.show(INBOX, { pkg: 'com.mail', window: 9 }); } });
@@ -146,12 +146,12 @@ test('with a game in front that shows nothing to read, the app opens all the sam
   const { result } = await workPhoneMoon(all, {
     job: 'What does Anna ask?', app: 'Mail', signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
     phone: asDriver({ ...driver, moon: async (serial: string | undefined, args: Record<string, unknown>) => {
-      if (!open) throw new WorkforceError('unavailable', 'The screen has no readable window right now');
+      if (!open && args.act !== 'open') throw new WorkforceError('unavailable', 'The screen has no readable window right now');
       return driver.moon(serial, args);
     } }),
   }, { fetch: mock.fetch, pause: noPause });
   assert.equal(result.end, 'answer');
-  assert.equal(phone.asked[0], 'still');
+  assert.deepEqual(phone.asked, ['open']);
 });
 
 const shop = (...names: string[]): Row[] => [{ cls: 'FrameLayout' }, ...names.flatMap((name, i): Row[] => [
