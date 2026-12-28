@@ -40,6 +40,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
+import { moonRedirect } from '../context/moon-order.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId, text } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
@@ -294,6 +295,8 @@ export class Registry implements ToolRegistry {
     const elsewhere = placedIn.target !== undefined;
     const replay = this.replay(services, ctx.runId, idemKey, tool, elsewhere);
     if (replay) return replay;
+    const redirect = moonRedirect(name, fields, ctx.requestedMoonwalk);
+    if (redirect) return refuse(redirect);
 
     let action: ActionDescription = { summary: name, external: false };
     if (tool.describe) {
