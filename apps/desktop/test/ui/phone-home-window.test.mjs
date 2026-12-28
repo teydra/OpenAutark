@@ -1,8 +1,5 @@
-// The first screens of the Android app on a phone without a company, in a real renderer at 360 px: the page as the app loads it
-// (/?home, the start of main.tsx), and a stand-in that plays the app at the other end of its port. What it holds: the terms first,
-// then who uses this phone, the name or the connection to the other device, then the menu without a company; the phone's Back takes
-// one step and at the first screens leaves the app; a start in the middle opens the same screen again; a company loaded from
-// another device opens; a company's link asks for the name first; what the app or My ID does not answer has a way on.
+// The Android home at 360 px in a real renderer, with a stand-in for HomePage and PersonPage on the native port.
+// A different slot gets a fresh page; navigation, saved users and My ID state live on the native side.
 // The switches are turned on in this bundle only. Made-up names and numbers.
 // SCREENSHOTS=<folder> keeps the pictures, light and dark.
 import assert from 'node:assert/strict';
@@ -34,7 +31,7 @@ const switchedOn = {
   setup(esbuild) {
     esbuild.onLoad({ filter: /shared[\\/]model[\\/]my-id\.ts$/ }, async ({ path: file }) => {
       const text = await readFile(file, 'utf8');
-      const on = text.replace(/const (MY_ID_ON|HOME_ON|MY_ID_QR_ON)(: boolean)? = false/g, 'const $1: boolean = true');
+      const on = text.replace(/const (MY_ID_ON|HOME_ON|MY_ID_QR_ON)(: boolean)? = (?:true|false)/g, 'const $1: boolean = true');
       assert.equal(on.match(/const (MY_ID_ON|HOME_ON|MY_ID_QR_ON)(: boolean)? = true/g)?.length, 3, 'three switches are on');
       return { loader: 'ts', contents: on };
     });
@@ -43,22 +40,108 @@ const switchedOn = {
 
 /** Runs in the page before its script: the app at the other end of the port. */
 function setUp(given) {
-  const phone = window.phone = { heard: [], silent: [], refuse: {}, name: undefined, picture: undefined, rows: [], pad: false, own: true, link: false, home: true, ...given };
-  const look = () => ({ accepted: phone.accepted, app: '0.3.76', own: phone.own, ...(phone.name ? { name: phone.name } : {}), ...(phone.picture ? { picture: phone.picture } : {}) });
+  const { mine, accepted, ...flags } = given;
+  // sessionStorage stands for native state across document loads, not the renderer's own storage.
+  const key = 'native-test';
+  const saved = sessionStorage.getItem(key);
+  sessionStorage.removeItem(key);
+  const phone = window.phone = saved ? JSON.parse(saved) : {
+    heard: [], silent: [], refuse: {}, rows: [], pad: false, own: true, link: false, home: true,
+    slot: 0, last: 0, picking: !flags.begin, ...flags,
+    slots: { 0: { mine, accepted, name: mine.home?.name } },
+  };
+  if (!saved && phone.link && !mine.home?.name && !phone.last) {
+    phone.begin = 'new';
+    phone.picking = phone.creating = false;
+  }
+  const profile = () => phone.slots[phone.slot];
+  const known = (one) => one?.name || one?.mine.is === 'in';
+  const look = () => ({
+    users: Object.entries(phone.slots).filter(([, one]) => known(one))
+      .map(([slot, one]) => ({ slot: Number(slot), name: one.name ?? 'My ID on this phone' })),
+    slot: phone.slot, picking: phone.picking, adding: phone.adding === true, returnMenu: phone.returnMenu === true,
+    creating: phone.creating === true, paired: false, begin: phone.begin, creation: phone.own ? 'New company' : undefined,
+    accepted: profile().accepted, app: '0.3.76', own: phone.own, name: profile().name, picture: profile().picture,
+  });
+  const switchSlot = (slot) => {
+    if (slot === phone.slot) return look();
+    phone.slot = slot;
+    setTimeout(() => {
+      const { port, ...state } = phone;
+      sessionStorage.setItem(key, JSON.stringify(state));
+      location.reload();
+    }, 0);
+    return {}; // Android answers, then replaces this document on a slot change.
+  };
+  const require = (condition) => {
+    if (!condition) throw new Error('not here');
+  };
   const home = {
     look,
     ready: () => ({}),
-    company: () => ({}),
-    newCompany: () => ({}),
+    company: () => { phone.link = false; return {}; },
+    newCompany: ({ name, company }) => {
+      require(!phone.picking && !phone.begin && phone.creating && profile().name === name && phone.own && company);
+      phone.creating = false;
+      return {};
+    },
     feedback: () => ({}),
-    accept: ({ version }) => { phone.accepted = version; return look(); },
-    rename: ({ name, picture }) => { phone.name = name; phone.picture = picture ?? undefined; phone.mine = { ...phone.mine, home: { name } }; return look(); },
+    done: () => ({}),
+    accept: ({ version }) => { profile().accepted = version; return look(); },
+    rename: ({ name, picture }) => {
+      profile().name = name;
+      profile().picture = picture ?? undefined;
+      profile().mine = { ...profile().mine, home: { name } };
+      return look();
+    },
+    choose: ({ begin, slot }) => {
+      require(phone.picking);
+      if (slot === undefined) {
+        require(begin === 'new' || begin === 'connect');
+        phone.previous = phone.slot;
+        slot = phone.spare ?? (!phone.last && !known(phone.slots[0]) ? 0 : phone.last + 1);
+        phone.last = Math.max(phone.last, slot);
+        phone.spare = undefined;
+        phone.slots[slot] ??= { mine: { ...given.empty }, accepted: 0 };
+      } else require(!begin && known(phone.slots[slot]));
+      phone.begin = begin;
+      phone.picking = false;
+      return switchSlot(slot);
+    },
+    pick: ({ creating }) => {
+      let slot = phone.slot;
+      if (phone.begin) {
+        if (!known(profile())) phone.spare = slot;
+        slot = phone.previous ?? slot;
+        phone.begin = undefined;
+      } else if (!phone.picking) phone.returnMenu = true;
+      phone.picking = true;
+      phone.creating = creating && !phone.link;
+      return switchSlot(slot);
+    },
+    menu: () => { require(known(profile())); phone.picking = phone.creating = false; return look(); },
+    setup: () => { require(known(profile())); phone.picking = false; phone.creating = !phone.link; return look(); },
   };
   const myId = {
-    get: () => phone.mine,
-    newUser: ({ name, picture }) => { phone.name = name; phone.picture = picture; phone.mine = { ...phone.after, home: { name } }; return phone.mine; },
-    connect: () => { phone.mine = { ...phone.mine, joining: { digits: '48', until: Date.now() + 300_000 } }; return phone.mine; },
-    cancel: () => { phone.mine = { ...phone.mine, joining: undefined }; return phone.mine; },
+    get: () => {
+      // PersonPage confirms a linked user on a real My ID answer, not by a second request from JS.
+      if (!phone.picking && profile().mine.is === 'in') phone.begin = undefined;
+      return profile().mine;
+    },
+    newUser: ({ name, picture }) => {
+      require(!phone.picking && phone.begin === 'new');
+      phone.begin = undefined;
+      Object.assign(profile(), { name, picture, mine: { ...phone.after, home: { name } } });
+      return profile().mine;
+    },
+    connect: () => {
+      profile().mine = { ...profile().mine, joining: { digits: '48', until: Date.now() + 300_000 } };
+      return profile().mine;
+    },
+    cancel: () => {
+      if (!profile().mine.joining?.proved) profile().mine = { ...profile().mine, joining: undefined };
+      return profile().mine;
+    },
     companies: () => ({ rows: phone.rows, older: [], loads: [] }),
     load: ({ key }) => { phone.rows = phone.rows.filter((row) => row.key !== key); return { ok: true, id: `c-${key}` }; },
     qr: () => null,
@@ -70,10 +153,18 @@ function setUp(given) {
     const error = phone.refuse[name];
     if (error) { delete phone.refuse[name]; send({ t: message.t, id: message.id, error }); return; }
     const run = from[message.call];
-    send({ t: message.t, id: message.id, ...(run ? { result: run(message.params ?? {}) } : { error: 'unknown call' }) });
+    try {
+      if (!run) throw new Error('unknown call');
+      send({ t: message.t, id: message.id, result: run(message.params ?? {}) });
+    } catch (error) {
+      send({ t: message.t, id: message.id, error: error.message });
+    }
   };
   phone.status = () => send({ t: 'status', connected: false, offers: true, myId: true, ...(phone.home ? { home: true, link: phone.link } : {}), ...(phone.pad ? { myIdPad: true } : {}) });
-  phone.put = (mine) => { phone.mine = mine; if (mine.home?.name) phone.name = mine.home.name; send({ t: 'myId.updated' }); };
+  phone.put = (next, picture = profile().picture) => {
+    Object.assign(profile(), { mine: next, name: next.home?.name, picture });
+    send({ t: 'myId.updated' });
+  };
   phone.press = (call, value) => { // the app's own field over the empty place in the page
     const place = phone.heard.filter((one) => one.t === 'myId.pad').at(-1);
     send({ t: 'myId.pressed', id: place.id, call, value });
@@ -124,18 +215,18 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
     test.after(() => context.close());
     const page = await context.newPage();
     await page.route('**/*', (route) => {
-      const icon = /\/icons\/([\w-]+\.svg)$/.exec(route.request().url())?.[1];
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/phone-test.js') return route.fulfill({ contentType: 'application/javascript', body: `${script.text}\nwindow.phone.connect();` });
+      if (pathname === '/phone-test.css') return route.fulfill({ contentType: 'text/css', body: style.text });
+      const icon = /\/icons\/([\w-]+\.svg)$/.exec(pathname)?.[1];
       return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) }
-        : { contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body><div id="app"></div></body>' });
+        : { contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/phone-test.css"><script defer src="/phone-test.js"></script><body><div id="app"></div></body>' });
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
     await page.clock.install(); // it runs on as usual; a test can jump ahead
-    await page.addInitScript(setUp, { mine: nobody, after: alex, accepted: TERMS_VERSION, ...given });
+    await page.addInitScript(setUp, { mine: nobody, empty: nobody, after: alex, accepted: TERMS_VERSION, ...given });
     await page.goto(`http://127.0.0.1${address}`);
-    await page.addStyleTag({ content: style.text });
-    await page.addScriptTag({ content: script.text });
-    await page.evaluate(() => window.phone.connect());
     const shows = (wanted) => wanted.waitFor({ timeout: 10_000 }).catch(async (error) => {
       const text = await page.evaluate(() => document.body.innerText.slice(0, 600));
       throw new Error([error.message, `The page shows: ${JSON.stringify(text)}`, ...errors].join('\n'));
@@ -164,7 +255,8 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
       heard: (name) => page.evaluate((wanted) => window.phone.heard.filter((one) => (one.call ? `${one.t}.${one.call}` : one.t) === wanted), name),
       until: (name, times = 1) => page.waitForFunction(([wanted, count]) => window.phone.heard.filter((one) => (one.call ? `${one.t}.${one.call}` : one.t) === wanted).length >= count, [name, times], { timeout: 5000 }),
       phone: (change) => page.evaluate((patch) => { Object.assign(window.phone, patch); }, change),
-      put: (mine) => page.evaluate((next) => window.phone.put(next), mine),
+      put: (mine, picture = null) => page.evaluate(([next, face]) => window.phone.put(next, face), [mine, picture]),
+      calls: () => page.evaluate(() => window.phone.heard.map(({ t, call }) => `${t}.${call}`)),
       late: () => page.clock.fastForward(11_000),
       shoot: async (file) => {
         if (!shots) return;
@@ -212,24 +304,105 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
     await shoot('5-settings');
     assert.equal(await back(), true, 'from the settings it leads to the menu');
     await shows(page.getByText('No company yet'));
-    await item('New company').click();
-    await until('home.newCompany');
+    assert.equal((await heard('home.newCompany')).length, 0, 'saving a user alone does not start a company');
     await item('Connect to an existing company').click();
     await until('home.company');
     await item('Feedback').click();
     await until('home.feedback');
+    await item('New company').click();
+    await on('company');
+    await shows(page.getByText('For Alex', { exact: true }));
+    assert.equal(await back(), true);
     await on('home');
+    await until('home.menu');
+  });
+
+  await t.test('from +, save only a new user, then choose the existing user again', async (test) => {
+    const { page, on, button, item, back, heard, until, shows } = await start(test, { mine: alex, adding: true });
+    const picker = page.locator('[data-card="phone-users"]');
+    await on('who');
+    await shows(picker.getByRole('button', { name: /Alex Berger/ }));
+    await picker.getByRole('button', { name: /Create a new user/ }).click();
+    await on('terms'); // the new slot has not accepted Alex's terms
+    await button('Accept and continue').click();
+    await on('create');
+    await page.getByRole('textbox', { name: 'Name' }).fill('Robin');
+    await button('Create user').click();
+    await on('home');
+    await shows(page.locator('.profile-head-row').getByText('Robin', { exact: true }));
+    assert.equal((await heard('home.newCompany')).length, 0);
+    await shows(item('Done'));
+
+    await button('Add a company').click();
+    await on('who');
+    await shows(picker.getByRole('button', { name: /Robin/ }));
+    assert.equal(await back(), true, 'the picker opened from the menu returns to that menu');
+    await on('home');
+    await until('home.menu');
+    await button('Add a company').click();
+    await on('who');
+    await picker.getByRole('button', { name: /Alex Berger/ }).click();
+    await on('home');
+    await shows(page.locator('.profile-head-row').getByText('Alex Berger', { exact: true }));
+    assert.deepEqual((await heard('home.choose')).map((one) => one.params), [{ begin: 'new' }, { slot: 0 }]);
+    await item('Done').click();
+    await until('home.done');
+  });
+
+  await t.test('New company keeps its intent through Back and a confirmed My ID link', async (test) => {
+    const { page, on, button, back, heard, until, put, calls, shows } = await start(test, { mine: alex, adding: true });
+    const picker = page.locator('[data-card="phone-users"]');
+    const connect = () => picker.getByRole('button', { name: /Connect with My ID/ }).click();
+    const request = async () => {
+      await page.getByRole('textbox', { name: 'Type My ID' }).fill(NUMBER);
+      await button('Connect').click();
+      await shows(page.getByLabel('Your two numbers'));
+    };
+    await on('who');
+    await picker.getByRole('button', { name: /New company/ }).click();
+    await shows(page.getByRole('heading', { name: 'Who is the new company for?' }));
+    await connect();
+    await on('terms');
+    await button('Accept and continue').click();
+    await on('connect');
+    await request();
+    assert.equal(await back(), true);
+    await on('who');
+    await shows(page.getByRole('heading', { name: 'Who is the new company for?' }));
+    assert.equal(await picker.getByRole('button', { name: /My ID on this phone/ }).count(), 0, 'a pending join is not a saved user');
+    assert.deepEqual((await calls()).filter((call) => call === 'myId.cancel' || call === 'home.pick'), ['home.pick', 'myId.cancel', 'home.pick']);
+    assert.deepEqual((await heard('home.pick')).at(-1).params, { creating: true });
+
+    await connect();
+    await on('connect');
+    await request();
+    assert.equal((await heard('home.newCompany')).length, 0);
+    await put(joined);
+    await on('company');
+    await shows(page.getByText('Waiting for your name', { exact: false }));
+    const next = button('Continue');
+    const company = page.getByRole('textbox', { name: 'Company name' });
+    await company.fill('Nordwind');
+    assert.equal(await next.isDisabled(), true);
+    await put({ ...joined, home: { name: 'Robin' } });
+    await shows(page.getByText('For Robin', { exact: true }));
+    await next.click();
+    await until('home.newCompany');
+    assert.deepEqual((await heard('home.newCompany')).map((one) => one.params), [{ name: 'Robin', company: 'Nordwind' }]);
+    assert.equal((await heard('home.company')).length, 0, 'an incoming company link is a different path');
+    assert.equal((await heard('home.linked')).length, 0, 'My ID confirmation belongs to PersonPage');
   });
 
   await t.test('connected by the number, a company of the other device loads and opens', async (test) => {
-    const { page, on, button, item, back, heard, until, put, phone, shoot, shows } = await start(test, { own: false });
+    const { page, on, button, item, back, heard, until, put, phone, calls, shoot, shows } = await start(test, { own: false });
     await on('who');
-    await page.getByRole('button', { name: 'Connect to my other device' }).click();
+    await page.getByRole('button', { name: 'Connect with My ID' }).click();
     await on('connect');
     await shoot('6-connect');
     assert.equal(await back(), true);
     await on('who');
-    await page.getByRole('button', { name: 'Connect to my other device' }).click();
+    assert.deepEqual((await calls()).filter((call) => call === 'myId.cancel' || call === 'home.pick'), ['myId.cancel', 'home.pick']);
+    await page.getByRole('button', { name: 'Connect with My ID' }).click();
     await page.getByRole('textbox', { name: 'Type My ID' }).fill(NUMBER);
     await button('Connect').click();
     await shows(page.getByLabel('Your two numbers'));
@@ -239,18 +412,16 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
     await phone({ rows: [nord] });
     await put(joined);
     await on('home');
-    await shows(page.getByText('It then shows up here.'));
+    await shows(item('Nordwind'));
     await button('Your account').click();
     const name = page.getByRole('textbox', { name: 'Name' });
     assert.equal(await name.inputValue(), '');
-    await phone({ picture: FACE });
-    await put({ ...joined, home: { name: 'Alex Berger' } }); // from the other device, while the settings stand open
-    await shows(page.locator('.user-bar').getByText('Alex Berger'));
+    await put({ ...joined, home: { name: 'Alex Berger' } }, FACE); // from the other device, while the settings stand open
+    await shows(page.locator('.profile-head-row').getByText('Alex Berger'));
     assert.equal(await name.inputValue(), 'Alex Berger');
-    await shows(page.locator('.user-bar img'));
-    await phone({ picture: undefined });
+    await shows(page.locator('.profile-head-row img'));
     await put({ ...joined, home: { name: 'Alex Berger' } }); // the same name, another picture
-    await page.locator('.user-bar img').waitFor({ state: 'detached', timeout: 10_000 });
+    await page.locator('.profile-head-row img').waitFor({ state: 'detached', timeout: 10_000 });
     assert.equal(await back(), true);
     assert.equal(await item('New company').count(), 0, 'an app that cannot make one does not offer it');
     await item('Nordwind').click();
@@ -270,7 +441,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
   await t.test('in the app, its own field over the page takes the number', async (test) => {
     const { page, on, until, heard, shows } = await start(test, { pad: true });
     await on('who');
-    await page.getByRole('button', { name: 'Connect to my other device' }).click();
+    await page.getByRole('button', { name: 'Connect with My ID' }).click();
     await on('connect');
     await until('myId.pad');
     assert.equal(await page.getByRole('textbox').count(), 0, 'the page has no field beside the app\'s');
@@ -282,7 +453,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
   });
 
   await t.test('a start in the middle opens the same screen', async (test) => {
-    for (const [stage, given] of [['terms', { accepted: 0, mine: joining }], ['connect', { mine: joining }], ['home', { mine: alex, name: 'Alex Berger' }]]) {
+    for (const [stage, given] of [['terms', { accepted: 0, mine: joining }], ['connect', { mine: joining, begin: 'connect' }], ['who', { mine: alex }], ['home', { mine: alex, picking: false }]]) {
       const { on } = await start(test, given);
       await on(stage);
     }
@@ -310,7 +481,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
 
   await t.test('what is not answered or not saved has a way on', async (test) => {
     await test.test('My ID does not answer', async (inner) => {
-      const { page, on, button, until, phone, late, shoot, shows } = await start(inner, { silent: ['myId.get'] });
+      const { page, on, button, until, phone, late, shoot, shows } = await start(inner, { silent: ['myId.get'], picking: false, begin: 'new' });
       await until('myId.get');
       await late();
       await shows(page.getByRole('heading', { name: 'Autark could not start here yet' }));
@@ -319,7 +490,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
       await until('home.company');
       await phone({ silent: [] });
       await button('Try again').click();
-      await on('who');
+      await on('create');
     });
     await test.test('the terms and the name are not saved', async (inner) => {
       const { page, on, button, heard, shows, shoot } = await start(inner, { accepted: 0, refuse: { 'home.accept': 'no room', 'myId.newUser': 'no room' } });
@@ -339,7 +510,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
       assert.equal((await heard('myId.newUser')).length, 2);
     });
     await test.test('a new name is not saved', async (inner) => {
-      const { page, on, button, heard, until, shows } = await start(inner, { mine: alex, name: 'Alex Berger', refuse: { 'home.rename': 'no room' } });
+      const { page, on, button, heard, until, shows } = await start(inner, { mine: alex, picking: false, refuse: { 'home.rename': 'no room' } });
       await on('home');
       await button('Your account').click();
       const name = page.getByRole('textbox', { name: 'Name' });
@@ -351,7 +522,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
       await name.fill('Alex Meer');
       await name.press('Enter');
       await until('home.rename', 2);
-      await shows(page.locator('.user-bar, .home-menu').getByText('Alex Meer').first());
+      await shows(page.locator('.profile-head-row').getByText('Alex Meer', { exact: true }));
       assert.equal((await heard('home.rename'))[1].params.name, 'Alex Meer');
     });
     await test.test('the app says nothing of itself: the page does not call itself ready', async (inner) => {
