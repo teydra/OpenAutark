@@ -36,7 +36,13 @@ test('a start checks synced files in batches, notes those without a line and lea
 
   pc.restart();
   assert.equal(lines().length, 0, 'the folder index does not block startup');
+  const key = `${GARDEN}/${MIRA}/plan 9.md`;
+  store.setRow(GARDEN, MIRA, 'plan 9.md', { sha: 'c'.repeat(64), size: 4, at: T + 1, vv: { [MIRA]: 2 } });
+  void pc.sync.core.touch('folder_files', key);
+  const edit = pc.sync.core.feed.get('folder_files', key);
+  assert.ok(edit && edit.l > 0, 'a write before the scan is noted synchronously');
   await pc.sync.core.ready;
+  assert.deepEqual(pc.sync.core.feed.get('folder_files', key), edit, 'the scan keeps that newer edit');
   await settle();
   const first = lines();
   assert.equal(first.length, FILES, 'each has a line now');
@@ -46,7 +52,7 @@ test('a start checks synced files in batches, notes those without a line and lea
   let asked = 0;
   const { get } = db;
   db.get = ((sql: string, params) => { if (sql.includes('FROM feed') && Array.isArray(params) && params[0] === 'folder_files') asked++; return get.call(db, sql, params); }) as typeof db.get;
-  try { pc.restart(); await settle(); } finally { db.get = get; }
+  try { pc.restart(); await pc.sync.core.ready; await settle(); } finally { db.get = get; }
   assert.ok(asked < 10, `asked ${asked} times for ${FILES} files`);
   assert.deepEqual(lines().slice(0, FILES), first, 'the lines from before are as they were');
   assert.deepEqual(lines().slice(FILES).map((line) => line.id), [`${GARDEN}/${MIRA}/new.md`]);
