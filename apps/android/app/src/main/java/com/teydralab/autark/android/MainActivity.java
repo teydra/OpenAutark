@@ -440,9 +440,10 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
-        if (route != null) { if (pageUp) toPage(route, came, false); else { pendingRoute = route; pendingSince = came; } }
+        boolean takes = pageUp && !atHome(); // the person's own page takes neither: they wait for the company (pageReady)
+        if (route != null) { if (takes) toPage(route, came, false); else { pendingRoute = route; pendingSince = came; } }
         ShareIn.Shared shared = ShareIn.accept(intent);
-        if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
+        if (shared != null) { if (takes) port.share(shared.text, shared.files); else pendingShare = shared; }
         boolean upgrade = PhoneUseUpgrade.wanted(intent);
         if (upgrade) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
         return followed || route != null || shared != null || upgrade;
