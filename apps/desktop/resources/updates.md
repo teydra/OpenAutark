@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.5
+- When a phone connects through another linked PC, including Linux on the phone itself, phone.status and phone.connect now name that PC and show how to open ADB there with Full access. Nothing to repair.
 - Settings › Plugins: while you search, the matches now stand directly under the search field, and the Device choice and the explanations come after them. So on a phone the first match shows above the open keyboard. With another device chosen, the title above the matches on Installed names it. Nothing to repair.
 - On an employee's linked PC the company's CEO and colleagues now show by their real names, and the CEO with their picture, where it said "Former colleague" or "?" before. The picture comes once the company's PC runs this version too. Nothing to repair.
 - The colleagues on that linked PC now have the same pictures as on the company's PC. They come once both PCs run this version, and stay when the company's PC is off. Nothing to repair.

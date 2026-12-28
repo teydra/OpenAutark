@@ -12,6 +12,7 @@ import { pairThenConnect } from './connect.ts';
 import type { PhoneDriver, PhoneWireless } from './driver.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { phone } from './step.ts';
+import { connectElsewhere } from './linked.ts';
 
 const ADDRESS = { type: 'string', minLength: 3, maxLength: 260, description: 'host:port shown on the phone.' };
 const NO_SHELL = 'ADB over its Autark app is not on for this phone. The person switches on Full access in the settings of the Autark app on the phone, once; after that it works from anywhere. Without it wireless debugging gives ADB on the same network (knowledge.open devices/adb).';
@@ -94,6 +95,8 @@ export function connectTools(adb: PhoneDriver & PhoneWireless & MaintenancePhone
       ctx.status('connecting to the phone');
       if (args.phone !== undefined) {
         const listed = listedPhone(ctx, args.phone);
+        const elsewhere = connectElsewhere(ctx, listed);
+        if (elsewhere) return failure(elsewhere);
         const { serial, program, why } = await adb.openShell?.(listed.id) ?? {};
         if (!serial) return failure(why ?? NO_SHELL);
         if (ctx.agent) giveSerial(serial, ctx.agent.id);

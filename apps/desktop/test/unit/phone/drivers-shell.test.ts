@@ -149,6 +149,16 @@ test('maintenance opens it by itself; a phone with agents off gets nothing, and 
   await assert.rejects(h.merged.maintenance!(PIXEL, INSTALL, signal()), { code: 'unavailable', message: /used up .* today/ });
 });
 
+test('phone.connect points to the PC with the app link, but a local link wins over stale reports', async (t) => {
+  const h = rig(t);
+  h.listed.push({ kind: 'pc', name: 'Phone Linux', n: 9, status: 'online', caps: { appPhones: [PIXEL] } });
+  h.ctx.services.phones = { here: () => ({ app: [], adb: [] }) } as never;
+  assert.match(await h.say({ phone: 4 }), /Phone Linux .*phone\.connect \{phone: 4, device: 9\}/);
+  assert.deepEqual(h.phone.asked, []);
+  h.ctx.services.phones = { here: () => h.merged.here() } as never;
+  assert.match(await h.say({ phone: 4 }), /is open for my shell/);
+});
+
 test('phone.connect with phone gives an agent the serial for its own adb, off ends it', async (t) => {
   const h = rig(t);
   const told = await h.say({ phone: 4 });
