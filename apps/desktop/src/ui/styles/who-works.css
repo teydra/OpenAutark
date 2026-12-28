@@ -8,12 +8,13 @@
   border-top: 1px solid var(--line); background: var(--sidebar); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-align: left;
 }
 .who-entry:hover, .who-entry:active { background: var(--hover); color: var(--text); }
-.who-entry > .icon { flex: none; color: var(--muted); }
+.who-entry > .icon { flex: none; margin-left: auto; color: var(--muted); }
 .mobile-shell > .who-entry { order: 1; min-height: 44px; padding: 0 16px; } /* with the tab bar at the foot (mobile.css) */
-.who-faces { display: flex; flex: none; }
+/* the words come first: a face with no room beside them wraps away whole, one always stays */
+.who-faces { display: flex; flex: 1 1 0; flex-wrap: wrap; row-gap: 6px; box-sizing: border-box; min-width: 26px; max-width: max-content; height: 26px; padding: 2px; overflow: hidden; }
 .who-faces > .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
 .who-faces > .avatar + .avatar { margin-left: -5px; }
-.who-counts { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-counts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-counts > span + span::before { content: ' · '; color: var(--muted); font-weight: 400; }
 .who-counts > .needs { color: var(--warn); font-weight: 600; }
 .who-counts > .working { color: var(--text); }
@@ -48,7 +49,7 @@ button.who-line:hover { background: var(--hover); }
 .who-row > .stop-run { justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: var(--r-sm); }
 .who-row > .stop-run > span:not(.icon) { display: none; } /* its label says the word */
 .who-under { padding: 2px 0 4px 12px; border-left: 2px solid var(--line); }
-.who-under > .stop-run { min-height: 32px; margin-left: -6px; }
+.who-under > .stop-run { display: flex; width: fit-content; min-height: 32px; margin-left: -6px; }
 @media (pointer: coarse) {
   .who-line { min-height: 44px; }
   .who-name { min-height: 28px; }

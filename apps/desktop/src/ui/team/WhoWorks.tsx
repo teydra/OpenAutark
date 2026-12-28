@@ -53,7 +53,7 @@ export function WhoWorksEntry() {
   if (!parts.length) return null;
   const said = parts.map((part) => part.text).join(', ');
   return (
-    <button type="button" class="who-entry" aria-haspopup="dialog" aria-label={`Who is working: ${said}`} onClick={openWhoWorks}>
+    <button type="button" class="who-entry" aria-haspopup="dialog" aria-label={`Who is working: ${said}`} title={said} onClick={openWhoWorks}>
       <span class="who-faces" aria-hidden="true">
         {everyone(work).slice(0, FACES).map((one) => <AgentAvatar key={one.agentId} agentId={one.agentId} size={22} />)}
       </span>
@@ -165,15 +165,15 @@ function RunRow({ run, title, name, now }: { run: AgentActivity; title?: string;
   );
 }
 
-/** A line that opens what stands under it. */
-function Fold(props: { icon?: ComponentChildren; text: string; note?: string; open: boolean; onToggle: () => void; children: ComponentChildren }) {
+/** A line that opens what stands under it; with a title, that has its own line above, as in a run's row. */
+function Fold(props: { icon?: ComponentChildren; title?: string; text: string; open: boolean; onToggle: () => void; children: ComponentChildren }) {
   return (
     <>
-      <button type="button" class="who-line who-fold" aria-expanded={props.open} onClick={props.onToggle}>
+      <button type="button" class="who-line who-fold" title={props.title} aria-expanded={props.open} onClick={props.onToggle}>
+        {props.title && <span class="who-title">{props.title}</span>}
         <span class="who-now">
           {props.icon}
-          <span class="who-doing">{props.text}</span>
-          {props.note && <span class="who-since tabular">{props.note}</span>}
+          <span class="who-doing tabular">{props.text}</span>
           <Icon name={props.open ? 'caret-up' : 'caret-down'} size={14} />
         </span>
       </button>
@@ -207,14 +207,14 @@ function JobRow({ job, now }: { job: AgentJob; now: number }) {
   const state = JOB_TEXT[stopping ? 'stopping' : job.state];
   const note = [state, where, state ? '' : sinceText(job.startedAt, now)].filter(Boolean).join(' · ');
   if (!stop && !detail) {
-    return <div class="who-line who-job"><span class="who-now">{icon}<span class="who-doing">{job.label}</span><span class="who-since tabular">{note}</span></span></div>;
+    return <div class="who-line who-job"><span class="who-title">{job.label}</span><span class="who-now">{icon}<span class="who-doing tabular">{note}</span></span></div>;
   }
   const end = async () => {
     setAsked(true);
     try { await stop!(job); } catch (error) { toastError(error, 'Could not stop this job'); } finally { setAsked(false); }
   };
   return (
-    <Fold icon={icon} text={job.label} note={note} open={open} onToggle={() => setOpen(!open)}>
+    <Fold icon={icon} title={job.label} text={note} open={open} onToggle={() => setOpen(!open)}>
       {detail?.(job)}
       {stop && <button type="button" class="stop-run" disabled={stopping} onClick={() => void end()}><Icon name="stop-circle" size={14} /><span>{stopping ? 'Stopping…' : 'Stop this job'}</span></button>}
     </Fold>

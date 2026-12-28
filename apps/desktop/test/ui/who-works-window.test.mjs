@@ -40,12 +40,12 @@ const PAGE = `
     openWork.value = data.open ?? [];
   };
   window.start = (data, phone) => {
-    session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: ['runs.cancel', 'splits.stop', 'tasks.list'] };
+    session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: ['runs.cancel', 'splits.stop', 'tasks.list', 'devices.list'] };
     settings.value = { profile: { name: 'Test Person', company: 'Harbor Lab' } };
     allAgents.value = data.agents;
     conversations.value = data.chats;
     putTasks(data.tasks);
-    devices.value = [{ id: 'pc-2', name: 'Studio PC' }];
+    devices.value = [{ id: 'pc-2', name: 'Studio PC', kind: 'pc', status: 'online', self: false }];
     window.fill(data);
     window.stopped = [];
     jobDoor.value = { stop: async (job) => { window.stopped.push(job.id); }, detail: (job) => [h('p', { class: 'job-output' }, 'Output of ' + job.id),
@@ -53,9 +53,10 @@ const PAGE = `
     loaded.value = true;
     isMobile.value = phone;
     rpc.status.value = 'open';
+    window.closeDoor = () => { jobDoor.value = {}; };
     window.go = navigate;
     window.route = route;
-    render(h(Shell, {}), document.getElementById('root'));
+    render(h(Shell, {}), document.getElementById('app'));
   };
 `;
 
@@ -96,6 +97,7 @@ const RUNS = [
 const OPEN = [{ agentId: 'finn', open: 1, held: { why: 'Every plan is used up for now.', taskIds: ['t-video'], until: NOW + 90 * MIN } }];
 const JOBS = [
   { id: 'j-1', agentId: 'dev', kind: 'command', label: 'Building the Android app', startedAt: NOW - 9 * MIN, state: 'running' },
+  { id: 'j-3', agentId: 'dev', kind: 'cloud', label: 'Checking every page of the shop in three languages and on four phone sizes', startedAt: NOW - 5 * MIN, state: 'running', machineId: 'm-1' },
   { id: 'j-2', agentId: 'gia', kind: 'cloud', label: 'Testing the booking form', startedAt: NOW - MIN, state: 'queued', machineId: 'm-1' },
 ];
 const BUSY = { agents: AGENTS, chats: CHATS, tasks: TASKS, runs: RUNS, open: OPEN };
@@ -117,14 +119,14 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
   const start = async (data, width = 360, height = 740) => {
     const phone = width < 700;
     const context = await browser.newContext({
-      viewport: { width, height }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(phone ? { userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}),
+      viewport: { width, height }, reducedMotion: 'reduce', deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(phone ? { userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}),
     });
     t.after(() => context.close());
     const page = await context.newPage();
     await page.route('**/*', (route) => {
       const icon = /\/icons\/([\w-]+\.svg)$/.exec(route.request().url())?.[1];
       return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) }
-        : { contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width"><body><div id="root"></div></body>' });
+        : { contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width"><body><div id="app"></div></body>' });
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
@@ -137,6 +139,7 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
     await theme('light');
     const shoot = async (name) => {
       if (!shots) return;
+      await page.waitForTimeout(400); // a finger's mark on what was tapped has gone
       for (const look of ['light', 'dark']) { await theme(look); await page.screenshot({ path: path.join(shots, `${name}-${look}.png`) }); }
       await theme('light');
     };
@@ -154,7 +157,7 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
       await shoot(`before-${width}`);
       await page.evaluate((data) => window.fill(data), BUSY);
       await entry.waitFor();
-      assert.equal(await entry.locator('.who-counts').innerText(), '1 needs you · 4 working · 1 at a limit');
+      assert.equal(await entry.getAttribute('aria-label'), 'Who is working: 1 needs you, 4 working, 1 at a limit');
       assert.deepEqual(await bar.boundingBox(), before, 'the tab bar stays where it was');
       const line = await entry.boundingBox();
       assert.ok(line.y + line.height <= before.y + 0.5 && line.height >= 44, 'above the tab bar, big enough for a finger');
@@ -186,7 +189,7 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
     assert.match(await block(view, 'Ada').innerText(), /Sort the receipts for March[\s\S]*Waits for you/);
     assert.match(await block(view, 'Bo').innerText(), /New opening hours[\s\S]*Editing opening-hours\.html[\s\S]*38 min/);
     assert.match(await block(view, 'Cleo').innerText(), /Chat with you[\s\S]*Searching the web for ferry times/);
-    assert.equal((await block(view, 'Eli').innerText()).replace(/\s+/g, ' ').trim(), 'Eli Working 1 min on Studio PC', 'a run this window may not read says no more');
+    assert.equal((await block(view, 'Eli').locator('.who-lines').innerText()).replace(/\s+/g, ' ').trim(), 'Eli Working 1 min on Studio PC', 'a run this window may not read says no more');
     assert.match(await block(view, 'Finn').innerText(), /Cut the garden film[\s\S]*Every plan is used up for now\. Next try/);
     assert.deepEqual(errors, []);
     await page.close();
@@ -247,18 +250,38 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
 
   await t.test('jobs that go on without a turn: under their agent, with their output and their own Stop', async () => {
     const { page, errors, shoot, entry, view } = await start({ ...QUIET, jobs: JOBS });
-    assert.equal(await entry.locator('.who-counts').innerText(), '1 working · 1 waiting', 'counted without any turn');
+    assert.equal(await entry.getAttribute('aria-label'), 'Who is working: 1 working, 1 waiting', 'counted without any turn');
     await entry.tap();
     assert.match(await block(view, 'Gia').innerText(), /Testing the booking form[\s\S]*Waiting to start · cloud machine/);
     await block(view, 'Dev').getByRole('button', { name: /Building the Android app/ }).tap();
     assert.equal(await view.locator('.job-output').innerText(), 'Output of j-1');
     await shoot('jobs-360');
+    const link = await view.getByRole('button', { name: 'Recent jobs' }).boundingBox();
+    assert.ok((await view.getByRole('button', { name: 'Stop this job' }).boundingBox()).y >= link.y + link.height - 0.5, 'Stop has its own line');
     await view.getByRole('button', { name: 'Stop this job' }).tap();
     assert.deepEqual(await page.evaluate(() => window.stopped), ['j-1']);
     await view.getByRole('button', { name: 'Recent jobs' }).tap();
     await view.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => window.route.value.view), 'chats', 'a link in an opened row leaves the view');
     assert.deepEqual(errors, []);
+  });
+
+  await t.test("a job's name has its own line, what it does stands whole under it", async () => {
+    for (const width of [360, 412]) {
+      const { page, errors, shoot, entry, view } = await start({ ...QUIET, jobs: JOBS }, width);
+      await entry.tap();
+      await view.waitFor();
+      for (const door of ['open', 'closed']) {
+        if (door === 'closed') await page.evaluate(() => window.closeDoor());
+        assert.equal(await view.getByRole('button', { name: /booking form/ }).count(), door === 'open' ? 1 : 0, 'without actions a job is only read');
+        const cut = await view.locator('.who-title, .who-doing').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent));
+        assert.deepEqual(cut, [JOBS[1].label], `${width}px, ${door}: only a name longer than the screen is cut`);
+        const { name, line } = await view.locator('.who-title', { hasText: 'every page' }).evaluate((one) => ({ name: one.getBoundingClientRect().width, line: one.parentElement.getBoundingClientRect().width }));
+        assert.ok(name >= line - 17, 'a long name has the whole line');
+        await shoot(`jobs-${door}-${width}`);
+      }
+      assert.deepEqual(errors, []);
+    }
   });
 
   await t.test('the last one ends: the view says so, the line goes', async () => {
