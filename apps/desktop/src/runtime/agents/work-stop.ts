@@ -2,7 +2,7 @@
 //   stop(): the latch goes on (kv 'work'/'stop', so a restart does not quietly lift it), the dispatcher starts no turn
 //     while it holds (setHalted) and aborts every running turn at once as the person's Stop (haltAll: a task pauses –
 //     "Stopped by you"); a computer drag or typing in progress is cut by ending the helper process
-//     (computer/activity.ts cutInput); every background command the engines' sessions left running ends
+//     (computer/activity.ts cutInput), every Moonwalk job ends, the person's own too (browser/moon-live.ts); every background command the engines' sessions left running ends
 //     (Engine.stopBackground), and so does each of shell.exec's (tools/builtin/background.ts follows `signal`) and every
 //     open cloud job (cloud/jobs.ts stopAll); calls running here for a linked PC get the abort of `signal` (hold()).
 //     The latch is kept before anything ends and counts as finished only once `stoppedRuns` is kept too: when Autark ends in
@@ -19,6 +19,7 @@ import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/cloud.ts';
 import type { Engine } from '../engines/types.ts';
+import { moonLiveOf } from '../browser/moon-live.ts';
 import { computerActivityOf } from '../computer/activity.ts';
 import { KvRepo } from '../store/kv.ts';
 import { stopBackgroundIn } from '../tools/builtin/background.ts';
@@ -111,8 +112,11 @@ export class WorkStop {
   /** The person's emergency stop (`from`: the paired phone or browser). */
   stop(from?: string): WorkStopState {
     this.load();
-    if (this.state.stopped) return this.current();
     const services = this.deps.services();
+    if (this.state.stopped) {
+      cutInput(services); // no agent works, but a Moonwalk job the person started since then may
+      return this.current();
+    }
     const dispatcher = services.dispatcher;
     if (typeof dispatcher.setHalted !== 'function' || typeof dispatcher.haltAll !== 'function') {
       throw new WorkforceError('unavailable', 'Agent work cannot be stopped in this runtime.');
@@ -190,9 +194,10 @@ export class WorkStop {
   }
 }
 
-/** A computer drag or typing in progress is cut. */
+/** A computer drag or typing in progress is cut, and every Moonwalk job ends: the person's own hangs on no agent's turn. */
 function cutInput(services: RuntimeServices): void {
   try { if (computerActivityOf(services).cutInput()) services.log.info('agent work stop: running computer input cut'); } catch { /* no computer use here */ }
+  try { moonLiveOf(services).stop(); } catch { /* no browser here */ }
 }
 
 /** Every engine ends the background commands its sessions left running (returns at once; a failure is logged). */

@@ -6,11 +6,13 @@
 // Owns: the order of a job – read, ask, run, look again –, its limits and its end. Never: a browser, a model or a stored value
 // itself; it works on the seams of types.ts. Nothing of it runs on after the result: open looks and calls are cancelled.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { notYet, place, unproven } from './job-shown.ts';
+import { openingStep, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -45,10 +47,14 @@ class Walk extends JobState {
         this.held += 1;
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
-        this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.' };
+        this.end = { end: 'stopped', answer: 'The job was stopped from outside. What stands below was done before that; the rest was not.', plain: 'You stopped it.' };
       } else {
         const why = error instanceof Error ? error.message : String(error);
-        this.end = { end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.` };
+        const unseated = error instanceof WorkforceError && error.details?.moonwalk === 'no_account';
+        this.end = {
+          end: 'broke', answer: `The work broke off (${why.slice(0, 200)}). What stands below was done before that; the rest was not.`,
+          plain: unseated ? 'I had to stop here: no Claude account can go on right now, its limit may be reached.' : `Something went wrong: ${why.slice(0, 200)}`,
+        };
       }
     }
     return this.result(this.end ?? { end: 'broke', answer: 'The work ended without an answer.' });
@@ -196,6 +202,7 @@ class Walk extends JobState {
     const { page, at, limits, messages } = this;
     this.alive();
     if (this.start) {
+      this.step(openingStep(this.start));
       const why = await this.wait(page.go(this.start));
       if (why) {
         this.end = { end: 'stopped', answer: `The address ${this.start} does not open: ${why}` };
@@ -213,7 +220,7 @@ class Walk extends JobState {
       this.failed = [];
       this.extra = [];
       if (this.bill.filter((b) => !b.check).length >= limits.calls || this.spent() > limits.dollars || performance.now() - this.t0 > limits.seconds * 1000) {
-        this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.` };
+        this.end = { end: 'limit', answer: `Not finished within ${limits.calls} steps, ${limits.seconds} s or $${limits.dollars}.`, plain: 'This took longer than one job may, so I stopped here. Tell me to go on, or do the rest yourself.' };
         return;
       }
       messages.push({ role: 'user', content });
@@ -272,6 +279,7 @@ class Walk extends JobState {
         if (error instanceof MoonRefused) this.over.abort(); // stop a worker still streaming commands
       });
     };
+    this.step(readingStep(this.host()));
     let text: string;
     try {
       text = await this.wait(this.ask({ role: 'work', system: RULES, messages: this.messages, onLine }, this.bill));
@@ -302,6 +310,7 @@ class Walk extends JobState {
     return {
       ...end,
       answer: safe(end.answer),
+      ...(end.plain ? { plain: safe(end.plain) } : {}),
       ...(end.shown ? { shown: safe(end.shown) } : {}),
       ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
       ...(end.said ? { said: end.said.map(safe) } : {}),

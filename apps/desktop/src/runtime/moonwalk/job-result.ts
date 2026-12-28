@@ -13,6 +13,8 @@ export type MoonEndKind = 'answer' | 'done' | 'ready' | 'stopped' | 'limit' | 'b
 export interface MoonEnd {
   end: MoonEndKind;
   answer: string;
+  /** The same for the person who ordered the job, where `answer` tells an agent what to do next. */
+  plain?: string;
   /** Nothing the model says after it changes this end. */
   fixed?: boolean;
   /** The piece of the page that shows the answer, and the address it stands on. */

@@ -86,6 +86,7 @@ const ROWS: ReadonlyArray<Pick<SectionInfo, 'id' | 'icon' | 'requires' | 'keywor
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary',
     'money', 'spending', 'spent', 'purchases', 'bought', 'subscriptions', 'budget', 'limit per task', 'spending limit',
+    'moonwalk', 'web page', 'browser job', 'pointer speed',
   ] },
   { id: 'skills', icon: 'folder', requires: ['skills.list'], keywords: [
     'skills', 'skill', 'new skill', 'descriptions', 'memory', 'memories', 'knowledge', 'library', 'public library', 'share', 'open folder', 'modes', 'mode',

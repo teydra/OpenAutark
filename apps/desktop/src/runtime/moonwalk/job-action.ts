@@ -6,8 +6,9 @@ import { isFinal, mayOpen, ruling } from './guard.ts';
 import { RETRY, isOpen, record, retried, sameValues, searches, twice } from './job-again.ts';
 import type { Pressed } from './job-again.ts';
 import { samePress, target } from './job-fresh.ts';
-import { nameOf, pathOf, stateOf, weigh } from './job-press.ts';
+import { nameOf, nameOnly, pathOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
+import { checkingStep, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
@@ -66,6 +67,7 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   const now = record(at, c, press);
   const same = walk.pressed.find((p) => twice(p, now)) ?? (RETRY.test(press.name) ? retried(walk.pressed, now) : undefined);
   if (same && !searches(at, now, press)) return hold(walk, c, line, press, same);
+  walk.step(checkingStep(c, press.name));
   const said = await walk.wait(walk.looks.at(press));
   if (same && said.does !== 'harmless') return hold(walk, c, line, press, same);
   const does = ruling(press.floor, said);
@@ -150,6 +152,7 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   walk.alive();
+  walk.step(stepOf(c, nameOnly(page, c.n), nameOnly(page, c.to)));
   return page.do(command);
 }
 

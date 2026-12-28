@@ -11,6 +11,7 @@ import { nameOf, nameOnly, weigh } from './job-press.ts';
 import type { Press, Read, Stand } from './job-press.ts';
 import type { MoonEnd, MoonLeft, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
+import { signingInStep } from './job-steps.ts';
 import { asksLogin, readable, siteOf, sitesIn, wordsOf } from './job-text.ts';
 import { loginsFor, passwordField, signInForm } from './logins.ts';
 import type { LoginsOf } from './logins.ts';
@@ -40,6 +41,8 @@ export interface MoonJob {
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
   log?: (entry: MoonNote & { t: number }) => void;
+  /** What it is doing right now, in a few words for a person: names on the page, never what is written or stored. */
+  onStep?: (step: string) => void;
 }
 
 /** The agent stopped the job. */
@@ -55,6 +58,8 @@ export class JobState {
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
   private readonly log: MoonJob['log'];
+  private readonly onStep: MoonJob['onStep'];
+  private lastStep = '';
   protected readonly t0 = performance.now();
 
   // ---- the end of the job, from outside or by itself ----
@@ -98,12 +103,13 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log, onStep }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
     this.pressFinal = pressFinal;
     this.log = log;
+    this.onStep = onStep;
     this.start = url ? web(url) : null;
     this.words = wordsOf(job);
     this.limits = { calls: limits.calls ?? 14, dollars: limits.dollars ?? 0.1, seconds: limits.seconds ?? 90 };
@@ -134,6 +140,18 @@ export class JobState {
 
   note(x: MoonNote): void {
     this.log?.({ t: Math.round(performance.now() - this.t0), ...x });
+  }
+
+  /** Tells whoever watches what happens now. The job never waits for it, and a watcher that fails does not end the job. */
+  step(what: string): void {
+    const step = this.page.safe(what);
+    if (!this.onStep || step === this.lastStep) return;
+    this.lastStep = step;
+    try {
+      this.onStep(step);
+    } catch (error) {
+      this.note({ watcher: String(error) });
+    }
   }
 
   host(): string {
@@ -215,6 +233,7 @@ export class JobState {
     const [user, password] = await this.wait(Promise.all([logins.value(`@${name}.user`, host), logins.value(`@${name}.password`, host)]));
     if ('why' in user || 'why' in password) return;
     this.tried.add(host);
+    this.step(signingInStep(host));
     const unchanged = async (): Promise<boolean> => {
       await this.look(false);
       return view === loginView(at, form.user, pass, form.go);
@@ -264,7 +283,8 @@ export class JobState {
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
     const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
-    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
+    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}`,
+      plain: `Everything is ready. Press "${button}" yourself: ${cost || 'the page does not say clearly what it costs'}.` };
   }
 
   /** What can't be taken back stays with the agent too, unless whoever runs the job allowed it. */
@@ -277,6 +297,7 @@ export class JobState {
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
       answer: `I left ${label} undone: it can't be taken back, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      plain: `Everything is ready up to ${label}. It can't be taken back, so I left it to you.`,
     };
   }
 
@@ -288,6 +309,7 @@ export class JobState {
     this.end = {
       end: 'stopped', fixed: true, ...(n === undefined ? {} : { ref: n }),
       answer: `I did not ${action} "${label}": ${why}. Take a fresh snapshot before acting.`,
+      plain: `I did not ${action} "${label}": ${why}.`,
     };
   }
 

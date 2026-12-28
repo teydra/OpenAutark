@@ -339,6 +339,7 @@ export interface Play {
   human?: boolean;
   signal?: AbortSignal;
   log?: MoonJob['log'];
+  onStep?: MoonJob['onStep'];
   /** Only tests of the optional last press set this. Otherwise use the same default as the browser tool. */
   pressFinal?: boolean;
   /**
@@ -443,8 +444,8 @@ export interface Played extends MoonResult {
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, looked, worker } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, pressFinal } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, pressFinal });
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, pressFinal } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, onStep, pressFinal });
   return { ...r, asked, looked, worker: worker(), done: site.done };
 }
 
