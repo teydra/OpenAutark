@@ -109,6 +109,24 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
   assert.deepEqual(h.newChats(), [], 'no 1:1, no work room');
 });
 
+test('phone bubble: two separate sends with the same words are two tasks, a late retry is not a third; only the first has a screenshot', async () => {
+  const h = world();
+  h.org.add(agent('ag_mia', 'Mia', { template: 'secretary', role: 'Assistant' }));
+  const send = async (clientId: string, attachments: Attachment[]) =>
+    (await addLine(h.services, { text: 'Check the layout', clientId, attachments, from: 'phone' }, HUMAN_ID)).tasks[0];
+  const first = await send('bubble-a', [SHOT]);
+  const next = await send('bubble-b', []);
+  assert.notEqual(first.id, next.id);
+  assert.equal((await send('bubble-a', [SHOT])).id, first.id);
+  assert.equal(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')?.n, 2);
+  for (const [id, files] of [[first.id, [SHOT]], [next.id, []]] as const) {
+    const lines = h.chats.messages(id, { limit: 50 }).filter((line) => line.kind === 'text');
+    assert.deepEqual(lines.map((line) => line.attachments), [files]);
+    assert.deepEqual(h.tasks.get(id)!.files ?? [], files);
+    h.wakeOn('ag_mia', id);
+  }
+});
+
 test('walk-through B (§2.9): a bigger job to the manager, split into parts – no chat, no 1:1 between agents, every wake on the task, one notice at the end', async () => {
   const h = world();
   for (const [id, name, role] of [['ag_max', 'Max', 'Manager'], ['ag_ida', 'Ida', 'DevOps'], ['ag_leo', 'Leo', 'Build'], ['ag_tom2', 'Tom', 'QA']]) h.org.add(agent(id, name, { role }));

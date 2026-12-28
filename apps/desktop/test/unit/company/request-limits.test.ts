@@ -154,3 +154,17 @@ test('the count alone: a refused request adds nothing, an accepted one leaves, a
   hits.accepted('rr_l0');
   assert.equal(hits.take('rr_m', '10.0.5.99', false, 100), undefined, 'what the total refused did not count for its address either');
 });
+
+test('a company that stops keeps no timer of an open request, and whoever waits for its answer hears at once', async () => {
+  const dev = await desk();
+  const before = dev.timers.pending.size;
+  const phone = await ask(dev, { name: 'Person', new: true }, false, phoneKeys(), {}, '10.0.5.1');
+  assert.equal(phone.second.ok, true);
+  const answer = phone.wait();
+  await settle();
+  assert.ok(dev.timers.pending.size > before, 'the request and its wait would end by themselves');
+  dev.remote.stop();
+  assert.equal(dev.timers.pending.size, before);
+  assert.equal((await answer).status, 'pending', 'no decision was made');
+  assert.equal((await phone.wait()).status, 'expired');
+});

@@ -266,13 +266,13 @@ public final class TodoTest {
         }
         int[] slim = TodoPlace.openSide(420, 120, 792, 700, 72, 1000); // a narrow screen: the button row keeps its width
         check(slim[1] == 700 && slim[0] >= 0 && slim[0] + slim[1] <= 1000);
-        int[] top = TodoPlace.openTop(300, 120, 400, 66, 72, 0, 2400);
+        int[] top = TodoPlace.openTop(300, 120, 400, 66, 72, 0, 2400, 0, 0);
         check(top[0] == 294 && top[1] == 0); // the mark at 360, the dot's middle
-        int[] low = TodoPlace.openTop(2200, 120, 400, 66, 72, 0, 2400); // near the bottom: the head goes under the rest
+        int[] low = TodoPlace.openTop(2200, 120, 400, 66, 72, 0, 2400, 0, 0); // near the bottom: the head goes under the rest
         check(low[1] == 1 && low[0] + 400 - 72 == 2260);
-        int[] lowest = TodoPlace.openTop(2280, 120, 400, 66, 72, 0, 2400);
+        int[] lowest = TodoPlace.openTop(2280, 120, 400, 66, 72, 0, 2400, 0, 0);
         check(lowest[1] == 1 && lowest[0] == 2000);
-        int[] tall = TodoPlace.openTop(1200, 120, 1900, 66, 72, 0, 2400); // fits neither way: head on top, moved up
+        int[] tall = TodoPlace.openTop(1200, 120, 1900, 66, 72, 0, 2400, 0, 0); // fits neither way: head on top, moved up
         check(tall[1] == 0 && tall[0] == 500);
         // a turned screen: the dot keeps its side and its share of the height
         int[] turned = TodoPlace.turned(948, 1140, 120, 1080, 2400, 2400, 1080);
@@ -733,7 +733,7 @@ public final class TodoTest {
         check(!pick.contains("ACTION_IMAGE_CAPTURE") && !button.contains("ACTION_IMAGE_CAPTURE") && button.contains("new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener())"));
         String fold = button.substring(button.indexOf("private void fold() {"), button.indexOf("private void collapse()"));
         // Stanislaus, 22.12.2026: the camera button is the shutter now, so the mark closes the panel and the camera with it, a running video kept
-        check(!fold.contains("camera.press();") && fold.indexOf("closeCamera();") >= 0 && fold.indexOf("closeCamera();") < fold.indexOf("window.fold(closeIcon)"));
+        check(!fold.contains("camera.press();") && fold.indexOf("closeCamera();") >= 0 && fold.indexOf("closeCamera();") < fold.indexOf("window.fold(closeIcon,"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("closeCamera();"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
@@ -751,7 +751,6 @@ public final class TodoTest {
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"send", "keep", "off"}));
         // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
         for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
-        for (String value : BubbleLock.ORDER) check(!BubbleLock.sendLabel(value, false).isEmpty() && !BubbleLock.sendLabel(value, true).equals(BubbleLock.sendLabel(value, false)));
         check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
@@ -828,13 +827,11 @@ public final class TodoTest {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private void grow("));
         check(button.contains("PANEL_BG = Color.rgb(") && button.contains("FIELD_BG = Color.rgb(") && panel.contains("background.setColor(PANEL_BG)")
                 && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
-        check(manifest.contains("android.intent.action.APPLICATION_PREFERENCES")); // the entry itself stays
         check(button.contains("R.drawable.ic_todo_up") && button.contains("this::toggleQuick") && button.contains("putExtra(PhoneRoutes.EXTRA, route)"));
         check(button.substring(button.indexOf("private void cycleLock()"), button.indexOf("private ImageView icon(")).contains("if (locked())"));
-        // the settings dialog: the App info entry, nothing changes while locked
-        check(manifest.contains("android:name=\".phoneuse.BubbleSettings\" android:exported=\"true\"") && manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
-        check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("choose(place, ")
-                && settings.contains("BubbleLock.sendLabel(BubbleLock.ORDER[i], german)") && settings.contains("choose(place, BubbleLock.ORDER[i])"));
+        // No second way to change the same setting through Android's App info.
+        check(!manifest.contains(".phoneuse.BubbleSettings") && !manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
+        check(!settings.contains("extends Activity") && !settings.contains("AlertDialog"));
     }
 
     /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */

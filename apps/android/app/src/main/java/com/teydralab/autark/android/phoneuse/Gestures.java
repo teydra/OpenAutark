@@ -1,6 +1,6 @@
 // Owns: how a swipe moves like a finger – a light curve (a quadratic Bézier whose bend is a few percent of the way, to a
 // random side), start and end a few pixels off, and a duration varied around the asked one; a path through given points
-// (a lock pattern) runs straight between them. Pure Java (host-tested);
+// (a lock pattern) runs straight between them; a long press rests, and a drag rests, carries and rests again. Pure Java (host-tested);
 // UseService turns the points into a GestureDescription path. Never: leaves the screen.
 package com.teydralab.autark.android.phoneuse;
 
@@ -56,6 +56,42 @@ public final class Gestures {
     public static Stroke tap(float x, float y, int width, int height, Random random) {
         float[] points = { clamp(x + gauss(random) * 1.5f, width), clamp(y + gauss(random) * 1.5f, height) };
         return new Stroke(points, 50 + random.nextInt(70));
+    }
+
+    /** A finger that rests on one point for `ms`. */
+    static Stroke hold(float x, float y, long ms, int width, int height) {
+        return new Stroke(new float[] { clamp(x, width), clamp(y, height) }, ms);
+    }
+
+    /** Rests for `ms`, so that the app takes the thing up, carries it to (x2, y2) and rests a moment before it lets go. Android
+     *  moves a stroke at one speed: resting is a trembling as long as the way a finger makes in that time, too small to count as moving. */
+    static Stroke drag(float x1, float y1, float x2, float y2, long ms, int width, int height) {
+        float sx = clamp(x1, width), sy = clamp(y1, height), ex = clamp(x2, width), ey = clamp(y2, height);
+        float way = (float) Math.hypot(ex - sx, ey - sy);
+        float speed = Math.max(way, 60) / Math.max(500, Math.min(1_500, way)); // px per ms
+        int before = Math.max(1, Math.round(ms * speed / (2 * TREMBLE))), after = Math.max(1, Math.round(250 * speed / (2 * TREMBLE)));
+        float[] points = new float[(before + after) * 4 + 4];
+        int at = tremble(points, 0, sx, sy, before, width);
+        points[at++] = sx;
+        points[at++] = sy;
+        at = tremble(points, at, ex, ey, after, width);
+        points[at++] = ex;
+        points[at] = ey;
+        return new Stroke(points, Math.round((way + (before + after) * 2 * TREMBLE) / speed));
+    }
+
+    /** Less than Android's own allowance for a finger that rests (8 dp). */
+    static final float TREMBLE = 5;
+
+    private static int tremble(float[] points, int at, float x, float y, int times, int width) {
+        float side = x + TREMBLE > width - 1 ? -TREMBLE : TREMBLE;
+        for (int i = 0; i < times; i++) {
+            points[at++] = x;
+            points[at++] = y;
+            points[at++] = x + side;
+            points[at++] = y;
+        }
+        return at;
     }
 
     /** Slow start, faster middle, slow end. */

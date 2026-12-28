@@ -23,6 +23,7 @@ import { beginLive, liveAnswered, liveBoundary } from '../topics/speech.ts';
 import { micTurns } from './mic-turns.ts';
 import type { HeardLine, TurnSpeakers } from './turn-speakers.ts';
 import { writeHeard } from './utterance.ts';
+import { liveOrders } from './direct-live.ts';
 import { sightHeard, sightPassed, sightSaid } from './voice-sight.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
@@ -89,6 +90,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   };
   const turns = (source: AudioSource) => (source === 'person-mic' ? micTurns(hub, entry, (text, line) => storeHeard(hub, entry, text, source, line)) : undefined);
   const holder = entry.state.media.holder;
+  const orders = liveOrders(hub, entry, holder);
   let finishSpeech: ReturnType<typeof beginLive>;
   const by = session ?? key;
   let answeringIn: TurnSpeakers | undefined;
@@ -113,6 +115,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       sightHeard(entry);
       // before the hub acts on it: the chat shows the line, then what followed
       const shown = mic?.final(words, by);
+      orders.heard(words, source, () => !!mic && mic.alone(words));
       if (!mic) storeHeard(hub, entry, words, source);
       hub.heard(entry, words, source, undefined, shown);
       if (mic && !mic.talking) finish?.(words, () => mic.alone(words));
@@ -136,7 +139,10 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
         ? beginLive(hub.services(), entry.state.callId, holder, session) : undefined;
       if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() });
     },
-    inputTurnDone: () => {
+    inputTurnDone: (transcript) => {
+      const mic = turns('person-mic');
+      const words = transcript && heardWords(hub.services(), transcript.trim());
+      orders.boundary(hears() && mine() ? speaker() : undefined, words, () => !!mic && !!words && mic.alone(words));
       finishSpeech = undefined;
       if (session && hears() && entry.session === session) liveBoundary(hub.services(), entry.state.callId, holder, session);
     },
@@ -175,8 +181,12 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       const agentId = speaker();
       // a call without an agent has nobody to hand work to – never a wake for no one ('')
       if (!agentId) { hub.services().log.warn('call hand-over without an agent', { callId: entry.state.callId }); return; }
-      sightPassed(hub, entry);
-      hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      const pass = () => {
+        sightPassed(hub, entry);
+        hub.parts?.delegated(entry, agentId, request.trim(), mode);
+      };
+      if (hears() && mine()) orders.delegate(agentId, pass, request);
+      else pass();
     },
     toolCall: async (name, args) => (live() && hub.parts ? hub.parts.toolCall(entry, name, args) : 'The call has ended.'),
     usage: (usage) => {

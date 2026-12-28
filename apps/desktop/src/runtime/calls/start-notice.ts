@@ -24,11 +24,15 @@ import { callRecordOf, ownerPersonId } from './call-row.ts';
 /** A call older than this when it is first heard of (after a sync or a start) is no news any more. */
 const FRESH_MS = 5 * 60_000;
 const SHOWN_MS = 10 * 60_000;
+/** Give simultaneous joins time to reach the call row before notifying anyone. */
+const SETTLE_MS = 5_000;
 /** This PC told the other members of this call (kv, never synced). */
 const TOLD = 'call.start.told';
 
+interface Invited { title: string; persons: string[] }
+
 /** The meeting's title and people; undefined for a chat this notice is not about. */
-function invitedTo(s: RuntimeServices, id: string): { title: string; persons: string[] } | undefined {
+function invitedTo(s: RuntimeServices, id: string): Invited | undefined {
   const chat = s.chats.get(id);
   if (!chat?.settings || chat.archivedAt !== undefined || !isMeeting(chat.settings) || chat.settings.everyone) return undefined;
   return { title: chat.title?.trim() || 'Meeting', persons: personsIn(s.db, id, chat.settings) };
@@ -51,33 +55,35 @@ function noticeFor(conversationId: string, callId: string, title: string): Notif
 }
 
 /** Who started the call or is in it. */
-const presentIn = (call: CallRecord, starter = call.personId): Set<string> =>
-  new Set([starter, ...callDevices(call).map((leg) => leg.personId)].filter((id): id is string => !!id));
+const presentIn = (call: CallRecord): Set<string> =>
+  new Set([call.personId, ...callDevices(call).map((leg) => leg.personId)].filter((id): id is string => !!id));
 
 /** A row can stand before anyone is in (a linked PC's Join reserves it on the company PC): that is no start yet. */
 const begun = (call: CallRecord): boolean => callDevices(call).some((leg) => !isNobodysLeg(leg));
 
 /** Watches call rows, this PC's and synced ones; returns the end of the watch. */
 export function watchStarts(s: RuntimeServices, timers: Timers): () => void {
-  const waits = new Map<string, unknown>(); // by call id: this PC's turn comes later
+  const waits = new Map<string, { timer: unknown; seen: Set<string> }>(); // notices on their way: by call id (own person), others/<call id> (the rest)
   const failed = (error: unknown): void => s.log.warn('meeting start notice failed', { error: String(error) });
 
-  const tellOthers = (conversationId: string, call: CallRecord, meeting: { title: string; persons: string[] }): void => {
-    const told = new KvRepo(s.db), present = presentIn(call);
-    if (told.has(TOLD, call.id)) return;
-    told.set(TOLD, call.id, true, s.clock.now());
-    for (const person of meeting.persons) {
-      if (person !== me(s) && isPersonId(person) && !isAmong(s, person, present)) tell(s, person, noticeFor(conversationId, call.id, meeting.title), 'always');
+  // Keep the first deadline. Someone who joined and left during the wait already knows about the start.
+  const later = (key: string, ms: number, conversationId: string, call: CallRecord, run: (meeting: Invited, seen: ReadonlySet<string>) => void): void => {
+    const pending = waits.get(key);
+    if (pending) {
+      for (const id of presentIn(call)) pending.seen.add(id);
+      return;
     }
-  };
-
-  const tellOwn = (conversationId: string, callId: string, key: string, starter: string | undefined, pcOnly: boolean): void => {
-    const marks = new NoticedMarks(s.db), call = callRecordOf(s, conversationId, callId), now = s.clock.now();
-    if (marks.has(key) || !call || callState(call, now) !== 'running') return;
-    const meeting = invitedTo(s, conversationId);
-    if (!meeting?.persons.includes(me(s)) || isAmong(s, me(s), presentIn(call, starter))) return;
-    marks.markKey(key, now);
-    s.notifications?.notify(noticeFor(conversationId, callId, meeting.title), pcOnly ? { pcOnly: true } : {});
+    const seen = presentIn(call), callId = call.id;
+    const timer = timers.set(() => {
+      waits.delete(key);
+      try {
+        const current = callRecordOf(s, conversationId, callId), meeting = invitedTo(s, conversationId);
+        if (!current || !meeting || callState(current, s.clock.now()) !== 'running') return;
+        for (const id of presentIn(current)) seen.add(id);
+        run(meeting, seen);
+      } catch (error) { failed(error); }
+    }, ms);
+    waits.set(key, { timer, seen });
   };
 
   const look = (message: Message): void => {
@@ -89,22 +95,29 @@ export function watchStarts(s: RuntimeServices, timers: Timers): () => void {
       const meeting = invitedTo(s, message.conversationId);
       if (!meeting) return;
       const pcOnly = fromCompany(s.db, message.conversationId);
-      if (!pcOnly) tellOthers(message.conversationId, call, meeting);
+      const { conversationId } = message, callId = call.id;
+      if (!pcOnly) {
+        const told = new KvRepo(s.db);
+        if (!told.has(TOLD, callId)) later(`others/${callId}`, SETTLE_MS, conversationId, call, (current, seen) => {
+          told.set(TOLD, callId, true, s.clock.now());
+          for (const person of current.persons) {
+            if (person !== me(s) && isPersonId(person) && !isAmong(s, person, seen)) tell(s, person, noticeFor(conversationId, callId, current.title), 'always');
+          }
+        });
+      }
       const key = `call-start/${encodeURIComponent(call.id)}`;
       const marks = new NoticedMarks(s.db);
       if (!meeting.persons.includes(me(s)) || marks.has(key)) return;
       // In it or its starter: nothing to say, also once they left or while a turn waits.
       if (isAmong(s, me(s), presentIn(call))) { marks.markKey(key, now); return; }
-      if (waits.has(call.id)) return;
       // Only this person's own PCs take turns: the mark does not reach anybody else's.
       const turn = employeeMeetingTurn(s, key);
       if (!turn) return;
-      const run = (): void => {
-        waits.delete(call.id);
-        try { tellOwn(message.conversationId, call.id, key, call.personId, pcOnly); } catch (error) { failed(error); }
-      };
-      if (turn.ahead) waits.set(call.id, timers.set(run, turn.ahead * TURN_MS));
-      else run();
+      later(callId, SETTLE_MS + turn.ahead * TURN_MS, conversationId, call, (current, seen) => {
+        if (marks.has(key) || !current.persons.includes(me(s)) || isAmong(s, me(s), seen)) return;
+        marks.markKey(key, s.clock.now());
+        s.notifications?.notify(noticeFor(conversationId, callId, current.title), pcOnly ? { pcOnly: true } : {});
+      });
     } catch (error) {
       failed(error);
     }
@@ -113,7 +126,7 @@ export function watchStarts(s: RuntimeServices, timers: Timers): () => void {
   const created = s.bus.on('message.created', look), updated = s.bus.on('message.updated', look);
   return () => {
     created(); updated();
-    for (const timer of waits.values()) timers.clear(timer);
+    for (const { timer } of waits.values()) timers.clear(timer);
     waits.clear();
   };
 }

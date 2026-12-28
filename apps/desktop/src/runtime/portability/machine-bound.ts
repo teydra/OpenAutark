@@ -127,7 +127,7 @@ const LINK_NAMESPACES: readonly string[] = [
   'company', 'company.employer', 'member-welcome', 'remote.invites', 'device', 'device-marks', 'pane.shares', 'calls', 'http',
   'folders.link', 'folders.member', 'folders.note', 'folders.state', 'folders.again', 'move.note', 'move.handover', 'move.marks',
   'cloud.jobs', 'cloud.jobs.owed', 'cloud.machines', 'shell.background', 'split.command', 'split_worktrees',
-  'sync.browser', 'sync.feed', 'sync.files', 'sync.has', 'sync.home', 'sync.home.folder', 'sync.home.word', 'sync.home.told',
+  'sync.browser', 'sync.feed', 'sync.files', 'sync.looked', 'sync.has', 'sync.home', 'sync.home.folder', 'sync.home.word', 'sync.home.told',
   'sync.homes', 'sync.pos', 'sync.push', 'sync.vapid', 'sync.roster', 'sync.sent', 'sync.tabs',
   'plugin-orders', 'plugin-orders-from', 'plugin-orders-done', 'plugin-orders-met', 'plugin-orders-paused', 'plugin-orders-asked', 'plugin-reports',
 ];

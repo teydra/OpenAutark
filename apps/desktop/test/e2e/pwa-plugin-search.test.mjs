@@ -1,7 +1,8 @@
 // Settings › Plugins on a phone, on the real headless runtime: the search field stands at the top of Installed and of Discover
 // with no plugin, three or fifty, stays in view while they scroll, and it searches. While the public store is not open, a
 // search on Discover still answers: what is installed and matches, one sentence about the store, and the ways to a new plugin.
-// With an open store it searches the store.
+// With an open store it searches the store. With the keyboard open and several devices, the first match shows at once, whether
+// the store is open or not and whichever device is chosen.
 // The store is a small server on this PC (test/ui/lib/plugin-shop.mjs). 360 and 412 px, light and dark.
 // Uses an installed Chrome or Edge through playwright-core (never downloads one), or AUTARK_TEST_CHROMIUM; skipped without.
 // SCREENSHOTS=<folder> keeps the pictures.
@@ -25,6 +26,26 @@ const shots = process.env.SCREENSHOTS;
 
 const SIZES = [{ width: 360, height: 780 }, { width: 412, height: 915 }];
 const CLOSED = 'The public plugin store is not open yet.';
+/** What Android's keyboard leaves of a page of 360 × 800, measured in the emulator: to the page it is a shorter window. */
+const KEYBOARD_LEAVES = 468;
+
+const THERE = [{ folder: 'cans', title: 'Watering cans', is: 'on' }, { folder: 'clock', title: 'Wall clock', is: 'on' }];
+/** Adds a second PC to what the runtime says of the devices, since none can be linked in a test; the rest goes through as it is. */
+const withLaptop = (page, runtime) => page.routeWebSocket(`ws://localhost:${runtime.port}/ws`, (socket) => {
+  const server = socket.connectToServer(), asked = new Set();
+  socket.onMessage((raw) => {
+    const call = typeof raw === 'string' ? JSON.parse(raw) : {};
+    if (call.method === 'plugins.devices') asked.add(call.id);
+    server.send(raw);
+  });
+  server.onMessage((raw) => {
+    const said = typeof raw === 'string' ? JSON.parse(raw) : {};
+    if (!asked.delete(said.id) || !said.result) { socket.send(raw); return; }
+    const { self: _, ...pc } = said.result.devices[0];
+    said.result.devices.push({ ...pc, key: 'laptop', id: '1.99', n: 99, name: 'Laptop', plugins: THERE, bars: [], orders: [] });
+    socket.send(JSON.stringify(said));
+  });
+});
 
 test('plugins on a phone: a search field that is always there', { timeout: 420_000, skip: !channel && !executablePath }, async (t) => {
   const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel }), headless: true, args: ['--mute-audio'] });
@@ -32,23 +53,29 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   if (shots) await mkdir(shots, { recursive: true });
   const errors = [];
 
-  /** A runtime with its store, and one phone page of each size on it. */
-  const start = async (stored) => {
-    const shop = await pluginShop(stored);
-    t.after(() => shop.close());
-    const runtime = await startRuntime({ env: { WORKFORCE_TEST_PLUGIN_STORE: shop.base } });
-    t.after(() => runtime.stop());
+  /** One phone page of each size on that runtime. */
+  const phonesOn = async (runtime, prepare = async () => {}) => {
     const phones = [];
     for (const size of SIZES) {
       const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
       const page = await context.newPage();
       page.setDefaultTimeout(20_000);
       page.on('pageerror', (error) => errors.push(error.message));
+      await prepare(page, runtime);
       await page.goto(ownPageUrl(runtime));
       await page.waitForFunction(() => Boolean(localStorage.getItem('wf.token')));
       await page.waitForSelector('.mobile-shell');
       phones.push({ width: size.width, page });
     }
+    return phones;
+  };
+  /** A runtime with its store, and the phones on it. */
+  const start = async (stored, prepare) => {
+    const shop = await pluginShop(stored);
+    t.after(() => shop.close());
+    const runtime = await startRuntime({ env: { WORKFORCE_TEST_PLUGIN_STORE: shop.base } });
+    t.after(() => runtime.stop());
+    const phones = await phonesOn(runtime, prepare);
     const put = async (id, title, about) => {
       await mkdir(path.join(runtime.dataDir, 'plugins', id), { recursive: true });
       await writeFile(path.join(runtime.dataDir, 'plugins', id, 'plugin.json'), JSON.stringify({ about }));
@@ -68,7 +95,7 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
   };
   const go = async ({ page }, hash) => {
     await page.evaluate((to) => { location.hash = to; }, hash);
-    await page.locator(hash.endsWith('/discover') ? '#settings-plugins-discover' : '#settings-plugins').waitFor();
+    await page.locator(hash.endsWith('/discover') ? '#settings-plugins-discover' : '#settings-plugins, #settings-device-plugins').waitFor();
     await page.waitForTimeout(700); // the store's first answer
   };
   const installed = (page) => page.getByRole('searchbox', { name: 'Search installed plugins' });
@@ -81,6 +108,39 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
       await go(phone, '#/settings/plugins/discover');
       await shoot(phone, `discover-${name}`);
     }
+  };
+
+  /**
+   * Several devices, the keyboard opens and one types: right after it the first match is whole in view, and the device choice,
+   * above all else until then, comes after it. `first`: the group under that choice; `group`: the one with the match; `gone`: a
+   * plugin that stood there and does not match.
+   */
+  const keyboard = async (phone, name, hash, { first, group = first, title, gone }) => {
+    const { page, width } = phone;
+    const whole = page.viewportSize();
+    const field = hash.endsWith('/discover') ? discover(page) : installed(page);
+    const top = async (selector) => (await page.locator(selector).boundingBox()).y;
+    await go(phone, hash);
+    await field.fill('');
+    assert.ok(await top('#settings-plugin-device') < await top(first), `${name} ${width}: without words the device comes first`);
+    const other = page.locator(group).getByText(gone ?? '', { exact: true });
+    if (gone) await other.waitFor();
+    await field.tap();
+    await page.setViewportSize({ width, height: KEYBOARD_LEAVES });
+    await page.keyboard.type('water');
+    if (gone) await other.waitFor({ state: 'detached' });
+    const row = page.locator(`${group} .set-row`).filter({ has: page.getByText(title, { exact: true }) });
+    await row.waitFor();
+    await shoot(phone, `keyboard-${name}`);
+    const hidden = await row.evaluate((node) => {
+      const box = node.getBoundingClientRect(), hides = [];
+      for (let y = Math.ceil(box.top) + 1; y < box.bottom - 1; y += 4) if (!node.contains(document.elementFromPoint(box.left + box.width / 2, y))) hides.push(y);
+      return hides;
+    });
+    assert.deepEqual(hidden, [], `${name} ${width}: the first match is whole in view above the keyboard`);
+    assert.ok(await top('#settings-plugin-device') > (await row.boundingBox()).y, `${name} ${width}: the device comes after the matches`);
+    await fits(phone, `the keyboard, ${name}`);
+    await page.setViewportSize(whole);
   };
 
   // ---- the pictures of the two pages, before anything is asked of them
@@ -220,11 +280,25 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
     await list.getByText('Garden', { exact: true }).waitFor();
   }
 
+  // ---- the keyboard open while the store is not: this device's plugins, then those of another one
+  for (const phone of await phonesOn(runtime, withLaptop)) {
+    const { page } = phone;
+    const hits = { first: '#settings-plugins-discover', group: '#settings-plugin-hits' };
+    await keyboard(phone, 'closed-discover', '#/settings/plugins/discover', { ...hits, title: 'Garden' });
+    await discover(page).fill('');
+    await page.getByRole('combobox', { name: 'Device', exact: true }).tap();
+    await page.getByRole('option', { name: 'Laptop' }).tap();
+    await keyboard(phone, 'laptop-discover', '#/settings/plugins/discover', { ...hits, title: 'Watering cans' });
+    await keyboard(phone, 'laptop-installed', '#/settings/plugins', { first: '#settings-device-plugins', title: 'Watering cans', gone: 'Wall clock' });
+  }
+
   // ---- an open store: the same field searches it
   const open = await start({
     'someone.water': { files: { 'index.html': '<title>water</title>' }, title: 'Watering plan', about: 'What to water today' },
     'someone.clock': { files: { 'index.html': '<title>clock</title>' }, title: 'World clock', about: 'The time where your people are' },
-  });
+  }, withLaptop);
+  await open.put('garden', 'Garden', 'What to water, and when');
+  await open.put('hours', 'Hours', 'Who worked how long this week');
   for (const other of open.phones) {
     await go(other, '#/settings/plugins/discover');
     const store = other.page.locator('#settings-plugin-search');
@@ -234,6 +308,12 @@ test('plugins on a phone: a search field that is always there', { timeout: 420_0
     assert.equal(await store.getByText('World clock', { exact: true }).count(), 0);
     await fits(other, 'the open store');
     await shoot(other, 'discover-open-search');
+  }
+
+  // ---- the keyboard open with the store open
+  for (const phone of open.phones) {
+    await keyboard(phone, 'discover', '#/settings/plugins/discover', { first: '#settings-plugin-search', title: 'Watering plan', gone: 'World clock' });
+    await keyboard(phone, 'installed', '#/settings/plugins', { first: '#settings-plugins', title: 'Garden', gone: 'Hours' });
   }
 
   assert.deepEqual(errors, []);

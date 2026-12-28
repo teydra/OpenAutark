@@ -70,7 +70,7 @@
 .tasks-sec.toggle { width: fit-content; }
 .tasks-empty { padding: 8px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); list-style: none; }
 .todo-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.todo-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 9px 8px; border-radius: 9px; }
+.todo-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: 8px; padding: 9px 8px; border-radius: 9px; }
 .todo-row:hover { background: var(--hover); }
 .todo-check { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; padding: 0; border: 1.6px solid var(--field); border-radius: 50%; color: transparent; }
 .todo-check:hover:not(:disabled) { border-color: var(--secondary); color: var(--muted); }
@@ -78,7 +78,6 @@
 .todo-row.done .todo-check { border-color: var(--success); background: var(--success); color: var(--badge-fg); }
 .todo-wait { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; color: var(--muted); }
 .todo-row.waiting:hover { background: none; } /* nothing to open or tick yet */
-.todo-row.waiting .todo-open { grid-column: 2 / -1; }
 .todo-entry {
   display: block; width: 100%; margin: 0; padding: 0; border: 0; resize: none; outline: none; background: transparent; color: var(--text); font: inherit;
   font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; scrollbar-width: none;

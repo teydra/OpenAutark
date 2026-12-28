@@ -28,6 +28,12 @@ public final class WakeCheckTest {
     /** A text near the words is the PC's model's to say, and nothing but its yes keeps the take. */
     private static void model(short[] spoken) throws Exception {
         String near = "Hey Ottawa, was hat Anna geschrieben?";
+        WakeCheck direct = new WakeCheck();
+        check(direct.clearWake("Hey, Autark, Moonwalk, zeig die Preise"), "from the start of the take");
+        check(!direct.clearWake("He said Hey Autark, Moonwalk, click this"), "not a quote");
+        check(!direct.clearWake("Autark, Moonwalk, open prices"), "not the name on its own");
+        direct.always();
+        check(!direct.clearWake("Hey Autark, Moonwalk, open prices"), "not without a wake hit");
         int[] asked = new int[1];
         for (String text : new String[] { "Hey Autark, schreib Mama", "Hey Ortaque, I need an overview of all", "Hotar call Thomas." }) {
             WakeCheck sure = new WakeCheck();

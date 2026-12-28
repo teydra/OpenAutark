@@ -2,7 +2,9 @@
 // 127.0.0.x, and what a test waits for. Both take the same words on the command line; with-pc.mjs says which.
 // Owns: these helpers. Never: a real server or a real network, or a key, a number, a digit or a list in what it prints.
 
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -59,3 +61,22 @@ export const names = (answer) => (answer.devices ?? []).filter(({ left }) => lef
 export const sees = (who, one, wanted) => until(`${who} sees ${wanted}`, async () => names(await one.get()) === wanted, 15_000);
 export const lines = async (one) => (await one.get()).devices.filter(({ here, online }) => !here && online).length;
 export const online = (who, one, count) => until(`${who} has ${count} lines`, async () => await lines(one) === count, 15_000);
+
+/** `pc` comes in through the phone: what the joining will do, the services rest meanwhile. */
+export async function comesInByPhone(pc, mobile, again) {
+  pc.stop();
+  await mobile.ask('end');
+  await pc.pc.speak({ anew: true });
+  await mobile.ask('speak');
+  const key = await pc.pc.speaker.newKey(), join = randomBytes(16).toString('base64url');
+  const { root: mine, me } = await mobile.look();
+  const word = pc.pc.speaker.joinBy({ root: mine, by: me, join });
+  assert.equal(typeof word, 'object', 'the PC signs its word');
+  const { list } = await mobile.ask('in', { key, join, sig: word.sig });
+  assert.ok(list, 'the phone takes the PC\'s word and lets it in');
+  assert.equal(await pc.pc.speaker.joined(list, []), 'in', 'the PC takes the phone\'s list');
+  pc.pc.speaker.release();
+  await mobile.ask('release');
+  await again();
+  await pc.restart();
+}

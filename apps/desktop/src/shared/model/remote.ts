@@ -144,6 +144,8 @@ export interface RemoteState {
   self: RemoteSelf;
   incoming: RemoteIncoming[];
   outgoing?: RemoteOutgoing;
+  /** A code typed here still looks for its company: `outgoing` says nothing of it yet. */
+  starting?: true;
   /** A first run only: the code typed (or the QR's link) under "+" › Connect before this company existed here – its Connect card asks with it. */
   enter?: string;
   /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */

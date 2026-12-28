@@ -242,7 +242,7 @@ public final class KeepAlive extends Service {
         super.onCreate();
         service = this;
         if (com.teydralab.autark.android.person.Parts.ON) {
-            try { Start.hold(this, Start.KEEP, app -> CompanyLink.companies(app).size(), MyIdNotice.at(getApplicationContext())); }
+            try { Start.hold(this, Start.KEEP, new LoadedCompanies(), MyIdNotice.at(getApplicationContext())); }
             catch (RuntimeException unavailable) { /* independent of the company link */ }
         }
     }

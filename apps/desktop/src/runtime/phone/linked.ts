@@ -13,7 +13,8 @@
 // (its last caps would keep a phone it no longer holds).
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { WorksWhen } from '../tools/types.ts';
+import type { Device } from '../../shared/model/devices.ts';
+import type { ToolContext, WorksWhen } from '../tools/types.ts';
 import '../contracts/phones.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { relayPhone } from '../devices/rendezvous/phone.ts';
@@ -38,6 +39,17 @@ export function holdingPc(services: Pick<RuntimeServices, 'devices' | 'phones'>,
   const others = otherPcs(services).filter((pc) => pc.caps?.appPhones?.includes(phone) || pc.caps?.adbPhones?.includes(phone));
   const there = others.find((pc) => pc.id === home) ?? (here ? undefined : others[0]);
   return there ? { id: there.id, name: there.name, self: false } : here;
+}
+
+/** ADB over the app has to be opened on the PC with the app link. Never send local numbers back to another PC. */
+export function connectElsewhere(ctx: ToolContext, phone: Device): string | undefined {
+  if (phone.status === 'revoked' || phonesHere(ctx.services).app.includes(phone.id)) return undefined;
+  const pc = otherPcs(ctx.services).find((other) => other.status === 'online' && other.caps?.appPhones?.includes(phone.id));
+  if (!pc) return undefined;
+  const where = `${phone.name} · ${phone.id} · Autark app on ${pc.name}`;
+  if (ctx.fromPc || !pc.n || !phone.n) return `${where} (devices.list shows the numbers on the calling PC)`;
+  if (pc.commOnly) return `${where} (PC ${pc.n}, agents off)`;
+  return `${where} · for Android with Full access: phone.connect {phone: ${phone.n}, device: ${pc.n}}`;
 }
 
 export function linkedPhones(services: Pick<RuntimeServices, 'db' | 'devices' | 'phones'>): LinkedPhone[] {

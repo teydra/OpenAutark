@@ -4,7 +4,8 @@
 // an older app and a device where My ID is still off (MY_ID_ON) have no My ID, and none of its views are shown.
 // Page → app {t:'myId', id, call, params?}: call is a myId.* method without its 'myId.', or 'scan' (the app opens its camera,
 // takes the code by itself and answers with the state, or null when the person closed it). App → page {t:'myId', id, result} or
-// {t:'myId', id, error}; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new PC wants to join".
+// {t:'myId', id, error}; companies answers {rows, older, loads} for myId.companies and myId.loads at once; load {key} and loading {key}
+// answer {going: true} after 20 s while the company is on its way, and loading then waits on; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new PC wants to join".
 // Owns: where a My ID call goes, and what is believed of the app's answers. Never: a call to a PC from a phone's page.
 
 import { signal } from '@preact/signals';
@@ -60,6 +61,30 @@ async function askApp(call: string, params: unknown, waitMs: number): Promise<un
   return answer.result;
 }
 
+let companies: Promise<unknown> | undefined;
+/** Rows and notices are one answer of the app: both are read from it. */
+const phoneCompanies = (): Promise<unknown> => companies ??= askApp('companies', undefined, ANSWER_MS).finally(() => { companies = undefined; });
+
+/** Until the app says how it ended: a device that wakes up may need minutes. */
+async function phoneLoad(call: 'load' | 'loading', key: string): Promise<unknown> {
+  let answer = await askApp(call, { key }, ANSWER_MS);
+  while ((answer as { going?: unknown } | null)?.going === true) answer = await askApp('loading', { key }, ANSWER_MS);
+  return answer;
+}
+
+const askPhone = (method: MyIdMethod, params: unknown): Promise<unknown> =>
+  method === 'myId.companies' || method === 'myId.loads' ? phoneCompanies()
+    : method === 'myId.load' ? phoneLoad('load', (params as Methods['myId.load']['params']).key)
+      : askApp(method.slice('myId.'.length), params, ANSWER_MS);
+
+/** The end of a load this phone began before this page was here. */
+export async function awaitLoad(key: string): Promise<Methods['myId.load']['result']> {
+  if (!myIdHere() || !onPhone()) throw new Error('My ID is not available here');
+  const read = readAnswer('myId.load', await phoneLoad('loading', key));
+  if (read === undefined) throw new Error('Update Autark on this device');
+  return read;
+}
+
 /** Asks this device's own My ID. Nothing leaves the page when it has none. */
 export async function askMyId<K extends MyIdMethod>(method: K, params?: Methods[K]['params']): Promise<Methods[K]['result']> {
   if (!myIdHere()) throw new Error('My ID is not available here');
@@ -70,7 +95,7 @@ export async function askMyId<K extends MyIdMethod>(method: K, params?: Methods[
     if (port !== myIdPort()) throw new Error('Autark reconnected. Check My ID again.');
     return next;
   }
-  const read = readAnswer(method, await askApp(method.slice('myId.'.length), params, ANSWER_MS));
+  const read = readAnswer(method, await askPhone(method, params));
   if (read === undefined) throw new Error('Update Autark on this device');
   return read;
 }

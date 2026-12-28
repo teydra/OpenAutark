@@ -35,6 +35,55 @@ function rig(idleMs?: number) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+test('the person keeps the stop button between model calls, without taking it from an agent', async () => {
+  const { phones, requests, reply, timers } = rig(500);
+  const id = 'dev_phone0000001';
+  const ask = phones.key(id, 'home', { job: 'run' });
+  assert.throws(() => phones.holdMoon(id, 'moonwalk:one'), /agent is using/);
+  reply(id, requests[0].id, { result: {} });
+  await ask;
+  timers.fire(500);
+  requests.length = 0;
+  const job = 'moonwalk:two';
+  const release = phones.holdMoon(id, job);
+  const mine = phones.key(id, 'home', { job });
+  reply(id, requests[0].id, { result: {} });
+  await mine;
+  timers.fire(500);
+  await assert.rejects(phones.key(id, 'home', { job: 'run' }), /person is using Moonwalk/);
+  assert.deepEqual(requests.map((one) => one.op), ['key']);
+  release();
+  timers.fire(500);
+  assert.equal(requests.at(-1)?.op, 'done');
+});
+
+test('the last line of a personal job ends its hold on a phone that locked while it worked', async () => {
+  const { phones, requests, reply, timers } = rig(500);
+  const id = 'dev_phone0000001';
+  const job = 'moonwalk:held';
+  const release = phones.holdMoon(id, job);
+  const step = phones.moon(id, {}, { job });
+  reply(id, requests[0].id, { result: { relock: true } });
+  await step;
+  release();
+  timers.fire(500);
+  assert.deepEqual(requests.at(-1)?.args, { over: true });
+  timers.fire(20_000);
+  assert.deepEqual(requests.map((one) => one.op), ['moon', 'done']);
+});
+
+test('a reconnect during a model call cannot resume the old job on a changed phone', async () => {
+  const { bus, phones, requests } = rig();
+  const deviceId = 'dev_phone0000001';
+  const job = 'moonwalk:one';
+  const release = phones.holdMoon(deviceId, job);
+  bus.emit('phoneUse.attached', { deviceId, on: false });
+  bus.emit('phoneUse.attached', { deviceId, on: true, ready: true });
+  await assert.rejects(phones.key(deviceId, 'home', { job }), { code: 'unavailable' });
+  assert.equal(requests.length, 0);
+  release();
+});
+
 test('state reads use the attached phone, handle older versions and do not accept incomplete replies', async () => {
   const { phones, requests, reply } = rig();
   const id = 'dev_phone0000001';

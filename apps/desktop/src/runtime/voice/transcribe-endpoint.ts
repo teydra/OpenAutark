@@ -119,7 +119,7 @@ export interface EndpointCall {
   url: string; key?: string; model?: string; language?: string; prompt?: string; dictation: boolean;
   /** The login's account terms: its name, written for a pause, comes off each answer (shared/voice/hint.ts). */
   names?: readonly string[];
-  fetch: FetchFn; timeoutMs: number; headers?: Readonly<Record<string, string>>;
+  fetch: FetchFn; timeoutMs: number; signal?: AbortSignal; headers?: Readonly<Record<string, string>>;
   /** 30.11.2026: asked right before each request (the cost lock, accounts/paid-lock.ts); a throw sends nothing more. */
   before?: () => void;
 }
@@ -148,7 +148,7 @@ async function ask(call: EndpointCall, piece: UploadPiece): Promise<string> {
   const timer = setTimeout(() => controller.abort(), call.timeoutMs);
   (timer as { unref?: () => void }).unref?.();
   try {
-    const response = await post(call, body, controller.signal);
+    const response = await post(call, body, call.signal ? AbortSignal.any([controller.signal, call.signal]) : controller.signal);
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       if (response.status === 401 || response.status === 403) throw new WorkforceError('unavailable', 'The transcription provider rejected the account. Reconnect it in Settings › Models.', { details: { status: response.status } });

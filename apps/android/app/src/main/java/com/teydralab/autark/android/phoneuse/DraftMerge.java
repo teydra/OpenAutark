@@ -65,6 +65,10 @@ final class DraftMerge {
             String added = writtenOn(theirs, base);
             return line(added != null ? added : newRows(theirs, base));
         }
+        if (said.equals(base) && base.indexOf('\n') >= 0) {
+            String rows = mergeRowDeletion(base, mine, theirs);
+            if (rows != null) return line(rows);
+        }
         List<String> words = pieces(base);
         Change here = new Change(words, pieces(mine)), there = new Change(words, pieces(theirs));
         String both = together(words, here, there);
@@ -75,6 +79,32 @@ final class DraftMerge {
     }
 
     private static String[] line(String text) { return new String[] { text, "" }; }
+
+    /** One side only removed whole rows, the other only edited one. Keep the edit and remove the other deleted rows. */
+    private static String mergeRowDeletion(String base, String mine, String theirs) {
+        String[] rows = base.split("\n", -1), here = mine.split("\n", -1), there = theirs.split("\n", -1);
+        String[] kept = here.length < there.length ? here : there, edited = kept == here ? there : here;
+        if (kept.length >= rows.length || edited.length != rows.length) return null;
+        Set<String> unique = new HashSet<>();
+        for (String row : rows) if (!unique.add(row)) return null;
+
+        int change = -1, next = 0;
+        boolean independent = false;
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < rows.length; i++) {
+            String row = rows[i], edit = edited[i];
+            boolean keep = next < kept.length && row.equals(kept[next]);
+            if (keep) next++;
+            if (!row.equals(edit)) {
+                if (change != -1 || unique.contains(edit) || edit.trim().isEmpty() || edit.trim().equals(row.trim())) return null;
+                change = i;
+                out.add(edit);
+            } else if (keep) out.add(row);
+            else independent = true;
+        }
+        // With no independent deletion, the existing same-row conflict handling decides where the edit belongs.
+        return next == kept.length && change != -1 && independent ? String.join("\n", out) : null;
+    }
 
     /** One side's change: the pieces `from` to `to` of the base became `now` (what is the same at both ends is left out). */
     private static final class Change {

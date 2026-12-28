@@ -25,20 +25,28 @@ export interface CallVideos {
   /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
   shares?: CallShare[];
   /** The live voice gets the chosen ones too; seen: it said the words in the picture (live/voice-sight.ts). */
+  voiceFocus?: VoiceFocus;
   voiceVideo?: 'sent' | 'seen';
 }
 
 /** A video a device receives in its call: the peer or guest it comes from; `name` only for a guest (members' names are the PC's to say). */
 export interface CallVideo { from: string; kind: CallShareKind; name?: string }
 /** One video of a composed picture: whom the drawing device receives it from (none: its own share) and the label above it. */
-export interface LookTile { kind?: CallShareKind; from?: string; name: string }
+export interface VoiceFocus {
+  /** No tile means stopped: never fall back to another agent's selection. */
+  tile?: LookTile;
+  revision: string;
+  /** A particular active share, as opposed to a PC display that Live started itself. */
+  device?: string;
+}
+export interface LookTile { pictureAgent?: string; kind?: CallShareKind; from?: string; name: string }
 /**
  * The chosen videos on their way to the call's live voice, as its window says it (calls.voiceVideo): how many are in the
  * picture (0: none goes out any more), its size, `check`: the two words at its top edge – never told to the voice, so only
  * one that sees the picture can say them –, and at the end what left (getStats).
  */
-export interface VoiceVideo { videos: number; check?: string; width?: number; height?: number; sent?: { frames: number; keyframes: number; kB: number; codec: string } }
-/** The one engine whose voice gets them: the person's ChatGPT plan. OpenAI's own API bills a minute with video higher. */
+export interface VoiceVideo { revision?: string; videos: number; check?: string; width?: number; height?: number; sent?: { frames: number; keyframes: number; kB: number; codec: string } }
+/** The ChatGPT plan route. The public route also needs a video-enabled model and explicit opt-in. */
 export const VOICE_VIDEO_ENGINE = 'codex-live';
 
 /** The most videos an agent sees at once: more would be too small to read. */
@@ -72,6 +80,8 @@ declare module '../api/methods.ts' {
 
 declare module '../api/events.ts' {
   interface EventMap {
+    /** One request, not replayed with call state. Only the phone holding this call may prompt. */
+    'calls.startPhoneScreen': { callId: string; device: string; revision: string };
     /** An agent (`by`) looks: the page of `device` in `callId` answers with `frames` pictures of what it shows, or of the `tiles` in one picture (topic 'chats'); `away`: the PC holding the meeting asks for a member's own share. */
     'calls.look': { callId: string; requestId: number; device: string; frames: number; by: string; kind?: CallShareKind; tiles?: LookTile[]; away?: true };
   }

@@ -31,6 +31,9 @@ export interface BubbleInputDeps {
   announce?(room: string, deviceId: string, who: BubbleHolder): void;
 }
 
+/** Who the phone names when the person's own Moonwalk job works there (moon-person.ts): no agent stands behind it. */
+export const MOONWALK = 'Moonwalk';
+
 /** What a phone step says about its run: the agent, the name its bubble shows and the person's 1:1 with it (phone/step.ts), and the chat it works in. */
 export interface BubbleHolder { agent?: string; by?: string; room?: string }
 
@@ -101,6 +104,7 @@ export class BubbleInputs {
     if (text.length > LINE_TEXT_MAX) throw new WorkforceError('bad_request', `A line is at most ${LINE_TEXT_MAX} characters.`);
     if (!this.deps.ready(deviceId)) throw new WorkforceError('not_found', 'Phone use is off on this phone, so the line did not go to an AI.');
     const holder = this.holders.get(line.job);
+    if (holder?.devices.has(deviceId) && !holder.agent && holder.by === MOONWALK) throw new WorkforceError('not_found', 'Moonwalk takes no lines while it works. Stop it with ✕ and give it a new job.');
     if (!holder?.devices.has(deviceId) || !holder.agent) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
     const { agent } = holder;
     const handed = this.deps.tell(agent, line.job, lineNote(text, deviceId), () => this.deps.post(agent, text, deviceId)).then((result) => {
@@ -110,6 +114,8 @@ export class BubbleInputs {
     while (this.clients.size > REMEMBERED) this.clients.delete(this.clients.keys().next().value as string);
     try { await handed; } catch (error) { this.clients.delete(key); throw error; }
   }
+
+  holds(job: string, deviceId: string): boolean { return this.holders.get(job)?.devices.has(deviceId) ?? false; }
 
   /** The run ended: its hold goes. */
   finished(job: string): void { this.holders.delete(job); }

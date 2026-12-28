@@ -65,7 +65,7 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /JoinCode|remote\.connect/);
   assert.match(code('settings/DevicesGroup.tsx'), /const invites = [^;]*&& can\('remote\.invite'\);[\s\S]*\{invites && <InviteRows ceo=/, 'it makes join codes for a cloud PC (2.1.87); entering one stays on the Connect card');
   const card = code('onboarding/ConnectCard.tsx');
-  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} hint=\{inHome\(\) \? HOME_CODE_HINT : undefined\} \/>\}/, 'the code typed under "+" › Connect comes along');
+  assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} code=\{remote\.data\?\.enter\} hint=\{home \? HOME_CODE_HINT : undefined\} home=\{home\}/, 'the code typed under "+" › Connect comes along');
   assert.match(card, /title="Connect to an existing company"/);
   assert.doesNotMatch(card, /goStep|IncomingRow|IdRows/, 'no step written here; a company being set up has no codes and takes no requests');
   assert.match(card, /const done = settings\.value\?\.onboarding\.step === 'done';\n\s*useEffect\(\(\) => \{ if \(done\) props\.onClose\(\); \}, \[done\]\);/);
@@ -79,7 +79,7 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /rpc\.call\('remote\.cancel'\)/);
   assert.doesNotMatch(rows, /remote\.name|Your name|TextField/, 'CEO 16.12.2026: nobody types a name on the joining side');
   assert.match(rows, /<span class="remote-code-big"/, 'the code big');
-  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\)\)/, 'live');
+  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
 test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {

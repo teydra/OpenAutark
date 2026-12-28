@@ -2,6 +2,7 @@
 // and device have the sound in a matching company room.
 // Owns: RPC checks and revocation. Never: transcription or inviting anyone.
 
+import { pcm16WavHead, WAV_HEADER_BYTES } from '../../../shared/voice/wav.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callHolder, callState, type CallDevice } from '../../../shared/model/call.ts';
 import { soundLeg } from '../../../shared/model/call-audio.ts';
@@ -18,12 +19,24 @@ import { callLogOf } from '../../calls/wiring.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import { isPersonClick } from '../../security/rpc-guard.ts';
 import { checkChatTarget } from '../chat-target.ts';
-import { bad, fileId, id, input, oneOf, onlyKeys, optBool, optNum, text } from '../params.ts';
+import { bad, fileId, id, input, num, oneOf, onlyKeys, optBool, optNum, text } from '../params.ts';
 import { mayCall } from '../ring-device.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
-const ACTIONS = ['allow', 'stop', 'final', 'here'] as const;
-const KEYS = { allow: ['chatRef'], stop: [], final: ['fileId'], here: ['mark', 'quiet', 'stamp'] };
+const ACTIONS = ['allow', 'stop', 'final', 'here', 'turn'] as const;
+const KEYS = { allow: ['chatRef'], stop: [], final: ['fileId'], here: ['mark', 'quiet', 'stamp'], turn: ['epoch', 'wav'] };
+const WAV_MAX = 342_000;
+
+/** Only the exact format the microphone writes. No extra chunks, metadata, alternate encodings or trailing bytes. */
+function turnAudio(wav: string): Uint8Array {
+  const bytes = Buffer.from(wav, 'base64');
+  const size = bytes.length - WAV_HEADER_BYTES;
+  if (size < 9_600 || size > 256_000 || size % 2 || bytes.toString('base64') !== wav
+    || !bytes.subarray(0, WAV_HEADER_BYTES).equals(pcm16WavHead(size, 16_000))) {
+    bad('wav', '0.3 to 8 seconds of mono PCM16 WAV at 16 kHz');
+  }
+  return bytes;
+}
 
 type Deliver = (s: RuntimeServices, line: RoomSpeech) => void;
 
@@ -43,6 +56,7 @@ function listen(ctx: HandlerContext, device: CallDevice, opt: SpeechOptIn, deliv
     now: () => s.clock.now(),
     source() {
       if (here.aborted || ownerPersonId(s) !== personId) return;
+      mayCall(ctx, conversationId);
       const chat = s.chats.get(conversationId);
       if (!chat || chat.chatRef !== chatRef || !roomMatching(chat)) return;
       const row = callRecordOf(s, conversationId, callId);
@@ -59,7 +73,12 @@ function listen(ctx: HandlerContext, device: CallDevice, opt: SpeechOptIn, deliv
           && entry.state.voice?.engine === 'codex-live') return entry.session;
         return;
       }
-      return useValue(s.settings.get().routing, 'stt') === USE_OFF ? undefined : 'dictation';
+      if (useValue(s.settings.get().routing, 'stt') === USE_OFF) return;
+      const voice = ctx.extras.voice;
+      return !entry?.voices.size && voice.hearRoom && (voice.canHearRoom?.() ?? true) ? 'room' : 'dictation';
+    },
+    hear(bytes, signal) {
+      return ctx.extras.voice.hearRoom!(bytes, signal);
     },
     fresh(fileId, since) {
       const file = s.files.get(fileId);
@@ -85,7 +104,7 @@ function listen(ctx: HandlerContext, device: CallDevice, opt: SpeechOptIn, deliv
 export function registerRoomSpeech(table: HandlerTable, deliver: Deliver, callDevice: (ctx: HandlerContext) => CallDevice): void {
   table.add('calls.roomSpeech', { agent: 'person', secure: true, quick: (params) => (params as { action?: unknown } | null)?.action === 'stop', params: {
     type: 'object',
-    description: 'Share new spoken turns for topic invitations in this room, stop, confirm a take after the echo check, or say that this page still shares (here; stamp: the newest reply it has read, mark: the newest sentence it was told of, quiet: its microphone was quiet since the tap).',
+    description: 'Share new spoken turns for topic invitations in this room, stop, submit a short microphone turn under its turnEpoch, confirm a take after the echo check, or say that this page still shares (here; stamp: the newest reply it has read, mark: the newest sentence it was told of, quiet: its microphone was quiet since the tap).',
     properties: {
       conversationId: { type: 'string', maxLength: 128 },
       callId: { type: 'string', maxLength: 64 },
@@ -96,6 +115,8 @@ export function registerRoomSpeech(table: HandlerTable, deliver: Deliver, callDe
       mark: { type: 'integer', minimum: 1 },
       stamp: { type: 'integer', minimum: 1 },
       quiet: { type: 'boolean' },
+      epoch: { type: 'integer', minimum: 1 },
+      wav: { type: 'string', maxLength: WAV_MAX },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -111,6 +132,10 @@ export function registerRoomSpeech(table: HandlerTable, deliver: Deliver, callDe
     if (action === 'allow') {
       opt.chatRef = text(o, 'chatRef', { max: 128 });
       return listen(ctx, callDevice(ctx), opt, deliver);
+    }
+    if (action === 'turn') {
+      opt.epoch = num(o, 'epoch', { min: 1, max: Number.MAX_SAFE_INTEGER });
+      return confirmSpeech(ctx.signal, opt, turnAudio(text(o, 'wav', { max: WAV_MAX })));
     }
     if (action === 'final') opt.fileId = fileId(o);
     if (action === 'here') Object.assign(opt, { mark: optNum(o, 'mark', { min: 1 }), stamp: optNum(o, 'stamp', { min: 1 }), quiet: optBool(o, 'quiet') });

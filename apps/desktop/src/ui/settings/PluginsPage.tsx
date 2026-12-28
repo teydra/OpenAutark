@@ -5,6 +5,8 @@
 // The list, the choice and the actions are the ones the bar uses (plugins/plugins.ts), so both always say the same. What a
 // dashboard can read is said in plugins/words.ts.
 // The device choice applies to both pages; another device has its own bar and list (PluginDevices.tsx).
+// While words stand in the field, what they find comes directly under it and all else after that, explanations too: a phone's
+// keyboard leaves room for little more than the first match.
 // Owns: these rows and their words. Never: decides what stands in a bar (shared/model/plugins.ts) or reads a plugin's file.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -216,7 +218,7 @@ function Installed(props: InstalledProps) {
         )}
       </Group>}
       {fromStore.length > 0 && (
-        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT}>
+        <Group title="From the store" id="settings-plugins-store" hint={FROM_STORE_HINT} hintLast={!!words}>
           {fromStore.map((plugin) => <PluginRow key={plugin.id} plugin={plugin} entry={entry} offline={offline} />)}
         </Group>
       )}
@@ -237,6 +239,7 @@ export function PluginsPage() {
   const begun = useMemo(() => (entry.id && known && !list?.some((plugin) => isEntry(plugin, entry.id)) ? entry.id : ''), [entry.id, known]);
   const [typed, setTyped] = useState<{ at: string | undefined; text: string } | undefined>(undefined);
   const text = typed && typed.at === entry.id ? typed.text : entry.discover ? begun : '';
+  const words = text.trim();
   const clear = () => setTyped({ at: entry.id, text: '' });
   // Gone to one plugin, as by Show under a search: the words typed before are done with and do not come back later.
   useEffect(() => { if (entry.id) setTyped((now) => (now && now.at !== entry.id ? undefined : now)); }, [entry.id]);
@@ -250,17 +253,19 @@ export function PluginsPage() {
     setTyped(undefined);
     navigate({ view: 'settings', section: 'plugins', ...(plugins.peek()?.some((plugin) => plugin.id === id) ? { entry: pluginEntryName(id) } : {}) }, { replace: true });
   };
+  // Keyed, so that a question open in one of them stays when they change places.
+  const asks = !offline && !entry.discover && <PluginAsks key="asks" />;
+  const which = !offline && <WhichDevice key="which" />;
+  const main = page === DISCOVER ? <PluginDiscover key="discover" offline={offline} what={WHAT} entry={entry} text={text} typed={typed !== undefined} toInstalled={() => turn('installed', text)} added={added} />
+    : other ? <OtherDevice key="other" device={other} find={{ words, clear }} />
+      : <Installed key={`installed ${entry.id ?? ''}`} entry={entry} offline={offline} words={words} clear={clear} discover={() => turn(DISCOVER)} />;
   return (
     <>
       <div class="plugin-tabs">
         <Segmented label="Plugins" value={page} options={[{ value: 'installed', label: 'Installed' }, { value: DISCOVER, label: 'Discover' }]} onChange={(next) => turn(next)} />
       </div>
       <Search label={page === DISCOVER ? 'Search new plugins' : 'Search installed plugins'} value={text} onInput={(next) => setTyped({ at: entry.id, text: next })} />
-      {!offline && !entry.discover && <PluginAsks />}
-      {!offline && <WhichDevice />}
-      {page === DISCOVER ? <PluginDiscover offline={offline} what={WHAT} entry={entry} text={text} typed={typed !== undefined} toInstalled={() => turn('installed', text)} added={added} />
-        : other ? <OtherDevice device={other} find={{ words: text.trim(), clear }} />
-          : <Installed key={entry.id} entry={entry} offline={offline} words={text.trim()} clear={clear} discover={() => turn(DISCOVER)} />}
+      {words ? [main, asks, which] : [asks, which, main]}
       {!offline && !entry.discover && <PluginOrders />}
     </>
   );

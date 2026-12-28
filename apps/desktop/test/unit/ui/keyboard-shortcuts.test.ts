@@ -12,7 +12,7 @@ const { shortcutGroups } = await import('../../../src/ui/shell/shortcuts-model.t
 const { zoomKey } = await import('../../../src/ui/lib/text-size.ts');
 type Here = Parameters<typeof shortcutGroups>[0];
 
-const windows: Here = { mac: false, desktopApp: true, enterSends: true, bubble: true, global: true, stopWork: true, browser: true };
+const windows: Here = { mac: false, desktopApp: true, enterSends: true, bubble: true, moonKeys: true, global: true, stopWork: true, browser: true };
 const rows = (here: Here) => Object.fromEntries(shortcutGroups(here).groups.flatMap((group) => group.rows.map((row) => [row.label, row.keys])));
 
 test('the list reads the registry: only named shortcuts that work here, gone once unregistered', () => {
@@ -39,6 +39,8 @@ test('platform labels: Windows/Linux and macOS', () => {
   assert.equal(comboLabel('mod+,', false), 'Ctrl+,');
   assert.equal(comboLabel('mod+,', true), '⌘,');
   const pc = rows(windows);
+  assert.equal(pc['Open Moonwalk'], 'Ctrl+Alt+M');
+  assert.equal(rows({ ...windows, moonKeys: false })['Open Moonwalk'], undefined);
   assert.equal(pc['Open or close the bubble'], 'Ctrl+Alt+N');
   assert.equal(pc['Stop all agent work, while agents work'], 'Ctrl+Alt+Shift+X');
   const mac = rows({ ...windows, mac: true });

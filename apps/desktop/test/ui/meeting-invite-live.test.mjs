@@ -314,8 +314,7 @@ for (const order of ['organizer-first', 'together', 'member-first', 'ask']) test
   await until('the last person ends the meeting on the company PC', () => running(host), (calls) => calls.length === 0);
   t.diagnostic('start notices: ' + JSON.stringify({ kim: starts(host).length, lena: starts(guest).length }));
   if (order === 'together') {
-    // Who is still on the way in when the other's Join lands may hear of it once; its toast goes on the meeting screen.
-    for (const client of [host, guest]) assert.ok(starts(client).length <= 1, 'never a second notice');
+    for (const client of [host, guest]) assert.deepEqual(starts(client), [], 'whoever is entering hears nothing');
   } else {
     assert.equal(starts(heard).length, 1, 'no second notice on a join or a removal');
     assert.deepEqual(starts(memberFirst ? guest : host), [], 'who started it hears nothing');

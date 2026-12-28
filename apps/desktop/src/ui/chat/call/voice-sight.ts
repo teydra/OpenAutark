@@ -2,13 +2,14 @@
 // (call.look; the live state's seenBy) this window draws the same videos into one picture (seen-video.ts) twice a second and
 // sends it there. No choice: nothing is drawn and no frame leaves. Two random words stand at the picture's top edge; the PC
 // gets them, the voice does not, so only a voice that sees can say them (runtime/calls/live/voice-sight.ts). Only on the
-// person's ChatGPT plan (VOICE_VIDEO_ENGINE). A renewed connection brings a new line, and the picture goes on there.
+// person's ChatGPT plan, or an explicitly video-enabled public session. A renewed connection brings a new line, and the picture goes on there.
 // Owns: that line, its picture and when it runs. Never: who is chosen, or the connection itself (media-leg.ts).
 
 import { effect, untracked } from '@preact/signals';
 import { VOICE_VIDEO_ENGINE, type LookTile } from '../../../shared/model/call-share.ts';
 import { liveStates } from '../../calls/call-live-store.ts';
 import type { rpc } from '../../lib/rpc.ts';
+import { agentPictures } from './agent-pictures.ts';
 import { callShares } from './call-view.ts';
 import type { LegPeer } from './leg-peer.ts';
 import { peopleVideo } from './people-call.ts';
@@ -31,10 +32,20 @@ export function takesVideo(answer: string): boolean {
 }
 
 /** What goes to the voice of this call now: every video here that an agent in it sees. */
-function chosen(callId: string): { conversationId: string; tiles: LookTile[] } {
+function chosen(callId: string): { conversationId: string; tiles: LookTile[]; revision?: string } {
   const state = liveStates.value.find((one) => one.callId === callId);
   const conversationId = state?.conversationId ?? '';
-  if (state?.voice?.engine !== VOICE_VIDEO_ENGINE) return { conversationId, tiles: [] };
+  if (!state || state.state === 'ended' || (state.voice?.engine !== VOICE_VIDEO_ENGINE &&
+      !(state.voice?.engine === 'gpt-live' && state.voice.apiVideo && state.voice.model === 'gpt-live-1.2'))) return { conversationId, tiles: [] };
+  if (state.voiceFocus) {
+    const { tile, revision } = state.voiceFocus;
+    const available = tile && (tile.pictureAgent
+      ? agentPictures.value.some((one) => one.callId === callId && one.conversationId === conversationId && one.agentId === tile.pictureAgent)
+      : tile.from
+        ? peopleVideo.value.some((one) => one.callId === callId && one.from === tile.from && one.kind === tile.kind)
+        : callShares.value.some((one) => one.callId === callId && one.conversationId === conversationId && one.kind === tile.kind));
+    return { conversationId, tiles: available ? [tile] : [], revision };
+  }
   const own = callShares.value.filter((one) => one.callId === callId && one.conversationId === conversationId && shareSeenBy.value[one.kind]?.length);
   const here = peopleVideo.value.filter((one) => one.callId === callId);
   return { conversationId, tiles: [
@@ -54,6 +65,7 @@ export class VoiceSight {
   private timer: ReturnType<typeof setInterval> | undefined;
   private conversationId = '';
   private tiles: readonly LookTile[] = [];
+  private revision?: string;
   private check = '';
   private told = '';
   private drawing = false;
@@ -78,10 +90,10 @@ export class VoiceSight {
 
   /** The connection stands with this line: from now on the chosen videos go out on it. */
   use(sender: RTCRtpSender | undefined, answer: string): void {
+    this.close();
     this.sender = sender && takesVideo(answer) ? sender : undefined;
     if (!this.sender) { this.stop(); return; }
-    if (this.track) void this.sender.replaceTrack(this.track).catch(() => undefined);
-    this.off ??= effect(() => { const now = chosen(this.callId); untracked(() => this.follow(now.conversationId, now.tiles)); });
+    this.off ??= effect(() => { const now = chosen(this.callId); untracked(() => this.follow(now.conversationId, now.tiles, now.revision)); });
   }
 
   close(): void {
@@ -91,9 +103,11 @@ export class VoiceSight {
     this.sender = undefined;
   }
 
-  private follow(conversationId: string, tiles: readonly LookTile[]): void {
-    if (JSON.stringify(tiles) === JSON.stringify(this.tiles)) return;
-    if (!tiles.length) { this.stop(); return; }
+  private follow(conversationId: string, tiles: readonly LookTile[], revision?: string): void {
+    if (this.revision === revision && JSON.stringify(tiles) === JSON.stringify(this.tiles)) return;
+    this.stop();
+    this.revision = revision;
+    if (!tiles.length) return;
     this.conversationId = conversationId;
     this.tiles = tiles;
     this.check = `${word()} ${word()}`;
@@ -104,29 +118,34 @@ export class VoiceSight {
   private async draw(): Promise<void> {
     if (this.drawing) return;
     this.drawing = true;
-    const { check, tiles } = this;
+    const { check, tiles, revision } = this;
     try {
       this.canvas ??= document.createElement('canvas');
       const taken = await composed(this.callId, this.conversationId, tiles, { canvas: this.canvas, check, still: () => this.tiles === tiles });
       const { sender, canvas } = this;
-      if (!taken || !sender || !canvas || !this.tiles.length) return;
+      if (!taken || !sender || !canvas || this.tiles !== tiles) return;
       if (!this.track) {
         const [track] = canvas.captureStream().getVideoTracks();
         track.contentHint = 'detail'; // text stays sharp, the rate gives way
+        try { await sender.replaceTrack(track); } catch { track.stop(); return; }
+        if (this.tiles !== tiles || this.sender !== sender) {
+          track.stop();
+          await sender.replaceTrack(null).catch(() => undefined);
+          return;
+        }
         this.track = track;
-        await sender.replaceTrack(track);
       }
       if (++this.drawnTimes % KEY_EVERY === 0) keyframe(sender);
       if (this.told === check || this.check !== check) return;
       this.told = check;
-      await this.call('calls.voiceVideo', { callId: this.callId, videos: taken.drawn?.length ?? tiles.length, check, width: canvas.width, height: canvas.height });
-    } catch { /* the next picture tries again; the agent looks in any case */ } finally { this.drawing = false; }
+      await this.call('calls.voiceVideo', { callId: this.callId, revision, videos: taken.drawn?.length ?? tiles.length, check, width: canvas.width, height: canvas.height });
+    } catch { if (this.tiles === tiles) this.told = ''; } finally { this.drawing = false; }
   }
 
   /** No video goes out any more; the PC hears what had left. */
   private stop(): void {
     clearInterval(this.timer);
-    const { sender, track, told } = this;
+    const { sender, track, told, revision } = this;
     this.timer = undefined;
     this.track = undefined;
     this.canvas = undefined;
@@ -136,10 +155,10 @@ export class VoiceSight {
     if (!track) return;
     void (async () => {
       const counted = sender && left(sender).catch(() => undefined); // asked first, but the line does not wait for it
-      await sender?.replaceTrack(null).catch(() => undefined);
       track.stop();
+      await sender?.replaceTrack(null).catch(() => undefined);
       const sent = await counted;
-      if (told) await this.call('calls.voiceVideo', { callId: this.callId, videos: 0, ...(sent ? { sent } : {}) });
+      if (told) await this.call('calls.voiceVideo', { callId: this.callId, revision, check: told, videos: 0, ...(sent ? { sent } : {}) });
     })().catch(() => undefined);
   }
 }

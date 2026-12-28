@@ -135,7 +135,7 @@ export class RemoteService {
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}), ...(removed ? { removed } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(this.joiner.looking() ? { starting: true as const } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}), ...(removed ? { removed } : {}),
     };
   }
 
@@ -154,6 +154,7 @@ export class RemoteService {
   stop(): void {
     this.stopped = true;
     this.offCompany();
+    this.target.stop();
     this.shown?.stop();
     this.deps.responder?.answer(undefined);
   }

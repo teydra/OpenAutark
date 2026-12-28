@@ -4,7 +4,8 @@
 // and whether it stays silent although it was opened again (call-microphone.ts), for the word on the screens (call-phase.ts).
 // Owns: these lists. Never: plays, sends or keeps sound. What this PC plays of its own agents is voice-out.ts.
 
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
+import { callVolume } from './call-volume.ts';
 
 /** One stream of a call: a person's microphone (`person`: as tileKey names them) or, without one, the agents' voice another PC sends. */
 export interface CallSound { callId: string; person?: string; stream: MediaStream }
@@ -20,6 +21,15 @@ export function soundArrived(key: string, sound: CallSound | null): void {
   const next = new Map(all);
   if (sound) next.set(key, sound); else next.delete(key);
   callSounds.value = next;
+}
+
+// A tab can reach any microphone on this page via the speaker. Never label it as a person's or an agent's voice.
+const tabs = new Set<object>();
+const tabAttached = signal(false);
+export const tabSoundPlaying = computed(() => tabAttached.value && callVolume.value > 0);
+export function tabPlaying(stream: object, on: boolean): void {
+  if (on) tabs.add(stream); else tabs.delete(stream);
+  tabAttached.value = tabs.size > 0;
 }
 
 const microphones = new Set<MediaStream>();

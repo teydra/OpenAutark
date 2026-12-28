@@ -32,6 +32,7 @@ export type LiveFetch = (url: string, init: { method: string; headers: Record<st
 export interface LiveRoute {
   engine: Extract<VoiceEngineId, 'codex-live' | 'gpt-live'>;
   dialect: LiveDialect;
+  apiVideo?: boolean;
   model: string;
   /** Bearer and account headers (never logged). */
   headers: Record<string, string>;
@@ -77,13 +78,13 @@ export function liveSession(route: Pick<LiveRoute, 'model' | 'dialect'>, config:
 }
 
 /**
- * Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. The leg's video
- * line goes only to ChatGPT's route: OpenAI's own API bills a minute with video higher. Refused there, the call opens without it.
+ * Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. The API bills video at a higher
+ * rate. Only the explicit video choice sends it there. A refused video offer can still open audio.
  */
 export async function createLiveCall(route: LiveRoute, offer: string, session: Record<string, unknown>, fetch: LiveFetch, signal?: AbortSignal): Promise<{ answer: string; callId: string }> {
   const plain = withoutVideo(offer);
   const soundOnly = async () => { const made = await postCall(route, plain!.offer, session, fetch, signal); return { ...made, answer: plain!.answer(made.answer) }; };
-  if (plain && route.dialect === 'public') return soundOnly();
+  if (plain && route.dialect === 'public' && !(route.apiVideo && route.model === GPT_LIVE_MODEL)) return soundOnly();
   try { return await postCall(route, offer, session, fetch, signal); } catch (error) {
     if (plain && error instanceof LiveCallError && [400, 415, 422].includes(error.status)) return soundOnly();
     throw error;
@@ -230,7 +231,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
-          events.inputTurnDone?.();
+          events.inputTurnDone?.(transcript || undefined);
           this.turn.follows(this.last);
           return;
         }

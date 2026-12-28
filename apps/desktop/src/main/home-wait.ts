@@ -29,6 +29,9 @@ export interface HomeWait {
   before<T extends { onboarding?: { step?: string } }>(settings: T | null, next: T): T | null;
 }
 
+/** For the page's first paint: this folder holds a company. While there are no homes nobody asks. */
+export const companySeen = (dir: string): boolean => userHomes.on && holdsCompany(dir);
+
 export function homeWait(dir: string, deps: HomeWaitDeps): HomeWait {
   let waiting = userHomes.on;
   let shown = false;

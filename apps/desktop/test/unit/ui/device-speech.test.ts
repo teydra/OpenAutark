@@ -10,11 +10,27 @@ import { DeviceSpeech } from '../../../src/ui/chat/composer/device-speech.ts';
 import type { SpeechEngine } from '../../../src/ui/chat/composer/device-speech.ts';
 
 function fakeEngine() {
-  const played: Array<{ text: string; ended: () => void }> = [];
+  const played: Array<{ text: string; ended: (interrupted?: boolean) => void }> = [];
   let stops = 0;
   const engine: SpeechEngine = { play: (text, _reading, ended) => { played.push({ text, ended }); }, stop: () => { stops += 1; } };
   return { engine, played, texts: () => played.map((line) => line.text), stops: () => stops };
 }
+
+test('start belongs to engine playback, not queueing; a cancelled wait never starts', () => {
+  const f = fakeEngine();
+  const speech = new DeviceSpeech(f.engine);
+  const a = speech.channel();
+  const b = speech.channel();
+  const events: unknown[] = [];
+  a.speak('A', () => {});
+  b.speak('Cancelled', () => assert.fail(), () => assert.fail());
+  b.cancel();
+  b.speak('B', (cut) => events.push(cut), () => events.push('B'));
+  assert.deepEqual(events, []);
+  f.played[0].ended();
+  f.played[1].ended(true);
+  assert.deepEqual(events, ['B', true]);
+});
 
 test('readers take turns; a cancel stops only its own lines; a line cut by someone else finishes; a late end does nothing', () => {
   let now = 1_000;

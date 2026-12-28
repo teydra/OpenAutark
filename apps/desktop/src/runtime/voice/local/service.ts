@@ -227,11 +227,11 @@ export class LocalSpeech {
     return audio.partial ? { ...out, partial: audio.partial } : out;
   }
 
-  /** voice.hearWake: one short take of the PC's "Hey Autark" listener, by the chosen local model only; nothing is stored. */
-  async hearWav(bytes: Uint8Array): Promise<string> {
+  /** One short wake or room take by the chosen local model only; nothing is stored. */
+  async hearWav(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
     const model = this.sttModel();
     if (!model) throw new WorkforceError('unavailable', `No local speech model is downloaded on this PC (${WHERE}).`);
-    const heard = await this.engine.transcribe(model, decodeRecording(bytes, 'audio/wav', 'wake.wav'), modelLanguage(model, [], this.systemLocale()));
+    const heard = await this.engine.transcribe(model, decodeRecording(bytes, 'audio/wav', 'wake.wav'), modelLanguage(model, [], this.systemLocale()), signal);
     return heard.text.trim();
   }
 

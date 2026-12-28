@@ -125,6 +125,7 @@ const api: WorkforceDesktopApi = {
   },
   platform: process.platform,
   ...(process.argv.includes('--autark-local-users') ? { showLocalUsers: () => invoke<void>(IPC.showLocalUsers) } : {}),
+  ...(process.argv.includes('--autark-company') ? { holdsCompany: true } : {}),
   development: process.argv.includes('--autark-development'), // main/window.ts adds it only when the app is not packaged
   titleBarHeight: TITLE_BAR_HEIGHT,
   setTitleBarLayout: layout => { ipcRenderer.send(IPC.titleBarLayout, layout === 'compact' ? 'compact' : 'columns'); },
@@ -159,7 +160,7 @@ const api: WorkforceDesktopApi = {
   voiceLive: on => { ipcRenderer.send(IPC.voiceLive, on === true); },
   bubbleCall: call => { ipcRenderer.send(IPC.bubbleCall, call ? { conversationId: String(call.conversationId), title: String(call.title) } : null); },
   onEndCall: listener => listen<[unknown]>(IPC.bubbleEnd, id => { if (typeof id === 'string') listener(id); }),
-  bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press') ipcRenderer.send(IPC.bubbleHandle, step); },
+  bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press' || step === 'moonwalk') ipcRenderer.send(IPC.bubbleHandle, step); },
   bubbleState: () => invoke<BubbleHandleState>(IPC.bubbleStateGet),
   onBubbleState: listener => listen<[BubbleHandleState]>(IPC.bubbleState, listener),
   bubbleHome: at => ipcRenderer.send(IPC.bubbleHome, at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null),

@@ -5,14 +5,11 @@
 // an AccessibilityService reads nothing until a request asks, and a bubble names the agent while it acts (feedback
 // 16.11.2026 F16, apps/android phoneuse/*): the person's Pause holds until Continue, their ✕ ends it for the job; their
 // own taps and typing change nothing (owner 20.11.2026) – my next look shows the screen as it is. `say` puts the AI's
-// line or question (✓ / ✕) in the bubble. `open` with `app` opens an app by the name under its icon (Konrad 19.11.2026
-// guessed SimplySign's package twice). An app below the update floor (0.3.21: before 0.3.15 no `say`, before 0.3.18 no
-// open by name) gets no words of its own – its refusal reaches the AI as it is (Einfach-Runde 2, 30.11.2026).
-// `say` with buttons (owner 19.11.2026) puts the AI's own labels there. When a run that used a phone is over
-// (run.upserted with its end), that phone hears 'done' and its bubble goes at once instead of lingering (owner 19.11.:
-// "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
+// line or question (✓ / ✕) in the bubble. Open apps by icon label, not guessed package. Older apps
+// (before 0.3.15 no say, before 0.3.18 no open by name) return their own refusal.
+// Custom buttons carry the AI’s labels. At run end the phone hears 'done' and its bubble disappears immediately.
 // The phone's refusals reach the AI in its own words. A type step brings back what the field reads afterwards (`text`): extra words show at once.
-// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep.
+// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep; an agent's own code (18.1.3, script.ts): codeStep; a Moonwalk job (18.1.41, moon-run.ts): moon.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // A phone found locked (2.1.98) says so in a step's answer (`relock`): it gets life signs (`alive`, relock.ts) until its run is really over.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
@@ -31,13 +28,15 @@ import { isShow } from './adb-args.ts';
 import { entriesOf, forApp, openedOf, placeOf } from './entries.ts';
 import { entriesOfIphone, isIphone, NEEDS_IPHONE_APP } from './iphone-entries.ts';
 import { SETTINGS_PAGES } from './settings-pages.ts';
-import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_MOON_APP, NEEDS_RECORD_APP, NEEDS_SHORTCUTS_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
 import type { PhoneApp, PhoneDriver, PhoneEntries, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
 import { recordingOf } from './recording-of.ts';
 export { recordingOf } from './recording-of.ts';
-import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
+import type { PhoneDevice } from './uiautomator.ts';
+import { str, num, treeReply, woke } from './app-reply.ts';
+export { safeNode } from './app-reply.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneAway, phoneGone, phoneLate } from './late.ts';
@@ -47,7 +46,6 @@ export const APP_PHONE_TIMEOUT_MS = 20_000;
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
-const ANDROID_NODE_MAX = 1500; // the app stops walking here (ScreenTree.java): a reply this long may be cut, however few rows render
 
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
@@ -116,6 +114,22 @@ export class AppPhones implements PhoneDriver {
   private readonly jobs = new Map<string, Set<string>>();
   /** The runs that hold a phone and the person's lines from its bubble (bubble-input.ts, 3.4.13). */
   readonly inputs: BubbleInputs;
+  /** Keep the person's Stop in reach between model calls. Another job must not replace the pill. */
+  private readonly moonJobs = new Map<string, { job: string; lost: boolean }>();
+
+  holdMoon(device: string, job: string): () => void {
+    if (this.moonJobs.has(device) || [...this.jobs].some(([run, devices]) => devices.has(device) && this.inputs.holds(run, device))) {
+      throw new WorkforceError('conflict', 'An agent is using this phone. Wait until it has finished, then start Moonwalk.');
+    }
+    this.moonJobs.set(device, { job, lost: false });
+    return () => {
+      if (this.moonJobs.get(device)?.job !== job) return;
+      this.moonJobs.delete(device);
+      this.inputs.finished(job);
+      this.idleSoon(job);
+    };
+  }
+
   private readonly idle = new Map<string, unknown>();
   /** The phones a run works on although they were found locked: kept past the idle 'done'. */
   private readonly held: HeldPhones;
@@ -210,11 +224,7 @@ export class AppPhones implements PhoneDriver {
     const args = { ...(step?.passive ? { passive: true } : {}), ...(step?.bubble ? { bubble: true } : {}) };
     const tree = await this.ask(device, 'ui_tree', args, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
     if (step?.bubble && tree?.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
-    const sent = Array.isArray(tree?.nodes) ? tree.nodes : [];
-    const nodes = sent.slice(0, 3000).map(safeNode);
-    const rendered = renderDump(nodes);
-    const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
-    return { serial: device, text: rendered.text, count: rendered.count, truncated: rendered.truncated || sent.length >= ANDROID_NODE_MAX, nodes, ...(screen ? { screen } : {}) };
+    return treeReply(device, tree);
   }
 
   /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
@@ -310,10 +320,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), op, args, { ...(op === 'let_through' ? { by: step?.by } : {}), signal: step?.signal, job: step?.job });
   }
 
-  async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
-    const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
-  }
+  async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) }; }
   async codeStep(serial: string | undefined, args: Record<string, unknown>, limitMs: number, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> { const device = this.pick(serial); return { serial: device, answer: await this.ask(device, 'code', args, step, limitMs) }; }
+  async moon(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> { return this.ask(this.pick(serial), 'moon', args, step).catch(tooOldFor('moon', NEEDS_MOON_APP)); }
 
   // ---------------------------------------------------------------- internals
 
@@ -330,13 +339,19 @@ export class AppPhones implements PhoneDriver {
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const off = this.deps.devices().find((device) => device.id === deviceId && device.commOnly);
     if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: ${PHONE_SWITCH}. ${NOT_SENT}`));
+    const moon = this.moonJobs.get(deviceId);
+    // A reconnected phone may now be on a different screen. Never resume the old job's touches.
+    if (moon?.lost && moon.job === step?.job) return Promise.reject(new WorkforceError('unavailable', phoneGone(false)));
+    if (moon && moon.job !== step?.job && takesBubble(op, args.passive)) {
+      return Promise.reject(new WorkforceError('conflict', 'The person is using Moonwalk on this phone. Wait until it ends.'));
+    }
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, room: step.room }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)
     }, {
-      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
+      id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) && (op !== 'moon' || args.act !== undefined) },
       deadline, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
@@ -380,8 +395,14 @@ export class AppPhones implements PhoneDriver {
   /** A step of this run ended: when no other step of it waits and none follows within PHONE_IDLE_MS, the phone hears 'done'. */
   private idleSoon(job: string): void {
     this.unidle(job);
-    if (this.steps.waiting().some(({ meta }) => meta.job === job)) return;
-    this.idle.set(job, (this.deps.timers ?? realTimers).set(() => { this.idle.delete(job); this.finished(job); }, this.deps.idleMs ?? PHONE_IDLE_MS));
+    if ([...this.moonJobs.values()].some((one) => one.job === job) || this.steps.waiting().some(({ meta }) => meta.job === job)) return;
+    this.idle.set(job, (this.deps.timers ?? realTimers).set(() => {
+      this.idle.delete(job);
+      // A personal job reaches idle only after release and its last bubble line. No run.upserted will end its relock hold.
+      const personal = job.startsWith('moonwalk:');
+      if (personal) this.inputs.finished(job);
+      this.finished(job, personal);
+    }, this.deps.idleMs ?? PHONE_IDLE_MS));
   }
 
   private answer(reply: PhoneUseReply & { deviceId: string }): void {
@@ -395,7 +416,7 @@ export class AppPhones implements PhoneDriver {
       const message = obsolete ? 'This version of Autark cannot use shared files on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
-      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));
+      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : reply.error.code === 'ended' || reply.error.code === 'paused' ? { details: { [reply.error.code]: true } } : {}));
       return;
     }
     const { deviceId, job } = asked;
@@ -413,6 +434,8 @@ export class AppPhones implements PhoneDriver {
       if (current.sockets > 0) return;
       this.disconnected.set(event.deviceId, current.model);
       this.attached.delete(event.deviceId);
+      const moon = this.moonJobs.get(event.deviceId);
+      if (moon) moon.lost = true;
       this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }
@@ -421,29 +444,4 @@ export class AppPhones implements PhoneDriver {
       model: event.model ?? current?.model, screen: event.screen ?? current?.screen, ready: event.ready ?? current?.ready ?? false, sockets: (current?.sockets ?? 0) + 1,
     });
   }
-}
-
-/** Text cut to `max`; a pair half left at the end (cut here or already on the phone) goes. */
-const str = (value: unknown, max = 300) => (typeof value === 'string' ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') || undefined : undefined);
-const woke = (value: unknown): { woke?: true } => ((value as { woke?: unknown } | undefined)?.woke === true ? { woke: true } : {});
-const flag = (value: unknown) => (typeof value === 'boolean' ? value : undefined);
-
-/** One node of the phone's tree (apps/android phoneuse/ScreenTree) as uiautomator.ts renders it: order and parents checked. */
-export function safeNode(value: unknown, index: number): PhoneNode {
-  const node = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const parent = Number.isInteger(node.parent) && (node.parent as number) >= 0 && (node.parent as number) < index ? node.parent as number : -1;
-  const b = Array.isArray(node.bounds) && node.bounds.length === 4 && node.bounds.every((n) => Number.isFinite(n)) ? node.bounds.map((n) => Math.round(n as number)) : undefined;
-  const out: PhoneNode = { index, depth: Number.isInteger(node.depth) ? Math.max(0, node.depth as number) : 0, parent };
-  const fields: Array<[keyof PhoneNode, unknown]> = [
-    ['text', str(node.text)], ['desc', str(node.desc)], ['id', str(node.id, 200)], ['cls', str(node.cls, 80)], ['pkg', str(node.pkg, 200)],
-    ['clickable', flag(node.clickable)], ['scrollable', flag(node.scrollable)], ['checkable', flag(node.checkable)], ['checked', flag(node.checked)],
-    ['enabled', flag(node.enabled)], ['focused', flag(node.focused)], ['selected', flag(node.selected)], ['password', flag(node.password)],
-  ];
-  for (const [key, field] of fields) if (field !== undefined) (out as unknown as Record<string, unknown>)[key] = field;
-  if (b && b[2] > b[0] && b[3] > b[1]) out.bounds = [b[0], b[1], b[2], b[3]];
-  return out;
-}
-
-function num(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }

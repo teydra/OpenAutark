@@ -26,7 +26,7 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact'; export const Button = ({ variant, ...props }) => h('button', props); export const Spinner = () => h('i', { class: 'spinner' });`,
   'settings/controls.tsx': 'export const act = (run) => run();',
   'shell/LocalProfile.tsx': 'export const Badge = () => null;',
-  'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const askNative = () => { throw new Error('a PC asks no app'); }; export const consumeNative = () => {}; export const onNative = (kind, run) => { on[kind] = run; };
+  'pwa/native-port.ts': `const on = {}; export const nativeCan = () => true; export const askNative = async (type, ask) => ({ id: ask.id, result: await globalThis.app(ask) }); export const consumeNative = () => {}; export const onNative = (kind, run) => { on[kind] = run; };
     export const sendNative = (message) => { globalThis.sent.push(message); return true; }; export const say = (message) => on[message.t](message);`,
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals'; export const phoneStatus = signal({}); export const picture = () => undefined;
     export const switchCompany = (id) => globalThis.sent.push({ t: 'switch', id });`,
@@ -98,8 +98,8 @@ class Node {
 Object.defineProperty(Node.prototype, 'onclick', { value: null, writable: true }); // Preact takes an event's lower-case name when the element knows it
 
 type Call = { method: string; params?: unknown };
-/** A page with the menu's tiles in it. `answers`: what each RPC method gives; `sent`: the messages to the app and the menu's closing; `myId`: this device's My ID, with the switch on. */
-function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown> = {}, myId?: unknown) {
+/** A page with the menu's tiles in it. `answers`: what each RPC method gives; `sent`: the messages to the app and the menu's closing; `myId`: this device's My ID, with the switch on; `app`: what the phone app answers to a My ID call. */
+function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown> = {}, myId?: unknown, app?: (ask: { call: string; params?: { key: string } }) => unknown) {
   const calls: Call[] = [];
   const sent: Record<string, unknown>[] = [];
   const timers = new Map<number, () => void>();
@@ -107,6 +107,8 @@ function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown
   const context: Record<string, unknown> = {
     PLATFORM: platform, sent: { push: (message: Record<string, unknown>) => sent.push(structuredClone(message)) }, console, setTimeout, clearTimeout, queueMicrotask, crypto, atob, btoa, TextEncoder, TextDecoder,
     answer: async (method: string, params: unknown) => { calls.push({ method, ...(params ? { params: structuredClone(params) } : {}) }); return answers[method]!(); },
+    navigator: { userAgent: platform === 'pwa' ? 'AutarkAndroid/1' : '' },
+    app: async (ask: { call: string; params?: { key: string } }) => { if (!app) throw new Error('nobody asks the app here'); return app(structuredClone(ask)); },
     setInterval: (run: () => void) => { timers.set(timers.size + 1, run); return timers.size; }, clearInterval: (id: number) => { timers.set(id, () => {}); },
     requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     document: { visibilityState: 'visible', createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) },
@@ -340,5 +342,72 @@ test('the phone: the app adds one at a time; the code to type on the other devic
   page.press(page.button('Open'));
   await page.settled();
   assert.deepEqual(page.sent.filter(({ t }) => t !== 'offers'), [...['wine', 'star', 'star', 'star'].map((key) => ({ t: 'offerAdd', key })), { t: 'closed' }, { t: 'switch', id: 'c-star' }]);
+  page.end();
+});
+
+test('the phone with My ID on: one tap adds a company of another own device; one already on its way is followed to its end; the others need not wait', async () => {
+  const calls: string[] = [];
+  const ends = new Map<string, (end: unknown) => void>();
+  const rows: unknown[] = [{ key: 'star', name: 'North Star', on: 'Office PC' }, { key: 'shop', name: 'Side Shop', on: 'Kitchen PC', adding: 25_000 }];
+  const page = open('pwa', {}, { is: 'in', devices: [] }, ({ call, params }) => {
+    calls.push(params ? `${call} ${params.key}` : call);
+    if (call === 'companies') return { rows, older: ['Laptop'], loads: [] };
+    if (call === 'load') return { going: true };
+    return new Promise((done) => ends.set(params!.key, done));
+  });
+  await page.says('Laptop has an older Autark. Update it to see its companies here.');
+  await page.says('Side Shop');
+  page.press(page.tiles()[1]);
+  await page.says('Still adding it. Kitchen PC is opening Side Shop. This can take a few minutes.');
+  assert.equal(page.button(ADD), undefined, 'begun before this page was here: no second tap');
+  page.press(page.tiles()[0]);
+  await page.says('On Office PC');
+  assert.notEqual(page.button(ADD)?.attributes.disabled, 'true', 'one on its way holds up no other');
+  page.press(page.button(ADD));
+  await page.says('Adding it to this device…');
+  assert.equal(page.button(ADD), undefined, 'on its way');
+  await page.settled();
+  ends.get('star')!({ ok: true, id: 'c-star' });
+  await page.says('North Star is on this device now.');
+  ends.get('shop')!({ reason: 'gone', on: 'Kitchen PC' });
+  page.press(page.tiles()[1]);
+  await page.says('Kitchen PC does not have Side Shop any more.');
+  page.press(page.tiles()[0]);
+  await page.says('North Star is on this device now.');
+  page.press(page.button('Open'));
+  await page.settled();
+  assert.deepEqual(calls.filter((call) => call !== 'companies').sort(), ['load star', 'loading shop', 'loading star'], 'each waited for once');
+  assert.deepEqual(page.sent.filter(({ t }) => t !== 'offers'), [{ t: 'closed' }, { t: 'switch', id: 'c-star' }], 'no request a person would have to accept');
+  page.end();
+});
+
+test('the phone with My ID on: a refusal leaves "Ask to join", and an Accept is asked for at once; the app asks and its code stands here', async () => {
+  const key = 'k'.repeat(43);
+  let end: unknown = { reason: 'rights', on: 'Office PC', code: '000000000' };
+  const page = open('pwa', {}, { is: 'in', devices: [] }, ({ call }) => call === 'companies'
+    ? { rows: [{ key, name: 'North Star', on: 'Office PC' }], older: [], loads: [] } : end);
+  const joins = () => page.sent.filter(({ t }) => t === 'offerAdd');
+  await page.says('North Star');
+  page.press(page.tiles()[0]);
+  await page.says('On Office PC');
+  page.press(page.button(ADD));
+  await page.says('Office PC may not add devices to North Star.');
+  assert.deepEqual(joins(), [], 'nobody is asked by itself');
+  page.press(page.button('Ask to join'));
+  await page.settled();
+  assert.deepEqual(joins(), [{ t: 'offerAdd', key, join: 'North Star' }]);
+  page.say({ t: 'offerAdded', key, error: 'Office PC did not answer.' });
+  await page.says('Office PC did not answer.');
+
+  end = { reason: 'accept', on: 'Office PC', code: '000000000' };
+  page.press(page.button(ADD));
+  await page.settled();
+  assert.deepEqual(joins().at(-1), { t: 'offerAdd', key, join: 'North Star' });
+  assert.equal(joins().length, 2);
+  page.say({ t: 'offerAdded', key, asking: true, digits: '0472' });
+  await page.says('Type 0472 on one of your devices that is in North Star.');
+  assert.equal(page.button(ADD), undefined, 'waiting: only the line');
+  page.say({ t: 'offerAdded', key, ok: true, id: 'c-star' });
+  await page.says('North Star is on this device now.');
   page.end();
 });

@@ -421,12 +421,16 @@ const BODY = `
   <div id="quick" role="list" hidden></div>
 </div>`;
 
+/** Shared with Moonwalk's quick start. No preload in either window. */
+export function captureSource(): string {
+  const shared = [['openCapture', openCapture], ['microphoneConstraints', microphoneConstraints], ['resample', resample], ['pcm16Bytes', pcm16Bytes], ['pcm16Wav', pcm16Wav]] as const;
+  return shared.map(([name, fn]) => `const ${name} = ${fn.toString()};`).join('\n');
+}
+
 /** The whole page (CSP: only its own inline style and script, fetches to its own origin, images from data: URLs).
  *  `loaderCss`: the app's loader.css, so that the loader moves here as everywhere (scripts/build.mjs puts it beside main). */
 export function floatPage(loaderCss = ''): string {
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src wf-file://float";
-  // The page imports nothing: the shared capture and WAV writer come in as their own source (each is self-contained, see their files).
-  const shared = [['openCapture', openCapture], ['microphoneConstraints', microphoneConstraints], ['resample', resample], ['pcm16Bytes', pcm16Bytes], ['pcm16Wav', pcm16Wav]] as const;
-  const carried = shared.map(([name, fn]) => `const ${name} = ${fn.toString()};`).join('\n');
+  const carried = captureSource();
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${loaderCss}${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\nconst WORDS = ${JSON.stringify(QUICK_WORDS)};\nconst LOADER = ${JSON.stringify(LOADING)};\n${carried}\n${SCRIPT}</script></body></html>`;
 }

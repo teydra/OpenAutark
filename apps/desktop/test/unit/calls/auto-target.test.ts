@@ -128,3 +128,17 @@ test('a name two chats share is no sure pick', () => {
   assert.equal(namedTarget('call Paula', targets), undefined);
   assert.equal(namedTarget('call Paulaner', callTargets(services().s, chats, new Set())), undefined, 'whole words only');
 });
+
+test('Auto refuses missing and ambiguous rooms instead of posting or letting the phone call the active chat', async () => {
+  const { s, sent, asked } = services((options) => options[0]);
+  const room = (id: string) => chat(id, 'Company room', [], { settings: { room: true } } as Partial<ConversationSummary>);
+  const targets = [...chats, chat('person', 'Company Room', ['konrad'])];
+  for (const words of ['Join Company Room', 'Geh in den Company Room', 'Gehe ins Company Room']) {
+    for (const list of [targets, [...targets, room('a'), room('b')]]) {
+      await assert.rejects(autoCall(s, words, list, new Set(['c-standup'])), /Choose the meeting/);
+    }
+    const pick = await autoCall(s, words, [...targets, room('a')], new Set(['c-standup']));
+    assert.equal(pick?.conversationId, 'a');
+  }
+  assert.deepEqual([sent, asked], [[], []]);
+});

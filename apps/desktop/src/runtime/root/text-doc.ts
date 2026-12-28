@@ -9,6 +9,8 @@
 //     refuses for a moment (a virus scanner or the indexer holding the new file) is tried again a few times;
 //     where an editor holds the target open without delete sharing, the file is written in place (never
 //     through a link). The data folder watcher is told (OwnWrites), so the write's own events are no outside edit;
+//   - a whole write (`whole`), for a step that must not cost what stood there before: on the disk before it is put in place,
+//     tried for longer, and never in place. Where the rename stays refused it throws and the old file is untouched;
 //   - base/conflict: an edit that started from `base` never overwrites a change made meanwhile (staleBase);
 //     isOutside tells whether the file is still the app's own last write;
 //   - a rejected copy: a file the app replaces or refuses is kept once as <name>.rejected.<ext>;
@@ -19,6 +21,7 @@ import { closeSync, copyFileSync, lstatSync, mkdirSync, openSync, readSync, rena
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Clock } from '../contracts.ts';
+import { persistChanges } from '../../host/replacement-durability.ts';
 import { QuietNotice, type NoticeHook, type TextNotice } from './notice.ts';
 
 /** Why a file's text is not used as it is (a missing file is `kind: 'missing'`, no problem). */
@@ -44,6 +47,8 @@ export interface OwnWrites {
 
 /** Waits before a refused rename is tried again (Windows only; then the in-place write). */
 const RENAME_RETRY_MS = [5, 15, 30];
+/** The same for a whole write, which has no other way. */
+const WHOLE_RETRY_MS = [...RENAME_RETRY_MS, 100, 250, 500];
 const REJECTED = /\.rejected(?:\.[^.\\/]+)?$/;
 
 /** The text as the app compares and stores it: BOM dropped, LF line ends, no trailing white space. */
@@ -147,36 +152,38 @@ function readBounded(file: string, max: number): Buffer {
 /**
  * Writes `text` atomically (see the header); the folder is created; `writes` hears about it. `guard` runs right before
  * the rename (the temporary file is written) – it throws to leave the file as it is (a compare with what the writer read).
+ * `whole`: the new text or the old one, never less (see the header).
  */
-export function writeAtomic(file: string, text: string, writes?: OwnWrites, guard?: () => void): void {
+export function writeAtomic(file: string, text: string, writes?: OwnWrites, guard?: () => void, whole = false): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, text, { encoding: 'utf8', mode: 0o600 });
-  if (guard) {
-    try { guard(); } catch (error) { rmSync(temp, { force: true }); throw error; }
-  }
   try {
-    renameRetrying(temp, file);
+    writeFileSync(temp, text, { mode: 0o600, flush: whole }); // no encoding: with 'utf8' named, Node 24 writes by a shorter way that leaves `flush` out
+    guard?.();
+  } catch (error) { rmSync(temp, { force: true }); throw error; }
+  try {
+    renameRetrying(temp, file, whole ? WHOLE_RETRY_MS : RENAME_RETRY_MS);
   } catch (error) {
     try {
-      if (!isBusy(error)) throw error;
+      if (whole || !isBusy(error)) throw error;
       if (isLink(file)) throw error; // never write through a link to a file elsewhere
       writeFileSync(file, text, 'utf8');
     } finally {
       rmSync(temp, { force: true });
     }
   }
+  if (whole) { try { persistChanges([], [path.dirname(file)]); } catch { /* some drives cannot sync a folder */ } }
   writes?.wrote(file, text);
 }
 
 /** A rename Windows refuses for a moment is tried again a few times; every other refusal is thrown at once. */
-export function renameRetrying(from: string, to: string): void {
+export function renameRetrying(from: string, to: string, waits: readonly number[] = RENAME_RETRY_MS): void {
   for (let attempt = 0; ; attempt++) {
     try {
       renameSync(from, to);
       return;
     } catch (error) {
-      const wait = RENAME_RETRY_MS[attempt];
+      const wait = waits[attempt];
       if (process.platform !== 'win32' || !isBusy(error) || wait === undefined) throw error;
       pause(wait);
     }
@@ -255,8 +262,8 @@ export class TextDoc<P extends string = TextProblem> {
   }
 
   /** Writes `text` atomically and remembers it as the app's own (a failure or a throwing `guard` throws; nothing is remembered). */
-  write(text: string, guard?: () => void): void {
-    writeAtomic(this.file, text, this.options.writes, guard);
+  write(text: string, guard?: () => void, whole = false): void {
+    writeAtomic(this.file, text, this.options.writes, guard, whole);
     this.last = undefined;
     try { this.own = signature(statSync(this.file)); } catch { this.own = undefined; }
   }

@@ -22,15 +22,16 @@ test('F21: the bar holds each Stop in a fixed slot beside the line (never nested
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const bar = read('chat/LiveBar.tsx');
   // 19.11.2026: a ▾ cell comes first in each row (LiveBarMore.tsx); the Stop slot still follows the line button.
-  assert.match(bar, /<div class=\{`live-bar-row\$\{needs \? ' needs' : ''\}`\}>\s*<button type="button" class="live-bar-caret"[\s\S]*?<\/button>\s*<button type="button" class="live-bar-line"[\s\S]*?<\/button>\s*\{stops && <span class="live-bar-stop">/, 'row = caret, line button, then the slot');
+  assert.match(bar, /<div class=\{`live-bar-row\$\{needs \? ' needs' : ''\}`\}>\s*<button type="button" class="live-bar-caret"[\s\S]*?<\/button>\s*<button type="button" class=\{`live-bar-line\$\{line \? ' has-progress' : ''\}`\}[\s\S]*?<\/button>\s*\{stops && <span class="live-bar-stop">/, 'row = caret, line button, then the slot');
   assert.match(read('styles/live-bar.css'), /\.live-bar-stop \{[^}]*flex: none;[^}]*width: \d+px;/, 'the slot has a fixed width');
   assert.doesNotMatch(read('chat/ChatHeader.tsx'), /StopRun/, 'one run has one Stop in view');
 });
 
 test('2.1.189: a narrow chat gives the line\'s room to its words: the time without its total, Stop as a square with its icon and its name for a screen reader', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular">\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
+  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular" data-waiting=\{run\.waiting \|\| undefined\}>\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
   const css = read('styles/live-bar.css');
+  assert.match(css, /@container chat-column \(max-width: 400px\)\s*\{\s*\.live-bar-time:not\(\[data-waiting\]\) \{ display: none; \}/);
   const at = css.indexOf('@container chat-column (max-width: 599px)');
   assert.ok(at > 0, 'the chat column\'s width decides, not the window\'s');
   const wide = css.slice(0, at), narrow = css.slice(at, css.indexOf('\n}', at));

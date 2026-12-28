@@ -1,20 +1,32 @@
-// RPC handlers: Moonwalk for the person (shared/model/moonwalk.ts). They start a job of their own in the PC's side panel,
-// see what every running job does at this moment, an agent's too, and stop it. The owner's phone reaches them over a secure
-// transport and works the same panel. An agent has its own tool for this (browser.moonwalk), with its own gates: these calls
+// RPC handlers: Moonwalk for the person (shared/model/moonwalk.ts). They start a job of their own in the PC's side panel
+// or, from Autark's app on a phone, on that phone; see what every running job does at this moment, an agent's too, and stop
+// it. The owner's phone reaches them over a secure transport and works the same panel. An agent has its own tool for this (browser.moonwalk), with its own gates: these calls
 // skip them because the person sits in front of the job, so they are the person's alone in every mode.
-// Owns: the param checks and who may call. Never: runs a job (browser/moon-person.ts) or keeps the list (browser/moon-live.ts).
+// Owns: the param checks and who may call. Never: runs a job (browser/moon-person.ts, phone/moon-person.ts) or keeps the list (browser/moon-live.ts).
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
-import { input, onlyKeys, optId, optText, text } from '../params.ts';
-import type { HandlerTable } from '../table.ts';
+import { startPhoneMoon } from '../../phone/moon-person.ts';
+import { callerDeviceName } from '../device-name.ts';
+import { input, onlyKeys, optBool, optId, optText, text } from '../params.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
 import { openInPane, personsTabs } from './side-view.ts';
 
 const NONE = { type: 'object', properties: {}, additionalProperties: false } as const;
 
+/** The phone a call comes from: the paired one, or the one this runtime itself lives on (Autark's Linux on a phone). */
+function callersPhone(ctx: HandlerContext): { id: string; name: string } {
+  const { scope, services } = ctx;
+  if (scope.kind === 'device') return { id: scope.deviceId, name: callerDeviceName(ctx) ?? 'this phone' };
+  const own = services.host.noScreen ? services.phones?.here?.().app ?? [] : [];
+  if (own.length !== 1) throw new WorkforceError('bad_request', 'A job for a phone starts in Autark on that phone.');
+  return { id: own[0]!, name: services.devices.list().find((device) => device.id === own[0])?.name ?? 'this phone' };
+}
+
 export function register(table: HandlerTable): void {
   table.add('moonwalk.state', { agent: 'person', secure: true, params: {
-    ...NONE, description: 'The Moonwalk jobs that run in a browser tab of this PC right now, and how the person\'s own ended.',
+    ...NONE, description: 'The Moonwalk jobs this PC runs right now, in a browser tab or on a phone, and how the person\'s own ended.',
   } }, (_params, ctx) => {
     personsTabs(ctx);
     return moonLiveOf(ctx.services).state();
@@ -22,16 +34,21 @@ export function register(table: HandlerTable): void {
 
   table.add('moonwalk.start', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Starts the person\'s own Moonwalk job in this PC\'s side panel: `tab` = the tab they look at; without it the job opens one.',
-    properties: { job: { type: 'string', minLength: 1, maxLength: 4000 }, url: { type: ['string', 'null'], maxLength: 4000 }, tab: { type: ['string', 'null'], maxLength: 128 } },
+    description: 'Starts the person\'s own Moonwalk job in this PC\'s side panel: `tab` = the tab they look at; without it the job opens one. `phone`: it works the apps of the phone this call comes from instead.',
+    properties: { job: { type: 'string', minLength: 1, maxLength: 4000 }, url: { type: ['string', 'null'], maxLength: 4000 }, tab: { type: ['string', 'null'], maxLength: 128 }, phone: { type: ['boolean', 'null'] } },
     required: ['job'], additionalProperties: false,
   } }, (params, ctx) => {
     personsTabs(ctx);
     const o = input(params);
-    onlyKeys(o, ['job', 'url', 'tab']);
+    onlyKeys(o, ['job', 'url', 'tab', 'phone']);
     const job = text(o, 'job', { max: 4000, multiline: true });
     const url = optText(o, 'url', { max: 4000 });
     const tab = optId(o, 'tab');
+    if (optBool(o, 'phone')) {
+      if (url || tab) throw new WorkforceError('bad_request', '`phone` works the phone\'s apps, `url` and `tab` a browser tab: name only one.');
+      void startPhoneMoon(ctx.services, job, callersPhone(ctx));
+      return moonLiveOf(ctx.services).state();
+    }
     void startPersonMoon(ctx.services, { job, ...(url ? { url } : {}), ...(tab ? { tab } : {}) }, { openTab: (address) => openInPane(ctx.services, address) });
     return moonLiveOf(ctx.services).state();
   });

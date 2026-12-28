@@ -9,15 +9,10 @@
 // Taking a call reads its opening then each agent line, naming a new speaker. A change of holder or an
 // agent hangup ends quietly. A lost PC or call ends with CALL_LOST; leave a remote call to free its guest leg.
 // add() brings in a pin from the browser. Shapes and helpers: conversation-parts.ts.
-// Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
-// holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
-// device that heard the person's newest line of it: a person's line of my call said on another device makes this one
-// quiet until it hears one itself – so two devices in one room never speak at once.
-// Owner 21.11.2026 (people in one call): only my own lines ('human' on every device of mine) move the reading; another
-// person's line leaves it, so each person's devices read the replies to everybody. While another device reads, a take
-// here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere. Audit 20.12.2026:
-// so is a take of three words or more that repeats this device's own reading after the echo tail (ownEcho).
-// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not read here – they are heard already – and count as said for echoOf.
+// Owner 19/21.11.2026: every device feeds the call. Only the device that heard its person's latest line reads replies;
+// another person's line leaves this choice alone. No agent reading while live voice arrives from another PC.
+// Filter takes that repeat the others (echoOf), and even after the echo tail, our own readings (ownEcho, audit 20.12.).
+// Guests hear only explicit fallback call lines, from the device that is actually reading them.
 // Owns: the chats, the reading queue and the microphone's view (publish's first argument; every chat is its
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
@@ -28,7 +23,7 @@ import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, holdsPiece, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, UNHEARD_AFTER_MS, aloud, clearTimer, echoOf, entered, guestAtPlayback, guestLine, holdsPiece, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, noWordsYet, otherReads, outOf, readingAloud, recordingHeard, remember, speakable, understood, voiceAddress, VoiceTargetChanged, withdrawn } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -303,6 +298,10 @@ export class VoiceSessions {
 
   private observe(message: Message): void {
     const chat = this.chats.find((entry) => entry.conversationId === message.conversationId);
+    if (chat?.spoken.has(message.id)) {
+      this.queue = this.queue.filter((entry) => !withdrawn(entry, message));
+      if (this.micId && withdrawn(this.reading, message)) { this.deps.silence(); this.spokenDone(this.micId); }
+    }
     if (chat && recordingHeard(chat, message)) this.publish(); // before personSaid: that one knows the line already
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
@@ -359,7 +358,7 @@ export class VoiceSessions {
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';
-    this.enqueue({ chat, text, row: message.id, ...(name ? { name } : {}) });
+    this.enqueue({ chat, text, row: message.id, guest: guestLine(chat, message, text), ...(name ? { name } : {}) });
   }
 
   /** The listening chat's replies go before other chats' waiting ones (never before the one being read). */
@@ -375,7 +374,7 @@ export class VoiceSessions {
     this.reading = next;
     this.publish();
     const words = readingAloud(next, this.chats); remember(this.readings, words, words); // as it sounds: with the title and name in front
-    this.deps.speak(this.micId, words);
+    this.deps.speak(this.micId, words, () => guestAtPlayback(next, this.reading, this.deps));
     return true;
   }
 

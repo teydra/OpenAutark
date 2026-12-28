@@ -1,7 +1,7 @@
 // The dashboards in the bar: on the PC above the app's own destinations, on the phone left of them, each with its own icon.
 // With more than fit, they scroll (PC) or swipe (phone) in a stretch of their own, so Tasks, Chats and Calls never move
 // away; a soft edge that cuts through the next one shows that there are more. A right click or a long press, and the name
-// above an open dashboard, open its menu: a step to either side, and the list of all with ticks – a tick puts one into this
+// above an open dashboard, open its menu for people who can change the bar: moves and a list with ticks. A tick puts one into this
 // device's bar, no tick takes it out.
 // While there is none, a plus explains the idea once.
 // Owns: these buttons, their stretch and their menu. Never: decides what stands in the bar (plugins.ts,
@@ -13,7 +13,7 @@ import type { PluginInfo } from '../../shared/api/methods-plugins.ts';
 import { firstRunActive } from '../onboarding/first-run.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
-import { go, navigate } from '../lib/router.ts';
+import { navigate } from '../lib/router.ts';
 import { route } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
@@ -51,8 +51,7 @@ function tick(id: string, on: boolean): void {
 
 /** The menu of an entry, and of the open dashboard's name above the page (DashboardView.tsx). */
 export function barMenu(id: string, sideways: boolean): MenuSection[] {
-  const settings = () => go.settings('plugins');
-  if (!mayChange()) return [{ items: [{ label: 'Plugins…', icon: 'gear-six', onSelect: settings }] }];
+  if (!mayChange()) return [];
   const here = new Set(bar.peek().map((plugin) => plugin.id));
   const own = bar.peek().find((plugin) => plugin.id === id);
   return [
@@ -128,7 +127,7 @@ function RailEntry(props: { plugin: PluginInfo }) {
   const menu = useContextMenu(() => barMenu(id, false));
   const side = by.dropSide(id);
   return (
-    <div class={`rail-item${side ? ` drop-${side}` : ''}${by.isDragged(id) ? ' dragging' : ''}`} data-dashboard={id} {...menu} {...by.drag(id)}>
+    <div class={`rail-item${side ? ` drop-${side}` : ''}${by.isDragged(id) ? ' dragging' : ''}`} data-dashboard={id} {...(mayChange() ? menu : {})} {...by.drag(id)}>
       <RailButton label={title} current={isOpen(id)} onClick={() => navigate({ view: 'dashboard', id })} onKeyDown={(event) => by.onKey(id, event)}>
         <PluginIcon plugin={props.plugin} size={20} />
       </RailButton>
@@ -164,7 +163,7 @@ function TabEntry(props: { plugin: PluginInfo }) {
   const current = isOpen(id);
   const menu = useContextMenu(() => barMenu(id, true));
   return (
-    <button type="button" class={`tab tab-dashboard${current ? ' active' : ''}`} data-dashboard={id} aria-current={current ? 'page' : undefined} {...menu} onClick={() => navigate({ view: 'dashboard', id })}>
+    <button type="button" class={`tab tab-dashboard${current ? ' active' : ''}`} data-dashboard={id} aria-current={current ? 'page' : undefined} {...(mayChange() ? menu : {})} onClick={() => navigate({ view: 'dashboard', id })}>
       <span class="tab-icon"><PluginIcon plugin={props.plugin} size={22} /></span>
       <span class="tab-label">{title}</span>
     </button>

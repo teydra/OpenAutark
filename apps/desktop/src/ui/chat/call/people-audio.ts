@@ -24,7 +24,7 @@
 
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
-import { ARRIVED_MS, arrived, bindMedia, publish, publishSeen, type MediaChannel, type MediaLink } from './people-channel.ts';
+import { ARRIVED_MS, arrived, bindMedia, projected, publish, publishSeen, type MediaChannel, type MediaLink } from './people-channel.ts';
 import { LOOK_MS, LargePicture, type LinePeer } from './people-large.ts';
 import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
 import { AUDIO_MAX_BPS, answerTo, iceName, offerOf, tunedOpus } from './people-sdp.ts';
@@ -88,6 +88,9 @@ export interface PeopleAudioDeps {
   large?: boolean;
   /** This window shows a camera alongside a screen (unlike e.g. a voice bridge). */
   both?: boolean;
+  /** Only toward verified guest senders (never on the microphone or an agent connection). */
+  takesTab?(peerId: string): boolean;
+  listenersChanged?(): void;
   /** The video codecs offered (none given: the browser's own list). */
   videoCodecs?(): unknown[];
   /** A text line of its own to each peer whose app knows it too: `send` once it is open, null when it is gone. */
@@ -117,6 +120,8 @@ export class PeopleAudio {
   private before?: Promise<MediaStream | undefined>; // the microphone before it: a connection may still send it while setMic swaps
   private muted = false;
   private alone = false;
+  private tab?: MediaStreamTrack;
+  get takesTabSound(): boolean { return [...this.links.values()].some((link) => link.farTab && (!this.tab || link.swapping || link.slots.installed.tabSound)); }
   private sending: Outgoing = { voice: null, video: null };
   private seen: (peerId: string) => readonly string[] = () => [];
   private closed = false;
@@ -169,9 +174,11 @@ export class PeopleAudio {
   }
 
   /** This window's camera or screen (null: neither). With both on, screen first. Tracks stay their maker's. */
-  setVideo(video: Outgoing['video'], extraCamera?: Outgoing['video']): void {
+  setVideo(video: Outgoing['video'], extraCamera?: Outgoing['video'], tabSound?: MediaStreamTrack): void {
+    const tab = video?.kind === 'screen' ? tabSound : undefined;
     const camera = video?.kind === 'screen' && extraCamera?.kind === 'camera' ? extraCamera : null;
-    if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind || this.sending.extraCamera?.track !== camera?.track) {
+    if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind || this.sending.extraCamera?.track !== camera?.track || this.tab !== tab) {
+      this.tab = tab;
       this.change({ voice: this.sending.voice, video, extraCamera: camera });
     }
   }
@@ -218,14 +225,8 @@ export class PeopleAudio {
     }
   }
 
-  /** Never put a hidden camera on a peer's connection, not even before the channel opens. */
-  private projected(link: Link): Outgoing {
-    const { voice, video, extraCamera } = this.sending;
-    return extraCamera && !link.farBoth ? { voice, video } : this.sending;
-  }
-
   private sync(id: string, link: Link): void {
-    const swap = link.swapping = link.slots.send(this.projected(link));
+    const swap = link.swapping = link.slots.send(projected(link, this.sending, this.tab));
     void swap.then(() => {
       if (link.swapping !== swap || this.links.get(id) !== link) return;
       if (link.slots.installed.unwanted) {
@@ -236,6 +237,7 @@ export class PeopleAudio {
       }
       delete link.swapping;
       publish(link, this.muted);
+      if (this.tab && !this.takesTabSound) this.deps.listenersChanged?.();
     });
   }
 
@@ -289,9 +291,13 @@ export class PeopleAudio {
       if (channel.label === SIDE_CHANNEL && this.deps.side && !link.side && this.links.get(id) === link) { this.bindSide(id, link, channel); return; }
       if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
       bindMedia(link, channel, {
+        takesTab: !!this.deps.takesTab?.(id),
         both: !!this.deps.both, large: !!this.deps.large, current: () => this.links.get(id) === link,
         opened: () => { publish(link, this.muted); publishSeen(link, this.seen(id)); },
-        sync: () => { if (this.sending.extraCamera) this.sync(id, link); },
+        sync: () => {
+          if (this.sending.extraCamera || this.tab) this.sync(id, link);
+          this.deps.listenersChanged?.();
+        },
         size: () => this.size(id, link), report: () => this.report(id, link),
       });
     };
@@ -339,7 +345,7 @@ export class PeopleAudio {
       }
     }
     // the answerer takes the three slots from the offer once it is set (answer())
-    if (offerer) { link.slots.make(); await link.slots.send(this.projected(link)); }
+    if (offerer) { link.slots.make(); await link.slots.send(projected(link, this.sending, this.tab)); }
     return this.links.get(id) === link ? link : undefined;
   }
 
@@ -355,7 +361,7 @@ export class PeopleAudio {
     if (!link) return;
     await link.pc.setRemoteDescription({ type: 'offer', sdp });
     link.slots.take();
-    await link.slots.send(this.projected(link));
+    await link.slots.send(projected(link, this.sending, this.tab));
     await link.pc.setLocalDescription(await link.pc.createAnswer());
     await this.out(id, link, 'answer', iceName(sdp));
     await link.slots.tune();
@@ -383,7 +389,7 @@ export class PeopleAudio {
     }
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
-    await this.say(id, { op, sdp: tunedOpus(offer ? answerTo(offer, sdp) : sdp) });
+    await this.say(id, { op, sdp: tunedOpus(offer ? answerTo(offer, sdp) : sdp, this.deps.takesTab?.(id)) });
   }
 
   private async again(id: string, link: Link): Promise<void> {
@@ -428,6 +434,7 @@ export class PeopleAudio {
     if (!link) return;
     this.links.delete(id);
     link.slots.close();
+    if (link.farTab) this.deps.listenersChanged?.();
     link.channel?.close();
     if (link.side) { link.side.close(); this.deps.side?.open(id, null); }
     try { link.pc.close(); } catch { /* closed already */ }

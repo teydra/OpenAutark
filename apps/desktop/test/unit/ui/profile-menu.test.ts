@@ -46,7 +46,7 @@ test('one section: the companies (the current one ticked), then on the PC Settin
   assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ title: 'Add a company', items: addItems\(showForm\) \}\]\}/);
   assert.doesNotMatch(source.match(/<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*/)![0], /class=/, 'the app\'s standard menu look');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
-  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing\) : companyItems\(companies\.value, setActing\);/, 'only where the companies come from differs');
+  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing, !!editor\) : companyItems\(companies\.value, setActing\);/, 'the app lists paired companies with editing gated by the editor; the PC lists local companies');
   assert.match(source, /sections=\{\[\.\.\.\(my\.request \? \[\{ above: my\.request, items: \[\] \}\] : \[\]\), \.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\), \.\.\.my\.sections, \.\.\.\(isMobile\.value && platform !== 'desktop' \? \[\] : \[settingsSection\(\)\]\)\]\}/, 'no list (a test profile) and nothing on another device: no section; on the PC Settings stays last (the phone has its gear in the top row; a narrow PC window keeps the row); what My ID adds is there only while it is on (test/ui/my-id-menu.test.mjs)');
   assert.match(source, /items: \[\{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \}\]/);
   assert.doesNotMatch(source, /QuotaRail|profile-quota/, 'the plans are not in this menu');

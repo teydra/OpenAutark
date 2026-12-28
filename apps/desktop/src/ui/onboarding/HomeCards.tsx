@@ -6,12 +6,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyId } from '../../shared/model/my-id.ts';
 import { Header } from '../lib/header.tsx';
+import { ANSWER_MS } from '../lib/in-time.ts';
 import { isMobile } from '../lib/platform.ts';
+import { loadAll, loadError } from '../lib/store.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
-import { createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
-import { backFromConnect, photoReading, pressHome, typedUser } from './home.ts';
+import { askAgain, createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
+import { backFromConnect, homeNow, photoReading, pressHome, typedUser } from './home.ts';
 import { NAME_MAX, typedName } from './home-model.ts';
 import { Card, Choice, StatusLine } from './parts.tsx';
 
@@ -33,6 +35,24 @@ export function HoldCard(props: { failed: boolean; again: () => void }) {
   );
 }
 
+/** A first start whose settings are not here yet: its user may not be known, so nothing of a company is drawn. */
+export function StartHold() {
+  const [round, setRound] = useState(0);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    const timer = setTimeout(() => setLate(true), ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [round]);
+  return <HoldCard failed={late || !!loadError.value || homeNow() === 'away'} again={() => { setRound(round + 1); void loadAll(); askAgain(); }} />;
+}
+
+/** Going back could not end the request to the other device. */
+export function LeftNotice() {
+  const left = requestLeft();
+  return left ? <div class="home-stop" role="alert"><span>Could not cancel. Your request to connect may still be open.</span><Button class="small" variant="secondary" busy={left === 'again'} onClick={leaveRequest}>Try again</Button></div> : null;
+}
+
 export function WhoCard() {
   return (
     <Card id="first-run-who" title="Who uses this device?" actions={null}>
@@ -40,7 +60,7 @@ export function WhoCard() {
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>
-      {requestLeft() && <div class="home-stop" role="alert"><span>Could not cancel. Your request to connect may still be open.</span><Button class="small" variant="secondary" onClick={leaveRequest}>Try again</Button></div>}
+      <LeftNotice />
     </Card>
   );
 }
@@ -74,6 +94,7 @@ export function CreateCard() {
       </label>
       <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
       <p class="first-run-note">Saved on this device. You can add a company later.</p>
+      <LeftNotice />
     </Card>
   );
 }

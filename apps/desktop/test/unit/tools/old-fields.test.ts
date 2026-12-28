@@ -21,7 +21,7 @@ const FILE = 'f'.repeat(64);
 const stub = new Proxy({}, { get: () => () => undefined }) as never;
 const textOf = (output: ToolOutput) => output.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 
-function rig() {
+function rig(requestedMoonwalk?: () => boolean) {
   const h = setup();
   const services = h.services as RuntimeServices;
   const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
@@ -38,7 +38,7 @@ function rig() {
   }
   runs.start({ id: 'run_own', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'message' });
   // A turn the runtime itself started: some tools take only such a one (localAgentOnly).
-  const ctx = { ...localAgentTurn(services, h.org.require('ag_tom'), 'run_own'), mode: 'general', signal: new AbortController().signal, status: () => {} };
+  const ctx = { requestedMoonwalk, ...localAgentTurn(services, h.org.require('ag_tom'), 'run_own'), mode: 'general', signal: new AbortController().signal, status: () => {} };
   let n = 0;
   /** The call as the tool got it, or the refusal's text. */
   const call = async (name: string, args: Args): Promise<{ name: string; args: Args } | string> => {
@@ -149,4 +149,19 @@ test('shell.exec without a command and without stop says what it needs; an empty
 test('a linked PC gets files.send under the name every version knows', () => {
   const { registry } = rig();
   assert.deepEqual(registry.get('files.send')!.wire!({ to: 2, path: 'C:/a.pdf' }), { name: 'devices.send_file', args: { to: 2, path: 'C:/a.pdf' } });
+});
+
+test('a named Moonwalk order redirects direct clicks at dispatch, even behind tools.call and old names', async () => {
+  let requested = true;
+  const { call } = rig(() => requested);
+  const click = { action: 'click', ref: 'e1', tab: 'one' };
+  const tap = { action: 'tap', x: 120, y: 200 };
+  // Any invocation, even an automatic substitution, returns the name/args object instead of this refusal.
+  assert.match(String(await call('browser.click', { ref: 'e1' })), /No action taken.*browser\.moonwalk/);
+  assert.match(String(await call('tools.call', { name: 'browser.act', args: click })), /No action taken.*browser\.moonwalk/);
+  assert.match(String(await call('phone.act', { steps: [tap] })), /No action taken.*phone\.moonwalk/);
+  assert.deepEqual(await call('browser.snapshot', { tab: 'one' }), { name: 'browser.snapshot', args: { tab: 'one' } });
+  requested = false; // a later direct order or a single click without the name
+  assert.deepEqual(await call('browser.act', click), { name: 'browser.act', args: click });
+  assert.deepEqual(await call('phone.act', tap), { name: 'phone.act', args: tap });
 });

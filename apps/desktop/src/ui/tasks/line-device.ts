@@ -1,12 +1,14 @@
-// What this device has of the owner's one unsent line: the field itself, the state last agreed with a PC, the saves without an
-// answer, and the copy of all of it that outlives the page. Every write goes under the tabs' common lock, one at a time, the
+// What this device has of the owner's one unsent line: the field itself or the row under it, the state last agreed with a PC, the
+// saves without an answer, and the copy of all of it that outlives the page. The field holds only what is written in it now: the
+// line of before, and words from the bubble or another window, stand in the row (Line.aside; the owner, 28.12.2026: "even if I
+// delete it, it is in there again"). Every write goes under the tabs' common lock, one at a time, the
 // newest state last; a file's bytes go only when no line, entry or tab uses them any more.
 // Owns: these states and their storage. Never: a call to the PC or when one is due (line-engine.ts), what is agreed (line-base.ts).
 
 import { batch } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { DraftState, SaveTaskDraft, SaveTaskDraftResult, TaskDraft } from '../../shared/model/task-draft.ts';
-import { choiceAfterEdit, type PhraseChoice } from '../../shared/model/task-line.ts';
+import { choiceAfterEdit, NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
 import { withPickedLock } from '../lib/local-file-store.ts';
 import { dropLocalFile } from '../lib/local-files.ts';
 import type { Outbox } from '../lib/outbox.ts';
@@ -14,10 +16,11 @@ import { agreedId, blank, heardIn, NOTHING, same, sameFiles, type Agreed, type B
 import { refusedRows, source, storable, type PendingLine } from './line-delivery.ts';
 import { DraftRetry, type KeptLine, type LineDrafts, type Sent } from './line-drafts.ts';
 import type { LineOutbox } from './line-outbox.ts';
-import type { Line } from './page-state.ts';
+import { parkLineTakes } from './line-takes.ts';
+import type { AsideLine, Line } from './page-state.ts';
 
 export interface LineSyncDeps {
-  line: Pick<Line, 'text' | 'choice' | 'files' | 'giving'>;
+  line: Pick<Line, 'text' | 'choice' | 'files' | 'giving' | 'aside'>;
   read(): Promise<TaskDraft>;
   save(draft: SaveTaskDraft): Promise<SaveTaskDraftResult>;
   /** The link is there and this session has the two calls. */
@@ -44,6 +47,12 @@ export interface LineSyncDeps {
   sending?(id: string | undefined): void;
 }
 
+/** A merge prefers the PC's chips. Keep our device-only sources on every chip still present. */
+function withLocal(files: readonly Attachment[], here: readonly Attachment[]): Attachment[] {
+  const local = new Map(here.filter(source).map((file) => [file.fileId, file]));
+  return files.map((file) => local.get(file.fileId) ?? file);
+}
+
 export abstract class LineOnDevice {
   protected readonly d: LineSyncDeps;
   protected base: Agreed = NOTHING;
@@ -58,14 +67,23 @@ export abstract class LineOnDevice {
 
   constructor(deps: LineSyncDeps) { this.d = deps; }
 
-  protected current(): Body { return { text: this.d.line.text.peek(), attachments: this.d.line.files.peek() }; }
+  protected field(): Body { return { text: this.d.line.text.peek(), attachments: this.d.line.files.peek() }; }
+  /** The unsent line, wherever it stands. */
+  protected current(): Body {
+    const aside = this.d.line.aside.peek();
+    return aside ? { text: aside.text, attachments: aside.attachments } : this.field();
+  }
+  protected choice(): PhraseChoice { return this.d.line.aside.peek()?.choice ?? this.d.line.choice.peek(); }
 
   /** After the agreed line went out, or its words were cleared, the PC still has it, also when the very same words stand here again. */
   protected dirty(): boolean { return !!this.base.given || !!this.base.cleared || !same(this.current(), this.base.body); }
 
+  /** The line where it belongs: words that stand in the field stay there, any others come as the row. */
   protected show(shown: Body): void {
-    const { text, choice, files } = this.d.line;
+    const { text, choice, files, aside } = this.d.line;
     const body = { ...shown, text: shown.text.replace(/\r\n?/g, '\n') }; // as a text field has it, or its marks stand elsewhere
+    const row = aside.peek();
+    if (row || blank(this.field())) { this.showAside(body, row); return; }
     const before = text.peek();
     batch(() => {
       if (body.text !== before) {
@@ -73,15 +91,60 @@ export abstract class LineOnDevice {
         text.value = body.text;
       }
       if (!sameFiles(body.attachments, files.peek())) {
-        // A merge prefers the PC's chips. Keep our device-only sources on every chip still present.
-        const local = new Map(files.peek().filter(source).map((file) => [file.fileId, file]));
-        files.value = body.attachments.map((file) => local.get(file.fileId) ?? file);
+        files.value = withLocal(body.attachments, files.peek());
       }
     });
   }
 
+  private showAside(body: Body, row?: AsideLine): void {
+    if (row ? same(body, row) : blank(body)) return;
+    this.d.line.aside.value = blank(body) ? undefined : {
+      text: body.text, attachments: withLocal(body.attachments, row?.attachments ?? []), at: row?.at ?? Date.now(), sounds: row?.sounds,
+      choice: choiceAfterEdit(row?.text ?? '', body.text, row?.choice ?? NO_CHOICE, Date.now(), this.d.zone()),
+    };
+  }
+
+  /** What stands in the field goes into the row: he left it there, or it was written on elsewhere (`body`). */
+  protected putAside(body: Body = this.field()): void {
+    const { text, choice, files, aside } = this.d.line;
+    if (aside.peek() || blank(this.field())) return;
+    const before = text.peek();
+    const sounds = parkLineTakes(before);
+    batch(() => {
+      aside.value = blank(body) ? undefined : {
+        text: body.text, attachments: withLocal(body.attachments, files.peek()), at: Date.now(), sounds,
+        choice: choiceAfterEdit(before, body.text, choice.peek(), Date.now(), this.d.zone()),
+      };
+      text.value = '';
+      choice.value = NO_CHOICE;
+      files.value = [];
+    });
+  }
+
+  /** The row leaves the line as an entry of its own: he sends it (`send`), or the field is written in and the line is that now. */
+  protected async asideToEntry(send?: { sound: PendingLine['sound'] }): Promise<void> {
+    await withPickedLock(async () => {
+      const row = this.d.line.aside.peek();
+      if (this.stopped || !row) return;
+      const agreed = agreedId(this.base, row);
+      const { held, lost } = await storable({ text: row.text, attachments: row.attachments });
+      if (lost) throw new Error('A file is only in memory.');
+      const field = await storable(this.field());
+      if (this.stopped) return;
+      const base: Agreed = agreed ? { ...this.base, given: 'new' } : this.base;
+      await this.d.queue.give({
+        id: agreed ?? this.d.id(), at: row.at, ...held, picked: row.choice.picked, dropped: [...row.choice.dropped],
+        sound: send?.sound ?? await row.sounds?.(row.text, false) ?? { files: [] }, ...(send ? {} : { refused: true as const }),
+      }, this.d.box, this.kept(field.held, this.d.line.choice.peek(), base));
+      this.base = base;
+      this.d.line.aside.value = undefined;
+      await this.d.queue.list();
+    });
+  }
+
   protected localIds(): Set<string> {
-    return new Set(this.d.line.files.peek().map(source).filter((id): id is string => !!id));
+    const files = [...this.d.line.files.peek(), ...this.d.line.aside.peek()?.attachments ?? []];
+    return new Set(files.map(source).filter((id): id is string => !!id));
   }
 
   /** He began to write before the kept line was back: that one is a task of its own, not words before the new ones. */
@@ -158,7 +221,7 @@ export abstract class LineOnDevice {
         await withPickedLock(async () => {
           if (this.stopped) return;
           const body = this.current();
-          const choice = this.d.line.choice.peek();
+          const choice = this.choice();
           const { held, lost } = await storable(body);
           if (this.stopped || this.unwritten) return;
           await this.d.box.write(this.kept(held, choice));

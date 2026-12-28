@@ -42,10 +42,10 @@ import { giveFeedTasks } from './texts/tasks.ts';
 import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
-import { homeSteps } from './onboarding/home-steps.ts';
+import { companyBegins, homeSteps } from './onboarding/home-steps.ts';
 import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
-import { resumeStart } from './onboarding/service.ts';
+import { resumeStart, startOwed } from './onboarding/service.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
@@ -136,8 +136,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreMs = Date.now() - coreAt;
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
-  startHome(s);
-  const { prepare, begin } = homeSteps(s, inHome(s.db));
+  const { prepare, begin } = homeSteps(s, startHome(s, startOwed(s)));
   if (userHomes.on && probeShells) prepare('shells', probeShells);
   const offProfile = followProfile(options.host.app, (name, company) => {
     const current = s.settings.get().profile;
@@ -152,7 +151,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // listeners come first, so what the reconciliation changes (a run's row stopped or removed) travels like any change;
   // the link-ups follow the mesh below.
   const watcher = s.rootWatcher;
-  const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
+  const syncSteps = laps();
+  const sync = startSync({ s, lap: syncSteps.lap, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
   links.lap('sync');
   const loading = afterLoading(s, sync.core);
   if (loading.waiting) loading.run(() => network.devices?.loaded?.());
@@ -187,15 +187,19 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // F14 / Eine-ID 22.11.2026: a company started to connect with an ID ('join') gets its agents with the link – no Manager
   // of its own, also after a restart before it is connected (askedStart); set up as a company of its own instead, it gets
   // the Manager at Start (onboarding/service.ts).
-  // A home gets him at Start as well, and none when it joins a company. A Start whose rows were taken back is made up for here.
+  // A home gets him at Start as well, and none when it joins a company. A Start whose rows were taken back is made up for here;
+  // when that fails, the company waits: a Manager made without his greeting would never give it.
   begin('Manager', () => {
-    if (resumeStart(s)) return;
+    const resumed = resumeStart(s);
+    if (resumed) return resumed === 'made' ? undefined : false;
     const seed = () => {
       const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
       if (seeded) firstDirect(s, seeded.id);
     };
     if (userHomes.on) s.db.tx(seed); else seed(); // he never stays without his chat
+    return undefined;
   });
+  if (!inHome(s.db)) companyBegins(s.db); // a Start to make up for held the steps back as a home does
   const offDirects = begin('archived chats', () => keepArchivedDirects(s));
   const offPrivate = begin('private chats', () => keepPrivateChats(s));
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer), 'logins'); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
@@ -313,7 +317,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   loading.run(() => { core.dispatcher.start(); core.scheduler.arm(); }); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
-  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
+  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, syncSteps: syncSteps.ms, reconcileMs });
   void finishPreUpdateCopy(s.db, (copy) => { giveCopyTask(s, copy); }, () => { endCopyTasks(s); }); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).

@@ -1,5 +1,5 @@
 // 20.11.2026 the ⋯ beside each company in the profile menu (owner: "ein Drei-Punkte-Menü ... neben der Firma ... wie
-// Account-Einstellung"): the menu model (src/ui/settings/company-actions.ts) – the open company's account pages, Export…,
+// Account-Einstellung"): the menu model (src/ui/settings/company-actions.ts) – the open company's name and logo, Export…,
 // then (CEO 17.12.2026: no Leave or Delete by role) one "Delete…", also for the only company – and its wiring in
 // shell/ProfileMenu.tsx and lib/popover.tsx (sources: a .tsx file cannot run under node --test). Settings has no
 // companies group any more: the profile menu is the one place. Stanislaus 21.12.2026: Delete… asks from this
@@ -20,17 +20,17 @@ const entry = (extra: Partial<CompanyEntry>): CompanyEntry => ({ id: 'company-2'
 const actions = (rows: ReturnType<typeof companyMenu>) => rows.map((row) => row.action);
 const OPTS = { canExport: true };
 
-test('the company open here: its account pages, Export…, then Delete… – whatever its role or links', () => {
-  assert.deepEqual(actions(companyMenu(entry({ current: true }), OPTS)), ['profile', 'devices', 'models', 'export', 'delete']);
-  assert.deepEqual(actions(companyMenu(entry({ current: true, linkedPcs: [{ name: 'Tower', online: false }] }), OPTS)), ['profile', 'devices', 'models', 'export', 'delete']);
-  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false })), ['profile', 'devices', 'models', 'delete'], 'no folder picker: no Export…');
+test('the company open here: only its actions, Export… and Delete… – whatever its role or links', () => {
+  assert.deepEqual(actions(companyMenu(entry({ current: true }), OPTS)), ['export', 'delete']);
+  assert.deepEqual(actions(companyMenu(entry({ current: true, linkedPcs: [{ name: 'Tower', online: false }] }), OPTS)), ['export', 'delete']);
+  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false })), ['delete'], 'no folder picker: no Export…');
 });
 
 test('27.12.2026 – the open company: its name and logo first, with the right to them; a phone app that cannot leave has no Delete…', () => {
   const open = companyMenu(entry({ current: true }), { canExport: true, canEdit: true });
-  assert.deepEqual(actions(open), ['edit', 'profile', 'devices', 'models', 'export', 'delete']);
+  assert.deepEqual(actions(open), ['edit', 'export', 'delete']);
   assert.equal(open[0]!.label, 'Name and logo…');
-  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false, canEdit: true, canDelete: false })), ['edit', 'profile', 'devices', 'models']);
+  assert.deepEqual(actions(companyMenu(entry({ current: true }), { canExport: false, canEdit: true, canDelete: false })), ['edit']);
   assert.deepEqual(actions(companyMenu(entry({ current: false }), { canExport: false, canEdit: true })), ['delete'], 'another company is renamed in its own window');
   assert.deepEqual(companyMenu(entry({ current: false }), { canExport: false, canDelete: false }), [], 'nothing to offer: no ⋯');
 });
@@ -62,7 +62,8 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
-  assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else does\.remove\(\);/, 'account pages that exist, no new settings');
+  assert.match(menu, /if \(action === 'edit'\) does\.edit\(\);\n\s*else if \(action === 'export'\) does\.export\(\);\n\s*else if \(action === 'delete'\) does\.remove\(\);/, 'only actions on the company');
+  assert.match(menu, /label: 'Settings'[^\n]*onSelect: \(\) => go\.settings\(\)/, 'the PC’s Settings entry stays');
   assert.match(menu, /edit: \(\) => setEditing\(editor\), export: \(\) => void exportCompany\(acting\), remove: \(\) => void deleteCompany\(acting\),/);
   assert.match(menu, /<CompanyPanel editor=\{editor\} open=\{editing === editor\} onClose=\{\(\) => setEditing\(null\)\} \/>/);
   assert.match(menu, /const questionFor = \(entry: CompanyEntry\) => deleteQuestion\(entry, companies\.value\.filter\(\(other\) => other\.id !== entry\.id\)\);/);
@@ -80,8 +81,8 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
 test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once the app can leave; the app does it', () => {
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.match(menu, /canDelete: nativeCan\('leave'\),/, 'an older app has no Delete… (it would not understand the message)');
-  assert.match(menu, /\.\.\.\(phoneRows\(company\)\.length \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing\)/);
+  assert.match(menu, /\.\.\.\(phoneRows\(company, canEdit\)\.length \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
+  assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing, !!editor\)/);
   assert.match(menu, /remove: \(\) => void deletePhoneCompany\(phoneActing\),/);
   // 27.12.2026: the phone's ⋯ offers for the open company what the PC's does – the same rows and rights; its export goes to
   // the PC's Downloads folder, not offered for a company that lives on the phone.

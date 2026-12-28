@@ -5,6 +5,8 @@
 // SCREENSHOTS=<dir> keeps them. Owns: that the bubble is really there and answers a click; never checks what a task does.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -73,4 +75,42 @@ test('the bubble: dot with the mark, a tap opens the panel, Close puts it away',
   while (await win.evaluate((w) => w.isVisible()) && Date.now() < gone) await main.waitForTimeout(100);
   assert.equal(await win.evaluate((w) => w.isVisible()), false, "the dot's × puts the bubble away");
   assert.equal(await win.evaluate((w) => w.isDestroyed()), false, 'its window stays for the next time');
+
+  // Even hidden: Settings finds the page by name, and its start opens the same field as the shortcut.
+  await (await app.browserWindow(main)).evaluate(w => w.setContentSize(1280, 860));
+  // A fresh profile is still in setup, which hides the sidebar (and its Settings search).
+  const info = await runtimeInfo(profile);
+  const rpc = await connect(info.port, info.token, 'cli');
+  try { await rpc.call('settings.update', { onboarding: { step: 'done' } }); }
+  finally { rpc.close(); }
+  await main.locator('.rail').waitFor();
+  await main.evaluate(() => { location.hash = '#/settings'; });
+  await main.getByRole('button', { name: 'Search settings', exact: true }).click();
+  const search = main.locator('.frame-header-search');
+  await search.fill('Moonwalk');
+  await main.locator('.settings-nav-item').filter({ hasText: 'Moonwalk' }).click();
+  await main.locator('#settings-moonwalk').waitFor();
+  await search.fill('');
+  await search.press('Escape');
+  await main.getByText('Keyboard shortcut', { exact: true }).waitFor();
+  for (const theme of ['light', 'dark']) {
+    await main.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await main.waitForTimeout(300);
+    await main.screenshot({ path: path.join(process.env.MOON_PICTURES || shots, 'settings-1280-' + theme + '.png') });
+  }
+  await main.getByRole('button', { name: 'Open Moonwalk' }).click();
+  const by = Date.now() + 20_000;
+  let quick;
+  while (!quick && Date.now() < by) {
+    quick = app.windows().find(w => w.url().startsWith('wf-file://moon'));
+    if (!quick) await main.waitForTimeout(100);
+  }
+  assert.ok(quick, 'the quick start opens even with the dot hidden');
+  const field = quick.getByRole('textbox', { name: 'Job for Moonwalk' });
+  await field.fill('Read the page');
+  await field.press('Enter');
+  // No model in this test: either way, the request and its answer travel over the real private protocol.
+  await quick.locator('#error:not([hidden]), #stop:not([hidden]), #order:not(:empty)').first().waitFor();
+  assert.doesNotMatch(await quick.locator('#error').textContent(), /failed to fetch/i);
+  assert.equal(await win.evaluate(w => w.isVisible()), false, 'the bubble stays hidden');
 });

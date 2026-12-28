@@ -99,6 +99,18 @@ const EVENTS = new Proxy({}, { get: () => () => undefined }) as LiveVoiceEvents;
 
 const gptLive = (listed: string[]): EngineCandidate => engineCandidates({ accounts: [KEY], realtime: 'auto', mayBill: () => true, liveOn: () => 0, listed: () => listed }).find((one) => one.offer.id === 'gpt-live')!;
 
+test('API video pins the priced model only on explicit selection, never on a plan fallback', () => {
+  const input = { accounts: [KEY], realtime: 'auto' as const, mayBill: () => true, liveOn: () => 0, listed: () => [NEWER], apiVideo: true };
+  const pick = (engine: 'codex-live' | 'gpt-live', allowed = true) => engineCandidates({ ...input, pick: engine, mayBill: () => allowed }).find((one) => one.offer.id === 'gpt-live')!;
+  assert.equal(pick('codex-live').model, NEWER);
+  assert.ok(!pick('codex-live').apiVideo);
+  assert.ok(!pick('gpt-live', false).apiVideo);
+  const video = pick('gpt-live');
+  assert.equal(video.apiVideo, true);
+  assert.equal(video.model, GPT_LIVE_MODEL);
+  assert.match(video.offer.label, /video/i);
+});
+
 function gptLiveOpens(statusOf: (model: string) => number) {
   const asked: string[] = [];
   const fetch: LiveFetch = async (_url, init) => {

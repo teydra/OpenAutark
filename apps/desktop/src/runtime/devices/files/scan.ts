@@ -10,7 +10,7 @@
 // Owns: the walk, the look, the guard, the cap and the file hash. Never: writes, deletes or decides what travels.
 
 import { createHash } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, lstatSync, statSync } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fold } from '../basics.ts';
@@ -58,6 +58,14 @@ export function rootId(root: string): string | undefined {
   }
 }
 
+/** Only a missing path means absence. An inaccessible one must not count as a removal or an empty folder. */
+export async function statIfHere(file: string) {
+  return lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    return undefined;
+  });
+}
+
 /** Whether a path stays inside `root` with no link or junction on the way to it (the folders are asked once per guard). */
 export class Guard {
   readonly root: string;
@@ -65,7 +73,11 @@ export class Guard {
   private real?: Promise<string>;
   private readonly dirs = new Map<string, Promise<boolean>>();
 
-  constructor(root: string, tree: Tree) {
+  /** A caller that must know whether a pass was complete needs errors apart from deliberate skips. */
+  private readonly strict: boolean;
+
+  constructor(root: string, tree: Tree, strict = false) {
+    this.strict = strict;
     this.root = root;
     this.tree = tree;
   }
@@ -75,14 +87,33 @@ export class Guard {
     if (!this.tree.carries(rel)) return Promise.resolve(false);
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
     let known = this.dirs.get(dir);
-    if (!known) this.dirs.set(dir, (known = this.folder(dir).catch(() => false)));
+    if (!known) this.dirs.set(dir, (known = this.strict ? this.folder(dir) : this.folder(dir).catch(() => false)));
     return known;
+  }
+
+  /** A named event can be the last thing before shutdown. Only for a notice we
+   * persist: sample metadata now, without reading bytes or following links. The
+   * normal guarded pass still has to verify the change before recording it. */
+  atNotice(rel: string) {
+    if (!this.tree.carries(rel)) return;
+    try {
+      let file = this.root;
+      for (const part of rel.split('/')) {
+        const parent = lstatSync(file, { throwIfNoEntry: false });
+        if (!parent) return file === this.root ? undefined : 'gone' as const;
+        if (!parent.isDirectory()) return;
+        file = path.join(file, part);
+      }
+      const info = lstatSync(file, { throwIfNoEntry: false });
+      if (!info) return 'gone' as const;
+      if (info.isFile()) return { size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs };
+    } catch { /* inaccessible is not missing */ }
   }
 
   private async folder(dir: string): Promise<boolean> {
     for (let rel = dir; ; rel = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '') {
       const abs = rel ? path.join(this.root, ...rel.split('/')) : this.root;
-      const info = await lstat(abs).catch(() => undefined);
+      const info = this.strict ? await statIfHere(abs) : await lstat(abs).catch(() => undefined);
       if (!info) { if (!rel) return false; continue; } // not there yet: the folder above decides
       if (rel && !info.isDirectory()) return false; // a link, a junction or a file on the way
       const [here, top] = await Promise.all([realpath(abs), (this.real ??= realpath(this.root))]);
@@ -92,17 +123,19 @@ export class Guard {
 }
 
 /** Every file below `root` the tree carries (links are not followed, folders it does not carry not entered), at most `max`. */
-export async function walk(root: string, tree: Tree, max = MAX_FILES): Promise<string[]> {
+export async function walk(root: string, tree: Tree, max = MAX_FILES, incomplete?: () => void): Promise<string[]> {
   const out: string[] = [];
   const queue = [''];
   while (queue.length && out.length < max) {
     const dir = queue.pop()!;
-    for (const entry of await readdir(dir ? path.join(root, ...dir.split('/')) : root, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await readdir(dir ? path.join(root, ...dir.split('/')) : root, { withFileTypes: true }).catch(() => { incomplete?.(); return []; })) {
       const rel = dir ? `${dir}/${entry.name}` : entry.name;
       if (!tree.carries(rel)) continue;
-      if (entry.isDirectory()) queue.push(rel); else if (entry.isFile() && out.length < max) out.push(rel);
+      if (entry.isDirectory()) queue.push(rel);
+      else if (entry.isFile()) { if (out.length < max) out.push(rel); else incomplete?.(); }
     }
   }
+  if (queue.length) incomplete?.();
   return out;
 }
 
@@ -113,14 +146,8 @@ export async function walk(root: string, tree: Tree, max = MAX_FILES): Promise<s
 export async function look(root: string, rel: string, old: Seen | undefined, guard: Guard): Promise<Look> {
   const file = inside(root, rel, guard.tree);
   if (!file) return 'skip';
-  let info;
-  try {
-    info = await lstat(file);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException)?.code;
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
-    return await guard.ok(rel) ? 'gone' : 'skip';
-  }
+  const info = await statIfHere(file);
+  if (!info) return await guard.ok(rel) ? 'gone' : 'skip';
   const max = guard.tree.maxBytes;
   if (!info.isFile() || (max !== undefined && info.size > max) || !await guard.ok(rel)) return 'skip';
   if (old && old.size === info.size && old.mtime === info.mtimeMs && (old.ctime ?? info.ctimeMs) === info.ctimeMs) return old;

@@ -265,3 +265,87 @@ test('an agent that was in a private call shows a colleague that it works, never
   keepHeard(f.h.db, JSON.stringify({ meeting: 'restricted', source: 'phone' }), [{ kind: 'agent', member_id: 'ag_mia' }], 1);
   assert.deepEqual(seen(), [{ agentId: 'ag_mia', runId: 'run_a', note: '', startedAt: 1, chats: [mine.id] }]);
 });
+
+test('without a worker update, only the action category and job name help the model, not the command or thought', async () => {
+  const f = setup();
+  f.work('run_a', { step: 'SECRET_STEP', thinking: true });
+  f.item('run_a', 'tool_call', 'files.read', { args: { path: 'SECRET_FILE' } });
+  f.item('run_a', 'tool_result', 'files.read', { output: 'SECRET_OUTPUT' });
+  f.jobs({ show: 'stage', stage: 'Checking the form' });
+  assert.equal(await f.look(), true);
+  assert.match(f.asked[0]!.prompt, /Recent action: reading a file/);
+  assert.doesNotMatch(f.asked[0]!.prompt, /SECRET/);
+  assert.deepEqual(f.glance('run_a'), [{ chatId: f.chat.id, stage: 'Checking the form' }]);
+});
+
+function splitWork() {
+  const f = setup();
+  const splits = ['done', 'running', 'running', 'failed', 'stopped'].map((status, i) => ({ id: 'spl_' + i, status, title: 'SECRET_SIBLING' }));
+  const group = { id: 'sgr_a', parentRunId: 'run_ended', startedAt: f.h.clock.now() - 3 * MIN, splits };
+  f.s.splits = { list: ({ groupId }: { groupId?: string }) => groupId === group.id ? [group] : [] } as never;
+  for (const i of [1, 2]) f.work('run_' + i, {
+    split: { id: splits[i]!.id, idx: i + 1, of: splits.length, groupId: group.id, parentRunId: group.parentRunId, title: 'Mobile form' },
+  }, 1000);
+  return { ...f, group };
+}
+
+test('after the parent turn, one group count follows the surviving worker during the model pause', async () => {
+  const f = splitWork();
+  f.jobs({ show: 'count', done: 1, total: 5, unit: 'pages' }, { show: 'stage', stage: 'Testing the form' });
+  assert.equal(await f.look(), true, 'the group is old enough even when its current workers just started');
+  const prompt = f.asked[0]!.prompt;
+  assert.equal(prompt.match(/Counted:/g)?.length, 1);
+  assert.match(prompt, /Counted: 1 of 5 parts done in the whole group/);
+  assert.doesNotMatch(prompt, /SECRET_SIBLING/);
+  const line = { chatId: f.chat.id, scope: 'group', done: 1, total: 5, unit: 'parts' };
+  assert.deepEqual(f.glance('run_1'), [line]);
+  assert.deepEqual(f.glance('run_2'), [{ chatId: f.chat.id, stage: 'Testing the form' }]);
+  f.live.drop('run_1');
+  f.group.splits[1]!.status = 'done';
+  f.h.clock.advance(15_000);
+  assert.equal(await f.look(), false);
+  assert.equal(f.asked.length, 1);
+  assert.deepEqual(f.glance('run_2'), [{ ...line, done: 2, stage: 'Testing the form' }]);
+});
+
+test('the helper may choose words over a group count; another look respects the choice', async () => {
+  const f = splitWork();
+  f.jobs({ show: 'stage', stage: 'Testing the form' });
+  await f.look();
+  await f.look();
+  assert.deepEqual(f.glance('run_1'), [{ chatId: f.chat.id, stage: 'Testing the form' }]);
+  assert.equal(f.glance('run_2'), undefined);
+});
+
+test('a task tally alone is news and stays current, without requiring a second helper call', async () => {
+  const f = setup();
+  const root = f.h.tasks.create({ kind: 'quest', title: 'Website', assigneeKind: 'agent', assigneeId: 'ag_mia', createdBy: 'human' });
+  for (const title of ['Home', 'Prices']) f.h.tasks.create({ parentId: root.id, title, assigneeKind: 'agent', assigneeId: 'ag_mia', createdBy: 'human' });
+  f.work('run_a', { taskId: root.id });
+  f.jobs({ show: 'count', done: 0, total: 2, unit: 'to-dos' });
+  assert.equal(await f.look(), true);
+  assert.match(f.asked[0]!.prompt, /Counted: 0 of 2 to-dos done/);
+  f.h.tasks.create({ parentId: root.id, title: 'Contact', assigneeKind: 'agent', assigneeId: 'ag_mia', createdBy: 'human' });
+  assert.equal(await f.look(), false);
+  assert.deepEqual(f.glance('run_a'), [{ chatId: f.chat.id, done: 0, total: 3, unit: 'to-dos' }]);
+});
+
+test('a late helper chooses the form but cannot put an old count on the current worker', async () => {
+  const f = splitWork();
+  f.answers(() => {
+    f.live.drop('run_1');
+    f.group.splits[1]!.status = 'done';
+    return { jobs: [{ job: 'J1', show: 'count', done: 1, total: 5, stage: 'Writing text' }] };
+  });
+  assert.equal(await f.look(), true);
+  assert.deepEqual(f.glance('run_2'), [{ chatId: f.chat.id, scope: 'group', done: 2, total: 5, unit: 'parts' }]);
+});
+
+test('if the helper fails, an app tally still works and no new request is sent in the failure pause', async () => {
+  const f = splitWork();
+  f.answers(() => { throw new Error('timeout'); });
+  assert.equal(await f.look(), false);
+  assert.deepEqual(f.glance('run_1'), [{ chatId: f.chat.id, scope: 'group', done: 1, total: 5, unit: 'parts' }]);
+  assert.equal(await f.look(), false);
+  assert.equal(f.asked.length, 1);
+});

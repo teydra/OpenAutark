@@ -1,5 +1,5 @@
 // The chosen videos on the live voice's line (ui/chat/call/voice-sight.ts): nothing leaves before an agent sees someone, an
-// empty choice ends it, a renewed connection goes on, and only the person's ChatGPT plan gets any.
+// empty choice ends it, a renewed connection goes on, and paid video needs explicit selection.
 // Owns: these assertions only. Never: a real connection, canvas or voice.
 
 import { test, type TestContext } from 'node:test';
@@ -32,8 +32,8 @@ Object.assign(globalThis, {
 });
 
 let seq = 0;
-const pcSays = (shares: Array<Partial<CallShare>>, engine: VoiceEngineId = 'codex-live') =>
-  putLive({ callId: CALL, conversationId: CHAT, state: 'running', startedAt: 0, scope: 'chat', agents: [], people: [], caption: [], seq: ++seq, shares, voice: { engine } } as unknown as CallLiveState);
+const pcSays = (shares: Array<Partial<CallShare>>, engine: VoiceEngineId = 'codex-live', apiVideo = false, voiceFocus?: CallLiveState['voiceFocus']) =>
+  putLive({ callId: CALL, conversationId: CHAT, state: 'running', startedAt: 0, scope: 'chat', agents: [], people: [], caption: [], seq: ++seq, shares, voiceFocus, voice: { engine, model: 'gpt-live-1.2', apiVideo } } as unknown as CallLiveState);
 const mia = (...seenBy: string[]) => ({ device: 'mia', name: 'Mia', kind: 'screen' as const, person: 'per_mia', ...(seenBy.length ? { seenBy } : {}) });
 const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
@@ -82,7 +82,7 @@ test('nothing goes out until an agent sees someone; then their picture with two 
   await flush();
   assert.equal(l.sent.at(-1), null);
   assert.equal(tracks[0].live, false);
-  assert.deepEqual(told[1], { callId: CALL, videos: 0, sent: { frames: 9, keyframes: 2, kB: 20, codec: 'video/H264' } });
+  assert.deepEqual(told[1], { callId: CALL, revision: undefined, check: told[0]['check'], videos: 0, sent: { frames: 9, keyframes: 2, kB: 20, codec: 'video/H264' } });
 });
 
 test('a renewed connection goes on with the same picture; a line the provider refused gets none', async (t) => {
@@ -93,10 +93,11 @@ test('a renewed connection goes on with the same picture; a line the provider re
   await flush();
   sight.use(sight.line(second.pc), ANSWER);
   await flush();
-  assert.deepEqual([first.sent.length, second.sent], [1, [tracks[0]]]);
+  assert.deepEqual([first.sent, second.sent], [[tracks[0], null], [tracks[1]]]);
+  assert.deepEqual(tracks.map((t) => t.live), [false, true]);
   sight.use(sight.line(third.pc), 'v=0\r\nm=audio 9 X 111\r\nm=video 0 X 0\r\na=inactive\r\n');
   await flush();
-  assert.deepEqual([third.sent, tracks[0].live], [[], false]);
+  assert.deepEqual([third.sent, tracks[1].live], [[], false]);
 });
 
 test('a call that ran without a line for a while sends again once a connection has one', async (t) => {
@@ -111,13 +112,29 @@ test('a call that ran without a line for a while sends again once a connection h
   assert.equal(second.sent.length, 1);
 });
 
-test("OpenAI's own API gets no video, whoever is seen", async (t) => {
+test("OpenAI's own API gets no video without explicit opt-in even on a negotiated line", async (t) => {
   const { sight, told } = start(t);
   const l = line();
   pcSays([mia('Ava')], 'gpt-live');
   sight.use(sight.line(l.pc), ANSWER);
   await flush();
   assert.deepEqual([l.sent, told], [[], []]);
+});
+
+test('explicit API video follows the selected feed; stopping does not substitute another agent’s choice', async (t) => {
+  const { sight, told } = start(t);
+  const l = line();
+  pcSays([mia()], 'gpt-live', true, { revision: 'one', tile: { kind: 'screen', name: 'Mia', from: 'mia' } });
+  sight.use(sight.line(l.pc), ANSWER);
+  await flush();
+  assert.equal(l.sent.length, 1);
+  assert.equal(told[0]['revision'], 'one');
+  pcSays([mia('Ava')], 'gpt-live', true, { revision: 'two' });
+  await flush();
+  assert.deepEqual(l.sent, [tracks[0], null]);
+  assert.equal(told[1]['revision'], 'one');
+  assert.equal(told[1]['check'], told[0]['check']);
+  assert.equal(tracks[0].live, false);
 });
 
 test('takesVideo reads the answer\'s video line only', () => {

@@ -174,7 +174,7 @@ with TemporaryDirectory() as out:
     sources = [here / "ConsentReattachTest.java", app / "UpdatePhoneGate.java", app / "AgentsRule.java",
                app / "relay/Json.java", app / "relay/PageLink.java"]
     sources.extend(phone / (name + ".java") for name in
-                   ("UseLink", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
+                   ("UseLink", "UseState", "UseConsent", "ConsentRule", "StepThread", "StepDeadline", "StepOrder"))
     for name, body in stubs.items():
         qualified, _, base = name.partition(" extends ")
         namespace, _, cls = qualified.rpartition(".")

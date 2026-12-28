@@ -98,7 +98,9 @@ async function makePc(lan: Lan, name: string, n: number): Promise<Pc> {
   h.org.add(agent('ag_mara', 'Mara', {}));
   Object.assign(h.services, { numbers, devices: mesh });
   const pc: Pc = { h, address, id: identity.deviceId, mesh, numbers, timers, down: false, offlines: 0 };
-  const sync = startSync({ s: h.services, mesh });
+  const phases: string[] = [];
+  const sync = startSync({ s: h.services, mesh, lap: name => phases.push(name) });
+  assert.deepEqual(phases, ['prepare', 'tables', 'deletions', 'listeners', 'firstLook', 'wakes', 'lists', 'links']);
   pc.core = sync.core;
   h.scheduler.start();
   stops.push(() => { sync.stop(); mesh.close(); });

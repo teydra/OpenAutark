@@ -34,6 +34,20 @@ test('a phone another PC holds, a connected one and a removed one are not called
   assert.doesNotMatch(await said(lister(), context(devices)), /offline/);
 });
 
+test('the app on another PC has a route even without local adb, but its numbers stay here', async () => {
+  const linux = { ...pc('Phone Linux', ['dev_a']), n: 9 };
+  const devices = [phone('dev_a', 'One', 'offline', 5), linux];
+  for (const available of [true, false]) {
+    const body = await said(lister([], available), context(devices));
+    assert.match(body, /One · dev_a · Autark app on Phone Linux .*phone\.connect \{phone: 5, device: 9\}/);
+    assert.doesNotMatch(body, /offline|No phone is connected/);
+  }
+  assert.doesNotMatch(await said(lister(), context(devices, 'dev_other')), /phone\.connect|5|9/);
+  assert.doesNotMatch(await said(lister(), context([{ ...devices[0], status: 'revoked' }, linux])), /Phone Linux/);
+  assert.doesNotMatch(await said(lister(), context([devices[0], { ...linux, status: 'offline' }])), /Phone Linux/);
+  assert.doesNotMatch(await said(lister([{ serial: 'dev_a', state: 'device', transport: 'autark-app' }]), context(devices)), /Phone Linux/);
+});
+
 test('every phone says whether adb reaches it, and a repair that did not help is told', async () => {
   const devices = [
     { serial: 'dev_a', state: 'device', transport: 'autark-app', model: 'One', adb: 'up' }, { serial: 'dev_b', state: 'device', transport: 'autark-app', adb: 'off' },

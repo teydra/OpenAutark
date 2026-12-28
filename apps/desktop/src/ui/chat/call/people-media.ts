@@ -1,4 +1,4 @@
-// Four fixed transceivers: microphone, agent voice, camera and screen.
+// Four fixed transceivers: microphone, agent voice (or a guest’s tab), camera and screen.
 // Owns: the four send/receive slots of a peer connection and their track swaps. Never: negotiates (people-audio.ts) or decides what goes on a slot (people-call.ts).
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 
@@ -23,6 +23,8 @@ export interface SlotPeer {
 /** What this window sends beside its microphone, on one connection. */
 export interface Outgoing {
   voice: MediaStreamTrack | null;
+  /** A guest has no agent voice. Only toward an opted-in receiver, this slot can accompany its screen instead. */
+  tabSound?: boolean;
   /** `size`, `cap`: of a track that does not know its size, or that needs other caps than its kind's (an agent's picture). */
   video: { kind: CallShareKind; track: MediaStreamTrack; size?: { width: number; height: number }; cap?: VideoCap } | null;
   /** Only alongside a screen, on links that support both pictures. */
@@ -32,6 +34,7 @@ export interface Outgoing {
 /** What one peer sends beside its microphone. `voiced`: it carries the agents' live voice now. */
 export interface PeerMedia {
   voice?: MediaStream;
+  tabSound?: MediaStream;
   voiced: boolean;
   video?: { kind: CallShareKind; stream: MediaStream };
   extraCamera?: PeerMedia['video'];
@@ -79,6 +82,7 @@ export class PeerSlots {
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
+  private tabOn = false;
   private large = false;
   private cameraCap: VideoCap | undefined; // undefined: this track has not taken its size yet
   private closed = false;
@@ -135,7 +139,8 @@ export class PeerSlots {
     const unwanted = (track: MediaStreamTrack | null, wanted: MediaStreamTrack | null) =>
       !!track && track !== wanted && track.readyState !== 'ended';
     return {
-      voice: !!voice && voice === this.sent.voice,
+      voice: !this.out.tabSound && !!voice && voice === this.sent.voice,
+      tabSound: !!this.out.tabSound && !!voice && voice === this.sent.voice && !!screen && screen === this.sent.screen,
       screen: !!screen && screen === this.sent.screen,
       camera: !!camera && camera === this.sent.camera,
       unwanted: unwanted(this.sent.camera, camera) || unwanted(this.sent.screen, screen) || unwanted(this.sent.voice, voice),
@@ -148,8 +153,10 @@ export class PeerSlots {
     this.queue = this.queue.then(async () => {
       const { voice, video } = this.out;
       const tracks = { voice, camera: this.outgoingCamera?.track ?? null, screen: video?.kind === 'screen' ? video.track : null };
-      for (const kind of ['voice', 'camera', 'screen'] as const) {
-        const track = tracks[kind];
+      // Only attach a tab's sound after its screen is on this very link.
+      const tab = this.out.tabSound;
+      for (const kind of (tab ? ['screen', 'voice', 'camera'] as const : ['voice', 'camera', 'screen'] as const)) {
+        const track = tab && kind === 'voice' && (!tracks.screen || this.sent.screen !== tracks.screen || this.out.voice !== voice) ? null : tracks[kind];
         const slot = this[kind];
         if (this.sent[kind] === track || !slot?.sender.replaceTrack) continue;
         // A refused swap must not skip a stop on another slot.
@@ -229,7 +236,8 @@ export class PeerSlots {
   /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */
   got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
-  select(value: 'camera' | 'screen' | 'both' | 'off', voiceOn: boolean): void {
+  select(value: 'camera' | 'screen' | 'both' | 'off', voiceOn: boolean, tabOn = false): void {
+    this.tabOn = tabOn;
     this.selected = value;
     this.voiceOn = voiceOn;
   }
@@ -242,6 +250,7 @@ export class PeerSlots {
     return {
       ...(voice ? { voice } : {}),
       voiced: !!voice,
+      ...(this.tabOn && kind === 'screen' && this.heard.screen && this.heard.voice ? { tabSound: this.heard.voice } : {}),
       ...(video && kind ? { video: { kind, stream: video } } : {}),
       ...(this.selected === 'both' && camera ? { extraCamera: { kind: 'camera' as const, stream: camera } } : {}),
     };

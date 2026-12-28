@@ -6,7 +6,8 @@
 
 import '../../../shared/api/methods-rpc.ts';
 import type { RpcMethodInfo, RpcMethodList } from '../../../shared/api/methods-rpc.ts';
-import type { CallRule, HandlerTable } from '../table.ts';
+import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { scopeDenial, type CallRule, type HandlerTable } from '../table.ts';
 import type { RpcNeed } from '../../security/rpc-needs.ts';
 import { PAGES_MAY } from '../../security/page-calls.ts';
 import { pluginHas } from '../../security/plugin-calls.ts';
@@ -22,11 +23,11 @@ function whoOf(rule: CallRule, need: RpcNeed | undefined): Pick<RpcMethodInfo, '
   };
 }
 
-export function methodList(table: HandlerTable, match?: string): RpcMethodList {
+export function methodList(table: HandlerTable, match?: string, scope?: ClientScope): RpcMethodList {
   const wanted = match?.trim().toLowerCase();
   const methods = table.methods().flatMap((name): RpcMethodInfo[] => {
     const entry = table.get(name);
-    if (!entry) return [];
+    if (!entry || (scope && entry.rule.desktopOnly && scopeDenial(entry.rule, scope))) return [];
     const params = entry.params ?? PERSON_ONLY;
     if (wanted && !name.toLowerCase().includes(wanted) && !String(params.description ?? '').toLowerCase().includes(wanted)) return [];
     return [{ name, params, ...whoOf(entry.rule, table.needOf(name)), ...(PAGES_MAY.has(name) ? { page: true as const } : {}), ...(pluginHas(name) ? { plugin: true as const } : {}) }];
@@ -41,5 +42,5 @@ export function register(table: HandlerTable): void {
       type: 'object', description: 'Every method with its params. `match`: only names or descriptions holding this text.',
       properties: { match: { type: ['string', 'null'], maxLength: 100 } }, additionalProperties: false,
     },
-  }, (params) => methodList(table, typeof params?.match === 'string' ? params.match : undefined));
+  }, (params, ctx) => methodList(table, typeof params?.match === 'string' ? params.match : undefined, ctx.scope));
 }

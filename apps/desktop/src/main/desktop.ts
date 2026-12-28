@@ -34,7 +34,7 @@ import { PREVIEW_ORIGIN } from './media-preview-routes.ts';
 import { callWindows } from './call-windows.ts';
 import { pluginLooks } from './plugin-look-window.ts';
 import { PdfPrinter, PRINT_ORIGIN } from './print-pdf.ts';
-import { homeWait } from './home-wait.ts';
+import { companySeen, homeWait } from './home-wait.ts';
 import { HostServices } from './host-services.ts';
 import { installQuietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
@@ -156,7 +156,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onOpen: () => appWindow?.show(),
     onQuit: () => stop.requestStop(),
     onStopWork: () => { void workStop.stop(); },
-    onResumeWork: () => { void workStop.resume(); }, onBubble: show => bubble.show(show), // 19.11.2026: Show/Hide bubble
+    onResumeWork: () => { void workStop.resume(); }, onMoonwalk: () => bubble.handle('moonwalk'), onBubble: show => bubble.show(show), // 19.11.2026: Show/Hide bubble
   });
   let badge = 0;
   /** B-072: another company (07.12.2026: every one, once there are several) names itself in the window title and the tray tooltip ("Autark – <label>"). */
@@ -339,7 +339,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- window
   const users = localUsersWindow(hiddenElectron, { enabled: LOCAL_USERS_ON, testMode, companies, link, preload: paths.localUsersPreload, controller: () => localUsersController(link.rpc) });
   const mainWindow = new MainWindow({
-    paths, title: title(), localUsers: !!users,
+    paths, title: title(), localUsers: !!users, company: () => companySeen(paths.data),
     closing: () => stop.closing(), ending: () => stop.startAgain(true, true),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
@@ -431,7 +431,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
   const bubble: BubbleWiring = wireBubble({ BrowserWindow, session, screen, globalShortcut, nativeImage }, {
-    rpc: link.rpc, capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'), hey: { on: () => platform === 'win32' && settings.current?.voice?.hey === true, locked: () => !/^(active|idle)$/.test(powerMonitor.getSystemIdleState(1)), net: () => readFileSync(paths.heyNet) },
+    rpc: link.rpc, followMoon: take => link.rpc.on('moonwalk.state', take), capture, window: mainWindow, renderer, tray, closing: () => stop.closing(), log: line => log.line(line), loaderCss: () => readFileSync(paths.loaderCss, 'utf8'), hey: { on: () => platform === 'win32' && settings.current?.voice?.hey === true, locked: () => !/^(active|idle)$/.test(powerMonitor.getSystemIdleState(1)), net: () => readFileSync(paths.heyNet) },
     file: testMode ? path.join(paths.data, 'float-bar.json') : bubblePlaceFile(app.getPath('appData'), productName, app.isPackaged), // 18.12.2026: one place per person, as there is one bubble
     oldFile: path.join(companies?.first ?? paths.data, 'float-bar.json'), // the one from before
     lock: { platform, home: os.homedir(), product: productName, packaged: app.isPackaged }, first: !company, wayland, unseen: onOwnScreen(), testMode,

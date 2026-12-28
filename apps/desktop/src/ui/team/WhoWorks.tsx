@@ -5,6 +5,7 @@
 // A line opens its task or chat, a name the agent's page; on a phone the view closes first, on a wide window it stays beside.
 // An agent's parts fold into one line under it; one that waits for the person stands above that line. Its commands and cloud jobs (lib/agent-jobs.ts) stand there too, also after its
 // turn has ended: put a job into `agentJobs` and it has its row here, give `jobDoor` its actions and the row opens them.
+// Under them one line leads to the watches in Tasks, when there are any.
 // The grouping and the counts are who-works.ts; what a run does is chat/live-text.ts, as everywhere.
 // Owns: the entry, the view and its rows. Never: loads runs or jobs, or shows a run or a chat its lists do not hold.
 
@@ -29,6 +30,7 @@ import { openWork } from '../lib/working.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { askOf, isHeld } from '../tasks/asks.ts';
 import { canOpenChat, openTask } from '../tasks/jump.ts';
+import { showWatches, watchCount } from '../tasks/TaskWatches.tsx';
 import { pcLabel } from './runs-on.ts';
 import { countParts, groupWork, heldWord, JOB_TEXT, partsText, QUEUED_TEXT, rests, shortCounts, type AgentWork, type Work } from './who-works.ts';
 
@@ -97,6 +99,7 @@ function Everyone() {
   }, []);
   const work = workNow();
   const now = Math.max(clock, ...activity.value.map((run) => run.startedAt));
+  const watches = watchCount();
   const list = (title: string, agents: AgentWork[], tone = '') => agents.length > 0 && (
     <section class={`who-group ${tone}`} aria-label={title} key={title}>
       <h3>{title}</h3>
@@ -109,6 +112,11 @@ function Everyone() {
       {list('At work', work.atWork)}
       {list(heldWord(work.held) === 'at a limit' ? 'At a limit' : 'Waiting for AI', work.held)}
       {!everyone(work).length && <p class="empty-state">Nobody is working right now.</p>}
+      {watches > 0 && (
+        <button type="button" class="who-watches" onClick={leaveTo(showWatches)}>
+          <Icon name="clock" size={16} /><span>{watches === 1 ? '1 watch' : `${watches} watches`} in Tasks</span><Icon name="caret-right" size={14} />
+        </button>
+      )}
     </div>
   );
 }

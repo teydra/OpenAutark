@@ -148,6 +148,8 @@ export interface EventMap {
     clear?: boolean;
     /** This device gets no copy (the phone that itself has the call). */
     notDevice?: string;
+    /** Only this device gets it (the phone a person's own Moonwalk job worked on). */
+    onlyDevice?: string;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
@@ -184,6 +186,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'calls.live': // B-081: rings and running calls reach every chat-capable device
     case 'calls.cleared':
     case 'calls.voiceControl': // calls rebuilt P4b: a live voice's stop reaches the device whose media leg holds the call (it checks the callId)
+    case 'calls.startPhoneScreen':
     case 'calls.look': // call.look: only the device it names answers (shared/model/call-share.ts)
       return 'chats';
     case 'media.upserted':

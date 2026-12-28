@@ -10,36 +10,19 @@ import type { CallLog } from '../call-log.ts';
 import { quiet } from '../call-row.ts';
 import { forgetRoom, granted, grantRoom } from './admission.ts';
 import { currentRoom, type Current } from './current.ts';
+import { clearKnocks, entryState, finish, key, pending, type Kind } from './knocks.ts';
 import { dismiss, stopOffers, suggestion } from './offers.ts';
 import { replyQuestion, roomQuestion } from './question.ts';
 
 export { roomSpeech, flushRoomSpeech } from './offers.ts';
 
-type Kind = 'agent' | 'person';
-interface Knock {
-  id: string;
-  kind: Kind;
-  requestId: string;
-  until: number;
-  denied?: true;
-  notify: Set<(answer: RoomAnswer) => void>;
-}
-const queues = new WeakMap<object, Map<string, Map<string, Knock>>>();
-const key = (kind: Kind, id: string) => kind + ':' + id;
 const WAIT = 90_000;
 const refused = (): never => { throw new WorkforceError('forbidden', 'That meeting choice is not available.'); };
-
-function finish(knock: Knock, state: RoomAnswer): void {
-  for (const tell of knock.notify) tell(state);
-  knock.notify.clear();
-}
 
 function clearRoom(s: RuntimeServices, chat: string, call: string): void {
   stopOffers(s, call);
   forgetRoom(s, chat, call);
-  const rooms = queues.get(s), queue = rooms?.get(call);
-  rooms?.delete(call);
-  if (queue) for (const knock of queue.values()) finish(knock, 'denied');
+  clearKnocks(s, call);
 }
 
 export function watchRooms(s: RuntimeServices, log: CallLog): () => void {
@@ -54,20 +37,6 @@ export function watchRooms(s: RuntimeServices, log: CallLog): () => void {
     end(); change(); remove();
     for (const c of log.running()) clearRoom(s, c.conversationId, c.callId);
   };
-}
-
-function pending(s: RuntimeServices, room: Current) {
-  const rooms = queues.get(s) ?? new Map<string, Map<string, Knock>>();
-  queues.set(s, rooms);
-  const queue = rooms.get(room.call) ?? new Map<string, Knock>();
-  rooms.set(room.call, queue);
-  for (const [k, item] of queue) {
-    if (!room.who(item.kind, item.id) || room.entry === 'open' || (!item.denied && item.until <= s.clock.now())) {
-      queue.delete(k);
-      finish(item, 'denied');
-    }
-  }
-  return queue;
 }
 
 function request(s: RuntimeServices, room: Current, kind: Kind, id: string): RoomAnswer {
@@ -85,10 +54,9 @@ function request(s: RuntimeServices, room: Current, kind: Kind, id: string): Roo
 export function topicFor(s: RuntimeServices, chat: string, call: string, person: string, pc?: string): RoomTopic | undefined {
   const room = currentRoom(s, chat, call);
   if (!room?.who('person', person)) return;
-  const queue = pending(s, room), own = queue.get(key('person', person));
-  const inside = room.inside('person', person);
-  const approved = room.entry === 'ask' && (person === room.starter || granted(s, chat, call, 'person', person));
-  const state = inside ? 'inside' : approved ? 'approved' : own ? own.denied ? 'denied' : 'pending' : 'ready';
+  const queue = pending(s, room);
+  const state = entryState(s, room, queue, 'person', person);
+  const inside = state === 'inside';
   if (state !== 'ready') dismiss(s, room, 'person', person);
   const offer = state === 'ready' && suggestion(s, room, 'person', person);
   const question = inside && roomQuestion(s, chat, call, person);

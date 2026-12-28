@@ -128,6 +128,8 @@ export interface PhoneDriver {
    *  still holds on the phone (the app in front, the screen's size and rotation); the bubble lets them through. `dark`: they unlocked the phone, and
    *  it is open under the black cover. */
   gesture?(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<{ dark?: boolean } | void>;
+  /** One step of a Moonwalk job (moon-run.ts): the app finds the thing again, touches it only where it still stands as it was read, and answers with the screen after it. */
+  moon?(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown>;
 }
 
 /** What the layer with the second screens adds (second-screen.ts). */

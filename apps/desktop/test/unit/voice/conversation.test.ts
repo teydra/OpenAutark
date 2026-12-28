@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CALL_LOST, MAX_VOICE_SESSIONS, REPEAT_HINT, SESSIONS_FULL, VoiceSessions, echoOf, speakable } from '../../../src/shared/voice/conversation.ts';
-import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
+import type { ConversationRpc, GuestLine, VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
 import { VoiceTargetChanged } from '../../../src/shared/voice/conversation-parts.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
@@ -32,6 +32,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   const working = new Set<string>();
   const timers: Array<() => void> = [];
   const spoken: string[] = [];
+  const guests: Array<() => GuestLine | undefined> = [];
   const readOut: Array<Record<string, unknown>> = [];
   const states: Array<{ mic: VoiceSessionView | null; error?: string; chats: VoiceSessionEntry[] }> = [];
   let seq = 10;
@@ -77,7 +78,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   const voice = new VoiceSessions({
     rpc,
     publish: (mic, error, chats) => states.push({ mic, error, chats }),
-    speak: (_micId, text) => spoken.push(text),
+    speak: (_micId, text, guest) => { spoken.push(text); guests.push(guest!); },
     silence: () => { silenced += 1; },
     newId: () => `id${++id}`,
     after: (_ms, fn) => { timers.push(fn); return () => { const at = timers.indexOf(fn); if (at >= 0) timers.splice(at, 1); }; },
@@ -102,7 +103,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     emit('message.updated', { id: `line_${fileId}`, conversationId, seq, authorKind: 'human', authorId: 'human', kind: 'text', state: 'final', body: body ?? '', meta: { call: { id: `call_${conversationId}` }, dictation: { fileId, ...(body === undefined ? { failed: true } : {}) } } } as unknown as Message);
   };
   return {
-    voice, sent, addressed, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere, recording,
+    voice, sent, addressed, spoken, guests, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere, recording,
     /** Something that happens while a line is being sent, before the PC's answer to it. */
     whileSending: (fn: (() => void) | undefined) => { sending = fn; },
     /** The reply timers run out now. */
@@ -113,6 +114,75 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     failSend: (error: Error | undefined) => { sendError = error; },
   };
 }
+
+const agentCall = { id: 'call_a', participant: 'agent:ag_ava', name: 'Private name' };
+const agentLine = { id: 'answer', conversationId: 'ch_a', seq: 90, authorId: 'ag_ava', authorKind: 'agent',
+  kind: 'text', state: 'final', silent: false, body: 'See [this](https://private.example).\n~~~ui\nprivate block\n~~~',
+  meta: { call: agentCall } } as Message;
+
+test('only an explicitly addressed final fallback gets guest words, never the local title, speaker or attachments', async () => {
+  const t = setup([], { chat: { chatRef: 'ref' } });
+  const mic = await t.voice.start('ch_a', 'call_a', 'ref');
+  await t.voice.start('ch_b');
+  t.reply('ch_a', 'Local only.', 'final', 'ag_ben');
+  assert.equal(t.guests[0](), undefined);
+  t.emit('message.created', { ...agentLine, state: 'streaming' });
+  assert.equal(t.voice.sessions()[1].queued, undefined);
+  t.emit('message.updated', { ...agentLine, attachments: [{ fileId: 'f', name: 'Private.pdf', mime: 'application/pdf', size: 12 }] });
+  t.emit('message.updated', agentLine);
+  t.voice.spokenDone(mic.id);
+  assert.equal(t.spoken[1], 'Main, Ava: See this.');
+  assert.deepEqual(t.guests[1](), { conversationId: 'ch_a', chatRef: 'ref', roomPublished: undefined, callId: 'call_a', agentId: 'ag_ava', row: 'answer', text: 'See this.' });
+  t.voice.bargeIn(mic.id);
+  assert.equal(t.guests[1](), undefined);
+  assert.equal(t.spoken.length, 2);
+});
+
+test('other calls, silent, non-agent, non-final, live and sensitive lines never cross to guests', async () => {
+  const t = setup([], { chat: { chatRef: 'ref' } });
+  const mic = await t.voice.start('ch_a', 'call_a', 'ref');
+  const cases: Partial<Message>[] = [
+    { meta: {} }, { conversationId: 'ch_elsewhere' }, { state: 'failed' }, { state: 'streaming' },
+    { kind: 'status' }, { kind: 'task' }, { silent: true }, { authorKind: 'system' }, { authorKind: 'human' },
+    { meta: { call: agentCall, chatRef: 'another' } }, { meta: { call: agentCall, level: 'quiet' } },
+    { meta: { call: agentCall, secrets: ['secret-reference'] } }, { body: 'secret://sec_hidden' },
+    { body: 'password: pretend' }, { body: 'me@example.com' },
+    ...[{ id: 'different' }, { participant: 'agent:ag_ava2' }, { participant: 'device:ag_ava' },
+      { voice: 'realtime' as const }, { spoken: true as const }, { relay: true as const }].map((fields) => ({ meta: { call: { ...agentCall, ...fields } } })),
+  ];
+  for (const [i, change] of cases.entries()) {
+    t.emit('message.created', { ...agentLine, id: 'no' + i, ...change });
+    assert.equal(t.guests.at(-1)?.(), undefined, JSON.stringify(change));
+    t.voice.spokenDone(mic.id);
+  }
+  t.voice.stop();
+});
+
+test('a quiet update withdraws a queued line and a Live update cuts the active one', async () => {
+  const t = setup([], { chat: { chatRef: 'ref' } });
+  await t.voice.start('ch_a', 'call_a', 'ref');
+  t.emit('message.created', agentLine);
+  t.emit('message.created', { ...agentLine, id: 'later' });
+  assert.ok(t.guests[0]());
+  t.emit('message.updated', { ...agentLine, id: 'later', silent: true });
+  t.emit('message.updated', { ...agentLine, meta: { call: { ...agentCall, spoken: true } } });
+  assert.equal(t.silenced(), 1);
+  assert.equal(t.guests[0](), undefined);
+  assert.equal(t.spoken.length, 1);
+});
+
+test('a queued reading cannot acquire a call retroactively or survive a new call or Live takeover', async () => {
+  for (const change of ['gain', 'replace', 'live']) {
+    const t = setup([], { chat: { chatRef: 'ref' } });
+    const mic = await t.voice.start('ch_a', change === 'gain' ? 'old' : 'call_a', 'ref');
+    t.reply('ch_a', 'Local.');
+    t.emit('message.created', agentLine);
+    if (change === 'live') t.elsewhere.on = true;
+    else t.voice.called(t.voice.sessions()[0].id, { callId: change === 'gain' ? 'call_a' : 'new', holder: '/device:pc' });
+    t.voice.spokenDone(mic.id);
+    assert.equal(t.guests[1](), undefined);
+  }
+});
 
 test('utterance → transcription → a live message; the reply is read and the microphone listens again', async () => {
   const t = setup(['Wie wird das Wetter?']);

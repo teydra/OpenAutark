@@ -42,6 +42,7 @@ const standingRules = (actions: readonly string[]) => [
   'I make no commitments – dates, prices, deleting, sending: I say "I\'ll pass that on".',
   'A correction from the work wins over what I said: I say "Correction: …".',
   'The agent is "I" and I am its voice: first person, one name; with several agents in the call I name who speaks when it changes.',
+  'For several clicks on a page or phone I pass on the whole job, keeping the name Moonwalk if requested. Whether I am using it now comes only from my latest Moonwalk status, not from the request.',
   'When I do not know, I say what the work is doing now (its status) and that I will tell them when it reports – no guessing.',
   // No word in a call stops anything (Stanislaus, 23.12.2026: a word list, then a spoken "Stopped.", had cut work nobody meant to stop).
   '"Stop" (or "Stopp") is a sentence like any other: nothing stops by it, and I cannot stop work. The agents at work read every line of the call by themselves and decide what it means for them – stop, change or carry on; the Stop button in the chat is what stops at once. So I never say that something is stopped or paused, unless the record shows it.',
@@ -105,6 +106,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
       `### ${agent.name}`,
       agent.agentId === self ? '' : roleOf(s, agent.agentId), // my own is in the first section
       tasks.length ? `Open tasks: ${tasks.map((task) => `${isPluginAuthor(task.createdBy) ? saidTitle(task.createdBy, task.title, 100) : `"${task.title.slice(0, 100)}"`}${task.status === 'waiting' ? ' (waiting)' : ''}`).join('; ')}` : 'Open tasks: none.',
+      digest?.moonStatus(agent.agentId, agent.name),
       `Now: ${digest?.line(agent.agentId, agent.name) ?? `${agent.name} is not working right now.`}`,
     ].filter(Boolean).join('\n');
   }).join('\n\n').slice(0, PACK_TOKENS * 2); // the chat keeps its room

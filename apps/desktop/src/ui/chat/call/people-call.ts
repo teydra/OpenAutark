@@ -22,7 +22,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { can, session } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
 import { choiceNow, devices, goneFrom } from './audio-devices.ts';
-import { soundArrived } from './call-sound.ts';
+import { soundArrived, tabPlaying } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
 import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
@@ -219,6 +219,7 @@ export interface CircleInput {
 export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId, person } = input;
   const players = new Players();
+  const tabs = new Map<string, MediaStream>();
   const phone = handheld();
   const microphone = new ChosenMicrophone((stream) => audio.setMic(stream));
   const key = (peerId: string) => `${callId} ${peerId}`;
@@ -239,12 +240,22 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     },
     media: (peerId, sent) => {
       const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false, seenBy: undefined } : sent;
+      // A guest's tab is a player only: neither speaker detection nor the person's recording/transcript.
+      const tab = input.guests ? sent?.tabSound : undefined;
+      const previous = tabs.get(peerId);
+      if (previous !== tab) {
+        if (tab) tabPlaying(tab, true); // revoke permission to use this microphone's words before playback
+        players.play(`${peerId} tab`, tab ?? null);
+        if (previous) tabPlaying(previous, false);
+        if (tab) tabs.set(peerId, tab); else tabs.delete(peerId);
+      }
       players.play(`${peerId} voice`, media?.voice ?? null); // the agents' voice, in its own element: never part of this person's level
       soundArrived(`${key(peerId)} voice`, media?.voice ? { callId, stream: media.voice } : null);
       seen.media(key(peerId), callId, conversationId, person(peerId), media, { from: from(peerId), name: input.name(peerId) });
     },
     videoCodecs: vp8Codecs,
     large: !phone, both: true,
+    takesTab: () => !!input.guests,
     send: input.send,
     ...(input.side ? { side: input.side } : {}),
   });

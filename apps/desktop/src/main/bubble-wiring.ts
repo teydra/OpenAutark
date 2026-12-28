@@ -9,10 +9,9 @@
 // Owns: the open bubble of this company and the lock it waits for. Never: imports electron values (desktop.ts injects
 // them), draws or moves the bubble (float-bar*.ts) or decides who gets the lock.
 
-import type { BubbleCall, BubbleHandleState, BubbleWhy } from '../shared/api/desktop.ts';
+import type { BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleWhy } from '../shared/api/desktop.ts';
 import { IPC } from '../shared/api/desktop.ts';
 import { BUBBLE_TAKE_MS, bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts';
-import type { FloatBar } from './float-bar.ts';
 import { startFloatBar, type OpenFloatBar } from './float-bar-window.ts';
 
 type Point = { x: number; y: number };
@@ -39,7 +38,7 @@ export interface BubbleWiring {
   /** The app's page reports its call. */
   call(call: BubbleCall | null): void;
   /** The rail icon was clicked or pulled, and where its middle is in the page. */
-  handle(step: Parameters<FloatBar['handle']>[0]): void;
+  handle(step: BubbleHandleStep): void;
   home(at: Point | null): void;
   /** For the rail icon and Settings' lines. */
   state(): BubbleHandleState;
@@ -58,13 +57,13 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
   let opened: OpenFloatBar | null = null;
   let lock: BubbleLock | null = null;
   let homeAt: Point | null = null;
-  let asked: 'show' | 'pull' | 'park' | Point | null = null; // asked for here before it is ours: a click, a pull, or how a pull ended (on the icon, or there)
+  let asked: 'moonwalk' | 'show' | 'pull' | 'park' | Point | null = null; // asked for here before it is ours: a click, a pull, or how a pull ended (on the icon, or there)
   let why: BubbleWhy | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
 
-  const state = (): BubbleHandleState => ({ available: !!opened || !!lock, out: !!opened?.bar.shown, ...(wayland ? { wayland } : {}), ...(why ? { why } : {}) });
+  const state = (): BubbleHandleState => ({ available: !!opened || !!lock, out: !!opened?.bar.shown, ...(opened?.moon ? { moonKeys: opened.moon.keyed } : {}), ...(wayland ? { wayland } : {}), ...(why ? { why } : {}) });
   const tell = (next: BubbleWhy | undefined) => { why = next; deps.renderer.send(IPC.bubbleState, state()); };
-  const take = (how: 'show' | 'pull') => {
+  const take = (how: 'moonwalk' | 'show' | 'pull') => {
     if (!lock) return;
     if (why === 'first') { tell(why); return; } // it cannot change while this app runs
     clearTimeout(waiting);
@@ -85,11 +84,12 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
     try {
       opened ??= startFloatBar(electron, { ...deps, home: () => deps.window.pageToScreen(homeAt) });
     } catch (error) { tell('failed'); throw error; }
-    if (how === 'show') opened.bar.handle('press');
+    if (how === 'moonwalk') opened.moon?.open();
+    else if (how === 'show') opened.bar.handle('press');
     else if (how === 'park') opened.bar.setHidden(true);
     else if (how === 'pull') opened.bar.handle('pull');
     else if (how) { opened.bar.handle('pull', how); opened.bar.handle('drop', how); }
-    if (why) tell(undefined);
+    if (why || opened.moon) tell(undefined);
   };
   const lose = () => {
     opened?.close();
@@ -113,7 +113,8 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
     show: (show) => { if (opened) opened.bar.setHidden(!show); else if (show) take('show'); },
     call: (call) => opened?.bar.setCall(call),
     handle: (step) => {
-      if (opened) opened.bar.handle(step);
+      if (step === 'moonwalk') { if (opened) opened.moon?.open(); else take('moonwalk'); }
+      else if (opened) opened.bar.handle(step);
       else if (step === 'press') take('show');
       else if (step === 'pull') take('pull');
       else if (asked === 'pull' && step === 'drop') asked = electron.screen.getCursorScreenPoint();

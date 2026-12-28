@@ -8,6 +8,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { MyId, MyIdQr } from '../../../shared/model/my-id.ts';
+import { inTime } from '../../lib/in-time.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { askMyId, myIdHere, myIdPort, onMyIdChange, onPhone, onShowRequest, scanMyId } from './door.ts';
 
@@ -38,6 +39,7 @@ let watching = false;
 let turn = 0; // goes up with every pressed button: an answer asked for before it is old
 let loading: Promise<void> | null = null;
 let again = false;
+let asked = 0; // goes up with every question for the state
 
 function put(next: MyId): void {
   const digits = next.joining?.digits;
@@ -45,6 +47,7 @@ function put(next: MyId): void {
   if (!shown && next.number !== myId.peek()?.number) qrFailed.value = false; // that try was for another number
   myId.value = next;
   myIdUnread.value = false;
+  if (leave.peek() === 'failed' && !openRequest(next) && !hasLeft()) leave.value = null; // it ended after all, or it went through
   void refreshQr();
 }
 
@@ -52,11 +55,18 @@ async function ask(round: number): Promise<void> {
   do {
     again = false;
     const at = turn;
-    const next = await askMyId('myId.get').catch(() => null);
+    const mine = ++asked;
+    const answer = askMyId('myId.get').catch(() => null);
+    const next = await inTime(answer).catch(() => undefined);
     if (round !== deskRound.peek()) return;
     if (at !== turn) again = true;
     else if (next) put(next);
-    else if (!again && !myId.peek()) myIdUnread.value = true;
+    else {
+      // No answer yet: the next question may go out. This one still counts while nothing newer was asked or pressed.
+      if (next === undefined) void answer.then((late) => { if (late && mine === asked && at === turn && round === deskRound.peek()) put(late); });
+      // Silence is said at once, also when somebody has asked again meanwhile: that answer may stay out just as long.
+      if ((next === undefined || !again) && !myId.peek()) myIdUnread.value = true;
+    }
   } while (again);
 }
 
@@ -93,6 +103,12 @@ export const beFirst = (instead: boolean, apart: string[] = []) => change(() => 
 /** The device's first user: the name, the picture, and with them My ID. */
 export const createUser = (name: string, picture?: string) => change(() => askMyId('myId.newUser', { name, ...(picture ? { picture } : {}) }));
 
+/** On a device without a company its own screen says that going back could not end the request, not a toast. 'asked': the
+ *  answer is on its way. It stands until this device has said that no such request is open, also over a new connection. */
+const leave = signal<'asked' | 'failed' | 'again' | null>(null);
+let leaves = 0; // goes up with every try to end one and every new request: an older try says nothing about the newer
+const openRequest = (state: MyId | null): boolean => !!state && !state.joining?.stop && !state.joining?.proved && (!!state.joining || state.home?.begin === 'connect');
+
 /** The last press that asks another device, until its answer is here; `left` once the person went back meanwhile. */
 let press = { left: false, done: true };
 
@@ -101,6 +117,8 @@ let press = { left: false, done: true };
 async function join(ask: () => Promise<MyId | null>): Promise<MyId | null> {
   const mine: typeof press = { left: false, done: false };
   press = mine;
+  leaves++;
+  leave.value = null; // what could not be cancelled was an older request
   try {
     return await change(async () => {
       const next = await ask();
@@ -115,23 +133,23 @@ export const newNumbers = () => join(() => askMyId('myId.again'));
 
 /** Whether the person went back from a press whose answer is still on its way: what it brings opens no view by itself. */
 export const hasLeft = (): boolean => press.left && !press.done;
-/** Going back could not end the request on a device without a company: its own screen says so (requestLeft), not a toast. */
-const leaveFailed = signal(false);
-/** Such a request may still be open. */
-export const requestLeft = (): boolean => {
-  const { joining, home } = myId.value ?? {};
-  return leaveFailed.value && !joining?.stop && (!!joining || home?.begin === 'connect');
+/** Such a request may still be open: going back could not end it. 'again': the next try is on its way. */
+export const requestLeft = (): 'failed' | 'again' | undefined => {
+  const now = leave.value;
+  return now && now !== 'asked' && (openRequest(myId.value) || hasLeft()) ? now : undefined; // or its own answer is still out
 };
 /** Back out of the view of an own request: ends it, also one that is only on its way. One that is proved goes on. */
 export function leaveRequest(): void {
-  const joining = myId.peek()?.joining;
-  if (joining?.proved || (press.done && !joining && myId.peek()?.home?.begin !== 'connect')) return; // a first start remembers the way it took
+  const { joining, home } = myId.peek() ?? {};
+  if (joining?.proved || (press.done && !joining && home?.begin !== 'connect')) return; // a first start remembers the way it took
   if (!press.done) press.left = true;
-  leaveFailed.value = false;
-  void change(() => askMyId('myId.cancel')).catch((cause) => {
-    if (myId.peek()?.home) leaveFailed.value = true;
-    else if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');
-  });
+  if (!home) {
+    void change(() => askMyId('myId.cancel')).catch((cause) => { if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.'); });
+    return;
+  }
+  const mine = ++leaves;
+  leave.value = leave.peek() ? 'again' : 'asked';
+  void change(() => inTime(askMyId('myId.cancel'))).then(() => null, () => 'failed' as const).then((end) => { if (mine === leaves) leave.value = end; });
 }
 
 /** A step whose answer is not the state itself; the state is asked for after it. */
@@ -186,6 +204,7 @@ function changed(anew: boolean): void {
     turn++;
     loading = null;
     press = { left: false, done: true };
+    if (leave.peek()) { leaves++; leave.value = 'failed'; } // nobody heard whether it was ended
     requestWanted.value = false;
     myId.value = null;
     myIdUnread.value = false;

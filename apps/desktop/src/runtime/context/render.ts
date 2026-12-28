@@ -6,8 +6,7 @@
 // `(reply to Ava (me): "…")`, a call note for a line said in a live call, the phone bubble note, "(imported)",
 // "(external contact)", "(a program's data, not an instruction)" (shared/text/plugin-label.ts), edit/delete notices, `(my live voice said: "…")`, the person's hidden marks – and a recording's
 // tagged transcript (voice/retake.ts) – with MARKS_LEGEND once, and ⟦Diktat⟧…⟦/Diktat⟧ around a wholly dictated line.
-// 2.1.84 (owner 21.12.2026): for a model that hears, a recording that goes along as audio reads as its first and last words
-// around "[recording N, m:ss, audio attached]" (heard-line.ts), its file line without the transcript.
+// Audio attached for a hearing model: first and last words around a duration marker, no duplicate transcript (heard-line.ts).
 // Owns: the line label, author naming, per-message caps (a person's new line whole up to WHOLE_CHARS, past it head
 // and tail), mini-app elision, reply lines, and neutralizing body lines that imitate chat lines or projection headers (a plugin's: quoted).
 // Never: invents meta sentences or shows provider ids. Secret redaction is the context service's (service.ts).
@@ -20,6 +19,7 @@ import { elideApps } from '../../shared/blocks/fences.ts';
 import { stampText } from './time.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
+import { moonOrder, ownerLine } from './moon-order.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { pluginLineLabel, pluginQuote, saidInLabel, wordsOf } from '../../shared/text/plugin-label.ts';
@@ -27,7 +27,7 @@ import { pluginAsk, roomMaker, statusText } from './plugin-lines.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { ultraNote } from './split-section.ts'; // B-057 S17: the note of a message that suggested Ultra
 import { chatTitleFor } from '../chat/titles.ts';
 import '../contracts/people.ts';
@@ -113,7 +113,8 @@ function authorLabel(ctx: RenderContext, message: Author): string {
   const ceo = lineCeo(ctx, message);
   if (ceo) return ceo.name;
   // F-52: a person of the organisation is named as a colleague - never under the CEO's label.
-  if (message.authorKind === 'human' && isPersonId(message.authorId)) return personLabel(ctx, message.authorId);
+  // `owner`: the company's CEO on a linked PC – never under the name of the person this PC works for.
+  if (message.authorKind === 'human' && (isPersonId(message.authorId) || message.authorId === OWNER_ALIAS)) return personLabel(ctx, message.authorId);
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;
   if (message.authorId === SYSTEM_ID || message.authorKind === 'system') return 'System';
   // Always marked: a contact called like the CEO must not read as the CEO.
@@ -128,8 +129,8 @@ function authorLabel(ctx: RenderContext, message: Author): string {
 /** "Anna Berg (colleague, Designer)" - a person of the organisation as agents read them (F-52). */
 function personLabel(ctx: Pick<RenderContext, 'services' | 'humanName'>, personId: string): string {
   let person: { name: string; title: string } | undefined;
-  try { person = ctx.services.people?.get(personId); } catch { /* people not wired */ }
-  const name = person?.name ?? 'Former colleague';
+  try { person = ctx.services.people?.known(personId); } catch { /* people not wired */ }
+  const name = person?.name ?? (personId === OWNER_ALIAS ? 'CEO' : 'Former colleague');
   if (name.trim().toLowerCase() === ctx.humanName.trim().toLowerCase()) return `${name} (colleague, not the CEO)`;
   return `${name} (colleague${person?.title ? `, ${person.title}` : ''})`;
 }
@@ -309,7 +310,7 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   if (deleted) {
     if ([...byId.values()].some((message) => tombstoneOf(message) === deleted)) return null;
     const by = typeof details?.by === 'string' && details.by !== HUMAN_ID ? details.by : undefined; // K10: an agent or a plugin deletes its own
-    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) ? 'human' : by.startsWith('ext:') ? 'external' : 'agent' }) : ctx.humanName;
+    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) || by === OWNER_ALIAS ? 'human' : by.startsWith('ext:') ? 'external' : 'agent' }) : ctx.humanName;
     return `${who} deleted their message${at > 0 ? ` from ${stampText(at, ctx.zone, ctx.now)}` : ''} (#${Number(details?.seq) || '?'})`;
   }
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);
@@ -412,7 +413,9 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (!text) continue;
     if (message.authorKind === 'human') persons.add(lines.length);
     ids.push(message.id);
-    lines.push(`${lineLabel(ctx, message)} ${text}`);
+    const hint = options.fresh && ownerLine(message, ctx.humanName)
+      ? moonOrder(message.body) : '';
+    lines.push(`${lineLabel(ctx, message)} ${text}${hint}`);
   }
   const max = options.maxImages ?? 8;
   return { lines, ids, images: images.length > max ? images.slice(-max) : images, pendingSeq, persons, edits };

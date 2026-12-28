@@ -1,0 +1,105 @@
+// The person's own Moonwalk job on the phone in their hand: they say in Autark's app what to do, Autark steps aside, and
+// Moonwalk works the phone's apps while the bubble shows its step. ✕ there or Stop in Autark ends it, Pause gives the phone back.
+// What is wrong before it runs (no words, no account, phone use off) goes to the caller while Autark is still in front.
+// Owns: that start, and how the answer reaches the phone: the bubble's last line and one notice.
+// Never: works the screen itself (moon-work.ts), or takes another phone than the one that asked.
+
+import { WorkforceError } from '../../shared/errors.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { moonwalkLimits, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
+import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import type { MoonLineOptions } from '../moonwalk/ask.ts';
+import { PHONE_READING } from '../moonwalk/job-steps.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { moonWords } from '../moonwalk/work.ts';
+import type { AppPhones } from './app-driver.ts';
+import { MOONWALK } from './bubble-input.ts';
+import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
+import { OWN_APP } from './old-app.ts';
+import { screenOf as readScreen } from './moon-run.ts';
+import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
+
+type Screen = Pick<PhoneDriver, 'moon' | 'say' | 'key'> & Partial<Pick<AppPhones, 'holdMoon'>>;
+/** What the person did on the phone while the job had it. */
+interface Hand { paused: boolean; ended: boolean }
+
+const YOURS = 'You paused it on the phone, so I stopped.';
+const TITLES: Record<MoonwalkEndKind, string> = {
+  answer: 'Moonwalk is done', ready: 'Moonwalk: the last step is yours', stopped: 'Moonwalk stopped', limit: 'Moonwalk stopped', failed: 'Moonwalk could not do it',
+};
+
+/** Starts the job on the phone `device` and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
+export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions = {}): Promise<void> {
+  const list = moonLiveOf(services);
+  if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
+  moonWords(services, words);
+  const screen = screenOf(services, device.id);
+  personSeats(services);
+  const job = words.trim();
+  const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
+  const hand: Hand = { paused: false, ended: false };
+  return work(services, screen, { job, id: device.id }, live, hand, options).catch((error: unknown) => {
+    services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
+    return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
+  }).then((end) => {
+    live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
+    if (!live.signal.aborted && !hand.ended) notice(services, device.id, end);
+  });
+}
+
+/** The phone's screen, or why no job can work there now. */
+function screenOf(services: RuntimeServices, id: string): Screen {
+  const { phones } = services;
+  if (services.devices.list().some((device) => device.id === id && device.commOnly)) throw new WorkforceError('forbidden', 'Agents are off on this phone. Turn them on in its settings, then Moonwalk can work here.');
+  const use = phones?.useOf(id);
+  if (!phones?.moon || !use) throw new WorkforceError('unavailable', 'This phone is not connected for phone use right now. Keep Autark open for a moment and try again.');
+  if (use === 'off') throw new WorkforceError('unavailable', 'Phone use is off on this phone. Turn it on in its settings, then Moonwalk can work here.');
+  return phones.moon;
+}
+
+async function work(services: RuntimeServices, screen: Screen, { job, id }: { job: string; id: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions): Promise<MoonwalkEnd> {
+  const { signal } = live;
+  const run = `moonwalk:${live.id}`;
+  const release = screen.holdMoon?.(id, run);
+  try {
+    return await onPhone(services, screen, job, id, live, hand, options, { job: run, by: MOONWALK, signal });
+  } finally { release?.(); }
+}
+
+async function onPhone(services: RuntimeServices, screen: Screen, job: string, id: string, live: MoonHandle, hand: Hand, options: MoonLineOptions, step: PhoneStepOptions): Promise<MoonwalkEnd> {
+  const { signal } = live;
+  const phone = watched(screen, hand);
+  // Too old, paused or switched off: said while Autark is still in front.
+  const first = await phone.moon!(id, {}, step) as { screen?: unknown };
+  // A start from the floating bubble or by voice keeps the person's app, unlike the sheet in Autark.
+  if (OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
+  const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
+  const worked = await workPhoneMoon(services, {
+    job, phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step,
+    last: (done) => endOf(services, done, yours()).text,
+  }, options);
+  return endOf(services, worked, yours());
+}
+
+/** Remembers why the phone refused a step: ✕ is the person's stop, Pause their hand on the phone. */
+function watched(screen: Screen, hand: Hand): MoonDriver & Pick<Screen, 'key'> {
+  const refused = (error: unknown): never => {
+    if (error instanceof WorkforceError) {
+      if (error.details?.paused === true) hand.paused = true;
+      if (error.details?.ended === true) hand.ended = true;
+    }
+    throw error;
+  };
+  return {
+    moon: (serial, args, step) => screen.moon!(serial, args, step).catch(refused),
+    key: (serial, name, step) => screen.key(serial, name, step).catch(refused),
+    say: (serial, line, buttons, step) => screen.say(serial, line, buttons, step).catch(refused),
+  };
+}
+
+/** The person is in the app where the job ended, not in Autark: this one phone shows the answer. In Autark itself it stands in Moonwalk's line. */
+function notice(services: RuntimeServices, id: string, end: MoonwalkEnd): void {
+  services.bus.emit('notify', { kind: 'done', title: TITLES[end.kind], body: end.text.slice(0, 400), route: '#/chats', tag: 'moonwalk', to: 'phone', onlyDevice: id });
+}

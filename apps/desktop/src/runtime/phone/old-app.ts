@@ -5,11 +5,13 @@ import type { PhoneUseOp } from '../../shared/api/methods-phone.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 
 /** Autark's own app on the phone, its test build too. */
-export const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
+export const OWN_APP = /^com\.teydralab\.autark\.android(?:\.(?:preview|phonepc))?$/;
 
 export const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 export const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';
 export const NEEDS_SHORTCUTS_APP = 'Listing what this phone can open needs a newer Autark app on it (it updates itself).';
+export const NEEDS_MOON_APP = 'Moonwalk needs a newer Autark app on this phone (it updates itself). Nothing was touched.';
+export const NO_MOON = 'Moonwalk works through the Autark app with phone use on. This phone is reached over ADB only. Nothing was touched.';
 /** The first version whose phone app and tools know phone.shortcuts and what it lists. */
 export const SHORTCUTS_SINCE = '0.3.76-beta.8';
 /** The first version whose phone app and tools know the key show. */

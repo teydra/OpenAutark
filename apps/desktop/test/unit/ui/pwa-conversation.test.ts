@@ -37,7 +37,7 @@ const silent = new Float32Array(512);
 const ends = (f: ReturnType<typeof setup>) => f.calls.filter((call) => call.method === 'calls.end').map(({ params }) => [params.callId, params.dropped]);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[]; words?: string[] } = {}) {
+function setup(options: { guestReading?: PageConversationDeps['guestReading']; bound?: boolean; serverRef?: string; unheard?: boolean; microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; holdStart?: boolean; lineCall?: boolean | Promise<void>; shown?: PageConversationDeps['shown']; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean; live?: string[]; words?: string[] } = {}) {
   const targets: Array<Parameters<PageConversationDeps['capture']['upload']>[2]> = [];
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -47,7 +47,7 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
   const views: Array<VoiceSessionView | null> = [];
   const chats: VoiceSessionEntry[][] = [];
   const errors: Array<string | undefined> = [];
-  const speaking: Array<{ text: string; done: () => void }> = [];
+  const speaking: Array<{ text: string; done: (interrupted?: boolean) => void; starting?: () => void }> = [];
   const hide: Array<() => void> = [];
   let feed: ((samples: Float32Array, rate: number) => void) | null = null;
   const heldMics: Array<() => void> = [];
@@ -109,7 +109,8 @@ function setup(options: { bound?: boolean; serverRef?: string; unheard?: boolean
       },
       now: () => clock,
     },
-    speech: { speak: (text, done) => { speaking.push({ text, done }); }, cancel: () => log.push('speech cancelled') },
+    guestReading: options.guestReading,
+    speech: { speak: (text, done, starting) => { speaking.push({ text, done, starting }); }, cancel: () => log.push('speech cancelled') },
     wakeLock: async () => { log.push('wake lock'); return { release: () => log.push('wake lock released') }; },
     onHide: (listener) => { hide.push(listener); return () => log.push('hide listener removed'); },
     microphoneProblem: () => options.microphone,
@@ -153,6 +154,45 @@ async function live(t: TestContext): Promise<void> {
   rpc.status.value = 'open';
   await confirm();
 }
+
+test('device playback starts the guest line once, and only its own end or interruption finishes it', async (t) => {
+  await live(t);
+  const events: unknown[] = [];
+  const f = setup({ bound: true, guestReading: (line) => { events.push(line); return (cut) => events.push(cut); } });
+  t.after(() => f.conversation.stopAll());
+  await f.conversation.start('ch_1');
+  const meta = { call: { id: 'call_ch_1', participant: 'agent:ag_tom', name: 'Private' } };
+  const reply = (id: string) => f.line('ch_1', 'agent', '**Yes**.', { id, meta });
+  reply('one');
+  reply('two');
+  assert.deepEqual(events, [], 'still in the device queue');
+  f.speaking[0].starting!();
+  f.speaking[0].starting!();
+  const first = { conversationId: 'ch_1', callId: 'call_ch_1', row: 'one', text: 'Yes.' };
+  assert.deepEqual(events, [first]);
+  f.speaking[0].done();
+  f.speaking[1].starting!();
+  f.speaking[0].done(true);
+  f.speaking[0].starting!();
+  assert.deepEqual(events, [first, false, { ...first, row: 'two' }]);
+  f.speaking[1].done(true);
+  reply('three');
+  f.speaking[2].starting!();
+  f.conversation.stopAll();
+  f.speaking[2].done();
+  assert.deepEqual(events.slice(3), [true, { ...first, row: 'three' }, true]);
+});
+
+test('a chat number reused while native speech waits is not authority to address guests', async (t) => {
+  await live(t);
+  const f = setup({ bound: true, guestReading: () => assert.fail('wrong audience') });
+  t.after(() => f.conversation.stopAll());
+  await f.conversation.start('ch_1');
+  f.line('ch_1', 'agent', 'Hello', { meta: { call: { id: 'call_ch_1', participant: 'agent:ag_tom', name: 'Tom' } } });
+  conversations.value = [row('other')];
+  f.speaking[0].starting!();
+  f.speaking[0].done();
+});
 
 test('live voice captures before opening the microphone and verifies the PC even without a list update', async (t) => {
   await live(t);

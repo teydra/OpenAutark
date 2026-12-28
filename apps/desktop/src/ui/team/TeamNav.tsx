@@ -1,5 +1,5 @@
 // Settings › Team: the whole organisation as one plain list – people and agents, each under whom they report to – and
-// two rows that add to it: New agent opens a chat with the new hire (chat/CreateButtons.tsx); "+" is for a person, who
+// two rows that add to it: New agent opens a chat with the new hire (NewAgent.tsx); "+" is for a person, who
 // joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where their request is
 // accepted. Archived agents stand folded at the end. The person's spaces stand above the list (Spaces.tsx).
 // Owns: this list. Never: changes who reports to whom (the profile does).
@@ -13,7 +13,7 @@ import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
-import { NewAgentRow } from '../chat/CreateButtons.tsx';
+import { NewAgentRow } from './NewAgent.tsx';
 import { AddPanel } from '../settings/AddPanel.tsx';
 import { teamAddHelp } from '../settings/connect-text.ts';
 import { asksToAddPerson } from '../settings/sections.ts';

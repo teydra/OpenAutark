@@ -127,6 +127,8 @@ public final class Links {
     }
 
     public boolean online(String key) { return lines.containsKey(key); }
+    /** The line that stands to this device now, or null. A new line is another object. */
+    Line line(String key) { Open open = lines.get(key); return open == null ? null : open.line; }
 
     /** Opens what is missing and ends what has no reason any more. */
     public void reach() {

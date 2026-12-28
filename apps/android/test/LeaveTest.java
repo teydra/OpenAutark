@@ -198,7 +198,7 @@ public final class LeaveTest {
         check(count(main, "PhonePc.agreed(") == 1 && start.indexOf("owed.begin(") < start.indexOf("if (deletes) PhonePc.agreed(this, company);") && start.indexOf("PhonePc.agreed(") < start.indexOf("if (!askPc)"), "the yes to Delete is kept after the Forget began and before it runs");
         check(count(main, ", null, true)") == 1 && between(main, "@Override public void confirmForget()", "static final String FORGET_TEXT").contains("null, true)"), "only the question that says what is lost gives that yes");
         check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null, false); }"), "the Forget menu still asks the PC");
-        check(main.contains("if (deleting == null && !id.equals(companies.currentId())) switchTo(id);"), "no switch while a Delete… waits for its PC");
+        check(main.contains("if (deleting == null && (link == null || !id.equals(companies.currentId()))) switchTo(id);"), "no switch while a Delete… waits for its PC");
         check(main.contains("String added = companies.add(paired);\n                if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); }"), "a company joined again while its Delete… waits for a PC stays");
 
         // 2.1.118: when the kept wish is told, and what a process that ended in between still does.

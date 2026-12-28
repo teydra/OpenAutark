@@ -46,8 +46,6 @@ export function putInPlaceSync(temp: string, file: string, move: (from: string, 
 
 /** How a whole file is written: `mode` 0o600 for a secret. */
 export interface Whole { mode?: number }
-/** `flush`: its bytes are on the disk before it is put in place, or it throws. */
-export interface WholeNow extends Whole { flush?: boolean }
 
 /** Writes `bytes` as `file`, whole: a temp file beside it, then put in place. */
 export async function writeWhole(file: string, bytes: Uint8Array | string, { mode }: Whole = {}): Promise<void> {
@@ -62,10 +60,10 @@ export async function writeWhole(file: string, bytes: Uint8Array | string, { mod
 }
 
 /** writeWhole in one synchronous step. */
-export function writeWholeSync(file: string, bytes: Uint8Array | string, { mode, flush = false }: WholeNow = {}): void {
+export function writeWholeSync(file: string, bytes: Uint8Array | string, { mode }: Whole = {}): void {
   const temp = tempBeside(file);
   try {
-    writeFileSync(temp, bytes, mode === undefined ? { flush } : { mode, flush });
+    writeFileSync(temp, bytes, mode === undefined ? {} : { mode });
     if (mode !== undefined) chmodSync(temp, mode);
     putInPlaceSync(temp, file);
   } finally {

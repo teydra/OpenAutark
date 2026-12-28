@@ -5,14 +5,18 @@
 // reads again (terms-asked.ts), when a phone asks (pwa/phone-terms.ts) or the stored answer (runtime/people/terms.ts).
 
 import { useState } from 'preact/hooks';
+import { userHomes } from '../../shared/model/my-id.ts';
 import { TERMS, TERMS_PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '../../shared/model/terms.ts';
 import { Header } from '../lib/header.tsx';
+import { ANSWER_MS } from '../lib/in-time.ts';
 import { isMobile, openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { acceptOnPhone } from '../pwa/phone-terms.ts';
 import { choosing } from './first-run.ts';
+import { HoldCard } from './HomeCards.tsx';
+import { inHome } from './home.ts';
 import { Card } from './parts.tsx';
 import { termsAsked, termsReading, termsUnread, WINDOW_FRONT, watchTerms } from './terms-asked.ts';
 
@@ -25,7 +29,7 @@ export function readTerms(): void {
   if (platform !== 'desktop') return;
   stopWatch?.();
   termsUnread.value = false;
-  stopWatch = watchTerms(() => rpc.call('terms.state', undefined), WINDOW_FRONT, choosing);
+  stopWatch = watchTerms(() => rpc.call('terms.state', undefined), WINDOW_FRONT, choosing, userHomes.on ? ANSWER_MS : undefined);
 }
 
 function Page(props: { url: string; children: string }) {
@@ -34,7 +38,7 @@ function Page(props: { url: string; children: string }) {
 
 export function TermsCard() {
   const [busy, setBusy] = useState(false);
-  if (termsReading.value) return <div class="first-run-view" />;
+  if (termsReading.value) return inHome() ? <HoldCard failed={false} again={readTerms} /> : <div class="first-run-view" />;
   const accept = () => {
     if (platform !== 'desktop') { acceptOnPhone(); return; }
     setBusy(true);

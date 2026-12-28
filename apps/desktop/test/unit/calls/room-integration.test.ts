@@ -7,8 +7,11 @@ import { test, type TestContext } from 'node:test';
 import { callDevices } from '../../../src/shared/model/call.ts';
 import type { ConversationSettings } from '../../../src/shared/model/chat.ts';
 import type { RoomAction, RoomAnswer, RoomTopic } from '../../../src/shared/model/room-topics.ts';
+import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { callRecordOf, ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import type { SpeechReply } from '../../../src/shared/model/room-speech.ts';
+import { pcm16Wav } from '../../../src/shared/voice/wav.ts';
 import { flushRoomSpeech, requestRoom, roomApproved, roomSpeech, waitForRoom } from '../../../src/runtime/calls/topics/room.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
@@ -17,8 +20,12 @@ import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { callAskTools } from '../../../src/runtime/tools/builtin/call-ask.ts';
 import { callPresenceTools } from '../../../src/runtime/tools/builtin/call-presence.ts';
+import { callRoomReplyTools } from '../../../src/runtime/tools/builtin/call-room-reply.ts';
+import { callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import { localAgentTurn } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
+import { standardSetup } from '../models/harness.ts';
+import { tempDir } from '../store/helpers.ts';
 import { OWNER, TestClient, rpcFixture, s1Table, settle } from '../rpc/s1-helpers.ts';
 
 const BEN = 'per_ben000001';
@@ -26,7 +33,7 @@ const CLEO = 'ag_cleo';
 const DAX = 'ag_dax';
 const WORDS = 'We need to choose which flood gates to raise before the tide comes in tonight.';
 
-async function meeting(t: TestContext, settings: ConversationSettings, options: { companyRoom?: true; inviteBen?: true } = {}) {
+async function meeting(t: TestContext, settings: ConversationSettings, options: { companyRoom?: true; inviteBen?: true; alone?: true } = {}) {
   const table = s1Table();
   calls(table);
   const f = rpcFixture({ table });
@@ -65,7 +72,7 @@ async function meeting(t: TestContext, settings: ConversationSettings, options: 
   createCalls(s);
   const { id: conversationId } = f.chats.create({
     ...(options.companyRoom ? { id: 'ch_default_company_room' } : {}),
-    settings, createdBy: 'human', agentIds: [CLEO], ...(options.inviteBen ? { people: [BEN] } : {}),
+    settings, createdBy: 'human', agentIds: options.alone ? [] : [CLEO], ...(options.inviteBen ? { people: [BEN] } : {}),
   });
   const { callId } = await as(ada).call<{ callId: string }>('calls.start', { conversationId });
   const target = { conversationId, callId };
@@ -85,6 +92,134 @@ async function meeting(t: TestContext, settings: ConversationSettings, options: 
   const speech = { ...target, personId: 'user:' + host, text: WORDS };
   return { f, s, ada, ben, eve, as, topics, view, reply, start, inCall, members, target, speech };
 }
+
+for (const roomEntry of ['open', 'ask'] as const) {
+  test('solo speech → plan helper → private person and agent offers → explicit joins: ' + roomEntry, async t => {
+    const h = await meeting(t, { room: true, everyone: true, roomEntry }, { companyRoom: true, alone: true });
+    const { ada, ben, eve, s, f, target, speech } = h;
+    const { callId, conversationId } = target;
+    const hub = callHub(s)!;
+    const seats = () => hub.state(callId)!.agents.filter(a => a.role === 'in' || a.role === 'listening').map(a => a.agentId);
+    const before = h.members();
+    assert.deepEqual(seats(), []);
+    assert.deepEqual(h.inCall(), [speech.personId]);
+    assert.equal(hub.hasVoice(callId), false);
+
+    const words = 'Welche Schleusen müssen wir heute Abend vor dem Hochwasser schließen?';
+    const temp = tempDir('room-solo-');
+    t.after(temp.cleanup);
+    const model = await standardSetup({ decisions: { available: () => true, decide: async () => { throw new Error('unexpected'); } } });
+    t.after(() => model.db.close());
+    model.services.paths = { temp: temp.dir } as typeof s.paths;
+    model.services.secrets.redact = text => text;
+    const heard: string[] = [];
+    for (const engine of model.services.engines.all()) engine.run = async input => {
+      const [item] = input.input;
+      assert.ok(item.type === 'text');
+      const prompt = JSON.parse(item.text) as { words: string; colleagues: { n: number; name: string }[] };
+      heard.push(prompt.words);
+      const matches = ['Ben', 'Dax'].map(name => prompt.colleagues.find(c => c.name === name)!.n);
+      return { stop: 'done', text: '', structured: { matches } };
+    };
+    const runId = 'run_solo';
+    openAppNotes(runId);
+    const stop = new AbortController();
+    t.after(() => { stop.abort(); closeAppNotes(runId); });
+    f.dispatcher.active = [{ agentId: DAX, runId, startedAt: s.clock.now(), note: '' }];
+    const { accounts, catalog, engines, router, decisions, paths } = model.services;
+    Object.assign(s, { accounts, catalog, engines, router, decisions, paths });
+    const wav = pcm16Wav([new Uint8Array(16000).fill(17)]);
+    let hearings = 0;
+    Object.assign(f.extras, { voice: { hearRoom: async (bytes: Uint8Array) => {
+      hearings++;
+      assert.deepEqual(new Uint8Array(bytes), new Uint8Array(wav));
+      return words;
+    } } });
+    const send = (action: string, params = {}) => ada.client.call<SpeechReply>('calls.roomSpeech', {
+      ...target, ticket: 'consent_12345678', action, ...params,
+    });
+    const grant = await send('allow', { chatRef: f.chats.get(conversationId)!.chatRef });
+    assert.ok(grant.turnEpoch);
+    const turn = { epoch: grant.turnEpoch, wav: Buffer.from(wav).toString('base64') };
+    await send('turn', turn);
+    await send('turn', turn);
+    assert.equal(hearings, 1);
+    const next = await send('here', { stamp: grant.stamp });
+    assert.ok(next.mark);
+    const accepted = await send('here', { stamp: next.stamp, mark: next.mark });
+    const matching = flushRoomSpeech(s, callId);
+    const check = await send('here', { stamp: accepted.stamp });
+    await send('here', { stamp: check.stamp });
+    await matching;
+    await send('stop');
+    assert.deepEqual(heard, [words]);
+    const [note] = takeAppNotes(runId);
+    assert.ok(note.includes(callId) && note.includes(conversationId) && !note.includes(words));
+    assert.ok((await h.view(ben)).offer);
+    assert.equal((await h.view(eve)).offer, undefined);
+    assert.deepEqual((await h.view(ada)).requests, []);
+    assert.deepEqual(h.members(), before);
+    assert.deepEqual(seats(), []);
+    assert.deepEqual(h.inCall(), [speech.personId]);
+
+    const ctx = { ...localAgentTurn(s, f.org.require(DAX), runId), mode: 'general' as const, services: s, status() {}, signal: stop.signal };
+    const answer = callRoomReplyTools[0].run({ ...target, action: 'request' }, ctx);
+    if (roomEntry === 'ask') {
+      assert.equal((await h.reply(ben, 'request')).state, 'pending');
+      const { requests } = await h.view(ada);
+      assert.deepEqual(requests.map(r => r.kind).sort(), ['agent', 'person']);
+      for (const r of requests) await h.reply(ada, 'allow', r.requestId);
+    }
+    const result = (await answer).structured as { state: string; args: { room: string; callId: string } };
+    assert.equal(result.state, 'approved');
+    assert.deepEqual(result.args, { room: conversationId, callId });
+    assert.deepEqual(seats(), []);
+    assert.deepEqual(h.inCall(), [speech.personId]);
+    assert.deepEqual((await callTools[0].run(result.args, ctx)).structured, { ok: true, chatId: conversationId, callId, state: 'joined' });
+    assert.deepEqual(seats(), [DAX]);
+    assert.ok(h.members().includes(DAX));
+    assert.equal((await h.start(ben)).callId, callId);
+    assert.deepEqual(h.inCall(), [speech.personId, 'user:' + ben.user]);
+    assert.ok(!JSON.stringify(f.chats.messages(conversationId)).includes(words));
+  });
+}
+
+test('matching does not suggest entry to someone the host has already turned away', async t => {
+  const h = await meeting(t, { room: true, roomEntry: 'ask', roomMatching: true });
+  const { ada, ben, s, speech, target: { callId, conversationId } } = h;
+  assert.equal(requestRoom(s, conversationId, callId, DAX), 'pending');
+  assert.equal((await h.reply(ben, 'request')).state, 'pending');
+  const { requests } = await h.view(ada);
+  assert.equal(requests.length, 2);
+  for (const r of requests) await h.reply(ada, 'deny', r.requestId);
+  const seen: string[] = [];
+  roomSpeech(s, speech, async (_s, _text, candidates) => {
+    seen.push(...candidates.map(c => c.id));
+    return [];
+  });
+  await flushRoomSpeech(s, callId);
+  assert.ok(seen.length > 0);
+  assert.ok(!seen.includes(DAX));
+  assert.ok(!seen.includes('user:' + ben.user));
+});
+
+test('a knock during matching withdraws that candidate without losing the other offer', async t => {
+  const h = await meeting(t, { room: true, roomEntry: 'ask', roomMatching: true });
+  const { ada, ben, s, speech, f, target: { callId, conversationId } } = h;
+  const runId = 'run_knock';
+  openAppNotes(runId);
+  t.after(() => closeAppNotes(runId));
+  f.dispatcher.active = [{ agentId: DAX, runId, startedAt: s.clock.now(), note: '' }];
+  roomSpeech(s, speech, async () => {
+    requestRoom(s, conversationId, callId, DAX);
+    return [DAX, 'user:' + ben.user];
+  });
+  await flushRoomSpeech(s, callId);
+  assert.deepEqual(takeAppNotes(runId), []);
+  const { requests } = await h.view(ada);
+  assert.deepEqual(requests.map(r => r.kind), ['agent']);
+  assert.ok((await h.view(ben)).offer);
+});
 
 test('a Company Room offer is private, not membership or a call; declining it still permits a later direct join', async (t) => {
   const h = await meeting(t, { room: true }, { companyRoom: true });

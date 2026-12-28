@@ -7,6 +7,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { quiet } from '../call-row.ts';
 import { offerAgent, OFFER_LIFE } from './agent-offer.ts';
 import { currentRoom, type Current } from './current.ts';
+import { entryState, key, pending, type Kind } from './knocks.ts';
 import { matchRoom } from './match.ts';
 
 const WINDOW = 12_000;
@@ -30,7 +31,6 @@ interface Batch {
   unwatch?: () => void;
 }
 const batches = new WeakMap<object, Map<string, Batch>>();
-const key = (kind: string, id: string) => kind + ':' + id;
 
 function batchOf(s: object, call: string): Batch {
   const rooms = batches.get(s) ?? new Map<string, Batch>();
@@ -185,6 +185,13 @@ function shortlist(batch: Batch, eligible: Current['roster']): Current['roster']
   return choices;
 }
 
+// A pending request or a refusal must not turn into a suggestion. The host can
+// also answer while the model is working, so take a fresh view at delivery.
+function canOffer(s: RuntimeServices, room: Current) {
+  const requests = pending(s, room);
+  return ({ kind, id }: Current['roster'][number]) => entryState(s, room, requests, kind, id) === 'ready';
+}
+
 export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise<void> {
   const batch = batches.get(s)?.get(call);
   if (!batch || batch.active) return;
@@ -205,9 +212,10 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     const valid = lines.filter(line => line.expires > s.clock.now() && sharing(room, line));
     const words = valid.map(line => line.text).join('\n').slice(-1800);
     if (words.length < 20) return;
+    const ready = canOffer(s, room);
     const eligible = room.roster.filter(c => {
       const k = key(c.kind, c.id);
-      return !room.inside(c.kind, c.id) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
+      return ready(c) && !batch.seen.has(k) && !batch.pending.has(k) && !batch.retry.has(k);
     });
     if (!eligible.length) return;
     const choices = shortlist(batch, eligible);
@@ -221,10 +229,11 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
     if (signal.aborted || ids.length > 2 || new Set(ids).size !== ids.length || !ids.every(id => choices.some(c => c.id === id))) return;
     const now = currentRoom(s, chat, call);
     if (!now?.matching || !valid.every(line => sharing(now, line))) return;
+    const stillReady = canOffer(s, now);
     for (const id of ids) {
       const was = choices.find(c => c.id === id)!;
       const who = now.who(was.kind, id);
-      if (!who || who.role !== was.role || who.name !== was.name || now.inside(who.kind, id)) continue;
+      if (!who || who.role !== was.role || who.name !== was.name || !stillReady(who)) continue;
       const k = key(who.kind, id);
       if (full(batch)) break;
       if (who.kind === 'agent') reserve(s, batch, chat, call, id, k);
@@ -240,13 +249,13 @@ export async function flushRoomSpeech(s: RuntimeServices, call: string): Promise
   }
 }
 
-export function suggestion(s: RuntimeServices, room: Current, kind: string, id: string): string | undefined {
+export function suggestion(s: RuntimeServices, room: Current, kind: Kind, id: string): string | undefined {
   const batch = batches.get(s)?.get(room.call), k = key(kind, id);
   if (room.matching && batch && (batch.until.get(k) ?? 0) > s.clock.now()) return REASON;
   return undefined;
 }
 
-export function dismiss(s: RuntimeServices, room: Current, kind: string, id: string): void {
+export function dismiss(s: RuntimeServices, room: Current, kind: Kind, id: string): void {
   const batch = batches.get(s)?.get(room.call);
   const k = key(kind, id);
   batch?.pending.get(k)?.cancel.abort();

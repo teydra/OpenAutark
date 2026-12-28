@@ -42,6 +42,7 @@ function Marks(props: { text: string; phrases: readonly KeyedPhrase[]; used: Key
 
 export function TaskInput(props: { scope: PageScope }) {
   const line = lineOf(props.scope);
+  useLayoutEffect(() => { activeLineSync()?.opened(); }, []);
   const text = line.text.value;
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState(0);

@@ -25,11 +25,12 @@ export function statusLabel(person: Pick<Person, 'owner' | 'status'>): string {
   return person.status === 'active' ? 'Active' : person.status === 'invited' ? 'Invited' : 'Access removed';
 }
 
-/** Choices for "Reports to": nobody, the owner, other active people, active agents (never the person themself). */
+/** Choices for "Reports to": nobody, the owner, other active people, active agents (never the person themself). Of the
+ * company's people a linked PC lists (fromEmployer) only the CEO ('owner'): a save refuses the others. */
 export function managerOptions(selfId: string | undefined, people: readonly Person[], agents: readonly Agent[]): Array<{ value: string; label: string }> {
   const out = [{ value: '', label: 'Nobody (top of the organisation)' }];
   for (const person of people) {
-    if (person.id === selfId || person.status === 'revoked') continue;
+    if (person.id === selfId || person.status === 'revoked' || (person.fromEmployer && person.id !== OWNER_ALIAS)) continue;
     out.push({ value: person.id, label: person.title ? `${person.name} · ${person.title}` : person.name });
   }
   for (const agent of agents) {

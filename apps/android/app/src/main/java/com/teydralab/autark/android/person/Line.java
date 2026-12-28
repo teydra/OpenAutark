@@ -16,6 +16,7 @@ package com.teydralab.autark.android.person;
 import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +39,8 @@ public final class Line {
      * and it tells the next one only when it is its own turn. A new line begins with the whole list, so nothing gets lost.
      */
     static final int MAX_WAITING = 8;
+    /** The kinds of the list itself. */
+    private static final Set<String> OWN = new HashSet<>(Arrays.asList("list", "have", "notice", "heard", "ping", "pong"));
 
     /** The encrypted connection to one device. */
     public interface Channel {
@@ -69,6 +72,8 @@ public final class Line {
         void changed();
         /** Only names, times or who has heard what: the screen may ask again. */
         void noted();
+        /** Something else than the list, of a device this phone trusts now: {t, v, ...}. Its form is for who reads it to check. */
+        default void further(Line line, Map<?, ?> said) {}
     }
 
     /** The key of the other device, as the handshake proved it. */
@@ -217,7 +222,17 @@ public final class Line {
         if ("have".equals(t) && said.get("h") instanceof String) have((String) said.get("h"), Boolean.TRUE.equals(said.get("left")));
         else if ("heard".equals(t)) heard();
         else if ("ping".equals(t)) return ping(said);
+        else if (t instanceof String && Integer.valueOf(1).equals(whole(said.get("v"))) && !OWN.contains(t) && removal == null && deps.speaker.trustedList(peer) != null) deps.around.further(this, said);
         return Patience.Cost.NOTHING;
+    }
+
+    private static Object whole(Object number) { return number instanceof Number && ((Number) number).doubleValue() == ((Number) number).intValue() ? ((Number) number).intValue() : null; }
+
+    /** Says something else than the list (the desktop's person/talk.ts). False: this line says no more to this device. */
+    boolean further(Map<String, Object> message) {
+        if (over || last || removal != null || deps.speaker.trustedList(peer) == null) return false;
+        say(message);
+        return !over;
     }
 
     /** A ping asks for news, not an acknowledgement of a removal. The pong comes after any list it brought. */

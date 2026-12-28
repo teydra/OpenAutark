@@ -1,0 +1,26 @@
+// Owns: what My ID may know of this phone's companies, in plain values: how many there are, the public keys of the held ones,
+// and the way into the list for one that another of the person's devices gave (person/TheirCompanies). It is stored as a company a
+// PC gave ("Add to this phone", CompanyOffers), also with no screen open; the company on screen stays there.
+// Any thread; the list itself is changed on the main one.
+// Never: asks a device, decides whether a company may come, or gives My ID a name, a PC or a seed.
+package com.teydralab.autark.android;
+
+import android.content.Context;
+import com.teydralab.autark.android.person.Start;
+import com.teydralab.autark.android.relay.Offers;
+import com.teydralab.autark.android.relay.PhoneConnection;
+import java.util.Collection;
+import java.util.function.Consumer;
+
+final class LoadedCompanies implements Start.Shelf {
+    @Override public int count(Context app) { return CompanyLink.companies(app).size(); }
+
+    @Override public Collection<String> held(Context app) { return HeldCompanies.keys(CompanyLink.companies(app), CompanyLink.wishes(app)); }
+
+    /** The grant must be for exactly the company and the key that were asked for, and for this phone's place there. */
+    @Override public void store(Context app, Object grant, String company, byte[] seed, String ref, Consumer<String> stored) {
+        PhoneConnection.Paired paired = Offers.paired(grant, company, seed);
+        if (paired == null || !paired.deviceId.equals(ref)) { stored.accept(null); return; }
+        CompanyOffers.loaded(app, company, paired, stored);
+    }
+}

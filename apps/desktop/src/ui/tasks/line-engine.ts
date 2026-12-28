@@ -10,21 +10,19 @@
 // Owns: when to read and save, the rounds with the PC, and handing Gives to their own outbox.
 // Never: merges by itself or routes a task, what this device keeps of the line (line-device.ts), the session wiring (line-sync.ts).
 
-import { batch, effect } from '@preact/signals';
+import { effect } from '@preact/signals';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { DRAFT_FILES_MAX, DRAFT_TEXT_MAX, type DraftState, type TaskDraft } from '../../shared/model/task-draft.ts';
-import { NO_CHOICE } from '../../shared/model/task-line.ts';
 import { UploadRefused } from '../lib/files.ts';
 import { withPickedLock } from '../lib/local-file-store.ts';
-import { saveLocalFile } from '../lib/local-files.ts';
 import { RpcError } from '../lib/rpc.ts';
-import { pushToast, toastError } from '../lib/toasts.ts';
-import { agreedId, baseFor, blank, bodyOf, droppedOf, EMPTY, leavingOf, mergeFrom, remember, same, sameState, toSave, uncleared, underneath, unheard, type Agreed, type Body } from './line-base.ts';
+import { toastError } from '../lib/toasts.ts';
+import { baseFor, blank, bodyOf, carriedOver, droppedOf, EMPTY, leavingOf, mergeFrom, remember, same, sameState, toSave, uncleared, underneath, unheard, type Agreed, type Body } from './line-base.ts';
 import { deliver, source, uploaded, type PendingLine } from './line-delivery.ts';
 import type { Sent } from './line-drafts.ts';
-import { LineOnDevice } from './line-device.ts';
-import { claim, editEntry, leaveEntry, removeEntry, sendEntry, setAside } from './line-entries.ts';
+import { LineInput } from './line-input.ts';
+import { claim, setAside } from './line-entries.ts';
 
 /** Typing reaches the PC this often, not per key. */
 const SAVE_MS = 600;
@@ -34,16 +32,10 @@ const REST_MS = 1_500;
 const SENT_MAX = 5;
 const NAME_MAX = 200; // runtime/rpc/handlers/task-center.ts
 
-export class LineSync extends LineOnDevice {
-  private checkQueue = true;
-  /** Entries the person is writing in: they wait until he is done. */
-  private readonly writingIn = new Set<string>();
+export class LineSync extends LineInput {
   private dispose?: () => void;
-  private started?: Promise<void>;
-  private handingOff = false;
   /** The PC's line may be another one than `base`: read it before the next save. */
   private stale = true;
-  private ready = false;
   private running: Promise<void> | null = null;
   private again = false;
   private tries = 0;
@@ -56,7 +48,9 @@ export class LineSync extends LineOnDevice {
   /** What the bubble was last told as deleted here. */
   private passed: string | undefined;
 
-  /** This session may have the line: what an earlier page kept is in the field again. */
+  /** This PC knows what left its line, so a save may say that it brings words over. */
+  private recalls = false;
+  /** This session may have the line: what an earlier page kept is a row under the field. */
   async begin(): Promise<void> {
     await (this.started ??= this.restore());
     this.tell();
@@ -84,7 +78,8 @@ export class LineSync extends LineOnDevice {
       const typed = this.current();
       if (blank(typed)) {
         this.show(kept.body);
-        if (kept.dropped) this.d.line.choice.value = { picked: kept.picked ?? null, dropped: new Set(kept.dropped) };
+        const row = this.d.line.aside.peek();
+        if (row && kept.dropped) this.d.line.aside.value = { ...row, at: kept.at, choice: { picked: kept.picked ?? null, dropped: new Set(kept.dropped) } };
       } else if (!blank(kept.body) && !same(kept.body, typed) && !await this.ownEntry(kept)) {
         if (this.stopped) return;
         const now = this.current();
@@ -97,6 +92,7 @@ export class LineSync extends LineOnDevice {
       void this.d.line.text.value;
       void this.d.line.choice.value;
       void this.d.line.files.value;
+      void this.d.line.aside.value;
       void this.d.line.giving.value;
       this.changed();
     });
@@ -148,97 +144,8 @@ export class LineSync extends LineOnDevice {
     void this.keep();
   }
 
-  /** The person's steps on one entry (line-entries.ts). `edit` answers the id the words have now. */
-  edit(id: string, text: string): Promise<string> { return editEntry(this.d, id, text); }
-
-  /** False: the entry is not here any more. */
-  async send(id: string): Promise<boolean> {
-    this.writingIn.delete(id);
-    const there = await sendEntry(this.d, id);
-    this.checkQueue = true;
-    void this.round();
-    return there;
-  }
-
-  async remove(id: string): Promise<void> { await this.dropFiles(await removeEntry(this.d, id)); }
-
-  /** The bubble has the same task, sent by itself: it is that one now, if `may` still says so when it goes. */
-  async leave(id: string, may: () => boolean): Promise<void> {
-    await this.dropFiles(await leaveEntry(this.d, id, () => !this.writingIn.has(id) && may()));
-  }
-
-  /** While he writes in an entry it does not leave; `on` false: it may. */
-  hold(id: string, on: boolean): void {
-    if (on) { this.writingIn.add(id); return; }
-    if (!this.writingIn.delete(id) || this.stopped) return;
-    this.checkQueue = true;
-    void this.round();
-  }
-
-  /** Keep the bytes, then the Give, THEN clear the field. No memory-only "queued" on a full device: false says the page may
-   *  give the line directly, because the link is open and the PC has its files. `id`: a direct try that got no answer had it. */
-  async give(text: string, files: Attachment[], sound: PendingLine['sound'], choice = this.d.line.choice.peek(), id?: string): Promise<boolean> {
-    const line = this.d.line;
-    const { picked, dropped } = choice;
-    this.handingOff = true;
-    try {
-      await this.started;
-      await this.writing;
-      const committed = await withPickedLock(async () => {
-        if (this.stopped || !this.ready) return false;
-        // A sibling may have removed the very same chip since staging. Recheck (and if
-        // necessary restore) its bytes without letting cleanup slip in before the Give.
-        const now = this.current();
-        await Promise.all(now.attachments.map(source).map((key) => key && saveLocalFile(key)));
-        if (this.stopped) return false;
-        if (files.some((file) => !line.files.peek().includes(file))) {
-          pushToast({ title: 'The files changed. Give the task again' });
-          return false;
-        }
-        const rest = { text: now.text === text ? '' : now.text, attachments: now.attachments.filter((file) => !files.includes(file)) };
-        const agreed = agreedId(this.base, { text, attachments: files });
-        const entry: PendingLine = { at: Date.now(), id: id ?? agreed ?? this.d.id(), text, attachments: files, picked, dropped: [...dropped], sound };
-        const base: Agreed = entry.id === agreed ? { ...this.base, given: 'new' } : this.base;
-        await this.d.queue.give(entry, this.d.box, this.kept(rest, now.text === text ? NO_CHOICE : line.choice.peek(), base));
-        if (this.stopped) return false;
-        if (sameState(this.base, base)) this.base = base; // an answer to an earlier save may have moved it on meanwhile
-        batch(() => {
-          if (line.text.peek() === text) {
-            line.text.value = '';
-            line.choice.value = NO_CHOICE;
-          }
-          line.files.value = line.files.peek().filter((file) => !files.includes(file));
-        });
-        return true;
-      });
-      if (!committed || this.stopped) return true;
-      await this.keep();
-      this.tell();
-      if (!this.d.open()) pushToast({ title: 'Waiting for a connection' });
-    } catch (error) {
-      if (this.stopped) return true;
-      if (this.d.open() && !files.some((file) => source(file) === file.fileId)) return false;
-      toastError(error, 'Task not queued. Keep this page open and try again');
-    } finally {
-      this.handingOff = false;
-      this.checkQueue = true;
-      void this.round();
-    }
-    return true;
-  }
-
-  /** Before the page goes (an update): the line is on this device, or else on the PC – rejects when it is on neither. */
-  async settle(): Promise<void> {
-    if (!this.ready) return;
-    await Promise.all([...this.localIds()].map(saveLocalFile));
-    if (!this.dirty()) return;
-    await this.keep();
-    if (this.storage.stored) return;
-    await this.round();
-    if (this.dirty()) throw new Error('The unsent task line is not saved.');
-  }
-
   private changed(): void {
+    this.split();
     void this.keep();
     if (!this.dirty()) this.over = undefined; // as the PC has it: it fits
     if (this.d.line.giving.peek()) return;
@@ -252,7 +159,7 @@ export class LineSync extends LineOnDevice {
   }
 
   /** Reads and saves until both sides agree: one round at a time, a call meanwhile runs one more. Never rejects. */
-  private round(): Promise<void> {
+  protected round(): Promise<void> {
     if (this.stopped || !this.ready) return Promise.resolve();
     if (this.running) { this.again = true; return this.running; }
     clearTimeout(this.timer);
@@ -275,7 +182,7 @@ export class LineSync extends LineOnDevice {
   }
 
   private async step(): Promise<void> {
-    const held = () => this.stopped || this.handingOff || this.d.line.giving.peek();
+    const held = () => this.stopped || this.handingOff || !!this.splitting || this.d.line.giving.peek();
     if (held()) return;
     if (this.checkQueue) {
       this.checkQueue = false;
@@ -330,6 +237,7 @@ export class LineSync extends LineOnDevice {
       const theirs = await this.d.read();
       if (held() || !this.d.open()) return; // still stale: its end starts the next round
       this.stale = false;
+      this.recalls = !!theirs.recalls;
       if (!await this.take(theirs, held)) return;
     }
     if (!this.dirty() || !this.fits()) return;
@@ -339,12 +247,13 @@ export class LineSync extends LineOnDevice {
       if (held() || !this.d.open()) return;
       const now = this.current().attachments;
       if (!now.includes(file)) { this.again = true; return; }
-      if (up.fileId !== file.fileId) this.d.line.files.value = now.map((f) => f === file ? up : f);
+      if (up.fileId !== file.fileId) this.replaceFile(file, up);
     }
     if (this.d.localOnly) return;
     if (this.current().attachments.some((file) => source(file) === file.fileId)) { this.again = true; return; }
     const save: Sent = { id: this.d.id(), body: toSave(this.base, this.current()) };
     this.sent = [...this.sent, save].slice(-SENT_MAX);
+    const carried = this.recalls && carriedOver(this.base, this.others, save.body);
     await this.keep(); // the page may close before the answer
     if (this.stopped || !this.d.open()) return;
     const answer = await this.d.save({
@@ -353,12 +262,28 @@ export class LineSync extends LineOnDevice {
         const name = (file.name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
         return { fileId: file.fileId, ...(name ? { name } : {}), ...(file.durationMs === undefined ? {} : { durationMs: file.durationMs }) };
       }),
+      ...(carried ? { carried } : {}),
     });
     if (this.stopped) return;
-    if (answer.saved) this.agreed(answer, this.sent.find((one) => one.id === save.id) ?? save);
+    if (answer.saved && !answer.corrected) this.agreed(answer, this.sent.find((one) => one.id === save.id) ?? save);
     else if (held()) this.stale = true;
-    else if (!await this.take(answer, held)) return;
+    else if (answer.saved) {
+      // As for a lost reply, merge against the exact save, not the pre-save state. No stale intermediate write.
+      if (answer.missing?.length) {
+        this.stale = true;
+        this.agreed(answer, save);
+      }
+      if (!await this.take(answer.corrected!, held)) return;
+    } else if (!await this.take(answer, held)) return;
     if (this.dirty()) this.again = true;
+  }
+
+  private replaceFile(file: Attachment, up: Attachment): void {
+    const { aside, files } = this.d.line;
+    const row = aside.peek();
+    const swap = (list: Attachment[]) => list.map((one) => one === file ? up : one);
+    if (row) aside.value = { ...row, attachments: swap(row.attachments) };
+    else files.value = swap(files.peek());
   }
 
   private fits(): boolean {
@@ -424,8 +349,10 @@ export class LineSync extends LineOnDevice {
         if (!same(mine, this.current())) continue; // he wrote on meanwhile
       }
       if (next.store !== this.base.store) this.others = remember(this.others, this.base, next);
+      const others = same(mine, this.base.body) && !same(merged, mine) && !blank(merged); // written on elsewhere, not here
       this.base = next;
       this.sent = sent;
+      if (others) this.putAside({ text: merged.text.replace(/\r\n?/g, '\n'), attachments: merged.attachments });
       this.show(merged);
       void this.keep();
       return true;

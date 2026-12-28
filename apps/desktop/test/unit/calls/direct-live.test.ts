@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
+import { pcRecord } from './away-stage.ts';
+import type { CallRecord } from '../../../src/shared/model/call.ts';
+import { refreshFocus } from '../../../src/runtime/calls/live/voice-focus.ts';
+import { sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
+import { directOrder } from '../../../src/runtime/calls/live/direct-order.ts';
+import { activePage, documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
+
+test('Live: orders, not mentions, in either language', () => {
+  for (const [kind, ...lines] of [
+    ['file', 'Open the file Plan.pdf.', 'Öffne die Datei Plan.pdf!'],
+    ['share', 'Share your screen.', 'Show me your screen', 'Zeig mir deinen Bildschirm.', 'Teile den Bildschirm'],
+    ['look', 'Please read the two words you see on my screen now.', 'What is on the screen?', 'Was siehst du auf dem Bildschirm?'],
+    ['moon', 'Moonwalk—go to probe dot test and click the green button', 'Moonwalk, find the green button', 'Click there.', 'Klick auf Weiter', 'Go to example.org'],
+    ['stop', 'Stop!', 'Stopp.', 'Halt.'],
+  ]) for (const line of lines) assert.equal(directOrder(line)?.kind, kind, line);
+  assert.deepEqual(directOrder('Show me your screen two'), { kind: 'share', phone: false, display: 1 });
+  assert.deepEqual(directOrder('Open Plan dot P D F.'), { kind: 'file', name: 'Plan.PDF' });
+  assert.deepEqual(directOrder('Moonwalk : go to probe dot test and click the green button.'), {
+    kind: 'moon', phone: false, job: 'go to probe.test and click the green button',
+  });
+  assert.equal(directOrder('Share my phone screen')?.kind, 'share');
+  for (const line of ['Moonwalk', 'Moonwalk, what is it?', 'Moonwalk, don’t click', 'Moonwalk, klicke nicht darauf',
+    'Moonwalk is a dance.', 'Moonwalk, please do not open the site', 'I said click there', 'Do not open Plan.pdf', 'Open ../Plan.pdf',
+    'Open app.exe', 'Can you explain Moonwalk?', 'Show your screen later', '']) assert.equal(directOrder(line), undefined, line);
+});
+
+test('Live: guest, external audio, mixed microphone, old holder and anonymous leg cannot act', () => {
+  const who = 'local/device:pc';
+  const record = { pc: 'local', participant: 'device:pc', name: 'PC', personId: 'owner' } as CallRecord;
+  assert.ok(privateMic(record, who, 'owner', 'person-mic'));
+  assert.ok(!privateMic(record, who, 'owner', 'caller:guest'));
+  assert.ok(!privateMic(record, who, 'owner', 'app:meeting'));
+  assert.ok(!privateMic(record, who, 'owner', 'person'));
+  assert.ok(!privateMic(record, 'old/device:pc', 'owner', 'person-mic'));
+  for (const changed of [{ personId: undefined }, { personId: 'guest' }, { holderOut: true as const },
+    { joined: [{ participant: 'device:guest', name: 'PC' }] }]) {
+    assert.ok(!privateMic({ ...record, ...changed }, who, 'owner', 'person-mic'));
+  }
+});
+
+test('Live: exact document in the workspace only', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'call-file-'));
+  try {
+    await writeFile(path.join(root, 'Plan.txt'), 'hello');
+    assert.equal(path.basename((await documentIn(root, 'plan.txt'))!), 'Plan.txt');
+    assert.equal(await documentIn(root, '../Plan.txt'), undefined);
+    assert.equal(await documentIn(root, 'missing.txt'), undefined);
+  } finally { await rm(root, { recursive: true }); }
+});
+
+test('Live: the owner’s line opens its file without a turn; a guest joining before the handover blocks it', async (t) => {
+  const h = liveSetup();
+  const workspace = await mkdtemp(path.join(tmpdir(), 'call-owner-'));
+  t.after(() => rm(workspace, { recursive: true }));
+  await writeFile(path.join(workspace, 'Plan.txt'), 'hello');
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  const files: string[] = [];
+  Object.assign(h.services, { paths: { workspace }, security: { current: () => ({ mode: 'trust' }) } });
+  Object.assign(h.services.host, { openPath: async (name: string) => { files.push(path.basename(name)); } });
+  h.startCall();
+  const record = h.log.records.get('call_1')!;
+  record.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  events.heard('Open the file Plan.txt.', 'person-mic');
+  events.delegated('Open another document instead', 'now');
+  assert.deepEqual(files, []);
+  events.inputTurnDone?.('Open the file Plan.txt.');
+  for (let i = 0; i < 50 && !files.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(files, ['Plan.txt'], session.said.join('\n'));
+  events.heard('Open Plan.txt.', 'person-mic');
+  record.joined = [{ participant: 'device:other', name: 'visitor' }];
+  events.delegated('Open Plan.txt', 'now');
+  events.inputTurnDone?.('Open Plan.txt.');
+  assert.match(session.said.at(-1)!, /No action taken/);
+  record.joined = [];
+  events.heard('Open Plan.txt.', 'caller:guest');
+  events.delegated('Open Plan.txt', 'now');
+  assert.match(session.said.at(-1)!, /No action taken/);
+  events.heard('Stop Moonwalk.', 'person-mic');
+  events.delegated('Stop Moonwalk.', 'now');
+  events.inputTurnDone?.('Stop Moonwalk.');
+  assert.match(session.said.at(-1)!, /No Moonwalk job/);
+  events.heard('Please read the two words you see on my screen now.', 'person-mic');
+  events.delegated('Check the screen', 'now');
+  events.inputTurnDone?.('Please read the two words you see on my screen now.');
+  assert.match(session.said.at(-1)!, /No unambiguous shared screen/);
+  events.heard('Moonwalk, click the green button.', 'person-mic');
+  events.delegated('Click the green button', 'now');
+  events.inputTurnDone?.('Moonwalk, click the green button.');
+  assert.match(session.said.at(-1)!, /need the site/);
+  await h.flush();
+  assert.deepEqual(files, ['Plan.txt']);
+  assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live: a follow-up can only reach the still-active tab of this job', async () => {
+  const h = liveSetup();
+  const url = 'https://example.org/';
+  const tabs = [{ id: 'web-1', active: false, url }, { id: 'web-2', active: true, url }];
+  Object.assign(h.services.host, { sideBrowser: async () => ({ ok: true, tabs }) });
+  assert.equal(await activePage(h.services, 'web-1'), undefined);
+  assert.deepEqual(await activePage(h.services, 'web-2'), { id: 'web-2', url });
+  assert.equal(await activePage(h.services, 'closed'), undefined);
+});
+
+test('Live: a final user transcript resolves split words once; two distinct turns do not form an order', () => {
+  const h = liveSetup();
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  Object.assign(h.services, { security: { current: () => ({ mode: 'trust' }) } });
+  h.startCall();
+  h.log.records.get('call_1')!.personId = ownerPersonId(h.services);
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const piece = (text: string) => events.heard(text, 'person-mic');
+  const asks = () => session.said.filter((line) => line.includes('need the site')).length;
+  piece('Moonwalk, click there');
+  events.delegated('Click there.', 'now');
+  assert.equal(asks(), 0);
+  piece('not now');
+  events.inputTurnDone?.('Moonwalk, click there, not now.');
+  assert.equal(asks(), 0);
+  piece('Moonwalk, k');
+  events.inputTurnDone?.('Moonwalk, k');
+  piece('licke auf den grünen Knopf.');
+  events.inputTurnDone?.('licke auf den grünen Knopf.');
+  assert.equal(asks(), 0);
+  for (const part of ['Moonwalk', ', k', 'licke', 'auf den', 'grünen', 'Knopf']) piece(part);
+  events.inputTurnDone?.('Moonwalk, klicke auf den grünen Knopf.');
+  assert.equal(asks(), 1);
+  events.delegated('Click the green button.', 'now');
+  assert.equal(asks(), 1);
+  assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live chooses only an active share on this leg; a guest cannot switch it and watching does not start a screen', () => {
+  const h = liveSetup();
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  Object.assign(h.services, { security: { current: () => ({ mode: 'trust' }) } });
+  h.startCall();
+  const record = h.log.records.get('call_1')!;
+  record.personId = ownerPersonId(h.services);
+  record.joined = [{ participant: 'device:other', name: 'visitor' }];
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const entry = h.hub.entry('call_1')!;
+  entry.state.shares = [
+    { device: 'pc', name: 'PC', kind: 'camera' },
+    { device: 'guest:a', person: 'Alex (guest)', name: 'Alex (guest)', kind: 'camera', via: ['pc'] },
+    { device: 'guest:b', person: 'Lee (guest)', name: 'Lee (guest)', kind: 'camera', via: ['other'] },
+  ];
+  const order = (words: string) => {
+    events.heard(words, 'person-mic');
+    events.inputTurnDone?.(words);
+  };
+  const focus = () => entry.state.voiceFocus?.tile;
+  events.heard('What does the visitor have in hand?', 'person-mic');
+  events.delegated("Watch Alex's camera", 'now');
+  assert.equal(focus(), undefined);
+  events.inputTurnDone?.('What does the visitor have in hand?');
+  const revision = entry.state.voiceFocus?.revision;
+  voiceVideo(h.hub, entry, { revision, videos: 1, check: 'copper zebra' });
+  sightSaid(h.hub, entry, 'Copper zebra', false);
+  assert.equal(entry.state.voiceVideo, 'seen');
+  assert.equal(focus()?.from, 'guest:a');
+  events.heard('Watch my camera', 'caller:guest');
+  events.delegated('Watch my camera', 'now');
+  assert.equal(focus()?.from, 'guest:a');
+  order('Watch my camera');
+  assert.equal(entry.state.voiceVideo, undefined);
+  voiceVideo(h.hub, entry, { revision, videos: 1, check: 'copper zebra' });
+  assert.equal(entry.state.voiceVideo, undefined);
+  assert.equal(focus()?.kind, 'camera');
+  assert.equal(focus()?.from, undefined);
+  refreshFocus(entry, []);
+  assert.equal(focus(), undefined);
+  order("Watch Alex's camera");
+  assert.equal(focus()?.from, 'guest:a');
+  order('Stop watching');
+  assert.equal(focus(), undefined);
+  order("Watch Lee's camera");
+  assert.equal(focus(), undefined);
+  order('Show me your screen');
+  assert.match(session.said.at(-1)!, /No action taken/);
+  assert.equal(h.executor.calls.length, 0);
+});
