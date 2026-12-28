@@ -4,9 +4,12 @@ import android.app.Application;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
+import android.media.AudioRecordingConfiguration;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.os.Build;
@@ -21,12 +24,15 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 // Owns: the sound of one app's call, for a computer connected over adb. stdin plays into that app's call microphone, stdout
 // is the app's call sound (both PCM16 LE mono 24000 Hz, nothing else on stdout), stderr says "ready" or "error: <reason>".
 // While attached the app hears stdin, and silence whenever stdin has nothing, never the phone's microphone; its call sound
-// leaves no speaker. stdout runs without a break, silence included. End of stdin detaches and exits 0. A computer that hangs
+// leaves no speaker (one exception, a low-latency player of a running call: see reopenPlayer). stdout runs without a
+// break, silence included. End of stdin detaches and exits 0. A computer that hangs
 // or a link that dies closes nothing, so stdin must never stay empty for 5 s (the computer sends at least a sample a second):
 // else it detaches and exits non-zero. A killed process is detached by Android itself. Android 13+ (12 refuses the
 // policy to the shell). Started as the shell user (adb shell -T):
@@ -86,6 +92,7 @@ public final class AppCallLine {
     private static void attach(Context shell, int uid, OutputStream sound) throws Exception {
         AudioManager audio = shell.getSystemService(AudioManager.class);
         List<Object> policies = new ArrayList<>();
+        Set<Integer> micsBefore = mics(audio, uid);
         AudioTrack voice = (AudioTrack) open(shell, audio, uid, true, policies);
         AudioRecord ear = (AudioRecord) open(shell, audio, uid, false, policies);
         voice.play();
@@ -114,6 +121,7 @@ public final class AppCallLine {
         System.err.println("ready");
         System.err.flush();
         hear.start();
+        new Thread(() -> reopenPlayer(shell, audio, uid, micsBefore)).start();
 
         InputStream in = new FileInputStream(FileDescriptor.in);
         StructPollfd input = new StructPollfd();
@@ -154,6 +162,85 @@ public final class AppCallLine {
             written = voice.write(sound, at, length - at);
             if (written <= 0) throw new IllegalStateException("microphone stopped (" + written + ")");
         }
+    }
+
+    // A low-latency (AAudio MMAP) player that was open before the mixes cannot go into one: Android leaves it on the
+    // phone, and the call is not heard here. A moment on the other built-in call device disconnects it and the app opens it
+    // again, into the mix. An app that never reopens a disconnected player would stay silent for the rest of the call, so
+    // this waits for proof that it does: the join cut its microphone and it opened a new one. Without that proof the player
+    // stays where it is. The device choice belongs to the mode's owner: REDIRECT is a mode the app does not hold, so this
+    // process owns it for that moment, and Android goes back to the app's choice on release (also if this process dies).
+    @android.annotation.TargetApi(33)
+    @android.annotation.SuppressLint({ "DiscouragedPrivateApi", "SoonBlockedPrivateApi" })
+    private static void reopenPlayer(Context shell, AudioManager audio, int uid, Set<Integer> micsBefore) {
+        if (micsBefore.isEmpty()) return; // no call was running: what the app opens now goes into the mix by itself
+        try {
+            Thread.sleep(500);
+            AudioDeviceInfo left = null;
+            for (int tries = 0; left == null; tries++) {
+                if (tries == 15 || done) return;
+                Thread.sleep(200);
+                Set<Integer> now = mics(audio, uid);
+                boolean oneGone = !now.containsAll(micsBefore);
+                now.removeAll(micsBefore);
+                if (oneGone && !now.isEmpty()) left = outside(audio, uid);
+            }
+            int from = left.getType();
+            if (from != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE && from != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return;
+            int mode = audio.getMode(); // someone else's moment, or a cellular call: leave the player
+            if (done || mode == AudioManager.MODE_COMMUNICATION_REDIRECT || mode == AudioManager.MODE_IN_CALL) return;
+            for (AudioDeviceInfo other : audio.getAvailableCommunicationDevices()) {
+                int type = other.getType();
+                if (type == from || type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                        && type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) continue;
+                // app_process has no application context, and setMode reads exactly that one.
+                java.lang.reflect.Field context = AudioManager.class.getDeclaredField("mApplicationContext");
+                context.setAccessible(true);
+                context.set(audio, new ShellApplication(shell));
+                try {
+                    audio.setMode(AudioManager.MODE_COMMUNICATION_REDIRECT);
+                    if (audio.setCommunicationDevice(other))
+                        for (int i = 0; i < 20 && !done && outside(audio, uid) != null; i++) Thread.sleep(100);
+                } finally {
+                    try {
+                        audio.clearCommunicationDevice();
+                    } finally {
+                        audio.setMode(AudioManager.MODE_NORMAL); // drops this process's request, not the app's mode
+                    }
+                }
+                return;
+            }
+        } catch (Throwable e) {
+            System.err.println("note: the app's call sound may stay on the phone (" + e + ")");
+        }
+    }
+
+    // The device the app's call plays on, if that is not a mix of ours (a loopback mix is a remote submix).
+    @android.annotation.TargetApi(31)
+    private static AudioDeviceInfo outside(AudioManager audio, int uid) throws Exception {
+        for (AudioPlaybackConfiguration player : audio.getActivePlaybackConfigurations()) {
+            if (player.getAudioAttributes().getUsage() != AudioAttributes.USAGE_VOICE_COMMUNICATION) continue;
+            if (hidden(player, "getClientUid") != uid || hidden(player, "getPlayerState") != 2) continue; // 2: started
+            AudioDeviceInfo on = player.getAudioDeviceInfo();
+            if (on != null && on.getType() != AudioDeviceInfo.TYPE_REMOTE_SUBMIX) return on;
+        }
+        return null;
+    }
+
+    // The app's open microphones, by audio session: a reopened one has a new number. Empty where Android does not say.
+    private static Set<Integer> mics(AudioManager audio, int uid) {
+        Set<Integer> open = new HashSet<>();
+        try {
+            for (AudioRecordingConfiguration mic : audio.getActiveRecordingConfigurations())
+                if (hidden(mic, "getClientUid") == uid) open.add(mic.getClientAudioSessionId());
+        } catch (Exception e) {
+            open.clear();
+        }
+        return open;
+    }
+
+    private static int hidden(Object config, String getter) throws Exception {
+        return (Integer) config.getClass().getMethod(getter).invoke(config);
     }
 
     // One loopback mix for one app: up is what its call microphone records, down is what its call plays.
