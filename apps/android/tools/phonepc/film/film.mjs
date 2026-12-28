@@ -86,12 +86,14 @@ async function main() {
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
   await phone.install(apk, model.port);
+  // Without this the battery question covers the page, though DevTools still reads every word below it.
+  await shell(`dumpsys deviceidle whitelist +${APP}`);
   await phone.pair(pc, 'the app is filmed');
   if (!phone.withPage) throw new Error('this Android cannot draw Autark’s page');
   await adb('push', reader, '/data/local/tmp/windows.jar');
   await shell('svc power stayon true; settings put system screen_off_timeout 1800000; input keyevent WAKEUP; wm dismiss-keyguard');
   await phone.open();
-  await phone.screenUse(true);
+  if (config.scenarios.includes('bubble')) await phone.screenUse(true);
   await shell('input keyevent HOME');
   await sleep(3000);
 
