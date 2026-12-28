@@ -19,7 +19,7 @@ export interface FoundLogin {
   device?: string;
   cli?: true;
   off?: true;
-  /** My ID found this plan. Use starts the provider's own sign-in here; it does not need the other PC. */
+  /** My ID found this plan, but its login cannot come over now (macOS Keychain, an older Autark there, that PC off): the provider's own sign-in here instead. */
   providerSignIn?: true;
 }
 

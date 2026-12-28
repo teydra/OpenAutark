@@ -1,5 +1,5 @@
 // A person's PCs (remote/own-plans.ts, remote/other-pcs.ts). Only the line below links them, except in the mixed-route
-// test where two also share a company network. My ID carries offers and removals, never a provider session.
+// test where two also share a company network. Offers and removals only, as with an Autark that brings no login (own-logins.test.ts does).
 // Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
 
 import assert from 'node:assert/strict';
@@ -7,102 +7,18 @@ import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { stillOffered } from '../../../src/runtime/remote/offer-life.ts';
-import { otherPcs } from '../../../src/runtime/remote/other-pcs.ts';
-import { AGAIN_MS, personOffers, type OwnPlansDeps } from '../../../src/runtime/remote/own-plans.ts';
-import type { Handler } from '../../../src/runtime/person/own-devices.ts';
+import { AGAIN_MS } from '../../../src/runtime/remote/own-plans.ts';
 import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, LEGACY } from '../../../src/runtime/root/person.ts';
 import { syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
 import { whoseKey } from '../../../src/runtime/accounts/dismissed.ts';
 import { link, Net } from '../devices/sync-net.ts';
-import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
+import { herPc, Line, pair, type T } from './own-plans-rig.ts';
+import { calm, claudeLogin, EMAIL, HOUR, soon, T1 } from './plans-rig.ts';
 
-type T = { after(fn: () => void): void };
 // The rig invents Claude login files. A Mac uses Keychain instead (keychain-offer.test.ts).
 const fileLogin = { skip: process.platform === 'darwin' };
 const OPAQUE = /^device:own:[0-9a-f]{32}$/;
-
-/** The line between the person's devices: who is on, who was taken out, and what went over it in either direction. */
-class Line {
-  readonly sent: Array<{ from: string; to: string; kind: string; body: string }> = [];
-  readonly replies: string[] = [];
-  unreadable?: string;
-  private readonly ends = new Map<string, { name: string; on: boolean; out: boolean; deaf?: boolean; kinds: Map<string, Handler>; changed: Set<() => unknown> }>();
-
-  /** Only one company on the PC holds the lines. Its siblings can still ask over them. */
-  own(key: string, name: string, holds: boolean): OwnPlansDeps['own'] {
-    if (holds) this.ends.set(key, { name, on: true, out: false, kinds: new Map(), changed: new Set() });
-    const here = this.ends.get(key)!;
-    const others = () => [...this.ends].filter(([other, end]) => !here.out && other !== key && !end.out);
-    return {
-      devices: () => others().map(([other, end]) => ({ key: other, name: end.name, ...(holds ? { online: here.on && end.on } : {}) })),
-      trusts: (other) => other !== this.unreadable && others().some(([one]) => one === other),
-      ask: async (to, kind, body) => {
-        const end = this.ends.get(to);
-        if (!end || end.out || !end.on || here.out || !here.on) return { no: 'away' };
-        const text = JSON.stringify(body);
-        this.sent.push({ from: key, to, kind, body: text });
-        if (end.deaf) return { no: 'silent' };
-        const handler = end.kinds.get(kind);
-        if (!handler) return { no: 'unknown' };
-        try {
-          const reply = JSON.stringify(await handler({ from: key, body: JSON.parse(text), ask: true }) ?? null);
-          this.replies.push(reply);
-          return { body: JSON.parse(reply) };
-        } catch { return { no: 'failed' }; }
-      },
-      on: (kind, handler) => { if (holds) here.kinds.set(kind, handler); return () => { if (holds) here.kinds.delete(kind); }; },
-      changed: (handler) => { if (holds) here.changed.add(handler); return () => { if (holds) here.changed.delete(handler); }; },
-    };
-  }
-
-  set(key: string, change: { on?: boolean; out?: boolean }): void {
-    Object.assign(this.ends.get(key)!, change);
-    for (const { changed } of this.ends.values()) for (const handler of changed) handler();
-  }
-
-  deaf(key: string, deaf: boolean): void { this.ends.get(key)!.deaf = deaf; }
-  told(from: string): number { return this.sent.filter((one) => one.from === from && one.kind === 'plan.removed').length; }
-
-  checkMetadata(): void {
-    for (const end of this.ends.values()) assert.deepEqual([...end.kinds.keys()].sort(), ['plan.offers', 'plan.removed']);
-    for (const { kind } of this.sent) assert.ok(kind === 'plan.offers' || kind === 'plan.removed', kind);
-    for (const text of [...this.sent.map(({ body }) => body), ...this.replies]) {
-      assert.doesNotMatch(text, /fixture-session|accessToken|refreshToken|credentials\.json|plan-offers-|"(?:home|path|token)"/i);
-    }
-  }
-}
-
-function herPc(t: T, line: Line, id: string, name: string, options: { studio?: boolean; settings?: boolean; net?: Net } = {}) {
-  const close: Array<() => void> = [];
-  t.after(() => { for (const stop of close) stop(); }); // before its database closes
-  const pc = plansPc(t, options.net ?? new Net(), id, options);
-  const here = { ...pc.offerDeps.here(), env: {}, homeDir: pc.homeDir };
-  let due: (() => void) | undefined;
-  const join = (holds: boolean) => {
-    const { own, pcs } = otherPcs(pc.offerDeps, {
-      own: line.own(id, name, holds),
-      offered: () => personOffers(here, pc.logins, pc.service.removedPlans(), (provider) => pc.service.defaultRemoved(provider)),
-      timers: { set: (fn) => { if (holds) due = fn; return fn; }, clear: () => { if (holds) due = undefined; } },
-    });
-    pc.service.setOtherPcs(pcs);
-    close.push(() => own.close());
-    if (holds) line.set(id, {}); // both ends hear of the new device once it can answer
-  };
-  join(true);
-  return Object.assign(pc, {
-    sibling: () => join(false),
-    look: () => { assert.ok(due, 'the line holder is not checking for removals'); due(); },
-    looks: () => due !== undefined,
-  });
-}
-
-function pair(t: T, studio = false) {
-  const line = new Line();
-  const office = herPc(t, line, 'office', 'Office PC', { studio });
-  const laptop = herPc(t, line, 'laptop', 'Laptop');
-  return { line, office, laptop };
-}
 
 /** The same plan, authorized separately with the provider. Neither the row id nor the sign-in is shared. */
 async function signedIn(t: T) {

@@ -59,7 +59,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; where: strin
   const { found } = props;
   const [pending, run] = useBusy();
   const { provider } = found;
-  // My ID found the plan, not a local login. The provider may sign in a different account:
+  // My ID found the plan, but its login cannot come over. The provider may sign in a different account:
   // use the private tile flow and let the person share the actual account on its row afterwards.
   const signIn = found.providerSignIn && (provider === 'claude' || provider === 'codex') ? () => props.add(provider) : undefined;
   if (found.providerSignIn && !signIn) return null;

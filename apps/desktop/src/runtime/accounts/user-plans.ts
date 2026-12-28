@@ -26,16 +26,21 @@ import type { AccountServiceDeps } from './service-shape.ts';
 
 type Here = Pick<AccountServiceDeps, 'app' | 'settings' | 'demo'> & { db: Db };
 
-/** The homes (homeKey, defaultKey) whose plans come into this company by themselves now; none once it is set up, or where it joins one. */
-export function plansToBring({ app, settings, demo, db }: Here): ReadonlySet<string> {
-  const none = new Set<string>();
-  if (demo || !app?.companies || !settings) return none;
+/** The user whose plans come into this company by themselves now; none once it is set up, or where it joins one. */
+export function companyStarts({ app, settings, demo, db }: Here): string | undefined {
+  if (demo || !app?.companies || !settings) return undefined;
   // 'tour' is the choice of the user: until then nobody knows whose plans these would be. "Set up team again" opens the cards of a company that has the mark.
   const { step, completed } = settings.get().onboarding;
   const kv = new KvRepo(db);
-  if (completed || (step !== 'ai' && step !== 'about') || kv.has('company.state', 'setUp') || kv.has('company', 'key') || kv.has('company', 'joining')) return none;
+  if (completed || (step !== 'ai' && step !== 'about') || kv.has('company.state', 'setUp') || kv.has('company', 'key') || kv.has('company', 'joining')) return undefined;
   const me = bound(app);
-  return !me || me.failed || me.start === 'join' ? none : usersPlans(app, me.id);
+  return !me || me.failed || me.start === 'join' ? undefined : me.id;
+}
+
+/** The homes (homeKey, defaultKey) of the plans they run in their other companies here. Those on their other devices: adoption.ts bringOwn. */
+export function plansToBring(here: Here): ReadonlySet<string> {
+  const me = companyStarts(here);
+  return me ? usersPlans(here.app!, me) : new Set<string>();
 }
 
 function usersPlans(app: App, me: string): Set<string> {

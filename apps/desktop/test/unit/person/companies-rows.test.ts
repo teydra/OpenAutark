@@ -173,7 +173,7 @@ async function desk(t: TestContext, junior = false) {
   } as unknown as Links;
   const store = office.store;
   const myId = { links, sign: (data: Uint8Array) => office.speaker.sign(data) };
-  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards }), links: () => links });
+  own.attach({ app, timers: time.timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards }), links: () => links });
   const rows = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store, myId, identity: identity() });
   t.after(() => { rows.stop(); own.close(); });
   const tell = (body: unknown, from = laptop.me) => own.kinds.of('companies')!({ from, body, ask: false });
@@ -218,7 +218,7 @@ test('another window reads availability from the speaker, and a new snapshot rep
   const { rows, app, time, change, office, laptop, pass, tell } = await desk(t);
   const own = new OwnDevices();
   const store = office.store;
-  own.attach({ app, timers: time.timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => undefined });
+  own.attach({ app, timers: time.timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards: {} }), links: () => undefined });
   const reader = new PersonCompanies({ own, timers: time.timers, person: ANNA, app, store,
     myId: { links: undefined, sign: () => assert.fail() } });
   t.after(() => { reader.stop(); own.close(); });
@@ -370,7 +370,7 @@ test('after laptop joins office by My ID, both offer their separate company, for
     const own = new OwnDevices();
     const { links, on } = site(t, wire, pc, own.kinds);
     const timers = wire.time.timers;
-    own.attach({ app, timers, look: () => store.look(), kept: () => ({ cards: {} }), links: () => links });
+    own.attach({ app, timers, look: () => store.look(), blocks: () => false, kept: () => ({ cards: {} }), links: () => links });
     on.noted = () => own.noted();
     const myId = { links, sign: (data: Uint8Array) => pc.speaker.sign(data) };
     const rows = new PersonCompanies({ own, timers, person: ANNA, app, store, myId, identity: identity() });
