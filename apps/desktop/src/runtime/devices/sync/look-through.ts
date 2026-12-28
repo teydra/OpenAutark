@@ -8,6 +8,7 @@ import type { Entry } from './feed.ts';
 import { leftOut } from './kinds/assigned.ts';
 import type { Changed, Kind, State } from './kinds/kind.ts';
 import { FileClock, type LatePart, type Looks } from './looks.ts';
+import { undatedRemoval } from './prune.ts';
 import type { DeviceSync } from './pull.ts';
 import { TABLE } from './tables.ts';
 
@@ -132,7 +133,12 @@ export function note(sync: DeviceSync, kind: Kind, key: string, goneHere: boolea
   if (quiet) { sync.feed.settle(kind.name, key, h); return; }
   const by = selfId(sync.s.db);
   const own = clock ? (old?: Entry) => {
-    const saved = gone ? undefined : kind.savedAt?.(key);
+    const saved = kind.savedAt?.(key);
+    if (gone && kind.savedAt && saved === undefined && old) {
+      // Only a scan noticed this removal. It supersedes the version that disappeared,
+      // not a concurrent save from that version. Even older peers compare l then at.
+      return { l: old.l + 1, at: undatedRemoval(sync.s.clock.now()), by };
+    }
     const l = Math.max(clock.files?.forSave(saved) ?? clock.next, (old?.l ?? 0) + 1);
     clock.next = l + 1;
     return { l, at: saved ?? sync.s.clock.now(), by };

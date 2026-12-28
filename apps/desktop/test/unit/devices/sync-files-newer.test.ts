@@ -49,7 +49,8 @@ async function copyOver(file: string, text: string): Promise<void> {
 }
 
 test('an arriving removal keeps a file saved here later, and takes an unchanged one', async (t) => {
-  const { core, save, scan, arrive, text } = await receiver(t);
+  const { pc, core, save, scan, arrive, text } = await receiver(t);
+  pc.h.clock.advance(AT + 1000 - pc.h.clock.now()); // the save below is not in the future
   save('blue', AT - 2000);
   await scan();
   save('red', AT + 1000); // saved here after the removal elsewhere, not looked at yet
@@ -62,6 +63,19 @@ test('an arriving removal keeps a file saved here later, and takes an unchanged 
   assert.deepEqual(await arrive(null, line.l + 1), []);
   assert.equal(text(), null, 'an unchanged copy is removed');
   assert.equal(Boolean(core.feed.get('file', KEY)!.gone), true);
+});
+
+test('a copy put in place after a removal beats it even before the watcher scans', async (t) => {
+  const { pc, core, save, scan, file, text, peer } = await receiver(t);
+  save('before', AT);
+  await scan();
+  const removed = Date.now() - 60_000;
+  save('copy', removed - 86_400_000);
+  pc.h.clock.advance(Math.ceil(statSync(file).ctimeMs) - pc.h.clock.now());
+  const line = { k: 'file', id: KEY, l: 100, at: removed, by: peer.id, s: null };
+  assert.deepEqual(await applyLines(core, [line], peer, false), []);
+  assert.equal(text(), 'copy');
+  assert.equal(core.feed.get('file', KEY)?.gone, false);
 });
 
 test('a removed folder with an emoji in its name reports its files gone', async (t) => {

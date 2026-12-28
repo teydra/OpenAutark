@@ -111,6 +111,21 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   const turns = keyedQueue();
+  // A full scan can reach this path before the watcher's own pass. Keep the time and the
+  // clock of the last named notification by path, not by pass or parent directory.
+  type Notice = { at: number; changed: Changed };
+  const notices = new Map<string, Notice>();
+  type Local = Seen & { heard?: number };
+  const savedAt = (entry?: Local): number | undefined => {
+    if (!entry?.sha) return entry?.heard; // a removal only has a time if the watcher saw it
+    // A copy or rename can keep an old mtime. A late notification is not itself a
+    // later save. Neither a future date nor a queue can postpone a known change.
+    const now = s.clock.now();
+    const disk = Math.max(entry.mtime, entry.ctime ?? 0);
+    // A second edit can reach the disk before its own notification reaches us.
+    if (entry.ctime && entry.ctime <= now && entry.ctime > (entry.heard ?? now)) return Math.floor(entry.ctime);
+    return Math.floor(Math.min(now, entry.heard ?? now, disk));
+  };
   /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
   let ended = false;
   /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
@@ -158,21 +173,26 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const check = async (rel: string, guardOf = guards(), heard = () => true): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
     const old = kv.get<Seen>(NS, rel);
+    const notice = notices.get(rel);
     const now = await lookAt(rel, old, guardOf(rel));
     if (now === undefined || now === 'skip' || !heard()) return false;
+    if (notice && notices.get(rel) === notice) notices.delete(rel); // own writes and unchanged files too
     if (now === 'gone') {
       if (!old?.sha) return false;
-      kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
+      kv.set(NS, rel, { sha: '', size: 0, mtime: 0, heard: notice?.at }, s.clock.now());
       return true;
     }
     if (old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
-    kv.set(NS, rel, now, s.clock.now());
+    kv.set(NS, rel, notice ? { ...now, heard: notice.at } : now, s.clock.now());
     return old?.sha !== now.sha;
   };
 
   /** This PC's own state first: whether it saved the file later than the change made at `at` – the later writer wins. */
-  const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> =>
-    await check(rel, guardOf) && Math.floor(kv.get<Seen>(NS, rel)?.mtime ?? 0) >= at;
+  const savedLater = async (rel: string, at: number, guardOf = guards()): Promise<boolean> => {
+    if (!await check(rel, guardOf)) return false;
+    const entry = kv.get<Local>(NS, rel);
+    return !!entry?.sha && savedAt(entry)! >= at;
+  };
 
   /**
    * Every file under `root` (a top of the root, a folder in one, or one file) plus the removed ones it had. Each that
@@ -197,7 +217,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     for (const rel of rels) {
       if (ended) return;
       try {
-        if (await check(rel, guardOf, () => !ended)) changed('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
+        const tell = notices.get(rel)?.changed ?? changed;
+        if (await check(rel, guardOf, () => !ended)) tell('file', PREFIX + rel, !kv.get<Seen>(NS, rel)?.sha);
       } catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
     }
   };
@@ -257,10 +278,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     name: 'file',
     async: true,
     late: true,
-    savedAt: (key) => {
-      const entry = kv.get<Seen>(NS, relOf(key));
-      return entry?.sha ? Math.floor(entry.mtime) : undefined;
-    },
+    savedAt: (key) => savedAt(kv.get<Local>(NS, relOf(key))),
     read: (key) => {
       const entry = kv.get<Seen>(NS, relOf(key));
       return entry?.sha ? { sha: entry.sha, size: entry.size } : undefined;
@@ -283,15 +301,27 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed, atEvent) => {
       ended = false;
-      const queued = new Set<string>();
+      let queued = new Map<string, Notice | undefined>();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const soon = (rel: string) => {
+      let batch: Changed | undefined;
+      const soon = (rel: string, named = false) => {
         if (!DATA.above(rel)) return;
-        queued.add(rel);
-        if (timer) return;
         // The debounce and the queue behind a full scan can both outlive the scan's clock.
-        const heard = atEvent?.() ?? changed;
-        timer = setTimeout(() => { timer = undefined; const roots = [...queued]; queued.clear(); void scanRoots(roots, heard); }, 1000);
+        const heard = batch ??= atEvent?.() ?? changed;
+        if (named) notices.set(rel, { at: s.clock.now(), changed: heard });
+        queued.set(rel, notices.get(rel));
+        if (timer) return;
+        timer = setTimeout(() => {
+          const pass = queued;
+          queued = new Map();
+          timer = undefined;
+          batch = undefined;
+          const clear = () => {
+            // Folders and paths without an entry need not have reached check().
+            for (const [rel, notice] of pass) if (notice && notices.get(rel) === notice) notices.delete(rel);
+          };
+          void scanRoots([...pass.keys()], heard).then(clear, clear);
+        }, 1000);
         unref(timer);
       };
       const bus = s.bus;
@@ -302,8 +332,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('skills.changed', () => soon('skills')),
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
-      if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'))));
-      return () => { ended = true; for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      if (options.tap) offs.push(options.tap((name, parts) => soon([name, ...(parts ?? [])].join('/'), parts !== undefined)));
+      return () => { ended = true; notices.clear(); for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }

@@ -5,7 +5,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { afterFiles } from '../../../src/runtime/devices/sync/after-files.ts';
@@ -56,6 +56,13 @@ function withFile(t: TestContext, net: Net, id: string) {
     },
     /** Saved `minutes` from the rig's now. */
     save: (text: string, minutes: number) => { writeFileSync(file, text); const at = pc.h.clock.now() / 1000 + minutes * 60; utimesSync(file, at, at); },
+    replace: () => {
+      const draft = path.join(path.dirname(file), 'draft.md');
+      writeFileSync(draft, 'draft');
+      const then = pc.h.clock.now() / 1000 - 86_400;
+      utimesSync(draft, then, then);
+      renameSync(draft, file);
+    },
     remove: () => rmSync(file),
     text: () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
     line: () => pc.sync.core.feed.get('file', `data:${REL}`),
@@ -104,7 +111,7 @@ function pastFile(t: TestContext, pc: Pc) {
   const files = pc.sync.core.kinds.get('file')!;
   const refresh = files.refresh!;
   files.refresh = async (changed) => { await refresh(changed); passed.open(); await end.passed; };
-  return { end, passed };
+  return { end, passed, rescan: refresh };
 }
 
 test('while both scans wait, seeing a setting does not advance just the receiving PC’s file clock', async (t) => {
@@ -143,7 +150,9 @@ for (const settings of [false, true]) test('a watcher reports the earlier save a
   meet(net, a.pc, b.pc);
   await passed.passed; // The scan is past this file. The watcher will be first to notice the save.
   await a.pc.sync.core.looked;
-  for (const one of [a, b]) one.pc.h.clock.advance(60_000);
+  // Set both test clocks beyond the real ctime so the mtime marks the actual save, not the late notification.
+  const at = Date.now() + 60_000;
+  for (const one of [a, b]) one.pc.h.clock.advance(at - one.pc.h.clock.now());
   b.save('earlier on B', 0);
   for (const one of [a, b]) one.pc.h.clock.advance(5 * 60_000);
   a.save('later on A', 0);
@@ -162,6 +171,57 @@ for (const settings of [false, true]) test('a watcher reports the earlier save a
   await b.pc.sync.core.looked;
   await settled();
   assert.equal(earlier.at, b.pc.h.clock.now() - 10 * 60_000);
+  assert.deepEqual([a.text(), b.text()], ['later on A', 'later on A']);
+});
+
+for (const how of ['copy', 'rename', 'offline copy']) test(`a later ${how} with an old modification time survives the earlier save`, async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  const offline = how === 'offline copy';
+  if (!offline) { b.start(); await b.pc.sync.core.looked; }
+  // With the rig's clock five minutes behind the disk, A's version cannot be dated in the future.
+  const earlier = Date.now() - 300_000;
+  for (const one of [a, b]) one.pc.h.clock.advance(earlier - one.pc.h.clock.now());
+  a.save('earlier on A', 0);
+  await a.pc.sync.core.kinds.get('file')!.refresh!((...args) => { void a.pc.sync.core.touch(...args); });
+  await until(() => a.line()?.at === earlier);
+  assert.equal(a.line()?.at, earlier);
+  for (const one of [a, b]) one.pc.h.clock.advance(300_000);
+  if (how === 'rename') b.replace();
+  else b.save('draft', -1440);
+  if (offline) { b.start(); await b.pc.sync.core.looked; }
+  else b.saved();
+  await until(() => b.line()?.by === b.pc.id);
+  assert.ok(b.line()!.at > earlier && b.line()!.at <= b.pc.h.clock.now());
+  meet(net, a.pc, b.pc);
+  await until(() => a.text() === 'draft');
+  await settled();
+  assert.deepEqual([a.text(), b.text()], ['draft', 'draft']);
+});
+
+for (const heard of [true, false]) test(`a deletion ${heard ? 'heard during' : 'found only at the end of'} a scan does not erase another PC’s later save`, async (t) => {
+  const { net, a, b } = await sharedOnce(t);
+  b.start();
+  await b.pc.sync.core.looked;
+  const { end, passed, rescan } = pastFile(t, b.pc);
+  meet(net, a.pc, b.pc);
+  await passed.passed;
+  await a.pc.sync.core.looked;
+  b.remove();
+  const removed = b.pc.h.clock.now();
+  if (heard) b.saved();
+  for (const one of [a, b]) one.pc.h.clock.advance(300_000);
+  a.save('later on A', 0);
+  await a.pc.sync.core.kinds.get('file')!.refresh!((...args) => { void a.pc.sync.core.touch(...args); });
+  await waiting(a.pc, b.pc);
+  b.pc.h.clock.advance(300_000);
+  if (!heard) await rescan((...args) => { void b.pc.sync.core.touch(...args); });
+  await until(() => !!b.line()?.gone);
+  assert.ok(b.line()?.gone);
+  if (heard) assert.equal(b.line()?.at, removed);
+  end.open();
+  await b.pc.sync.core.looked;
+  await until(() => b.text() === 'later on A');
+  await settled();
   assert.deepEqual([a.text(), b.text()], ['later on A', 'later on A']);
 });
 
@@ -235,6 +295,8 @@ test('an offline deletion does not overwrite a newer change from the other PC', 
   await a.pc.sync.core.looked;
   a.pc.h.services.settings.update({ profile: { name: 'After edit' } } as never);
   b.remove();
+  // An unrelated local change says nothing about when this file disappeared.
+  b.pc.sync.core.feed.put('file', 'data:memory/notes/other.md', { l: 100, at: b.pc.h.clock.now(), by: b.pc.id, gone: true });
   const end = gate();
   b.start(end.passed);
   meet(net, a.pc, b.pc);
@@ -347,6 +409,7 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
   await a.pc.sync.core.looked;
   const removed = a.line();
   assert.ok(removed?.gone);
+  assert.ok(removed.at > 0 && removed.at < 1, 'above a missing file even on an older receiver, below a save');
 
   const end = gate();
   const files = filesKind(b.pc.h.services, { tap: () => () => {} });
@@ -370,7 +433,10 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
   // The newest line never leaves. Put another one behind the removal before running retention.
   a.pc.h.services.settings.update({ profile: { name: 'After removal' } } as never);
   assert.ok(a.pc.sync.core.feed.latest() > removed.seq);
-  pruneGone(a.pc.h.db, a.pc.numbers, removed.at + KEEP_GONE_MS + 1);
+  const detected = a.pc.h.clock.now();
+  pruneGone(a.pc.h.db, a.pc.numbers, detected + KEEP_GONE_MS);
+  assert.ok(a.line()?.gone, 'the undated removal stays a full month from detection');
+  pruneGone(a.pc.h.db, a.pc.numbers, detected + KEEP_GONE_MS + 1);
   assert.equal(a.line(), undefined);
   end.open();
   await b.pc.sync.core.looked;
@@ -387,6 +453,7 @@ for (const locked of [false, true]) test('a removal acknowledged during the scan
   }
   await settled();
   assert.deepEqual([a.text(), b.text()], [undefined, undefined]);
+  assert.equal(b.line()?.at, removed.at, 'same version after forwarding, storage and replay');
 });
 
 test('a pending removal only fills an absent answer for the same two people, lists and file', (t) => {
