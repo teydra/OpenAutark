@@ -120,7 +120,7 @@ final class Dictation {
     Dictation(Context context, UseLink link, String language, File takes, BubbleSound sound, Done done, Runnable full, MicSource source) {
         this.mic = source;
         this.context = context;
-        this.held = HeldAudio.take(takes, System.currentTimeMillis());
+        this.held = HeldAudio.take(takes, System.currentTimeMillis(), link == null ? null : link.origin());
         this.sound = sound;
         this.link = link;
         this.done = done;
@@ -173,6 +173,7 @@ final class Dictation {
 
     /** Whether it is such a take. */
     boolean later() { return later; }
+    String origin() { return link == null ? "" : link.origin(); }
 
     /** Nothing came back because the take waits on the disk for its PC (read in done). */
     boolean waits() { return waits; }
