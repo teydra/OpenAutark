@@ -30,7 +30,7 @@ const stubs: Record<string, string> = {
   'meeting/RoomVisibility.tsx': 'export const RoomVisibility = () => null;',
   'settings/controls.tsx': `import { h } from 'preact';
     export const Row = ({ children }) => children, Group = Row;
-    export const Segmented = (props) => h('entry', { onChoose: (e) => props.onChange(e.value) }, props.value);
+    export const Segmented = (props) => h('entry', { onChoose: (e) => { if (props.again || e.value !== props.value) props.onChange(e.value); } }, props.value);
     export const Toggle = (props) => h('switch', { onChoose: () => props.onChange(!props.checked) }, String(props.checked));`,
 };
 
@@ -207,4 +207,14 @@ test('only an owner or their securely paired device can set entry', async () => 
     show('RoomControls', { chat });
     assert.equal(root.all('entry').length, expected);
   }
+});
+
+test('tap the selected Entry to keep it on moving an unused private meeting, but only once', async () => {
+  const { lab, root, show } = await screen();
+  for (const settings of [{ ...chat.settings, roomEntry: 'ask', automaticEntry: 'ask' }, { ...chat.settings, roomEntry: 'ask' }]) {
+    show('RoomControls', { chat: { ...chat, settings, lastSeq: 0 } });
+    root.all('entry')[0]!.fire('Choose', { value: 'ask' });
+    await settle();
+  }
+  assert.deepEqual(plain(lab.sent), [['chats.update', { id: chat.id, chatRef: 'ref', settings: { roomEntry: 'ask' } }]]);
 });
