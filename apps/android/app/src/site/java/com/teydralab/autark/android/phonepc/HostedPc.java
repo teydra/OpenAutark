@@ -50,7 +50,7 @@ final class HostedPc {
     final ExecutorService WORK = Executors.newSingleThreadExecutor((job) -> { Thread one = new Thread(job, "phonepc"); one.setDaemon(true); return one; });
     static final Handler MAIN = new Handler(Looper.getMainLooper());
     private volatile PcRun.Status last = PcRun.Status.of(PcRun.State.OFF);
-    /** Claude Code and Codex in there, by name, as the runtime that runs now says it. */
+    /** The plans' programs in there, by name, as the runtime that runs now says it. */
     private final Map<String, PcRun.Program> PROGRAMS = new java.util.concurrent.ConcurrentHashMap<>();
     private PcRun run;
     private String code;
@@ -227,7 +227,7 @@ final class HostedPc {
         if (OwnStart.own(kept) && !kept.getBoolean(OwnStart.AGREED, false)) own.leftBehind(context); else remove(context);
     }
 
-    /** The person wants Claude Code or Codex in its Linux (Settings › Devices, after the question with the size). */
+    /** The person wants a plan's program in its Linux (Settings › Devices, after the question with the size). */
     public void get(String program) { PcRun now; synchronized (this) { now = run; } if (now != null && program != null) now.get(program); }
 
     /** The licences of the programs the app carries for this, readable whether it is on or not. */

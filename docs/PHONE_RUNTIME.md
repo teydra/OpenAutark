@@ -343,24 +343,40 @@ it; both of these makers' phones and what they changed in Android's service code
 Android 17 brings, and a night on battery. The update of the app is
 tried only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
-## Claude Code and Codex on the phone
+## The plans' programs on the phone
 
-The phone's Linux starts without them: each is about 160 MB on somebody's data plan, so neither is ever fetched
-by itself: the person taps "Get", or in Trust mode an agent does it for them. Adding a plan only says that its program is missing.
+Six plans run on the phone with their maker's own program; API keys need none. The sizes are of 28 December 2026 (`PHONE_CLI_DOWNLOADS`):
 
-**What the person sees.** While "Run agents on this phone" is on, two rows stand beneath it, "Claude Code" and "Codex". "Get" names the
+| Plan | Program | Download | Why it runs in Alpine |
+| --- | --- | --- | --- |
+| Claude | Claude Code | 160 MB | a build for musl |
+| ChatGPT | Codex | 155 MB | linked statically |
+| GitHub Copilot | Copilot CLI | 180 MB | a build for musl |
+| Grok | Grok Build | 56 MB | linked statically; packed once more with brotli |
+| Kimi | Kimi Code | 17 MB | a script, started by this runtime's Node.js |
+| Google, Code Assist Standard or Enterprise | Gemini CLI | 25 MB | a script, started by this runtime's Node.js |
+
+A personal Google plan does not run there: Google moved those from Gemini CLI to Antigravity (June 2026), whose program needs glibc and
+refuses musl. A Gemini API key works. Ollama and other models on the machine itself do not run there either.
+
+The phone's Linux starts without all six: they are a lot of somebody's data plan, so none is ever fetched by itself. The person
+taps "Get", or in Trust mode an agent does it for them.
+
+**What the person sees.** While "Run agents on this phone" is on, a row for each program stands beneath it. "Get" names the
 download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
 phone". A PC of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
-the phone's own runtime (no other PC there) Settings › Models offers the same two, and only these and API keys, because nothing else runs there.
+the phone's own runtime (no other PC there) Settings › Models offers these six and API keys; adding a plan there asks for its program first,
+with the size, and signs in once it is there.
 
 **Signing in.** Mostly there is nothing to do: a plan's login already goes to every PC of the person (`devices/sync/kinds/logins.ts`), and the phone's
 PC is one. Where no PC has one, "Sign in" on the phone's own runtime opens the maker's page in the phone's browser; the page comes back to the
-program's own listener on the same phone, so confirming is all, and no code is typed.
+program's own listener on the same phone, so confirming is all, and no code is typed. Grok, Kimi and Copilot show a page with a code instead.
 
 **Who does what.** The app's page says `{t:'phonePc', get:'claude'}` to the app, the app says `{"get":"claude"}` to its runtime
 (`remote/phone-programs.ts`), and `accounts/phone-install.ts` fetches the maker's own package from the npm registry: the newest release, the build
-for this processor (Claude Code's for musl, Codex' static one), checked against the sha512 the registry names, started once before it
-counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet.
+for this processor, checked against the sha512 the registry names, started once before it
+counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet: the makers' own
+updaters are off there (`PHONE_CLI_ENV`), because each would be such a download without a question.
 
 **What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode both
 programs ask the person before they change a file outside the open folders and before a command (Codex skips the ones it knows as
@@ -529,7 +545,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
   for it, and the build fails if they are not.
 - **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
   ends with "cannot establish app-server socket mount isolation". A plain container without proot refuses it as well. So on the
-  phone Codex works with its own sandbox switched off; what holds it instead stands under "Claude Code and Codex on the phone".
+  phone Codex works with its own sandbox switched off; what holds it instead stands under "The plans' programs on the phone".
 - **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, short programs take about three times
   as long, git over many files four to eleven times (table above). With 1000 files that is two to four seconds; a very
   large repository will be felt.
@@ -740,7 +756,8 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
   nobody has tried whether "Old kernels" above was the reason there;
 - the limit on processes with several CLIs at once, screen off;
 - whether an agent's second screen goes on when the phone's own goes dark: it does on the emulator, and Buddy names a phone where it slept;
-- signing in to Claude Code and Codex through the phone's browser;
+- signing in to the plans' programs through the phone's browser, and a turn of Copilot CLI, Grok Build, Kimi Code or Gemini CLI there:
+  the proof starts these four and asks their version;
 - the Keystore of a real phone's own chip, after an update of Android too: the emulator's is made of software.
 
 ## Next stages
@@ -752,8 +769,7 @@ anywhere else in the Linux.
 1. **This phone as one of your PCs.** Built, see "The switch". *The phone appears under Devices as a PC; agents that work on it go on
    while the PC is off.*
 2. **A company that lives only on the phone.** Built, see the section of that name. *No PC needed any more.*
-3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
-   phone". *Your own plan works on the phone.*
+3. **The plans' programs on the phone.** Built, see the section of that name. *Your own plan works on the phone.*
 4. **It keeps going.** Back after a restart, an update and an ended process, the question about battery saving, a time limit for a start
    that hangs, a cap on processes that respects Android's limit. Built, see the section of that name.
    *It is back by itself after a restart.*

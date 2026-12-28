@@ -416,6 +416,8 @@ public final class PcRunTest {
         phone.runtime.says("{\"program\":\"claude\",\"state\":\"failed\",\"error\":\"It said \\\"state\\\":\\\"there\\\", but no.\"}");
         PcRun.Program failed = phone.programs.poll(5, TimeUnit.SECONDS);
         same("failed It said \"state\":\"there\", but no.", failed.state + " " + failed.error, "a reason's own words change nothing else");
+        phone.runtime.says("{\"program\":\"grok-cli\",\"state\":\"there\"}");
+        same("grok-cli", phone.programs.poll(5, TimeUnit.SECONDS).name, "the other plans' programs too");
         phone.runtime.says("{\"program\":\"other\",\"state\":\"there\"}");
         run.get("other\"}\n{\"leave\":true");
         run.network(null);

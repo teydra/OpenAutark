@@ -29,7 +29,7 @@
 import { statfs } from 'node:fs/promises';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { CliId, Executable, ExecutableFinder } from './executables.ts';
-import type { InstallableCli } from '../../shared/model/providers.ts';
+import type { InstallableCli, PhoneCli } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
@@ -46,7 +46,7 @@ export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
 /** AF-024: Gemini CLI comes only through npm. */
 export const GEMINI_NEEDS_NODE = 'Gemini CLI needs Node.js 20 or newer. Install it from nodejs.org, then try again.';
 /** The executable each installable CLI is found as. */
-const EXECUTABLE: Readonly<Record<InstallableCli, CliId>> = { claude: 'claude', codex: 'codex', 'gemini-cli': 'gemini', antigravity: 'agy', 'grok-cli': 'grok', 'kimi-cli': 'kimi' };
+export const EXECUTABLE: Readonly<Record<InstallableCli | PhoneCli, CliId>> = { claude: 'claude', codex: 'codex', copilot: 'copilot', 'gemini-cli': 'gemini', antigravity: 'agy', 'grok-cli': 'grok', 'kimi-cli': 'kimi' };
 /** Demo mode: the fake engine needs no CLI, and a real installer must never run there. */
 export const INSTALL_OFF_IN_DEMO = 'The demo does not install programs.';
 const INSTALL_MS = 5 * 60_000;

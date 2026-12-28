@@ -1,4 +1,4 @@
-// 2.1.101 stage 3: Claude Code and Codex in a phone's Linux as its page shows them (src/runtime/remote/phone-programs.ts) – what is
+// 2.1.101 stage 3: the plans' programs in a phone's Linux as its page shows them (src/runtime/remote/phone-programs.ts) – what is
 // not there says what it takes, a tap fetches exactly that one and once, every step and the reason of a failure go out as one flat
 // line. The app's end of these lines is apps/android test/phonepc/PcRunTest.java, the page's test/unit/ui/phone-pc.test.ts.
 // Owns: these assertions. Never: a real download (test/unit/accounts/phone-install.test.ts) or a real phone.
@@ -7,17 +7,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { phonePrograms, type ProgramSay } from '../../../src/runtime/remote/phone-programs.ts';
-import { PHONE_CLI_DOWNLOADS, type CliInstalling, type DetectionReport, type InstallableCli } from '../../../src/shared/model/providers.ts';
+import { PHONE_CLI_DOWNLOADS, PHONE_CLIS, type CliInstalling, type DetectionReport, type PhoneCli } from '../../../src/shared/model/providers.ts';
 
 function phone(clis: DetectionReport['clis'] = [{ provider: 'claude' }, { provider: 'codex' }]) {
   const bus = new Bus();
-  const said: ProgramSay[] = [], logs: string[] = [], asked: InstallableCli[] = [];
+  const said: ProgramSay[] = [], logs: string[] = [], asked: PhoneCli[] = [];
   const ends: Array<{ done(): void; fail(error: Error): void }> = [];
   const report = { clis, localServers: [], envKeys: [], checkedAt: 1 } satisfies DetectionReport;
   const programs = phonePrograms({
     accounts: {
       detect: async () => report,
-      install: (provider) => { asked.push(provider); return new Promise((done, fail) => { ends.push({ done, fail }); }); },
+      install: (provider) => { asked.push(provider as PhoneCli); return new Promise((done, fail) => { ends.push({ done, fail }); }); },
     },
     bus, say: (line) => { said.push(line); }, log: (text) => { logs.push(text); },
   });
@@ -27,9 +27,9 @@ function phone(clis: DetectionReport['clis'] = [{ provider: 'claude' }, { provid
 }
 
 test('once the runtime is up each program says how it stands, and a missing one what it takes', async () => {
-  const one = phone([{ provider: 'claude', path: '/root/.local/claude' }, { provider: 'codex' }, { provider: 'gemini-cli' }]);
+  const one = phone([{ provider: 'claude', path: '/root/.local/claude' }, { provider: 'codex' }, { provider: 'antigravity' }]);
   await one.programs.tell();
-  assert.deepEqual(one.said, [{ program: 'claude', state: 'there' }, { program: 'codex', state: 'missing', ...PHONE_CLI_DOWNLOADS.codex }]);
+  assert.deepEqual(one.said, PHONE_CLIS.map((program) => (program === 'claude' ? { program, state: 'there' } : { program, state: 'missing', ...PHONE_CLI_DOWNLOADS[program] })));
   assert.deepEqual(one.asked, [], 'nothing is fetched by itself');
 });
 
@@ -76,7 +76,7 @@ test('it was there already, or the sign-in page on the phone fetched it: the lin
   assert.deepEqual(one.said.at(-1), { program: 'claude', state: 'there' });
   one.step({ provider: 'codex', state: 'downloading', done: 1, total: 2 });
   assert.deepEqual(one.said.at(-1), { program: 'codex', state: 'downloading', done: 1, total: 2 });
-  one.step({ provider: 'gemini-cli', state: 'downloading' });
+  one.step({ provider: 'antigravity', state: 'downloading' });
   assert.equal(one.said.at(-1)?.program, 'codex', 'a program the page has no row for stays out');
 });
 

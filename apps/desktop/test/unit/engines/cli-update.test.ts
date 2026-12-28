@@ -12,9 +12,9 @@ import assert from 'node:assert/strict';
 import { promises as fsp } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { cliBusy, cliWatch, keepClisCurrent, updateCli, type CliUpdateDeps, type UpdatedCli } from '../../../src/runtime/engines/cli-update.ts';
+import { cliBusy, cliWatch, keepClisCurrent, updateCli, type CliUpdateDeps, type PcOwnCli, type UpdatedCli } from '../../../src/runtime/engines/cli-update.ts';
 import { ExecutableFinder, type Executable, type FinderEnv } from '../../../src/runtime/accounts/executables.ts';
-import { ownPrograms, RETIRED_FILE, type OwnCli } from '../../../src/runtime/accounts/programs.ts';
+import { ownPrograms, RETIRED_FILE } from '../../../src/runtime/accounts/programs.ts';
 import { LOCK_STALE_MS, PRUNE_AFTER_MS } from '../../../src/runtime/engines/cli-own.ts';
 import type { ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
 import { fakeSpawn, testSupervisor, type SpawnCall } from './fakes.ts';
@@ -293,7 +293,7 @@ const ARCH = process.arch;
 const EXE = (name: string) => (PLATFORM === 'win32' ? `${name}.exe` : name);
 
 /** A PC with one copy of the CLI at `version`, npm whose latest is `latest`, and Autark's programs folder (empty). */
-async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; version: string; latest: string; pcCode?: number; stable?: string }) {
+async function scriptedPc(cli: PcOwnCli, options: { pc: (tmp: string) => string; version: string; latest: string; pcCode?: number; stable?: string }) {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'autark-own-'));
   const programs = path.join(tmp, 'programs');
   const pcFile = options.pc(tmp);
