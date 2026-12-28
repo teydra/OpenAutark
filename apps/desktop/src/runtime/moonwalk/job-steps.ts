@@ -4,6 +4,7 @@
 
 import { siteOf } from './job-text.ts';
 import type { MoonLine } from './words.ts';
+import { readKey } from '../../shared/model/moon-keys.ts';
 
 const NAME_MAX = 48;
 
@@ -12,6 +13,12 @@ const named = (name: string, other: string): string => (name.trim() ? `"${cut(na
 
 /** A site as people say it. Only for these words: whether two addresses are the same site is asked of siteOf, www and all. */
 const said = (host: string): string => host.replace(/^www\./, '');
+
+/** A key that writes a character, or a word that is no key at all: either may be a piece of what goes in. */
+export function typesText(keys = ''): boolean {
+  const { last, held, wrong } = readKey(keys);
+  return wrong !== null || (!(held & 7) && [...last].length === 1);
+}
 
 export const openingStep = (address: string): string => `opening ${said(siteOf(address)) || 'the page'}`;
 export const readingStep = (host: string): string => `reading ${said(host) || 'the page'}`;
@@ -39,7 +46,7 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
     case 'scroll': return 'scrolling';
     case 'address': return openingStep(c.whole ?? c.text ?? '');
     case 'back': return 'going back';
-    case 'key': return `pressing ${c.keys ?? 'a key'}`;
+    case 'key': return `pressing ${typesText(c.keys) ? 'a key' : c.keys}`;
     default: return 'working on the page';
   }
 }
