@@ -105,4 +105,7 @@ export function pausePlugin(id: string, paused: boolean): Promise<void> {
 }
 
 /** The Manager's chat with the request begun in the composer: the person says what they want and sends it. */
-export const buildWithAi = (): Promise<void> => setUpWithAi('Build me my own dashboard in Autark. I want it to show: ');
+export const buildWithAi = (words = ''): Promise<void> => setUpWithAi(`Build me my own dashboard in Autark. I want it to show: ${words}`);
+
+/** Whether a plugin's name, its own line about itself or its folder holds what was typed. */
+export const holds = (plugin: PluginInfo, words: string): boolean => [plugin.title, plugin.about ?? '', plugin.id].some((text) => text.toLowerCase().includes(words.toLowerCase()));
