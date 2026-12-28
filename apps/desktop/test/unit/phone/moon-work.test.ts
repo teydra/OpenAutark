@@ -207,6 +207,23 @@ test('a phone or an app that can\'t do it says so before anything opens or a mod
   assert.deepEqual([phone.asked, fine.opened, mock.sent.length], [[], [], 0]);
 });
 
+test('with a game in front that shows nothing to read, the app opens all the same and its first look waits for the window', async () => {
+  const phone = new PretendPhone(HOME);
+  let open = false;
+  const driver = driverOf(phone, { Mail: () => { open = true; phone.show(INBOX, { pkg: 'com.mail', window: 9 }); } });
+  const { all } = await services();
+  const mock = models(['= "Lunch at noon?" "Lunch at noon?"']);
+  const { result } = await workPhoneMoon(all, {
+    job: 'What does Anna ask?', app: 'Mail', signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
+    phone: asDriver({ ...driver, moon: async (serial: string | undefined, args: Record<string, unknown>) => {
+      if (!open) throw new WorkforceError('unavailable', 'The screen has no readable window right now');
+      return driver.moon(serial, args);
+    } }),
+  }, { fetch: mock.fetch, pause: noPause });
+  assert.equal(result.end, 'answer');
+  assert.equal(phone.asked[0], 'still');
+});
+
 test('a stop in the middle: nothing more is touched, and the report says that a step may have taken effect', async () => {
   const phone = new PretendPhone(INBOX);
   const { all } = await services();

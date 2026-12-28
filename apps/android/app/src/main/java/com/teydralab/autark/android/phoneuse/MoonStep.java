@@ -54,6 +54,8 @@ final class MoonStep<E extends Exception> {
     /** After this a clock that runs or a picture that turns no longer counts as moving. */
     static final long ENOUGH = 1_000;
     static final long LONGEST = 3_000;
+    /** An app that is just starting has no window to read for a while. */
+    static final long OPENS = 8_000;
     /** Past this point of a step nothing is waited for: its answer has to be on its way before the PC gives up. */
     static final long LATE = 11_000;
 
@@ -73,7 +75,9 @@ final class MoonStep<E extends Exception> {
     }
 
     private Answer look() throws E {
-        MoonScreen.Shot shot = Boolean.TRUE.equals(args.get("still")) ? settled(null) : hands.read(false);
+        boolean still = Boolean.TRUE.equals(args.get("still"));
+        MoonScreen.Shot shot = still ? settled(null) : hands.read(false);
+        if (shot == null && !still && last != null) shot = settled(null); // in the middle of a job the next window is on its way
         if (shot == null) throw hands.none();
         return new Answer(Json.map("changed", last == null || !shot.same(last), "screen", shot.reply()), shot);
     }
@@ -102,7 +106,7 @@ final class MoonStep<E extends Exception> {
             hands.sleep(EVERY);
             MoonScreen.Shot is = hands.read(false);
             long waited = hands.clock() - start;
-            if (waited >= LONGEST || start + waited > LATE) return is;
+            if (waited >= (is == null ? OPENS : LONGEST) || start + waited > LATE) return is;
             boolean stands = is != null && was != null && (is.same(was) || waited >= ENOUGH && is.nearly(was));
             boolean expected = before != null && is != null && (waited < REACTS && is.same(before) || is.busier(before));
             if (stands && !expected) return is;

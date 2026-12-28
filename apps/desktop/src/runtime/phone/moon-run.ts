@@ -13,7 +13,8 @@ import { coverAt, listOf, middleOf, pointOf, readScreen, type MoonNode, type Moo
 
 /** One step `moon` for the app. `seen` and `row` name a reading the app still holds, so the thing itself never travels back. */
 export interface MoonPhoneStep {
-  /** Wait until the screen stands still before it is read. After an act the app does so by itself. */
+  /** Wait until the screen stands still before it is read, also for the window of an app that is just starting. After an act the
+   *  phone does so by itself. */
   still?: true;
   seen?: number;
   act?: 'tap' | 'hold' | 'drag' | 'text' | 'enter' | 'scroll' | 'back';
@@ -92,7 +93,7 @@ export class MoonPhone {
   readonly run = async (call: MoonCall): Promise<MoonAnswer> => {
     switch (call.op) {
       case 'begin': case 'end': return {};
-      case 'look': return { view: this.view((await this.send({})).screen) };
+      case 'look': return { view: this.view((await this.send(this.now ? {} : { still: true })).screen) }; // the first one: the app may be just opening
       case 'settle': return this.settle();
       case 'do': {
         const why = await this.act(call.step, call.seen);

@@ -317,6 +317,25 @@ public final class MoonStepTest {
         slides.step("still", true);
         check(slides.clock >= MoonStep.LONGEST && slides.clock < 3_600);
 
+        // an app that is just starting has no window for two seconds: the first look of a job waits for it, a mere question does not
+        Phone starts = new Phone(send());
+        starts.none = true;
+        try { starts.step(); check(false); } catch (IOException none) { check(starts.clock < 100); }
+        starts.at.put(2_000L, () -> starts.none = false);
+        check(Json.write(starts.step("still", true).get("screen")).contains("Send"));
+        check(starts.clock >= 2_000 && starts.clock < 3_000);
+        Phone leads = new Phone(send());
+        leads.onTouch = () -> { leads.none = true; leads.at.put(leads.clock + 5_000, () -> { leads.none = false; leads.window = 8; leads.show(new MoonFake("TextView", "Map", 0, 0, 1000, 100)); }); };
+        Map<String, Object> led = leads.after(() -> { }, TAP);
+        equal(true, led.get("done"));
+        check(Json.write(led.get("screen")).contains("Map"));
+        Phone between = new Phone(send());
+        between.after(() -> { between.none = true; between.at.clear(); between.at.put(1_000L, () -> between.none = false); });
+        check(between.last != null && between.clock >= 1_000 && between.clock < 2_000);
+        Phone game = new Phone(send());
+        game.none = true;
+        try { game.step("still", true); check(false); } catch (IOException none) { check(game.clock >= MoonStep.OPENS && game.clock < 9_000); }
+
         // late in a step it says what was done and waits for nothing
         Phone late = new Phone(send());
         late.step();

@@ -10,7 +10,7 @@ import { moonActive, moonSeats, moonWords, workJob, type MoonWork, type MoonWork
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { MoonPhone, type MoonPhoneSide } from './moon-run.ts';
 import { PHONE_RULES } from './moon-rules.ts';
-import { NO_MOON, OWN_APP } from './old-app.ts';
+import { NEEDS_MOON_APP, NO_MOON, OWN_APP } from './old-app.ts';
 
 export type MoonDriver = Pick<PhoneDriver, 'moon' | 'open'>;
 
@@ -59,7 +59,9 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
   moonSeats(services);
   const side = phoneSide(work);
   if (app) {
-    await side.step({}); // a phone or an app that can't do this says so before anything opens
+    // A phone or an app that can't do this says so before anything opens. Whatever else is wrong with the screen now, a game that
+    // shows nothing to read for one, may be over once the app is open.
+    await side.step({}).catch((error) => { if (error instanceof Error && (error.message === NO_MOON || error.message === NEEDS_MOON_APP)) throw error; });
     await side.open?.(app);
   }
   const page = new MoonTabPage(new MoonPhone(side).run, { apps: true, signal: work.signal });
