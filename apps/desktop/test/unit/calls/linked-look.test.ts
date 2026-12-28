@@ -27,8 +27,10 @@ function setup(self: 'dev_ceo' | 'dev_momo', reply: () => unknown = () => ({ fra
   h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_momo', 'human', 1)", [chat.id]);
   const repo = new DevicesRepo(h.db);
   repo.upsert(pc(self, { self: true }));
-  for (const record of [pc('dev_ceo', { personId: 'per_dom' }), pc('dev_momo', { personId: 'per_momo' }), pc('dev_other', { personId: 'per_momo' })].filter((one) => one.id !== self)) {
-    giveUser(h.db, record.personId!, 'human', 1);
+  // seen from Momo's seat the CEO's PC is the employer's (joinedAs); from the CEO's PC Momo's is an employee's (personId)
+  const company = self === 'dev_momo' ? pc('dev_ceo', { joinedAs: 'employee' } as Partial<DeviceRecord>) : pc('dev_ceo', { personId: 'per_dom' });
+  for (const record of [company, pc('dev_momo', { personId: 'per_momo' }), pc('dev_other', { personId: 'per_momo' })].filter((one) => one.id !== self)) {
+    if (record.personId) giveUser(h.db, record.personId, 'human', 1);
     repo.upsert(record);
   }
   const sent: Array<{ pc: string; method: string; params: unknown }> = [];
