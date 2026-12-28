@@ -111,10 +111,20 @@ export async function flipCamera(conversationId: string): Promise<void> {
   await startShare(conversationId, 'camera');
 }
 
-async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
+function readyBinding(conversationId: string): Binding | undefined {
   const call = runningCall(conversationId), chatRef = chatTarget(conversationId)?.chatRef;
   const binding = { conversationId, ...(call ?? { callId: '' }), chatRef: chatRef ?? '', author: recordKey(conversationId), scope: pickedScope() };
-  if (shareState(binding) !== 'ready') {
+  return shareState(binding) === 'ready' ? binding : undefined;
+}
+
+/** Join appears before a linked member's seat is confirmed. Never queue a tap for later capture. */
+export function shareReady(conversationId: string): boolean {
+  return !!readyBinding(conversationId);
+}
+
+async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
+  const binding = readyBinding(conversationId);
+  if (!binding) {
     toastError(new Error('Waiting for this call to reconnect.'), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');
     return;
   }

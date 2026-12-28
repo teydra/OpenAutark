@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { batch } from '@preact/signals';
+import { batch, effect } from '@preact/signals';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import { dropLive, putLive } from '../../../src/ui/calls/call-live-store.ts';
@@ -11,7 +11,7 @@ import type { LiveCall } from '../../../src/shared/model/call.ts';
 import { liveCalls } from '../../../src/ui/chat/call/call-notices.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { videoFor, watchPeopleAudio } from '../../../src/ui/chat/call/people-call.ts';
-import { callShare, lookFrames, shownNow, shownWith, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
+import { callShare, lookFrames, shareReady, shownNow, shownWith, stopShare, toggleShare } from '../../../src/ui/chat/call/call-view.ts';
 import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { lastLook, watchShare } from '../../../src/ui/chat/call/share-link.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -106,6 +106,22 @@ async function member(t: TestContext, kind: SessionInfo['kind'] = 'person', comp
   const reply = async (joined: boolean | string) => { p.seats.shift()!(joined); await flush(); };
   return { ...p, reply, calls, row, meeting, updates };
 }
+
+test('Share becomes available only on confirmation of this seat, without queuing a tap', async (t) => {
+  const p = await member(t);
+  const ready: boolean[] = [];
+  t.after(effect(() => { ready.push(shareReady(CHAT)); }));
+  assert.equal(ready.at(-1), false);
+  await p.reply(true);
+  assert.equal(ready.at(-1), true);
+  assert.equal(p.opened(), 0);
+  await toggleShare(CHAT, 'screen');
+  assert.equal(p.opened(), 1);
+  p.calls.value = [{ ...p.row, device: 'another device' }];
+  await p.reply(false);
+  assert.equal(ready.at(-1), false);
+  assert.equal(p.track.stopped, true);
+});
 
 test('a linked meeting member sends camera to people without announcing or attaching it for agents', async (t) => {
   const p = await member(t);
