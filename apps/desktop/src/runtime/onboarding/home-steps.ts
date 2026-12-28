@@ -58,6 +58,12 @@ export function companyBegins(db: Db): void {
   if (here) open(here, here.begin);
 }
 
+/** This process holds back what a company does by itself. Its own word, also while a mark or a settings file is on its way. */
+export function companyWaits(db: Db): boolean {
+  const here = homes.get(db);
+  return !!here && !here.begin.open;
+}
+
 function open(here: Home, line: Line): void {
   if (line.open) return;
   line.open = true; // first: a step may lead here again

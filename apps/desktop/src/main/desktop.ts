@@ -277,7 +277,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   link.onChange(status => {
     renderer.send(IPC.runtimeStatus, status);
     if (status.state === 'up') void settings.start().catch(error => log.line(`settings not loaded: ${errorText(error)}`));
-    if (status.state === 'up') { home.up(); void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); void companyMenus?.refresh(); } // B-081; 07.12.2026: the companies in the taskbar, dock and tray
+    if (status.state === 'up') { home.up(status.waits); void screenCursor.start().catch(error => log.line(`screen cursor not started: ${errorText(error)}`)); void companyMenus?.refresh(); } // B-081; 07.12.2026: the companies in the taskbar, dock and tray
     if (status.state === 'restarting' || status.state === 'stopped') { host.releaseAll(); workStop.reset(); caster.stopAll(); inCalls.endPictures(); }
   });
 

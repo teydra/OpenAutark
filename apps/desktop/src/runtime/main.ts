@@ -44,6 +44,7 @@ import { finishPreUpdateCopy } from './db/upgrade.ts';
 import { homeSteps } from './onboarding/home-steps.ts';
 import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
+import { resumeStart } from './onboarding/service.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
@@ -185,10 +186,14 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // F14 / Eine-ID 22.11.2026: a company started to connect with an ID ('join') gets its agents with the link – no Manager
   // of its own, also after a restart before it is connected (askedStart); set up as a company of its own instead, it gets
   // the Manager at Start (onboarding/service.ts).
-  // A home gets him at Start as well, and none when it joins a company.
+  // A home gets him at Start as well, and none when it joins a company. A Start whose rows were taken back is made up for here.
   begin('Manager', () => {
-    const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
-    if (seeded) firstDirect(s, seeded.id);
+    if (resumeStart(s)) return;
+    const seed = () => {
+      const seeded = askedStart(s) !== 'join' ? s.org.ensureSeed() : undefined;
+      if (seeded) firstDirect(s, seeded.id);
+    };
+    if (userHomes.on) s.db.tx(seed); else seed(); // he never stays without his chat
   });
   const offDirects = begin('archived chats', () => keepArchivedDirects(s));
   const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins

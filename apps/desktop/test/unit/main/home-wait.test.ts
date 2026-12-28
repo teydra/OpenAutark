@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { readHome, USER_HOME_FILE, writeHome } from '../../../src/host/user-home.ts';
 import { homeWait } from '../../../src/main/home-wait.ts';
 import { markSetUp } from '../../../src/runtime/devices/connect.ts';
+import { companyWaits } from '../../../src/runtime/onboarding/home-steps.ts';
 import { leaveHome } from '../../../src/runtime/onboarding/user-home.ts';
 import { userHomes } from '../../../src/shared/model/my-id.ts';
 import { homePc } from '../host/home-fixture.ts';
@@ -189,7 +190,7 @@ test('desktop.ts starts what belongs to a company only by those moments', () => 
   };
   only('bubble.start()', /const home = homeWait\(paths\.data, \{ bubble: \(\) => bubble\.start\(\)/);
   only('workStop.start()', /const home = homeWait\(.* workStop: \(\) => \{ void workStop\.start\(\)/);
-  only('home.up()', /if \(status\.state === 'up'\) \{ home\.up\(\); void screenCursor\.start\(\).*; void companyMenus\?\.refresh\(\); \}/); // the order from before there were homes
+  only('home.up()', /if \(status\.state === 'up'\) \{ home\.up\(status\.waits\); void screenCursor\.start\(\).*; void companyMenus\?\.refresh\(\); \}/); // the order from before there were homes
   only('startSleeper(waker)', /!home\.isHome\(\) && startSleeper\(waker\)/);
   only('dueFollower(', /dueFollower\(\(\) => !home\.waits\(\) && /);
   only('task.write(', /if \(registers && .*applyLauncher\(inHome \? 'off' : /);
@@ -198,4 +199,23 @@ test('desktop.ts starts what belongs to a company only by those moments', () => 
   assert.deepEqual(launchers, ["'off'", "inHome ? 'off'"], 'the other one takes a removed company away');
   assert.match(source, /settings\.onChange\(\(next, before\) => \{\s*const previous = home\.before\(before, next\), .*registers = !inHome \|\| !previous;/);
   assert.equal(source.split('home.shown()').length - 1, 2, 'the page has loaded, or a start in the background');
+});
+
+test('the runtime says whether a company runs: what stands in the folder for a moment decides nothing', (t) => {
+  const pc = homePc(t);
+  pc.home(1);
+  const { s, db } = pc.boot(1);
+  const { home, did } = main(pc.folder(1));
+  home.shown();
+  writeFileSync(path.join(pc.folder(1), 'settings.json'), JSON.stringify(done)); // saved from outside, not read yet
+  home.up(companyWaits(db));
+  home.before(null, s.settings.get() as never);
+  assert.deepEqual(did, []);
+  writeFileSync(path.join(pc.folder(1), 'settings.json'), JSON.stringify(ai));
+  assert.throws(() => leaveHome(db, () => { home.up(companyWaits(db)); throw new Error('the file is in use'); }), /in use/);
+  home.before(null, ai);
+  assert.deepEqual(did, [], 'the mark is away only until the Start is through');
+  markSetUp(s);
+  home.up(companyWaits(db));
+  assert.ok(did.includes('began'));
 });

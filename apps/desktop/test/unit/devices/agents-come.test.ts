@@ -3,7 +3,7 @@
 // Owns: that answer, from rows alone. Never: a link, a real profile or a real company.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { agentsCome } from '../../../src/runtime/devices/agents-come.ts';
+import { agentsCome, agentsFrom, startWithoutThem } from '../../../src/runtime/devices/agents-come.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { POSITION_NS } from '../../../src/runtime/devices/sync/position.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -52,5 +52,15 @@ test('without a PC that could bring them nobody waits: none left, or only somebo
   other('dev_colleague', { joinedAs: 'colleague' });
   assert.equal(agentsCome(db), true);
   devices.patch('dev_a', { status: 'revoked', revokedAt: 2 });
+  assert.equal(agentsCome(db), false);
+});
+
+test('the PC of the employer brings agents like the person\'s own, and the person can start without them', (t) => {
+  const { db, other } = pcs(t);
+  other('dev_ceo', { joinedAs: 'employee' });
+  other('dev_own');
+  assert.deepEqual(agentsFrom(db).sort(), ['dev_ceo', 'dev_own']);
+  startWithoutThem(db, 2);
+  assert.deepEqual(agentsFrom(db), []);
   assert.equal(agentsCome(db), false);
 });

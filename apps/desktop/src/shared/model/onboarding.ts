@@ -12,5 +12,9 @@ declare module '../api/methods.ts' {
      * there is none) and the app's start text posted there as the person's own line (one ordinary message).
      */
     'onboarding.start': { params: void; result: { conversationId: string } };
+    /** Owner only: the PCs whose agents this one still waits for; none once an agent is here (devices/agents-come.ts). */
+    'onboarding.waiting': { params: void; result: { pcs: string[] } };
+    /** Owner only: waits no longer – this PC gets a Manager of its own. The company has two once the others' agents come. */
+    'onboarding.startWithout': { params: void; result: { conversationId: string } };
   }
 }

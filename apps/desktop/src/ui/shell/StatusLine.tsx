@@ -29,6 +29,7 @@ import { watchGuests } from '../meeting/guest-host.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
+import { registerWaitingNotice } from '../onboarding/waiting-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { deleteCompanyHere } from './company-here.ts';
@@ -114,6 +115,7 @@ export function registerShellNotices(): () => void {
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),
+    registerWaitingNotice(),
   ];
   return () => off.forEach((unregister) => unregister());
 }

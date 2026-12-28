@@ -66,3 +66,18 @@ test('one that throws undoes nothing, fails nobody and keeps none of the others 
   assert.deepEqual([seen, rows(), told.mock.callCount()], [['next'], [1], 1]);
   db.close();
 });
+
+test('what was asked is told when it is taken back: once, when no transaction is open or in the outer one, and not when it is kept', () => {
+  const { db, seen, add, rows } = fresh();
+  const ask = (name: string) => db.afterCommit(() => seen.push(`${name} kept`), () => { seen.push(`${name} undone`); add(9); });
+  db.tx(() => { ask('a'); });
+  assert.deepEqual(seen.splice(0), ['a kept']);
+  assert.throws(() => db.tx(() => { add(1); db.tx(() => ask('b')); throw new Error('outer'); }), /outer/);
+  assert.deepEqual([seen.splice(0), rows()], [['b undone'], [9]], 'what it writes then stays');
+  db.tx(() => {
+    assert.throws(() => db.tx(() => { ask('c'); throw new Error('inner'); }), /inner/);
+    ask('d');
+  });
+  assert.deepEqual([seen, rows()], [['c undone', 'd kept'], [9, 9]]);
+  db.close();
+});

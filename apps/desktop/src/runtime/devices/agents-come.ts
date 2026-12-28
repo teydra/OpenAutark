@@ -1,19 +1,38 @@
 // A folder that joined a company has none of its agents until the first lists of its PCs are through, and one of those PCs
 // can be off for days. A Manager made here meanwhile would be younger than the join, so he would stay as the company's
-// second one. While the company has another PC, its agents are on their way: they come from there.
-// Owns: that answer, read from the device rows, which the join writes in its own transaction (numbers/lists.ts). Never:
-// makes, retires or fetches an agent (org/service.ts, sync/apply.ts, sync/pull.ts), keeps a note of its own.
+// second one. While the company has another PC, its agents are on their way: they come from there. The person sees which PCs
+// that are and can start without them (onboarding/service.ts startWithout): the company can then have two Managers.
+// Owns: that answer, read from the device rows, which the join writes in its own transaction (numbers/lists.ts), and the note
+// that the person waits no longer. Never: makes, retires or fetches an agent (org/service.ts, sync/apply.ts, sync/pull.ts).
 import { userHomes } from '../../shared/model/my-id.ts';
 import type { Db } from '../db/database.ts';
+import { KvRepo } from '../store/kv.ts';
 import { DevicesRepo } from './repo.ts';
 
+const WITHOUT = { ns: 'company.state', key: 'startedWithout' } as const;
+
+/** No other PC let this one in: the company began here. */
+export function foundedHere(db: Db): boolean {
+  return !db.get('SELECT 1 FROM devices WHERE self = 1 AND added_by IS NOT NULL');
+}
+
 /**
- * This PC was added to a company (the one that founded it has no `added_by`), and another PC of the same person is in it,
- * also one not reached yet. A PC of somebody else brings no agents of this person. Without such a PC nobody brings any,
- * and the company starts like one of its own.
+ * The PCs this one's agents come from: it was added to a company, and any other PC of that company it keeps in step with is
+ * one, also when not reached yet – the person's own as well as their employer's. Not the PC of somebody who joined this one,
+ * nor a colleague's, which shares no data. Without such a PC nobody brings any, and the company starts like one of its own.
  */
-export function agentsCome(db: Db): boolean {
-  if (!userHomes.on || !db.get('SELECT 1 FROM devices WHERE self = 1 AND added_by IS NOT NULL')) return false;
+export function agentsFrom(db: Db): string[] {
+  if (!userHomes.on || foundedHere(db) || new KvRepo(db).has(WITHOUT.ns, WITHOUT.key)) return [];
   return new DevicesRepo(db).list({ kinds: ['pc'] })
-    .some((pc) => !pc.self && !pc.revokedAt && pc.status !== 'revoked' && !pc.personId && pc.joinedAs !== 'colleague');
+    .filter((pc) => !pc.self && !pc.revokedAt && pc.status !== 'revoked' && !pc.personId && pc.joinedAs !== 'colleague')
+    .map((pc) => pc.name);
+}
+
+export function agentsCome(db: Db): boolean {
+  return agentsFrom(db).length > 0;
+}
+
+/** The person starts without them. */
+export function startWithoutThem(db: Db, now: number): void {
+  new KvRepo(db).set(WITHOUT.ns, WITHOUT.key, true, now);
 }

@@ -9,13 +9,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { homeIn } from '../../../src/host/home-folder.ts';
-import { removeHome } from '../../../src/host/user-home.ts';
+import { readHome, removeHome } from '../../../src/host/user-home.ts';
 import { isSetUp } from '../../../src/runtime/devices/connect.ts';
 import { EVERY_LINK } from '../../../src/runtime/devices/mesh.ts';
 import { PULL_METHOD, running } from '../../../src/runtime/devices/sync/pull.ts';
 import { createNodeHost } from '../../../src/runtime/host-node.ts';
 import { createRuntime, type Runtime } from '../../../src/runtime/main.ts';
+import { markSetUp } from '../../../src/runtime/devices/first-run.ts';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
+import { inHome } from '../../../src/runtime/onboarding/user-home.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { PowerEvent } from '../../../src/shared/api/host-bridge.ts';
@@ -305,7 +307,7 @@ test('the step changes in the settings file: "New company" looks for the AI tool
   assert.deepEqual(ran, ['models', 'AI tools', 'timers']);
   assert.equal(homeIn(here.first), undefined);
   assert.equal(agents(runtime), 1);
-  assert.equal(chats(runtime), 1);
+  assert.equal(chats(runtime), 2, 'his chat and the meeting');
 });
 
 test('"done" comes after a join whose settings could not be saved: its timers start, and no Manager is made', { timeout: 120_000 }, async (t) => {
@@ -341,6 +343,7 @@ test('a Start that could not be saved leaves no agent and no word in the home; a
   settings.update = save;
   assert.ok(homeIn(here.first));
   assert.equal(agents(runtime), 0);
+  assert.equal(chats(runtime), 0);
   assert.equal(runtime.services.db.all('SELECT 1 FROM messages', []).length, 0);
 
   await join(runtime, other);
@@ -385,4 +388,124 @@ test('the shells of this PC are looked for at once without homes, and in a home 
   const main = readFileSync(new URL('../../../src/runtime/main.ts', import.meta.url), 'utf8');
   const calls = main.split('\n').filter((line) => /probeShells(?!\s*=)/.test(line)).map((line) => line.replace(/\s*\/\/.*/, '').trim());
   assert.deepEqual(calls, ['if (!userHomes.on) probeShells?.();', "if (userHomes.on && probeShells) prepare('shells', probeShells);"]);
+});
+
+// Every place where a Start can break off. Before "done" is saved the home stays as it was; from there on it is the company.
+const stop = (table: string, before = 0) => ({ services: { db } }: Runtime) => {
+  db.exec(`CREATE TEMP TRIGGER broken BEFORE INSERT ON main."${table}" WHEN (SELECT count(*) FROM main."${table}") = ${before} BEGIN SELECT RAISE(ABORT, 'broke off'); END`);
+  return () => db.exec('DROP TRIGGER broken');
+};
+const breaks: Array<[where: string, still: 'home' | 'company', at: (runtime: Runtime) => () => void]> = [
+  ['at the Manager', 'home', stop('agents')],
+  ['at his chat', 'home', stop('conversations')],
+  ['at his first line', 'home', stop('messages')],
+  ['at the meeting', 'home', stop('conversations', 1)],
+  ['before "done" is saved', 'home', ({ services: { settings } }) => {
+    const save = settings.update;
+    settings.update = () => { throw new Error('broke off'); };
+    return () => { settings.update = save; };
+  }],
+  ['when the rows are kept, after "done" is saved', 'company', ({ services: { db } }) => {
+    const exec = db.raw.exec.bind(db.raw);
+    let broken = false;
+    db.raw.exec = (sql: string) => {
+      if (sql === 'COMMIT' && !broken) { broken = true; throw new Error('broke off'); }
+      return exec(sql);
+    };
+    return () => { db.raw.exec = exec; };
+  }],
+];
+for (const [where, still, at] of breaks) {
+  test(`a Start breaks off ${where}: ${still === 'home' ? 'nothing of it stays, and Start works again' : 'the company stands all the same'}`, { timeout: 60_000 }, async (t) => {
+    const here = pc(t);
+    let runtime = await here.start();
+    const before = everything(runtime);
+    const told: string[] = [];
+    runtime.services.bus.on('agent.upserted', ({ id }) => { told.push(id); });
+    const mend = at(runtime);
+    assert.throws(() => pressStart(runtime), /broke off/);
+    mend();
+    assert.deepEqual(told, ids(runtime), 'nobody hears of an agent that did not stay');
+    if (still === 'home') {
+      assert.deepEqual(everything(runtime), before);
+      assert.ok(homeIn(here.first));
+      assert.equal(runtime.services.settings.get().onboarding.completed, false);
+      pressStart(runtime);
+    }
+    const stands = (when: string) => {
+      assert.equal(homeIn(here.first), undefined, when);
+      assert.ok(isSetUp(runtime.services), when);
+      assert.deepEqual([agents(runtime), chats(runtime)], [1, 2], when);
+    };
+    stands('now');
+    await runtime.shutdown('quit');
+    runtime = await here.start();
+    stands('after a restart');
+  });
+}
+
+test('the app is gone between "done" in the settings file and the rows: the next start makes the whole company', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  runtime = await here.start();
+  assert.equal(homeIn(here.first), undefined);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+  assert.equal(runtime.services.db.all('SELECT 1 FROM messages', []).length > 0, true, 'he greets');
+});
+
+test('a Start inside a transaction that is taken back: "done" is saved, so the company is made again, whole and once', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const runtime = await here.start();
+  assert.throws(() => runtime.services.db.tx(() => { pressStart(runtime); throw new Error('taken back'); }), /taken back/);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(homeIn(here.first), undefined);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+});
+
+test('"set up" is written and taken back with the transaction around it: the folder is the same home again', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const { services } = await here.start();
+  const home = readHome(here.first);
+  assert.throws(() => services.db.tx(() => { markSetUp(services); throw new Error('taken back'); }), /taken back/);
+  assert.equal(isSetUp(services), false);
+  assert.equal(inHome(services.db), true);
+  assert.deepEqual(readHome(here.first), home);
+});
+
+test('nobody can add an agent in a home', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  const runtime = await here.start();
+  const hire = () => handlers.get('agents.create')!.handler({ name: 'Test', role: 'Tester' } as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
+  await assert.rejects(async () => hire(), /Set up a company first/);
+  assert.ok(homeIn(here.first));
+  assert.equal(agents(runtime), 0);
+  pressStart(runtime);
+  await hire();
+  assert.equal(agents(runtime), 2);
+});
+
+test('the PC with the agents gives no list: the person sees which one it is and starts without it, once', { timeout: 120_000 }, async (t) => {
+  const other = await otherCompany(t);
+  other.runtime.core.mesh.register(PULL_METHOD, async () => { throw new Error('not now'); }, EVERY_LINK);
+  const here = pc(t);
+  anyPort(here.first);
+  let runtime = await here.start('lan');
+  const ask = (method: string) => handlers.get(method)!.handler({} as never, { scope: owner, services: runtime.services, extras: runtime.network.extras } as never);
+  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] }, 'a home waits for nobody');
+  await join(runtime, other);
+  const { name } = runtime.services.db.get<{ name: string }>("SELECT name FROM devices WHERE self = 0 AND kind = 'pc'", [])!;
+  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [name] });
+  const before = chats(runtime);
+  const { conversationId } = await ask('onboarding.startWithout') as { conversationId: string };
+  assert.equal(agents(runtime), 1);
+  assert.equal(chats(runtime), before + 1, 'his chat, and no second meeting');
+  assert.ok(runtime.services.chats.messages(conversationId, { limit: 5 }).length > 0, 'he greets');
+  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] });
+  assert.deepEqual(await ask('onboarding.startWithout'), { conversationId });
+  await runtime.shutdown('quit');
+  runtime = await here.start('lan');
+  assert.equal(agents(runtime), 1);
+  assert.deepEqual(await ask('onboarding.waiting'), { pcs: [] });
 });

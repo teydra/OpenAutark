@@ -1,7 +1,7 @@
 // Before the first company: only a desktop can have a user home. Its binding, not a lingering mark, decides whose.
 // Owns: the mark's lifetime. Never: declares a company set up, changes its binding or deletes a folder.
 import { homeIn, pendingHome, unfinishedUser, userOfFolder } from '../../host/home-folder.ts';
-import { readHome, removeHome, writeHome } from '../../host/user-home.ts';
+import { readHome, removeHome, writeHome, type UserHome } from '../../host/user-home.ts';
 import { userHomes } from '../../shared/model/my-id.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -72,17 +72,29 @@ function followStep(db: Db, desktop: Desktop): void {
   else if (step && step !== 'tour') prepareCompany(db); // "New company" is open: its AI card shows what this PC has
 }
 
-/** Once "set up" stands, what waited for a company begins; the commit of a join alone is not that yet. */
-function settled(db: Db, desktop: Desktop): void {
-  const done = desktop.settings.get().onboarding?.step === 'done';
-  if (!done && !new KvRepo(db).has('company.state', 'setUp')) return;
-  const begin = () => { // safe to call twice
-    desktop.off?.();
-    delete desktop.off;
-    companyBegins(db);
-  };
-  db.afterCommit(begin);
-  if (done) setImmediate(begin); // the settings file keeps "done" also when the transaction around it is taken back
+/**
+ * What stands decides, not whether the commit threw: a save that failed can have found "done" in the file, and a transaction
+ * around it can still be taken back after it went well. So this looks once every transaction is over, kept or not. Once "set
+ * up" stands, what waited for a company begins; the commit of a join alone is not that yet. When the folder is still that
+ * user's and no company, it is his home again.
+ */
+function settle(db: Db, desktop: Desktop, home: UserHome | undefined, publish: Publish | undefined): void {
+  const { dir } = desktop;
+  db.afterCommit(() => {
+    try {
+      if (desktop.settings.get().onboarding?.step === 'done' || new KvRepo(db).has('company.state', 'setUp')) {
+        desktop.off?.();
+        delete desktop.off;
+        companyBegins(db); // safe to call twice
+      } else if (home && unfinishedUser(dir) === home.user) {
+        if (!readHome(dir)) writeHome(dir, home);
+        if (publish && homeIn(dir)?.user === home.user) {
+          desktop.publish = publish;
+          publish(true, true);
+        }
+      }
+    } catch { /* listed until the next start; the caller's own error counts */ }
+  }, () => settle(db, desktop, home, publish));
 }
 
 /** Everything from removal to commit must be synchronous. Never restore over a committed company or a new binding. */
@@ -91,27 +103,15 @@ export function leaveHome<T>(db: Db, commit: () => T): T {
   if (!desktop) return commit();
   const { dir, publish, leaving } = desktop;
   const home = homeIn(dir);
-  let result: T;
   desktop.leaving = true;
   try {
     // A previous mark can reappear. Withdraw the independent CLI signal before a durable change, too.
     publish?.(false, true);
     removeHome(dir);
     delete desktop.publish;
-    result = commit();
-  } catch (error) {
-    try {
-      settled(db, desktop); // a save that fails can have found "done" in the file first
-      if (home && unfinishedUser(dir) === home.user) {
-        if (!readHome(dir)) writeHome(dir, home);
-        if (publish && homeIn(dir)?.user === home.user) {
-          desktop.publish = publish;
-          publish(true, true);
-        }
-      }
-    } catch { /* listed until the next start; preserve the original error */ }
-    throw error;
-  } finally { desktop.leaving = leaving; }
-  settled(db, desktop);
-  return result;
+    return commit();
+  } finally {
+    desktop.leaving = leaving;
+    settle(db, desktop, home, publish);
+  }
 }

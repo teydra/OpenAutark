@@ -33,7 +33,15 @@ export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise
 
 /** The cards are through: the Manager's first chat opens; the runtime posts the app's start text there as the person's line. */
 export async function finishFirstRun(): Promise<void> {
-  const { conversationId } = await rpc.call('onboarding.start');
+  await openFirstChat((await rpc.call('onboarding.start')).conversationId);
+}
+
+/** This PC no longer waits for the agents of the company's other PCs (waiting-notice.ts): its own Manager's first chat opens. */
+export async function startWithoutThem(): Promise<void> {
+  await openFirstChat((await rpc.call('onboarding.startWithout')).conversationId);
+}
+
+async function openFirstChat(conversationId: string): Promise<void> {
   // A chat the runtime just made arrives as an event as well; fetch it so it opens at once.
   if (!conversations.value.some((chat) => chat.id === conversationId)) {
     const summary = await rpc.call('chats.get', { id: conversationId }).catch(() => null);

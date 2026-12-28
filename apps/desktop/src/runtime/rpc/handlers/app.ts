@@ -48,6 +48,18 @@ export function register(table: HandlerTable): void {
     }
     return ctx.extras.onboarding.start();
   });
+  table.add('onboarding.waiting', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner only: the names of the PCs whose agents this one still waits for after it joined a company; none once an agent is here.',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => ctx.extras.onboarding.waiting());
+  table.add('onboarding.startWithout', { agent: 'setup', secure: true, params: {
+    type: 'object',
+    description: 'Owner only: this PC waits no longer for the agents of the company\'s other PCs and gets a Manager of its own. When theirs come later, the company has two Managers.',
+    properties: {},
+    additionalProperties: false,
+  } }, (_params, ctx) => ctx.extras.onboarding.startWithout());
 
   // ---------------------------------------------------------------- voice
   table.add('voice.transcribe', { agent: 'open', params: {

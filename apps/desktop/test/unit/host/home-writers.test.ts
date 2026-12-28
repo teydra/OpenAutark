@@ -29,6 +29,6 @@ test('every setup writer and the join commit go through leaveHome', () => {
   assert.match(connect, /function markSetUp\b[^}]*leaveHome\(s\.db,[^}]*\.set\(COMPANY\.ns, COMPANY\.key/);
   assert.match(connect, /function finishFirstRun\b[^}]*leaveHome\(s\.db,[^}]*step: 'done'/);
   assert.match(read('remote/grant.ts'), /leaveHome\(deps\.db, \(\) => joinCompany\(deps\.db,/);
-  assert.match(read('onboarding/service.ts'), /return leaveHome\(s\.db, \(\) => this\.begin\(s\)\)/);
+  assert.match(read('onboarding/service.ts'), /return leaveHome\(s\.db, inHome\(s\.db\) \? \(\) => s\.db\.tx\(begin\) : begin\)/);
   assert.match(read('rpc/handlers/system.ts'), /patch\.onboarding\?\.step === 'done' \? leaveHome\(services\.db, update\)/);
 });
