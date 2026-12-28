@@ -864,6 +864,8 @@ final class TodoButton {
             if (strip != null) renderStrip();
             if (locked && pick != null && pick.getVisibility() == View.VISIBLE) grow(pick, false);
             renderWaits();
+            // The waiting row has Send and Delete now. Leave a newer notice or a rejection reason alone.
+            if (!locked && line != null && waitingNotice(line.getText())) say(null);
             renderCall(); // with or without the name
             if (locked && talk == null && stopWord == null && turnLine != null) { // the turn is over: a name it said is not for the lock screen
                 if (line != null && turnLine.contentEquals(line.getText())) say(null);
@@ -4094,7 +4096,12 @@ final class TodoButton {
         if (!busy && look == Look.PANEL) main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime()));
     }
 
+    private static boolean waitingNotice(CharSequence text) {
+        return text != null && (HELD.contentEquals(text) || KEPT.contentEquals(text));
+    }
+
     private void sayFor(String id, String text) {
+        if (waitingNotice(text) && !locked()) { id = null; text = null; } // the reply arrived after unlock
         notice.changed(id);
         if (line == null) return;
         line.setText(text == null ? "" : text);
@@ -5502,7 +5509,7 @@ final class TodoButton {
     }
 
     /** What was sent on the locked phone and waits there: kept by his choice, or held by the PC. */
-    private static final String KEPT = "Kept. You send it once the phone is unlocked.", HELD = "Not sent. You decide once the phone is unlocked.";
+    private static final String KEPT = "Saved on this phone.", HELD = "Not sent. Saved on this phone.";
 
     /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */
     BubbleLock.Access access(boolean screenOff) { return BubbleLock.access(lockChoiceNow(), screenOff || locked()); }
