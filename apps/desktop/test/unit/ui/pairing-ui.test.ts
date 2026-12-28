@@ -58,7 +58,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   const text = read('settings/connect-text.ts');
   assert.match(text, /COMPANY_ID_HINT = 'For new people/);
   assert.match(text, /MY_ID_HINT = 'For more devices of the same person/);
-  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu\.'/, 'Devices says where the code is');
+  assert.match(text, /ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu'/, 'Devices says where the code is');
 });
 
 test('"Enter a code" is the first run\'s Connect card (and the "+" of a running company, profile-sheet.test.ts), not the Devices page', () => {

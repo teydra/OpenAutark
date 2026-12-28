@@ -149,6 +149,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         }
         if (method === 'companies.list') return { companies: window.fixture.companies };
         if (method === 'devices.list') return window.fixture.devices;
+        if (method === 'remote.state' && window.failState) throw new Error('No connection');
         if (method === 'remote.state') return { self: { ceo: true, ...window.remoteSelf }, hosts: [], incoming: window.incoming ?? [] };
         if (method === 'remote.relay') return { status: window.relay ?? 'connected' };
         if (method === 'remote.qr') { // what this PC knows as it is asked; the answer can come late
@@ -510,6 +511,28 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
     await later();
     await count(5, 'no code stands there');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a failed read that lets devices in comes again soon, not after ten minutes', async (phone) => {
+    const { page, errors, button, open } = await start({ phone, on: false, clock: true });
+    const later = async (seconds) => { await page.clock.fastForward(seconds * 1000); await page.waitForTimeout(150); };
+    await link(page, phone ? 'device' : 'owner', OWN);
+    await page.evaluate(() => { window.failState = true; });
+    await open();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    await askedFor(page, 'remote.state', 1);
+    await later(15);
+    assert.equal(await asked(page, 'remote.state'), 1, 'not at once');
+    await later(20);
+    assert.equal(await asked(page, 'remote.state'), 2, 'soon, and it fails again');
+    await page.evaluate(() => { window.failState = false; });
+    await later(35);
+    assert.equal(await asked(page, 'remote.state'), 3, 'and once more');
+    await later(5 * 60);
+    assert.equal(await asked(page, 'remote.state'), 3, 'it worked: back to every ten minutes');
+    await later(6 * 60);
+    assert.equal(await asked(page, 'remote.state'), 4, 'ten minutes later');
     assert.deepEqual(errors, []);
   });
 
