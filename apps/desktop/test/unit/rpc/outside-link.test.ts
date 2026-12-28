@@ -35,14 +35,17 @@ test('chats.update stores the link of that meeting alone, keeps it when a text i
   assert.equal(stored(), MEET);
   assert.equal(f.chats.get(other!.id)!.settings.outsideLink, undefined, 'the other meeting has none');
   assert.ok(line().endsWith(` · this meeting's outside link (call.outside joins it): ${MEET}`), line());
-  for (const bad of [...BAD, 5, {}, 'https://example.webex.com/meet/ava', 'https://zoom.us/my/ava']) { // the last two: no seat can open them
+  for (const bad of [...BAD, 5, {}, 'https://192.168.0.5/room', 'https://zoom.us/my/ava']) { // the last two: no seat can open them
     const { error } = await save(bad);
     assert.deepEqual([error?.code, error?.message], ['bad_request', OUTSIDE_LINK_HELP]);
   }
   assert.equal(stored(), MEET);
   await save('81234567890');
-  assert.match(line(), /Zoom link for people only/);
+  assert.match(line(), /has a Zoom link: a call here joins it once a person presses "Finish joining"/);
   assert.doesNotMatch(line(), /call.outside|81234567890/);
+  const studio = 'https://riverside.fm/studio/weekly?t=abc'; // any other public meeting page too
+  assert.equal((await save(studio)).error, undefined);
+  assert.equal(stored(), studio);
   for (const empty of ['  ', null]) {
     await save(MEET);
     assert.equal((await save(empty)).error, undefined);

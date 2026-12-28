@@ -4,10 +4,12 @@
 // Any other https meeting page (27.12.2026, 'web') is held to its own site and kept out of this PC's network; where the common
 // words miss a button, the runtime's model picks a step and pageControls (meeting-steps.ts) decides whether it is done.
 // A whole call's seat (19.12.2026) is the same window with a camera that shows who is in the call, and a second one beside
-// it for the sound (bridge-window.ts); main carries the one offer and answer between them.
+// it for the sound (bridge-window.ts); main carries the one offer and answer between them. Where the service wants a person
+// (a sign-in, a passcode, a test for humans, and always in Zoom) that window comes to the front and the person joins there by
+// hand (28.12.2026); while it shows, nothing is pressed for them.
 // Owns: those windows, where they may go, what they may reach – this PC's screen and microphone only in the moment an agent
-// shares them. Never: chooses the screen or window (capture-source.ts), signs in, answers a test for humans, hosts a meeting, or
-// imports electron values (desktop.ts injects them).
+// shares them. Never: chooses the screen or window (capture-source.ts), signs in or answers a test for humans itself, hosts a
+// meeting, or imports electron values (desktop.ts injects them).
 
 import type { BrowserWindow, DesktopCapturerSource } from 'electron';
 import { WorkforceError } from '../shared/errors.ts';
@@ -30,6 +32,8 @@ interface OpenSeat {
   leave?: string;
   /** A whole call's seat: its sound, who its camera shows, and how often the service was asked to turn the camera on. */
   bridge?: BridgeWindow; roster: string[]; filming: number;
+  /** Such a seat too: a person can go on in its window; `shown`: it stands on their screen now. */
+  person: boolean; shown: boolean;
   /** Closes a window no runtime looks at any more (it restarted). */
   forgotten?: ReturnType<typeof setTimeout>;
   /** Set only while the page takes what this agent shares. */
@@ -64,10 +68,11 @@ export class MeetingWindows {
       case 'people': {
         const { me, peers, ice, signals, names } = ask;
         seat.bridge ??= new BridgeWindow(this.deps, ask.seat);
-        const { sends, guests } = await seat.bridge.exchange({ me, peers, ice, signals });
+        const { sends, guests } = await seat.bridge.exchange({ me, peers, ice, signals, names });
         seat.roster = [...new Set([...names, ...guests])];
         return { sends };
       }
+      case 'show': this.front(seat); return {};
       case 'unshare': seat.sharing = false; await this.page(seat, 'unshare'); return {};
       case 'controls': return { view: (await this.controls(seat, null)).view };
       case 'act': {
@@ -87,7 +92,22 @@ export class MeetingWindows {
 
   private words(seat: OpenSeat): MeetingWords {
     const words = MEETING_WORDS[seat.meeting.service];
-    return seat.leave ? { ...words, leave: seat.leave } : words;
+    return { ...words, ...(seat.leave ? { leave: seat.leave } : {}), ...(this.byHand(seat) ? { byHand: true } : {}) };
+  }
+
+  /** Zoom takes no automated guests: a call's seat there is joined by a person only. */
+  private byHand(seat: OpenSeat): boolean { return seat.shown || seat.meeting.service === 'zoom'; }
+
+  /** The window for the person's own step. A page that wanted to leave the meeting's site starts again: now it may. */
+  private front(seat: OpenSeat): void {
+    if (!seat.person) throw refuse("Only a call's own window is shown.");
+    const again = !seat.entered && (seat.failed ?? seat.elsewhere);
+    seat.shown = true;
+    seat.elsewhere = undefined;
+    seat.window.setSkipTaskbar(false);
+    seat.window.show();
+    seat.window.focus();
+    if (again) void seat.window.loadURL(seat.meeting.url).catch(() => undefined); // did-fail-load says it
   }
 
   private controls(seat: OpenSeat, act: Parameters<typeof pageControls>[2]): Promise<ReturnType<typeof pageControls>> {
@@ -111,29 +131,31 @@ export class MeetingWindows {
   private open(id: string, link: string, name: string, camera: boolean): MeetingTell {
     const meeting = seatLink(link); // checked again here: the window opens nothing else
     if (!meeting) throw refuse('This is no meeting link: it must be a public https address.');
-    if (meeting.service === 'zoom') throw refuse(ZOOM_PERSON);
+    if (meeting.service === 'zoom' && !camera) throw refuse(ZOOM_PERSON);
     if (this.seats.has(id)) throw refuse('This seat is taken.');
     const { service, url } = meeting;
     const home = new URL(url).hostname;
     const ours = (address: string): boolean => onMeetingSite(service, address, home);
     const session = this.deps.fromPartition(`meeting-${id}`, { cache: false });
-    session.setUserAgent(chromeUserAgent(session.getUserAgent()), 'en-US'); // English pages: meeting-steps.ts reads their words
+    // English pages: meeting-steps.ts reads their words. Zoom turns some programs away, so it is told which one this is.
+    session.setUserAgent(service === 'zoom' ? session.getUserAgent() : chromeUserAgent(session.getUserAgent()), 'en-US');
     const lens = camera || service === 'teams'; // Teams puts a dialog over its door when a guest has no camera
     const window = new this.deps.BrowserWindow({
-      width: 1280, height: 800, show: false, skipTaskbar: true, focusable: false,
+      width: 1280, height: 800, show: false, skipTaskbar: true, focusable: camera, // a person types only in a window that takes the focus
       webPreferences: {
-        session, preload: this.deps.preload, additionalArguments: lens ? ['--autark-camera'] : [], sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
+        session, preload: this.deps.preload, additionalArguments: [...(lens ? ['--autark-camera'] : []), ...(camera ? ['--autark-pictures'] : [])], sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, // Zoom joins in a frame
         webSecurity: true, webviewTag: false, backgroundThrottling: false, spellcheck: false, safeDialogs: true, navigateOnDragDrop: false, autoplayPolicy: 'no-user-gesture-required',
       },
     });
     let committed = () => {};
-    const seat: OpenSeat = { window, meeting, name: guestName(service, name), entered: false, sharing: false, armed: null, roster: [], filming: 0, ready: new Promise((done) => { committed = done; }) };
+    const seat: OpenSeat = { window, meeting, name: guestName(service, name), entered: false, sharing: false, armed: null, roster: [], filming: 0, person: camera, shown: false, ready: new Promise((done) => { committed = done; }) };
     this.seats.set(id, seat);
     this.watched(id, seat);
     const contents = window.webContents;
     contents.once('dom-ready', () => committed());
     // A 'web' page is anyone's: media for its own site only, and nothing it loads reaches into this PC's network.
-    const mine = (address: string): boolean => service !== 'web' || ours(address);
+    // The same for whatever site a person's sign-in leads through.
+    const mine = (address: string): boolean => (service !== 'web' && !seat.shown) || ours(address);
     if (service === 'web') session.webRequest.onBeforeRequest((details, answer) => {
       const to = URL.parse(details.url);
       answer({ cancel: !!to && /^(https?|wss?):$/.test(to.protocol) && privateHost(to.hostname) });
@@ -148,10 +170,18 @@ export class MeetingWindows {
     contents.setAudioMuted(true); // the agent hears it through its voice, this PC stays quiet
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     const stay = (event: Electron.Event, to: string) => {
-      if (ours(to)) return;
+      const at = URL.parse(to);
+      if (ours(to) || (seat.shown && at?.protocol === 'https:' && !privateHost(at.hostname))) return;
       event.preventDefault();
-      if (service === 'web' && /^https?:/i.test(to)) seat.elsewhere = URL.parse(to)?.hostname;
+      if (service === 'web' && /^https?:/i.test(to)) seat.elsewhere = at?.hostname;
     };
+    if (camera) {
+      // The person sees whose page they type into, and closing the window ends no call.
+      const title = () => window.setTitle(`Autark call · ${URL.parse(contents.getURL())?.hostname || home}`);
+      window.on('page-title-updated', (event) => { event.preventDefault(); title(); });
+      contents.on('did-navigate', title);
+      window.on('close', (event) => { event.preventDefault(); seat.shown = false; window.hide(); window.setSkipTaskbar(true); });
+    }
     contents.on('will-navigate', (event) => stay(event, event.url));
     contents.on('will-redirect', (event) => { if (event.isMainFrame) stay(event, event.url); });
     contents.on('render-process-gone', () => { if (!window.isDestroyed()) window.destroy(); });
@@ -173,8 +203,10 @@ export class MeetingWindows {
     if (seat.elsewhere && !seat.entered) {
       return /^(accounts?|login|auth|signin|sso|id)\./.test(seat.elsewhere)
         ? { phase: 'signin', words: `the page goes on at ${seat.elsewhere}` }
-        : { phase: 'refused', words: `the page goes on at ${seat.elsewhere}, where I do not follow` };
+        : { phase: seat.person ? 'person' : 'refused', words: `the page goes on at ${seat.elsewhere}, where I do not follow` };
     }
+    // What stands on the pages of a person's own sign-in is not read.
+    if (seat.shown && !seat.entered && !onMeetingSite(seat.meeting.service, seat.window.webContents.getURL(), new URL(seat.meeting.url).hostname)) return { phase: 'signin' };
     const seen = await this.run<{ phase: MeetingPhase; words?: string }>(seat, inPage(lookAtMeeting, this.words(seat), ROBOT, seat.name, seat.entered, CONTROL_RULES)).catch(() => null);
     if (!seen) {
       if (seat.entered) throw new WorkforceError('unavailable', 'The meeting page does not answer.'); // the seat gives up after a few of these
@@ -195,7 +227,7 @@ export class MeetingWindows {
     if (!inside) return;
     const { leg, filmed } = await this.page<ReturnType<MeetingPage['state']>>(seat, 'state');
     if (['none', 'failed', 'closed'].includes(leg)) await this.page(seat, 'answer', await seat.bridge!.answer(await this.page<string>(seat, 'offer')));
-    if (!filmed && seat.filming < CAMERA_TRIES && await this.press(seat, this.words(seat).camera)) seat.filming++;
+    if (!filmed && !this.byHand(seat) && seat.filming < CAMERA_TRIES && await this.press(seat, this.words(seat).camera)) seat.filming++;
   }
 
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {

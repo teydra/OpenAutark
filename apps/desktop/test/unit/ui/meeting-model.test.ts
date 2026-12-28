@@ -197,9 +197,18 @@ test('guests are tiles like everybody, marked, after the people; who is muted sh
   assert.equal(two.tiles.find((tile) => tile.kind === 'screen')?.guest, true);
 });
 
+test('the picture of an outside meeting takes the stage only while no member shares', () => {
+  const teams = { personId: 'leg:Teams', kind: 'screen' as const, stream: 'teams', outside: 'Microsoft Teams' };
+  assert.equal(meetingScene(input({ shareOrder: [shareKey('leg:Teams')], pictures: [teams] })).stage?.stream, 'teams');
+  const both = meetingScene(input({ shareOrder: [shareKey('leg:Cleo'), shareKey('leg:Teams')], pictures: [teams, { personId: 'leg:Cleo', kind: 'screen', stream: 'hers' }] }));
+  assert.equal(both.stage?.stream, 'hers', 'also when the meeting came later');
+});
+
 test('a call whose seat is not in the outside meeting offers the link; one waiting at the door does not', () => {
   const line = (outside: string, service?: string) => ({ meta: { status: { type: 'note' as const, text: outside, details: { callId: 'c1', outside, service } } } });
-  assert.deepEqual(outsideLine([line('refused')], 'c1'), { text: 'refused', open: true });
+  assert.deepEqual(outsideLine([line('refused')], 'c1'), { text: 'refused', open: true, act: 'Try again' });
+  for (const phase of ['signin', 'passcode', 'robot', 'person']) assert.equal(outsideLine([line(phase)], 'c1')?.act, 'Finish joining', phase);
+  assert.deepEqual(outsideLine([line('refused'), line('joining')], 'c1'), { text: 'joining', open: false });
   assert.deepEqual(outsideLine([line('refused'), line('waiting')], 'c1'), { text: 'waiting', open: false });
   assert.equal(outsideLine([line('refused')], 'c2'), undefined);
   assert.equal(outsideLine([line('refused', 'zoom')], 'c1', 'meet'), undefined);

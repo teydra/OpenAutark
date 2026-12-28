@@ -6,6 +6,13 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.6
+
+- Autark meetings together with Teams, Google Meet and other services: put the link into Meeting settings › Outside meeting, or into a new meeting. When a call runs there, everyone in it is in the outside meeting too, as one guest with all their names. Both sides now also see each other, not only hear: people outside see the cameras and shared screens of your call, and you see theirs as one picture. If your own meetings already have such a link, know that your camera and screen now go there as well; remove the link if you don't want that. Not tried in a real outside meeting with picture yet. Nothing to repair.
+- When an outside meeting asks for a sign-in, a passcode or a check that you are human, the call no longer gives up: press “Finish joining” in the call. The meeting's window opens on the PC that holds the call; do the step there. Closing that window doesn't end the call. A sign-in there holds for that call only. If the meeting turned the call away, “Try again” asks once more. Nothing to repair.
+- Zoom: a call can join a Zoom meeting again, if a person joins. Press “Finish joining”, type the name, and join with audio and camera on. Zoom may still turn the window away. An agent can't join Zoom by itself. Nothing to repair.
+- Riverside and other meeting pages: their link works in the same place. Autark presses the join button if it finds it; if not, “Finish joining” lets you do it. Not tried with a real Riverside studio yet. Nothing to repair.
+
 ## 0.3.77-beta.5
 
 - Moonwalk on Android for you: tap the moon in Autark, or type or dictate a job in the floating bubble and tap its moon to work in the app you have open. The bubble shows each step and the answer. ✕ stops the job; a tap already under way may still land. Needs phone use on and a connected Claude account. Update both the PC and the phone. Nothing to repair.

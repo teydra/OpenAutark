@@ -2,7 +2,9 @@
 // (lib/meeting-stand-in.mjs; no real service): a person in the Autark call says one tone, a web guest of it a second, a person
 // outside a third.
 //   * each hears the others and not themselves; the seat's picture and its name say who is in the Autark call;
-//   * another link moves the seat, the call's end closes it; a service that turns it away or asks for a human is told in the chat and on the stage.
+//   * a camera outside is seen in the call;
+//   * another link moves the seat, the call's end closes it; a service that turns it away or asks for a human is told in the chat and on the stage,
+//     and where only a person gets on, the seat stays and offers them "Finish joining".
 // Silent: the microphone is a file and the app runs with --mute-audio.
 // The guest needs a browser of its own: WORKFORCE_GUEST_BROWSER=<chromium or its headless shell>, else an installed Chrome or Edge;
 // with neither the test runs without the guest and says so.
@@ -22,7 +24,7 @@ import { bridge, channel, openGuest, watchPeers } from '../e2e/lib/guest-rig.mjs
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
-import { heardOutside, listen, meetings, pictureOutside, standIn } from './lib/meeting-stand-in.mjs';
+import { filmOutside, heardOutside, listen, meetings, pictureOutside, standIn } from './lib/meeting-stand-in.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -138,9 +140,15 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   const stage = page.locator('.meeting-notice.outside');
   await allWays('first meeting');
   assert.equal(await stage.count(), 0, 'nothing to say once it is in');
-  const openIt = page.locator('.meeting-notice.outside + .meeting-outside');
+  const openIt = page.locator('.meeting-outside-row .meeting-outside').last();
   assert.equal(await openIt.count(), 0, 'no link to open while the call is in there');
   await writeFile(path.join(shots, 'bridge-outside-sees.png'), await pictureOutside(app));
+  await filmOutside(app);
+  await until('the camera outside is seen in the call', () => page.evaluate(() => [...document.querySelectorAll('video')].filter((one) => one.videoWidth > 0).map((one) => {
+    const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+    pen.drawImage(one, one.videoWidth / 2, one.videoHeight / 2, 1, 1, 0, 0, 1, 1);
+    return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  })), (all) => all.some(([red, green, blue]) => red > 170 && green > 60 && green < 160 && blue < 70));
   await page.screenshot({ path: path.join(shots, 'bridge-inside.png') });
 
   const executablePath = process.env.WORKFORCE_GUEST_BROWSER;
@@ -167,16 +175,17 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   await entered('xyz-defg-hij');
   await allWays('another link');
 
-  for (const [code, says] of [['rob-otro-bot', /checks whether a person is joining, and Autark's meeting seat cannot pass such a check/], ['den-iedd-den', /did not let Autark in/]]) {
+  for (const [code, says, act, stay] of [['rob-otro-bot', /checks whether a person is joining\. Press "Finish joining"/, 'Finish joining', 1], ['den-iedd-den', /did not let Autark in/, 'Try again', 0]]) {
     await link(code);
     await until(`${code} is told`, lines, (all) => all.some((line) => says.test(line)));
     await until(`${code} is on the stage`, () => stage.allInnerTexts(), (all) => all.length === 1 && says.test(all[0]));
-    await until(`${code}: no window stays`, () => meetings(app), (open) => open.length === 0);
+    await page.locator('.meeting-outside-row').getByRole('button', { name: act, exact: true }).waitFor({ timeout: 10_000 });
+    await until(`${code}: its window ${stay ? 'waits for them' : 'is gone'}`, () => app.evaluate(({ BrowserWindow }, end) => BrowserWindow.getAllWindows().filter((one) => one.webContents.getURL().endsWith(end)).length, code), (open) => open === stay);
   }
   assert.equal((await openIt.textContent()).trim(), 'Open in Google Meet', 'turned away: the person opens the same link themselves');
   await page.screenshot({ path: path.join(shots, 'bridge-refused.png') });
   await rpc.call('chats.update', { id: chat.id, settings: { outsideLink: 'https://zoom.us/j/81234567890' } });
-  await until('Zoom is for people only', () => stage.allInnerTexts(), (all) => all.length === 1 && all[0].includes('Zoom blocks automated guests'));
+  await until('Zoom waits for a person', () => stage.allInnerTexts(), (all) => all.length === 1 && all[0].includes('This call is not in Zoom yet'));
   assert.equal((await openIt.textContent()).trim(), 'Open in Zoom');
   await page.screenshot({ path: path.join(shots, 'bridge-zoom.png') });
   await link('end-defg-hij');
