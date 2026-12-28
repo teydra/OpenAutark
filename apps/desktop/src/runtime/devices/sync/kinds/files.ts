@@ -1,22 +1,12 @@
-// The data files' manifest as a kind of the version-vector sync (identity-sync P6b, plan §3.6): the root `data` of the one
-// file engine (devices/files/roots.ts – theme.css, prompts/, modes/, agents/** with SYSTEM.md, memory/**,
-// connectors/mcp.json and mail.json, security/<mode>/<topic>.md, the workspace's skills/**) between the CEO users' PCs, one
-// unit per file: `file`, 'data:<path>' → {sha, size}; a removal is a tombstone. The bytes keep coming through the file
-// engine: pulled by sha256 in pieces (files/engine.ts – from the sender first, then any other CEO PC online) into a temp
-// file beside it and put in place by the one writer (files/writer.ts), so the file's owner (agent core, memory, theme …)
-// takes it like an edit; pieces are served by 'sync.file' (servePiece). The manifest (kv 'sync.files': path → the scanner's
-// entry) says what this PC holds; the one scanner (files/scan.ts) finds changes by size, mtime and ctime, then by hash, and its
-// guard keeps every look, piece served, pull and removal off a path that leads through a link (never a change, never a
-// failure). A change is seen by the data folder watcher's tap (when there is one) and the owners' events within a second,
-// and every root is looked at again before each link-up (refresh); one pass runs and one waits, however many are asked for
-// (scans.ts), and both end with the sync. Security texts (19.11.2026, FX1 H5, REVIEW-2 12): one goes out only while it is the text the app accepted, its
-// entry hashes exactly that text, and a pulled one is accepted (security/topics.ts) before it is put in place. The merge
-// rule is in the write: the newer version wins (the unit's version order; at the first sync the older device's); a file
-// saved here since its last look is a change of its own – the later writer wins (over a removal too), and one saved here
-// while its pull ran stays – what stays travels back ('kept'). A pull that failed is answered as failed and comes again
-// (engine retry, then the next link-up). What arrives for one path is written one after the other: two runs side by side
-// (a link that moved, two PCs) never take each other's file for a save here.
-// One that waits too long for its turn is answered as failed, so nothing else waits with it.
+// The CEO PCs' data files (identity-sync P6b §3.6; files/roots.ts): one line per file, 'data:<path>' → {sha, size}
+// or a removal. The manifest (kv 'sync.files') describes what this PC holds. Watcher taps, owners' events and
+// link-ups share a scanner (files/scan.ts; scans.ts): size and times first, then hash. A link is never followed.
+// First discoveries (first-look.ts) start at zero; a real edit or removal gets a version of its own.
+// 'sync.file' (servePiece) supplies the bytes. Pull by hash (files/engine.ts) from the sender or another CEO PC
+// to a temp file beside the old one; place via files/writer.ts. Security topics (FX1 H5, REVIEW-2 12): only
+// hash and send accepted text. Accept a pulled text via security/topics.ts before putting it in place.
+// Writes to one path take turns, with a timeout. The newer version wins. A later local save beats a pull or
+// removal, and a save during the pull stays and travels back ('kept'). Retry failures, then try at next link-up.
 // Owns: the manifest, the scans and the pulls of the root `data`. Never: writes outside the root or through a link.
 
 import { createHash } from 'node:crypto';
@@ -31,9 +21,11 @@ import { indexedBlobs, NoteIds } from '../../../knowledge/memory-blobs.ts';
 import { securityTopics, topicOfRel } from '../../../security/topics.ts';
 import { entryKey } from '../../../root/layout.ts';
 import { DevicesRepo } from '../../repo.ts';
-import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
+import { Guard, MAX_FILES, ROOTS, look, pieceAsk, putInPlaceSync, readPiece, statIfHere, tempBeside, walk, type Look, type Piece, type Seen } from '../../files/index.ts';
 import { allowanceOf } from '../../folders/allowance.ts';
 import { blobPiece } from '../blobs.ts';
+import { FileNotices, FirstLook, savedAt, stillHere, type Local, type Notice } from '../first-look.ts';
+import { replacement } from '../replacement.ts';
 import { linkOf } from '../home.ts';
 import { Waits, bring } from '../lane.ts';
 import { homePiece } from './homes.ts';
@@ -113,32 +105,9 @@ export async function memoryLinks(s: RuntimeServices, key: string, sha: string):
 export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const kv = new KvRepo(s.db);
   const turns = keyedQueue();
-  // A full scan can reach this path before the watcher's own pass. Keep the time and the
-  // clock of the last named notification by path. Moving a whole folder can name
-  // just that folder, leaving even the change times of the files inside untouched.
-  type Stamp = { rel: string; at: number; changed: Changed; renamed?: boolean };
-  type Notice = Stamp & { folder?: Stamp };
-  const notices = new Map<string, Notice>();
-  const noticeFor = (key: string): Stamp | undefined => {
-    if (!notices.size) return;
-    const exact = notices.get(key);
-    if (exact) return exact;
-    for (let end = key.lastIndexOf('/'); end > 0; end = key.lastIndexOf('/', end - 1)) {
-      const folder = notices.get(key.slice(0, end))?.folder;
-      if (folder) return folder;
-    }
-  };
-  type Local = Seen & { heard?: number; moved?: number };
-  const savedAt = (entry?: Local): number | undefined => {
-    if (!entry?.sha) return entry?.heard; // a removal only has a time if the watcher saw it
-    // A copy or rename can keep an old mtime. A late notification is not itself a
-    // later save. Neither a future date nor a queue can postpone a known change.
-    const now = s.clock.now();
-    const disk = Math.max(entry.mtime, entry.ctime ?? 0, entry.moved ?? 0);
-    // A second edit can reach the disk before its own notification reaches us.
-    if (entry.ctime && entry.ctime <= now && entry.ctime > (entry.heard ?? now)) return Math.floor(entry.ctime);
-    return Math.floor(Math.min(now, entry.heard ?? now, disk));
-  };
+  const firstLook = new FirstLook(kv);
+  let report: Changed | undefined;
+  const notices = new FileNotices();
   /** The sync is switched off and takes no change any more: a pass ends then, and what it has not told is found after the next start. */
   let ended = false;
   /** One write per path at a time. The one before may hang on a dead link: then this one gives up its turn (TURN_MS). */
@@ -155,7 +124,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     const guardOf = (rel: string) => {
       const base = DATA.base(s.paths, rel);
       let guard = made.get(base);
-      if (!guard) made.set(base, (guard = new Guard(base, DATA)));
+      if (!guard) made.set(base, (guard = new Guard(base, DATA, true)));
       return guard;
     };
     // Only after lookAt has checked the path. One stat per moved folder per pass,
@@ -172,10 +141,9 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     return { guardOf, folder };
   };
 
-  /** A security topic file's bytes when they are the app's accepted text (undefined: missing, and the app has none); false: not (yet), or unreadable. */
+  /** A security topic file's bytes when they are the app's accepted text (undefined: missing, and the app has none); false: not (yet). */
   const topicBytes = (rel: string, file: string, exists: boolean): Buffer | undefined | false => {
-    let bytes: Buffer | undefined;
-    if (exists) { try { bytes = readFileSync(file); } catch { return false; } }
+    const bytes = exists ? readFileSync(file) : undefined;
     return securityTopics(s).isAccepted(rel, bytes ? bytes.toString('utf8') : null) ? bytes : false;
   };
 
@@ -184,7 +152,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     if (!topicOfRel(rel)) return look(guard.root, rel, old?.ctime ? old : undefined, guard); // an entry without a ctime is hashed again
     if (!await guard.ok(rel)) return 'skip';
     const file = path.join(guard.root, ...rel.split('/'));
-    const info = await lstat(file).catch(() => undefined);
+    const info = await statIfHere(file);
+    if (ended) return undefined;
     const accepted = topicBytes(rel, file, info?.isFile() === true);
     if (accepted === false) return undefined;
     if (!info?.isFile() || !accepted) return info ? 'skip' : 'gone';
@@ -192,26 +161,40 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   };
 
   /**
-   * Looks at one file: a changed (or removed) one gets a new manifest entry; true when it changed. A pass
-   * reports it with the clock of the notice it used, before looking at anything else.
+   * A pass records a change with the clock of its notice, in the same transaction as the hash.
+   * For a pull, true only if a real save here was at least as recent as the arriving change.
    */
-  const check = async (rel: string, pass = guards(), changed?: Changed): Promise<boolean> => {
+  const check = async (rel: string, pass = guards(), changed?: Changed, incomingAt?: number): Promise<boolean> => {
     if (!DATA.carries(rel)) return false;
     const key = entryKey(rel);
-    let notice = noticeFor(key);
-    const old = kv.get<Seen>(NS, rel);
-    const now = await lookAt(rel, old, pass.guardOf(rel));
+    const old = kv.get<Local>(NS, rel);
+    let notice = notices.forPath(key);
+    let now = await lookAt(rel, old, pass.guardOf(rel));
+    const sawFile = typeof now === 'object';
+    // A change can land on either side of opening the stream, even before its notice.
+    const drift = () => options.tap && !old && typeof now === 'object' && stillHere(pass.guardOf(rel).root, rel, now).then((same) => !same);
+    if (await drift() || notice !== notices.forPath(key)) {
+      notice = notices.forPath(key);
+      pass = guards();
+      now = await lookAt(rel, undefined, pass.guardOf(rel));
+      if (await drift() || notice !== notices.forPath(key)) throw new Error('file is still changing');
+    }
     if (now === undefined || now === 'skip') return false;
-    if (notice && notices.get(key) === notice) notices.delete(key); // not a folder shared by its other files
-    if (now === 'gone' && !old?.sha) return false;
-    if (now !== 'gone' && old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
+    const removed = now === 'gone' && sawFile; // gone between hash and restat, even before a watcher notice
+    if (now === 'gone' && !old?.sha && !removed) return false;
+    // A folder rename may be the only indication that this first hash is
+    // a local save. Its notice can arrive after listing, even on a pull.
+    let dated = firstLook.matching(notice, now === 'gone');
+    const retry = now !== 'gone' && old?.sha === now.sha ? firstLook.confirmation(key, now.sha) : undefined;
+    const confirm = retry !== undefined || (now !== 'gone' && old?.sha === now.sha && firstLook.moved(dated, key));
+    if (!confirm && now !== 'gone' && old?.sha === now.sha && old.size === now.size && old.mtime === now.mtime && old.ctime === now.ctime) return false;
     let moved: number | undefined;
-    if (notice && entryKey(notice.rel) !== key) {
+    if (dated && entryKey(dated.rel) !== key) {
       // A rename can replace a folder outright. For a tap without the event type
       // a missing file still needs confirmation that the folder went away.
-      if (now !== 'gone') moved = notice.at;
-      else if (!notice.renamed && await pass.folder(notice.rel) !== 'gone') notice = undefined;
-    } else if (!notice && now !== 'gone' && old?.sha && old.sha !== now.sha && old.ctime && now.ctime && now.ctime <= old.ctime && rel.includes('/')) {
+      if (now !== 'gone') moved = dated.at;
+      else if (!dated.renamed && await pass.folder(dated.rel) !== 'gone') dated = notice = undefined;
+    } else if (!dated && now !== 'gone' && old?.sha && old.sha !== now.sha && old.ctime && now.ctime && now.ctime <= old.ctime && rel.includes('/')) {
       // No watcher while closed. Different bytes with no newer change time can
       // have come in with the folder. Only use a change time later than its last
       // directory edit: creating a sibling advances the modification time as well.
@@ -221,17 +204,25 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     // Never update a stopped pass's manifest: no later look would report the change.
     if (changed && ended) return false;
     const entry = now === 'gone' ? { sha: '', size: 0, mtime: 0 } : now;
-    kv.set(NS, rel, { ...entry, heard: notice?.at, moved }, s.clock.now());
-    if (old?.sha === entry.sha) return false;
-    if (changed) (notice?.changed ?? changed)('file', PREFIX + rel, now === 'gone');
-    return true;
-  };
-
-  /** This PC's own state first: whether it saved the file later than the change made at `at` – the later writer wins. */
-  const savedLater = async (rel: string, at: number, pass = guards()): Promise<boolean> => {
-    if (!await check(rel, pass)) return false;
-    const entry = kv.get<Local>(NS, rel);
-    return !!entry?.sha && savedAt(entry)! >= at;
+    // A removal between two reads is observed live, even before its tap.
+    const differs = old?.sha !== entry.sha;
+    const edited = removed || !!old || firstLook.covered(rel) || !!notice && (entryKey(notice.rel) === key || !!notice.renamed);
+    const uncertain = differs ? !edited && firstLook.interrupted : old?.uncertain;
+    const local = { ...entry, heard: dated?.at ?? (removed ? s.clock.now() : undefined), moved, uncertain: uncertain || undefined };
+    const later = edited && !!entry.sha && incomingAt !== undefined && savedAt(s.clock.now(), local)! >= incomingAt;
+    const tell = notice?.changed ?? changed ?? (!old?.sha ? report : undefined);
+    if (!tell || (!differs && !confirm)) kv.set(NS, rel, local, s.clock.now());
+    else s.db.tx(() => {
+      kv.set(NS, rel, local, s.clock.now());
+      const state = entry.sha ? { sha: entry.sha, size: entry.size } : undefined;
+      const next = retry ?? firstLook.priorClock(dated, local, s.clock.now());
+      tell('file', PREFIX + rel, !state, false, { edited, state, next, confirm: confirm || undefined, baseline: !removed && !changed && !notice && !later });
+      firstLook.forget(key);
+    });
+    if (notice && notices.get(key) === notice) notices.delete(key); // only after commit, never a shared folder
+    if (confirm) firstLook.named(PREFIX + rel);
+    if (options.tap && changed && !edited && entry.sha) firstLook.candidate(PREFIX + rel, rel, entry, s.clock.now());
+    return differs && later;
   };
 
   /**
@@ -242,33 +233,34 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const scan = async (root: string, changed: Changed): Promise<void> => {
     if (ended) return;
     const rels = new Set<string>();
+    let missed = false;
+    const incomplete = () => { missed = true; };
     const pass = guards();
     for (const top of DATA.tops.filter((name) => name === root || name.startsWith(`${root}/`) || root.startsWith(`${name}/`))) {
       const start = top.length >= root.length ? top : root;
       const guard = pass.guardOf(start);
       if (!await guard.ok(start)) continue;
       const file = path.join(guard.root, ...start.split('/'));
-      const info = await lstat(file).catch(() => undefined);
+      const info = await statIfHere(file);
       if (info?.isFile()) rels.add(start);
-      if (!info?.isDirectory() || rels.size >= MAX_FILES) continue; // a link to a folder is none: never followed
-      for (const rel of await walk(file, { carries: (below) => DATA.carries(`${start}/${below}`) }, MAX_FILES - rels.size)) rels.add(`${start}/${rel}`);
+      if (!info?.isDirectory()) continue; // a link to a folder is none: never followed
+      for (const rel of await walk(file, { carries: (below) => DATA.carries(`${start}/${below}`) }, MAX_FILES - rels.size, incomplete)) rels.add(`${start}/${rel}`);
     }
+    if (ended) return;
     for (const rel of kv.tree(NS, root)) rels.add(rel);
     for (const rel of rels) {
       if (ended) return;
       try { await check(rel, pass, changed); }
-      catch (error) { s.log.info('synced file not read', { rel, error: errorText(error) }); }
+      catch (error) { if (ended) return; incomplete(); s.log.info('synced file not read', { rel, error: errorText(error) }); }
+    }
+    if (missed) throw new Error(`Incomplete scan of ${root}`);
+    if (!ended) for (const top of DATA.tops) {
+      if (top === root || top.startsWith(`${root}/`)) firstLook.finished(top, s.clock.now());
     }
   };
   const scanRoots = scanLine(scan);
 
-  /** Whether the file changed here since `mine` was stored (a save while its pull ran): told by its bytes, not its times. */
-  const changedHere = (rel: string, file: string, mine: Seen | undefined): boolean => {
-    if (kv.get<Seen>(NS, rel)?.sha !== mine?.sha) return true;
-    let now = '';
-    try { if (lstatSync(file).isFile()) now = createHash('sha256').update(readFileSync(file)).digest('hex'); } catch { /* none there */ }
-    return now !== (mine?.sha ?? '');
-  };
+  const { changedHere, preserve } = replacement(s, (rel) => kv.get<Local>(NS, rel));
 
   const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | 'overtaken' | undefined> => {
     const rel = relOf(key);
@@ -276,9 +268,11 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
     if (!rel || !SHA256.test(sha)) throw new Error('not a data file');
     const pass = guards();
-    const later = await savedLater(rel, ctx.at, pass);
+    const later = await check(rel, pass, undefined, ctx.at);
     const mine = kv.get<Seen>(NS, rel);
-    if (mine?.sha === sha) return ctx.overtaken?.() ? 'overtaken' : undefined; // the same bytes: an older version of them does not set the newer line back
+    firstLook.beforePull(key, mine?.sha);
+    if (ctx.overtaken?.()) return 'overtaken'; // check may have just recorded a local removal
+    if (mine?.sha === sha) return undefined;
     if (later) return 'kept';
     const guard = pass.guardOf(rel);
     if (!await guard.ok(rel)) { s.log.info('synced file behind a link left alone', { rel }); return undefined; }
@@ -292,10 +286,13 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
       await bring(s, { kind: 'file', id: key, sha, size, ask: { op: 'get', rel }, peers, base: mine?.sha ? file : undefined }, {
         temp: () => tempBeside(file, DATA.part),
         place: (temp) => {
-          if (kv.get<Seen>(NS, rel)?.sha === sha) { late = Boolean(ctx.overtaken?.()); return false; } // these bytes are in place already
+          const held = kv.get<Seen>(NS, rel)?.sha;
+          firstLook.beforePull(key, held);
+          if (held === sha) { late = Boolean(ctx.overtaken?.()); return false; } // these bytes are in place already
           // From here on in one synchronous step: no save here can land between the last look and the file in place.
           if (changedHere(rel, file, mine)) { stays = true; return false; }
           if (ctx.overtaken?.()) { late = true; return false; }
+          preserve(rel, file);
           if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, readFileSync(temp, 'utf8')); // not put back as an edit (Secure mode)
           putInPlaceSync(temp, file, options.move);
           const info = lstatSync(file);
@@ -316,7 +313,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     name: 'file',
     async: true,
     late: true,
-    savedAt: (key) => savedAt(kv.get<Local>(NS, relOf(key))),
+    savedAt: (key) => savedAt(s.clock.now(), kv.get<Local>(NS, relOf(key))),
     read: (key) => {
       const entry = kv.get<Seen>(NS, relOf(key));
       return entry?.sha ? { sha: entry.sha, size: entry.size } : undefined;
@@ -324,14 +321,25 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     has: (key) => Boolean(kv.get<Seen>(NS, relOf(key))?.sha),
     keys: () => kv.list<Seen>(NS, '').filter(({ value }) => value?.sha).map(({ key }) => PREFIX + key),
     write: (key, state, ctx) => inTurn(relOf(key), () => write(key, state, ctx)),
+    firstLook, dropUnseen: true,
     drop: (key, ctx) => inTurn(relOf(key), async () => {
       const rel = relOf(key);
-      const guard = guards().guardOf(rel);
+      const pass = guards();
+      const guard = pass.guardOf(rel);
       if (!DATA.carries(rel) || !await guard.ok(rel)) return undefined;
-      if (await savedLater(rel, ctx.at)) return 'kept';
-      if (ctx.overtaken?.()) return 'overtaken';
+      const held = kv.get<Seen>(NS, rel)?.sha;
+      const later = await check(rel, pass, undefined, ctx.at);
+      firstLook.beforePull(key, held);
+      if (ctx.overtaken?.()) return 'overtaken'; // keep the clock of the save just recorded
+      if (later) return 'kept';
+      if (!held) { // Never unlink an untracked path. Compare the newly discovered line again on retry.
+        if (kv.get<Seen>(NS, rel)?.sha) throw new Error('file first seen during removal');
+        return undefined;
+      }
+      const file = path.join(guard.root, ...rel.split('/'));
+      preserve(rel, file);
       if (topicOfRel(rel)) securityTopics(s).acceptSynced(rel, null);
-      rmSync(path.join(guard.root, ...rel.split('/')), { force: true });
+      rmSync(file, { force: true });
       kv.set(NS, rel, { sha: '', size: 0, mtime: 0 }, s.clock.now());
       return undefined;
     }),
@@ -339,6 +347,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
     refresh: (changed) => scanRoots(DATA.tops, changed),
     listen: (changed, atEvent) => {
       ended = false;
+      report = changed;
+      firstLook.resume(notices, changed);
       let queued = new Map<string, Notice | undefined>();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let batch: Changed | undefined;
@@ -352,7 +362,16 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
           // An edit of a sibling reports a change of its folder too. It must
           // neither date other files nor move an earlier rename forward in time.
           const folder = renamed === false ? notices.get(key)?.folder : stamp;
-          notices.set(key, { ...stamp, folder });
+          const notice = { ...stamp, folder };
+          notices.set(key, notice);
+          try {
+            const seen = firstLook.remember(key, notice, () => guards().guardOf(rel));
+            if (seen && kv.get<Seen>(NS, seen.rel)?.sha === seen.sha) s.db.tx(() => {
+              const { sha, size, next } = seen;
+              heard('file', PREFIX + seen.rel, false, false, { edited: true, confirm: true, state: { sha, size }, next });
+              firstLook.forget(key);
+            });
+          } catch (error) { s.log.info('file notice or confirmation not stored', { rel, error: errorText(error) }); }
         }
         queued.set(rel, notices.get(key));
         if (timer) return;
@@ -361,11 +380,9 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
           queued = new Map();
           timer = undefined;
           batch = undefined;
-          const clear = () => {
-            // Folders and paths without an entry need not have reached check().
-            for (const [rel, notice] of pass) if (notice && notices.get(entryKey(rel)) === notice) notices.delete(entryKey(rel));
-          };
-          void scanRoots([...pass.keys()], heard).then(clear, clear);
+          const clear = (failed: boolean) => firstLook.endPass(notices, pass, failed);
+          void scanRoots([...pass.keys()], heard).then(() => clear(false), () => clear(true))
+            .catch((error) => s.log.info('file notices not cleared', { error: errorText(error) }));
         }, 1000);
         unref(timer);
       };
@@ -378,7 +395,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
         bus.on('agent.upserted', (agent) => soon(`agents/${agent.id}`)),
       ];
       if (options.tap) offs.push(options.tap((name, parts, renamed) => soon([name, ...(parts ?? [])].join('/'), parts !== undefined, renamed)));
-      return () => { ended = true; notices.clear(); for (const off of offs) off(); if (timer) clearTimeout(timer); };
+      return () => { ended = true; report = undefined; notices.clear(); for (const off of offs) off(); if (timer) clearTimeout(timer); };
     },
   };
 }

@@ -286,7 +286,12 @@ async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, 
   const held = line !== undefined && line.l === l && line.at === at && line.by === by;
   if (line && !line.gone && state && !gone(state) && !(k === 'agents' && line.h.startsWith(SHORT))) {
     const here = await readable();
-    if (here && hashState(kind, here) === hashState(kind, state)) { if (!held || line.h !== hashState(kind, here)) keep(here); return 'same'; }
+    if (here && hashState(kind, here) === hashState(kind, state) && !kind.firstLook?.checking(id)) {
+      kind.firstLook?.beforePull(id, here.sha);
+      if (kind.firstLook && ctx.overtaken?.()) return 'same';
+      if (!held || line.h !== hashState(kind, here)) keep(here);
+      return 'same';
+    }
   }
   if (line?.gone && state === null) { if (!held) keep(null); return 'same'; }
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
@@ -301,7 +306,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, 
   };
   if (kind.async) {
     if (state === null) {
-      const dropped = existed ? await kind.drop(id, ctx) : undefined;
+      const dropped = existed || kind.dropUnseen ? await kind.drop(id, ctx) : undefined;
       if (dropped === 'overtaken') return 'same';
       if (dropped === 'kept') return after('kept', await kind.read(id));
       keep(null);

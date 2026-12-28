@@ -16,7 +16,7 @@
 // Owns: this door. Never: anything of its own – it only names what the island offers.
 
 export { PIECE, Pace, appendPiece, pieceAsk, pieceOf, pull, pullBytes, pullPiece, pushPieces, readPiece, type Holder, type Piece, type PieceAsk, type Pushed, type Recover } from './engine.ts';
-export { Guard, MAX_FILES, hashFile, inside, look, rootId, walk, type Look, type Seen, type Tree } from './scan.ts';
+export { Guard, MAX_FILES, hashFile, inside, look, rootId, statIfHere, walk, type Look, type Seen, type Tree } from './scan.ts';
 export { placeFile, placeFolder, putInPlace, putInPlaceSync, tempBeside, writeWhole, writeWholeSync } from './writer.ts';
 export { ROOTS, homePeers, isAgentId, portable, skipped } from './roots.ts';
 export { bumpVv, copyName, decide, dominates, joinVv, newerToken, type Version, type Vv } from './hooks.ts';
