@@ -50,7 +50,8 @@ export interface PortSocket {
   readonly readyState: number;
   on(event: 'message', listener: (data: unknown, binary: boolean) => void): unknown;
   on(event: 'close' | 'error', listener: () => void): unknown;
-  send(data: string | Uint8Array, options?: { binary: boolean }): void;
+  send(data: string): void;
+  send(data: Uint8Array, options: { binary: boolean }): void;
   close(code?: number): void;
 }
 

@@ -82,9 +82,10 @@ async function rig(t: { after(fn: () => void): void }) {
   const meetings = appCallsOf(r.services, timers);
   const services = r.services as RuntimeServices;
   const agent = r.org.require('ag_manager');
-  const numbers = new FakeNumbers({ user: 1, device: 1 });
-  numbers.know({ list: 'users', entry: { n: FIRST_CEO.user, kind: 'person', name: 'Owner', role: 'ceo', ref: FIRST_CEO.id, status: 'active' } });
-  numbers.know({ list: 'users', entry: { n: 2, kind: 'ai', name: agent.name, role: 'member', ref: agent.id, manager: FIRST_CEO.user, status: 'active' } });
+  const numbers = new FakeNumbers(r.bus, { user: 1, device: 1 }); // as in a real company: the window knows whose PC it is
+  numbers.know({ list: 'users', entry: FIRST_CEO });
+  numbers.know({ list: 'devices', entry: { n: 1, user: 1, kind: 'pc', name: 'PC', key: 'key_1', commOnly: false, addedAt: 0 } });
+  numbers.know({ list: 'users', entry: { n: 2, kind: 'ai', name: agent.name, role: 'member', ref: agent.id, manager: 1, status: 'active' } });
   services.numbers = numbers;
 
   // One plan voice on the real voice service: the engine and the WebRTC leg are fakes.
