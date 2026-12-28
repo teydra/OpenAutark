@@ -2,7 +2,7 @@
 // Run from apps/desktop after the normal Linux window-test build, in Xvfb with a private
 // unlocked Secret Service (see build.yml) and a network namespace with only lo up:
 // AUTARK_DESKTOP_USERS_PROOF=1 node --test test/ui/desktop-user-first.proof.mjs
-// No WORKFORCE_TEST_DATA: that mode disables the native picker and launching a second company.
+// No WORKFORCE_TEST_DATA: that mode has no list of companies and launches no second one.
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -163,7 +163,7 @@ test('first PC user, selected company owner, restart and switch without mixing',
     await about.waitFor();
     assert.equal(await about.getByLabel('Your name', { exact: true }).count(), 0, 'does not ask for a user again');
     if (typedCompany) await about.getByLabel('Company name', { exact: true }).fill(typedCompany);
-    else assert.equal(await about.getByLabel('Company name', { exact: true }).count(), 0, 'keeps the name from the picker');
+    else assert.equal(await about.getByLabel('Company name', { exact: true }).count(), 0, 'keeps the name from the form');
     await about.getByRole('radio', { name: /^Trust AI/ }).check();
     await about.getByRole('checkbox', { name: /^Public library/ }).uncheck();
     await button(about, 'Start').click();
@@ -211,56 +211,43 @@ test('first PC user, selected company owner, restart and switch without mixing',
   one = await launch();
   await assertHome();
 
-  t.diagnostic('First user makes a company; + adds another user without a company');
+  t.diagnostic('First user makes a company');
   await home().getByRole('menuitem', { name: 'New company', exact: true }).click();
   await finishCompany(one.page, north);
   await checkCompany(first, alex, north);
   await button(one.page, 'Profile menu').click();
-  const pickerOpened = one.app.waitForEvent('window', { timeout: 30_000 });
-  await button(one.page, 'Add a company').click();
-  const picker = await pickerOpened;
-  picker.setDefaultTimeout(30_000);
-  await heading(picker, 'Users on this device').waitFor();
-  await button(picker, 'Add another user').click();
-  await picker.getByLabel('Name', { exact: true }).fill(blair);
-  await button(picker, 'Create user').click();
-  await heading(picker, blair).waitFor();
-  await picker.getByText('No companies yet', { exact: true }).waitFor();
-  assert.equal(await button(picker, north).count(), 0);
-  assert.deepEqual(await numbered(), [], 'the + flow did not create an empty company');
-
-  t.diagnostic('Picker → New company → select the other user, then complete setup');
-  await button(picker, 'Switch user').click();
-  await button(picker, 'New company').click();
-  await picker.getByText('Choose the user who will own this company.', { exact: true }).waitFor();
-  await button(picker, blair).click();
-  await picker.locator('.identity').getByText(blair, { exact: true }).waitFor();
-  await picker.getByLabel('Company name', { exact: true }).fill(south);
-  await button(picker, 'Create company').click();
-  const id = await eventually('the picker reserved a company', async () => (await numbered())[0]);
+  t.diagnostic('Profile menu → + → New company, for a new user');
+  await button(one.page, 'Add').click();
+  await one.page.getByRole('menuitem', { name: /^New company/ }).click();
+  const form = one.page.getByRole('dialog', { name: 'New company', exact: true });
+  await form.getByLabel('Company name', { exact: true }).fill(south);
+  await form.getByLabel('New user', { exact: true }).fill(blair);
+  assert.deepEqual(await numbered(), [], 'the open form did not create an empty company');
+  await button(form, 'Create company').click();
+  const id = await eventually('the form reserved a company', async () => (await numbered())[0]);
   const second = path.join(companies, id);
   const started = await runtimeInfo(second);
-  // The picker launches a detached Electron. Its main writes run-state before
+  // The app launches a detached Electron. Its main writes run-state before
   // its utility process writes runtime.json. Linux /proc/cmdline need not keep
   // the app path at argv[1]; use the new folder's actual lock holder instead.
   const main = JSON.parse(readFileSync(path.join(second, 'run-state.json'), 'utf8'));
   const firstPid = one.app.process().pid;
   assert.equal(main.state, 'running');
-  assert.notEqual(main.pid, firstPid, 'the picker launched a separate Electron');
+  assert.notEqual(main.pid, firstPid, 'a separate Electron runs it');
   assert.notEqual(main.pid, started.pid, 'the runtime is a separate utility process');
-  // Check the picker → Electron → runtime tree, then read the launch result
+  // Check the first Electron → second Electron → runtime tree, then read the launch result
   // from that runtime. Chromium can rewrite argv as well as hide environ.
   const parentOf = pid => {
     assert.ok(Number.isSafeInteger(pid) && pid > 1);
     return Number(/^PPid:\s+(\d+)$/m.exec(readFileSync('/proc/' + pid + '/status', 'utf8'))?.[1]);
   };
-  assert.equal(parentOf(main.pid), firstPid, 'second Electron was started by the picker');
+  assert.equal(parentOf(main.pid), firstPid, 'second Electron was started by the first');
   assert.equal(parentOf(started.pid), main.pid, 'second runtime belongs to its Electron');
   const launched = await connect(started.port, started.token);
   try {
     const { profile } = await launched.call('settings.get');
-    assert.equal(profile.name, blair, 'new company opened for the selected user');
-    assert.equal(profile.company, south, 'picker saved the chosen company');
+    assert.equal(profile.name, blair, 'new company opened for the new user');
+    assert.equal(profile.company, south, 'the form’s company name was saved');
   } finally { launched.close(); }
   assert.equal(parentOf(main.pid), firstPid, 'still our child');
   process.kill(main.pid, 'SIGTERM');
@@ -272,19 +259,11 @@ test('first PC user, selected company owner, restart and switch without mixing',
   await checkCompany(second, blair, south, restart);
   await close(two);
 
-  t.diagnostic('Switch both ways, then reopen only the selected user’s company');
-  await button(picker, 'Switch user').click();
-  await button(picker, alex).click();
-  await heading(picker, alex).waitFor();
-  await button(picker, north).waitFor();
-  assert.equal(await button(picker, south).count(), 0, 'Alex must not see Blair’s company');
-  await button(picker, 'Switch user').click();
-  await button(picker, blair).click();
-  await heading(picker, blair).waitFor();
-  await button(picker, south).waitFor();
-  assert.equal(await button(picker, north).count(), 0, 'Blair must not see Alex’s company');
+  t.diagnostic('The first window lists the other user with their company, and opens it');
+  await button(one.page, 'Profile menu').click();
+  await one.page.locator('.menu-user').getByText(blair, { exact: true }).waitFor();
   const since = Date.now();
-  await button(picker, south).click();
+  await one.page.getByRole('menuitemcheckbox', { name: south }).click();
   await checkCompany(second, blair, south, since);
   await checkCompany(first, alex, north);
   assert.deepEqual(await numbered(), [id], 'reopen did not make another company');

@@ -8,7 +8,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deviceList } from '../lib/devices.ts';
 import { ANSWER_MS } from '../lib/in-time.ts';
-import { bridge } from '../lib/platform.ts';
 import { can } from '../lib/session.ts';
 import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -24,7 +23,8 @@ import { AccountView } from '../shell/AccountView.tsx';
 import { CompanyTiles } from '../shell/CompanyTiles.tsx';
 import { OwnFace } from '../shell/LocalProfile.tsx';
 import { useMyIdMenu } from '../shell/my-id/menu.tsx';
-import { BarLine, companyItems, importCompany, openCompany, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
+import { AddMenu } from '../shell/AddMenu.tsx';
+import { BarLine, companyItems, openCompany, otherUsers, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
 import { myId } from '../shell/my-id/state.ts';
 import { goStep } from './first-run.ts';
 import { LeftNotice } from './HomeCards.tsx';
@@ -39,6 +39,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
   const [pressed, setPressed] = useState(false); // "New company", while a request is open
   const [busy, setBusy] = useState(false);
+  const [plus, setPlus] = useState<HTMLElement | null>(null); // what the plus opens hangs on it
   const { remote } = useConnectState(ANSWER_MS);
   const outgoing = remote.data?.outgoing;
   const starts = joinStarts.value || !!remote.data?.starting; // a window that was loaded again did not begin it itself
@@ -78,7 +79,7 @@ export function HomeMenu(props: { onConnect: () => void }) {
     rpc.call('remote.cancel').catch((error) => toastError(error, 'Could not cancel')).finally(() => setBusy(false));
   };
 
-  const mine = companyItems(all.filter((entry) => !entry.current && !!me && entry.profile?.id === me));
+  const mine = companyItems(all.filter((entry) => !entry.current && !!me && entry.profile?.id === me), all.find((entry) => entry.current)?.profile?.name);
   // "No company yet" only once both lists have said so; until then, and when the look failed, the tiles say how it stands.
   const noneOffered = !offered || (offerRows.value?.length === 0 && !offersFailed.value && !loadNews.value.older?.length);
   const tiles = noneOffered ? undefined : <CompanyTiles rows={offerRows.value} close={nothing} />;
@@ -98,9 +99,9 @@ export function HomeMenu(props: { onConnect: () => void }) {
       </>,
       items: [
         ...(can('remote.connect') ? [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: connectLine(outgoing, starts), onSelect: props.onConnect }] : []),
-        { label: 'Import a company', icon: 'download-simple' as const, description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } },
       ],
     },
+    ...otherUsers(all),
     settingsSection(),
   ];
   const view = account ? <AccountView onBack={my.back} request={my.request} devices={my.devices} /> : my.body;
@@ -110,7 +111,8 @@ export function HomeMenu(props: { onConnect: () => void }) {
       {my.small}
       {my.notice}
       {my.top !== 'connect' && <LeftNotice />}
-      <BarLine onAdd={bridge?.showLocalUsers && (() => { void bridge?.showLocalUsers?.().catch(error => toastError(error, 'Could not open users')); })} />
+      <BarLine onAdd={my.top ? undefined : (event) => setPlus(event.currentTarget as HTMLElement)} />
+      <AddMenu home anchor={plus} open={!!plus} onClose={() => setPlus(null)} placement="bottom-end" />
       {view || <MenuRows sections={sections} label="Profile" />}
     </section>
   );

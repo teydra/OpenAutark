@@ -7,11 +7,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MyId } from '../../shared/model/my-id.ts';
 import { Header } from '../lib/header.tsx';
 import { ANSWER_MS } from '../lib/in-time.ts';
-import { bridge, isMobile, platform } from '../lib/platform.ts';
+import { isMobile, platform } from '../lib/platform.ts';
 import { loadAll, loadError } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo, RegistrationNote } from '../shell/LocalProfile.tsx';
+import { openUser, userGroups, userName } from '../shell/user-groups.ts';
+import { companyList, pcUsers } from '../settings/settings-lists.ts';
 import { ConnectView } from '../shell/my-id/join.tsx';
 import { askAgain, createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
 import { backFromConnect, homeNow, photoReading, pressHome, typedUser } from './home.ts';
@@ -55,10 +57,12 @@ export function LeftNotice() {
 }
 
 export function WhoCard() {
+  companyList.use(platform === 'desktop');
+  const others = userGroups(companyList.items.value, pcUsers.value).filter((user) => !user.current);
   return (
     <Card id="first-run-who" title="Who uses this device?" actions={null}>
       <div class="first-run-choices">
-        {platform === 'desktop' && bridge?.showLocalUsers && <Choice title="Choose a user" text="Use someone already on this PC." onClick={() => { void bridge?.showLocalUsers?.().catch(error => toastError(error, 'Could not open users')); }} />}
+        {others.map((user) => <Choice key={user.id} title={userName(user)} text="Already on this PC." onClick={() => openUser({ profileId: user.id })} />)}
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>

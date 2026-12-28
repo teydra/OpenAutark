@@ -10,7 +10,7 @@ import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, openLocalUser, usersApart, withLocalUser } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, LEGACY, profileFile, startPerson } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-users-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -316,7 +316,7 @@ test("an added user's company whose binding file is lost stays theirs, by what i
   const first = setup(1);
   startPerson(first);
   const kim = createLocalUser(app, 'Kim').id;
-  const id = createForLocalUser(app, { profileId: kim, company: 'Kims' });
+  const id = reserveLocalCompany(app, kim, { company: 'Kims' });
   const theirs = { companies: app.companies, dataDir: path.join(dir, id) };
   writeFileSync(path.join(theirs.dataDir, 'settings.json'), JSON.stringify({ profile: { name: 'Kim', company: 'Kims' } }));
   startPerson(theirs);

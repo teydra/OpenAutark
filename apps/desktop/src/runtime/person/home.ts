@@ -40,13 +40,6 @@ function linkedDraft(app: App, user: string): boolean {
   return !!dir && linkReservation(dir, user) && hasLinkedId(dir, user);
 }
 
-/** A deliberate New company choice while reopening a linked user's unfinished name form. */
-export function resumeLinkSetup(app: App, user: string): void {
-  const mark = markOf(app.dataDir);
-  if (mark?.user !== user || !homeHere(app)?.needsName) throw new WorkforceError('not_found', 'Choose an unfinished linked user.');
-  writeHome(app.dataDir, { user: mark.user, begin: 'connect', setup: true });
-}
-
 function setBegin(dir: string, begin?: HomeBegin): void {
   const mark = markOf(dir);
   if (mark && mark.begin !== begin) writeHome(dir, { user: mark.user, ...(begin ? { begin } : {}) });

@@ -109,7 +109,7 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
   if (props.agentId === 'human') return <HumanAvatar size={props.size} onClick={props.onClick} />; // the caller: the profile button's identity
   const agent = knownAgentMap.value.get(props.agentId); // an archived agent keeps its name and picture in its old chats
   const person = agent ? undefined : peopleMap.value.get(props.agentId); // F-52: a person of the organisation
-  if (person) return <Avatar name={person.name} avatar={person.avatar.value ? person.avatar : undefined} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
+  if (person) return <Avatar name={person.name} avatar={person.avatar.value ? person.avatar : undefined} seed={props.agentId} size={props.size} onClick={props.onClick} />;
   const plugin = agent ? undefined : pluginBy(props.agentId);
   if (plugin) {
     return <Avatar name={plugin.title} title={pluginLabel(props.agentId)} size={props.size} onClick={props.onClick} class="plugin"
@@ -117,7 +117,7 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
   }
   // A person not loaded here, or an outside contact: round like a person, named for screen readers (task 1.1.9).
   if (!agent && (isHumanActor(props.agentId) || props.agentId.startsWith('ext:'))) {
-    return <Avatar name={externalName(props.agentId) ?? '?'} title={personLabel(props.agentId)} seed={props.agentId} size={props.size} onClick={props.onClick} class="human" />;
+    return <Avatar name={externalName(props.agentId) ?? '?'} title={personLabel(props.agentId)} seed={props.agentId} size={props.size} onClick={props.onClick} />;
   }
   return <Avatar name={agent?.name ?? '?'} avatar={agent?.avatar} seed={props.agentId} size={props.size} working={props.working} onClick={props.onClick} agent />;
 }
@@ -125,10 +125,10 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
 /** The human's own bubble – the caller's identity (lib/self-identity.ts: profile photo, else initials). */
 export function HumanAvatar(props: { size?: number; onClick?: (event: MouseEvent) => void }) {
   const self = selfIdentity(settings.value?.profile, peopleMap.value.get('human'));
-  // Before the settings came, "You" in yellow would stand where the person's own picture belongs (Stanislaus 21.12.2026).
+  // Before the settings came, "You" would stand where the person's own picture belongs (Stanislaus 21.12.2026).
   // The phone app holds the own picture too: it stands in then, and for a picture that does not load (22.12.2026).
   const held = appCard.value;
-  return <Avatar name={(!settings.value && held?.person) || self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" pending={!settings.value} standIn={held?.avatar} />;
+  return <Avatar name={(!settings.value && held?.person) || self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} pending={!settings.value} standIn={held?.avatar} />;
 }
 
 /** CEO 17.12.2026: the company's own logo (profile.logoFileId), a rounded square; its first letter while it has none. */

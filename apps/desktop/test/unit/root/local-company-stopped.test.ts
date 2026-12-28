@@ -13,7 +13,7 @@ import { luhnDigit } from '../../../src/shared/model/remote.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, openLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bound, LEGACY, profileFile, type App } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, joinForLocalUser, madeToJoin, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { madeToJoin, profileLogins, reserveLocalCompany, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { stoppedEverywhere } from './stopped.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-stopped-'));
@@ -54,7 +54,7 @@ for (const work of ['create', 'join'] as const) {
   test(`a first company stopped at any moment is there or not, never somebody else's, and the next try works (${work})`, (t) => {
     usersApart.on = true;
     t.after(() => { usersApart.on = LOCAL_USERS_ON; });
-    const inputFor = (kim: string) => (work === 'create' ? { profileId: kim, company: 'Kims' } : { profileId: kim, start: 'join' as const, code: CODE });
+    const inputFor = (kim: string) => ({ profileId: kim, start: work === 'create' ? { company: 'Kims' } : { start: 'join' as const, code: CODE } });
     let [without, withIt] = [0, 0];
     const places = stoppedEverywhere(() => {
       const p = pc();
@@ -76,7 +76,7 @@ for (const work of ['create', 'join'] as const) {
       if (found.length) withIt += 1; else without += 1;
       if (!found.length) {
         const input = inputFor(kim);
-        if (input.start) joinForLocalUser(at(null), input); else createForLocalUser(at(null), input);
+        reserveLocalCompany(at(null), input.profileId, input.start);
       }
       const made = check();
       assert.equal(made.length, 1, `one company ${moment}`);

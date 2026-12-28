@@ -195,7 +195,7 @@ const KNOWN = [
   'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
   'root/local-users.ts', // only whether a local profile already has a linked My ID, never a signer
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
-  'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads names; resumeLinkSetup resumes a selected name form, no key
+  'rpc/handlers/companies.ts', // myId.stopLoad and, with My ID on, profiles.join check the screen only, without keeping the press; companiesOfPerson reads names; profiles.open checks the screen form, no key
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
   'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
@@ -227,11 +227,11 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   ]);
   const companies = readFileSync(path.join(src, 'rpc/handlers/companies.ts'), 'utf8').split(/\r?\n/);
   assert.deepEqual(companies.filter((line) => reaches.test(line) || line.includes('requireOwnScreen')), [
-    "import { resumeLinkSetup } from '../../person/home.ts';",
     "import { requireOwnScreen } from '../../person/own-screen.ts';",
     "import { companiesOfPerson } from '../../person/companies.ts';",
     '    if (ctx.services.myId) requireOwnScreen(ctx.scope);',
     '    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx, true);',
+    '    requireOwnScreen(ctx.scope);', // profiles.open: another user's window
     '    requireOwnScreen(ctx.scope);',
   ]);
   for (const name of SAYS) {

@@ -12,7 +12,7 @@ import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { comesBack, stillIn } from '../../../src/ui/settings/connect-text.ts';
 import { LOCAL_USERS_ON } from '../../../src/shared/model/local-user-picker.ts';
 import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
-import { createForLocalUser } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany } from '../../../src/runtime/root/profiles.ts';
 import { askElsewhere, FIRST, listed, loopback, OWNER, owner, Phone, pressRemove, SHOP, twoPcs, WINERY, withBea } from '../company/account-rig.ts';
 import { settle, type Dev } from '../company/rig.ts';
 
@@ -61,7 +61,7 @@ test("another user's company of the same name does not change what the person's 
   t.after(() => { usersApart.on = LOCAL_USERS_ON; });
   const { one, a1Dir, id } = await inBoth('else-namesake');
   const app = one.app(a1Dir);
-  const other = createForLocalUser(app, { profileId: createLocalUser(app, 'Kim').id, company: SHOP });
+  const other = reserveLocalCompany(app, createLocalUser(app, 'Kim').id, { company: SHOP });
   writeFileSync(path.join(one.dir(other), 'settings.json'), JSON.stringify({ profile: { name: 'Kim', company: SHOP } }));
   assert.equal(listCompanies(app).filter(({ label }) => label === SHOP).length, 2, 'both shops have their names on disk');
   assert.deepEqual((await askElsewhere(one, a1Dir, id))!.companies, [{ folder: SHOP_FOLDER, name: SHOP }]);

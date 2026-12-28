@@ -94,13 +94,12 @@ function OwnDevice(props: { node: DeviceNode; removeHere?: RemoveHere; under?: b
   );
 }
 
-export function AccountView(props: { onBack: () => void; onUsers?: () => void; onJoin?: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
+export function AccountView(props: { onBack: () => void; onJoin?: () => void; removeHere?: RemoveHere; request?: ComponentChildren; devices?: ComponentChildren }) {
   const devices = useDevices();
   const own = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value }).find((person) => person.you)?.devices ?? [];
   return (
     <>
       <button type="button" class="menu-item" onClick={props.onBack}><Icon name="arrow-left" size={18} /><span class="menu-label">Back</span></button>
-      {props.onUsers && <button type="button" class="menu-item" onClick={props.onUsers}><Icon name="users" size={18} /><span class="menu-label">Users on this device</span></button>}
       {props.onJoin && <button type="button" class="menu-item" title="This company joins it: one name, calendar and plan sign-ins" onClick={props.onJoin}><Icon name="users" size={18} /><span class="menu-label">Join another profile…</span></button>}
       {props.request}
       {props.devices ?? (own.length > 0 && (

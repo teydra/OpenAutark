@@ -2,11 +2,12 @@
 // profile to use: a new company, or the code of an existing one (name and picture are edited in the profile menu).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.
-// CEO 20.12.2026: "New company" from a company whose user has a name – or on a PC with only one named user – asks only the
-// company's name and takes that user (knownUser).
+// Stanislaus 28.12.2026: "New company" always shows whose it will be. This company's user, or the only named one, is picked
+// already (knownUser), so typing the name and pressing Create is enough; another user, a new one or a My ID is one press away.
 // Also JoinProfileForm: this company goes to another profile of the same person here (the account view, AccountView.tsx).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { companyMenuName, knownUser, namedProfiles, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { avatarInitials } from '../../shared/text/avatar-looks.ts';
 import { TERMS_PRIVACY_URL } from '../../shared/model/terms.ts';
 import { openExternal } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -17,8 +18,9 @@ import { toastError } from '../lib/toasts.ts';
 import { settings } from '../lib/store.ts';
 import { HumanAvatar, paletteIndex, Spinner } from '../lib/ui.tsx';
 import { findCodeHint, readCode, typedCode } from '../settings/connect-text.ts';
-import { companyList } from '../settings/settings-lists.ts';
+import { companyList, pcUsers } from '../settings/settings-lists.ts';
 import { myIdHere } from './my-id/door.ts';
+import { openUser, userGroups } from './user-groups.ts';
 
 /** Before a device can reserve a number. Only Company ID follows the company's choice of server. */
 export function RegistrationNote({ kind, dialog }: { kind: 'company' | 'user' | 'yes'; dialog?: boolean }) {
@@ -38,7 +40,7 @@ export const profileLine = (account: LocalProfile) => account.name + ' · @' + a
 
 export function Badge({ name, photo, square, size }: { name: string; photo?: string; square?: boolean; size?: number }) {
   return <span class={`avatar company-pic${square ? ' agent' : ''}`} style={size ? { width: size, height: size, fontSize: Math.round(size * .36) } : undefined} data-color={paletteIndex(name)} aria-hidden="true">
-    {photo ? <img src={photo} alt="" /> : <span>{Array.from(name.trim())[0]?.toUpperCase() || '?'}</span>}
+    {photo ? <img src={photo} alt="" /> : <span>{square ? Array.from(name.trim())[0]?.toUpperCase() || '?' : avatarInitials(name)}</span>}
   </span>;
 }
 
@@ -159,9 +161,12 @@ export function JoinProfileForm({ entries, close }: { entries: CompanyEntry[]; c
 
 export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[]; mode: 'new' | 'join'; close: () => void }) {
   const join = mode === 'join';
-  const own = entries.find((entry) => entry.current)?.profile;
+  const current = entries.find((entry) => entry.current);
+  const own = current?.profile;
+  const known = join ? undefined : knownUser(entries);
   const profiles = namedProfiles(entries);
-  const [selected, select] = useState(own?.name ? own.id : '');
+  for (const { id, name, photo } of userGroups(entries, pcUsers.value)) if (name && !profiles.has(id)) profiles.set(id, { id, name, username: '', photo });
+  const [selected, select] = useState(own?.name ? own.id : known?.id ?? '');
   const [name, rename] = useState('');
   const [photo, change] = useState<string>();
   const [company, setCompany] = useState('');
@@ -174,11 +179,9 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
   const looking = useRef<HTMLParagraphElement>(null);
   // the profiles above can fill the panel: what Connect or Create says must not stay below its edge
   useEffect(() => { if (failure || busy) (failure ? said : looking).current?.scrollIntoView?.({ block: 'nearest' }); }, [failure, busy]);
-  // CEO 20.12.2026: "New company" by a known user asks only the company's name – it is theirs, no user to pick or type again
-  const known = join ? undefined : knownUser(entries);
-  const existing = known ?? profiles.get(selected);
-  // this company knows no name and no user was offered to pick: it is for the person who is here, not one more user (profiles.ts own)
-  const here = !own?.name && (!!known || !profiles.size);
+  const existing = profiles.get(selected);
+  // this company knows no name yet: picking the only user there is, or typing the first name, names the person who is here (profiles.ts own)
+  const here = !own?.name && (existing ? existing.id === known?.id && !current?.userAdded : !profiles.size);
   const inMenu = myIdHere(); // a person's own number then joins in the profile menu, and only a company's code here
   const code = readCode(typed, inMenu);
   const ready = (join ? code.code : company.trim()) && (existing || name.trim());
@@ -197,10 +200,12 @@ export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[];
       if (!gone.current) close();
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
-  const fields = known ? <p ref={said} class="dialog-text remote-error" role="alert" hidden={!failure}>{failure}</p> : <>
+  const fields = <>
+    {!join && profiles.size > 0 && <p class="dialog-text">Who is it for?</p>}
     <ProfilePick entries={entries} profiles={Array.from(profiles.values())} selected={selected} pick={(id) => { select(id); rename(''); }} />
     <label class="first-run-field">New user<input class="input" required={!existing} maxLength={120} placeholder="Name of a new user" value={name}
       onInput={(e) => { rename(e.currentTarget.value); select(''); }} /></label>
+    {!join && inMenu && pcUsers.value && <button type="button" class="button secondary small" onClick={() => { close(); openUser({ begin: 'connect', setup: true }); }}>Connect with a My ID instead</button>}
     {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
       <Photo name={name} photo={photo} change={change} />
       <p class="dialog-text">Saved on this PC. You can change your picture later in the profile menu, and the company logo in the ⋯ beside the company.</p>

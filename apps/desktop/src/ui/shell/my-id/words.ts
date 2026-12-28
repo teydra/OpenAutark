@@ -19,7 +19,7 @@ export const whoseQuestion = (profiles: number): string =>
 export const whoseLabel = (name: string | undefined, companies: string): string =>
   `${name?.trim() ? `Yes, I am ${name.trim()}` : 'Yes, it is mine'}${companies ? ` (${companies})` : ''}`;
 export const WHAT_JOINS = 'With Yes, this company goes to that profile and shares its name, calendar, phones and plan sign-ins. Every device of that My ID can then open it.';
-/** Under My devices, on a PC that offers users of its own (main/local-users-window.ts). */
+/** Under My devices, on a PC that offers users of its own (runtime/root/local-users.ts). */
 export const EACH_USER = 'Each user of this PC has a My ID of their own.';
 export const JOINED_PROFILE = 'Done. Your My ID appears here in a moment.';
 /** The way to the open company's own code, which an iPhone and an older app still ask for (company-code.tsx). */

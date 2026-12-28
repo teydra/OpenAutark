@@ -32,7 +32,6 @@ export interface MainWindowDeps {
   title: string;
   platform: string;
   noBubble?: boolean; // no floating bubble to show a call of a closed window (window-voice.ts)
-  localUsers?: boolean; // offer the private picker in this window's gear menu
   company?(): boolean; // the folder holds a company: the page draws its frame before the settings are here
   devTools: boolean; // F12 / Ctrl+Shift+I in development builds
   renderer: RendererLink;
@@ -179,7 +178,6 @@ export class MainWindow {
         devTools: deps.devTools,
         additionalArguments: [
           ...(deps.devTools ? ['--autark-development'] : []),
-          ...(deps.localUsers ? ['--autark-local-users'] : []),
           ...(deps.company?.() ? ['--autark-company'] : []),
         ],
       },
