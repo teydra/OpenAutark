@@ -27,7 +27,7 @@ export function chatRouteAllowed(): boolean {
   return !session.value || can('messages.list');
 }
 
-/** Both buttons end in a writable chat. A person without permission to start chats cannot open a new hire's 1:1 either. */
-export function creationAllowed(kind: 'chat' | 'agent'): boolean {
-  return can('chats.create') && (kind === 'chat' || (can('agents.create') && can('chats.direct')));
+/** New agent ends in the hire's writable 1:1. A person without permission to start chats cannot open it either. */
+export function hireAllowed(): boolean {
+  return can('chats.create') && can('agents.create') && can('chats.direct');
 }
