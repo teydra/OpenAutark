@@ -170,6 +170,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PlayLinks.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdateRelease.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/pair/QrDecode.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/pair/PairWords.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/usage/UsageSignal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/usage/UsageCounter.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/feedback/FeedbackRedact.java') +
