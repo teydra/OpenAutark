@@ -154,8 +154,11 @@ A draft becomes public only through `.github/workflows/publish-release.yml`; for
    last official version passed on them: *Review deployments → Approve*, or `gh api` as for a [beta](#beta-versions) (step 4).
 3. `apps/desktop/scripts/release-publish.mjs` then checks again: inside this workflow on main, for an official version an
    *approved* review by `teydra` for `release` on exactly this run, no `RELEASE_LOCK` on main, the tag's commit on main,
-   exactly one unpublished draft with the right prerelease mark. Only then it publishes (official: latest; beta: prerelease,
-   never latest).
+   exactly one unpublished draft with the right prerelease mark, and its files: each one people fetch is there, uploaded and not
+   empty (`neededFiles` in the script; the three Mac files only for an official version), no other is still uploading, and
+   `latest*.yml` and `ui.json` name files of the size the draft holds. `ui.json` and `ui.json.sig` may both be absent, to hold the
+   phones' interface back. Only then it publishes (official: latest; beta: prerelease, never latest). It looks once,
+   right before it publishes: upload and replace nothing while it runs.
 
 The script refuses everywhere else with exit 1 – on a PC, in another workflow, on another branch, a dry run included – so
 no runbook, skill or agent publishes with `gh release edit --draft=false` any more. Store uploads use the same idea: the
