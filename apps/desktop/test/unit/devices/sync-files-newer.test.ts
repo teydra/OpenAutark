@@ -108,9 +108,10 @@ test('one folder notice dates every moved file, even below a subfolder, but not 
   pc.h.clock.advance(moved - pc.h.clock.now());
   renameSync(dir, path.join(data, 'away'));
   renameSync(draft, dir);
-  notify('memory', ['notes']);
+  notify('memory', [process.platform === 'win32' ? 'NOTES' : 'notes'], true);
   pc.h.clock.advance(60_000);
-  notify('memory', []); // a broader notice does not take the nearer one's place
+  notify('memory', ['notes'], false); // another batch: a sibling does not redetermine the time of the move
+  notify('memory', [], true); // a broader notice does not take the nearer one's place
   const edited = moved + 10_000;
   const file = path.join(dir, 'edit.md');
   writeFileSync(file, 'changed');
@@ -125,6 +126,41 @@ test('one folder notice dates every moved file, even below a subfolder, but not 
   pc.h.clock.advance(60_000);
   await scan();
   assert.deepEqual([at('a.md'), at('more/b.md'), at('edit.md')], [removed, removed, removed]);
+});
+
+test('a sibling written at startup cannot give an older offline edit a later time', async (t) => {
+  let notify!: Parameters<WatcherTap>[0];
+  const { pc, data, kind, scan } = await receiver(t, { tap: (listener) => { notify = listener; return () => {}; } });
+  const dir = path.join(data, 'memory', 'notes');
+  const file = path.join(dir, 'a.md');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, 'before');
+  await scan();
+  const edit = Math.ceil(Date.now() / 1000) + 60;
+  writeFileSync(file, 'saved while closed');
+  utimesSync(file, edit, edit);
+  pc.h.clock.advance((edit + 120) * 1000 - pc.h.clock.now());
+  writeFileSync(path.join(dir, 'b.md'), 'new sibling');
+  notify('memory', ['notes'], false);
+  notify('memory', [], false);
+  assert.ok((await scan()).includes('data:memory/notes/a.md'));
+  assert.equal(kind.savedAt!('data:memory/notes/a.md'), edit * 1000);
+});
+
+test('a folder moved out and replaced before the look still dates its removed files', async (t) => {
+  let notify!: Parameters<WatcherTap>[0];
+  const { pc, data, kind, scan } = await receiver(t, { tap: (listener) => { notify = listener; return () => {}; } });
+  const dir = path.join(data, 'memory', 'notes');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'a.md'), 'before');
+  await scan();
+  renameSync(dir, path.join(data, 'away'));
+  mkdirSync(dir);
+  const at = pc.h.clock.now();
+  notify('memory', ['notes'], true);
+  pc.h.clock.advance(60_000);
+  await scan();
+  assert.equal(kind.savedAt!('data:memory/notes/a.md'), at);
 });
 
 test('a later notice of a folder still there does not date a missing file by a sibling change', async (t) => {
@@ -147,6 +183,7 @@ test('with no watcher, changed bytes older than the last entry can have come in 
   const draft = path.join(data, 'draft');
   mkdirSync(draft);
   writeFileSync(path.join(draft, 'a.md'), 'draft');
+  utimesSync(draft, 1000, 1000); // its contents predate the rename
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'a.md'), 'before');
   await scan();
@@ -157,6 +194,27 @@ test('with no watcher, changed bytes older than the last entry can have come in 
   await scan();
   const file = statSync(path.join(dir, 'a.md'));
   assert.equal(kind.savedAt!('data:memory/notes/a.md'), Math.floor(Math.max(statSync(dir).ctimeMs, file.ctimeMs, file.mtimeMs)));
+});
+
+test('without a watcher, a sibling created after a folder move is not a new date for the older file', async (t) => {
+  const { pc, data, kind, scan } = await receiver(t);
+  const dir = path.join(data, 'memory', 'notes');
+  const draft = path.join(data, 'draft');
+  mkdirSync(draft);
+  writeFileSync(path.join(draft, 'a.md'), 'older');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'a.md'), 'before');
+  await scan();
+  renameSync(dir, path.join(data, 'away'));
+  renameSync(draft, dir);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  writeFileSync(path.join(dir, 'b.md'), 'new sibling');
+  const sibling = Math.ceil(Date.now() / 1000) + 1;
+  utimesSync(dir, sibling, sibling);
+  pc.h.clock.advance((sibling + 60) * 1000 - pc.h.clock.now());
+  await scan();
+  const file = statSync(path.join(dir, 'a.md'));
+  assert.equal(kind.savedAt!('data:memory/notes/a.md'), Math.floor(Math.max(file.ctimeMs, file.mtimeMs)));
 });
 
 test('bytes changed under the same size and mtime are found; an entry from before is hashed once more', async (t) => {
