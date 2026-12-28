@@ -344,6 +344,7 @@ final class TodoButton {
     private ImageView attach;
     private LinearLayout menu;
     private AudioNote recording;
+    private PickTarget recordingTarget; // whose open draft started this note
     /** The small pictures of photos, screenshots and picked images. */
     private final Map<TodoPost.Item, Bitmap> fileThumbs = new HashMap<>();
     private int takeShown; // what the dot and the tab show of a take (renderTake)
@@ -4023,6 +4024,7 @@ final class TodoButton {
         AudioNote note = new AudioNote(service, sound, () -> stopAudio(true));
         if (!note.start()) { say("The microphone did not open."); return; }
         recording = note;
+        recordingTarget = new PickTarget();
         keepAwake();
         showMenu(false);
         attach.setImageResource(R.drawable.ic_todo_stop);
@@ -4049,6 +4051,7 @@ final class TodoButton {
         AudioNote note = recording;
         if (note == null) return false;
         recording = null;
+        recordingTarget = null;
         keepAwake();
         main.removeCallbacks(recordTick);
         if (attach != null) {
@@ -6137,7 +6140,10 @@ final class TodoButton {
     private void startCall(UseLink link, String chat, String title, String route, boolean behind) {
         callWake = wakePanel;
         dropDictation();
-        stopAudio(true);
+        // Keep the red stop in the same open draft. If the page cannot take the call behind it,
+        // callInApp() collapses the panel and attaches the note as usual.
+        if (recording != null && (!behind || look != Look.PANEL || link != UseLink.linked()
+                || !recordingTarget.current() || !shared.maySubmit(link.origin()))) stopAudio(true);
         stopWake(); // the call needs the microphone now, not at the next followWake
         callChat = chat;
         callCompany = link.origin();
