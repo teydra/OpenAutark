@@ -4,6 +4,7 @@
 // Owns: that host. Never: a rule of the companies, a real company, account or meeting server.
 
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createNodeHost } from '../../../desktop/src/runtime/host-node.ts';
 import { createRuntime } from '../../../desktop/src/runtime/main.ts';
@@ -17,7 +18,9 @@ if (!dataDir || !resourcesDir || !staticDir || !first || !dir || !/^ws:\/\/127\.
 }
 
 const say = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
-const plain = createNodeHost({ dataDir, resourcesDir, version: 'dev' });
+// The source's own version: a phone's page gives a PC below OLDEST_PC, or one without a readable version, nothing (ui/lib/pc-floor.ts).
+const { version } = JSON.parse(readFileSync(new URL('../../../desktop/package.json', import.meta.url), 'utf8'));
+const plain = createNodeHost({ dataDir, resourcesDir, version });
 const host = {
   ...plain,
   app: { ...plain.app, companies: { first, dir } },
@@ -25,7 +28,7 @@ const host = {
 };
 const personToken = randomBytes(32).toString('hex');
 const runtime = await createRuntime({
-  host, dataDir, resourcesDir, staticDir, version: 'dev', port: Number(arg('port') ?? 0), consoleLog: true,
+  host, dataDir, resourcesDir, staticDir, version, port: Number(arg('port') ?? 0), consoleLog: true,
   launchToken: randomBytes(32).toString('hex'), personToken, workspaceDir: path.join(dataDir, 'workspace'), relay,
   // My ID asks the server it was built with, whatever its company was given (person/start.ts): here that is this machine's, and so is its network.
   myId: { relay: { url: relay }, near: { bind: '127.0.0.1', targets: () => ['127.0.0.1'] }, ...(process.argv.includes('--my-id') && { on: true }) },

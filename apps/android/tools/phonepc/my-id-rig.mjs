@@ -63,7 +63,7 @@ export async function seeChat(phone, title, what, watch) {
         chats,
         list: !!document.querySelector('.chat-list'),
         rows: rows.length,
-        found: rows.some((el) => el.innerText.trim() === ${JSON.stringify(title)}),
+        found: rows.map((el) => el.innerText.trim()).some((name) => name === ${JSON.stringify(title)} || name.endsWith(${JSON.stringify(` · ${title}`)})), // a named chat with one agent: "Manager · <title>"
       };
     })()`);
     if (seen.ready && seen.tabBar && !seen.chats) await page.go('#/chats');

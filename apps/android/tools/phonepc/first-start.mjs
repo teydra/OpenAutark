@@ -4,8 +4,8 @@
 // 3 the menu without a company, its settings, a new name; 4 the pairing screen and back; 5 the app ended and opened again; 6 the same while
 // another program holds the home's port; 7 a page whose process ends comes back; 8 a page that says nothing gives way to the pairing
 // screen, which stays until the app ends; 9 on a phone where nobody is yet, a company's link waits for the name; 10 the second user
-// connects to the person's PC by its number and the two digits; 11 a company of that PC comes onto the phone with one tap and opens with
-// its chat; 12 the app starts in that company; 13 + resumes an unfinished user without starting a company.
+// connects to the person's PC by its number and the two digits, also when the app ended in between and the number is typed again;
+// 11 a company of that PC comes onto the phone with one tap and opens with its chat; 12 the app starts in that company; 13 + resumes an unfinished user without starting a company.
 // What only the person may do is a finger on the glass (emulator-glass.mjs).
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, phone or meeting server; prints a number or
 // a digit, or keeps a picture while a request is open.
@@ -172,7 +172,8 @@ async function main() {
 
   await step('3 The menu without a company, and its settings', async () => {
     await yes(async () => (await text('.home-menu')).includes(NAME), 'the menu to show the name', 20_000);
-    if (!(await text('.home-menu')).includes('No company yet')) throw new Error(`the menu says ${masked(await text('.home-menu')).slice(0, 300)}`);
+    // Until the person's other devices are looked through, the menu says that instead.
+    try { await yes(async () => (await text('.home-menu')).includes('No company yet'), 'the menu to say that there is no company yet', ASKS); } catch (error) { throw new Error(`${error.message}; it says ${masked(await text('.home-menu')).slice(0, 300)}`); }
     fact(`3: the menu shows: ${masked((await text('.home-menu')).replace(/\s*\n\s*/g, ' | '))}`);
     const reopenMenu = () => select(NAME, 1);
     await looks('menu', 'home', reopenMenu);
@@ -301,16 +302,20 @@ async function main() {
   const enter = async (digits) => { const keys = await pad(); for (const digit of digits) { await glass.touch(keys[digit]); await sleep(250); } };
   const get = () => harbour.window('myId.get');
   const digits = async () => (await page(`(document.querySelector('.my-id-digits')?.getAttribute('aria-label') ?? '').replace(/\\D/g, '')`));
-  /** From the question to the two digits on the phone. */
-  const asked = async (number) => {
-    await choose(OTHER_DEVICE);
-    await stands('connect');
+  /** From the open connection to the two digits on the phone. */
+  const typed = async (number) => {
     await enter(number);
     // the key under the pad is Connect once the number is whole
     await sleep(1000);
     if (!await digits()) { const { action } = await glass.keys() ?? {}; if (action) await glass.touch(action); }
     let error = '';
     try { await yes(async () => { error = await text('.my-id-error'); return /^\d\d$/.test(await digits()); }, 'the phone to show its two numbers', ASKS); } catch (failed) { throw new Error(`${failed.message}; the phone says "${masked(error)}"`); }
+  };
+  /** The same from the question on. */
+  const asked = async (number) => {
+    await choose(OTHER_DEVICE);
+    await stands('connect');
+    await typed(number);
   };
 
   await step('10 A second user connects with My ID for a new company', async () => {
@@ -369,7 +374,8 @@ async function main() {
     await yes(async () => (await get()).asking, 'the PC to say that a device wants to join', ASKS);
     await ended();
     await opened('connect');
-    await yes(async () => /^\d\d$/.test(await digits()), 'the resumed request to show its digits', ASKS);
+    // A request whose digits nobody typed ends with the app. The person types the number again, at once: what is left of the old request on the PC must not stand in the way.
+    await typed(number);
     const said = await harbour.window('myId.enter', { digits: await digits() });
     if (!said.ok) throw new Error(`the PC does not take the two numbers: ${masked(JSON.stringify(said)).slice(0, 200)}`);
     await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), 'the PC to show the phone', ASKS);
@@ -378,7 +384,7 @@ async function main() {
     await companyFor(LINKED);
     await back();
     await stands('home');
-    fact('10: linking user 2 survives restart before and after confirmation; New company opens directly for the linked user');
+    fact('10: ended while its two numbers stood there, the app takes the number again and the PC takes the new two numbers; the linked user 2 survives a restart; New company opens directly for the linked user');
     await yes(() => has(`button.company-tile[title="${INN}"]`), `${INN} to stand on the phone`, 90_000);
     await sleep(3000);
     await looks('menu-with-the-company-of-the-pc', 'home', () => select(LINKED, 2));
