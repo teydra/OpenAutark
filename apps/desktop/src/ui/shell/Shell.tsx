@@ -110,7 +110,7 @@ function Overlays() {
 /** `bare`: the user has no company yet – no rail, chats or pane; only the settings have their list beside them. */
 function DesktopShell({ bare }: { bare: boolean }) {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && (bare ? route.value.view === 'settings' : !firstRunActive()) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
+  const sidebarShown = (bare ? route.value.view === 'settings' : prefs.sidebarOpen && !firstRunActive()) && !fullWidth(route.value) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));
