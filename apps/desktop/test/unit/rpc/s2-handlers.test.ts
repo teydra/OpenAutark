@@ -95,7 +95,7 @@ function setup() {
     },
     computer: { preview: recordAsync('computer.preview', { dataUrl: 'data:', width: 1, height: 1, at: 0 }) },
     feedback: { status: () => ({ sending: true, receiving: false }) },
-    onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }) },
+    onboarding: { reset: record('onboarding.reset'), start: record('onboarding.start', { conversationId: 'cv_1' }), waiting: record('onboarding.waiting', { pcs: ['Office'] }), startWithout: record('onboarding.startWithout', { conversationId: 'cv_1' }) },
     voice: { transcribe: recordAsync('voice.transcribe', { text: 'hallo' }) },
   } as unknown as RpcExtras;
 
@@ -154,6 +154,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'voice.best', // 2.1.114: the hearing model's words for a take in a text field
     'voice.hearWake', // "Hey Autark" on this PC: one take read by the local model (main/float-hey.ts)
     'onboarding.reset', 'onboarding.start', // B-044 first run
+    'onboarding.waiting', 'onboarding.startWithout', // a joined PC whose agents have not come yet
     'voice.localModels', 'voice.pullLocal', // B-047 D14 local speech
   ];
   assert.deepEqual(table.methods(), [...expected].sort());
@@ -363,6 +364,8 @@ test('app: no feedback report relay, onboarding, import, voice', async () => {
   profile.company = 'Studio';
   assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
   await rejectsCode(call('onboarding.start', { chat: 'x' }), 'bad_request');
+  assert.deepEqual(await call('onboarding.waiting'), { pcs: ['Office'] });
+  assert.deepEqual(await call('onboarding.startWithout'), { conversationId: 'cv_1' });
 
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64), language: 'de-DE' }), { text: 'hallo' });
   await rejectsCode(call('voice.transcribe', { fileId: 'nope' }), 'bad_request');
@@ -471,7 +474,7 @@ test('dictation from every device; the voice download and onboarding over a secu
   const { call, named } = setup();
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
-  for (const method of ['onboarding.reset', 'onboarding.start']) {
+  for (const method of ['onboarding.reset', 'onboarding.start', 'onboarding.waiting', 'onboarding.startWithout']) {
     await rejectsCode(call(method, undefined, FULL_LAN), 'forbidden');
   }
 });

@@ -10,6 +10,7 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { homeHere } from './home.ts';
 import { MY_ID_ON } from '../../shared/model/my-id.ts';
 import { firewallAsksNobody } from '../calls/relay/firewall.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -142,14 +143,23 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       },
       store, clock: s.clock, timers, log: s.log, host: s.host, company, card, changed, kinds: own.kinds,
       // Only companies of this very profile can say so. With any other among them, or one that cannot be read, the person is asked.
+      // Without a company yet, the user who was just made here is alone by his own word.
       alone: () => {
         if (kind !== 'electron') return false;
+        const home = homeHere(app);
+        if (home) return home.begin === 'new' && !!home.name;
         const { companies, incomplete } = mine();
-        return !incomplete && alone(companies.map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));
+        return !incomplete && alone(companies.filter(({ entry }) => !entry.home).map(({ folder, whose }) => (whose === profile ? besideIn(folder) : undefined)));
       },
-      companies: () => Math.max(1, mine().companies.filter(({ whose }) => whose === profile).length),
+      home: () => { const home = homeHere(app); return home ? { home } : {}; },
+      companies: () => {
+        const count = mine().companies.filter(({ entry, whose }) => !entry.home && whose === profile).length;
+        return homeHere(app) ? count : Math.max(1, count);
+      },
       profiles: () => {
         const { companies, incomplete } = mine();
+        // A user without a company said who he is himself; the other profiles of this PC are not his to answer for.
+        if (homeHere(app)) return incomplete === 'current' ? { incomplete } : {};
         if (incomplete) return { incomplete };
         try {
           const others = [...new Set(companies.map(({ whose }) => whose))].filter((id) => id !== profile && hasOne(id));

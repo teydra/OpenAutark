@@ -212,6 +212,7 @@ export class RemoteService {
   /** The 4 digits the other device shows, typed by the person here. */
   check(code: string): RemoteOutgoing { return this.joiner.check(code); }
   cancel(): void { this.joiner.cancel(); }
+  joining(): boolean { return this.joiner.joining(); }
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing> { return this.joiner.joinAs(name); }
 

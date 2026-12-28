@@ -23,11 +23,16 @@
 // 27.12.2026: an add that is stopped while it fills is asked before it is marked: only the company can say its goodbye, and it
 // decides its own removal together with that (host/stop-mark.ts). What it could not tell yet is written down beside the
 // companies before its folder goes to the bin.
+// 28.12.2026 (behind lastCompany, shared/model/my-id.ts): whoever's last company goes stays the same person. Under one lock of
+// all companies it is looked at whose folder it is and what else that very id has here; with no company left their home is
+// made and noted (first-home.ts), and only then the mark is written. So a cut leaves the company or the home, never neither.
 
-import { commitStop } from '../host/company-loading.ts';
+import { commitStop, ownsStop } from '../host/company-loading.ts';
+import { bindingIn, homeIn, removedUser } from '../host/home-folder.ts';
 import { companyOwnership } from '../host/company-ownership.ts';
 import { withdrawBeforeBin } from '../host/leave-withdrawal.ts';
-import { handOver, LEAVING_DIR, stopWaits } from '../host/stop-mark.ts';
+import { handOver, LEAVING_DIR, stopDecided, stopWaits } from '../host/stop-mark.ts';
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
@@ -36,7 +41,9 @@ import { timersOf, type TimerHooks } from './timers.ts';
 import { FIRST_FOLDER, folderOf, isCompanyId, LOCAL_PROFILE_FILE, REMOVED_FILE } from '../shared/model/companies.ts';
 import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
-import { companyArgs, folders, isRemoved, newCompanyFolder, remainingCompanies, runtimeOf, toOpen } from './companies.ts';
+import { staysHome } from '../shared/model/my-id.ts';
+import { companyArgs, folders, foldersOf, isReady, isRemoved, newCompanyFolder, ourFolders, runtimeOf, toOpen } from './companies.ts';
+import { makeHome, noteLastPerson, writeWhole } from './first-home.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
 
 type Companies = { first: string; dir: string };
@@ -74,6 +81,44 @@ function inItsPlace(dir: string, gone: string, usersOn: boolean): string {
   return next;
 }
 
+const BUSY_TRIES = 20;
+const BUSY_MS = 100;
+
+/** One decision at a time over all companies here. Others hold this lock only for moments. */
+async function alone<T>(deps: RemoveDeps, decide: () => T): Promise<T> {
+  mkdirSync(deps.companies.dir, { recursive: true, mode: 0o700 });
+  let root: ReturnType<typeof companyOwnership> | undefined;
+  for (let left = BUSY_TRIES; !root; left -= 1) {
+    try { root = companyOwnership(deps.companies.dir, 'exclusive'); } catch {
+      if (left <= 1) throw new WorkforceError('unavailable', 'Autark is busy with another company. Please try again in a moment.');
+      await new Promise<void>((resolve) => { timersOf(deps).set(resolve, BUSY_MS); });
+    }
+  }
+  using held = root; void held;
+  return decide();
+}
+
+/** Before the company `id` counts as gone: the home its person stays in, made and noted. Undefined: they have a company left.
+ * Only the very same id is the same person. Who cannot be told from the folder is asked, in a home of nobody yet. */
+function keepPerson(companies: Companies, id: string | null): { home: string | null } | undefined {
+  const dir = folderFor(companies, id);
+  let person: { user: string; storeId: string } | undefined;
+  try { person = bindingIn(dir); } catch { /* unreadable: no guess */ }
+  let home: string | null;
+  if (person) {
+    const theirs = foldersOf(companies, person.user);
+    if (theirs.ready.some((other) => other !== id)) return;
+    home = theirs.homes.length ? theirs.homes[0]! : makeHome(companies.dir, person);
+  } else {
+    if (!isDir(dir) || isRemoved(dir) || ourFolders(companies, dir).some((other) => other !== id && isReady(companies, other))) return;
+    const user = randomUUID();
+    person = { user, storeId: user };
+    home = makeHome(companies.dir, person);
+  }
+  noteLastPerson(companies.dir, person.user);
+  return { home };
+}
+
 /** Host op company.remove: marks the company, then it ends (this one: after the answer) and the sweep moves its folder. */
 export async function removeCompany(args: HostOps['company.remove']['args'], deps: RemoveDeps): Promise<HostOps['company.remove']['result']> {
   const raw = args as { id?: unknown; name?: unknown };
@@ -83,7 +128,27 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   const dir = folderFor(deps.companies, id);
   const self = id === deps.current;
   if (!self && (!isDir(dir) || isRemoved(dir))) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
-  const left = remainingCompanies(deps.companies).filter((other) => other !== id);
+  const left = ourFolders(deps.companies, dir).filter((other) => other !== id);
+  if (homeIn(dir)) throw new WorkforceError('bad_request', 'This is not a company yet.');
+  const mark = () => `${JSON.stringify({ at: deps.now(), ...(id === null ? removedUser(dir) : {}), ...(name ? { name } : {}) })}\n`;
+  const stays = staysHome();
+  const keep = () => keepPerson(deps.companies, id);
+  let kept: ReturnType<typeof keepPerson>;
+  if (stays && isRemoved(dir)) { // its runtime or another window has decided: nothing can hold the removal up any more
+    try { kept = await alone(deps, keep); } catch { /* the next one opens as ever */ }
+  } else if (stays && 'stop' in raw) {
+    if (stopDecided(dir, raw.stop) || ownsStop(dir, raw.stop)) kept = await alone(deps, keep); // before its company is asked: that one may decide at once
+  } else if (stays) {
+    kept = await alone(deps, () => {
+      if (!isDir(dir) || isRemoved(dir)) {
+        if (self) return keep(); // another window was faster: this one still goes, and opens what was kept
+        throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+      }
+      const home = keep();
+      writeWhole(path.join(dir, REMOVED_FILE), mark());
+      return home;
+    });
+  }
   if ('stop' in raw) {
     if (!self && typeof raw.stop === 'string' && runtimeOf(dir)) await deps.call(dir, id, raw.stop);
     const goes = !self && (!isDir(dir) || isRemoved(dir)); // it decided by itself, and another sweep may have been faster
@@ -91,13 +156,15 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
       if (stopWaits(dir, raw.stop)) throw new WorkforceError('unavailable', 'This company is busy. Please try again in a moment.');
       throw new WorkforceError('conflict', 'This company is no longer being added.');
     }
-  } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), `${JSON.stringify({ at: deps.now(), ...(name ? { name } : {}) })}\n`);
+  } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), mark());
   if (self) {
     const visible = deps.visible();
-    if (visible || !left.length) {
+    const last = stays ? !left.some((other) => isReady(deps.companies, other)) : !left.length;
+    if (visible || last) {
       const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
       try {
-        const next = left.length ? toOpen(deps.companies, [...running, ...left])! : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
+        const picked = kept && last ? kept.home : toOpen(deps.companies, [...running, ...left]);
+        const next = picked !== undefined ? picked : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
         deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
       } catch { /* the person opens it from the tray; this one still goes */ }
     }

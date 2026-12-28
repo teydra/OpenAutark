@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
+  acceptDeviceLine, awayText, deviceFacts, deviceState, enterCodeHint, findCodeHint, groupDigits, heldHint, hereMark, HOME_CODE_HINT, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, ownPhoneHint, readCode, teamAddHelp, typedCode, typedDigits, wholeCode, wrongCodeLine,
   ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, FIND_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, OWN_PHONE_HINT, PHONE_IN_USE_MS, TEAM_ADD_HELP, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from '../../../src/ui/settings/folder-text.ts';
@@ -57,7 +57,7 @@ test('with My ID in the profile menu the code fields speak of the company alone,
   const STATUSES = ['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const;
   const lines = STATUSES.flatMap((status) => (['company', 'personal', undefined] as const).map((kind) => joinLine(out(status, kind ? { kind } : {}), true)));
   const texts = [
-    enterCodeHint(true), findCodeHint(true), teamAddHelp(true), ownPhoneHint(true), COMPANY_ID_HINT,
+    enterCodeHint(true), findCodeHint(true), teamAddHelp(true), ownPhoneHint(true), COMPANY_ID_HINT, HOME_CODE_HINT,
     ...lines.flatMap(({ title, hint }) => [title, hint]), ...[typo, 'Tower', `${SCAN_START}x`].map((typed) => readCode(typed, true).problem),
   ];
   for (const text of texts) assert.doesNotMatch(text ?? '', /My ID/i, text);

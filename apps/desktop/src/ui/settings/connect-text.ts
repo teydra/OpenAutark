@@ -74,6 +74,9 @@ export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as o
 /** The same with My ID in the profile menu. The field takes every code it took before, also the one an older device shows. */
 export const enterCodeHint = (inMenu: boolean): string => (inMenu ? 'The code a device of that company shows' : ENTER_CODE_HINT);
 
+/** The same on a device without a company, whose person may never have seen one from inside: where the number stands first. */
+export const HOME_CODE_HINT = 'On a device of that company: Company ID under Team, +. Enter it here.';
+
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
 export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';

@@ -13,6 +13,7 @@ import type { MethodName } from '../../shared/api/methods.ts';
 import { PAGE_INFO, type SettingsPageInfo, type SettingsScope } from '../../shared/model/settings-pages.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { DEFAULT_SETTINGS_PAGE, type SettingsPage } from '../lib/router.ts';
+import { inHome } from '../onboarding/home.ts';
 import { hereTitle, PLACE, pcTitle, type SettingsPlace } from './place.ts';
 
 /** The groups of the page list and their headings. In the PC's own window its pages are this device's. */
@@ -143,9 +144,12 @@ export function searchSections(text: string, sections: readonly SectionInfo[] = 
   });
 }
 
+/** What there is to set without a company. */
+const HOME_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>(['general', 'about']);
+
 /** A page this session may use. */
 function shown(section: SectionInfo, can: (method: MethodName) => boolean): boolean {
-  return section.requires.every(can);
+  return section.requires.every(can) && (HOME_PAGES.has(section.id) || !inHome());
 }
 
 /** The pages this session may use, in order. */

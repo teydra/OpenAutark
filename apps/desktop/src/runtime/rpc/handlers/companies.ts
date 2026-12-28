@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { profileEntries, createForProfile, createForLocalUser, joinForLocalUser, joinProfile, localProfile, newForOwnUser, saveProfile } from '../../root/profiles.ts';
 import { companiesOfUser, createLocalUser, listLocalUsers, oneLocalUser, openLocalUser, severalUsers } from '../../root/local-users.ts';
+import { homeIn } from '../../../host/home-folder.ts';
 import { verifiedBindings, type App } from '../../root/person.ts';
 import { statFile } from '../../root/text-doc.ts';
 import { fromMain } from './security.ts';
@@ -34,7 +35,7 @@ import { pairText } from '../../../shared/company/index.ts';
 import { isCompanyId, isCompanyStart, REMOVED_FILE, type CompanyEntry, type LocalProfile, type LocalUserCard, type LocalUserHome } from '../../../shared/model/companies.ts';
 import { companiesOfPerson } from '../../person/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
-import { callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
+import { allFolders, callCompany, callResting, companyFolder, listCompanies, notThere, onceUp, START_MS, withOtherFacts, withPictures } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
 import { bad, input, optBool, optObj, optText, pairCode, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -58,7 +59,15 @@ const byPerson = ({ scope }: HandlerContext): boolean => !scope || isPersonScope
 const words = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
 /** This PC's companies as this session sees them. */
-const seen = (ctx: HandlerContext): CompanyEntry[] => (byPerson(ctx) ? listCompanies : companiesOfUser)(ctx.services.host.app);
+function seen(ctx: HandlerContext, profiles = false): CompanyEntry[] {
+  const { app } = ctx.services.host;
+  if (!byPerson(ctx)) return companiesOfUser(app, profiles);
+  return profiles ? allFolders(app) : listCompanies(app);
+}
+
+function requireCompany(dir: string): void {
+  if (homeIn(dir)) throw new WorkforceError('bad_request', 'This is not a company yet.');
+}
 
 /** Whether the company with this id is one this session does not see. */
 function unseen(ctx: HandlerContext, id: string | null): boolean {
@@ -117,7 +126,8 @@ export function register(table: HandlerTable): void {
     // With My ID on, that profile's own devices can open this company from then on: a step for the person alone.
     if (ctx.services.myId) requireOwnScreen(ctx.scope);
     const { app } = ctx.services.host;
-    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx);
+    requireCompany(app.dataDir);
+    const choices = ctx.services.myId ? companiesOfPerson(app) : seen(ctx, true);
     const joined = joinProfile(app, profileEntries(app, choices), params.profileId);
     ctx.services.settings.update({ profile: { name: joined.name } });
     return joined;
@@ -130,7 +140,7 @@ export function register(table: HandlerTable): void {
     const { host } = ctx.services;
     if (!atThisPc(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const wanted = params.code === undefined ? params : { ...params, code: pairText(pairCode(input(params), 'code')) };
-    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx)), wanted);
+    const id = createForProfile(host.app, profileEntries(host.app, seen(ctx, true)), wanted);
     // CEO 17.12.2026 (#281): "New company" goes straight into setting it up (--start=new); joining stays its own path
     return host.openCompany({ id, create: true, start: params.start === 'join' ? 'join' : 'new' });
   });
@@ -142,7 +152,7 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const { app } = ctx.services.host;
-    const entries = withOwnFacts(ctx.services, seen(ctx).filter((entry) => !entry.loading || entry.current));
+    const entries = withOwnFacts(ctx.services, seen(ctx).filter((entry) => (!entry.home || desktop(ctx)) && (!entry.loading || entry.current)));
     // the pictures only for the profile menu, never an agent's answer; an agent that may join profiles sees which ones there are
     const companies = desktop(ctx) ? withPictures(app, profileEntries(app, entries)) : trustsCaller(ctx) ? profileEntries(app, entries).map(forAgent) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
@@ -195,6 +205,7 @@ export function register(table: HandlerTable): void {
     if (!host.removeCompany || !host.app.companies) throw new WorkforceError('unavailable', 'Companies are removed only in the desktop app.');
     const all = seen(ctx); // a company main already marked for removal is no longer in it
     const dir = companyFolder(host.app, id)!;
+    requireCompany(dir);
     const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
     if (!self && unseen(ctx, id)) throw noCompany();
     if (stop !== undefined) { // main asks for an add that was stopped (main/company-remove.ts): only the company itself decides that
@@ -228,6 +239,7 @@ export function register(table: HandlerTable): void {
     const entry = seen(ctx).find((item) => item.id === id);
     if (!entry) throw noCompany();
     const folder = companyFolder(host.app, id)!;
+    requireCompany(folder);
     if (path.resolve(folder) !== path.resolve(host.app.dataDir)) { // another company leaves by itself: its devices and leave are its own
       await askCompany(ctx, id, START_MS, () => callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS }));
       return { ok: true as const };
@@ -247,6 +259,7 @@ export function register(table: HandlerTable): void {
     const id = o.id === undefined ? undefined : companyId(o.id);
     const entry = id === undefined ? entries.find((item) => item.current) : entries.find((item) => item.id === id);
     if (id !== undefined && !entry) throw noCompany();
+    if (!entry || entry.current) requireCompany(ctx.services.host.app.dataDir);
     if (entry && !entry.current) { // another company exports itself: its data and secrets are its own
       const folder = companyFolder(ctx.services.host.app, entry.id)!;
       return callResting(ctx.services.host, { id: entry.id, dir: folder }, 'companies.export', { dir }, { signal: ctx.signal }) as Promise<{ path: string; bytes: number; secrets: number }>;
@@ -327,14 +340,14 @@ function pickerHome(app: App, profileId: string): LocalUserHome {
   const { profile, companies } = openLocalUser(app, profileId);
   return {
     profile: pickerCard(profile),
-    companies: companies.filter((entry) => !entry.loading).map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
+    companies: companies.filter((entry) => !entry.home && !entry.loading).map(({ id, label, created }) => ({ id, label, ...(created !== undefined ? { created } : {}) })),
   };
 }
 
 /** A row may have changed since main showed it. The first folder needs the same check as any other. */
 function stillListed(app: App, profileId: string, id: string | null): boolean {
   const home = openLocalUser(app, profileId);
-  if (!home.companies.some((entry) => entry.id === id && !entry.loading)) return false;
+  if (!home.companies.some((entry) => entry.id === id && !entry.home && !entry.loading)) return false;
   const dir = companyFolder(app, id);
   if (!dir) return false;
   try {

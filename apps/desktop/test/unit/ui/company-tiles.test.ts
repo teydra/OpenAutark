@@ -131,12 +131,12 @@ function open(platform: 'desktop' | 'pwa', answers: Record<string, () => unknown
 const TITLE = 'On your other devices';
 const ADD = 'Add to this device';
 
-test('Settings › Devices has no companies: the profile menu is the one place that shows them, and a search for them does not lead there', () => {
+test('Settings › Devices has no companies: the profile menu and the menu of a user without a company show them, and a search for them does not lead there', () => {
   const users: string[] = [];
   for (const file of readdirSync(UI, { recursive: true }) as string[]) {
     if (/\.tsx?$/.test(file) && /\b(useOffers|offerRows)\b/.test(readFileSync(path.join(UI, file), 'utf8'))) users.push(file.split(path.sep).join('/'));
   }
-  assert.deepEqual(users.sort(), ['settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
+  assert.deepEqual(users.sort(), ['onboarding/HomeMenu.tsx', 'settings/company-offers.ts', 'shell/ProfileMenu.tsx']);
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
   assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');

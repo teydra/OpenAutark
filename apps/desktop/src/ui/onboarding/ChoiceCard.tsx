@@ -7,16 +7,7 @@ import { useState } from 'preact/hooks';
 import { toastError } from '../lib/toasts.ts';
 import { nextStep, TOUR_STEP } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
-import { Card } from './parts.tsx';
-
-function Choice(props: { title: string; text: string; primary?: boolean; disabled?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" class={`first-run-choice${props.primary ? ' primary' : ''}`} disabled={props.disabled} onClick={props.onClick}>
-      <span class="first-run-choice-title">{props.title}</span>
-      <span class="first-run-choice-text">{props.text}</span>
-    </button>
-  );
-}
+import { Card, Choice } from './parts.tsx';
 
 /** The card's one sentence: what Autark does, what it works with, and that step 2 sets how far it goes on its own. */
 export const WELCOME_TEXT = 'Autark is a team of AI agents that works for you on this computer with your files, apps and browser – in step 2 you choose how much they may do without asking.';

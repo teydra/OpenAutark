@@ -8,7 +8,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import { isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
-import { companyFolder, listCompanies } from '../root/companies.ts';
+import { allFolders, companyFolder } from '../root/companies.ts';
 import { registeredProfile } from '../root/local-users.ts';
 import { verifiedBindings, type App } from '../root/person.ts';
 import { statFile } from '../root/text-doc.ts';
@@ -32,7 +32,7 @@ export function checkCompanies(app: App, expected?: string): Checked {
   const binding = verifiedBindings(app);
   const result: Checked = { companies: [] };
   const all: LocalCompany[] = [];
-  const entries = listCompanies(app);
+  const entries = allFolders(app); // with the users who have no company yet: their profiles count as well
   for (const entry of entries) {
     const folder = companyFolder(app, entry.id)!;
     try {
@@ -45,7 +45,7 @@ export function checkCompanies(app: App, expected?: string): Checked {
   const own = all.find(({ entry }) => entry.current);
   if (!own || (expected && own.whose !== expected)) return { companies: [], incomplete: 'current' };
   try {
-    // listCompanies also serves the picker, where an unreadable directory looks like no other companies yet.
+    // allFolders also serves the picker, where an unreadable directory looks like no other companies yet.
     const seen = new Set(entries.map(({ id }) => id));
     for (const item of readdirSync(app.companies.dir, { withFileTypes: true })) {
       if (!item.isDirectory() || !isCompanyId(item.name) || seen.has(item.name)) continue;

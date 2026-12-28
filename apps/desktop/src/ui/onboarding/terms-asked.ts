@@ -4,6 +4,8 @@
 // yet: whoever joins with their own ID may have accepted on another device, and that answer comes with joining. Once the
 // choice is made it reads again, behind the empty card – never the company first and the question after it.
 // A phone asks by its own rule (pwa/phone-terms.ts) over the same signal.
+// Where a user is asked for first (first-run.ts bareWindow) no question comes before the terms: until an answer is known the
+// window holds, and says so when it could not be read.
 // Owns: the signals and when a computer's window reads. Never: the card, the call itself or the stored answer.
 
 import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
@@ -12,6 +14,11 @@ import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals'
 export const termsAsked = signal(false);
 /** It covers already, but whether to ask is just being read: the card stays empty that long. */
 export const termsReading = signal(false);
+
+/** The runtime has said, at least once in this window, whether they are accepted. */
+export const termsKnown = signal(false);
+/** It could not say, and nothing is known yet. */
+export const termsUnread = signal(false);
 
 /** Where the watch hears that the window came to the front (window focus, page visible); a fake in unit tests. */
 export interface TermsFront { on(fn: () => void): () => void }
@@ -38,9 +45,11 @@ export function watchTerms(read: () => Promise<{ accepted: boolean }>, front: Te
   const check = (): void => {
     read().then((state) => {
       open = !state.accepted;
+      termsKnown.value = true;
+      termsUnread.value = false;
       termsAsked.value = open && !later.peek();
       if (state.accepted) end();
-    }, () => undefined).finally(() => { termsReading.value = false; });
+    }, () => { termsUnread.value = !termsKnown.peek(); }).finally(() => { termsReading.value = false; });
   };
   stops = [front.on(() => { if (termsAsked.peek()) check(); }), effect(() => {
     const wait = later.value;

@@ -31,7 +31,7 @@ type Services = RuntimeServices;
 
 const isNew = (s: Services, now: number): boolean =>
   s.org.list({ includeArchived: true }).every((agent) => now - agent.createdAt < NEW_MS)
-  && listCompanies(s.host.app).every((company) => company.current);
+  && listCompanies(s.host.app).every((company) => company.current && !company.home);
 
 /** Whether a line has landed in any of the person's chats since `since` (quiet lines and status notes do not count). */
 const lineSince = (s: Services, since: number): boolean => Boolean(s.db.get(

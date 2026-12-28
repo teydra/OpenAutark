@@ -21,6 +21,7 @@ import { request } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
 import { loadingOf } from '../../host/company-loading.ts';
+import { homeIn } from '../../host/home-folder.ts';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { codeLink, type PairCode } from '../../shared/company/index.ts';
@@ -74,14 +75,14 @@ function createdAt(dir: string): number | undefined {
  * beside them (logins, person-memory); empty without AppInfo.companies (a test profile, headless). Texts name them by
  * companyNames, never by folder.
  */
-export function listCompanies(app: CompanyApp): CompanyEntry[] {
+export function allFolders(app: CompanyApp): CompanyEntry[] {
   const info = app.companies;
   if (!info) return [];
   const here = path.resolve(app.dataDir);
   const entry = (id: string | null, dir: string): CompanyEntry => {
     const created = createdAt(dir);
     const loading = loadingOf(dir);
-    return { id, ...(loading ? { loading } : {}), label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here, ...(created ? { created } : {}) };
+    return { id, ...(homeIn(dir) ? { home: true } : {}), ...(loading ? { loading } : {}), label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here, ...(created ? { created } : {}) };
   };
   let ids: string[] = [];
   try {
@@ -90,6 +91,11 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   ids.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const all: Array<[string | null, string]> = [[null, info.first], ...ids.map((id): [string, string] => [id, path.join(info.dir, id)])];
   return all.filter(([id, dir]) => !existsSync(path.join(dir, REMOVED_FILE)) && (id === null || path.resolve(dir) === here || holdsCompanyAt(dir))).map(([id, dir]) => entry(id, dir));
+}
+
+/** Ownership uses allFolders. Only this process needs its own home in the company list. */
+export function listCompanies(app: CompanyApp): CompanyEntry[] {
+  return allFolders(app).filter((entry) => entry.current || !entry.home);
 }
 
 /** A picture bigger than this stays out of the list (the menu shows the first letter then). */
@@ -138,7 +144,7 @@ const ROLES = new Set(['owner', 'employee']);
  */
 export async function withOtherFacts(app: CompanyApp, entries: CompanyEntry[], options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry[]> {
   return Promise.all(entries.map(async (entry): Promise<CompanyEntry> => {
-    const dir = entry.current ? undefined : companyFolder(app, entry.id);
+    const dir = entry.current || entry.home ? undefined : companyFolder(app, entry.id);
     if (!dir) return entry;
     try {
       const reply = await callCompany(dir, 'companies.list', undefined, options);
@@ -164,7 +170,7 @@ export async function companyWithCode(app: CompanyApp, code: PairCode, options: 
   type Shown = { code?: unknown; url?: unknown };
   const means = (shown?: Shown) => (code.company ? shown?.url === codeLink(code.digits, code.company) : shown?.code === code.digits);
   const found = await Promise.all(listCompanies(app).map(async (entry) => {
-    const dir = entry.current ? undefined : companyFolder(app, entry.id);
+    const dir = entry.current || entry.home ? undefined : companyFolder(app, entry.id);
     if (!dir) return undefined;
     const own = await callCompany(dir, 'remote.qr', undefined, options).catch(() => undefined) as { companyId?: Shown; myId?: Shown } | null | undefined;
     return means(own?.companyId) || means(own?.myId) ? entry : undefined;

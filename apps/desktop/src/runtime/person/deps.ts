@@ -22,6 +22,8 @@ export interface MyIdDeps {
   card(): Card;
   /** This device has no other own device beside it in any company (alone.ts). */
   alone(): boolean;
+  /** This folder is not a company yet: what is known of its user (home.ts). */
+  home?(): Pick<MyId, 'home'>;
   /** Companies of this person on this device. */
   companies(): number;
   /** The other local profiles that have a My ID on this PC and may be the same person's (start.ts). */

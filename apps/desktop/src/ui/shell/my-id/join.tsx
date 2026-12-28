@@ -24,13 +24,14 @@ const ARRIVES_MS = 20_000;
 /** The number as typed in groups (spaces or dashes), or the one in a pasted QR link (https://openautark.com/pair/#482913076). */
 const numberIn = (value: string): string => /\/pair\/?#(\d{9})(?!\d)/.exec(value)?.[1] ?? value.trim().replace(/[\s-]/g, '');
 
+const NO_USER_NUMBER = 'This is a Company ID, or your other device needs an update.';
 /** What the field holds: a whole My ID, or why it cannot be one (nothing while it is incomplete). */
 export function readMyNumber(value: string): { number?: string; problem?: string } {
   const digits = numberIn(plainDigits(value));
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };
-  return { problem: validRemoteId(digits) ? 'This is a Company ID, or your other device needs an update.' : 'A digit is off – check the number' };
+  return { problem: validRemoteId(digits) ? NO_USER_NUMBER : 'A digit is off – check the number' };
 }
 
 function NumberForm(props: { state: MyId; said?: string }) {
@@ -44,6 +45,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
     <form class="my-id-form" onSubmit={(event) => { event.preventDefault(); connect(); }}>
       {props.said && <p role="alert">{whole(props.said)}</p>}
       {warning && <p>{whole(warning)}</p>}
+      {props.state.home && <p>On your other device, open your profile and find My ID.</p>}
       {ownPad() ? <PhonePad mode="connect" instead={instead} busy={form.busy} press={(call, value) => {
         if (call === 'scan') { void form.submit(() => scanTo(instead)); return; }
         const { number } = readMyNumber(value);
@@ -57,6 +59,7 @@ function NumberForm(props: { state: MyId; said?: string }) {
           : <Button key="connect" type="submit" variant="primary" busy={form.busy} disabled={!code.number}>Connect</Button>}
       </div>}
       <p class="my-id-error" role="alert">{code.problem ?? form.error}</p>
+      {props.state.home && !props.state.home.name && code.problem === NO_USER_NUMBER && <p>To join a company, create a user first.</p>}
     </form>
   );
 }
@@ -91,18 +94,20 @@ function Stopped(props: { joining: MyIdJoining; instead: boolean; left: boolean 
   );
 }
 
+/** On a device without a company there is no way back once the digits are proved: the user is on the way, and nothing can be taken back. */
 export function ConnectView(props: { state: MyId; onBack: () => void }) {
   const { joining } = props.state;
   const left = props.state.is === 'left';
   const stop = joining?.stop && stopOf(joining.stop, canScan(), undefined, left);
   const types = !joining || stop?.next === 'type';
+  const finishing = !!joining?.proved && !stop && !!props.state.home;
   return (
     <>
-      <BackRow onBack={props.onBack} />
+      {!finishing && <BackRow onBack={props.onBack} />}
       <div class="my-id-body">
         {types ? <NumberForm key={joining?.stop ?? ''} state={props.state} said={stop?.line} />
           : stop ? <Stopped joining={joining!} instead={givesUp(props.state)} left={left} />
-            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />Connected. Your devices are on their way.</p>
+            : joining!.proved ? <p key="proved" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{finishing ? 'Connected. Your name and devices are on their way. This can take a moment.' : 'Connected. Your devices are on their way.'}</p>
               : joining!.digits ? <Digits digits={joining!.digits} />
                 : <p key="looks" data-first tabIndex={-1} class="my-id-wait" role="status"><Spinner size={16} label="" />{joining!.scanned ? 'Waiting for your other device' : 'Looking for your other device'}</p>}
       </div>

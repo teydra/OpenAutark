@@ -12,6 +12,9 @@ import { toastError } from '../../lib/toasts.ts';
 import { askMyId, myIdHere, myIdPort, onMyIdChange, onPhone, onShowRequest, scanMyId } from './door.ts';
 
 export const myId = signal<MyId | null>(null);
+/** The last question ended without an answer and nothing stands: not the same as a device without My ID, so a screen that
+ *  needs the answer offers to ask again (askAgain). */
+export const myIdUnread = signal(false);
 /** When the digits that stand now were first shown here (ms): "Nothing arrives?" counts from it, also over a closed menu. */
 export const digitsSince = signal(0);
 export const myIdQr = signal<MyIdQr | null>(null);
@@ -41,6 +44,7 @@ function put(next: MyId): void {
   if (digits && digits !== myId.peek()?.joining?.digits) digitsSince.value = Date.now();
   if (!shown && next.number !== myId.peek()?.number) qrFailed.value = false; // that try was for another number
   myId.value = next;
+  myIdUnread.value = false;
   void refreshQr();
 }
 
@@ -52,6 +56,7 @@ async function ask(round: number): Promise<void> {
     if (round !== deskRound.peek()) return;
     if (at !== turn) again = true;
     else if (next) put(next);
+    else if (!again && !myId.peek()) myIdUnread.value = true;
   } while (again);
 }
 
@@ -61,6 +66,12 @@ export function loadMyId(): Promise<void> {
   if (loading) again = true;
   const round = deskRound.peek();
   return loading ??= ask(round).finally(() => { if (round === deskRound.peek()) loading = null; });
+}
+
+/** "Try again" after a question without an answer. */
+export function askAgain(): void {
+  myIdUnread.value = false;
+  void loadMyId();
 }
 
 async function change(ask: () => Promise<MyId | null>): Promise<MyId | null> {
@@ -78,6 +89,9 @@ async function change(ask: () => Promise<MyId | null>): Promise<MyId | null> {
 /** "Yes": the first device. `instead`: this device gives up the My ID it has. `apart`: the profiles on this PC that have a
  *  My ID and are somebody else's, as the person said. */
 export const beFirst = (instead: boolean, apart: string[] = []) => change(() => askMyId('myId.first', { ...(instead ? { instead } : {}), ...(apart.length ? { apart } : {}) }));
+
+/** The device's first user: the name, the picture, and with them My ID. */
+export const createUser = (name: string, picture?: string) => change(() => askMyId('myId.newUser', { name, ...(picture ? { picture } : {}) }));
 
 /** The last press that asks another device, until its answer is here; `left` once the person went back meanwhile. */
 let press = { left: false, done: true };
@@ -101,13 +115,22 @@ export const newNumbers = () => join(() => askMyId('myId.again'));
 
 /** Whether the person went back from a press whose answer is still on its way: what it brings opens no view by itself. */
 export const hasLeft = (): boolean => press.left && !press.done;
+/** Going back could not end the request on a device without a company: its own screen says so (requestLeft), not a toast. */
+const leaveFailed = signal(false);
+/** Such a request may still be open. */
+export const requestLeft = (): boolean => {
+  const { joining, home } = myId.value ?? {};
+  return leaveFailed.value && !joining?.stop && (!!joining || home?.begin === 'connect');
+};
 /** Back out of the view of an own request: ends it, also one that is only on its way. One that is proved goes on. */
 export function leaveRequest(): void {
   const joining = myId.peek()?.joining;
-  if (joining?.proved || (press.done && !joining)) return;
+  if (joining?.proved || (press.done && !joining && myId.peek()?.home?.begin !== 'connect')) return; // a first start remembers the way it took
   if (!press.done) press.left = true;
+  leaveFailed.value = false;
   void change(() => askMyId('myId.cancel')).catch((cause) => {
-    if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');
+    if (myId.peek()?.home) leaveFailed.value = true;
+    else if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');
   });
 }
 
@@ -165,6 +188,7 @@ function changed(anew: boolean): void {
     press = { left: false, done: true };
     requestWanted.value = false;
     myId.value = null;
+    myIdUnread.value = false;
     digitsSince.value = 0;
     shown = null;
     shownFor = '';
