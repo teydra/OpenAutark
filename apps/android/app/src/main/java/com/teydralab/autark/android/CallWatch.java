@@ -3,12 +3,13 @@
 // phone's one link (UseLink). Without a link it opens the company's (MainActivity.linkBehind) and sends the latest word of each
 // call once the PC answered the attach. The caller's name goes only when the PC asks for it. When the listener connects it also
 // says which calls are on (appCalls.here), so one that ended unnoticed is closed. The person's Answer, Decline or Hang up in
-// Meetings sends that button of the call's own notice (request; a call-style notice has them, others offer nothing). The
-// playLite build takes it out of the manifest. It cannot hear a call's sound.
+// Meetings sends that button of the call's own notice (request; a call-style notice has them, others offer nothing). For
+// the settings it names the calling apps on the phone (action 'apps'). The playLite build takes it out of the manifest. It cannot hear a call's sound.
 // Never: reads another notification further, keeps or logs what a call notice says, presses a button without the PC's word,
 // or writes anything to disk.
 package com.teydralab.autark.android;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.Notification;
@@ -20,6 +21,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -50,6 +52,9 @@ public final class CallWatch extends NotificationListenerService {
     private static boolean tellHere; // the listener connected and the PC has not heard which calls are on; main thread only
     /** The buttons of the call notices on now, by notification key, in the order of ACTIONS; null where a notice has none. Main thread only. */
     private static final Map<String, PendingIntent[]> BUTTONS = new HashMap<>();
+    private static final List<String> CALLING = Arrays.asList("com.whatsapp", "com.whatsapp.w4b", "com.discord", "org.telegram.messenger",
+        "org.thoughtcrime.securesms", "com.facebook.orca", "com.instagram.android", "com.snapchat.android", "com.viber.voip", "com.microsoft.teams",
+        "com.skype.raider", "com.google.android.apps.tachyon", "us.zoom.videomeetings", "com.Slack", "jp.naver.line.android", "com.tencent.mm", "ch.threema.app");
     private static final String[] ACTIONS = { "answer", "decline", "hangup" };
     /** Notification.CallStyle's extras for them (AndroidX writes the same before Android 12). */
     private static final String[] EXTRAS = { "android.answerIntent", "android.declineIntent", "android.hangUpIntent" };
@@ -86,12 +91,13 @@ public final class CallWatch extends NotificationListenerService {
     }
 
     /** What the PC asks about a call of this phone, or does for its person (UseLink, op 'call'): {action, key, call}. 'can'
-     *  answers {can:[…]}; an action presses that button of the call's own notice. Any thread. */
+     *  answers {can:[…]}, 'apps' {apps:[{app, label}]} without a call; an action presses that button of the call's own notice. Any thread. */
     public static void request(Context context, Map<String, Object> request, PageLink.Reply reply) {
         Context app = context.getApplicationContext();
+        Object args = request.get("args");
+        Map<?, ?> in = args instanceof Map ? (Map<?, ?>) args : Collections.emptyMap();
+        if ("apps".equals(in.get("action"))) { reply.result(Collections.singletonMap("apps", callingApps(app))); return; }
         MAIN.post(() -> {
-            Object args = request.get("args");
-            Map<?, ?> in = args instanceof Map ? (Map<?, ?>) args : Collections.emptyMap();
             String call = String.valueOf(in.get("call"));
             String key = CALLS.find(String.valueOf(in.get("key")), call);
             Object action = in.get("action");
@@ -107,6 +113,28 @@ public final class CallWatch extends NotificationListenerService {
             if ("can".equals(action)) reply.result(Collections.singletonMap("can", can));
             else reply.error("conflict", "This can only be done on the phone itself.");
         });
+    }
+
+    /** Apps with a launcher icon that call people: those that run calls of their own through Android (MANAGE_OWN_CALLS), and known ones that do not say so. */
+    private static List<Map<String, Object>> callingApps(Context context) {
+        PackageManager packages = context.getPackageManager();
+        Map<String, Map<String, Object>> found = new HashMap<>();
+        for (ResolveInfo entry : packages.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            String app = entry.activityInfo.packageName;
+            if (found.containsKey(app) || app.equals(context.getPackageName()) || !CALLING.contains(app) && !ownCalls(packages, app)) continue;
+            Map<String, Object> one = new HashMap<>();
+            one.put("app", app);
+            one.put("label", String.valueOf(entry.activityInfo.applicationInfo.loadLabel(packages)));
+            found.put(app, one);
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    private static boolean ownCalls(PackageManager packages, String app) {
+        try {
+            String[] asks = packages.getPackageInfo(app, PackageManager.GET_PERMISSIONS).requestedPermissions;
+            return asks != null && Arrays.asList(asks).contains(Manifest.permission.MANAGE_OWN_CALLS);
+        } catch (PackageManager.NameNotFoundException gone) { return false; }
     }
 
     /** `answered`: the notification key when the button answers a call, else null. */

@@ -1,5 +1,5 @@
 // The owner's one choice for incoming calls (off, only them, or an agent) and that agent, local to this PC. No replacement
-// or delegation.
+// or delegation. An app set to an agent of its own in the settings has that one (rules.ts, agentId).
 // Owns: kv 'appcalls.helper' and eligibility at the time of use. Never: decides which calls go to the agent (rules.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -9,7 +9,7 @@ import { isCeo } from '../../company/rules.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { isSeat, selfId } from '../../devices/sync/home.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { callDefault, listRules, setCallDefault } from './rules.ts';
+import { callDefault, knownApps, listRules, setCallDefault, startFresh } from './rules.ts';
 
 const NS = 'appcalls.helper';
 
@@ -35,9 +35,9 @@ export function helperChoices(s: RuntimeServices, personId: string): Choice[] | 
 
 const stored = (s: RuntimeServices, personId: string) => new KvRepo(s.db).get<string>(NS, personId);
 
-/** Recheck before each handoff or action: the agent may have moved, paused or changed managers. */
-export function callHelper(s: RuntimeServices, personId: string): string | undefined {
-  const id = stored(s, personId);
+/** Recheck before each handoff or action: the agent may have moved, paused or changed managers. `app`: its own agent first. */
+export function callHelper(s: RuntimeServices, personId: string, app?: string): string | undefined {
+  const id = (app && knownApps(s, personId).find((rule) => rule.app === app)?.agentId) || stored(s, personId);
   return id && helperChoices(s, personId)?.some((agent) => agent.id === id) ? id : undefined;
 }
 
@@ -67,6 +67,17 @@ export function callChoice(s: RuntimeServices, personId: string): AppCallChoice 
   // Under 'rules' the agent has only what names it: that is no choice for all calls.
   const agent = chosen ? undefined : stored(s, personId);
   return agent ?? (listRules(s, personId).some((rule) => rule.mode !== 'off') ? 'me' : 'off');
+}
+
+/** The choice for every app without one of its own; the apps that have one keep theirs, and their agent. */
+export function setOthers(s: RuntimeServices, personId: string, choice: 'off' | 'me'): void {
+  startFresh(s, personId);
+  setCallDefault(s, personId, choice === 'off' ? 'rules' : 'private');
+}
+
+export function othersChoice(s: RuntimeServices, personId: string): AppCallChoice {
+  const chosen = callDefault(s, personId);
+  return chosen === 'private' ? 'me' : chosen ? 'off' : stored(s, personId) ?? 'off';
 }
 
 /** The one choice. What is set per app and caller stays stored; 'off' overrides it all until another choice. */
