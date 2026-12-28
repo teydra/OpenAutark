@@ -75,6 +75,9 @@ export class MoonTab {
   /** The tab the job is in, or on its way to. */
   get top(): string | undefined { return this.seats.at(-1)?.id; }
 
+  /** Is it still one of the job's tabs? */
+  has(seat: MoonSeat): boolean { return this.seats.includes(seat); }
+
   // ---- which tab ----
   async begin(seat: MoonSeat): Promise<void> { this.seats.push(seat); await this.take(seat); }
 

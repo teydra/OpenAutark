@@ -522,6 +522,52 @@ test('a tab or a job that ends while the button is down: told as pressed, and as
   }
 });
 
+test('a letter window that closes under the press is told as not certain, also with the tab behind it', { timeout: 60_000 }, async (t) => {
+  const { page, site, visit } = await open(t, async (method, params, of) => {
+    if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && of !== page) await of.close();
+  });
+  const tab = await visit('<button onclick="window.open(\'/?letter\')">Write</button>');
+  try {
+    await tab.look();
+    site.body = letter();
+    assert.equal(await tab.do({ do: 'press', n: ref(tab, 'Write') }), null);
+    await tab.look();
+    await assert.rejects(tab.do({ do: 'press', n: ref(tab, 'Send'), permit: PERMIT }), /ended while it was pressed/);
+    assert.equal(page.isClosed(), false);
+    await tab.look();
+    assert.ok(ref(tab, 'Write'), 'the job stands in the tab behind it');
+  } finally { await tab.close(); }
+});
+
+test('a field of one line takes one line: a break in the text sends nothing, and a text area keeps it', { timeout: 90_000 }, async (t) => {
+  const { page, site, visit } = await open(t);
+  site.answer = { body: '<p>OK</p>' };
+  const value = () => page.evaluate(() => document.querySelector('[name=body]').value);
+  for (const human of [false, true]) {
+    for (const button of ['', send]) {
+      const tab = await visit(`<form method="post"><input name="body" aria-label="Message">${button}</form>`, human);
+      try {
+        await tab.look();
+        const n = tab.order.find((i) => tab.names[i] === 'Message');
+        assert.equal(await tab.do({ do: 'type', n, text: 'Hi\n' }), null);
+        assert.equal(await value(), 'Hi');
+        for (const step of [{ do: 'add', n }, { do: 'write' }]) assert.match(String(await tab.do({ ...step, text: '\n' })), /press enter as a key/, step.do);
+        assert.equal(await tab.do({ do: 'write', text: ' Ben\nSee you\r\n' }), null);
+        assert.equal(await value(), 'Hi Ben See you');
+        await page.waitForTimeout(100);
+        assert.deepEqual(site.posts, []);
+      } finally { await tab.close(); }
+    }
+    const tab = await visit('<form method="post"><textarea name="body" aria-label="Message"></textarea></form>', human);
+    try {
+      await tab.look();
+      assert.equal(await tab.do({ do: 'type', n: tab.order.find((i) => tab.names[i] === 'Message'), text: 'Hi Ben\nSee you' }), null);
+      assert.equal(await value(), 'Hi Ben\nSee you');
+      assert.deepEqual(site.posts, []);
+    } finally { await tab.close(); }
+  }
+});
+
 test('a tab that is gone or a person who works there: the allowed press did not go', { timeout: 90_000 }, async (t) => {
   const { page, visit, service } = await open(t);
   const { tabOf } = service;

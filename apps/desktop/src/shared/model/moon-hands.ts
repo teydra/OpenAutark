@@ -164,6 +164,7 @@ export class MoonHands {
     const { tab, pointer } = this;
     const why = await tab.call<string | null>('permits', i, permit);
     if (why) throw new Refused(why);
+    const { seat } = tab;
     try {
       if (tab.clock.now() >= this.until) throw new Refused(TIME_OVER); // a person at the mouse or a slow page may have used it up
       await pointer.press('left');
@@ -173,6 +174,7 @@ export class MoonHands {
     }
     const end = tab.dialog ? null : await tab.call<{ none: boolean; why: string } | null>('landed');
     if (end) throw end.none ? new Refused(end.why) : new Error(end.why);
+    if (!tab.dialog && !tab.has(seat)) throw new Halted(); // the tab behind it answered, and that one knows nothing of the press
     return null;
   }
 
