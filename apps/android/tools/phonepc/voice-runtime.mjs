@@ -130,7 +130,11 @@ export class Office {
     const { pc } = this;
     await pc.start();
     need((await useStandIn(pc.call, `http://127.0.0.1:${model.port}/v1`)).length, 'the stand-in is no usable model');
-    await until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs'); // before that nobody can join
+    // The joined proof must check this person and company, not the standalone Android founder.
+    this.profile = { name: 'Taylor Office', company: 'Voice Workshop' };
+    await pc.call('settings.update', { profile: this.profile });
+    const { self: { companyId, myId } } = await until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs');
+    this.joinIdentity = { companyId, myId };
     this.self = (await pc.devices()).find((device) => device.self);
     await pc.call('devices.rename', { id: this.self.id, name: 'Office PC' });
     const manager = (await pc.call('agents.list')).find((agent) => agent.template === 'manager');
@@ -143,6 +147,7 @@ export class Office {
   async hasPhone() {
     const row = await until(() => this.pc.phonePc(), (device) => device?.status === 'online', 'the phone’s PC online in the devices list', 120_000);
     await this.pc.call('agents.update', { id: this.mobile.id, patch: { deviceId: row.id } });
+    return row.id;
   }
   /** Switched off, and the phone knows it. */
   async off(phone) {

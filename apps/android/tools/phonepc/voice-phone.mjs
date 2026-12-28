@@ -250,10 +250,23 @@ export class SpokenToJoined extends SpokenTo {
       await phone.prepare(office.pc, model.port);
       need(phone.withPage, 'this proof needs an Android whose browser can draw the page');
       await phone.switchOn(office.pc);
-      await office.hasPhone();
+      this.deviceId = await office.hasPhone();
+      await this.checkFounder('after joining');
       this.chat = office.chat;
     }, true);
     await this.hears(part, service, judge);
+  }
+  /** The reopened phone must still hold the office’s company and person, even while the office PC is off. */
+  async checkFounder(when) {
+    const { companyId, myId } = this.office.joinIdentity;
+    const { name, company } = this.office.profile;
+    await until(async () => {
+      const { self } = await this.call('remote.state');
+      const { profile } = await this.call('settings.get');
+      return { sameCompany: self.companyId === companyId, samePerson: self.myId === myId, samePhone: self.deviceId === this.deviceId, name: profile?.name, company: profile?.company };
+    }, (seen) => seen.sameCompany && seen.samePerson && seen.samePhone && seen.name === name && seen.company === company,
+    `the joined phone, person and company ${when}`, 60_000);
+    this.fact(`${when}: the same joined phone holds ${name} and ${company}`);
   }
   /** Joined, the app holds no company of its own (OnAndroid.running waits for that): the switch says that the phone's runtime is on. */
   running(ms) { return this.phone.isOn(ms); }
