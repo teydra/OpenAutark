@@ -10,7 +10,7 @@ import { isMobile } from '../lib/platform.ts';
 import { Button, Spinner } from '../lib/ui.tsx';
 import { Photo } from '../shell/LocalProfile.tsx';
 import { ConnectView } from '../shell/my-id/join.tsx';
-import { createUser } from '../shell/my-id/state.ts';
+import { createUser, leaveRequest, requestLeft } from '../shell/my-id/state.ts';
 import { backFromConnect, pressHome, typedUser } from './home.ts';
 import { NAME_MAX, typedName } from './home-model.ts';
 import { Card, Choice, StatusLine } from './parts.tsx';
@@ -40,6 +40,7 @@ export function WhoCard() {
         <Choice primary title="Create a new user" text="Your name first. You can add a company later." onClick={() => pressHome('create')} />
         <Choice title="Connect to my other device" text="You already use Autark on another PC or phone." onClick={() => pressHome('connect')} />
       </div>
+      {requestLeft() && <div class="home-stop" role="alert"><span>Could not cancel. Your request to connect may still be open.</span><Button class="small" variant="secondary" onClick={leaveRequest}>Try again</Button></div>}
     </Card>
   );
 }

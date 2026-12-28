@@ -115,13 +115,22 @@ export const newNumbers = () => join(() => askMyId('myId.again'));
 
 /** Whether the person went back from a press whose answer is still on its way: what it brings opens no view by itself. */
 export const hasLeft = (): boolean => press.left && !press.done;
+/** Going back could not end the request on a device without a company: its own screen says so (requestLeft), not a toast. */
+const leaveFailed = signal(false);
+/** Such a request may still be open. */
+export const requestLeft = (): boolean => {
+  const { joining, home } = myId.value ?? {};
+  return leaveFailed.value && !joining?.stop && (!!joining || home?.begin === 'connect');
+};
 /** Back out of the view of an own request: ends it, also one that is only on its way. One that is proved goes on. */
 export function leaveRequest(): void {
   const joining = myId.peek()?.joining;
   if (joining?.proved || (press.done && !joining && myId.peek()?.home?.begin !== 'connect')) return; // a first start remembers the way it took
   if (!press.done) press.left = true;
+  leaveFailed.value = false;
   void change(() => askMyId('myId.cancel')).catch((cause) => {
-    if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');
+    if (myId.peek()?.home) leaveFailed.value = true;
+    else if (!onPhone()) toastError(cause, 'Your My ID request may still be open. Check My ID.');
   });
 }
 
