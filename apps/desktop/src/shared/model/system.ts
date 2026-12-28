@@ -79,6 +79,8 @@ export interface VoiceSettings {
   realtime: 'auto' | 'off';
   /** The call's voice – one plain choice, no Auto (CEO 17.12.2026). Unset until a ChatGPT plan sets it or the person picks one; a pick sticks (voice-choice.ts). */
   engine?: VoiceEngineId;
+  /** Explicit choice of GPT-Live 1.2 with metered video, never implied by an API key or a plan fallback. */
+  apiVideo?: boolean;
   /** The local speech-to-text model (shared/model/local-speech-models.ts id; '' or unset = none). */
   localStt?: string;
   /**

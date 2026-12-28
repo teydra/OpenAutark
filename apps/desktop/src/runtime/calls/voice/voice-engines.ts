@@ -112,7 +112,7 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
     return { id, open: async (config, events, media, signal) => {
       const key = await apiKey();
       return newest((model) => {
-        const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
+        const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model, apiVideo: candidate.apiVideo, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
         const hangup = (callId: string) => { void deps.fetch(`${LIVE_SESSIONS_URL}/${encodeURIComponent(callId)}/hangup`, { method: 'POST', headers: route.headers, redirect: 'manual' }).catch(() => undefined); };
         return openLive(route, { ...config, model }, events, media.offer, live, signal, (status, message) => {
           const cause = status > 0 && status !== 401 ? new ModelRefused(message) : undefined; // 403 is also how a key without this one model is told

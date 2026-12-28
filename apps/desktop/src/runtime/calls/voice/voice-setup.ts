@@ -30,7 +30,7 @@ export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate
   const catalog = quiet(() => s.catalog.list(), []);
   const socketLocked = !socket && quiet(() => realtimeRefusal(s).message.startsWith('Paid use is off'), false);
   return engineCandidates({
-    accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, socket, socketLocked,
+    accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, apiVideo: settings?.voice?.apiVideo, socket, socketLocked,
     listed: (account) => catalog.filter((entry) => entry.provider === account.provider && (!entry.accounts.length || entry.accounts.includes(account.id))).map((entry) => entry.model),
     mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
     liveOn: (accountId) => held.filter((one) => one.accountId === accountId && one.engine === 'codex-live' && !one.closed).length,

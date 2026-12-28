@@ -206,7 +206,7 @@ export function pickedEngine(): VoiceEngineId | null {
   return settings.value?.voice?.engine ?? null;
 }
 export function pickEngine(id: VoiceEngineId): void {
-  void updateSettings({ voice: { engine: id } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
+  void updateSettings({ voice: { engine: id, ...(id === 'gpt-live' && pickedEngine() === id ? {} : { apiVideo: false }) } }).catch((error: unknown) => toastError(error, 'Voice not changed'));
 }
 
 // ------------------------------------------------------------------ actions
