@@ -46,7 +46,7 @@ function WaysIn() {
       <Row label={phone ? 'On this phone' : 'On the web'} hint={phone ? 'Tap the moon at the top of the app.' : 'Press the moon beside the address in Autark’s browser.'}>
         <button type="button" class="button primary small" onClick={start}>Open Moonwalk</button>
       </Row>
-      {phone && phonePane() && <Row label="On the web" hint="Choose Browser after tapping the moon, or tap the moon beside the address." />}
+      {phone && phonePane() && <Row label="On the web" hint="Tap the moon and choose PC’s browser, or tap the moon beside the address." />}
       {missing && <Row label="Phone use is off" hint="Moonwalk needs access to the screen to work in your apps.">
         <button type="button" class="button ghost small" onClick={() => jump('devices', phone.on ? 'Use its screen and apps' : 'Agents may work on this phone')}>Set up</button>
       </Row>}
