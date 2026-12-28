@@ -4,7 +4,7 @@
 // Owns: these assertions only. Never a real login or rollout.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { promises as fsp, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import * as path from 'node:path';
 import { SessionSweep, SWEEP_MS } from '../../../src/runtime/agents/session-sweep.ts';
@@ -61,7 +61,7 @@ function codexWorld(t: TestContext) {
   const bind = (ref: string) => db.run("INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, updated_at) VALUES ('ag_1', 'main', 'codex', 'acc_x', ?, 1)", [ref]);
   const marks = () => db.all<{ session_ref: string }>('SELECT session_ref FROM managed_paths WHERE updated_at < ? ORDER BY session_ref', [NOW - HOUR]).map((row) => row.session_ref);
   /** The sweep of one app start. */
-  const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [acc], folders: () => [workspace], copy: () => undefined, engine: () => codex, random });
+  const start = (random: () => number) => new SessionSweep({ db, clock: clock as any, log, device: () => 'dev_self', accounts: () => [{ ...acc }], folders: () => [workspace], copy: () => undefined, engine: () => codex, random });
   const sweep = start(() => 0); // all alike: the oldest first
   /** One turn, and its seal: it dates the mark of thr_open anew a moment after the turn's end. */
   const serve = async () => {
@@ -113,7 +113,7 @@ test('Codex: a thread of another folder stays, and one whose rollout does not sa
   assert.deepEqual(w.deletes, []);
 });
 
-test('Codex: a missing rollout costs only its free mark, with or without a known path', async (t) => {
+test('Codex: absence in this home proves nothing about a pending mark without a known path', async (t) => {
   const w = codexWorld(t);
   await w.serve();
   rmSync(w.put('thr_gone'));
@@ -122,7 +122,31 @@ test('Codex: a missing rollout costs only its free mark, with or without a known
   assert.equal(await w.codex.deleteSession(w.acc, 'thr_gone', stale), 'kept');
   assert.deepEqual(w.marks(), ['thr_gone', 'thr_gone_known']);
   assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], []]);
+  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_gone']]);
+});
+
+test('Codex: pending marks share one walk per sweep; the next sweep finds a rollout that returned', async (t) => {
+  const w = codexWorld(t);
+  await w.serve();
+  const first = w.put('thr_first');
+  const day = path.dirname(first);
+  for (const file of [first, w.put('thr_second'), w.put('thr_third')]) rmSync(file);
+  const reads = t.mock.method(fsp, 'readdir');
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
+  assert.equal(reads.mock.calls.filter((call) => call.arguments[0] === day).length, 1);
+  assert.equal(w.marks().length, 3);
+  w.put('thr_second');
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 1, failed: 0 });
+  assert.deepEqual(w.deletes, ['thr_second']);
+});
+
+test('Codex: a login folder change during background cleanup stops deletion even on the still-running server', async (t) => {
+  const w = codexWorld(t);
+  await w.serve();
+  w.put('thr_open', { known: true });
+  w.on.clean = () => { w.acc.home = path.join(w.acc.home, 'moved'); };
+  assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
+  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_open']]);
 });
 
 test('Codex: an incomplete search or a moved rollout is not proof of absence', async (t) => {
@@ -137,7 +161,7 @@ test('Codex: an incomplete search or a moved rollout is not proof of absence', a
   assert.deepEqual([w.deletes, w.marks()], [[], ['thr_moved', 'thr_unknown']]);
   rmSync(blocked);
   assert.deepEqual(await w.sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_moved']]);
+  assert.deepEqual([w.deletes, w.marks()], [[], ['thr_moved', 'thr_unknown']]);
 });
 
 test('Codex: if the rollout goes during background cleanup, the second check forgets only the mark', async (t) => {

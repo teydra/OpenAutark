@@ -72,7 +72,7 @@ const answered = (text: string, ends = true) => (child: FakeChild, msg: any, tur
 /** What recordAccountFailure does to the account: [failure, cooled]. */
 function recorded(result: EngineTurnResult): [string | undefined, boolean] {
   let cooled = false;
-  const accounts = { get: () => undefined, markLimited: () => { cooled = true; }, markUnavailable: () => { cooled = true; return true; } };
+  const accounts = { get: () => account(), markLimited: () => { cooled = true; }, markUnavailable: () => { cooled = true; return true; } };
   return [recordAccountFailure({ accounts: accounts as never, clock: { now: () => 0 } as never }, account(), 'gpt-test', result), cooled];
 }
 
