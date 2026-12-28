@@ -71,7 +71,6 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   await until(async () => (await page.locator('#settings-using .ability-row').count()) === 2 && (await page.locator('#settings-sounds .use-row').count()) === 2, 'the rows of every area');
   assert.deepEqual((await areas()).filter(([title]) => !['Providers', 'Calling'].includes(title)), [
     ['Spending', ['Spent by agents', 'Limit per task']],
-    ['Moonwalk', ['Time limit per job', 'Slow enough to follow']],
     ['Hearing', ['Speech to text', 'Learned words', 'Hear sounds']],
     ['Speaking', ['Text to speech', 'Voiceovers', 'Reading voice']],
     ['Images', ['Images', 'See images']],
