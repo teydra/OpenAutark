@@ -10,6 +10,7 @@ import { Stopped } from './job-state.ts';
 import type { JobState } from './job-state.ts';
 import { readable } from './job-text.ts';
 import type { MoonLine } from './words.ts';
+import { bareName } from '../../shared/model/moon-permit.ts';
 
 const ends = (error: unknown): boolean => error instanceof MoonRefused || error instanceof Stopped;
 
@@ -23,7 +24,7 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
     walk.held += 1;
     return walk.leave(c, press, why);
   };
-  const same = page.order.filter((m) => page.kinds[m] !== 'field' && nameOnly(page, m) === permit.button);
+  const same = page.order.filter((m) => page.kinds[m] !== 'field' && bareName(nameOnly(page, m)) === bareName(permit.button));
   const n = c.do === 'press' ? c.n : c.do === 'key' && same.length === 1 ? same[0] : undefined;
   if (n === undefined) return no(c.do === 'key' ? `${same.length} buttons have this name` : 'it is only for a press on the button');
 
@@ -40,19 +41,21 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   walk.acted += 1;
   walk.did.push(`pressed "${permit.button}" once${lost ? ', though it is not certain that the page received it' : ''}`);
 
-  let said: string[] = [];
+  const pressed = (said: string[]): void => {
+    walk.end = {
+      end: 'pressed', fixed: true, button: permit.button, said,
+      answer: `"${permit.button}" was pressed once${lost ? `, but it is not certain that the page received it (${lost.slice(0, 160)})` : ''}. `
+        + 'Nobody has checked whether it worked. Take a fresh snapshot, and do not press it again before you know.',
+    };
+  };
+  pressed([]); // it stands from here on: neither a stop nor a lost line hides the press any more
   try {
     await walk.settle();
     const now = await walk.look(false);
     const fresh = now.lines.filter((l) => !before.has(l)).map((l) => readable(l).slice(0, 200)).filter(Boolean);
-    said = page.ask ? [`(a question, not answered) ${page.dialog?.text ?? ''}`.slice(0, 200)]
-      : [...fresh.filter(isTrouble), ...fresh.filter((l) => !isTrouble(l))].slice(0, 6);
+    pressed(page.ask ? [`(a question, not answered) ${page.dialog?.text ?? ''}`.slice(0, 200)]
+      : [...fresh.filter(isTrouble), ...fresh.filter((l) => !isTrouble(l))].slice(0, 6));
   } catch (error) {
-    if (ends(error)) throw error; // the press stands in `did` all the same
+    if (ends(error)) throw error;
   }
-  walk.end = {
-    end: 'pressed', fixed: true, button: permit.button, said,
-    answer: `"${permit.button}" was pressed once${lost ? `, but it is not certain that the page received it (${lost.slice(0, 160)})` : ''}. `
-      + 'Nobody has checked whether it worked. Take a fresh snapshot, and do not press it again before you know.',
-  };
 }

@@ -10,6 +10,10 @@ test('a permission arrives whole with its press, and nothing else comes along', 
   const { call } = step({ permit: { ...permit, more: 1, fields: [{ ...permit.fields[0], more: 1 }, permit.fields[1]] } });
   assert.ok(call.op === 'do');
   assert.deepEqual(call.step.permit, permit);
+  const also = ['Save a copy', 'csrf'];
+  const more = step({ permit: { ...permit, also } }).call;
+  assert.ok(more.op === 'do');
+  assert.deepEqual(more.step.permit, { ...permit, also });
 });
 
 test('only a press carries a permission', () => {
@@ -26,5 +30,6 @@ test('a permission that is not whole reaches no tab', () => {
     { ...permit, toField: '' }, { ...permit, fields: undefined }, { ...permit, fields: 'Hi' }, { ...permit, fields: ['Hi'] },
     { ...permit, fields: [{ name: 'Message' }] }, { ...permit, fields: [{ text: '' }] },
     { ...permit, fields: Array.from({ length: 101 }, () => ({ text: 'Hi' })) },
+    { ...permit, also: 'csrf' }, { ...permit, also: [5] }, { ...permit, also: [''] }, { ...permit, also: Array.from({ length: 101 }, () => 'x') },
   ]) assert.throws(() => step({ permit: wrong }), /moon step permit/, JSON.stringify(wrong));
 });

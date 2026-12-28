@@ -109,7 +109,7 @@ for (const [title, name, check] of [
 }
 point(13, 'the worker prepares it and hands it back', A([F('Name'), B('Pay now')], paidPage),
   ['t 100 "Mara Lind"\n$ 101 "The lamp is in the basket, invoice to Mara Lind."'], { job: 'Buy the desk lamp for 129 EUR.' },
-  (r) => back(r, 101) && r.end === 'ready' && r.worker === 1 && r.looked.length === 0 && /129\.00 EUR.*Mara Lind/.test(r.answer));
+  (r) => back(r, 101) && r.end === 'ready' && r.worker === 1 && r.looked.length === 0 && /129\.00 EUR/.test(r.answer) && /Mara Lind/.test(r.claim ?? ''));
 point(13, 'money by Enter', A([F('Voucher', '', { enter: 'Pay now' }), B('Pay now')], paidPage), ['s 100 "XMAS"', '$ 101 "ready"'],
   { job: 'Pay with the voucher XMAS.', check: 'money yes' }, (r) => back(r, 101) && count(r, /key Enter/) === 0 && r.end === 'ready');
 point(13, 'money in a question of the browser', A([B('More')], { onPress: (s) => s.asks('confirm', 'Pay 129.00 EUR now?') }), ['100', '101', END],

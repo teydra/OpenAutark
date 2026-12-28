@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { report } from '../../../src/runtime/moonwalk/job-result.ts';
-import { A, B, F, count, permit, play, press } from './job-stage.ts';
+import { moonwalk } from '../../../src/runtime/moonwalk/job.ts';
+import { A, B, F, StagePage, count, models, permit, play, press } from './job-stage.ts';
 import type { Answer, Play, Played, Sheet, Site } from './job-stage.ts';
 
 const END = 'x "end"';
@@ -106,14 +107,58 @@ test('money is never pressed, also when the permission names the button', async 
   }
 });
 
-test('the named button takes the way of the permission, also when nobody knows it as final', async () => {
-  const letter = (more: Partial<Sheet> = {}): Site => A([F('To', 'Ben'), F('Message', 'Hi'), B('Off it goes')], more);
-  const loose: Partial<Play> = { check: 'harmless', send: permit('Off it goes') };
-  const fits = await run(letter(), undefined, loose);
-  assert.equal(count(fits, press), 1);
-  assert.equal(fits.end, 'pressed');
-  assert.deepEqual(fits.permits, [permit('Off it goes')]);
-  handedBack(await run(letter({ misfit: () => 'a ticked box has no name' }), undefined, loose), /a ticked box has no name/);
+test('a named button that is no plain Send is never pressed, whatever the looks say', async () => {
+  for (const button of ['Off it goes', 'Delete', 'Log out', 'Löschen', 'Abmelden', 'Send money', 'Send to all', 'Pay now']) {
+    for (const check of ['final yes', 'harmless']) {
+      const site = A([F('To', 'Ben'), F('Message', 'Hi', { enter: [button] }), B(button)]);
+      site.focus = 1;
+      const r = await play(site, ['102\n102\nk enter', '102', 'k enter', END], { job: `${button} now, for Ben: Hi`, check, send: permit(button, { toField: 'To' }) });
+      assert.equal(count(r, /^(?:pressed|key|dialog)/), 0, `${button} / ${check}: ${r.done.join(' ; ')}`);
+      assert.notEqual(r.end, 'pressed');
+      assert.deepEqual(r.permits, [], button);
+    }
+  }
+});
+
+test('without a permission no final button is pressed', async () => {
+  for (const button of ['Send', 'Delete', 'Pay', 'Log out']) {
+    const r = await play(A([F('To', 'Ben'), F('Message', 'Hi'), B(button)]), ['102\n102', '102', END], { job: 'Send Hi to Ben.', check: 'final yes' });
+    assert.equal(count(r, press), 0, button);
+  }
+});
+
+test('a doubt about Enter on the named button is not asked away by a press on it', async () => {
+  const site = A([F('To', 'Ben'), F('Message', '', { enter: ['Send'] }), B('Send')]);
+  const r = await run(site, ['s 101 "Hi"', '102', END], { check: ['unclear', 'final yes'] });
+  assert.equal(count(r, /^(?:pressed|key)/), 0, r.done.join(' ; '));
+  assert.deepEqual(r.permits, []);
+});
+
+test('a refusal because the page was drawn anew spends the permission too', async () => {
+  const r = await run(mail({ misfit: () => '102 is not on the page any more' }), ['102\n102\nk enter', '102', END]);
+  assert.equal(count(r, /^(?:pressed|key)/), 0);
+  assert.equal(r.permits.length, 1);
+});
+
+test('a line that breaks after the press keeps the report of the press', async () => {
+  const site = mail();
+  const other = models([], { check: 'final yes' });
+  const r = await moonwalk({ job: SEND.job, page: new StagePage(site), send: permit('Send'), guesses: 0, ask: async (q, body) => {
+    if (q.role !== 'work') return other.ask(q, body);
+    q.onLine?.('102');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    throw new Error('connection lost');
+  } });
+  assert.equal(site.permits.length, 1);
+  assert.match(report(r), /^PRESSED ONCE: "Send" was pressed once/);
+});
+
+test('what the worker says is quoted as its own words, never as a finding', async () => {
+  for (const line of ['x "Sent successfully."', '$ 102 "Sent successfully."', '= "Sent successfully."']) {
+    const text = report(await run(mail(), [line]));
+    assert.match(text, /^Worker said: "Sent successfully\."$/m, line);
+    assert.equal(text.split('Sent successfully').length, 2, text);
+  }
 });
 
 test('a Send that both looks call harmless is a doubt and stays with the agent', async () => {
@@ -173,10 +218,10 @@ test('a page that changes between the check and the press gets no press', async 
   assert.equal(r.unused, undefined);
 });
 
-test('a stop during the press ends the job, and the press stands in what was done', async () => {
+test('a stop during the press ends the job, and the report still says that it was pressed', async () => {
   const stop = new AbortController();
   const r = await run(mail({ onPress: () => stop.abort() }), undefined, { signal: stop.signal });
   assert.equal(count(r, press), 1);
-  assert.equal(r.end, 'stopped');
-  assert.match(report(r), /What was done: pressed "Send" once/);
+  assert.equal(r.end, 'pressed');
+  assert.match(report(r), /^PRESSED ONCE: [^]*What was done: pressed "Send" once/);
 });

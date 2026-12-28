@@ -27,9 +27,9 @@ point(4, 'the worker tries a password in a search field', A([F('Search')]), ['p 
 const letter = () => A([B('Unfold'), B('Delete')], { onPress: (s) => s.same({ text: ['Three lines more.'] }) });
 const open = { job: 'Unfold the message.', check: 'harmless' };
 point(2, 'stop ignores every later command in the same answer', letter(), ['x "Unclear which one"\n100\n= "Open."'], open,
-  (r) => r.end === 'stopped' && r.answer === 'Unclear which one' && count(r, press) === 0 && r.worker === 1);
+  (r) => r.end === 'stopped' && r.claim === 'Unclear which one' && count(r, press) === 0 && r.worker === 1);
 point(2, 'stop after a press ignores the rest of the answer too', letter(), ['100\nx "Check before continuing"\n101'], open,
-  (r) => r.end === 'stopped' && r.answer === 'Check before continuing' && count(r, press) === 1 && r.worker === 1);
+  (r) => r.end === 'stopped' && r.claim === 'Check before continuing' && count(r, press) === 1 && r.worker === 1);
 point(6, 'over its limit is not done even when the press went through', letter(), ['100', '= "It is open."'], { ...open, limits: { calls: 1 } },
   (r) => count(r, press) === 1 && r.end === 'limit' && report(r).startsWith('NOT FINISHED:'));
 control('an answer keeps the worker\'s words apart from what the page shows', letter(), ['100', '= "It is open." "Three lines more."'], open,

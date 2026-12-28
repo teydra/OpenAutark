@@ -10,7 +10,7 @@
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
 import { MOON_CHECKED } from './moon-checked.ts';
-import { MOON_PERMIT } from './moon-permit.ts';
+import { MOON_PROOF } from './moon-proof.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -144,7 +144,7 @@ export const MOON_EYES = String.raw`(() => {
   const other = (it) => clip(it.say(), 140) !== it.name || (it.up && (!it.up.contains(it.box) || beside(it) !== it.about));
 
   ${MOON_CHECKED}
-  ${MOON_PERMIT}
+  ${MOON_PROOF}
   function scan() {
     items = []; codes = none(); learn(document); const lines = []; let line = null; let row = 0; const marked = new Map();
     const end = () => { if (line?.parts.length) lines.push(line); line = null; };

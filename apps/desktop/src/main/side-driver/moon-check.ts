@@ -25,12 +25,15 @@ function points(value: unknown): [number, number][] | undefined {
 function permitOf(value: unknown): MoonPermit | undefined {
   if (value === undefined) return undefined;
   if (!isObject(value) || !Array.isArray(value.fields) || value.fields.length > 100) return fail('moon step permit must be an object with button, to and fields.');
+  const { also } = value;
+  if (also !== undefined && (!Array.isArray(also) || also.length > 100)) return fail('moon step permit also must be a list of texts.');
   const need = (it: unknown, name: string): string => text(it, `moon step permit ${name}`, TEXT_MAX, { min: 1 }) ?? fail(`moon step permit ${name} is missing.`);
   return given({
     button: need(value.button, 'button'),
     to: need(value.to, 'to'),
     toField: text(value.toField, 'moon step permit toField', TEXT_MAX, { min: 1 }),
     fields: value.fields.map((field: unknown) => (isObject(field) ? given({ name: text(field.name, 'moon step permit name', TEXT_MAX), text: need(field.text, 'text') }) : fail('moon step permit fields must be objects.'))),
+    also: also?.map((it: unknown) => need(it, 'also')),
   });
 }
 

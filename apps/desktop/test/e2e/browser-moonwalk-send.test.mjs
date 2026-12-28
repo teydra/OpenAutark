@@ -8,6 +8,7 @@ import { ownMoon } from '../../src/runtime/browser/moon-own.ts';
 import { MoonTabPage } from '../../src/runtime/browser/moon-page.ts';
 import { moonwalk } from '../../src/runtime/moonwalk/job.ts';
 import { report } from '../../src/runtime/moonwalk/job-result.ts';
+import { bareName } from '../../src/shared/model/moon-permit.ts';
 import { HiddenFields } from '../../src/shared/secrets/hidden-fields.ts';
 
 const BEN = 'ben@mail.example';
@@ -27,54 +28,125 @@ const editor = (html = TEXT) => `<div contenteditable role="textbox" aria-label=
 const chat = (top, list = '<li>Anna</li><li>Ben</li>') => `<div style="display:flex"><ul style="width:200px">${list}</ul>
   <main style="flex:1">${top}${editor()}${send}</main></div>`;
 
-/** What has to go: title, page, permission. */
+const editorLetter = (html) => `<form>${to()}${editor(html)}${send}</form>`;
+const hidden = (name, value) => `<input type="hidden" name="${name}" value="${value}">`;
+const ANNA = 'anna@mail.example';
+const LINES = { ...PERMIT, fields: [{ name: 'Message', text: 'Hi Ben\nSee you' }] };
+
+/** What has to go: title, page, permission, the button's name when it is not Send. */
 const GOES = [
   ['a letter with exactly these fields', letter(), PERMIT],
   ['an address in a chip', chips(chip('Ben Adler')), { ...PERMIT, to: 'Ben Adler' }],
   ['an open chat under its heading', chat('<h1>Ben</h1>'), CHAT],
   ['a chat whose messages have headings too', chat('<h1>Ben</h1><div role="log"><article><h3>Anna</h3><p>Hello</p></article></div>'), CHAT],
+  ['a chat whose messages scroll', chat('<h1>Ben</h1><div style="height:300px;overflow:auto"><h3>Anna</h3><p style="height:900px">Hello</p></div>'), CHAT],
+  ['a chat with a button in its header', chat('<header><span>Ben</span><button>Call</button></header>'), CHAT],
+  ['a chat beside a search', `<main><input type="search" value="lamp"><h1>Ben</h1>${note}${send}</main>`, CHAT],
+  ['a chat in a window of its own', `<p>Anna</p><div role="dialog"><h2>Ben</h2>${note}${send}</div>`, CHAT],
   ['an editor with two lines', `<main><h1>Ben</h1>${editor('<div>Hi Ben</div><div>See you</div>')}${send}</main>`, { ...CHAT, fields: [{ text: 'Hi Ben\nSee you' }] }],
+  ['an editor with its hidden copy', `<form>${to()}${editor('<div>Hi Ben</div><div>See you</div>')}<textarea hidden name="body"><div>Hi Ben</div><div>See you</div></textarea>${send}</form>`, LINES],
   ['a named box and a named list', letter('<select aria-label="Priority"><option>Low<option selected>High</select><label><input type="checkbox" checked> Copy to me</label>'),
     { ...PERMIT, fields: [...PERMIT.fields, { name: 'Priority', text: 'High' }, { name: 'Copy to me', text: 'on' }] }],
   ['a page search that holds a word', `<input type="search" aria-label="Search" value="lamp">${letter()}`, PERMIT],
+  ['empty fields and a tool for the text', letter('<input aria-label="Cc"><input aria-label="Subject"><button type="button">Bold</button>'), PERMIT],
+  ['a contact form', `<h1>Contact us</h1><p>We answer within a day.</p><form><label>Name <input value="Pat"></label><label>Message <textarea>${TEXT}</textarea></label>${send}</form>`,
+    { button: 'Send', to: 'Contact us', fields: [{ name: 'Name', text: 'Pat' }, { name: 'Message', text: TEXT }], also: ['We answer within a day.'] }],
+  ['a heading of the fields', `<form><fieldset><legend>Ben</legend>${note}${send}</fieldset></form>`, CHAT],
+  ['the token of the server', letter(hidden('csrf_token', 'a8f3')), PERMIT],
+  ['a signature and a hidden number the agent has seen', letter(hidden('thread', '7781'), '<footer>Regards, Pat</footer>'), { ...PERMIT, also: ['thread', 'Regards, Pat'] }],
+  ['a part of the page with a tree of its own', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = '${letter()}';</script>`, PERMIT],
+  ['a button that names its keys', letter().replace('<button', '<button aria-label="Send \u202a(Ctrl-Enter)\u202c"'), { ...PERMIT, button: 'Send (Ctrl-Enter)' }, 'Send (Ctrl-Enter)'],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
 const STAYS = [
-  ['another recipient', letter().replace(BEN, 'anna@mail.example'), PERMIT, /"To" does not hold exactly/],
+  // Who gets it.
+  ['another recipient', letter().replace(BEN, ANNA), PERMIT, /"To" does not hold exactly/],
+  ['a copy to somebody', letter(`<input aria-label="Cc" value="${ANNA}">`), PERMIT, /"Cc" is filled in too/],
+  ['a copy that is only a line', letter('', '<div>Cc: Anna Berg</div>'), PERMIT, /also shows "Cc: Anna Berg"/],
+  ['a copy in a hidden field', letter('', `<div>1 copy</div>${hidden('cc', ANNA)}`), PERMIT, /hidden field "cc" holds an address/],
+  ['a copy folded away', letter('', `<details><summary>1 copy</summary><span>Anna</span>${hidden('cc', ANNA)}</details>`), PERMIT, /hidden field "cc" holds an address/],
+  ['a copy before the recipient', letter().replace('<form>', '<form><span>CC Anna Berg</span>'), PERMIT, /also shows "CC Anna Berg"/],
+  ['a blind copy after the text', letter('', '<div aria-label="Bcc"><span>Anna Berg</span></div>'), PERMIT, /also shows "Anna Berg"/],
+  ['a copy in a group of its own', chips(chip('Ben Adler')).replace(note, `<div aria-label="Cc"><span>Anna Berg</span></div>${note}`), { ...PERMIT, to: 'Ben Adler' }, /also shows "Anna Berg"/],
+  ['a second chip', chips(chip('Ben Adler') + chip('Anna Berg')), { ...PERMIT, to: 'Ben Adler' }, /also shows .*Anna Berg/],
+  ['a suggestion beside the chip', chips(chip('Ben Adler') + '<span>Suggestions: Anna Berg</span>'), { ...PERMIT, to: 'Ben Adler' }, /also shows .*Suggestions: Anna Berg/],
+  ['a chip between the To and the empty Cc field', letter('<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /also shows "Anna Berg"/],
+  ['a chip before an empty Cc field under the text', letter('', '<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /also shows "Anna Berg"/],
+  ['a chip inside the label of the empty Cc field', letter('<label>Cc <span>Anna Berg</span><input></label>'), PERMIT, /also shows .*Anna Berg/],
+  ['a chip after the filled To field', letter('<span>Anna Berg</span>'), PERMIT, /also shows "Anna Berg"/],
+  ['a name that belongs to another address', `<form><div aria-label="To"><span title="${ANNA}">Ben Adler</span></div>${note}${send}</form>`, { ...PERMIT, to: 'Ben Adler' }, /belongs to something in the form/],
+  ['another recipient over a hidden draft', `<form><div aria-label="To"><span>Anna Berg</span></div><div hidden>${to()}</div>${note}${send}</form>`, PERMIT, /"To" does not show exactly/],
+  ['the recipient of another form', `<aside>${to()}</aside><form><h2>Anna</h2>${note}${send}</form>`, PERMIT, /no filled field is called "To"/],
+  ['a hidden recipient', `<aside>${to()}</aside><form><h2>Anna</h2>${hidden('recipient', ANNA)}${note}${send}</form>`, PERMIT, /hidden field "recipient" holds an address/],
+  ['a filled field outside the form', `<input aria-label="Reply to" value="${ANNA}">${letter()}`, PERMIT, /"Reply to" is filled in too/],
+  ['the fields of another row', `<table><tr><td>${to()}</td><td>${note}</td><td><button>Save draft</button></td></tr><tr><td>Anna</td><td>Hi</td><td>${send}</td></tr></table>`, PERMIT, /also shows "Anna"/],
+  // Which chat is open.
+  ['the open chat is Ben, Anna stands in the list', chat('<h1>Ben</h1>'), { ...CHAT, to: 'Anna' }, /heading over the fields is "Ben"/],
+  ['a message with the heading Anna in the chat of Ben', chat('<h1>Ben</h1><div role="log"><article><h3>Anna</h3></article></div>'), { ...CHAT, to: 'Anna' }, /is "Ben"/],
+  ['a chat name that is no heading, over a message that has one', chat('<div>Ben</div><div><h2>Anna</h2><p>Hello</p></div>'), { ...CHAT, to: 'Anna' }, /also shows "Ben"/],
+  ['a list with one entry instead of a heading', chat('', '<li>Ben</li>'), CHAT, /no heading over the fields/],
+  ['a reply to Ben in the chat of Anna', `<main><header>Anna</header><section><h2>Ben</h2><p>Replying to Ben</p>${editor()}${send}</section></main>`, CHAT, /also shows .*"Anna"/],
+  ['two names over the fields', `<main><h1>Ben</h1><header>Anna</header>${editor()}${send}</main>`, CHAT, /also shows "Anna"/],
+  ['a quoted message over the field', chat('<h1>Ben</h1><blockquote>Replying to Anna</blockquote>'), CHAT, /also shows "Replying to Anna"/],
+  ['a hidden field that names the chat', `<form><h2>Ben</h2>${hidden('chat', 'Anna')}${note}${send}</form>`, CHAT, /hidden field "chat" is filled in/],
+  // What goes along.
   ['another text', letter().replace(TEXT, `${TEXT}\nP.S. You owe me.`), PERMIT, /"Message" does not hold exactly/],
-  ['a copy to somebody', letter('<input aria-label="Cc" value="anna@mail.example">'), PERMIT, /"Cc" is filled in too/],
   ['a ticked box nobody named', letter('<label><input type="checkbox" checked> Send to all</label>'), PERMIT, /is filled in too/],
+  ['a ticked box around the fields', `<section><label><input type="checkbox" checked>Reply all</label><div>${to()}${note}${send}</div></section>`, PERMIT, /"Reply all" is filled in too/],
   ['a chosen entry nobody named', letter('<select aria-label="From"><option>Work</select>'), PERMIT, /"From" is filled in too/],
-  ['a filled field outside the form', `<input aria-label="Reply to" value="anna@mail.example">${letter()}`, PERMIT, /"Reply to" is filled in too/],
+  ['a second text', letter('', '<label>Internal note<div role="textbox" contenteditable>P.S. Draft</div></label>'), PERMIT, /is filled in too/],
+  ['an attached file', letter('', '<span>plan.pdf</span><button type="button" aria-label="Remove plan.pdf">×</button>'), PERMIT, /also shows .*plan\.pdf/],
+  ['an attached file on a page in Spanish', letter('', '<span>plan.pdf</span><button type="button" aria-label="Quitar plan.pdf">×</button>'), PERMIT, /also shows .*plan\.pdf/],
+  ['an attached file as a link', letter('', '<ul aria-label="Attachments"><li><a href="/plan">plan.pdf</a></li></ul>'), PERMIT, /also shows "plan\.pdf"/],
+  ['a file above the fields', letter().replace('<form>', '<form><span>plan.pdf</span>'), PERMIT, /also shows "plan\.pdf"/],
+  ['a file in a hidden field', letter('', hidden('attachment', 'plan.pdf')), PERMIT, /hidden field "attachment" is filled in/],
+  ['a chosen file', letter('', '<input type="file" aria-label="File">'), PERMIT, /a file is attached/, { file: true }],
+  ['a time to send it', letter('', '<time datetime="2028-04-04">Scheduled for April 4</time>'), PERMIT, /also shows "Scheduled for April 4"/],
+  ['the message it answers', letter('', '<blockquote>Anna wrote: see you on Friday.</blockquote>'), PERMIT, /also shows "Anna wrote: see you on Friday\."/],
+  ['a signature', letter('', '<footer>Regards, Pat</footer>'), PERMIT, /also shows "Regards, Pat"/],
+  ['a picture in the text', `<main><h1>Ben</h1>${editor(`${TEXT}<img alt="" width="9" height="9" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`)}${send}</main>`, CHAT, /more than plain words/],
+  ['a link in the text', editorLetter(`<a href="/plan">${TEXT}</a>`), PERMIT, /more than plain words/],
+  ['a quote folded away in the text', editorLetter(`${TEXT}<blockquote hidden>Anna: Hi</blockquote>`), PERMIT, /more than plain words/],
+  ['words folded away in the text', editorLetter(`${TEXT}<div hidden>P.S. You owe me.</div>`), PERMIT, /"Message" does not hold exactly/],
+  ['a hidden copy of the text with a link', `<form>${to()}${editor()}<textarea hidden name="body"><a href="/plan">${TEXT}</a></textarea>${send}</form>`, PERMIT, /hidden field "body" is filled in/],
+  ['a frame in the form', letter('', '<iframe srcdoc="<input value=secret>"></iframe>'), PERMIT, /page of its own/],
+  // Money and secrets.
+  ['a card number', letter('<input aria-label="Card" autocomplete="cc-number">'), PERMIT, /takes a payment/],
+  ['an amount', letter('<input aria-label="Amount" value="50">'), { ...PERMIT, fields: [...PERMIT.fields, { name: 'Amount', text: '50' }] }, /takes a payment/],
+  ['a price in the form', letter('', '<p>Total: 50 EUR</p>'), { ...PERMIT, also: ['Total: 50 EUR'] }, /takes a payment/],
+  ['a filled password', letter('<input type="password" aria-label="Password" value="x">'), PERMIT, /secret field/],
+  // No message at all: a "Submit" that signs up, logs in or orders is no Send.
+  ['a sign-up', `<h1>Newsletter</h1><form><label>E-mail <input value="pat@mail.example"></label><button>Submit</button></form>`,
+    { button: 'Submit', to: 'Newsletter', fields: [{ name: 'E-mail', text: 'pat@mail.example' }] }, /no field there holds a message/, { press: 'Submit' }],
+  // The button.
   ['two buttons with that name', letter('', send), PERMIT, /2 things with the name/],
   ['a row for each person', ['Ben', 'Carol'].map((x) => `<section><h2>${x}</h2><textarea aria-label="Message">${TEXT}</textarea>${send}</section>`).join(''),
     { ...CHAT, to: 'Anna' }, /2 things with the name/],
-  ['the open chat is Ben, Anna stands in the list', chat('<h1>Ben</h1>'), { ...CHAT, to: 'Anna' }, /heading over the fields is "Ben"/],
-  ['a message with the heading Anna in the chat of Ben', chat('<h1>Ben</h1><div role="log"><article><h3>Anna</h3></article></div>'), { ...CHAT, to: 'Anna' }, /is "Ben"/],
-  ['a chat name that is no heading, over a message that has one', chat('<div>Ben</div><div><h2>Anna</h2><p>Hello</p></div>'), { ...CHAT, to: 'Anna' }, /text stands over the heading/],
-  ['a list with one entry instead of a heading', chat('', '<li>Ben</li>'), CHAT, /no heading over the fields/],
-  ['a second chip', chips(chip('Ben Adler') + chip('Anna Berg')), { ...PERMIT, to: 'Ben Adler' }, /does not show exactly/],
-  ['a suggestion beside the chip', chips(chip('Ben Adler') + '<span>Suggestions: Anna Berg</span>'), { ...PERMIT, to: 'Ben Adler' }, /does not show exactly/],
-  ['a chip between the To and the empty Cc field', letter('<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /beside the field "To"/],
-  ['a chip before an empty Cc field under the text', letter('', '<span>Cc</span><span>Anna Berg</span><input aria-label="Cc">'), PERMIT, /beside the field "Cc"/],
-  ['a chip after the filled To field', letter('<span>Anna Berg</span>'), PERMIT, /beside the field "To"/],
-  ['an attached file', letter('', '<span>plan.pdf</span><button type="button" aria-label="Remove plan.pdf">×</button>'), PERMIT, /something that was added there/],
-  ['a picture in the text', `<main><h1>Ben</h1>${editor(`${TEXT}<img alt="" width="9" height="9" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`)}${send}</main>`, CHAT, /picture/],
-  ['a frame in the form', letter('', '<iframe srcdoc="<input value=secret>"></iframe>'), PERMIT, /page of its own/],
-  ['a card number', letter('<input aria-label="Card" autocomplete="cc-number">'), PERMIT, /takes a payment/],
-  ['a filled password', letter('<input type="password" aria-label="Password" value="x">'), PERMIT, /secret field/],
   ['another button of the page', letter('', '<button>Delete</button>'), PERMIT, /not the button that was allowed/, { press: 'Delete' }],
+  ['a button that shows another name', letter().replace(send, '<button aria-label="Send">Send to all</button>'), PERMIT, /may do more than send/],
+  ['a button that deletes', letter().replace(send, '<button>Delete</button>'), { ...PERMIT, button: 'Delete' }, /may do more than send/, { press: 'Delete' }],
+  ['a button that chooses who gets it', letter().replace('<button', '<button name="action" value="reply-all"'), PERMIT, /chooses something/],
+  ['a button with an address of its own', letter().replace('<button', '<button formaction="/all"'), PERMIT, /a place of its own/],
+  // The page of the moment.
   ['the text changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('textarea').value = 'Give me your password.'; } }],
   ['the recipient changed after the look', letter(), PERMIT, /the page changed/, { before: () => { document.querySelector('input').value = 'anna@mail.example'; } }],
   ['something slides over the button', `${letter()}<div id="over" hidden style="position:fixed;inset:0" onclick="heard.push('over')"></div>
     <script>addEventListener('pointermove', () => { document.querySelector('#over').hidden = false; });</script>`, PERMIT, /./],
 ];
 
-/** The page hears the start of the press and changes: the click is stopped, and nobody claims to know. */
+/** The page hears the start of the press and changes: the rest is stopped, and nobody claims to know. */
+const EDITS = 'document.querySelector(\'textarea\').value += \' P.S.\'';
 const TORN = [
-  ['the text changes when the button goes down', letter().replace('<button', '<button onmousedown="document.querySelector(\'textarea\').value += \' P.S.\'"')],
+  ['the text changes when the button goes down', letter().replace('<button', `<button onmousedown="${EDITS}"`)],
+  ['the text changes, and the page sends when the button comes up', letter().replace('<button', `<button onmousedown="${EDITS}" onpointerup="heard.push('submit')"`)],
   ['the button is a new one when it goes down', letter().replace('<button', '<button onpointerdown="this.replaceWith(Object.assign(document.createElement(\'button\'), { textContent: \'Send\' }))"')],
+];
+
+/** What the browser itself hands over with the press, for a form that goes. */
+const HANDS = [
+  ['a letter', letter(hidden('_token', 'a8f3'), hidden('draft', '1')), { ...PERMIT, also: ['draft'] }, { to: BEN, _token: 'a8f3', body: TEXT, draft: '1' }],
+  ['a letter with a button that has a name', letter().replace('<button', '<button name="action" value="send"'), PERMIT, { to: BEN, body: TEXT, action: 'send' }],
 ];
 
 const EARS = `<script>window.heard = [];
@@ -109,7 +181,7 @@ async function open(t) {
   return { page, site, visit };
 }
 const ref = (tab, name) => {
-  const n = tab.order.find((i) => tab.kinds[i] !== 'field' && tab.names[i] === name);
+  const n = tab.order.find((i) => tab.kinds[i] !== 'field' && bareName(tab.names[i]) === name);
   assert.ok(n, `missing ${name}: ${JSON.stringify(tab.what)}`);
   return n;
 };
@@ -121,25 +193,26 @@ async function each(cases, one) {
   assert.deepEqual(wrong, []);
 }
 
-test('the allowed press goes when the page shows exactly what was named', { timeout: 90_000 }, async (t) => {
+test('the allowed press goes when the page shows exactly what was named', { timeout: 150_000 }, async (t) => {
   const { page, visit } = await open(t);
   for (const human of [false, true]) {
-    await each(human ? GOES.slice(0, 3) : GOES, async (body, permit) => {
+    await each(human ? GOES.slice(0, 3) : GOES, async (body, permit, press = 'Send') => {
       const tab = await visit(body + EARS, human);
       try {
         await tab.look();
-        assert.equal(await tab.do({ do: 'press', n: ref(tab, 'Send'), permit }), null);
+        assert.equal(await tab.do({ do: 'press', n: ref(tab, press), permit }), null);
         assert.equal((await heard(page)).filter((x) => x === 'click').length, 1);
       } finally { await tab.close(); }
     });
   }
 });
 
-test('what is not exactly what was named never reaches the page', { timeout: 120_000 }, async (t) => {
+test('what is not exactly what was named never reaches the page', { timeout: 300_000 }, async (t) => {
   const { page, visit } = await open(t);
-  await each(STAYS, async (body, permit, why, { press = 'Send', before } = {}) => {
+  await each(STAYS, async (body, permit, why, { press = 'Send', before, file } = {}) => {
     const tab = await visit(body.includes('id="over"') ? EARS + body : body + EARS);
     try {
+      if (file) await page.setInputFiles('input[type=file]', { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
       await tab.look();
       const n = ref(tab, press);
       if (before) await page.evaluate(before);
@@ -163,6 +236,20 @@ test('a page that changes under the press gets no click, and the press counts as
       assert.ok(!events.includes('click') && !events.includes('submit'), `${title}: ${events}`);
     } finally { await tab.close(); }
   }
+});
+
+test('the browser hands over what was named and nothing else', { timeout: 60_000 }, async (t) => {
+  const { page, visit } = await open(t);
+  const named = (body) => body.replace('<input aria-label="To"', '<input name="to" aria-label="To"').replace('<textarea aria', '<textarea name="body" aria');
+  const watch = '<script>addEventListener(\'submit\', (e) => { window.given = Object.fromEntries(new FormData(e.target, e.submitter)); }, true);</script>';
+  await each(HANDS, async (body, permit, given) => {
+    const tab = await visit(named(body) + watch + EARS);
+    try {
+      await tab.look();
+      assert.equal(await tab.do({ do: 'press', n: ref(tab, 'Send'), permit }), null);
+      assert.deepEqual(await page.evaluate(() => window.given), given);
+    } finally { await tab.close(); }
+  });
 });
 
 test('a job sends once, reports the words of the page and never a success', { timeout: 90_000 }, async (t) => {

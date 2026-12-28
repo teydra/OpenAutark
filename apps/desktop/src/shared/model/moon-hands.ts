@@ -135,7 +135,7 @@ export class MoonHands {
     }
   }
 
-  /** The one final press an agent allowed. The page proves it before the press and again while it arrives (moon-permit.ts); when nobody can tell whether it arrived, this throws. */
+  /** The one final press an agent allowed. The page proves it before the press and again while it arrives (moon-proof.ts); when nobody can tell whether it arrived, this throws. */
   private async once(i: number, permit: MoonPermit): Promise<null> {
     const { tab, pointer } = this;
     const why = await tab.call<string | null>('permits', i, permit);

@@ -12,6 +12,7 @@ import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { bareName, isSendName } from '../../shared/model/moon-permit.ts';
 import type { JobState } from './job-state.ts';
 
 const ROUND = Array.from({ length: 25 }, (_, i): [number, number] => [Math.cos((i / 24) * 2 * Math.PI), Math.sin((i / 24) * 2 * Math.PI)]);
@@ -57,7 +58,8 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
   }
   if (does === 'unclear') {
     const field = `enter ${c.n}`;
-    if (c.enter && !walk.again.has(field)) {
+    // A doubt about the button the agent named is not asked away by a second try: it goes back to the agent.
+    if (c.enter && !walk.again.has(field) && !(send && bareName(press.name) === bareName(send.button))) {
       walk.again.add(field);
       walk.refuse(line, `Enter in ${c.n} "${nameOf(page, c.n)}" may do something that can't be taken back: write with t and press the right button itself, or leave the field with k tab`);
       return null;
@@ -82,8 +84,13 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     walk.refuse(line, `"${String(press.press.button)}" ${money ? 'costs money' : 'can\'t be taken back'} and the JOB does not order it. Take another way${c.enter ? ' (t writes without Enter)' : ''}, or answer what you know, or stop with x`);
     return null;
   }
-  // The named button always takes the way of the permission, also when the looks call it harmless.
-  if (send && press.name === send.button) return 'once';
+  // The named button takes the way of the permission or none, also when the looks call it harmless.
+  if (send && bareName(press.name) === bareName(send.button)) {
+    if (isSendName(send.button)) return 'once';
+    walk.held += 1;
+    await walk.leave(c, press, 'Moonwalk presses only a button that does nothing but send');
+    return null;
+  }
   if (!isFinal(press.floor, said)) return 'go';
   if (send && (c.enter || c.do === 'key') && !walk.again.has('once')) {
     walk.again.add('once');

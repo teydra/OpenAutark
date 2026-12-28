@@ -257,12 +257,12 @@ export class JobState {
   // ---- handing back: a press the agent makes itself ----
 
   /** Money stays with the agent: everything is prepared, only this press is left. */
-  handOver(n: number, text = ''): void {
+  handOver(n: number, claim?: string): void {
     const { page, at } = this;
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
     const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
-    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: `${says}${text ? ` ${text}` : ''}` };
+    this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: says, claim };
   }
 
   /** What can't be taken back stays with the agent too. `why`: the permission it gave for this press does not fit the page. */

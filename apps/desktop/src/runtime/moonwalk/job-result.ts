@@ -13,7 +13,10 @@ export type MoonEndKind = 'answer' | 'pressed' | 'ready' | 'stopped' | 'limit' |
 
 export interface MoonEnd {
   end: MoonEndKind;
+  /** The program's words; for `answer` the worker's. */
   answer: string;
+  /** What the worker said beside them. The agent reads it as a quote and never as something the program saw. */
+  claim?: string;
   /** Nothing the model says after it changes this end. */
   fixed?: boolean;
   /** The piece of the page that shows the answer, and the address it stands on. */
@@ -62,7 +65,7 @@ const TITLE: Record<MoonEndKind, string> = {
 export function report(r: MoonResult): string {
   return [
     r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.\nWorker said: ${JSON.stringify(r.answer)}`
-      : `${TITLE[r.end]}: ${r.answer}`,
+      : `${TITLE[r.end]}: ${r.answer}${r.claim ? `\nWorker said: ${JSON.stringify(r.claim)}` : ''}`,
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
     r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',

@@ -41,7 +41,9 @@ class Walk extends JobState {
     try {
       await this.walk();
     } catch (error) {
-      if (error instanceof MoonRefused) {
+      if (this.end?.end === 'pressed') {
+        // The one press went out before the line broke or the job was stopped. That is what the agent has to know.
+      } else if (error instanceof MoonRefused) {
         this.held += 1;
         this.end = { end: 'stopped', fixed: true, answer: error.message };
       } else if (error instanceof Stopped) {
@@ -110,7 +112,7 @@ class Walk extends JobState {
     // A worker can answer a question or describe a draft in any language. Its words cannot
     // verify a final action, even if they quote a delivery status that really is on the page.
     const end = how === 'stop' ? 'stopped' : 'answer';
-    const answer = c.text ?? '';
+    const says = how === 'stop' ? { answer: 'The worker ended the job here.', claim: c.text } : { answer: c.text ?? '' };
     if (this.acted) {
       // It answers in the same breath as its last press: the page has to show that it took it.
       const before = this.lastFull ?? at.last;
@@ -126,7 +128,7 @@ class Walk extends JobState {
         return;
       }
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
-      this.end = { end, answer, said, shown: stands ? c.shown : null };
+      this.end = { end, ...says, said, shown: stands ? c.shown : null };
       return;
     }
     const want = bare(c.shown ?? '');
@@ -138,12 +140,12 @@ class Walk extends JobState {
     }
     const whole = on?.lines.find((l) => bare(l).includes(want));
     if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
-      this.end = { end: 'stopped', answer: `No page I saw shows this, so it is not confirmed: ${answer}`, shown: null };
+      this.end = { end: 'stopped', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null };
       return;
     }
     this.end = {
       end,
-      answer,
+      ...says,
       shown: on ? (whole ? whole.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[') : c.shown) : null,
       shownAt: on?.url ?? null,
     };
@@ -276,6 +278,7 @@ class Walk extends JobState {
     return {
       ...end,
       answer: safe(end.answer),
+      ...(end.claim ? { claim: safe(end.claim) } : {}),
       ...(end.shown ? { shown: safe(end.shown) } : {}),
       ...(end.shownAt ? { shownAt: safe(end.shownAt) } : {}),
       ...(end.said ? { said: end.said.map(safe) } : {}),

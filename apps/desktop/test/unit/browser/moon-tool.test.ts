@@ -81,16 +81,16 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
 });
 
 // A field outside a form with no messaging words: Ask needs the submit marker from s. The checks call every press `verdict`.
-async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless', send?: MoonPermit) {
+async function composer(first: string, refusal?: string, stop?: AbortController, to = '', verdict = 'harmless', send?: MoonPermit, name = 'Next') {
   const events: string[] = [];
   const draft = { n: 101, i: 1, kind: 'field', state: 'empty', name: 'Draft', what: 'Draft', how: '', to: '', enter: null };
   const view: MoonView = {
-    ...page, head: 'Notes', lines: ['[100 Next] [field 101 Draft]'], focus: draft.n,
-    things: [{ ...draft, n: 100, i: 0, name: 'Next', what: 'Next', state: '', kind: '', to }, draft],
+    ...page, head: 'Notes', lines: [`[100 ${name}] [field 101 Draft]`], focus: draft.n,
+    things: [{ ...draft, n: 100, i: 0, name, what: name, state: '', kind: '', to }, draft],
   };
   const t = toolCtx({ side: async ({ moon }) => {
     const { call } = moon!;
-    if (stop && call.op === 'do') {
+    if (stop && call.op === 'do' && (!send || call.step.do === 'press')) {
       events.push('moving');
       stop.abort();
       events.push('input returned');
@@ -192,23 +192,32 @@ test('a press that can not be taken back never leaves the preview: the draft sta
   }
 });
 
+const HELLO = { button: 'Send', to: 'Ben', fields: [{ text: 'Hello' }] };
+
 test('the one press the agent allows goes to the tab with its permission, and the result claims no delivery', async () => {
-  const send = { button: 'Next', to: 'Ben', fields: [{ text: 'Hello' }] };
-  const { inputs, permits, workers, out } = await composer('t 101 "Hello"\n100\n100\n= "Sent."', undefined, undefined, '', 'final yes', send);
+  const { inputs, permits, workers, out } = await composer('t 101 "Hello"\n100\n100\n= "Sent."', undefined, undefined, '', 'final yes', HELLO, 'Send');
   assert.deepEqual(inputs, ['type', 'press']);
-  assert.deepEqual(permits, [send]);
+  assert.deepEqual(permits, [HELLO]);
   assert.equal(workers.length, 1);
   const info = out.structured as { end: string; finalAction: string };
   assert.equal(info.end, 'pressed');
   assert.equal(info.finalAction, 'unconfirmed');
   assert.equal(out.effect?.status, 'unknown');
-  assert.match(textOf(out), /PRESSED ONCE: "Next" was pressed once\. Nobody has checked whether it worked/);
+  assert.match(textOf(out), /PRESSED ONCE: "Send" was pressed once\. Nobody has checked whether it worked/);
   assert.doesNotMatch(textOf(out), /Sent\./);
 });
 
+test('a stop while the allowed press is on its way keeps the report of that press', async () => {
+  const { inputs, permits, workers, out } = await composer('t 101 "Hello"\n100\n100', undefined, new AbortController(), '', 'final yes', HELLO, 'Send');
+  assert.deepEqual(inputs, ['type', 'press']);
+  assert.deepEqual(permits, [HELLO]);
+  assert.equal(workers.length, 1);
+  assert.equal((out.structured as { end: string }).end, 'pressed');
+  assert.match(textOf(out), /PRESSED ONCE: "Send" was pressed once, but it is not certain that the page received it/);
+});
+
 test('a refused app gate also stops the allowed press', async () => {
-  const send = { button: 'Next', to: 'Ben', fields: [{ text: 'Hello' }] };
-  const { asked, inputs, out } = await composer('t 101 "Hello"\n100\n100', 'Declined.', undefined, '', 'final yes', send);
+  const { asked, inputs, out } = await composer('t 101 "Hello"\n100\n100', 'Declined.', undefined, '', 'final yes', HELLO, 'Send');
   assert.equal(asked.length, 1);
   assert.deepEqual(inputs, ['type']);
   assert.equal((out.structured as { end: string }).end, 'stopped');
@@ -224,8 +233,18 @@ test('the press an agent allows is named before it runs, and holds no secret', a
   const secret = 'secret://sec_test';
   for (const wrong of [
     { ...send, button: secret }, { ...send, to: secret }, { ...send, toField: secret },
-    { ...send, fields: [{ text: secret }] }, { ...send, fields: [{ name: secret, text: 'Hi' }] },
+    { ...send, fields: [{ text: secret }] }, { ...send, fields: [{ name: secret, text: 'Hi' }] }, { ...send, also: [secret] },
   ]) await assert.rejects(tool.run({ job, send: wrong }, ctx), { code: 'bad_request' });
+});
+
+test('only a button that does nothing but send can be allowed', async () => {
+  const { ctx, sideCalls } = toolCtx();
+  const tool = moonTool(scriptBrowser().browser, new Places());
+  for (const button of ['Next', 'OK', 'Delete', 'Löschen', 'Pay now', 'Send money', 'Send to all', 'Send and archive', 'Log out', 'Publish']) {
+    await assert.rejects(tool.run({ job, send: { button, to: 'Ben', fields: [{ text: 'Hi' }] } }, ctx),
+      { code: 'bad_request', message: /presses only a button that does nothing but send/ }, button);
+  }
+  assert.deepEqual(sideCalls, []);
 });
 
 test('the preview leaves the clipboard alone, including copy and cut in the agent tab', async () => {

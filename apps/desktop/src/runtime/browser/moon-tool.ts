@@ -4,7 +4,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
-import type { MoonPermit } from '../../shared/model/moon-permit.ts';
+import { isSendName, type MoonPermit } from '../../shared/model/moon-permit.ts';
 import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
 import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
@@ -32,11 +32,14 @@ function safe(ctx: ToolContext, value: string): string {
 function start(args: Job, ctx: ToolContext): string | undefined {
   if (!args.job.trim()) throw new WorkforceError('bad_request', 'Give Moonwalk a job in words.');
   const { send } = args;
-  const sent = send ? [send.button, send.to, send.toField ?? '', ...send.fields.flatMap((f) => [f.name ?? '', f.text])] : [];
+  const sent = send ? [send.button, send.to, send.toField ?? '', ...send.fields.flatMap((f) => [f.name ?? '', f.text]), ...(send.also ?? [])] : [];
   for (const input of [args.job, args.url ?? '', ...sent]) {
     if (/secret:\/\//i.test(input) || safe(ctx, input) !== input) {
       throw new WorkforceError('bad_request', 'Give the job, the web address and what to send without secrets or private links.');
     }
+  }
+  if (send && !isSendName(send.button)) {
+    throw new WorkforceError('bad_request', `Moonwalk presses only a button that does nothing but send, such as Send, Submit or Absenden. "${send.button}" stays with you: leave send out, and it prepares everything up to that press.`);
   }
   if (args.url === undefined) return undefined;
   let url: URL;
@@ -94,7 +97,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         human: { type: 'boolean', description: 'Move the pointer and type at a human pace.' },
         send: {
           type: 'object',
-          description: 'One final press I allow, such as Send; the job orders it in words too. It goes at most once, and only when the page shows exactly this button, this recipient and these filled fields. Otherwise it is left to me with the reason. Afterwards I check myself whether it worked. Not for payments or attached files.',
+          description: 'One final press I allow, on a button that does nothing but send; the job orders it in words too. It goes at most once, and only when the page shows this button, this recipient and these filled fields and nothing else I did not name. Otherwise it is left to me with the reason. Afterwards I check myself whether it worked. Not for payments, attached files or replies with a quote.',
           properties: {
             button: { type: 'string', minLength: 1, maxLength: 200, description: 'The button\'s name as the page shows it.' },
             to: { type: 'string', minLength: 1, maxLength: 400, description: 'The recipient as the page shows it: the address in its field, or the name over the open chat.' },
@@ -107,6 +110,10 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
                 properties: { name: { type: 'string', minLength: 1, maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 4000 } },
                 required: ['text'], additionalProperties: false,
               },
+            },
+            also: {
+              type: 'array', maxItems: 30, items: { type: 'string', minLength: 1, maxLength: 300 },
+              description: 'Only what I have seen there and accept: other words that stand in the form, whole, or the name of a hidden field. A reason that came back names them.',
             },
           },
           required: ['button', 'to', 'fields'], additionalProperties: false,
@@ -151,15 +158,16 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
           }, bill),
         });
         // A driver interrupted mid-command can report a closed tab before the loop sees Stop.
-        if (ctx.signal.aborted) {
+        if (ctx.signal.aborted && result.end !== 'pressed') {
           result.end = 'stopped';
+          result.claim = undefined;
           result.answer = 'The job was stopped. An interrupted step may have reached the page. Check the tab before retrying.';
         }
         const { end, ms, calls, checks } = result;
         const { costUsd: dollars = 0, basis } = combineCosts(prices);
         const timing = PLACE_NAMES[place] + ' · ' + ms + ' ms · $' + dollars + ' in priced calls (' + basis + ')';
         return {
-          ...text([timing, UNTRUSTED, safe(ctx, report({ ...result, answer: safe(ctx, result.answer) }))].join('\n')),
+          ...text([timing, UNTRUSTED, safe(ctx, report({ ...result, answer: safe(ctx, result.answer), claim: result.claim && safe(ctx, result.claim) }))].join('\n')),
           structured: { end, ms, dollars, calls, checks, finalAction: 'unconfirmed' },
           // The preview has no delivery receipt. Never promote an answer into one in the journal.
           effect: { status: 'unknown' },
