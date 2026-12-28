@@ -116,7 +116,7 @@ function Overlays() {
 function DesktopShell({ bare }: { bare: boolean }) {
   const prefs = preferences.value;
   const held = inHome() && !termsKnown.value; // the terms come before the first question, so it waits until they are read
-  const sidebarShown = (bare ? route.value.view === 'settings' && !held && !beforeUser() : prefs.sidebarOpen && !firstRunActive()) && !fullWidth(route.value) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
+  const sidebarShown = (bare ? route.value.view === 'settings' && !isMobile.value && !held && !beforeUser() : prefs.sidebarOpen && !firstRunActive()) && !fullWidth(route.value) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));

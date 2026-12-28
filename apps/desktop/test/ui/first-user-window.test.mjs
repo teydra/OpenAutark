@@ -231,7 +231,26 @@ test('the first start asks for the user, then shows the menu without a company',
     assert.equal(await pages.getByText('Agents', { exact: true }).count(), 0, 'nothing of a company to set');
     assert.equal(await page.locator('.rail').count(), 0);
     await shoot('5-settings');
-    await button('Back to workspace').click();
+    await button('Back to your menu').click();
+    await menu();
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('in a narrow window the settings are one column: the list, a page, and each Back to where it says', async (test) => {
+    const { page, errors, item, button, menu, alone, shoot } = await start(test, { mine: alex, name: 'Alex Berger', width: 420, height: 720 });
+    await menu();
+    await item(/Settings/).click();
+    const pages = page.getByRole('navigation', { name: 'Settings pages' });
+    await pages.waitFor({ timeout: 10_000 });
+    await alone('the list');
+    await shoot('8-narrow-settings');
+    await pages.getByRole('button', { name: 'General' }).click();
+    await button('All settings').waitFor({ timeout: 10_000 });
+    assert.equal(await pages.count(), 0, 'the page has the window to itself');
+    await alone('a page');
+    await button('All settings').click();
+    await pages.waitFor({ timeout: 10_000 });
+    await button('Back to your menu').click();
     await menu();
     assert.deepEqual(errors, []);
   });

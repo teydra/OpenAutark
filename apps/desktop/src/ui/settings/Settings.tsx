@@ -12,7 +12,7 @@ import type { ModelUse } from '../../shared/model/models-uses.ts';
 import { useEffect, useRef } from 'preact/hooks';
 import { Boundary } from '../blocks/Boundary.tsx';
 import { Header } from '../lib/header.tsx';
-import { closeSettings, route, type SettingsPage } from '../lib/router.ts';
+import { closeSettings, navigate, route, type SettingsPage } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { isMobile } from '../lib/store.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
@@ -34,7 +34,7 @@ import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
 import { clearSearchMarks, markSearch } from './search-marks.ts';
 import { resolveVisibleSection } from './sections.ts';
-import { leftSettings, settingsSearch } from './SettingsNav.tsx';
+import { HOME_BACK, leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
 import { SpendGroup } from './SpendGroup.tsx';
@@ -108,7 +108,8 @@ export function settingsSectionTitle(section: string | undefined): string {
   return resolveVisibleSection(section, can).title;
 }
 
-export function Settings() {
+/** `home`: the window of a user without a company. It has no pane for a file and, while it is narrow, no phone frame with a Back. */
+export function Settings({ home = false }: { home?: boolean }) {
   const current = route.value;
   const info = resolveVisibleSection(current.view === 'settings' ? current.section : undefined, can);
   const Content = CONTENT[info.id];
@@ -138,9 +139,10 @@ export function Settings() {
   }, [search, info.id]);
   return (
     <div class="settings-view">
-      {!isMobile.value && <Header zone="main" class="settings-top" title={info.title}
-        lead={{ id: 'back', icon: 'arrow-left', label: 'Back to workspace', onClick: closeSettings }}
-        near={can('system.root') ? [{ id: 'open-file', icon: info.file.path.includes('.') ? 'file' : 'folder', label: info.file.label, onClick: () => void openInTab(info.file.path, info.file.base), contextMenu: () => [{ items: [{ label: 'Open with system', onSelect: () => void openInData(info.file.path, info.file.base) }] }] }] : []} />}
+      {(!isMobile.value || home) && <Header zone="main" class="settings-top" title={info.title}
+        lead={home && isMobile.value ? { id: 'back', icon: 'arrow-left', label: 'All settings', onClick: () => navigate({ view: 'settings' }, { replace: true }) }
+          : { id: 'back', icon: 'arrow-left', label: home ? HOME_BACK : 'Back to workspace', onClick: closeSettings }}
+        near={can('system.root') ? [{ id: 'open-file', icon: info.file.path.includes('.') ? 'file' : 'folder', label: info.file.label, onClick: () => void (home ? openInData : openInTab)(info.file.path, info.file.base), contextMenu: () => [{ items: [{ label: 'Open with system', onSelect: () => void openInData(info.file.path, info.file.base) }] }] }] : []} />}
       <div class="settings-body" ref={body}>
         <div class="settings-content" data-section={info.id}>
           <Boundary key={info.id}><Content /></Boundary>
