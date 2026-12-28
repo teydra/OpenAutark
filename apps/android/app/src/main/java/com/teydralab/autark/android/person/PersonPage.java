@@ -47,6 +47,8 @@ public final class PersonPage {
         void digits(boolean shown);
         /** The page of a phone without a company: {name?} of the person who uses it. Null: the page is a company's. */
         Map<String, Object> home();
+        /** My ID confirms that this home belongs to a linked user. */
+        default void linkedUser() {}
         /** Sets up the person who uses this phone, on such a page alone. Null: done. Otherwise why not. */
         String newUser(String name, String picture);
     }
@@ -283,6 +285,7 @@ public final class PersonPage {
         if (!(answer instanceof Map) || !((Map<?, ?>) answer).containsKey("is")) return answer;
         Map<String, Object> home = here.home();
         if (home == null) return answer;
+        if ("in".equals(((Map<?, ?>) answer).get("is"))) here.linkedUser();
         Map<String, Object> all = new LinkedHashMap<>();
         for (Map.Entry<?, ?> one : ((Map<?, ?>) answer).entrySet()) all.put((String) one.getKey(), one.getValue());
         all.put("home", home);

@@ -215,7 +215,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         PairScreens.feedback(() -> feedbackKeys(true));
         PairScreens.again(() -> CompanyOffers.last(this));
-        PairScreens.own(adding -> home == null ? PhonePc.offer(this, adding) : null, () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
+        PairScreens.own(this::ownOffer, () -> PhonePc.ask(this, PairScreens::alone)); // 23.12.2026: a company without a PC
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         // task_7h78g0xj: a Forget the ended process left half done ends now; page storage it could not prove empty is wiped
@@ -634,10 +634,21 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** A phone without a company: the person's page where it is switched on and stands, else the pairing levels. */
     private void showStart(String code) {
         if (home == null || !HomeRule.opens(companies.size(), companies.screen(), HomePage.silent())) { showPair(code, false); return; }
-        selectUser(home.lastUser());
-        home.enter(false, false);
+        if (atHome()) leaveWeb();
+        selectUser(home.enter(false, code));
         openHome(code);
     }
+
+    /** Without the picker, an existing local company can still reopen for its own founder.
+     *  Never create a new company from a silent page's unconfirmed user. */
+    private String ownOffer(boolean adding) {
+        if (home == null) return PhonePc.offer(this, adding);
+        if (!HomePage.silent()) return null;
+        String action = PhonePc.creation(this, Start.selected());
+        return "Open company on this phone".equals(action) || "Continue setup".equals(action) ? action : null;
+    }
+
+    static int selectedUser() { return Start.selected(); }
 
     private void selectUser(int slot) {
         if (home == null) return;
@@ -681,15 +692,19 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         selectUser(slot);
         openHome(null);
     }
-    @Override public void doneFromHome() {
+    @Override public boolean hasCompany(int slot) { return companies.firstFor(slot) != null; }
+    @Override public void doneFromHome(boolean chosen) {
+        String target = chosen ? companies.firstFor(Start.selected()) : null;
+        if (target != null) { switchTo(target); return; }
         PhoneConnection.Paired previous = companies.current();
         if (previous != null) open(previous);
-        else { home.enter(false, false); openHome(null); }
+        else showStart(null);
     }
     @Override public void newCompanyFromHome(int slot, String name, String company) {
         PhonePc.ask(this, () -> {
             if (!atHome() || Start.selected() != slot) return;
             if (!PhonePc.prepare(this, slot, name, company)) { told("Could not start a company on this phone."); return; }
+            home.startedCompany();
             pairFromHome(null);
             PairScreens.alone();
         });
@@ -1230,7 +1245,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (companies.screen() != null) told("Another company is added on the phone's own screen.");
         else if (parked && joined == null) unpark();
         else if (home != null && !HomePage.silent()) {
-            home.enter(true, true);
+            leaveWeb();
+            selectUser(home.enter(true, null));
             openHome(null);
         } else showPair(null, true);
     }

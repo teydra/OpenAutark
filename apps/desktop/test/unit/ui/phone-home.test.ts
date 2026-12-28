@@ -4,7 +4,7 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askCompany, askLook, callHome, followHome, homeLook, phoneHome, phoneLink, readLook } from '../../../src/ui/onboarding/phone-home.ts';
+import { askCompany, askLook, callHome, followHome, homeLook, phoneHome, phoneLink, phoneStage, readLook } from '../../../src/ui/onboarding/phone-home.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 
 interface Asked { t: string; id: string; call: string; params?: Record<string, unknown> }
@@ -89,4 +89,31 @@ test('only native user slots are selectable and setup starts with the selected u
   assert.equal(look.creation, 'New company');
   assert.equal(readLook({ users: [], begin: 'newCompany', own: true }).creation, undefined);
   assert.equal(readLook({ users: [], begin: 'newCompany' }).begin, undefined);
+});
+
+test('one picker on first launch, relaunch with a user, and +; pending setup follows proof, never a company link', () => {
+  const first = { accepted: 1000000, users: [], slot: 0, picking: true };
+  const existing = { ...first, users: [{ slot: 0, name: 'Jo' }] };
+  assert.equal(phoneStage(readLook({ ...first, accepted: 0 }), 'who', false), 'terms');
+  assert.equal(phoneStage(readLook(first), 'who', false), 'who');
+  assert.equal(phoneStage(readLook(existing), 'home', false), 'who');
+  assert.equal(phoneStage(readLook({ ...existing, adding: true, accepted: 0 }), 'home', false), 'who');
+  const draft = { ...existing, slot: 1, picking: false, creating: true, begin: 'connect' };
+  assert.equal(phoneStage(readLook({ ...draft, accepted: 0 }), 'who', false), 'terms');
+  assert.equal(phoneStage(readLook(draft), 'who', false), 'connect');
+  assert.equal(phoneStage(readLook(draft), 'connect', false), 'connect');
+  assert.equal(phoneStage(readLook(draft), 'home', false), 'company');
+  assert.equal(phoneStage(readLook(draft), 'home', true), 'home');
+  assert.equal(phoneStage(readLook({ ...draft, creating: false }), 'home', false), 'home');
+  assert.equal(phoneStage(readLook({ ...draft, begin: 'new' }), 'who', false), 'create');
+});
+
+test('a document switching users never draws the other slot from an empty acknowledgement', async () => {
+  const phone = app();
+  const original = readLook({ users: [], picking: true, accepted: 1, slot: 0 });
+  homeLook.value = original;
+  const choosing = askLook('choose', { begin: 'connect' });
+  phone.say({ t: 'home', id: phone.asked()[0]!.id, result: {} });
+  await choosing;
+  assert.equal(homeLook.value, original);
 });

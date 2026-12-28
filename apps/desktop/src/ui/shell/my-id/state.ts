@@ -138,6 +138,15 @@ export const requestLeft = (): 'failed' | 'again' | undefined => {
   const now = leave.value;
   return now && now !== 'asked' && (openRequest(myId.value) || hasLeft()) ? now : undefined; // or its own answer is still out
 };
+/** Changing phone users tears down this page and its My ID service. Wait for cancellation
+ *  before releasing the slot; proof racing Back wins. */
+export async function cancelPhoneJoin(): Promise<boolean> {
+  if (myId.peek()?.joining?.proved) return false;
+  if (!press.done) press.left = true;
+  const next = await change(() => inTime(askMyId('myId.cancel')));
+  return !!next && !next.joining?.proved && next.is !== 'in';
+}
+
 /** Back out of the view of an own request: ends it, also one that is only on its way. One that is proved goes on. */
 export function leaveRequest(): void {
   const { joining, home } = myId.peek() ?? {};

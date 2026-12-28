@@ -4,9 +4,8 @@
 // Owns: these screens' order, the phone's Back in them, and when the app hears that the page is there. Never: rpc, storage, a
 // service worker, what the cards do (HomeCards.tsx, PhoneHomeMenu.tsx).
 
-import { signal } from '@preact/signals';
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { TERMS_VERSION } from '../../shared/model/terms.ts';
 import { Boundary } from '../blocks/Boundary.tsx';
 import { backLayerOpen, closeBackLayer } from '../lib/back-layers.ts';
@@ -17,53 +16,58 @@ import { setPhoneUsage, usePhoneUsage } from '../lib/phone-usage.ts';
 import { dismissToast, toastError, toasts } from '../lib/toasts.ts';
 import { Button, IconButton, Spinner } from '../lib/ui.tsx';
 import '../pwa/back.ts';
-import { askAgain, myId } from '../shell/my-id/state.ts';
-import { CreateCard, DeviceCard, WhoCard } from './HomeCards.tsx';
-import { backFromConnect, homeNow, pressHome, useHome } from './home.ts';
+import { askAgain, cancelPhoneJoin, myId } from '../shell/my-id/state.ts';
+import { CreateCard, DeviceCard } from './HomeCards.tsx';
+import { homeNow, useHome } from './home.ts';
 import { Card, Choice } from './parts.tsx';
-import { askCompany, askLook, callHome, followHome, homeLook, phoneLink } from './phone-home.ts';
+import { askCompany, askLook, callHome, followHome, homeLook, phoneLink, phoneStage } from './phone-home.ts';
 import { PhoneHomeMenu } from './PhoneHomeMenu.tsx';
 import { TermsWords } from './TermsCard.tsx';
 
 /** The menu's own step back, while it stands. */
 const step: { current: (() => boolean) | undefined } = { current: undefined };
 
-// A link can lead to setup, never to the native confirmation by itself.
-const panel = signal<'users' | 'company' | 'menu' | undefined>(undefined);
-const creating = signal(false);
-const done = () => { void callHome('done').catch((error) => toastError(error, 'Could not go back')); };
-const users = (company = false) => { creating.value = company; panel.value = 'users'; };
-const accepted = (): boolean => (homeLook.value?.accepted ?? 0) >= TERMS_VERSION;
+// Navigation belongs to the native page so it survives a process restart. A pending
+// action never overrides an actual saved user, a proved join, or a link to a company.
+const screen = (stage = homeNow()) => phoneStage(homeLook.value, stage, phoneLink.value);
 
+const done = () => { void callHome('done').catch((error) => toastError(error, 'Could not go back')); };
+const navigate = (call: 'pick' | 'menu' | 'setup', creating = false) => {
+  void askLook(call, { creating }).catch((error) => toastError(error, 'Could not continue'));
+};
+const users = (creating = false) => navigate('pick', creating);
+
+let cancelling = false;
 /** The phone's Back: one step in here; false: the app goes to the background. */
 export function homeBack(): boolean {
   if (backLayerOpen()) { closeBackLayer(); return true; }
-  if (panel.value === 'users') {
-    if (creating.value) creating.value = false;
-    else if (homeLook.value?.picking || (homeLook.value?.adding && homeNow() !== 'home')) done();
-    else panel.value = 'menu';
-    return true;
-  }
-  if (panel.value === 'company') { creating.value = false; panel.value = 'menu'; return true; }
-  if (!accepted()) {
-    if (!homeLook.value?.adding) return false;
-    done();
-    return true;
-  }
-  switch (homeNow()) {
-    case 'create': pressHome('who'); return true;
-    case 'connect': backFromConnect(); return true;
+  const look = homeLook.value;
+  if (!look) return false;
+  switch (screen()) {
+    case 'who':
+      if (look.creating) users();
+      else if (look.returnMenu) navigate('menu');
+      else if (look.adding) done();
+      else return false;
+      return true;
+    case 'company': navigate('menu'); return true;
     case 'home':
       if (step.current?.()) return true;
-      if (!homeLook.value?.adding) return false;
+      if (!look.adding) return false;
       done();
       return true;
-    case 'who':
-      if (creating.value) { creating.value = false; return true; }
-      if (!homeLook.value?.adding && !homeLook.value?.users?.length) return false;
-      users();
+    case 'connect':
+      if (!cancelling) {
+        cancelling = true;
+        cancelPhoneJoin().then((left) => { if (left) users(look.creating); })
+          .catch((error) => toastError(error, 'Could not cancel. Try again.'))
+          .finally(() => { cancelling = false; });
+      }
       return true;
-    default: return false;
+    default:
+      if (look.picking) return false;
+      users(look.creating);
+      return true;
   }
 }
 
@@ -78,45 +82,25 @@ export function startPhoneHome(): void {
 
 function PhoneHome() {
   const look = homeLook.value;
-  const stage = useHome();
+  const stage = screen(useHome());
   const link = phoneLink.value;
-  const led = useRef(false); // the link leads to the name once; Back from there stays Back
   useEffect(() => { void askLook('look').catch(() => undefined); }, []); // unanswered: the app shows its own screen
   useEffect(() => {
     if (!look) return undefined;
     const frame = requestAnimationFrame(() => { void callHome('ready').catch(() => undefined); });
     return () => cancelAnimationFrame(frame);
   }, [!look]);
-  const on = accepted();
-  const started = useRef(false);
   useEffect(() => {
-    if (!look || started.current) return;
-    started.current = true;
-    if (look.picking) users();
-    else {
-      creating.value = !!look.creating;
-      if (look.begin) pressHome(look.begin === 'new' ? 'create' : 'connect');
-    }
-  }, [look]);
-  const linked = myId.value?.is === 'in';
-  useEffect(() => {
-    if (stage !== 'home' || !look || panel.peek() === 'users') return;
-    if (linked) void callHome('linked').catch(() => undefined);
-    if (creating.peek() && !link) panel.value = 'company';
-  }, [stage, linked, !!look]);
-  useEffect(() => {
-    if (!on || !link) return;
-    if (stage === 'who' && !led.current) { led.current = true; pressHome('create'); }
-    if (stage === 'home') void askCompany().catch((error) => toastError(error, 'Could not open the company'));
-  }, [on, link, stage]);
+    if (link && stage === 'home') void askCompany().catch((error) => toastError(error, 'Could not open the company'));
+  }, [link, stage]);
 
   return (
-    <div class="mobile-shell" data-phone-home={!look ? 'waiting' : on ? stage : 'terms'}>
+    <div class="mobile-shell" data-phone-home={stage}>
       <Notes />
       <main class="first-run-view">
         <div class="first-run-scroll">
           <div class="first-run-column">
-            {!look ? <Wait /> : panel.value === 'users' || (look.picking && !panel.value) ? <Users /> : !on ? <Terms /> : <Stage />}
+            <Stage stage={stage} />
           </div>
         </div>
       </main>
@@ -128,20 +112,16 @@ function PhoneHome() {
 
 const Wait = () => <div class="first-run-hold"><Spinner /></div>;
 
-function Stage() {
-  const stage = homeNow();
+function Stage({ stage }: { stage: ReturnType<typeof screen> }) {
   const look = homeLook.value;
   const state = myId.value;
-  if (stage === 'home' && panel.value === 'company') return <Company />;
-  if (stage === 'who') return <>
-    <WhoCard />
-    {look?.users?.length ? <Button variant="secondary" onClick={() => users()}>Choose a user</Button> : null}
-    {look?.creation && !creating.value && !phoneLink.value && <Button variant="secondary" onClick={() => { creating.value = true; }}>New company</Button>}
-    {creating.value && <p class="first-run-note">Choose a user above to set up your new company.</p>}
-  </>;
-  if (stage === 'create') return <CreateCard note={phoneLink.value ? 'First your name, then the company.' : undefined} />;
-  if (stage === 'connect' && state) return <DeviceCard state={state} />;
-  if (stage === 'home' && look) return <PhoneHomeMenu look={look} step={step} choose={() => users()} create={() => { panel.value = 'company'; }} />;
+  if (!look) return <Wait />;
+  if (stage === 'who') return <Users />;
+  if (stage === 'terms') return <Terms />;
+  if (stage === 'company') return <Company />;
+  if (stage === 'create') return <CreateCard onBack={homeBack} note={phoneLink.value ? 'First your name, then the company.' : undefined} />;
+  if (stage === 'connect' && state) return <DeviceCard state={state} onBack={homeBack} />;
+  if (stage === 'home') return <PhoneHomeMenu look={look} step={step} choose={() => users()} create={() => navigate('setup')} />;
   return <Unknown failed={stage === 'away'} />;
 }
 
@@ -171,18 +151,17 @@ function Users() {
   const choose = (params: { slot: number } | { begin: 'new' | 'connect' }) => {
     if (busy) return;
     setBusy(true);
-    callHome('choose', { ...params, creating: creating.value }).catch((error) => {
-      setBusy(false);
+    askLook('choose', params).catch((error) => {
       toastError(error, 'Could not open this user');
-    });
+    }).finally(() => setBusy(false));
   };
-  return <Card id="phone-users" title={creating.value ? 'Who is the new company for?' : 'Who uses this device?'}
-    actions={<Button variant="secondary" onClick={homeBack}>Back</Button>}>
+  return <Card id="phone-users" title={look.creating ? 'Who is the new company for?' : 'Who uses this device?'}
+    actions={look.adding || look.creating || look.returnMenu ? <Button variant="secondary" onClick={homeBack}>Back</Button> : null}>
     <div class="first-run-choices">
       {look.users?.map(({ name, slot }) => <Choice key={slot} title={name} text={`User ${slot + 1} on this phone`} onClick={() => choose({ slot })} />)}
       <Choice primary title="Create a new user" text="Start with a name." onClick={() => choose({ begin: 'new' })} />
       <Choice title="Connect with My ID" text="Use the same user as on your other device." onClick={() => choose({ begin: 'connect' })} />
-      {!creating.value && look.creation === 'New company' && <Choice title="New company" text="Choose its user first." onClick={() => users(true)} />}
+      {!look.creating && !phoneLink.value && look.creation === 'New company' && <Choice title="New company" text="Choose its user first." onClick={() => users(true)} />}
     </div>
   </Card>;
 }
@@ -199,7 +178,7 @@ function Company() {
   }, [look.name]);
   const ask = () => {
     setBusy(true);
-    callHome('newCompany', { name: look.name, company: company.trim() })
+    callHome('newCompany', { name: look.name, company: fresh ? company.trim() : '' })
       .catch((error) => toastError(error, 'Could not start'))
       .finally(() => setBusy(false));
   };

@@ -45,6 +45,7 @@ final class MyIdScreen implements PersonPage.Here, Timers {
     MyIdScreen(MainActivity activity, HomePage home) { this.activity = activity; this.home = home; }
 
     @Override public Map<String, Object> home() { return home == null ? null : home.person(); }
+    @Override public void linkedUser() { if (home != null) home.linkedUser(); }
     @Override public String newUser(String name, String picture) { return home.newUser(name, picture); }
 
     void open(WebView view, Consumer<String> send, Runnable status) {

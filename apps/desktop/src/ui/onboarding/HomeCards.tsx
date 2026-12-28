@@ -68,7 +68,7 @@ export function WhoCard() {
 }
 
 /** `note`: what comes after it, where that is not the menu. */
-export function CreateCard(props: { note?: string }) {
+export function CreateCard(props: { note?: string; onBack?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const reading = photoReading.value; // a user saved now would go without the picture
@@ -86,7 +86,7 @@ export function CreateCard(props: { note?: string }) {
     <Card id="first-run-create" title="Create a new user" busy={busy}
       status={<StatusLine text={failed ? 'Could not save. Try again.' : ''} tone={failed ? 'error' : undefined} />}
       actions={<>
-        <Button variant="secondary" disabled={busy} onClick={() => pressHome('who')}>Back</Button>
+        <Button variant="secondary" disabled={busy} onClick={props.onBack ?? (() => pressHome('who'))}>Back</Button>
         <Button variant="primary" busy={busy} disabled={!ready || reading} onClick={create}>Create user</Button>
       </>}>
       <label class="first-run-field">
@@ -102,14 +102,14 @@ export function CreateCard(props: { note?: string }) {
   );
 }
 
-export function DeviceCard(props: { state: MyId }) {
+export function DeviceCard(props: { state: MyId; onBack?: () => void }) {
   const body = useRef<HTMLDivElement>(null);
   const { joining } = props.state;
   const step = joining && `${joining.stop ?? ''}:${joining.digits ?? ''}:${joining.proved ?? ''}`;
   useEffect(() => { body.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true }); }, [step]);
   return (
     <Card id="first-run-device" title="Connect to my other device" actions={null}>
-      <div ref={body} class="my-id-view home-connect"><ConnectView state={props.state} onBack={backFromConnect} /></div>
+      <div ref={body} class="my-id-view home-connect"><ConnectView state={props.state} onBack={props.onBack ?? backFromConnect} /></div>
     </Card>
   );
 }

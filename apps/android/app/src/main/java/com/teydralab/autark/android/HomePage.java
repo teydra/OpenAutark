@@ -41,7 +41,8 @@ final class HomePage {
         /** A company on this phone itself: the question first, then the pairing levels while it is made. */
         void newCompanyFromHome(int slot, String name, String company);
         void chooseFromHome(int slot);
-        void doneFromHome();
+        void doneFromHome(boolean chosen);
+        boolean hasCompany(int slot);
         /** The app's own feedback form over the page. */
         void feedbackFromHome();
     }
@@ -54,7 +55,8 @@ final class HomePage {
     private final Runnable late = this::late;
     private FirstUser user;
     private final SharedPreferences people;
-    private boolean adding, picking, creating;
+    private boolean adding, picking, creating, returnMenu;
+    private int previous;
     private String begin;
     /** The terms the person accepted, read once and after each change. */
     private int accepted;
@@ -73,35 +75,107 @@ final class HomePage {
 
     private static FirstUser user(Context app, int slot) { return FirstUser.in(new File(Start.folder(app, slot), FirstUser.FOLDER)); }
 
-    /** Only the native home may pick a different My ID. Never reuse a former user's directory for a new one. */
-    void enter(boolean adding, boolean picking) {
+    /** A normal start asks who, even after a saved choice. Only an unfinished action reopens
+     *  that exact slot. Paired phones call this on +, not on their way into the company. */
+    int enter(boolean adding, String link) {
         this.adding = adding;
-        this.picking = picking;
-        creating = false;
-        begin = null;
+        code = link;
+        int current = adding ? Start.selected() : people.getInt("selected", 0);
+        int slot = people.getInt("pending", current);
+        previous = people.getInt("previous", current);
+        begin = people.getString("begin", null);
+        creating = people.getBoolean("creating", false);
+        picking = !people.contains("pending") || people.getBoolean("picking", false);
+        returnMenu = false;
+        if (link != null) {
+            // A company link is never consent to start a new company.
+            creating = false;
+            if (picking && !known(current) && people.getInt("last", 0) == 0) {
+                slot = 0;
+                begin = "new";
+                picking = false;
+            }
+            remember(people.edit(), slot).apply();
+        }
+        return slot;
     }
-
-    int lastUser() { return people.getInt("selected", 0); }
 
     void selected() {
         user = user(app, Start.selected());
         accepted = user.terms();
     }
 
-    private void choose(JSONObject in, Consumer<JSONObject> answer, String id) {
+    private boolean known(int slot) {
+        return user(app, slot).shown() != null || people.getBoolean("linked" + slot, false) || host.hasCompany(slot);
+    }
+
+    /** Navigation and its owner are one preferences transaction. The saved user is independent
+     *  of the folder where a name or a My ID proof is still being collected. */
+    private SharedPreferences.Editor remember(SharedPreferences.Editor edit, int slot) {
+        if (begin == null && !creating)
+            return edit.remove("pending").remove("begin").remove("previous").remove("creating").remove("picking");
+        return edit.putInt("pending", slot).putString("begin", begin).putInt("previous", previous)
+            .putBoolean("creating", creating).putBoolean("picking", picking);
+    }
+
+    private void savedUser(SharedPreferences.Editor edit) {
+        begin = null;
+        int slot = Start.selected();
+        remember(edit.putInt("selected", slot).remove("spare"), slot).apply();
+    }
+
+    /** Only an actual My ID answer can establish a linked user, even before the name arrives. */
+    void linkedUser() {
+        int slot = Start.selected();
+        String key = "linked" + slot;
+        if (!picking && begin != null) savedUser(people.edit().putBoolean(key, true));
+        else if (!people.getBoolean(key, false)) people.edit().putBoolean(key, true).apply();
+    }
+
+    private void navigate(String call, JSONObject in, Consumer<JSONObject> answer, String id) {
+        int slot = Start.selected();
         int last = people.getInt("last", 0);
-        int slot = in.optInt("slot", -1);
-        String action = in.optString("begin", "");
-        if (slot == -1 && ("new".equals(action) || "connect".equals(action))) {
-            slot = last + 1;
-            if (!people.edit().putInt("last", slot).commit()) { end(answer, id, "error", "Could not save this user."); return; }
-        } else if (slot < 0 || slot > last || !action.isEmpty()) { end(answer, id, "error", HomeRule.NOT_HERE); return; }
-        if (!people.edit().putInt("selected", slot).commit()) { end(answer, id, "error", "Could not select this user."); return; }
-        begin = action;
-        creating = in.optBoolean("creating");
-        picking = false;
-        end(answer, id, "result", new JSONObject());
-        host.chooseFromHome(slot);
+        SharedPreferences.Editor edit = people.edit();
+        if ("choose".equals(call)) {
+            int chosen = in.optInt("slot", -1);
+            String action = in.optString("begin", "");
+            if (!picking) { end(answer, id, "error", HomeRule.NOT_HERE); return; }
+            if (chosen == -1 && ("new".equals(action) || "connect".equals(action))) {
+                previous = slot;
+                slot = people.getInt("spare", last == 0 && !known(0) ? 0 : last + 1);
+                if (known(slot)) slot = last + 1;
+                edit.putInt("last", Math.max(last, slot)).remove("spare");
+                begin = action;
+            } else if (chosen >= 0 && chosen <= last && action.isEmpty() && known(chosen)) {
+                slot = chosen;
+                edit.putInt("selected", slot);
+                begin = null;
+            } else { end(answer, id, "error", HomeRule.NOT_HERE); return; }
+            picking = false;
+        } else if ("pick".equals(call)) {
+            if (begin != null) {
+                if (!known(slot)) edit.putInt("spare", slot);
+                slot = previous;
+                begin = null;
+            } else if (!picking) returnMenu = true;
+            picking = true;
+            creating = in.optBoolean("creating") && code == null;
+        } else {
+            if (!known(slot)) { end(answer, id, "error", HomeRule.NOT_HERE); return; }
+            picking = false;
+            creating = "setup".equals(call) && code == null;
+        }
+        if (!remember(edit, slot).commit()) { end(answer, id, "error", "Could not save your choice."); return; }
+        if (slot == Start.selected()) look(answer, id);
+        else {
+            end(answer, id, "result", new JSONObject()); // a fresh page reads the new slot
+            host.chooseFromHome(slot);
+        }
+    }
+
+    void startedCompany() {
+        creating = false;
+        remember(people.edit(), Start.selected()).apply();
     }
 
     /** On My ID's thread, with or without a page: the person as another of their devices says them (FirstUser.adopt). A phone that has companies
@@ -132,7 +206,12 @@ final class HomePage {
     }
 
     /** Null: saved. */
-    String newUser(String name, String picture) { return person() == null ? HomeRule.NOT_HERE : saved(() -> user.begin(name, picture)); }
+    String newUser(String name, String picture) {
+        if (person() == null || picking || !"new".equals(begin)) return HomeRule.NOT_HERE;
+        String no = saved(() -> user.begin(name, picture));
+        if (no == null) savedUser(people.edit());
+        return no;
+    }
 
     private String saved(Runnable step) {
         String no = FirstUser.tried(step);
@@ -217,10 +296,6 @@ final class HomePage {
                 host.pairFromHome(waits);
                 break;
             }
-            case "linked":
-                people.edit().putBoolean("linked" + Start.selected(), true).apply();
-                end(answer, id, "result", new JSONObject());
-                break;
             case "look": look(answer, id); break;
             case "accept": {
                 int version = params(in).optInt("version");
@@ -235,20 +310,21 @@ final class HomePage {
                 if (no == null) look(answer, id); else end(answer, id, "error", no);
                 break;
             }
-            case "choose": choose(params(in), answer, id); break;
+            case "choose": case "pick": case "menu": case "setup":
+                navigate(in.optString("call"), params(in), answer, id);
+                break;
             case "done":
                 end(answer, id, "result", new JSONObject());
-                host.doneFromHome();
+                host.doneFromHome(!picking && begin == null);
                 break;
             case "newCompany": {
                 int slot = Start.selected();
                 FirstUser.Shown shown = user.shown();
                 String company = params(in).optString("company", "").trim();
-                if (shown == null || !shown.name.equals(params(in).optString("name", "")) || PhonePc.creation(app, slot) == null) {
+                if (picking || begin != null || !creating || shown == null || !shown.name.equals(params(in).optString("name", "")) || PhonePc.creation(app, slot) == null) {
                     end(answer, id, "error", "Check the selected user and try again.");
                     break;
                 }
-                creating = false;
                 end(answer, id, "result", new JSONObject());
                 host.newCompanyFromHome(slot, shown.name, company);
                 break;
@@ -274,11 +350,11 @@ final class HomePage {
             JSONArray users = new JSONArray();
             for (int i = 0; i <= people.getInt("last", 0); i++) {
                 FirstUser.Shown one = user(app, i).shown();
-                if (one != null || i == 0 && adding || people.getBoolean("linked" + i, false))
+                if (one != null || host.hasCompany(i) || people.getBoolean("linked" + i, false))
                     users.put(new JSONObject().put("slot", i).put("name", one == null ? "My ID on this phone" : one.name));
             }
             all.put("users", users).put("slot", slot).put("adding", adding).put("picking", picking)
-                .put("creating", creating).put("begin", begin).put("creation", PhonePc.creation(app, slot));
+                .put("creating", creating).put("begin", begin).put("returnMenu", returnMenu).put("paired", host.hasCompany(slot)).put("creation", PhonePc.creation(app, slot));
             FirstUser.Shown shown = user.shown();
             if (shown != null) all.put("name", shown.name).put("picture", shown.picture); // a null picture leaves it out
             end(answer, id, "result", all);

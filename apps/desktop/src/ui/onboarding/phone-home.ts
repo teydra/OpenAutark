@@ -2,9 +2,10 @@
 // params?} -> {t:'home', id, result} | {t:'home', id, error}). My ID goes through shell/my-id/door.ts as everywhere.
 // Owns: these calls and whether this page is the home. Never: the network, storage, or a call of a company – there is none.
 import { signal } from '@preact/signals';
+import { TERMS_VERSION } from '../../shared/model/terms.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { picture } from '../pwa/phone-companies.ts';
-import { NAME_MAX } from './home-model.ts';
+import { NAME_MAX, type HomeStage } from './home-model.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
 /** The app loads this address only for its home; its first 'status' then says so too (startPhoneHome). */
@@ -23,11 +24,24 @@ export interface HomeLook {
   slot?: number;
   adding?: boolean;
   picking?: boolean;
+  returnMenu?: boolean;
+  paired?: boolean;
   creating?: boolean;
   begin?: 'new' | 'connect';
   creation?: string;
   accepted: number; app: string; own: boolean; name?: string; picture?: string;
 }
+/** The picker takes precedence over the background user. Actual proof takes precedence over a stale draft. */
+export function phoneStage(look: HomeLook | null, stage: HomeStage, link: boolean) {
+  if (!look) return 'waiting';
+  if (look.picking && look.users?.length) return 'who';
+  if (look.accepted < TERMS_VERSION) return 'terms';
+  if (look.picking) return 'who';
+  if (stage === 'who' && look.begin) return look.begin === 'new' ? 'create' : 'connect';
+  if (stage === 'home' || (stage === 'who' && look.paired)) return look.creating && !link ? 'company' : 'home';
+  return stage;
+}
+
 /** Null until the app has said it. */
 export const homeLook = signal<HomeLook | null>(null);
 
@@ -66,7 +80,7 @@ export function readLook(row: Record<string, unknown>): HomeLook {
   }
   return {
     ...(Array.isArray(row.users) ? { users, slot: Number(row.slot), adding: row.adding === true, picking: row.picking === true,
-      creating: row.creating === true, creation: word(row.creation, 80),
+      returnMenu: row.returnMenu === true, paired: row.paired === true, creating: row.creating === true, creation: word(row.creation, 80),
       ...(row.begin === 'new' || row.begin === 'connect' ? { begin: row.begin } : {}) } : {}),
     accepted: Number.isSafeInteger(row.accepted) && (row.accepted as number) > 0 ? row.accepted as number : 0,
     app: word(row.app, 40) ?? '', own: row.own === true, ...(name ? { name } : {}), ...(face ? { picture: face } : {}),
@@ -75,10 +89,11 @@ export function readLook(row: Record<string, unknown>): HomeLook {
 
 let looks = 0;
 /** The calls that answer with the whole look; the last one asked is the one that counts. */
-export async function askLook(call: 'look' | 'accept' | 'rename', params?: Record<string, unknown>): Promise<void> {
+export async function askLook(call: 'look' | 'accept' | 'rename' | 'pick' | 'choose' | 'setup' | 'menu', params?: Record<string, unknown>): Promise<void> {
   const turn = ++looks;
-  const look = readLook(await callHome(call, params));
-  if (turn === looks) homeLook.value = look;
+  const answer = await callHome(call, params);
+  // A slot switch tears down this document. Only the next page may show that user's data.
+  if (turn === looks && 'accepted' in answer) homeLook.value = readLook(answer);
 }
 
 /** "Connect to an existing company": the app's own screen, with the link's code the first time. */
