@@ -34,6 +34,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const PERSON_TOKEN = randomBytes(24).toString('hex'); // the person adds the model's key: agents work on no other one while paid use is off
 const PHONE_ID = 'dev_moonphone000001';
+const PHONE = 'Pixel 9 Pro Fold'; // a long name, as phones have them
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const INBOX = [
@@ -116,10 +117,10 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   await useWorld(rpc, world, until);
 
   // ---- 0. the phone: its row as a pairing leaves it, then its own socket with its own key ----
-  const handset = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name: 'Pixel' });
+  const handset = await DeviceIdentity.load({ db: memoryDb(), host: fakeHost(), clock: systemClock, name: PHONE });
   const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
   db.prepare(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at, allow)
-    VALUES (?, ?, 'phone', 'client', ?, ?, '[]', '{}', 'offline', 0, ?, NULL, NULL, '{}')`).run(PHONE_ID, 'Pixel', handset.fingerprint, b64url(handset.publicKey), Date.now());
+    VALUES (?, ?, 'phone', 'client', ?, ?, '[]', '{}', 'offline', 0, ?, NULL, NULL, '{}')`).run(PHONE_ID, PHONE, handset.fingerprint, b64url(handset.publicKey), Date.now());
   db.close();
   await rpc.call('settings.update', { devices: { peerPort: 0 } }); // a pairing opens the door for phones; a row put into the file does not, this does
   const door = await until('the door for phones', async () => {
@@ -138,7 +139,12 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   const chat = await rpc.call('chats.create', { title: 'Lunch this week', agentIds: [manager.id, lena.id] });
   await win.reload();
   await win.waitForSelector('.shell', { timeout: 60_000 });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 860));
+  const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => {
+    const [shell] = BrowserWindow.getAllWindows();
+    shell.setMinimumSize(320, 480);
+    shell.setSize(w, h);
+  }, [width, height]);
+  await size(1360, 860);
 
   /** Lena gets the job; the promise holds her finished answer. */
   const giveJob = async () => {
@@ -162,7 +168,7 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   world.hold();
   const stopped = await giveJob();
   await row.waitFor({ timeout: 45_000 });
-  await until('the phone by its name', async () => (await row.locator('.live-bar-name').textContent()) === 'Moonwalk on Pixel');
+  await until('the phone by its name', async () => (await row.locator('.live-bar-name').textContent()) === `Moonwalk on ${PHONE}`);
   assert.equal(await row.count(), 1, 'one line for the one job');
   await until('the step while the model looks at the screen', async () => (await step()) === 'Reading the screen');
   await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.live-bar-time').textContent()));
@@ -170,12 +176,25 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   await until('the step in the chat header', async () => (await head.textContent().catch(() => ''))?.includes('Lena: reading the screen'));
   const [job, ...more] = (await rpc.call('moonwalk.state')).jobs;
   assert.equal(more.length, 0, 'one job in the list');
-  assert.deepEqual([job.agent, job.phone, job.tab], ['Lena', 'Pixel', undefined], 'a job on a phone, in no tab');
+  assert.deepEqual([job.agent, job.phone, job.tab], ['Lena', PHONE, undefined], 'a job on a phone, in no tab');
   assert.ok(phone.said.includes('Lena: reading the screen'), `the bubble on the phone says it too: ${JSON.stringify(phone.said)}`);
   await shot('40-phone-running');
 
+  // as wide as a phone: the line and its Stop stay on the screen
+  await size(390, 844);
+  await win.locator('.mobile-shell').waitFor();
+  await row.waitFor();
+  await until('the line and its Stop inside a phone-wide window', async () => {
+    const box = await row.getByRole('button', { name: `Stop Moonwalk on ${PHONE}` }).boundingBox();
+    const page = await win.evaluate(() => ({ width: innerWidth, height: innerHeight, over: document.documentElement.scrollWidth - innerWidth }));
+    return box && page.over <= 1 && box.x >= 0 && box.x + box.width <= page.width && box.y + box.height <= page.height;
+  });
+  await shot('40b-phone-running-narrow');
+  await size(1360, 860);
+  await win.locator('.mobile-shell').waitFor({ state: 'detached' });
+
   // ---- 2. stopped by the person ----
-  await row.getByRole('button', { name: 'Stop Moonwalk on Pixel' }).click();
+  await row.getByRole('button', { name: `Stop Moonwalk on ${PHONE}` }).click();
   assert.match(await stopped.answer(), /The person stopped this job/, 'the agent hears who stopped it');
   await until('a chat without the line', async () => await row.count() === 0);
   world.go();
