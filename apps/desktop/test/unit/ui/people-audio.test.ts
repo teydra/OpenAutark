@@ -573,14 +573,22 @@ for (const heard of [true, false]) {
       side: { open: (_id, send) => { send?.('label'); }, message: () => undefined },
     });
     const settle = async () => { for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
+    // A bare audio SDP has nowhere to put a screen. Negotiate the same slots as the real offerer.
+    const far = rig();
+    far.audio.update(A, [{ id: B, name: 'Momo' }]);
+    await far.settle();
+    const offer = far.sent[0]![1];
+    assert.equal(offer.op, 'offer');
+    far.audio.close();
     audio.setMuted(true);
     audio.update(B, [{ id: A, name: 'Dominik' }]);
-    audio.receive(A, { op: 'offer', sdp: SDP });
+    audio.receive(A, offer);
     await settle();
     const media = new EarlyChannel('autark-media-state-v1'), side = new EarlyChannel('autark-guests-v1');
     for (const channel of [media, side]) (peer as { ondatachannel?: (event: { channel: FakeChannel }) => void }).ondatachannel?.({ channel });
     audio.setVideo({ kind: 'screen', track: { kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack });
     await settle();
+    assert.equal(peer.slots[3]?.track?.kind, 'video', 'screen already installed when the first word goes out');
     media.able = side.able = true;
     if (heard) { media.onmessage?.({ data: '0:off' }); side.onmessage?.({ data: '{}' }); }
     for (const one of waits.splice(0)) if (one.ms === ARRIVED_MS) one.end();
