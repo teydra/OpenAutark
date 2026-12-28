@@ -247,7 +247,18 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await open('table.html');
   await inFrame.locator('#r1000').waitFor({ state: 'attached' });
   assert.match(await page.locator('.long-text .pane-foot-text').textContent(), /^The first [\d.]+ MB of [\d.]+ MB$/);
-  const rows = await inFrame.locator('tr').count();
+  // row 1000 stands long before the last one on a busy machine: count once no more rows come in
+  const allRows = async () => {
+    let seen = -1;
+    for (let i = 0; i < 30; i++) {
+      const now = await inFrame.locator('tr').count();
+      if (now === seen) return now;
+      seen = now;
+      await page.waitForTimeout(1000);
+    }
+    return seen;
+  };
+  const rows = await allRows();
   assert.ok(rows > 20_000 && rows < ROWS, `${rows} of ${ROWS} rows`);
   assert.equal(await inFrame.locator('#r1000').textContent(), '1000Grüße5 €ok7000');
   await shot('12-table');
@@ -259,7 +270,7 @@ test('a text file of 8 MB opens in the Media tab and reads from its first to its
   await shot('12b-table-text');
   await page.locator('.long-text .pane-foot').getByRole('button', { name: 'Show as page', exact: true }).click();
   await inFrame.locator('#r1000').waitFor({ state: 'attached' });
-  assert.equal(await inFrame.locator('tr').count(), rows);
+  assert.equal(await allRows(), rows);
 
   // ---- a phone: a finger's swing runs on by itself, and no frame of it shows a gap or a step back
   await strip.locator('.browser-strip-tab', { hasText: 'server.log' }).locator('.browser-strip-choose').click();
