@@ -45,7 +45,7 @@ export const FILLER = new Set([...RINGS, ...MEETING, 'please', 'bitte', 'mal', '
 /** "ruf", "tritt", "call", "join" and the stop words as they were heard, or a sound beside it. */
 const RUF = /^[bcdfgkpt]{0,2}r(u|ue|o|oo|ou)(f+|ph|gh|v|w)(e|en|t|st)?$/;
 const TRITT = /^(3|[bdt]?r[ei]t+(e|en|er|es|s|st)?)$/;
-const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|ld|lled|lls|lling)$/;
+const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|lde?|lled|lls|lling)$/;
 const JOI = /^(joi?n(s|ed|ing)?|joh?n|joan|coin|gin)$/;
 const STOP_LIKE = /^(s(ch)?t[oa]([bfp]+|ch)(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
 
