@@ -11,6 +11,7 @@ import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
 import { pcMark, pcNothing, pcScreen, type PcReading, type PcRow } from './moon-pc-screen.ts';
+import { plain, windowNamed, worked } from './moon-windows.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -39,8 +40,6 @@ export interface PcSideDeps {
 /** The reading's program name for Autark's own windows and for Windows' questions: no job works there. */
 const OWN = 'autark (its own window)';
 const ASKS = new Set(['consent', 'credentialuibroker', 'logonui', 'lockapp']);
-/** Windows that are always there and are no program anybody works in. */
-const SCENERY = new Set(['textinputhost', 'shellexperiencehost', 'startmenuexperiencehost', 'searchhost']);
 
 const STEP_MS = 120;
 const STILL_MS = 2500;
@@ -62,22 +61,7 @@ interface Answer { done: boolean; why?: string; over?: string; changed?: boolean
 class Refused extends Error { readonly why: string; constructor(why: string) { super(why); this.why = why; } }
 
 const has = (node: UiNode, pattern: string): boolean => !!node.patterns?.includes(pattern);
-const plain = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/\.exe$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const breaks = (text: string): string => text.replace(/\r\n?/g, '\n');
-
-/** The window a name means: its program, or words of its title. */
-export function windowNamed(windows: readonly WindowInfo[], name: string): WindowInfo | undefined {
-  const want = plain(name);
-  if (!want) return undefined;
-  const open = windows.filter(worked);
-  return open.find((w) => plain(w.process) === want) ?? open.find((w) => plain(w.title) === want)
-    ?? open.find((w) => ` ${plain(w.title)} `.includes(` ${want} `));
-}
-
-/** A window a job can be in. */
-export function worked(w: WindowInfo): boolean {
-  return !w.app && !!w.title && w.title !== 'Program Manager' && !SCENERY.has(plain(w.process).replaceAll(' ', '')) && !(w.rect && (w.rect[2] <= 1 || w.rect[3] <= 1));
-}
 
 /** The step an element does by itself for a press, without mouse and focus. Undefined: it needs the pointer. */
 export function quietPress(node: UiNode): ElementAction | undefined {
@@ -99,6 +83,8 @@ export class MoonPcSide implements MoonPhoneSide {
   private wanted: number | undefined;
   /** The windows that stood there before the job or that it has seen: a new one in front belongs to what it just did. */
   private known: Set<number> | undefined;
+  /** The windows a step of this job opened in front of the one it was in: a save window, a question. */
+  private readonly over = new Set<number>();
   /** When the newest reading was seen to stand still. */
   private calm = -Infinity;
   /** The field in which the step before this one marked everything: what is written there now takes its place. */
@@ -194,6 +180,7 @@ export class MoonPcSide implements MoonPhoneSide {
     else if (first && !mine) next = front && worked(front) ? front : windows.find((w) => worked(w) && !w.minimized);
     else if (front && worked(front) && front.hwnd !== mine?.hwnd && (!this.known.has(front.hwnd) || (!mine && front.pid === this.window?.pid))) next = front;
     else if (!mine) next = windows.find((w) => worked(w) && !w.minimized && w.pid === this.window?.pid);
+    if (next && mine && next !== mine && !asks && next.pid === mine.pid && !this.known.has(next.hwnd)) this.over.add(next.hwnd);
     for (const w of windows) this.known.add(w.hwnd);
     if (next) { this.window = next; this.wanted = next.hwnd; }
     return next;
@@ -208,7 +195,9 @@ export class MoonPcSide implements MoonPhoneSide {
       const process = !window ? '' : window.app ? OWN : window.process;
       if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
-        return this.keep(pcScreen(await computer.nodes({ window: window.hwnd, signal, caller }), { process, rect: window.rect }, 0));
+        const reading = this.keep(pcScreen(await computer.nodes({ window: window.hwnd, signal, caller }), { process, rect: window.rect }, 0));
+        if (this.over.has(window.hwnd)) reading.screen.front = true;
+        return reading;
       } catch (error) {
         signal.throwIfAborted();
         // It closed between the list and the look: the next one is read.
@@ -227,22 +216,31 @@ export class MoonPcSide implements MoonPhoneSide {
     return reading;
   }
 
+  /** One look, and whether it took long. A window that opened while a slow one was read is the one to read. */
+  private async look(): Promise<{ reading: PcReading; long: boolean }> {
+    for (let again = false; ; again = true) {
+      const from = this.time();
+      const reading = await this.read();
+      const long = this.time() - from >= LONG_LOOK_MS;
+      if (again || !long || (await this.current())?.hwnd === reading.screen.window) return { reading, long };
+    }
+  }
+
   /** Reads until two looks are the same, at most so long. */
   private async settle(before: PcReading | undefined, max: number): Promise<{ reading: PcReading; changed: boolean }> {
     const until = this.time() + max;
     if (max) await this.pause(STEP_MS / 2);
     let from = this.time();
-    let reading = await this.read();
-    const shown = (now: string): boolean => !!before && this.time() - from >= LONG_LOOK_MS && pcMark(before) !== now;
+    let { reading, long } = await this.look();
+    const shown = (now: string): boolean => !!before && long && pcMark(before) !== now;
     if (shown(pcMark(reading))) { this.calm = this.time(); return { reading, changed: true }; }
     for (let mark = pcMark(reading); this.time() < until;) {
       // From look to look: a window that takes long to read needs no pause on top.
       await this.pause(Math.max(0, STEP_MS - (this.time() - from)));
       from = this.time();
-      const next = await this.read();
-      const now = pcMark(next);
-      reading = next;
-      if ((now === mark && next.screen.nodes.length) || shown(now)) { this.calm = this.time(); break; }
+      ({ reading, long } = await this.look());
+      const now = pcMark(reading);
+      if ((now === mark && reading.screen.nodes.length) || shown(now)) { this.calm = this.time(); break; }
       mark = now;
     }
     return { reading, changed: !before || pcMark(before) !== pcMark(reading) };
@@ -280,7 +278,7 @@ export class MoonPcSide implements MoonPhoneSide {
         return;
       case 'back':
         if (!menu) await this.front();
-        await this.keys(menu ? 'esc' : 'alt+left');
+        await this.keys(before.screen.front ? 'esc' : 'alt+left');
         return;
       default: throw new Refused('changed');
     }

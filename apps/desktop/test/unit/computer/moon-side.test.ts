@@ -72,7 +72,7 @@ function fields() {
     { d: 0, p: -1, rid: '1', role: 'window', name: 'Save as', rect: [0, 0, 800, 600] },
     { d: 1, p: 0, rid: '2', role: 'edit', name: 'File name', value: 'Milk', focused: true, patterns: ['value'], rect: [10, 10, 80, 20] },
     { d: 1, p: 0, rid: '3', role: 'edit', name: 'Tags', value: 'food', patterns: ['value'], rect: [10, 40, 80, 20] },
-  ] as { rid: string; name: string; value?: string; focused?: boolean }[];
+  ] as { d: number; p: number; rid: string; role: string; name: string; rect: number[]; patterns?: string[]; value?: string; focused?: boolean }[];
   const computer = {
     windows: async () => [{ hwnd: 7, title: 'Save as', process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false }],
     nodes: async () => { looks += 1; return { hwnd: 7, title: 'Save as', popups: [], truncated: false, nodes: nodes.map((node) => ({ ...node })) }; },
@@ -112,4 +112,37 @@ test('a field says by itself what it holds and that it has the cursor: no window
   await side.step({ act: 'enter', row: row(screen, 'Tags'), seen: seen() });
   assert.equal(looks() - before, 2);
   assert.deepEqual(did, ['set_value File name: list.txt', 'focus Tags', 'enter']);
+});
+
+/** Ctrl+S opens a save window while the slow look at the note is still under way. */
+function saves() {
+  let now = 1000;
+  let opens = Infinity;
+  const keys: string[] = [];
+  const window = (hwnd: number, title: string, foreground: boolean) => ({ hwnd, title, process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground, app: false });
+  const computer = {
+    windows: async () => (now < opens ? [window(7, 'Notes', true)] : [window(8, 'Save as', true), window(7, 'Notes', false)]),
+    nodes: async ({ window: hwnd }: { window: number }) => {
+      const late = now > 2000 && hwnd === 7;
+      if (late) now += 1500;
+      const title = hwnd === 8 ? 'Save as' : 'Notes';
+      return { hwnd, title, popups: [], truncated: false, nodes: [
+        { d: 0, p: -1, rid: '1', role: 'window', name: title, rect: [0, 0, 800, 600] },
+        { d: 1, p: 0, rid: '2', role: 'button', name: 'Close', ...(late ? { disabled: true } : {}), rect: [10, 10, 80, 20], patterns: ['invoke'] },
+      ] };
+    },
+    key: async ({ combo }: { combo: string }) => { keys.push(combo); if (combo === 'ctrl+s') { now = 3000; opens = 3500; } },
+  } as unknown as PcHands;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  return { side, keys, seen: () => side['count'] as number };
+}
+
+test('a window that opens while the old one is still being read is what the step shows, as lying in front, and esc closes it', async () => {
+  const { side, keys, seen } = saves();
+  assert.equal((await side.step({})).screen!.front, undefined);
+  const { screen } = await side.step({ act: 'key', keys: 'ctrl+s', seen: seen() });
+  assert.equal(screen!.title, 'Save as');
+  assert.equal(screen!.front, true);
+  await side.step({ act: 'back', seen: seen() });
+  assert.deepEqual(keys, ['ctrl+s', 'esc']);
 });

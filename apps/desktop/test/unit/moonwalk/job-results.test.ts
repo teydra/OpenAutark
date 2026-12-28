@@ -43,3 +43,7 @@ test('point 4: a password written as a form would send it is hidden too', () => 
   veil.conceal('geheim!7k ü');
   assert.equal(veil.safe('GET /x?q=geheim%217k+%C3%BC'), 'GET /x?q=(hidden)');
 });
+const saving = () => A([B('Save')], { title: 'Save as', front: true, onPress: (s, _i, item) => (item?.name === 'Save'
+  ? s.to({ url: s.cur.url, title: 'Replace the file?', front: true, items: [B('Yes'), B('No')], onPress: (now) => now.to({ url: now.cur.url, title: 'list.txt', items: [B('Edit')] }) }) : undefined) });
+point(2, 'a question that opens behind the last press is answered before the job counts as done', saving(), ['100\n= "It is saved."', '101\n= "It is saved."'], { job: 'save it' },
+  (r) => r.end === 'answer' && r.worker === 2 && count(r, press) === 2);
