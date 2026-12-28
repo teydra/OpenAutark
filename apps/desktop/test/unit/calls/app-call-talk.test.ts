@@ -32,7 +32,7 @@ import { LEAVE_LINE, LEAVE_NOTE, CallLimits, IDLE_GRACE_MS, IDLE_MS } from '../.
 
 const WHATSAPP = 'com.whatsapp';
 
-interface Helper { deviceId: string; command: string; stdout: PassThrough; mic: number; closed: boolean; exit(): void }
+interface Helper { deviceId: string; command: string; stdout: PassThrough; mic: number; beats: number; closed: boolean; exit(): void }
 
 /** The phone's adb with shell rights: every pipe is a helper that answers `says` on stderr. */
 function fakePhone() {
@@ -45,8 +45,8 @@ function fakePhone() {
       const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough();
       let exit: () => void = () => undefined;
       const exited = new Promise<void>((resolve) => { exit = resolve; });
-      const helper: Helper = { deviceId, command, stdout, mic: 0, closed: false, exit };
-      stdin.on('data', (chunk: Buffer) => { helper.mic += chunk.length; });
+      const helper: Helper = { deviceId, command, stdout, mic: 0, beats: 0, closed: false, exit };
+      stdin.on('data', (chunk: Buffer) => { if (chunk.length === 2) helper.beats++; else helper.mic += chunk.length; });
       stdin.on('finish', () => { helper.closed = true; exit(); });
       phone.helpers.push(helper);
       stderr.write(phone.says);
@@ -166,6 +166,7 @@ test('the owner taps: the voice joins the meeting, then the helper; sound goes b
   helper.stdout.write(Buffer.alloc(961)); // an odd piece: only whole samples go on
   helper.stdout.write(Buffer.alloc(959));
   await until(() => r.legs[0]!.sent === 1920, 'the caller reaches the voice');
+  await until(() => helper.beats > 0, 'the helper hears from this computer also when nobody speaks');
 
   await r.act(id, 'myself');
   await until(() => helper.closed && r.sessions[0]!.closed && r.log.running().length === 0, 'helper, voice and the meeting’s call are over');

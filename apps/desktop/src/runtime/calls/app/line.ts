@@ -20,6 +20,8 @@ const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 const START_MS = 20_000;
 /** A ready helper sends without a pause, silence included: this long without a byte, the link is dead. */
 const QUIET_MS = 5_000;
+/** The helper ends itself after 5 s without a byte from here (a hung computer closes nothing): a silent sample a second. */
+const BEAT_MS = 1_000;
 /** At most half a second waits for the phone: older sound is worth less than a late answer. */
 const WAITING_MAX = 24_000;
 
@@ -42,12 +44,14 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS):
   let closed = false;
   let ready = false;
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  let beat: ReturnType<typeof setInterval> | undefined;
   let listener: ((pcm: Uint8Array) => void) | undefined;
   let half: Buffer | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
     clearTimeout(quiet);
+    clearInterval(beat);
     endHelper(lease);
   };
   const listen = () => {
@@ -56,7 +60,7 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS):
     quiet = setTimeout(close, quietMs); // `over` follows, and whoever uses the pipe hears it
     quiet.unref?.();
   };
-  const over = lease.exited.then(() => undefined, () => undefined).then(() => { closed = true; clearTimeout(quiet); });
+  const over = lease.exited.then(() => undefined, () => undefined).then(() => { closed = true; clearTimeout(quiet); clearInterval(beat); });
   stdin?.on('error', () => { /* the helper left: `over` says so */ });
   stdout?.on('data', (chunk: Buffer) => {
     listen();
@@ -78,7 +82,13 @@ export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS):
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (why === undefined) { ready = true; listen(); resolve(audio); }
+      if (why === undefined) {
+        ready = true;
+        listen();
+        beat = setInterval(() => audio.write(new Uint8Array(2)), BEAT_MS);
+        beat.unref?.();
+        resolve(audio);
+      }
       else { close(); reject(new Error(why)); }
     };
     const timer = setTimeout(() => settle('the phone did not answer'), startMs);
