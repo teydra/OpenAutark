@@ -364,9 +364,14 @@ taps "Get", or in Trust mode an agent does it for them.
 
 **What the person sees.** While "Run agents on this phone" is on, a row for each program stands beneath it. "Get" names the
 download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
-phone". A PC of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
+phone". Once the maker has a newer release, "Update" stands there with the size of its download, and asks before it fetches (28.12.2026). A PC
+of the company need not be there for it, and the rows mean this phone also while the page is connected to a PC. On the page of
 the phone's own runtime (no other PC there) Settings › Models offers these six and API keys; adding a plan there asks for its program first,
 with the size, and signs in once it is there.
+
+Models names the place of every plan and key (28.12.2026, `ui/settings/plan-place.ts`): "My plans on this phone" are the phone's own, "My plans on
+Studio" are a PC's. When that PC does not answer, its list stays with the time it is from, says that nothing was signed out, and its switches rest.
+"Sign out" leaves a row that says whose plan it is and where, until the person signs in again or removes it.
 
 **Signing in.** Mostly there is nothing to do: a plan's login already goes to every PC of the person (`devices/sync/kinds/logins.ts`), and the phone's
 PC is one. Where no PC has one, "Sign in" on the phone's own runtime opens the maker's page in the phone's browser; the page comes back to the
@@ -375,8 +380,11 @@ program's own listener on the same phone, so confirming is all, and no code is t
 **Who does what.** The app's page says `{t:'phonePc', get:'claude'}` to the app, the app says `{"get":"claude"}` to its runtime
 (`remote/phone-programs.ts`), and `accounts/phone-install.ts` fetches the maker's own package from the npm registry: the newest release, the build
 for this processor, checked against the sha512 the registry names, started once before it
-counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself yet: the makers' own
-updaters are off there (`PHONE_CLI_ENV`), because each would be such a download without a question.
+counts. A lost connection goes on where it stopped. It lies in `home`, so a new Linux leaves it alone. Nothing updates it by itself:
+the makers' own updaters are off there (`PHONE_CLI_ENV`) and Autark's starts none (`engines/cli-update.ts`, `phone`), because each would be such a
+download without a question. At its start and once a day the runtime asks the registry for the newest version number, a few KB, and offers it in the
+program's row. A tap fetches it beside the old copy, which takes no new session from then on and goes once nothing runs from it; an update that
+fails leaves the old copy in use.
 
 **What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode both
 programs ask the person before they change a file outside the open folders and before a command (Codex skips the ones it knows as

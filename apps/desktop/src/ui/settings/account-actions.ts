@@ -46,7 +46,7 @@ export function removeText(account: Account, shared = false): string {
   return `${base} It also goes from this company's other PCs.`;
 }
 
-/** A plan row nobody signed in (or one signed out here): 'needs_login' and no login's e-mail. */
+/** A plan row nobody signed in: 'needs_login' and no login's e-mail. One signed out here keeps its address, so it can still be removed everywhere. */
 const noSignIn = (account: Account) => account.auth === 'cli' && account.state === 'needs_login' && !account.email;
 
 /**

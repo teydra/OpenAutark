@@ -114,7 +114,7 @@
 .meeting-button.leave { width: auto; padding: 0 20px; background: var(--call-danger); color: var(--call-on-fill); }
 .meeting-button.leave:hover { background: var(--call-danger-hover); }
 .meeting-dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--meeting-dot); }
-/* the microphone's choice: a small caret on the Mute button, not a button of its own */
+/* the microphone's choice and the camera's picture: a small caret on the Mute and Camera buttons, not buttons of their own */
 .meeting-mute { position: relative; display: flex; align-items: flex-start; }
 .meeting-mute > .call-audio-line {
   position: absolute; top: 30px; left: 32px; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 50%;

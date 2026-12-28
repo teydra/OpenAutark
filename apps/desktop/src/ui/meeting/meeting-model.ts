@@ -20,7 +20,7 @@ import { digestLine } from '../calls/digest-line.ts';
 export type PictureKind = 'camera' | 'screen';
 
 /** One picture somebody shows: another person's (peopleVideo), an agent's (agentPictures, `personId` its id in `members`, `shown` what it is) or this device's own (callShare, personId HUMAN_ID). */
-export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S; shown?: string; /** The picture of the call's outside meeting, by the name of its service. */ outside?: string }
+export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S; shown?: string; /** The picture of the call's outside meeting, by the name of its service. */ outside?: string; /** This device's camera, mirrored for everyone already (ui/camera). */ mirrored?: boolean }
 
 export interface MeetingTile<S = unknown> {
   key: string;
@@ -45,6 +45,8 @@ export interface MeetingTile<S = unknown> {
   link?: 'connecting' | 'failed';
   /** The camera picture (a person's tile), the shared screen (a screen tile) or what an agent shows (its tile). */
   stream?: S;
+  /** The own camera goes out mirrored: its tile, a mirror too, shows it as it is. */
+  mirrored?: boolean;
 }
 
 export interface MeetingInput<S = unknown> {
@@ -118,7 +120,7 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
       muted: self ? input.selfMuted : !!input.mutedPeople?.has(id), listening: false,
       ...(guest ? { guest: true as const } : {}),
       ...(link ? { link } : {}),
-      ...(camera ? { stream: camera.stream } : {}),
+      ...(camera ? { stream: camera.stream, ...(camera.mirrored ? { mirrored: true } : {}) } : {}),
     });
   };
   const people = input.members.filter((member) => member.kind === 'person').map((member) => ({ member, key: input.keyOf(member) }));

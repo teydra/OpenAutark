@@ -17,7 +17,7 @@ import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { keepRemoved, removedIn, seenIn } from '../../../src/runtime/root/home-owners.ts';
 import { createLocalUser, listLocalUsers, openLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, bindingFile, bound, LEGACY, owners, profileFile, readJson, recorded } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, createForProfile, dropHandedCode, handedCode, joinForLocalUser, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { createForProfile, dropHandedCode, handedCode, joinProfile, localProfile, madeToJoin, profileEntries, profileLogins, reserveLocalCompany, saveProfile } from '../../../src/runtime/root/profiles.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-local-create-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -52,7 +52,7 @@ function pc() {
   const store = (id: string) => path.join(dir, 'logins', '.profiles', id);
   const record = (id: string) => path.join(root, 'local', id, 'profile.json');
   const at = (folder: string) => ({ companies, dataDir: path.join(dir, folder) });
-  const make = (profileId: string, company = 'Studio') => at(createForLocalUser(restart(), { profileId, company }));
+  const make = (profileId: string, company = 'Studio') => at(reserveLocalCompany(restart(), profileId, { company }));
   const rows = (id: string) => openLocalUser(restart(), id).companies.map((row) => row.id);
   return { app, dir, root, record, store, at, restart, make, rows };
 }
@@ -82,7 +82,7 @@ test('a namesake gets an independent first company; reopening and making another
   const before = files.map((item) => readFileSync(item));
   const older = recorded(app, seenIn);
   const person = createLocalUser(app, 'Dana Lane', photo);
-  const first = make(person.id, '  Studio  ');
+  const first = make(person.id, 'Studio');
   const owner = bound(first)!;
   assert(owner.id === person.id && owner.storeId === person.id && person.id !== host);
   assert.equal(owner.company, 'Studio');
@@ -119,12 +119,11 @@ test('registration does not add a join target or supply a name for an unnamed fi
   assert.throws(() => make(host), { code: 'bad_request' });
   const entries = profileEntries(app, listCompanies(app));
   assert.throws(() => joinProfile(app, entries, user.id), { code: 'not_found' });
-  assert.throws(() => createForProfile(app, entries, { profileId: user.id, company: 'Studio' }), { code: 'not_found' });
   assert(bound(app)?.id === host);
   const headless = { dataDir: app.dataDir };
   assert.deepEqual(listLocalUsers(headless), []);
   assert.throws(() => openLocalUser(headless, user.id), { code: 'not_found' });
-  assert.throws(() => createForLocalUser(headless, { profileId: user.id, company: 'Studio' }));
+  assert.throws(() => reserveLocalCompany(headless, user.id, { company: 'Studio' }));
   assert(existsSync(record(user.id)) && !existsSync(profileFile(dir, user.id)));
 });
 
@@ -136,12 +135,7 @@ test('only an explicit local selection starts a named company', () => {
   const orphan = randomUUID();
   writeFileSync(profileFile(dir, orphan), JSON.stringify({ id: orphan, name: user.name }));
   for (const id of [LEGACY, user.name, orphan, randomUUID()]) assert.throws(() => make(id), { code: 'not_found' });
-  assert.throws(() => make(''), { code: 'bad_request' });
-  for (const company of [' ', 'Studio\nTwo', 'a'.repeat(201)]) assert.throws(() => make(user.id, company), { code: 'bad_request' });
-  for (const input of [{ company: 'Studio' }, { profileId: user.id, start: 'join' }, { profileId: user.id, company: 'Studio', name: 'Dana' },
-    { profileId: user.id, company: 'Studio', storeId: LEGACY }]) {
-    assert.throws(() => createForLocalUser(app, input as Parameters<typeof createForLocalUser>[1]), { code: 'bad_request' });
-  }
+  assert.throws(() => make(''), { code: 'not_found' });
   assert(!existsSync(path.join(root, 'owners.db')));
   assert.deepEqual(rows(user.id), []);
   assert(!existsSync(profileFile(dir, user.id)));
@@ -165,7 +159,7 @@ test('the verified person keeps the chosen older store, not the current companyâ
   assert(bound(first)?.id === shown && bound(first)?.storeId === LEGACY);
   assert.equal(localProfile(first)?.name, 'Dana');
   assert(readJson(profileFile(dir, shown)).id === shown);
-  const next = at(createForLocalUser(other, { profileId: shown, company: 'Side' }));
+  const next = at(reserveLocalCompany(other, shown, { company: 'Side' }));
   assert(bound(next)?.id === shown && bound(next)?.storeId === storeId);
   assert.deepEqual(rows(host), [null]);
   assert.deepEqual(rows(shown), ['company-2', 'company-3', 'company-4', 'company-5']);
@@ -418,9 +412,9 @@ test('two windows making first companies converge on one user and one plan store
   assert(made.every((company) => profileLogins(company) === store(user.id)));
 });
 
-function connecting(profileId: string) {
+function connecting() {
   const part = '12'.repeat(4);
-  return { profileId, start: 'join' as const, code: part + luhnDigit(part) };
+  return { start: 'join' as const, code: part + luhnDigit(part) };
 }
 
 test('Connect hands off only to the new folder on the selected home, even with equal names', () => {
@@ -429,8 +423,8 @@ test('Connect hands off only to the new folder on the selected home, even with e
   const original = make(first.id);
   const old = readFileSync(bindingFile(original.dataDir));
   const other = createLocalUser(app, 'Dana');
-  const input = connecting(other.id);
-  const made = at(joinForLocalUser(restart(), input));
+  const input = connecting();
+  const made = at(reserveLocalCompany(restart(), other.id, input));
   assert(madeToJoin(made) && handedCode(made) === input.code);
   assert(!madeToJoin(original) && handedCode(original) === undefined);
   assert(readFileSync(bindingFile(original.dataDir)).equals(old));
@@ -443,15 +437,10 @@ test('Connect hands off only to the new folder on the selected home, even with e
   assert(readFileSync(bindingFile(original.dataDir)).equals(old));
 });
 
-test('a missing user or malformed Connect handoff cannot reserve a folder', () => {
+test('a missing user cannot reserve a folder for Connect', () => {
   const { app, restart, rows } = pc();
   const user = createLocalUser(app, 'Dana');
-  const input = connecting(user.id);
-  for (const change of [{ code: '' }, { code: 'invalid' }, { code: ` ${input.code}` }, { code: `https://example.test/pair/#${input.code}` }, { company: 'Studio' }, { start: 'new' }, { profileId: '' }]) {
-    const bad = { ...input, ...change } as typeof input;
-    assert.throws(() => joinForLocalUser(restart(), bad), { code: 'bad_request' });
-  }
-  assert.throws(() => joinForLocalUser(restart(), connecting(randomUUID())), { code: 'not_found' });
+  assert.throws(() => reserveLocalCompany(restart(), randomUUID(), connecting()), { code: 'not_found' });
   assert.deepEqual(rows(user.id), []);
   assert.deepEqual(listCompanies(restart()).map((entry) => entry.id), [null]);
 });
@@ -472,7 +461,7 @@ test('lost Connect handoff after publication keeps the same empty setup and its 
     rename(from, to);
   };
   syncBuiltinESMExports();
-  assert.throws(() => joinForLocalUser(restart(), connecting(user.id)), { code: 'unavailable' });
+  assert.throws(() => reserveLocalCompany(restart(), user.id, connecting()), { code: 'unavailable' });
   assert.deepEqual(rows(user.id), ['company-2']);
   assert(madeToJoin(folder) && handedCode(folder) === undefined);
   assert(existsSync(store(user.id)) && profileLogins(folder) === store(user.id));

@@ -45,6 +45,10 @@ public final class PersonLoadTest {
         theFirstWordOfALineHolds();
         whoIsThere();
         whoThePersonIs();
+        aNewCompanyOnThePc();
+        aNewCompanyIsMadeOnce();
+        aNewCompanyAndWhoCannot();
+        aNewCompanyWithoutAPc();
         System.out.println("person load: " + People.assertions + " checks");
     }
 
@@ -52,6 +56,7 @@ public final class PersonLoadTest {
     private static final class Other {
         final String key, name;
         Object line;
+        String nonce;
         /** Its line takes nothing for now. */
         boolean full;
         final List<Map<?, ?>> heard = new ArrayList<>();
@@ -129,10 +134,14 @@ public final class PersonLoadTest {
             companies.look();
             has(other, keys);
         }
-        void has(Other other, String... keys) {
+        void has(Other other, String... keys) { rows(other, Crypto.b64url(Crypto.random(16)), keys); }
+        /** What it has changed; its line is the same. */
+        void hasNow(Other other, String... keys) { rows(other, other.nonce, keys); }
+        private void rows(Other other, String nonce, String... keys) {
+            other.nonce = nonce;
             List<Object> rows = new ArrayList<>();
             for (String key : keys) rows.add(Json.map("key", key, "name", key.equals(STAR) ? "North Star" : "Side Shop", "state", "here"));
-            says(other, "companies", Json.map("n", Crypto.b64url(Crypto.random(16)), "rows", rows, "loads", new ArrayList<>()));
+            says(other, "companies", Json.map("n", nonce, "rows", rows, "loads", new ArrayList<>()));
         }
         void goes(Other other) { other.line = null; companies.look(); }
         void says(Other other, String kind, Map<String, Object> body) {
@@ -148,6 +157,17 @@ public final class PersonLoadTest {
             says(other, "no", body);
         }
         Said tap(String company) { Said said = new Said(); companies.load(company, said); time.settle(); return said; }
+        Said make(String name) { Said said = new Said(); companies.made.make(name, said); time.settle(); return said; }
+        Said making() { Said said = new Said(); companies.made.making(said); time.settle(); return said; }
+        /** Its answer to the newest wish for a company: its body, or a no of the line itself. */
+        void answers(Other other, Object body, String no) {
+            Map<?, ?> ask = null;
+            for (Map<?, ?> one : other.heard) if ("create".equals(one.get("t"))) ask = one;
+            Map<String, Object> said = Json.map("t", "answer", "v", 1, "id", ask.get("id"));
+            if (no != null) said.put("no", no); else said.put("b", body);
+            companies.hears(other.key, other.line, Json.object(Json.write(said)));
+            time.settle();
+        }
         Said follow(String company) { Said said = new Said(); companies.loading(company, said); time.settle(); return said; }
         List<?> rows() { return (List<?>) companies.companies().get("rows"); }
         Map<?, ?> row() { return (Map<?, ?>) rows().get(0); }
@@ -625,5 +645,103 @@ public final class PersonLoadTest {
         said.failed("this phone left its My ID");
         check(!play.phone.disk.files.containsKey(LoadBook.FILE), "and keeps nothing of the others");
         equal(0, play.rows().size(), "nothing is offered");
+    }
+
+    private static void aNewCompanyOnThePc() {
+        Other office = new Other("Office PC");
+        Play play = new Play(office);
+        play.comes(office);
+        equal(Json.map("idle", true), play.making().got, "nothing is on its way");
+        Said said = play.make(" North Star "), twice = play.make("North Star");
+        equal(1, office.heard("create").size(), "pressed twice it is one ask");
+        equal("North Star", office.heard("create").get(0).get("name"), "with the name");
+        check(play.make("Side Shop").got instanceof String, "another one waits its turn");
+        play.answers(office, Json.map("making", true), null);
+        play.later(2 * SECOND);
+        equal(2, office.heard("create").size(), "it asks how far it is");
+        equal(Json.map("going", true, "name", "North Star"), play.making().got, "a page that was opened anew hears what is on its way");
+        equal(office.heard("create").get(0), office.heard("create").get(1), "for the same one");
+        play.answers(office, Json.map("key", STAR, "name", "North Star"), null);
+        equal(0, office.heard("load").size(), "it is not offered yet");
+        play.hasNow(office, STAR);
+        equal(1, office.heard("load").size(), "then it is added to this phone");
+        play.gives(office);
+        equal(ok(), said.got, "it is here");
+        equal(ok(), twice.got, "for both presses");
+        Object first = office.heard("create").get(0).get("id");
+        play.make("North Star");
+        check(!first.equals(office.heard("create").get(2).get("id")), "a later press with the same name is a new company");
+    }
+
+    private static void aNewCompanyIsMadeOnce() {
+        Other office = new Other("Office PC"), kitchen = new Other("Kitchen PC");
+        Play play = new Play(office, kitchen);
+        play.comes(office);
+        play.make("North Star");
+        Object id = office.heard("create").get(0).get("id");
+        play.goes(office);
+        play.comes(kitchen);
+        play.later(20 * SECOND);
+        equal(0, kitchen.heard("create").size(), "whoever was asked may have made it: nobody else is asked");
+
+        office.line = null;
+        kitchen.line = null;
+        Play next = new Play(new Time(play.time.at + SECOND), play.phone, office, kitchen);
+        next.comes(kitchen);
+        next.comes(office);
+        equal(0, kitchen.heard("create").size(), "nor after the app was killed");
+        equal(id, office.heard("create").get(1).get("id"), "it goes on by itself, with the same wish");
+
+        next.goes(office);
+        next.later(8 * MINUTE);
+        Said ended = next.making();
+        check(ended.got instanceof String && ((String) ended.got).contains("Office PC"), "the end names the PC: " + ended.got);
+        next.comes(office);
+        next.make("North Star");
+        equal(id, office.heard("create").get(2).get("id"), "a new press finds what was made");
+        next.answers(office, Json.map("no", "gone"), null);
+        check(!id.equals(office.heard("create").get(3).get("id")), "what was removed since is made anew");
+    }
+
+    private static void aNewCompanyAndWhoCannot() {
+        Other tablet = new Other("Tablet"), old = new Other("Old PC"), office = new Other("Office PC"), stranger = new Other("Stranger");
+        Play play = new Play(tablet, old, office);
+        play.comes(tablet);
+        play.comes(old);
+        play.comes(office);
+        stranger.line = new Object();
+        Said said = play.make("North Star");
+        play.answers(tablet, null, "unknown");
+        play.answers(old, Json.map("no", "refused"), null);
+        equal(1, office.heard("create").size(), "the next one is asked");
+        Object ask = null;
+        for (Map<?, ?> one : office.heard) if ("create".equals(one.get("t"))) ask = one.get("id");
+        play.companies.hears(old.key, old.line, Json.map("t", "answer", "v", 1, "id", ask, "b", Json.map("key", SHOP, "name", "North Star")));
+        play.companies.hears(stranger.key, stranger.line, Json.map("t", "answer", "v", 1, "id", ask, "b", Json.map("key", SHOP, "name", "North Star")));
+        play.hasNow(office, SHOP);
+        equal(0, office.heard("load").size(), "only who was asked can say which company it is");
+        equal(0, stranger.heard.size(), "a device that is not in the list is asked nothing");
+        play.answers(office, Json.map("no", "failed"), null);
+        check(said.got instanceof String && ((String) said.got).contains("Office PC"), "a clear no ends it: " + said.got);
+
+        play = new Play(tablet);
+        play.comes(tablet);
+        said = play.make("North Star");
+        play.answers(tablet, null, "unknown");
+        play.later(19 * SECOND);
+        equal(null, said.got, "a PC may still come");
+        play.later(5 * SECOND);
+        equal(NewCompany.OLDER, play.making().got, "nobody can");
+    }
+
+    private static void aNewCompanyWithoutAPc() {
+        Play play = new Play(new Other("Office PC"));
+        play.companies.look();
+        Said said = play.make("North Star");
+        play.later(19 * SECOND);
+        equal(null, said.got, "it may be about to come");
+        play.later(5 * SECOND);
+        equal(NewCompany.NOBODY, play.making().got, "then it says what to do");
+        equal(Json.map("idle", true), play.making().got, "and that was the end");
     }
 }

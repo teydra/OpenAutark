@@ -16,7 +16,7 @@ import { cliBusy, cliWatch, keepClisCurrent, updateCli, type CliUpdateDeps, type
 import { ExecutableFinder, type Executable, type FinderEnv } from '../../../src/runtime/accounts/executables.ts';
 import { ownPrograms, RETIRED_FILE } from '../../../src/runtime/accounts/programs.ts';
 import { LOCK_STALE_MS, PRUNE_AFTER_MS } from '../../../src/runtime/engines/cli-own.ts';
-import type { ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
+import { runningTest, type ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
 import { fakeSpawn, testSupervisor, type SpawnCall } from './fakes.ts';
 
 const LOCAL = 'C:\\Users\\p\\AppData\\Local';
@@ -568,4 +568,38 @@ test('where npm\'s Codex brings no program for this PC (no build for its platfor
     assert.deepEqual(pc.state.installs, []);
     assert.equal(await exists(path.join(pc.programs, 'codex')), false, 'no folder, no lock');
   } finally { await pc.cleanup(); }
+});
+
+test('on a phone nothing updates by itself: no updater and no npm runs, a copy the person\'s tap brought is noticed (28.12.2026)', async () => {
+  const found = { codex: exe('/root/codex'), claude: exe('/root/claude'), copilot: exe('/root/copilot'), grok: exe('/root/grok'), kimi: exe('/root/kimi'), npm: exe('/usr/bin/npm') };
+  const accounts = ['codex', 'claude', 'copilot', 'grok-cli', 'kimi-cli'].map((provider) => ({ provider, enabled: true }));
+  const r = rig(found, { version: '1.0.1', next: '1.0.2', accounts });
+  const deps: CliUpdateDeps = { ...r.deps, platform: 'linux', phone: true };
+  const watch = cliWatch();
+  for (const { provider } of accounts) assert.equal(await updateCli(provider as UpdatedCli, deps, watch), 'current');
+  assert.deepEqual(r.lines(), ['codex', 'claude', 'copilot', 'grok', 'kimi'].map((one) => `/root/${one} --version`));
+  r.setVersion('1.0.2');
+  assert.equal(await updateCli('kimi-cli', deps, watch), 'updated');
+  assert.deepEqual(r.updated, ['kimi-cli']);
+});
+
+test('on a phone the copy an update left behind goes once nothing runs from it, also with its plan gone', async (t) => {
+  const programs = await fsp.mkdtemp(path.join(os.tmpdir(), 'phone-old-'));
+  t.after(() => fsp.rm(programs, { recursive: true, force: true }));
+  for (const version of ['2.11.0', '2.11.1']) await fsp.mkdir(path.join(programs, 'kimi', version), { recursive: true });
+  await fsp.writeFile(path.join(programs, 'kimi', '2.11.0', RETIRED_FILE), '');
+  const r = rig({}, { accounts: [] });
+  let runs = true;
+  const deps: CliUpdateDeps = { ...r.deps, platform: 'linux', phone: true, programs, running: async () => runs, now: () => Date.now() + PRUNE_AFTER_MS + 1000 };
+  assert.equal(await updateCli('kimi-cli', deps), 'unused');
+  assert.deepEqual((await fsp.readdir(path.join(programs, 'kimi'))).sort(), ['2.11.0', '2.11.1'], 'a session still runs from it');
+  runs = false;
+  await updateCli('kimi-cli', deps);
+  assert.deepEqual(await fsp.readdir(path.join(programs, 'kimi')), ['2.11.1']);
+});
+
+test('Linux: a script that node runs from a copy keeps it from being removed; it does not hold up an update', async () => {
+  const list = async (): Promise<ProcessInfo[]> => [{ name: 'node', exe: '/usr/bin/node', line: 'node /root/kimi/2.11.0/dist/main.mjs --acp' }];
+  const test = runningTest(undefined as never, 'linux', list);
+  assert.deepEqual([await test(['/root/kimi/2.11.0']), await test(['/root/kimi/2.11.1']), await test(['/root/kimi/2.11.0'], true)], [true, false, false]);
 });

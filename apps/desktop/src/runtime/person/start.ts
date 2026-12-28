@@ -39,6 +39,8 @@ import { MyIdService, type MyIdDeps } from './service.ts';
 import { addMine } from './join-tool.ts';
 import { removeMine } from './remove-tool.ts';
 import { personStore, type PersonStore } from './index.ts';
+import { belongs } from './companies/rows.ts';
+import { AskedCompanies, type Answer } from '../remote/asked-company.ts';
 
 declare module '../contracts.ts' {
   interface RuntimeServices {
@@ -78,6 +80,7 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
   let person: string | undefined;
   let settling: ReturnType<Timers['set']> | undefined;
   let watched: string | undefined;
+  let offAsked: (() => void) | undefined;
 
   const stores = new Map<string, PersonStore>();
   const hasOne = (profile: string): boolean => {
@@ -111,6 +114,8 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
     watched = undefined;
     s.loadTap?.stop();
     delete s.loadTap;
+    offAsked?.();
+    offAsked = undefined;
     s.loadHolder?.stop();
     delete s.loadHolder;
     s.personCompanies?.stop();
@@ -178,6 +183,9 @@ export function startMyId(s: RuntimeServices, start: MyIdStart = {}): { wake(): 
       name: () => card().name, now: () => s.clock.now(), ...(start.call ? { call: start.call } : {}),
       open: async (id) => s.host.openCompany!({ id, background: true }),
     });
+    // 3.1.37: a phone of this person that cannot host a company asks this PC for one. Its own line proves both.
+    const asked = new AskedCompanies({ app, log: s.log, person: () => (belongs(app, profile) ? profile : undefined), open: async (id) => s.host.openCompany!({ id, background: true }) });
+    offAsked = own.on('create', ({ from, body, ask }): Answer => (ask && own.trusts(from) && !claims.blocks(from) ? asked.ask(body) : { no: 'refused' }));
     s.loadTap = new Tap({
       own, timers, store, myId, companies: s.personCompanies, person: person!, now: () => s.clock.now(),
       follow: {

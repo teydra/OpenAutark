@@ -28,7 +28,7 @@ test('a group count is scoped to the group, not presented as the part’s own pr
   const counted = { scope: 'group', stage: 'Checking the table', done: 3, total: 5, unit: 'parts' } as const;
   const meter = { part: 0.6, done: 3, steps: 5 };
   assert.deepEqual(glanceLine(run(counted, { split }), HERE), { stage: 'Checking the table', amount: 'Group: 3 of 5 parts', meter });
-  assert.deepEqual(glanceLine(run(counted, { split, waiting: true }), HERE), { stage: 'Reading form.tsx', amount: 'Group: 3 of 5 parts', meter });
+  assert.deepEqual(glanceLine(run(counted, { split, waiting: true, plain: 'Waiting for the tests' }), HERE), { stage: 'Waiting for the tests', amount: 'Group: 3 of 5 parts', meter });
   assert.equal(glanceLine(run(counted, { split, step: WAITS_FOR_YOU }), HERE), undefined);
 });
 
@@ -111,9 +111,11 @@ test('a PC that does not know the call, or a chat that is not theirs, is asked o
 test('the bar draws the line without a word of need, and keeps still for whoever asked for less motion', () => {
   const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
   const bar = read('chat/LiveBar.tsx');
-  assert.match(bar, /const line = needs \? undefined : glanceLine\(run, props\.chat\.id\);/, 'a job that needs the person never wears one');
+  assert.match(bar, /const said = needs \? undefined : glanceLine\(run, props\.chat\.id\);/, 'a job that needs the person never wears one');
   assert.match(bar, /\{line\.meter && <GlanceMeter meter=\{line\.meter\} \/>\}/);
-  assert.match(bar, /line && step/, 'the step it stands for is in the title');
+  assert.match(bar, /, step, times\.title/, 'the exact step is in the title');
+  assert.doesNotMatch(bar, /partLabel|\?\? step|: step\b/, 'a part\'s number and the technical step never lead the line (28.12.2026)');
+  assert.match(bar, /said \?\? \{ stage: plainText\(run\) \}/, 'without the helper the line has the plain words');
   const css = read('styles/live-bar.css');
   assert.match(css, /prefers-reduced-motion: reduce\) \{[^\n]*\.live-bar-meter > \.now \{ animation: none; \}[^\n]*transition: none/);
 });

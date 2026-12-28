@@ -215,7 +215,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // The running group in its chat: its part's line in the live bar (the header's live line "1 part working" opens
   // it); open, the group's rows – spinner, done, waiting –, the running part's model with its asked effort ("· High")
   // and one model name in every row; a part row opens its own steps and the rows above it stay (the bar keeps its height).
-  const partLine = page.locator('.live-bar .live-bar-item', { has: page.locator('.live-bar-text', { hasText: '#1 Draft the landing copy' }) });
+  const partLine = page.locator('.live-bar .live-bar-item', { has: page.locator('.live-bar-job', { hasText: 'Draft the landing copy' }) });
   const live = partLine.locator('.live-bar-parts');
   const openBar = async () => {
     await go(`#/chat/${launch.id}`, '.message-scroller');

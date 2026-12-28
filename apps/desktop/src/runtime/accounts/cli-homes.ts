@@ -409,10 +409,12 @@ export class CliHomes {
     return logins;
   }
 
-  /** Keeps the note of the account's home naming the login's e-mail (another company adopts by it). */
+  /** Keeps the note of the account's home naming the login's e-mail (another company adopts by it); a home left empty by a sign-out gets no name of a login it never had. */
   note(account: Account): void {
     if (!account.home || !account.email || account.auth !== 'cli' || !ownHomes(account.provider) || this.noted.get(account.home) === account.email) return;
-    if (readNote(account.home).email !== account.email) writeNote(account.home, { email: account.email });
+    const has = readNote(account.home);
+    if (has.signedOut !== undefined && !has.email) return;
+    if (has.email !== account.email) writeNote(account.home, { email: account.email });
     if (readNote(account.home).email === account.email) this.noted.set(account.home, account.email); // a home not made yet: the next save
   }
 

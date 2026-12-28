@@ -17,12 +17,12 @@ const works = {
     return () => syncPersonMemory(input.root, pcMemoryDir(app));
   },
   create: async () => {
-    const { createForLocalUser } = await import('../../../src/runtime/root/profiles.ts');
-    return () => createForLocalUser(app, input);
+    const { reserveLocalCompany } = await import('../../../src/runtime/root/profiles.ts');
+    return () => reserveLocalCompany(app, input.profileId, input.start);
   },
   join: async () => {
-    const { joinForLocalUser } = await import('../../../src/runtime/root/profiles.ts');
-    return () => joinForLocalUser(app, input);
+    const { reserveLocalCompany } = await import('../../../src/runtime/root/profiles.ts');
+    return () => reserveLocalCompany(app, input.profileId, input.start);
   },
 };
 const run = await works[work]();

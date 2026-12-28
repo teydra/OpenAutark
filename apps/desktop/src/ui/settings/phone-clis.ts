@@ -28,6 +28,15 @@ export function installQuestion(provider: string, size: CliDownload): { title: s
   };
 }
 
+/** The same for a program that is there, when its maker has a newer version (28.12.2026). */
+export function updateQuestion(provider: string, size: Pick<CliDownload, 'fetchMb'>): { title: string; body: string; confirmLabel: string } {
+  return {
+    title: `Update ${cliName(provider)}?`,
+    body: `The newer version is a download of about ${size.fetchMb} MB. The old one goes once nothing uses it. Wi-Fi is best.`,
+    confirmLabel: 'Update',
+  };
+}
+
 /** The line while it is fetched; undefined once it ended (or before it began). */
 export function installingText(now: CliInstalling | undefined): string | undefined {
   if (now?.state === 'unpacking') return `Unpacking ${cliName(now.provider)}…`;

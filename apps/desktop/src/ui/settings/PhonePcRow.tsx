@@ -46,7 +46,7 @@ export function PhonePcRow(props: { allowed: boolean }) {
   };
   const remove = () => inline.ask({
     // running, it says goodbye to the company itself; otherwise this page takes it off the list, where it may
-    ...phonePcGoodbye(Boolean(entry) && state.phase !== 'on' && !revokes), yes: 'Remove',
+    ...phonePcGoodbye(state.phase === 'on' ? undefined : rpc.status.value !== 'open' && state.joined ? 'away' : entry && !revokes ? 'ceo' : undefined), yes: 'Remove',
     run: async () => {
       // the phone's side goes whether or not the company can be told now: its keys are what must not stay
       if (entry && state.phase !== 'on' && revokes) await rpc.call('devices.revoke', { id: entry.id }).catch(() => undefined);

@@ -745,7 +745,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const [drawn, under] = await Promise.all([large, popover.locator('.my-id-large .my-id-number')].map((one) => one.boundingBox()));
     assert.ok(drawn.width > 2 * code.width - 4 && drawn.y + drawn.height <= under.y, `a large code (${drawn.width}), the number under it`);
     await focusIs(page, 'On the new device, scan this or type My ID.', 'what stands here is read out first');
-    assert.equal(await button('Add a company').count(), 0, 'no plus');
+    assert.equal(await button(/^Add( a company)?$/).count(), 0, 'no plus');
     await waitCalls('qr', 2);
     assert.deepEqual((await calls('qr')).at(-1).params, { size: 'large' });
     await fits('the QR view');
@@ -875,7 +875,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await button('Back').click();
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await button('Back').click();
-    await button('Add a company').waitFor({ timeout: 5000 });
+    await button(/^Add( a company)?$/).waitFor({ timeout: 5000 });
     assert.deepEqual(errors, []);
   });
 
@@ -1314,7 +1314,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await put({ ...inOne(), joining: undefined });
     await page.getByRole('group', { name: 'My devices' }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Escape');
-    await button('Add a company').waitFor({ timeout: 5000 });
+    await button(/^Add( a company)?$/).waitFor({ timeout: 5000 });
     assert.equal((await calls('cancel')).length, 1, 'nothing was ended on the way');
     assert.deepEqual(errors, []);
   });
@@ -1417,7 +1417,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const field = page.getByRole('textbox', { name: 'The two numbers' });
     await hasFocus(field, 'typing works at once');
     assert.deepEqual(await popover.getByRole('button').evaluateAll((all) => all.map((one) => one.textContent)), ['Decline'], 'one button');
-    assert.equal(await page.getByRole('button', { name: /QR code|Your account|Add a company/ }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /QR code|Your account|^Add( a company)?$/ }).count(), 0);
     await fits('the request');
     await shoot(`${at}-asks`);
     await shoot(`${at}-asks-dark`, 'dark');
@@ -1477,7 +1477,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await put({ asking: asks({ until: AT + 340_000 }) });
     await item(/A new PC wants to join/).click();
     await page.evaluate(() => { const no = [...document.querySelectorAll('.popover button')].find((one) => one.textContent === 'Decline'); no.click(); no.click(); });
-    await button('Add a company').waitFor({ timeout: 5000 });
+    await button(/^Add( a company)?$/).waitFor({ timeout: 5000 });
     assert.equal((await calls('decline')).length, 1);
     assert.equal(await item(/wants to join/).count(), 0, 'gone');
     assert.deepEqual(errors, []);
