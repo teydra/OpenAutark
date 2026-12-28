@@ -79,7 +79,7 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
-export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes }
+export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes; reserved?: true }
 /** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -92,6 +92,14 @@ export const liveLeg = (call: OpenCall | undefined, guest: Guest | undefined, ho
 /** The legs of device `key` in these calls (the ones this PC writes and the ones it joined). */
 export const legsOfKey = (key: string, calls: Iterable<OpenCall | Guest | undefined>): Member[] =>
   [...calls].flatMap((call) => !call ? [] : 'members' in call ? call.members : [call.holder, ...call.joined]).filter((member) => member.device.key === key);
+
+/** A device already in this chat is reattached rather than joining again. Prefer a named call. */
+export function openFor(calls: Map<string, OpenCall>, guests: Map<string, Guest>, conversationId: string, key: string, callId?: string): OpenCall | Guest | undefined {
+  const has = (members: readonly Member[]) => members.some((member) => member.device.key === key);
+  const named = <T>(map: Map<string, T>) => [...(callId && map.has(callId) ? [map.get(callId)!] : []), ...map.values()];
+  return named(calls).find((call) => call.conversationId === conversationId && has([call.holder, ...call.joined]))
+    ?? named(guests).find((guest) => guest.conversationId === conversationId && has(guest.members));
+}
 
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
 /** These legs without the one of device `key`, which is released; one of another stay than `stay` is not meant (stay.ts). */
