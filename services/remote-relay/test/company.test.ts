@@ -9,7 +9,8 @@ import { offer } from './sdp.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay, remoteIdOf, fingerprintOf } from '../src/relay.ts';
-import { personalIdOf } from '../src/company.ts';
+import { MAX_CONTROL_BYTES, MAX_PEERS, MAX_REGISTRATION_BYTES } from '../src/protocol.ts';
+import { MAX_REMOVED, MAX_USERS, personalIdOf } from '../src/company.ts';
 import { connect, device } from './clients.ts';
 
 type Device = ReturnType<typeof device>;
@@ -110,4 +111,46 @@ test('protocol 2: a certificate for another key or signed by a stranger proves n
     assert.equal(fingerprintOf(Buffer.from(old.pub, 'base64url')), old.fp);
     for (const client of [ca, cb, q, finder]) client.ws.close();
   } finally { await relay.close(); }
+});
+
+test('full company hello and update both honour the last removal, pin and user lists intact', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1' });
+  t.after(() => relay.close());
+  const company = device(), owner = device(), gone = device(), other = device();
+  const old = await v2(relay.port, gone, certOf(company, gone, 1, 1));
+  await old.next('ready');
+  const current = await v2(relay.port, other, certOf(company, other, 2, 2));
+  await current.next('ready');
+  const fp = (n: number) => n.toString(16).padStart(64, '0');
+  const pin = device();
+  const revoked = Array.from({ length: MAX_REMOVED - 1 }, (_, i) => fp(i));
+  const registration = {
+    cert: certOf(company, owner, 999999999, 999999999), port: 65535,
+    peers: [...Array.from({ length: MAX_PEERS - 1 }, (_, i) => fp(i + MAX_REMOVED)), pin.fp],
+    users: Array.from({ length: MAX_USERS }, (_, i) => 999999999 - i),
+    removed: [...revoked, gone.fp],
+  };
+  const desk = await v2(relay.port, owner, registration.cert, registration);
+  assert.deepEqual((await desk.next('ready')).online.map((entry: { fp: string }) => entry.fp), [other.fp]);
+  desk.send({ t: 'update', ...registration, removed: [...revoked, other.fp] });
+  assert.equal((await desk.next('presence', (f) => f.fp === other.fp)).online, false);
+  assert.equal((await desk.next('presence', (f) => f.fp === gone.fp)).online, true);
+  const caller = await connect(relay.port, { me: pin, peers: [owner.fp] });
+  assert.deepEqual((await caller.next('ready')).online.map((entry: { fp: string }) => entry.fp), [owner.fp]);
+  caller.send({ t: 'find', id: personalIdOf(company.pub, registration.users.at(-1)!), ref: 1 });
+  assert.deepEqual((await caller.next('found')).entries.map((entry: { pub: string }) => entry.pub), [owner.pub]);
+  for (const client of [desk, old, current, caller]) client.ws.close();
+});
+
+test('only registration gets extra space; even an update stays bounded', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1' });
+  t.after(() => relay.close());
+  for (const kind of ['find', 'intro', 'pair', 'update']) {
+    const client = await connect(relay.port);
+    await client.next('ready');
+    const limit = kind === 'update' ? MAX_REGISTRATION_BYTES : MAX_CONTROL_BYTES;
+    client.ws.send(JSON.stringify({ t: kind, peers: [] }).padEnd(limit + 1));
+    assert.equal(await client.closed, 1009, kind);
+  }
+  assert.equal(relay.stats().introductions, 0);
 });

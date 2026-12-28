@@ -22,8 +22,10 @@ export const PROTOCOL_V2 = 2;
  * there). Additive: a client from before ignores the frame and is never dropped for not echoing; a client never sends it unasked.
  */
 export const BEAT = 'beat';
-/** Text (control) frames are JSON of at most this size. */
+/** Default limit for JSON control frames. */
 export const MAX_CONTROL_BYTES = 16 * 1024;
+/** Only hello/update: 256 removals + 64 pins (67 bytes each), 256 nine-digit users, certificate and signed hello. */
+export const MAX_REGISTRATION_BYTES = 25 * 1024;
 export const MAX_PEERS = 64;
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
@@ -125,11 +127,12 @@ export type Frame = Record<string, unknown> & { t: string };
 
 /** A client's JSON control frame, or undefined (not JSON, too big, no type). */
 export function parseControl(data: Buffer): Frame | undefined {
-  if (data.length > MAX_CONTROL_BYTES) return undefined;
+  if (data.length > MAX_REGISTRATION_BYTES) return undefined;
   try {
     const value = JSON.parse(data.toString('utf8')) as unknown;
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
     const frame = value as Frame;
+    if (data.length > MAX_CONTROL_BYTES && frame.t !== 'hello' && frame.t !== 'update') return undefined;
     return typeof frame.t === 'string' && frame.t.length <= 20 ? frame : undefined;
   } catch {
     return undefined;

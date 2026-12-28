@@ -8,7 +8,7 @@ import type { Duplex } from 'node:stream';
 import type { WebSocket, WebSocketServer } from 'ws';
 import { Bucket, Recent, DEFAULT_LIMITS, KeyedBuckets, sourceOf, wideOf, type Limits } from './limits.ts';
 import {
-  BEAT, MAX_CONTROL_BYTES, PROTOCOL, PROTOCOL_V2, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
+  BEAT, MAX_CONTROL_BYTES, MAX_REGISTRATION_BYTES, PROTOCOL, PROTOCOL_V2, b64url, boxText, chainCodes, fingerprintOf, helloText, isFingerprint, isRef, key32,
   newChallenge, parseControl, peerList, remoteIdOf, signed, type Frame, type Proven,
 } from './protocol.ts';
 import { membershipOf, removedOf, type Membership } from './company.ts';
@@ -449,6 +449,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     if (conn.fp && data.length < 32 && parseControl(data)?.t === BEAT) return; // the echo of a beat: nothing to answer, and not counted in its rate
     if (!conn.control.take()) { fail(conn, 'rate_limited'); return; }
     const frame = parseControl(data);
+    if (!frame && data.length > MAX_CONTROL_BYTES) { conn.ws.close(1009, 'too large'); return; }
     if (!frame) { fail(conn, 'bad_request'); return; }
     if (!conn.fp) {
       if (frame.t === 'hello') register(conn, frame);
@@ -524,7 +525,7 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     response.writeHead(404, { 'content-type': 'text/plain' });
     response.end('Autark meeting server');
   });
-  const wss = new Server({ ...(server ? { server } : { noServer: true }), maxPayload: MAX_CONTROL_BYTES, perMessageDeflate: false });
+  const wss = new Server({ ...(server ? { server } : { noServer: true }), maxPayload: MAX_REGISTRATION_BYTES, perMessageDeflate: false });
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
 
   wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {

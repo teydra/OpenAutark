@@ -27,7 +27,8 @@ that and stop trying to route through this server.
   from 0 to 2147483647. `pub` is the sender's registered Ed25519 key (raw 32 bytes, base64url);
   `from` and `to` are lowercase hex SHA-256 fingerprints of these keys. `src` is a per-process
   16-hex HMAC tag for endpoint rate limiting, not a persistent identity.
-- Text frames up to 16 KiB, complete SDP up to 14 KiB. Only one WebRTC data channel section
+- Client text frames up to 16 KiB, except `hello` and `update` (25 KiB to fit all 256
+  removed fingerprints, 64 pins, 256 users and the signed registration). Complete SDP up to 14 KiB. Only one WebRTC data channel section
   (mid 0, UDP, SHA-256 DTLS fingerprint, SCTP port 5000) and 1–32 numeric host or srflx
   candidates. The service reads and reconstructs the setup fields; these include IP addresses,
   ports and ICE credentials. It does not forward arbitrary SDP, trickled candidates, media
