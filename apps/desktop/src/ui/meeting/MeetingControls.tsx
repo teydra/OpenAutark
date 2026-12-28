@@ -32,7 +32,7 @@ export function Controls(props: { conversationId: string; phone: boolean; record
         <Control
           icon={camera ? 'video-camera' : 'video-camera-slash'}
           disabled={waitCamera} label={waitCamera ? 'Camera waiting for connection' : camera ? 'Turn camera off' : 'Turn camera on'}
-          word={waitCamera ? 'Camera…' : 'Camera'} on={camera}
+          word="Camera" on={camera}
           onClick={() => void toggleShare(conversationId, 'camera')}
         />
       )}
@@ -40,7 +40,7 @@ export function Controls(props: { conversationId: string; phone: boolean; record
       {canShare('screen') && (
         <Control
           icon="monitor-arrow-up" disabled={waitScreen} label={waitScreen ? 'Screen sharing waiting for connection' : screen ? 'Stop sharing' : 'Share screen'}
-          word={waitScreen ? 'Share…' : 'Share'} on={screen}
+          word="Share" on={screen}
           onClick={() => void toggleShare(conversationId, 'screen')}
         />
       )}

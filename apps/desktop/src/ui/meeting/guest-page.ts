@@ -134,7 +134,7 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
       !legacy && h(Volume, { room }),
       h('div', { class: 'meeting-controls' },
         !legacy && h(Switches, { room }),
-        !legacy && hasScreen() && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: sharing ? 'Stop sharing' : 'Share', on: sharing, pressed: sharing, onClick: () => void room.toggle('screen') }),
+        !legacy && hasScreen() && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: () => void room.toggle('screen') }),
         h(RoundButton<Icon>, { look, icon: 'chat-circle', label: 'Chat', on: chat, pressed: chat, dot: unread, onClick: () => setChat(!chat) }),
         h(RoundButton<Icon>, { look, icon: 'phone-disconnect', label: 'Leave', tone: 'leave', onClick: () => room.leave() }))),
     chat && h('aside', { class: 'meeting-chat', 'aria-label': 'Chat' },
