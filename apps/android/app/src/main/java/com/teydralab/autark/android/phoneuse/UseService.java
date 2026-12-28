@@ -1435,7 +1435,7 @@ public final class UseService extends AccessibilityService {
         try {
             try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
             if (entry != null) return awaitEntry(entry, before);
-            if (watchingFront) awaitFront(pkg, app);
+            if (watchingFront) awaitFront(pkg, app, before);
         } finally {
             watchingFront = false;
         }
@@ -1455,21 +1455,32 @@ public final class UseService extends AccessibilityService {
 
     /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
     static final long OPEN_WAIT_MS = 6_000;
+    /** Of that, how long a window that came up may take until it can be read. A game's may never be. */
+    static final long READABLE_MS = 4_000;
 
     /**
      * 27.11.2026 (SimplySign: "opened", yet the app never showed): the started app has to come to the front – a window of
      * its package came up, or the window in front is its own – else the step fails with which app is there instead.
+     * Android tells of a new window one to three seconds before anything in it can be read (emulator, 28.12.2026): it waits for
+     * that too, or the agent's next look finds no window, or still the app `before`.
      */
-    private void awaitFront(String pkg, String shown) throws UseError {
+    private void awaitFront(String pkg, String shown, String before) throws UseError {
         long until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS;
+        boolean came = false;
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
-            if (pkg.equals(cameUp)) return;
             if (tick % 5 == 0 && authenticationPrompt()) return;
             AccessibilityNodeInfo front = front(); // an app already in front brings no new window
-            if (front != null && pkg.equals(str(front.getPackageName()))) return;
+            String now = front == null ? "" : str(front.getPackageName());
+            if (pkg.equals(now)) return;
+            if (!came && pkg.equals(cameUp)) {
+                came = true;
+                until = Math.min(until, SystemClock.elapsedRealtime() + READABLE_MS);
+            }
+            if (came && !now.isEmpty() && !now.equals(before)) return; // it led on to another app at once: a permission, a sign-in
             try { Thread.sleep(100); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
         }
+        if (came) return;
         AccessibilityNodeInfo front = front(); // an app already in front brings no new window: its own window counts
         String now = front == null ? null : str(front.getPackageName());
         if (pkg.equals(now) || pkg.equals(cameUp)) return;

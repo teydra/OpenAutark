@@ -118,6 +118,9 @@ const BEFORE = {
   },
 };
 
+/** An app that is just starting, and a look at it at once. */
+const READ = [['phone.open', { app: SHOP, screen: 'main' }], TREE];
+
 // ---- the proof --------------------------------------------------------------------------------------------------------------
 
 async function main() {
@@ -132,7 +135,7 @@ async function main() {
     const [way, name] = tag.split('-');
     const call = ([tool, args]) => ({ tool: /tools.?.?call$/, args: { name: tool, args: { ...args, device } }, gives: /./ });
     if (way === 'moon') return [call(['phone.moonwalk', { job: JOBS[name].job, app: JOBS[name].app }])];
-    const next = way === 'before' ? BEFORE[name](results) : undefined;
+    const next = way === 'before' ? BEFORE[name](results) : way === 'read' ? READ[results.length] : undefined;
     return [...results.map(() => call(TREE)), ...(next ? [call(next)] : [])];
   };
   const hold = (tag, nth) => { (calls[tag] ??= [])[nth] = Date.now(); };
@@ -207,6 +210,15 @@ async function main() {
       need(!job.refused || workers.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
     });
   }
+
+  await step('an app that phone.open just started can be read', async () => {
+    for (const nth of [1, 2, 3]) {
+      await fresh(SHOP);
+      const [opened, tree] = await turn(`read-${nth}`), [called, back] = calls[`read-${nth}`];
+      need(/Your name/.test(tree), `start ${nth}: ${clip(String(opened), 200)}, and then the agent reads: ${clip(String(tree), 200)}`);
+      fact(`phone.open, start ${nth}: ${back - called} ms until the app can be read`);
+    }
+  });
 
   for (const name of Object.keys(BEFORE)) {
     await step(`the tools of before: ${name}`, async () => {
