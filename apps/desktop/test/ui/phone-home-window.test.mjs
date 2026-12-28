@@ -145,6 +145,7 @@ function setUp(given) {
     companies: () => ({ rows: phone.rows, older: [], loads: [] }),
     load: ({ key }) => { phone.rows = phone.rows.filter((row) => row.key !== key); return { ok: true, id: `c-${key}` }; },
     qr: () => null,
+    making: () => ({ idle: true }), // no company is being made on one of the person's PCs
   };
   const send = (message) => phone.port.postMessage(JSON.stringify(message));
   const answer = (from, message) => {
@@ -426,7 +427,7 @@ test('the app\'s page of a phone without a company', { timeout: 300_000 }, async
     assert.equal(await item('New company').count(), 1, 'a phone that hosts nothing creates it on the person\'s PC');
     await page.waitForTimeout(500); // a second tap right after the first is not a press
     await item('New company').click();
-    await shows(page.locator('#phone-company'));
+    await shows(page.getByRole('textbox', { name: 'Company name' }));
     assert.equal(await back(), true);
     await page.waitForTimeout(500);
     await item('Nordwind').click();

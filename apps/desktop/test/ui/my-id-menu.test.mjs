@@ -73,8 +73,9 @@ function setUp({ phone, users }) {
   const disc = (c, color, x, y, r) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
   window.portrait = (back, shirt, hair) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); disc(c, shirt, 48, 104, 38); disc(c, hair, 48, 38, 23); disc(c, '#e8b796', 48, 45, 18); });
   window.logo = (back, front) => drawn((c) => { c.fillStyle = back; c.fillRect(0, 0, 96, 96); c.fillStyle = front; c.fillRect(24, 26, 48, 10); c.fillRect(43, 26, 10, 46); });
-  if (!phone) window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined }, ...(users ? { showLocalUsers: async () => undefined } : {}) };
+  if (!phone) window.workforce = { connect() {}, platform: 'win32', files: { pickFolder: async () => undefined } };
   window.phoneTest = phone;
+  window.pcUsers = users ? [{ id: 'p-me', name: 'Alex Berger' }, { id: 'p1', name: 'Alex Berger' }] : undefined;
 
   window.myIdCalls = [];
   window.noCode = {}; // 'small' and 'large' may fail independently, by absence or by error
@@ -165,7 +166,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
           if (window.phoneTest) throw new Error('a phone page asked a PC for My ID');
           return window.playMyId(method, params);
         }
-        if (method === 'companies.list') return { companies: window.fixture.companies };
+        if (method === 'companies.list') return { companies: window.fixture.companies, users: window.pcUsers };
         if (method === 'devices.list') return window.fixture.devices;
         if (method === 'remote.state' && window.failState) throw new Error('No connection');
         if (method === 'remote.state') return { self: { ceo: true, ...window.remoteSelf }, hosts: [], incoming: window.incoming ?? [] };
@@ -510,7 +511,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
 
   await t.test('the small windows under Team: a QR code goes with the link that gave it', async () => {
     const { page, errors } = await start({ on: false, rows: true });
-    const picture = page.locator('#root').getByRole('img', { name: 'QR code of the My ID' });
+    const picture = page.locator('#root').getByRole('img', { name: 'QR code of the Device code' });
     const next = await QRCode.toDataURL('https://example.test/the-next-link', { margin: 1, width: 480 });
     await link(page, 'owner', OWN);
     await picture.waitFor({ timeout: 5000 });
@@ -633,7 +634,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await later();
     await count(2, 'the small code stands for longer');
     await button(shownAs(OWN)).click();
-    await button('Copy My ID').waitFor({ timeout: 5000 });
+    await button('Copy Device code').waitFor({ timeout: 5000 });
     await later();
     await count(3, 'the large code stands for longer');
     await button('Back').click();
@@ -698,7 +699,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         window.app.toasts.value = [];
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: how === 'denied' ? { writeText: () => Promise.reject(new Error('Write permission denied.')) } : undefined });
       }, clipboard);
-      await button('Copy My ID').click();
+      await button('Copy Device code').click();
       await page.waitForFunction(() => window.app.toasts.value.some(({ title }) => title === 'Could not copy'), undefined, { timeout: 5000 });
       assert.equal(await page.getByRole('status').filter({ hasText: 'Copied' }).count(), 0, clipboard);
     }
@@ -714,7 +715,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await fits(`small at ${width}`);
       await shoot(`${at}-company-code-long-${width}`);
       await button(shownAs(OWN)).click();
-      await page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+      await page.getByRole('img', { name: 'QR code of Device code' }).waitFor({ timeout: 5000 });
       await fits(`large at ${width}`);
       await shoot(`${at}-company-code-long-${width}-large`);
       assert.deepEqual(errors, []);
@@ -1285,7 +1286,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', /^Connect to the internet first/, 'Try again'],
       ['full', /^Other devices are asking right now/, 'Try again'],
-      ['old-app', 'Update Autark on the other device.', 'Try again'],
+      ['old-app', 'Update Autark on both devices, then try again. Keep your existing companies and pairings.', 'Try again'],
     ]) {
       await put({ joining: { stop } });
       await see(line);
@@ -2456,7 +2457,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       ['nobody', 'No device answers under this number. Open Autark on your other device.', 'Try again'],
       ['offline', 'Connect to the internet first.', 'Try again'],
       ['full', 'Other devices are asking right now. Put both devices on the same Wi-Fi, or try again in 5 minutes.', 'Try again'],
-      ['old-app', 'Update Autark on the other device.', 'Try again'],
+      ['old-app', 'Update Autark on both devices, then try again. Keep your existing companies and pairings.', 'Try again'],
       ['busy', 'Could not connect. You can try again now.', 'Try again'],
       ['two-ids', 'Two different My IDs answer to this number. On your other device choose “Use another My ID”, then type the new number here.'],
       ['rest', 'Another device keeps answering for this My ID. On your other device choose “Use another My ID”, then type the new number here.'],
@@ -2565,11 +2566,11 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await company.button(shownAs(OWN)).locator('img').waitFor({ timeout: 5000 });
       await look(company, 'company-code');
       await company.button(shownAs(OWN)).click();
-      await company.page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
+      await company.page.getByRole('img', { name: 'QR code of Device code' }).waitFor({ timeout: 5000 });
       await look(company, 'company-code-large');
       await company.popover.getByText(grouped(OWN), { exact: true }).scrollIntoViewIfNeeded();
-      await company.button('Copy My ID').scrollIntoViewIfNeeded();
-      await company.button('Copy My ID').click({ timeout: 5000 });
+      await company.button('Copy Device code').scrollIntoViewIfNeeded();
+      await company.button('Copy Device code').click({ timeout: 5000 });
       await company.page.getByRole('status').filter({ hasText: 'Copied' }).waitFor({ timeout: 5000 });
       const first = await start({ ...size, mine: none('ask', { companies: 5 }) });
       await first.open();

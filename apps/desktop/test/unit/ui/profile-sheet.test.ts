@@ -188,7 +188,7 @@ function open(mobile: boolean, host: { native?: boolean; bridge?: object } = { n
 
 for (const myId of [false, true]) {
   test(`PC gear, My ID ${myId ? 'on' : 'off'}: the account view opens under its own name, without an entry for the PC's users`, () => {
-    const { page, mount, tap, root, body, sheet } = open(false, {});
+    const { page, mount, tap, root, body, sheet } = open(false, { bridge: {} });
     page.myIdOn.value = myId;
     if (myId) page.myId.value = { is: 'in', devices: [], news: [] };
     mount(page.ProfileButton);

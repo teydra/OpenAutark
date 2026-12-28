@@ -38,7 +38,8 @@ import java.io.OutputStream;
 // A killed process cleans up nothing, so whoever starts it runs "end" after a kill. Android 13+, as the shell user:
 //   CLASSPATH=<apk> app_process / com.teydralab.autark.android.shell.SimCallLine [end]
 // Never: runs inside the app, dials, stores or logs sound, a number or a name.
-@SuppressLint("MissingPermission") // it runs as the shell user, who holds these permissions; the app itself never asks for them
+// It runs as the shell user, who holds these permissions; the app itself never asks for them. NewApi: main stops below Android 13.
+@SuppressLint({"MissingPermission", "NewApi"})
 public final class SimCallLine {
     private static final int RATE = 24000, LINE = RATE * 2, CHUNK = RATE / 50 * 2; // 20 ms in bytes at RATE
     private static final int QUIET_MS = 5_000, ANSWER_MS = 8_000, ROUTE_MS = 2_000, SETTLE_MS = 2_000, LEAVE_MS = 10_000;
