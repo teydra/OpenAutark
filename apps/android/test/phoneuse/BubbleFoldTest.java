@@ -171,7 +171,11 @@ public final class BubbleFoldTest {
         check(part(button, "private void sent() {", "DONE_MS);").contains("if (look == Look.PANEL) fold();"), "a sent task folds the panel too");
         check(part(button, "private void dropOver() {", "\n    }").contains("foldingOver = false;"), "a closed window leaves no fold behind");
         // whoever needs the page under the panel at once (the camera, the files, the app itself) never waits for an animation
-        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();") && button.split("[^.]fold\\(\\);", -1).length == 4, "only a tap on nothing beside it and a sent task fold, besides the mark");
+        String moon = part(button, "BubbleMoon.start(pc, order.trim(), main, problem -> {", "\n        });");
+        check(moon.contains("if (!same) return;\n            if (problem != null) say(problem);\n            else if (look == Look.PANEL) fold();"),
+                "only an accepted Moonwalk order folds the panel, and never over a newer draft");
+        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();")
+                && button.split("[^.]fold\\(\\);", -1).length == 5, "only the two paths for a tap beside the panel, a sent task and a started Moonwalk job call fold directly");
         check(button.contains("if (look == Look.PANEL) collapse();\n        }\n    };"), "a window that went by itself closes at once");
 
         // the animation: this frame's drawing only, around the mark, and none when the person turned animations off
