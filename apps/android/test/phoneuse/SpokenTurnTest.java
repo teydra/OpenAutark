@@ -644,6 +644,11 @@ public final class SpokenTurnTest {
         check(f.speak(1_600).quiet(1_400).answer(two).told().endsWith("say Anna Meyer oder Anna Maier?"), "unlocked it says the names");
         f = new Fake(false, false);
         check(f.speak(1_600).quiet(1_400).answer(one).told().endsWith("say Shall I join Payroll?"), "and the one it is not sure of, with what a yes does");
+        // "Join Company Room" → "Which meeting?" → "Geh in den Company Room": the reply still answers a meeting question.
+        f = new Fake(false, false);
+        check(f.speak(1_600).quiet(1_400).answer(said("ask", "action", "join", "among", new ArrayList<>())).told().equals("look | say Which meeting?"), "an unresolved meeting rings nobody");
+        check(f.spoken().speak(1_600).quiet(1_400).told().equals("look last join[]"), "an empty choice list still carries the meeting question");
+        check(f.answer(said("join", "conversationId", "7.1.2", "chatRef", "old:1", "name", "Company Room")).told().equals("say Joining Company Room. | call 7.1.2 ref:old:1"), "the clarified room keeps its exact route");
         for (String[] asked : new String[][] { { "join", "Shall I join Thomas?", "Soll ich in Thomas gehen?" }, { "tell", "Shall I tell Thomas?", "Soll ich es Thomas sagen?" }, { "call", "Shall I call Thomas?", "Soll ich Thomas anrufen?" } })
             for (boolean german : new boolean[] { false, true }) check(new Fake(german, false).speak(1_600).quiet(1_400).answer(said("ask", "action", asked[0], "among", Arrays.asList(who("c1", "Thomas")))).told().endsWith("say " + asked[german ? 2 : 1]), asked[german ? 2 : 1]);
         f = new Fake(false, true);

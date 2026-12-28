@@ -3,6 +3,9 @@
 // window or device; nothing here imports calls.ts back.
 // Owns: the params of these two methods. Never: the reading itself (calls/auto-target.ts, calls/spoken-command.ts).
 
+import { isMeeting } from '../../../shared/model/meeting.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
+import { isHidden } from '../../chat/summaries.ts';
 import { autoCall } from '../../calls/auto-target.ts';
 import { saidAfter } from '../../calls/spoken-after.ts';
 import { closingModel } from '../../calls/spoken-closing.ts';
@@ -14,6 +17,13 @@ import { whileHere } from '../../devices/removed-here.ts';
 import { actorOf, readerDevice } from '../actor.ts';
 import { bad, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+
+// The sidebar omits meetings by design. Add only meetings, not other hidden chats; actor.listed
+// checks invitations (including which CEO the human seat belongs to). Phone calls stay on the phone.
+function voiceChats(ctx: HandlerContext) {
+  return actorOf(ctx).listed(ctx.services.chats.list({ includeHidden: true }).filter((chat) =>
+    chat.archivedAt === undefined && (isMeeting(chat.settings) ? !isPrivatePhoneCall(chat.settings) : !isHidden(chat))));
+}
 
 export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerContext) => unknown): void {
   // CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there (calls/auto-target.ts).
@@ -27,7 +37,7 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
     if (!words) bad('words', 'the spoken words');
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, actorOf(ctx).listed(ctx.services.chats.list()), running, readerDevice(ctx), whileHere(ctx.services.db))) ?? null;
+    return (await autoCall(ctx.services, words, voiceChats(ctx), running, readerDevice(ctx), whileHere(ctx.services.db))) ?? null;
   });
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
@@ -74,7 +84,7 @@ export function registerSaid(table: HandlerTable, callDevice: (ctx: HandlerConte
     } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
     const after = optText(o, 'after', { max: 200 });
-    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, ...(o.moonwalk != null ? { moonwalk: optBool(o, 'moonwalk') === true && !after } : {}), tasksDestination: optBool(o, 'tasksDestination') ?? false, closingOnly: optBool(o, 'closingOnly') ?? false, draft: optBool(o, 'draft') ?? false, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, actorOf(ctx).listed(ctx.services.chats.list()), running, model, closingModel(ctx.services));
+    const read = (model: ReadSpoken) => spokenCommand(ctx.services, { words, ...(o.moonwalk != null ? { moonwalk: optBool(o, 'moonwalk') === true && !after } : {}), tasksDestination: optBool(o, 'tasksDestination') ?? false, closingOnly: optBool(o, 'closingOnly') ?? false, draft: optBool(o, 'draft') ?? false, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, called: optBool(o, 'called') ?? false, locked: optBool(o, 'locked') ?? false, amid: optBool(o, 'amid') ?? false, ...(asked ? { asked } : {}) }, voiceChats(ctx), running, model, closingModel(ctx.services));
     const model = spokenModel(ctx.services);
     return after ? saidAfter(after, words, afterModel(ctx.services), model, read) : read(model);
   });

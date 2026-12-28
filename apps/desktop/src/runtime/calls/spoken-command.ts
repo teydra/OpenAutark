@@ -42,6 +42,7 @@ import { callsLater, inContext, moreOnCall, newMessage, reported, rungFirst } fr
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { roomOrder } from './spoken-room.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
 import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
@@ -160,6 +161,18 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     return { ...await without(own, reading), meant };
   }
   const among = input.asked && originalChoices(input.asked, all);
+  // A repeated order after “Which meeting?” is still a join, not a vote for
+  // a person in the list. Keep the question's draft and validate its identities first.
+  if ((!input.asked || among) && !tasksAtEnd(words)) {
+    const rooms = roomOrder(sent ?? words, all, running, input.asked?.action === 'join');
+    if (rooms) {
+      if (input.amid) return { kind: 'more' };
+      if (rooms === 'keep') return input.final ? { kind: 'request', text: [unsent, words].filter(Boolean).join(' ') } : { kind: 'more' };
+      if (rooms.length === 1) return act('join', rooms[0], unsent);
+      if (rooms.length || input.final) return ask('join', rooms, unsent);
+      return { kind: 'more' };
+    }
+  }
   const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, among), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
   const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
   const to = answer && answer.kind === 'send' ? answer.to : undefined;
