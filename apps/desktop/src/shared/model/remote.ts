@@ -152,7 +152,7 @@ export interface RemoteState {
   removed?: { at: number; company?: string };
 }
 
-/** A code with its QR, as the Devices page shows it. */
+/** A code with its QR, as the profile menu (My ID) and Team (Company ID) show it. */
 export interface CodeQr { code: string; url: string; qrDataUrl: string }
 
 /** A join code's role (2.1.87): worker – a member person of its own (a CEO's device makes it); own – one more device of the maker's person. */

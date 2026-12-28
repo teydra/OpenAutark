@@ -1,5 +1,5 @@
-// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID on Settings › Devices, each with its QR on
-// show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
+// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID in Team's small windows (AddPanel.tsx), each with
+// its QR on show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person); a code already typed under
 // "+" › Connect (remote.state `enter`) fills it in and goes out by itself, once – and, while this device's own request

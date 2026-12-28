@@ -25,7 +25,7 @@ export function IncomingRow(props: { request: RemoteIncoming }) {
   const company = request.kind === 'company';
   const field = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
-  // AddBody keys the row by request and try. A retry starts blank and never opts back into removal.
+  // Whoever lists the row keys it by request and try. A retry starts blank and never opts back into removal.
   const [replace, setReplace] = useState(request.left === undefined);
   const [declining, run] = useBusy();
   const form = useSubmit();

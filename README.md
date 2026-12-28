@@ -93,8 +93,8 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 - **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
   The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
 
-On either phone, enter the **My ID** shown on your PC under **Settings → Devices**. On that same PC,
-type the eight digits the phone shows and choose **Accept**.
+On either phone, enter the **My ID** from the profile menu on your PC (before version 0.3.77: **Settings → Devices**).
+On that same PC, type the eight digits the phone shows in **Settings → Devices** and choose **Accept**.
 
 ## Updates
 

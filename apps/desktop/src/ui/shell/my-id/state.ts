@@ -151,7 +151,7 @@ export function useMyId(): MyId | null {
   return here ? myId.value : null;
 }
 
-/** Whether the menu shows the new number: from then on the old My ID row leaves Settings › Devices. */
+/** Whether the menu shows the new number: from then on the old My ID row leaves Team's window. */
 export function useNumberShown(): boolean {
   const state = useMyId();
   return state?.is === 'in' && !!state.number;

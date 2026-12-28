@@ -163,7 +163,7 @@ test('Settings › Devices lists each person with their devices, the phone in th
     assert.equal(rows.length, 12, 'every device once');
     assert.deepEqual(rows.filter((row) => row.here).map((row) => row.name), [MODEL], 'one mark');
     assert.deepEqual([rows[0].here, rows[0].state, rows[1].name, rows[1].under], ['This phone', 'Connected now', 'Linux on Galaxy', true], 'the phone in the hand first, its PC under it');
-    assert.ok(await many.page.evaluate(() => document.querySelector('#settings-devices').compareDocumentPosition(document.querySelector('#settings-add-device')) & Node.DOCUMENT_POSITION_FOLLOWING), 'the devices before the codes for new ones');
+    assert.ok(await many.page.evaluate(() => document.querySelector('#settings-devices').compareDocumentPosition(document.querySelector('#settings-add-device')) & Node.DOCUMENT_POSITION_FOLLOWING), 'the devices before the way to add one');
     assert.match(rows[1].facts, /^Linux inside this phone.s Autark app, no screen or browser · /);
     assert.equal(rows.find((row) => row.name === 'iPhone 15').state, 'Last seen yesterday');
     const twins = rows.filter((row) => row.name === MODEL);

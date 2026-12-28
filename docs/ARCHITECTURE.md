@@ -2205,9 +2205,11 @@ decides.
 
 ## 8. Devices
 
-**One connect surface** – Settings › Devices (`ui/settings/DevicesGroup.tsx`, rows `connect-rows.tsx`, texts
-`connect-text.ts`; the same connect rows open from the first run's "Connect to my other PC" beside Skip,
-`ui/onboarding/ConnectCard.tsx`, and a link as CEO ends the first run), in this order:
+**Where devices join** – each code stands where it is looked for: **My ID** under the name in the profile menu
+(`ui/shell/my-id/company-code.tsx`; never on a page that another person's PC serves), the **Company ID** under Team, +
+(`ui/settings/AddPanel.tsx`). Settings › Devices (`ui/settings/DevicesGroup.tsx`) holds the requests, the join code and the
+devices. Rows `connect-rows.tsx`, texts `connect-text.ts`; the first run's "Connect to my other PC" beside Skip opens the
+same connect rows (`ui/onboarding/ConnectCard.tsx`), and a link as CEO ends the first run. The parts:
 the **Company ID** and **My ID** (the person's Personal ID; 9 digits each, 8 from a SHA-256 plus a check digit,
 `shared/company/codes.ts`; Copy gives the digits, the QR code of `remote.qr` holds the **pair link**, which names the company
 too: `https://openautark.com/pair/#<company key>#<nine digits>` – an app from before reads the digits after the last `#`) with
