@@ -4,7 +4,7 @@
    Owns: these looks. Never: other areas, colors outside tokens.css. */
 /* ---------------------------------------------------------------- page frame (header look: app.css) */
 .settings-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
-.settings-body { flex: 1 1 auto; min-height: 0; padding: 28px clamp(20px, 4vw, 56px) 48px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.settings-body { --settings-top: 28px; flex: 1 1 auto; min-height: 0; padding: var(--settings-top) clamp(20px, 4vw, 56px) 48px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .settings-content { max-width: 680px; margin-inline: auto; } /* centred in the content pane, as in Codex's settings */
 /* ---------------------------------------------------------------- the pages' nav: flat full-width rows like every sidebar list */
 .settings-nav-list { margin: 0; padding: 0; list-style: none; }

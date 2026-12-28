@@ -12,7 +12,7 @@ import { barThere, moved, ticked, titleThere, type BarSaid, type DeviceBar } fro
 import { cancelOrder, changeBarOf, deviceList, hereDevice, isHere, orderOn, otherDevice, setDevice, several } from '../plugins/devices.ts';
 import { PluginIcon } from '../plugins/PluginIcon.tsx';
 import { ActionButton, Group, Row, Select, Toggle, useInline } from './controls.tsx';
-import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, stands, STAYS_WIDE, THEIR_BAR, WHICH_HINT } from './device-words.ts';
+import { barWaits, deviceName, noBar, noPlugins, NOT_THERE, OWN_FOLDER, pluginsHint, runsThere, STAYS_WIDE, THEIR_BAR, WHICH_HINT, yourOrder } from './device-words.ts';
 import { Acts, askToRemove, menuOf, orderAgain, type Act } from './PluginOrders.tsx';
 import { askForOthers } from './store-question.tsx';
 
@@ -81,7 +81,7 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
         {there && <div>{runsThere(there)}</div>}
         {newer && <div>The store has a new version of it</div>}
         {id === undefined && <div>{OWN_FOLDER}</div>}
-        {order && order.stage !== 'done' && <div>Your order: {stands(order, device)}</div>}
+        {order && order.stage !== 'done' && <div>{yourOrder(order, device)}</div>}
       </>}>
       <Acts acts={acts} title={title} busy={inline.busy} />
     </Row>
@@ -91,15 +91,18 @@ function ThereRow({ device, id, there }: { device: PluginDevice; id: string | un
 /** What the page's search field holds, and how to empty it. */
 interface Find { words: string; clear: () => void }
 
-/** What stands on a PC and what is on its way there; of both, those whose names hold the words. `known`: how many there are at all. */
+/**
+ * What stands on a PC, and what was ordered for it and is not there (`coming`, also when that failed); of both, those whose title,
+ * folder or name in the store holds the words. `known`: how many there are at all.
+ */
 export function foundThere(device: PluginDevice, words: string) {
   const all = device.plugins.filter(({ is }) => is !== 'absent');
   const onTheWay = device.orders.filter(({ plugin, want, stage }) => want === 'install' && stage !== 'done' && !all.some(({ store }) => store === plugin));
-  const holds = (title: string) => title.toLowerCase().includes(words.toLowerCase());
+  const holds = (...names: (string | undefined)[]) => names.some((name) => name?.toLowerCase().includes(words.toLowerCase()));
   return {
     known: all.length + onTheWay.length,
-    there: all.map((plugin) => ({ plugin, title: titleThere(plugin) })).filter(({ title }) => holds(title)),
-    coming: onTheWay.map(({ plugin }) => ({ plugin, title: nameOf(plugin) })).filter(({ title }) => holds(title)),
+    there: all.map((plugin) => ({ plugin, title: titleThere(plugin) })).filter(({ plugin, title }) => holds(title, plugin.folder, plugin.store)),
+    coming: onTheWay.map((order) => ({ order, plugin: order.plugin, title: nameOf(order.plugin) })).filter(({ plugin, title }) => holds(title, plugin)),
   };
 }
 

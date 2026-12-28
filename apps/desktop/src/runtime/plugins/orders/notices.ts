@@ -2,6 +2,7 @@
 // A plugin goes by its name in the store, never by the author's own title: nobody here chose it.
 // Owns: these words. Never: when one is said (worker.ts), or the words of the Settings page (ui/settings).
 
+import { pluginLink } from '../../../shared/model/plugins.ts';
 import type { NotificationInput } from '../../contracts.ts';
 import { readableName } from '../folder.ts';
 import { nameOf } from '../store/list.ts';
@@ -41,7 +42,7 @@ export function doneNotice(held: HeldOrder, changed: Changed, folder: string | u
   };
   return {
     kind: 'todo', title: now[changed], body: `${byWhom(held, reader)} ${then[changed]}`,
-    route: changed === 'removed' || folder === undefined ? '#/settings/plugins' : `#/settings/plugins/${encodeURIComponent(folder)}`, tag: `plugin-order:${order.id}`,
+    route: changed === 'removed' || folder === undefined ? '#/settings/plugins' : pluginLink(folder), tag: `plugin-order:${order.id}`,
   };
 }
 

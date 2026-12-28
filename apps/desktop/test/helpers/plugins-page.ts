@@ -29,7 +29,7 @@ const STUBS: Record<string, string> = {
   'session.ts': 'export const session = { value: {} }; export const can = (method) => globalThis.may(method); export const canEditOwnerSettings = () => true; export const settingsLockNote = () => ""; export const blockedNote = () => undefined;',
   'platform.ts': 'export const bridge = globalThis.shell; export const os = globalThis.system; export const isPhone = () => false; export const openExternal = (url) => globalThis.answer("openExternal", url);',
   'place.ts': "export const thePc = globalThis.shell ? 'this PC' : 'your PC';",
-  'toasts.ts': 'export const pushToast = (toast) => globalThis.answer("toast", toast); export const toastError = () => undefined;',
+  'toasts.ts': 'export const NOTICE_ONLY_MS = 20_000; export const pushToast = (toast, ms) => globalThis.answer("toast", ms === undefined ? toast : { ...toast, ms }); export const toastError = () => undefined;',
   'open-file.ts': 'export const openPathHere = (path) => globalThis.answer("open", path);',
   'set-up-with-ai.ts': 'export const setUpWithAi = (text) => globalThis.answer("ai", text);',
   // a list to choose from, and a row's menu: what a person can choose there, without how it opens
@@ -85,6 +85,8 @@ export interface Setup {
   picks?: string | null | false;
   /** The chosen folder has a program. */
   program?: boolean;
+  /** Copying the chosen folder takes until this has ended. */
+  copying?: Promise<void>;
   secure?: boolean;
   /** The PC's system; Windows unless said. */
   os?: string;
@@ -122,10 +124,10 @@ export async function page(setup: Setup = {}) {
   let opened: MenuItem[] = [];
   const later = (run: () => void, ms = 0) => { if (!setup.restsByHand || ms < 200) return setTimeout(run, ms); held.set(timers += 1, run); return timers; };
   const never = (timer: number | NodeJS.Timeout | undefined) => { if (typeof timer === 'number') held.delete(timer); else clearTimeout(timer); };
-  /** An element as the switch's button, a picture and the address need it. */
+  /** An element as the switch's button, a picture, the search field and the address need it. */
   const element = (name: string): Node => {
     const node = new Node(name);
-    return Object.assign(node, { style: {}, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
+    return Object.assign(node, { style: {}, closest: () => null, focus: () => { landed.push(`focus ${node.textContent}`); }, scrollIntoView: () => { landed.push(`scroll ${node.textContent}`); } });
   };
   const body = new Node('body');
   const context: Record<string, unknown> = {
@@ -145,6 +147,7 @@ export async function page(setup: Setup = {}) {
       }
       const failure = setup.fails?.[method];
       if (failure) throw typeof failure === 'string' ? new Error(failure) : refuse(failure);
+      if (method === 'plugins.add') await setup.copying;
       if (method === 'plugins.add') return setup.program && !(params as { program?: boolean }).program ? { program: 'plugin.ts' } : { id: 'garden' };
       if (method === 'plugins.find') return setup.store!((params as { query?: string }).query ?? '');
       if (method === 'plugins.install') {

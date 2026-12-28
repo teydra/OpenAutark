@@ -2,10 +2,13 @@
 // plugin – build one with AI, or copy a folder that is on the PC in. What is installed is the other page (PluginsPage.tsx), and an added plugin opens it.
 // Owns: these rows and their words. Never: copies or reads a folder itself (runtime/plugins).
 
+import { useRef } from 'preact/hooks';
+import { pluginLink } from '../../shared/model/plugins.ts';
 import { bridge } from '../lib/platform.ts';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { NOTICE_ONLY_MS, pushToast } from '../lib/toasts.ts';
 import { otherDevice } from '../plugins/devices.ts';
 import { buildWithAi, plugins, readPlugins } from '../plugins/plugins.ts';
 import { DASHBOARD_READS, DASHBOARD_WEB, programQuestion } from '../plugins/words.ts';
@@ -31,12 +34,18 @@ export function PluginDiscover(props: DiscoverProps) {
   const canBuild = can('chats.direct');
   const mayAdd = can('plugins.add');
   const pickFolder = mayAdd ? bridge?.files.pickFolder : undefined; // the PC's own window: a folder dialog
+  const field = useRef(text); // what stands in the search field now, also for a copy that began earlier
+  field.current = text;
   const copy = async (path: string, withProgram?: true) => {
-    const start = route.peek();
+    const start = route.peek(), sought = field.current;
     const answer = await runAdd(() => rpc.call('plugins.add', { path, ...(withProgram ? { program: true } : {}) }), 'Could not add the plugin');
-    if (answer?.id !== undefined && !plugins.peek()?.some((one) => one.id === answer.id)) await readPlugins(); // the list has it before the page goes there
-    const at = route.peek(); // whoever went elsewhere during a long copy stays there
-    if (answer?.id !== undefined && at === start && at.view === 'settings' && at.section === 'plugins' && at.entry !== undefined) props.added(answer.id);
+    if (answer?.id === undefined) return answer;
+    const added = () => plugins.peek()?.find((one) => one.id === answer.id);
+    if (!added()) await readPlugins(); // the list has it before the page goes there
+    // Whoever went elsewhere during a long copy, chose another device or began another search stays with that; a notice leads to the plugin.
+    const at = route.peek();
+    if (at === start && at.view === 'settings' && at.section === 'plugins' && at.entry !== undefined && !otherDevice.peek() && field.current === sought) props.added(answer.id);
+    else pushToast({ title: `${added()?.title ?? answer.id} was added`, route: pluginLink(answer.id) }, NOTICE_ONLY_MS);
     return answer;
   };
   const add = async () => {
