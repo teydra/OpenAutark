@@ -54,26 +54,6 @@ test('one agent, one job, the same tab; a click by the person stops the next com
   assert.ok(dbg.named('Page.removeScriptToEvaluateOnNewDocument').some((s) => s.params.identifier === 'moon'));
 });
 
-test('an allowed press that never reached its tab is answered with the reason, any other command fails', async (t) => {
-  const { driver, dbg, send } = setup();
-  t.after(() => driver.dispose());
-  const press = { op: 'do', seen: 1, step: { do: 'press', n: 100 } };
-  const allowed = { ...press, step: { ...press.step, within: 1000, permit: { button: 'Next', to: 'Ben', fields: [{ text: 'Hi' }] } } };
-  const reason = async (): Promise<string> => {
-    const said = await send(allowed);
-    assert.equal(said.ok, true, said.error);
-    return String(said.moon?.why);
-  };
-  assert.equal((await send(press)).ok, false);
-  assert.match(await reason(), /./);
-  assert.equal((await send({ op: 'begin' })).ok, true);
-  await send({ op: 'look' });
-  assert.equal((await send({ op: 'end' })).ok, true);
-  assert.equal((await send(press)).ok, false);
-  assert.match(await reason(), /./);
-  assert.equal(dbg.named('Input.dispatchMouseEvent').length, 0);
-});
-
 test('Moonwalk shares a tab with its opener only when acting, not on a look', async (t) => {
   const { driver, browser, send } = setup();
   t.after(() => driver.dispose());

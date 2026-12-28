@@ -1,6 +1,6 @@
 // Moonwalk: how a key is meant, whatever it was called ("Return", "strg+s", "arrow-down").
 // The guard decides from it what a key does, and the hands press it from the same table, so both always mean one key.
-// Owns: the key tables and readKey. Never: presses a key or decides whether it may go (runtime/moonwalk/guard.ts).
+// Owns: the key tables and readKey. Never: presses a key or decides whether it may go (the worker does).
 
 /** What a browser wants to know about a key: its key, its code, its number, and the text it writes. */
 export type MoonKey = [key: string, code: string, number: number, text?: string];

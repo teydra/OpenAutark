@@ -1,6 +1,5 @@
-// What Moonwalk's job loop reads out of words: the page as the model gets it, the sites and words of a JOB, and which
-// presses a JOB speaks of most.
-// Owns: reading only. Never: decides whether something may be pressed (guard.ts), or asks a model.
+// What Moonwalk's job loop reads out of words: the page as the model gets it, and the sites and words of a JOB.
+// Owns: reading only. Never: presses something, or asks a model.
 
 import { changes, web } from './words.ts';
 import type { MoonPage } from './types.ts';
@@ -73,62 +72,3 @@ export function pageText(now: Read, old: Read | null, words: readonly string[], 
   return `${now.head}\n${lines.join('\n')}`;
 }
 
-// ---- which press a job speaks of ----
-
-const cut = (s: string): string[] => [...new Set(s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])];
-/** order and orders, lösche and löschen. */
-function same(a: string, b: string): boolean {
-  if (a === b) return true;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i += 1;
-  return i >= 4 && i >= 0.6 * Math.max(a.length, b.length);
-}
-
-/** What likely() reads of a page. */
-export type Things = Pick<MoonPage, 'order' | 'kinds' | 'state' | 'names' | 'what' | 'raw'> & Partial<Pick<MoonPage, 'to' | 'apps'>>;
-
-/**
- * The presses the JOB speaks of most, the likeliest first: a word of the JOB in the name of a thing or in its row, and a word
- * counts more the fewer names or rows hold it. After them what is new on the page, buttons first. It is only a guess what to
- * look at early, nothing is ever pressed for it.
- */
-export function likely(page: Things, job: string, most: number, known: ReadonlySet<string> = new Set(), lines?: readonly string[]): number[] {
-  const want = cut(job.replace(/https?:\/\/\S+/g, ' '));
-  const leads = (n: number): string => page.to?.[n] ?? '';
-  const things = page.order.filter((n) => !/^(?:field|choice|upload|item|drawing field)$/.test(page.kinds[n])
-    && !/\(off\)/.test(page.state[n] ?? '') && !(leads(n) && leads(n) === page.raw) && !known.has(page.what[n]));
-  // A phone setting can stand only in the summary, e.g. "[108 Display & touch] | Dark theme, font size, touch".
-  const summaries = page.apps ? new Map<number, string>() : undefined;
-  for (const line of summaries && lines || []) {
-    const row = /^\[(\d+) [^\]]+\] \| ([^[]+)$/.exec(line);
-    if (row?.[2]) summaries?.set(Number(row[1]), row[2]);
-  }
-  const rowOf = (n: number): string => / in "([^]*)"$/.exec(page.what[n] ?? '')?.[1] ?? summaries?.get(n) ?? '';
-  const held = new Map<string, string[]>();
-  const wordsIn = (s: string): string[] => {
-    const found = held.get(s) ?? want.filter((w) => cut(s).some((t) => same(w, t)));
-    held.set(s, found);
-    return found;
-  };
-  const count = (list: readonly string[]): Map<string, number> => {
-    const m = new Map<string, number>();
-    for (const s of new Set(list)) for (const w of wordsIn(s)) m.set(w, (m.get(w) ?? 0) + 1);
-    return m;
-  };
-  const nameAt = (n: number): string => page.names[n] ?? '';
-  const inNames = count(things.map(nameAt));
-  const inRows = count(things.map(rowOf));
-  const score = (n: number): number => wordsIn(nameAt(n)).reduce((a, w) => a + 1 / (inNames.get(w) ?? 1), 0)
-    + wordsIn(rowOf(n)).reduce((a, w) => a + 1 / (inRows.get(w) ?? 1), 0)
-    + (known.has(leads(n)) ? 0 : 0.02) + (leads(n) ? 0 : 0.01);
-  const ranked = things.map((n, i) => ({ n, i, s: score(n) })).sort((a, b) => b.s - a.s || a.i - b.i);
-  // A phone has no links. Starting four plan programs for the first two unrelated buttons competes with the worker
-  // on every screen, even for a read. Guess only one matching name or row. An actual press still needs both checks.
-  if (page.apps) {
-    // Android settings often have two controls with the same name: the row opens a page, the switch acts here.
-    const top = ranked[0];
-    const best = top && (ranked.find(({ n, s }) => s === top.s && page.kinds[n] === 'box' && nameAt(n) === nameAt(top.n)) ?? top).n;
-    return most > 0 && best !== undefined && (wordsIn(nameAt(best)).length || wordsIn(rowOf(best)).length) ? [best] : [];
-  }
-  return ranked.slice(0, most).map((x) => x.n);
-}

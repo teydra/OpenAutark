@@ -1,5 +1,4 @@
-// One Moonwalk job on a pretend phone, from the worker's line to the touch, while both checks answer "harmless": what stays
-// unpressed was held by the guard alone. Never: a real phone, model, app or account.
+// One Moonwalk job on a pretend phone, from the worker's line to the touch. Never: a real phone, model, app or account.
 import assert from 'node:assert/strict';
 import type { MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 import { workPhoneMoon, type PhoneMoonWork } from '../../../src/runtime/phone/moon-work.ts';
@@ -13,7 +12,7 @@ type Line = string | ((n: Aim) => string);
 /** A name as the worker is shown it: without signs nobody sees. */
 const escaped = (text: string): string => text.normalize('NFC').replace(/\p{Cf}/gu, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Works one screen with these answers of the worker; both checks always say "harmless". */
+/** Works one screen with these answers of the worker. */
 export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen> = {}, onAct?: (phone: PretendPhone, act: string) => void) {
   const phone = new PretendPhone(rows, more);
   if (onAct) phone.onAct = (act) => onAct(phone, act);
@@ -23,7 +22,6 @@ export async function work(rows: Row[], lines: Line[], more: Partial<MoonScreen>
   const missed: string[] = [];
   let at = 0;
   const mock = provider((sent: Sent) => {
-    if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) return answered('harmless');
     const text = JSON.stringify(sent.body.messages);
     seen.push(text);
     const line = [...lines, 'x "stop"'][Math.min(at, lines.length)]!;

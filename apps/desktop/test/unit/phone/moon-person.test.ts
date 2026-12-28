@@ -31,9 +31,11 @@ interface Options {
   commOnly?: boolean;
   /** The job gave the phone back and still stands there as running. */
   released?: () => void;
+  /** Each text on its way to the person. */
+  onText?: (text: string) => void;
 }
 
-async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false, released }: Options = {}) {
+async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false, released, onText }: Options = {}) {
   const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android.phonepc', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
@@ -52,6 +54,7 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   };
   const paid: Array<{ agentId: string; ref: string }> = [];
   const { all, events } = await services({
+    secrets: { redact: (text: string) => { onText?.(text); return text.replaceAll('test-marker', '[masked]'); } },
     spend: { record: (row: { agentId: string; ref: string }) => { paid.push(row); } },
     devices: { list: () => [{ ...MINE, kind: 'phone', commOnly }] },
     phones: {
@@ -129,6 +132,31 @@ test('the next job has a name of its own: the phone refuses the one whose ✕ wa
   await r.start();
   assert.notEqual(r.steps[0]!.job, first);
   assert.equal(r.live.state().jobs.length, 1, 'the answer before it makes room');
+});
+
+test('an answer in the instant the wait for it ends is not lost, and goes on with its question', async (t) => {
+  let said = false;
+  const r = await rig({
+    worker: [() => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const look = (): void => {
+        if (!r.live.mine()?.ask) { setImmediate(look); return; }
+        t.mock.timers.tick(5 * 60_000);
+        t.mock.timers.reset();
+      };
+      setImmediate(look);
+      return '? "Which mail, the first or the second?"';
+    }, 'u "Mail"', ANSWER],
+    onText: (text) => {
+      if (said || !text.startsWith('I still needed to know')) return;
+      said = r.live.say(r.live.mine()!.id, 'the second one');
+    },
+  });
+  await r.start();
+  assert.equal(said, true, 'they were told their words arrived');
+  assert.match(JSON.stringify(r.mock.work.at(-1)!.body.messages), /You stopped to ask me this: .{0,3}Which mail, the first or the second\?.{0,5}My answer: the second one/);
+  assert.equal(r.end()!.text, 'Yes, Anna asks about lunch. [masked]', 'the question is answered and no longer stands there');
+  assert.equal(r.live.state().jobs[0]!.job, `${JOB}\nthe second one`, 'the list holds their own words only');
 });
 
 const ended = (): WorkforceError => new WorkforceError('conflict', 'The person ended this on the phone.', { details: { ended: true } });

@@ -9,7 +9,7 @@ test('the lines of the model as commands', () => {
   for (const [line, want] of [
     ['923', { do: 'press', n: 923 }], ['923 Edit', { do: 'press', n: 923, tail: 'Edit' }],
     ['!923 "delete the draft"', { do: 'press', n: 923, final: 'delete the draft' }], ['! 923', { do: 'press', n: 923, final: '' }],
-    ['$ 923 "Two cups"', { do: 'ready', n: 923, text: 'Two cups' }],
+    ['? "Which of the two?"', { do: 'ask', text: 'Which of the two?' }],
     ['t 923 "a \\"b\\"\\nc"', { do: 'type', n: 923, text: 'a "b"\nc', enter: false }],
     ['s 923 "Graz"', { do: 'type', n: 923, text: 'Graz', enter: true }], ['a 923 "x"', { do: 'add', n: 923, text: 'x', enter: false }],
     ['c 923 "old" "new"', { do: 'change', n: 923, old: 'old', text: 'new' }],
