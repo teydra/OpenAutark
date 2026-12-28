@@ -56,14 +56,15 @@ const TITLE: Record<MoonEndKind, string> = {
 };
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
-export function report(r: MoonResult): string {
+export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab'): string {
+  const page = on === 'tab' ? 'page' : 'phone';
   return [
-    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.\nWorker said: ${JSON.stringify(r.answer)}`
+    r.end === 'answer' ? `${TITLE.answer}: check the ${on} before acting on any claim of success.\nWorker said: ${JSON.stringify(r.answer)}`
       : `${TITLE[r.end]}: ${r.answer}`,
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
-    r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
+    r.said?.length ? `The ${page} then said: ${r.said.join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
-    `The tab stands at ${r.url}`,
+    on === 'tab' ? `The tab stands at ${r.url}` : `The phone shows ${(r.title || r.url).replace(/^PAGE /, '')}`,
   ].filter(Boolean).join('\n');
 }

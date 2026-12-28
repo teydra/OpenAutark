@@ -274,7 +274,7 @@ class Walk extends JobState {
     };
     let text: string;
     try {
-      text = await this.wait(this.ask({ role: 'work', system: RULES, messages: this.messages, onLine }, this.bill));
+      text = await this.wait(this.ask({ role: 'work', system: this.rules ?? RULES, messages: this.messages, onLine }, this.bill));
     } catch (error) {
       await chain;
       // Cancelling the worker must not hide the gate's reason for stopping it.

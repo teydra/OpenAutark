@@ -71,13 +71,18 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * older app answers "Unknown step shortcuts.". 'open' takes one of them as `{shortcut}` with nothing beside it: `{kind: 'app', package,
  * activity}`, `{kind: 'settings', action, package?}` or `{kind: 'shortcut', package, id}`, and answers `front` too when the page led on to
  * another app; an older app answers bad_request and opens nothing.
+ * A Moonwalk job (18.1.41, phone/moon-run.ts) works the main screen with 'moon' (args `{still?, seen?, act?, row?, x?, y?, toRow?, toX?, toY?,
+ * text?, mode?, old?, up?}`): without `act` it only reads. `seen` and `row` name a reading the app still holds and a thing in it; right
+ * before the touch the app reads again and touches only what still stands there as it was read. Its answer is `{done, why?, over?, late?,
+ * changed?, screen}` with the screen after it, also after a no (`why`: gone, changed, off, over, words, text, enter, end, person, locked).
+ * An older app answers "Unknown step moon.".
  * An iPhone (its app reports a model such as iPhone16,1 and `ready: false`) answers only 'say', 'done', 'shortcuts' and 'open': 'shortcuts'
  * `{platform: 'ios', entries: [{id, kind: 'app' | 'settings', title, package, words?}]}` – known apps and the settings pages Apple opens
  * to apps –, and 'open' takes `{shortcut: {id}}`, `{package}`, `{app}` or a web `{url}` and answers `{opened, away: true}`: Autark is
  * behind what opened. `unsure: true` beside it: Autark went behind, but iOS has not said that this opened. While Autark is not in front it
  * answers unavailable, because iOS opens nothing for an app behind.
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code' | 'call';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell' | 'shortcuts' | 'code' | 'call' | 'moon';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

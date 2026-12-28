@@ -35,6 +35,7 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
+import { moonTool } from './moon-tool.ts';
 import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
@@ -381,6 +382,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     scriptTool(adb),
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[...connectTools(adb), screenshot, uiTree, act, moonTool(adb), tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

@@ -36,6 +36,8 @@ export interface MoonJob {
    * that press to the agent. Money is never pressed either way.
    */
   pressFinal?: boolean;
+  /** What the worker is told about its screen and its commands; without it a web page (rules.ts). */
+  rules?: string;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
@@ -51,6 +53,7 @@ export class JobState {
   readonly ask: MoonAsk;
   readonly logins: MoonLogins | null;
   readonly pressFinal: boolean;
+  protected readonly rules: string | undefined;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -98,11 +101,12 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, signal, log }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, pressFinal = false, rules, signal, log }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
     this.pressFinal = pressFinal;
+    this.rules = rules;
     this.log = log;
     this.start = url ? web(url) : null;
     this.words = wordsOf(job);

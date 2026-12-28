@@ -27,6 +27,7 @@ function commandOf(c: MoonLine): MoonCommand {
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
 async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean> {
   const { at } = walk;
+  if (walk.page.apps) return true; // a phone: the words name an app, not a site
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;

@@ -74,6 +74,8 @@ export interface MoonPage {
   enter: Record<number, unknown>;
   /** Files handed over for an upload: name → path. */
   files: Record<string, string>;
+  /** A phone: `u` names an app, not an address. */
+  readonly apps?: boolean;
 }
 
 /** What one call to a model used. `dollars` is left out when a plan pays and no price is known. */

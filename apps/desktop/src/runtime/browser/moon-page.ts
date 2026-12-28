@@ -14,6 +14,8 @@ import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/ty
 import { address } from '../moonwalk/words.ts';
 import type { MoonGate } from './moon-gate.ts';
 
+/** How the name of an app travels in the place of an address (runtime/phone/moon-run.ts). */
+export const APP = 'app:';
 /** So long the look that came with settle or go stands for the next one, when nothing was asked of the tab since. */
 const SAME_LOOK_MS = 200;
 /** After these the thing itself has the focus. */
@@ -31,6 +33,8 @@ export interface MoonPageOptions {
   /** Why an address stays closed here, whether it is the start, typed or behind a link. */
   refuse?: (address: string) => string | undefined;
   now?: () => number;
+  /** A phone: what is opened by its name is an app. */
+  apps?: boolean;
 }
 
 export class MoonTabPage implements MoonPage {
@@ -51,6 +55,7 @@ export class MoonTabPage implements MoonPage {
   to: Record<number, string> = {};
   enter: Record<number, unknown> = {};
   files: Record<string, string> = {};
+  readonly apps: boolean;
 
   private readonly run: MoonRun;
   private readonly options: MoonPageOptions;
@@ -65,6 +70,7 @@ export class MoonTabPage implements MoonPage {
   constructor(run: MoonRun, options: MoonPageOptions = {}) {
     this.run = run;
     this.options = options;
+    this.apps = options.apps === true;
     this.now = options.now ?? (() => performance.now());
   }
 
@@ -141,6 +147,7 @@ export class MoonTabPage implements MoonPage {
   private step(command: MoonCommand): MoonStep | string {
     const given = Object.fromEntries(Object.entries(command).filter(([key, value]) => key !== 'submit' && value !== undefined)) as unknown as MoonStep;
     const text = command.text ?? '';
+    if (command.do === 'address' && this.apps) return { ...given, whole: APP + text.trim() };
     if (command.do === 'address') {
       const whole = command.whole ?? address(text, this.raw);
       return whole ? { ...given, whole } : `"${text.trim()}" is no web address`;
