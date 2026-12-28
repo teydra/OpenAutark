@@ -259,6 +259,32 @@ export function meetingPage(camera = false, pictures = false): void {
     if (name in Navigator.prototype) give(Navigator.prototype, name, (wanted: MediaStreamConstraints, done: (stream: MediaStream) => void, failed: (error: unknown) => void) => { void devices.getUserMedia(wanted).then(done, failed); });
   }
   if (!seat) return;
+  // Zoom's web client plays the others through Web Audio, with no track a connection would show: there the seat also hears
+  // what the page sends to the speaker. Only there – elsewhere a voice would be heard twice.
+  if (typeof AudioNode === 'function' && /(^|\.)zoom\.us$/.test(top!.location.hostname ?? '')) {
+    type Wire = (this: AudioNode, ...to: unknown[]) => unknown;
+    const connect = AudioNode.prototype.connect as unknown as Wire;
+    const disconnect = AudioNode.prototype.disconnect as unknown as Wire;
+    const taps = new WeakMap<BaseAudioContext, MediaStreamAudioDestinationNode>();
+    give(AudioNode.prototype, 'connect', function (this: AudioNode, ...to: unknown[]) {
+      const done = connect.apply(this, to);
+      const at = this.context;
+      if (at instanceof AudioContext && to[0] === at.destination) {
+        try {
+          let tap = taps.get(at);
+          if (!tap) { taps.set(at, tap = at.createMediaStreamDestination()); seat.hear(tap.stream.getAudioTracks()[0]); }
+          connect.call(this, tap, to[1] ?? 0);
+        } catch { /* the page's own sound goes on */ }
+      }
+      return done;
+    });
+    // What the page takes off the speaker (a guest sent back to the waiting room) the seat stops hearing too.
+    give(AudioNode.prototype, 'disconnect', function (this: AudioNode, ...from: unknown[]) {
+      disconnect.apply(this, from);
+      const tap = taps.get(this.context);
+      if (tap && from[0] === this.context.destination) try { disconnect.call(this, tap); } catch { /* it was not wired to it */ }
+    });
+  }
   // The window may refuse the real permission; the invented devices are there all the same, and a page asks first.
   if (typeof Permissions === 'function') {
     const query = Permissions.prototype.query;
