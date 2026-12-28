@@ -56,16 +56,18 @@ test('a second CEO\'s PC joins: its plans are hers there, not the founder\'s, an
   assert.deepEqual(here.choose('opened', { thisPcOnly: true }), { ref: BEA, at: T + 900 }, '"Only me" takes it back');
 });
 
-test('the join notes that the company did not begin here, also for a PC let in again whose row names nobody', (t) => {
-  const was = userHomes.on;
-  userHomes.on = true;
-  t.after(() => { userHomes.on = was; });
-  const here = own({});
-  assert.equal(foundedHere(here.db), true);
-  here.join(1);
-  here.db.run('UPDATE devices SET added_by = NULL WHERE self = 1', []);
-  assert.equal(foundedHere(here.db), false);
-});
+for (const on of [true, false]) {
+  test(`the join notes that the company did not begin here, also for a PC let in again whose row names nobody (homes ${on ? 'on' : 'off'})`, (t) => {
+    const was = userHomes.on;
+    userHomes.on = on;
+    t.after(() => { userHomes.on = was; });
+    const here = own({});
+    assert.equal(foundedHere(here.db), true);
+    here.join(1);
+    here.db.run('UPDATE devices SET added_by = NULL WHERE self = 1', []);
+    assert.equal(foundedHere(here.db), false);
+  });
+}
 
 test('the founder\'s next PC joins: nothing changes', () => {
   const here = own({ kept: { ref: FOUNDER, at: 5 }, opened: { was: FOUNDER, at: 7 } });

@@ -10,8 +10,9 @@
 // person's request), which reads all three lines. reset() ("Set up team again", owner): not completed, step 'ai' – the
 // layer returns until the next start(). The first start() of a company also makes the meeting it starts with (chat/company-room.ts).
 // In a user's home (host/home-folder.ts) all of it is one transaction with the settings file saved last: what breaks off
-// leaves the home as it was. Only the file can then be ahead of the rows ("done" saved, the rows taken back): resumeStart()
-// makes the same company from it, at once or when the runtime starts next.
+// leaves the home as it was. Only the file can then be ahead of the rows ("done" saved, the rows taken back). That Start left
+// a file with its number (start-attempt.ts), and resumeStart() makes the same company from it, at once or when the runtime
+// starts next. "done" without that file is a company like any other, which gets no more than its Manager.
 // The security mode (owner 19.11.2026) needs no line in the Manager's SYSTEM.md: the stable prompt carries it
 // (security/agreements.ts), and the first setup question follows it (brief.ts).
 // Owns: these state changes and posting those two lines. Never: writes as the person anything but
@@ -32,6 +33,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { userHomes } from '../../shared/model/my-id.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { setupBrief, setupLines } from './brief.ts';
+import { forgetStart, keepStart, noteStart, startTakenBack } from './start-attempt.ts';
 
 export interface OnboardingDeps {
   services: () => RuntimeServices;
@@ -56,16 +58,18 @@ export class Onboarding {
    */
   start(): { conversationId: string } {
     const s = this.deps.services();
+    const home = inHome(s.db); // asked before it is left
     const begin = () => {
       const { managerId, conversationId, guided } = firstChat(s);
       if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
+      if (home) noteStart(s.db, s.host.app.dataDir, s.clock.now());
       // The greeting, not meeting creation, starts the question: a standalone phone already has its meeting
       // before its first Start. Never seed the shared user setting with a question in place of a real answer.
       s.settings.update({ onboarding: { completed: true, step: 'done', ...(guided && securityOf(s.settings.get()).mode === 'trust' ? { deviceSetup: true } : {}) } }); // only the Trust AI greeting asks about the devices
       s.log.info('first run done', { managerId, conversationId });
       return { conversationId };
     };
-    return leaveHome(s.db, inHome(s.db) ? () => s.db.tx(begin) : begin); // inHome is asked before it is left
+    return leaveHome(s.db, home ? () => s.db.tx(begin) : begin);
   }
 
   /** The PCs whose agents this one still waits for; none once an agent is here. */
@@ -87,20 +91,27 @@ export class Onboarding {
 }
 
 /**
- * The settings file says "done" and the company it stands for is missing: the rows of that Start were taken back. Makes them
- * now, all or none, and says whether it did. Only for a company this PC founded: another one's come from its PCs. A folder
- * from before homes has its Manager and his empty chat before any Start: there the first words and the meeting are missing.
+ * The settings file says "done" and the rows of that Start were taken back (start-attempt.ts): makes them now, all or none, and
+ * says whether it did. Only for a company this PC founded: another one's come from its PCs. A folder from before homes has its
+ * Manager and his empty chat before any Start: there the first words and the meeting are missing. Where somebody has gone on
+ * without them since, that Start is over.
  */
 export function resumeStart(s: RuntimeServices): boolean {
   if (!userHomes.on || s.host.noScreen || s.settings.get().onboarding.step !== 'done' || askedStart(s) === 'join') return false;
-  if (!foundedHere(s.db)) return false;
-  if (s.org.list({ includeArchived: true }).length && !(managerAgent(s.org.list()) && untouched(s))) return false;
+  const { dataDir } = s.host.app;
+  const id = startTakenBack(s.db, dataDir);
+  if (id === undefined || !foundedHere(s.db) || (s.org.list({ includeArchived: true }).length && !(managerAgent(s.org.list()) && untouched(s)))) {
+    forgetStart(s.db, dataDir);
+    return false;
+  }
   try {
     const { managerId, conversationId } = s.db.tx(() => {
       const chat = firstChat(s);
       createCompanyRoom(s);
+      keepStart(s.db, id, s.clock.now());
       return chat;
     });
+    forgetStart(s.db, dataDir);
     s.log.info('first run finished after it broke off', { managerId, conversationId });
     return true;
   } catch (error) {

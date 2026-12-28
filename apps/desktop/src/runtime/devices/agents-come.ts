@@ -14,10 +14,11 @@ const WITHOUT = { ns: 'company.state', key: 'startedWithout' } as const;
 
 /**
  * This PC takes the lists of a company. The device rows alone cannot say it: a PC that was removed and is let in again under
- * the number it had can stand there without who added it, like the one that founded the company.
+ * the number it had can stand there without who added it, like the one that founded the company. Written also while homes are
+ * off, where nobody reads it: a join from then can't be told later.
  */
 export function noteJoinedHere(db: Db, now: number): void {
-  if (userHomes.on) new KvRepo(db).set(JOINED.ns, JOINED.key, true, now);
+  new KvRepo(db).set(JOINED.ns, JOINED.key, true, now);
 }
 
 /** No other PC let this one in: the company began here. A join from before the note is known by its device row. */

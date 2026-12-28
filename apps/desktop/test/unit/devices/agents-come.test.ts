@@ -37,12 +37,15 @@ test('let in again under its old number, a PC has nobody who added it: the note 
   assert.deepEqual(agentsFrom(db), ['dev_a']);
 });
 
-test('without homes a join notes nothing new', (t) => {
-  const { db } = pcs(t, false);
+test('a join from before homes were switched on counts once they are; until then nobody waits', (t) => {
+  const { db, other } = pcs(t, false);
+  other('dev_a');
   userHomes.on = false;
   noteJoinedHere(db, 1);
+  assert.equal(agentsCome(db), false);
   userHomes.on = true;
-  assert.equal(foundedHere(db), true);
+  assert.equal(foundedHere(db), false);
+  assert.equal(agentsCome(db), true);
 });
 
 test('without homes nobody waits, also after a join', (t) => {
