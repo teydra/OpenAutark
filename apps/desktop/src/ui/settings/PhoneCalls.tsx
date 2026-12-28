@@ -43,7 +43,7 @@ function PhoneCallRows() {
       )}
       {list.error && <Note tone="error">{list.error}</Note>}
       {exceptions.length > 0 && <Note>{choice === 'off' ? 'Kept for when calls are on' : 'Except'}: {exceptions.join(' · ')}</Note>}
-      <Note>For one app or caller, tell your agent, for example “keep WhatsApp out”.</Note>
+      {helpers.length > 0 && <Note>For one app or caller, tell your agent, for example “keep WhatsApp out”.</Note>}
     </Group>
   );
 }

@@ -93,7 +93,7 @@ test('agent words: "Call Paula" picks Paula\'s 1:1 by name, without asking a mod
   const pick = await autoCall(s, 'Call Paula, how far is the release?', chats, new Set());
   assert.deepEqual(pick, { conversationId: 'c-paula', name: 'Paula', why: '"Paula" was said.' });
   assert.equal(asked.length, 0);
-  assert.deepEqual(sent, [{ conversationId: 'c-paula', body: 'Call Paula, how far is the release?', authorId: 'human', authorKind: 'human', silent: true, meta: { via: 'phone' } }]);
+  assert.deepEqual(sent, [{ conversationId: 'c-paula', body: 'Call Paula, how far is the release?', authorId: 'human', authorKind: 'human', silent: true, meta: { via: 'phone', heard: true } }]);
 });
 
 test('group words: "I want to talk to the programmers" – in another wording or language the router picks the group', async () => {

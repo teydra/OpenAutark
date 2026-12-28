@@ -63,8 +63,10 @@ export function setHelper(s: RuntimeServices, personId: string, agentId: string)
 /** What stands now. Who set apps up one by one and never chose reads as 'me' while any of them is on. */
 export function callChoice(s: RuntimeServices, personId: string): AppCallChoice {
   const chosen = callDefault(s, personId);
-  if (chosen) return chosen === 'off' ? 'off' : 'me';
-  return stored(s, personId) ?? (listRules(s, personId).some((rule) => rule.mode !== 'off') ? 'me' : 'off');
+  if (chosen === 'off' || chosen === 'private') return chosen === 'off' ? 'off' : 'me';
+  // Under 'rules' the agent has only what names it: that is no choice for all calls.
+  const agent = chosen ? undefined : stored(s, personId);
+  return agent ?? (listRules(s, personId).some((rule) => rule.mode !== 'off') ? 'me' : 'off');
 }
 
 /** The one choice. What is set per app and caller stays stored; 'off' overrides it all until another choice. */

@@ -2,7 +2,7 @@
 // or an agent), their word per app and per caller on top. Off until they switch it on; an app that is off leaves only its
 // package and name behind. A caller's name comes from outside: it narrows on any app, and widens only where the phone
 // takes it from the person's own contacts.
-// Owns: the rules (kv 'appcalls.rules'), the choice 'off' or 'only me' (kv 'appcalls.default'), the named callers
+// Owns: the rules (kv 'appcalls.rules'), the choice 'off', 'only me' or only set-up apps (kv 'appcalls.default'), the named callers
 // (kv 'appcalls.callers'), one row per person each, and when a phone's call watch last spoke (kv 'appcalls.watch').
 // Never: keeps who called or when.
 
@@ -20,13 +20,19 @@ const WATCH_NS = 'appcalls.watch';
 export const DIALERS: ReadonlySet<string> = new Set(['com.android.dialer', 'com.google.android.dialer', 'com.samsung.android.dialer', 'com.android.server.telecom', 'com.android.incallui', 'com.samsung.android.incallui']);
 /** Their call shows a saved contact's name, an unsaved caller as a number (WhatsApp may add their own name behind a ~).
  *  Every other app shows whatever name the caller gave themselves. */
-const CONTACT_NAMES: ReadonlySet<string> = new Set([...DIALERS, 'com.whatsapp', 'com.whatsapp.w4b']);
+const CONTACT_NAMES: ReadonlySet<string> = new Set([
+  // Android's telecom service also shows other apps' calls, under whatever name the caller chose.
+  ...[...DIALERS].filter((app) => app !== 'com.android.server.telecom'), 'com.whatsapp', 'com.whatsapp.w4b',
+]);
 /** Offered before their first call: their package is the same on every phone (a dialer's is not). */
 const USUAL: readonly AppCallRule[] = [{ app: 'com.whatsapp', label: 'WhatsApp', mode: 'off' }, { app: 'com.discord', label: 'Discord', mode: 'off' }];
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock'>;
-/** The stored choice. Absent: the person never chose 'off' or 'only me', so apps never set up follow their agent, else are off. */
-export type CallDefault = 'off' | 'private' | undefined;
+/**
+ * The stored choice. Absent: the person never chose 'off' or 'only me', so apps never set up follow their agent, else are
+ * off. 'rules': they stay off although there is an agent, which was named for single apps or callers only.
+ */
+export type CallDefault = 'off' | 'private' | 'rules' | undefined;
 
 const stored = (s: Deps, personId: string): AppCallRule[] => new KvRepo(s.db).get<AppCallRule[]>(NS, personId) ?? [];
 
@@ -46,7 +52,7 @@ function resolved(rule: AppCallRule, helperId: string | undefined, chosen: CallD
   // Under 'only me' an app given to an agent that is gone stays with the person.
   if (chosen === 'private') return rule.discovered || (rule.mode === 'agent' && !helperId) ? { ...rule, mode: 'private' } : rule;
   if (!rule.discovered) return rule;
-  if (helperId) return { ...rule, mode: 'agent' };
+  if (helperId && !chosen) return { ...rule, mode: 'agent' };
   return { app: rule.app, label: rule.label, mode: 'off' };
 }
 
@@ -57,8 +63,8 @@ export function knownApps(s: Deps, personId: string): AppCallRule[] {
   return [...rules, ...unseen];
 }
 
-export function listRules(s: Deps, personId: string, helperId?: string): AppCallRule[] {
-  const chosen = callDefault(s, personId);
+/** `chosen`: the rules as they would read under another choice. */
+export function listRules(s: Deps, personId: string, helperId?: string, chosen: CallDefault = callDefault(s, personId)): AppCallRule[] {
   return knownApps(s, personId).map((rule) => resolved(rule, helperId, chosen)).sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -125,7 +131,9 @@ export function callerMode(s: Deps, personId: string, app: string, mode: AppCall
   if (mode === 'off' || !caller) return mode;
   const found = listCallers(s, personId).find((entry) => same(entry.name, caller));
   if (!found || (WIDTH[found.mode] > WIDTH[mode] && !CONTACT_NAMES.has(app))) return mode;
-  return found.mode === 'agent' && !helperId ? mode : found.mode;
+  // A caller left to an agent that is not there stays with the person, also on an app the company sees.
+  if (found.mode === 'agent' && !helperId) return mode === 'company' ? 'private' : mode;
+  return found.mode;
 }
 
 const SAID: Record<AppCallMode, string> = { off: 'off', private: 'only me', company: 'company', agent: 'agent' };
@@ -141,7 +149,8 @@ export function callExceptions(s: Deps, personId: string, choice: AppCallChoice,
   }
   for (const caller of listCallers(s, personId)) lines.add(`${caller.name}: ${SAID[said(caller.mode)]}`);
   // Set up app by app before there was a choice: apps nobody set up stay off.
-  if (choice === 'me' && callDefault(s, personId) === undefined) lines.add('Other apps: off');
+  const chosen = callDefault(s, personId);
+  if (choice === 'me' && (chosen === undefined || chosen === 'rules')) lines.add('Other apps: off');
   return [...lines];
 }
 
