@@ -519,6 +519,11 @@ public final class MyIdService {
 
     public void loading(String company, Answer answer) { guarded(answer, () -> theirs.loading(company, answer)); }
 
+    /** "New company" on one of this person's PCs, pressed here; it ends as load does. making: its end, {going, name} or {idle}. */
+    public void make(String name, Answer answer) { guarded(answer, () -> theirs.made.make(name, answer)); }
+
+    public void making(Answer answer) { guarded(answer, () -> theirs.made.making(answer)); }
+
     private static void guarded(Answer answer, Runnable work) { try { work.run(); } catch (RuntimeException failed) { answer.no(said(failed)); } }
 
     /** Whoever calls this goes on first. Not at all once this phone speaks anew or not any more. */

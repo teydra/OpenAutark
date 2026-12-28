@@ -1,4 +1,5 @@
-/* The settings of the own camera's picture (camera/CameraPicture.tsx): the picture, zoom, turn, mirror. */
+/* The settings of the own camera's picture (camera/CameraPicture.tsx): the picture, zoom, turn, mirror.
+   Owns: .camera-picture*. */
 .popover.camera-picture { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .camera-picture p { margin: 0; font-size: calc(13px * var(--ui-text, 1)); }
 .camera-picture-error { color: var(--danger); }

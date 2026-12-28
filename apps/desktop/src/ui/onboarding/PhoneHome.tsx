@@ -18,6 +18,7 @@ import { Button, IconButton, Spinner } from '../lib/ui.tsx';
 import '../pwa/back.ts';
 import { RegistrationNote } from '../shell/LocalProfile.tsx';
 import { askAgain, cancelPhoneJoin, myId } from '../shell/my-id/state.ts';
+import { CompanyOnPc } from './CompanyOnPc.tsx';
 import { CreateCard, DeviceCard } from './HomeCards.tsx';
 import { homeNow, useHome } from './home.ts';
 import { Card, Choice } from './parts.tsx';
@@ -162,7 +163,7 @@ function Users() {
       {look.users?.map(({ name, slot }) => <Choice key={slot} title={name} text={`User ${slot + 1} on this phone`} onClick={() => choose({ slot })} />)}
       <Choice primary title="Create a new user" text="Start with a name." onClick={() => choose({ begin: 'new' })} />
       <Choice title="Connect with My ID" text="Use the same user as on your other device." onClick={() => choose({ begin: 'connect' })} />
-      {!look.creating && !phoneLink.value && look.creation === 'New company' && <Choice title="New company" text="Choose its user first." onClick={() => users(true)} />}
+      {!look.creating && !phoneLink.value && (look.creation ?? 'New company') === 'New company' && <Choice title="New company" text="Choose its user first." onClick={() => users(true)} />}
     </div>
   </Card>;
 }
@@ -183,16 +184,16 @@ function Company() {
       .catch((error) => toastError(error, 'Could not start'))
       .finally(() => setBusy(false));
   };
-  return <Card id="phone-company" title={look.creation ?? 'New company'} actions={<>
+  if (!look.creation) return <CompanyOnPc look={look} onBack={homeBack} onUsers={() => users(true)} />;
+  return <Card id="phone-company" title={look.creation} actions={<>
     <Button variant="secondary" onClick={homeBack}>Back</Button>
-    {look.creation && <Button variant="primary" disabled={busy || !look.name || (fresh && !company.trim())} onClick={ask}>{fresh ? 'Continue' : look.creation}</Button>}
+    <Button variant="primary" disabled={busy || !look.name || (fresh && !company.trim())} onClick={ask}>{fresh ? 'Continue' : look.creation}</Button>
   </>}>
     <p class="first-run-lead">{look.name ? `For ${look.name}` : 'Waiting for your name from the other device. You can also set it in your profile.'}</p>
     <Button variant="secondary" onClick={() => users(true)}>Choose another user</Button>
     {fresh && <label class="first-run-field">Company name<input class="input" value={company} maxLength={80}
       onInput={(event) => setCompany(event.currentTarget.value)} /></label>}
     {fresh && <RegistrationNote kind="company" />}
-    {!look.creation && <p class="first-run-note">This phone can’t host another company here. Your user is saved.</p>}
   </Card>;
 }
 

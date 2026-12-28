@@ -139,6 +139,9 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .menu-title + .menu-title { padding-top: 0; } /* a second line of one heading */
+/* a user of this PC over their companies (ProfileMenu.tsx) */
+.menu-user { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.menu-user > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; color: var(--text); }
 .menu-item .icon { opacity: .64; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
@@ -207,9 +210,8 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .avatar[data-color="3"] { background: var(--av-3-bg); color: var(--av-3-fg); }
 .avatar[data-color="4"] { background: var(--av-4-bg); color: var(--av-4-fg); }
 .avatar[data-color="5"] { background: var(--av-5-bg); color: var(--av-5-fg); }
-.avatar.human { background: var(--human-bg); color: var(--human-fg); }
 /* Stanislaus 21.12.2026: a picture still loading (or a self not known yet) keeps its place empty – never a coloured stand-in */
-.avatar.pending, .avatar.human.pending { background: var(--hover); color: transparent; }
+.avatar.pending { background: var(--hover); color: transparent; }
 /* B-041: people round, AI agents a rounded square – images and emoji included (lib/avatar.tsx AGENT_RADIUS) */
 .avatar.agent, .avatar.agent img { border-radius: 30%; }
 /* a plugin: its icon on a quiet square – a program, neither a person's circle nor an agent's colour */

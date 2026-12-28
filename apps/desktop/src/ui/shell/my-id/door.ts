@@ -5,7 +5,9 @@
 // Page → app {t:'myId', id, call, params?}: call is a myId.* method without its 'myId.', or 'scan' (the app opens its camera,
 // takes the code by itself and answers with the state, or null when the person closed it). App → page {t:'myId', id, result} or
 // {t:'myId', id, error}; companies answers {rows, older, loads} for myId.companies and myId.loads at once; load {key} and loading {key}
-// answer {going: true} after 20 s while the company is on its way, and loading then waits on; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new PC wants to join".
+// answer {going: true} after 20 s while the company is on its way, and loading then waits on;
+// make {name} has one of the person's PCs make a company and loads it here: it ends as load does, or {going, name}; making tells at once
+// what became of it, {idle: true} without one; {t:'myId.updated'} when something changed; {t:'myId.show'} after a tap on "A new PC wants to join".
 // Owns: where a My ID call goes, and what is believed of the app's answers. Never: a call to a PC from a phone's page.
 
 import { signal } from '@preact/signals';
@@ -81,6 +83,23 @@ const askPhone = (method: MyIdMethod, params: unknown): Promise<unknown> =>
 export async function awaitLoad(key: string): Promise<Methods['myId.load']['result']> {
   if (!myIdHere() || !onPhone()) throw new Error('My ID is not available here');
   const read = readAnswer('myId.load', await phoneLoad('loading', key));
+  if (read === undefined) throw new Error('Update Autark on this device');
+  return read;
+}
+
+const MAKING_MS = 1_500;
+/** A new company on one of the person's PCs, then on this phone. Without a name: the one already asked for, if there is one.
+ *  `going` hears its name while it is made; false: nobody waits for the end any more. */
+export async function makeCompany(name: string | undefined, going: (name: string) => boolean): Promise<Methods['myId.load']['result'] | undefined> {
+  if (!myIdHere() || !onPhone()) throw new Error('My ID is not available here');
+  let answer = await askApp(name ? 'make' : 'making', name ? { name } : undefined, ANSWER_MS) as { going?: unknown; name?: unknown; idle?: unknown } | null;
+  while (answer?.going === true) {
+    if (!going(typeof answer.name === 'string' ? answer.name : name ?? '')) return undefined;
+    await new Promise((done) => setTimeout(done, MAKING_MS));
+    answer = await askApp('making', undefined, ANSWER_MS) as typeof answer;
+  }
+  if (answer?.idle === true) return undefined;
+  const read = readAnswer('myId.load', answer);
   if (read === undefined) throw new Error('Update Autark on this device');
   return read;
 }

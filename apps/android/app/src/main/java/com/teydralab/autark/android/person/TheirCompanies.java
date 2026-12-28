@@ -81,6 +81,8 @@ final class TheirCompanies {
     private final Timers timers;
     private final LongSupplier clock;
     private final Map<String, Talk> talks = new HashMap<>();
+    /** "New company" on one of the person's PCs. */
+    final NewCompany made;
     private final Map<String, LoadTap> taps = new HashMap<>();
     /** How a tap ended that nobody waited for in that moment: the page asks again. */
     private final Map<String, Map<String, Object>> ends = new LinkedHashMap<>();
@@ -88,7 +90,7 @@ final class TheirCompanies {
     private Lines lines;
     private boolean resumed;
 
-    TheirCompanies(LoadBook book, Here here, Timers timers, LongSupplier clock) { this.book = book; this.here = here; this.timers = timers; this.clock = clock; }
+    TheirCompanies(LoadBook book, Here here, Timers timers, LongSupplier clock) { this.book = book; this.here = here; this.timers = timers; this.clock = clock; made = new NewCompany(book, new Making(), timers, clock); }
 
     /** The phone speaks now, or it is silent (null). Its taps wait for the next lines. */
     void lines(Lines lines) {
@@ -107,6 +109,7 @@ final class TheirCompanies {
         ends.clear();
         for (String company : open) answer(company, Json.map("failed", true));
         book.end();
+        made.end();
     }
 
     /** A line came or went, or the list is another one. */
@@ -126,8 +129,9 @@ final class TheirCompanies {
             timers.set(() -> tell(peer, next), TELL_MS);
             timers.set(() -> { if (talks.get(peer) == next && next.theirs == null) here.changed(); }, OLDER_MS + 100);
         }
-        if (!resumed) { resumed = true; resume(); }
+        if (!resumed) { resumed = true; resume(); made.resume(); }
         for (LoadTap tap : new ArrayList<>(taps.values())) tap.step();
+        made.step();
         if (gone) here.changed();
     }
 
@@ -158,7 +162,7 @@ final class TheirCompanies {
         Talk talk = talks.get(peer);
         if (talk == null || talk.line != line) return;
         Object kind = said.get("t"), id = said.get("id"), body = said.get("b");
-        if ("answer".equals(kind)) { if (id != null && id.equals(talk.pictures)) pictures(peer, talk, body); return; }
+        if ("answer".equals(kind)) { if (id != null && id.equals(talk.pictures)) pictures(peer, talk, body); else made.hears(peer, id, said); return; }
         if (id instanceof String) { // a question. This phone has no answer to any yet
             if (((String) id).length() <= 64) lines.say(line, Json.map("t", "answer", "v", 1, "id", id, "no", "unknown"));
             return;
@@ -180,6 +184,7 @@ final class TheirCompanies {
         talk.person = said.profile != null && here.person(said.profile, book.pictures.get(said.profile.digest)) ? said.profile : null;
         ask(peer, talk);
         for (LoadTap tap : new ArrayList<>(taps.values())) tap.step();
+        made.step();
         here.changed();
     }
 
@@ -313,6 +318,21 @@ final class TheirCompanies {
 
     private static void say(MyIdService.Answer answer, Map<String, Object> result) {
         if (result.containsKey("failed")) answer.no(new PersonError("unavailable", "This company could not be added now. Try again in a moment.")); else answer.is(result);
+    }
+
+    private final class Making implements NewCompany.Around {
+        @Override public Collection<String> others() { return lines == null ? Collections.emptyList() : lines.others(); }
+        @Override public List<String> online() { List<String> all = new ArrayList<>(others()); all.retainAll(talks.keySet()); return all; }
+        @Override public String name(String peer) { return lines == null ? "Your PC" : TheirCompanies.this.name(peer); }
+        @Override public boolean ask(String peer, String id, Map<String, Object> body) {
+            Talk talk = talks.get(peer);
+            try { return lines != null && talk != null && lines.line(peer) == talk.line && lines.say(talk.line, Json.map("t", "create", "v", 1, "id", id, "b", body)); }
+            catch (RuntimeException notNow) { return false; } // the record cannot be read at the moment
+        }
+        @Override public boolean offered(String key) { return !holders(key).isEmpty(); }
+        @Override public boolean held(String key) { return here.held().contains(key); }
+        @Override public void load(String key, MyIdService.Answer answer) { TheirCompanies.this.load(key, answer); }
+        @Override public void loading(String key, MyIdService.Answer answer) { TheirCompanies.this.loading(key, answer); }
     }
 
     private final class Round implements LoadTap.Around {

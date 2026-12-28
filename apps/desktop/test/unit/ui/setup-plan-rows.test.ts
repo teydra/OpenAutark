@@ -46,6 +46,9 @@ const STUBS: Record<string, string> = {
     export const Note = (p) => h('div', { class: 'set-note' }, p.children);
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
+  'settings/use-plan-place.ts': `import { ON_THIS_PC } from './plan-place.ts'; export const usePlanPlace = () => ON_THIS_PC;`,
+  'lib/phone-pc.ts': 'export const usePhonePc = () => null;',
+  'settings/PhoneProgramRows.tsx': empty('PhoneProgramRows'),
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
   'lib/dialog.tsx': `export const choose = () => null; export const confirm = async (question) => { calls.push(['confirm', question.title, question.body]); return answer.yes; };`,
   'lib/icons.tsx': empty('Icon', 'EngineIcon'),

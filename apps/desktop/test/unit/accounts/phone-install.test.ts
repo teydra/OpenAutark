@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import { CliInstalls } from '../../../src/runtime/accounts/cli-installs.ts';
 import { ExecutableFinder } from '../../../src/runtime/accounts/executables.ts';
-import { installOnPhone, type PhoneInstallDeps } from '../../../src/runtime/accounts/phone-install.ts';
+import { installOnPhone, newerForPhone, type PhoneInstallDeps } from '../../../src/runtime/accounts/phone-install.ts';
 import { detect } from '../../../src/runtime/accounts/detect.ts';
 import type { CliInstalling } from '../../../src/shared/model/providers.ts';
 import { fakeSpawn, testSupervisor, tick, type SpawnCall } from '../engines/fakes.ts';
@@ -182,6 +182,44 @@ test('a fetch Android cut off blocks nothing: the next tap takes its lock over a
   }
 });
 
+/** An older copy of Claude Code on the phone, as an earlier tap left it. */
+async function older(programs: string, version = '2.1.300') {
+  const exe = path.join(programs, 'claude', version, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  await fsp.mkdir(path.dirname(exe), { recursive: true });
+  await fsp.writeFile(exe, 'older');
+  return path.join(programs, 'claude', version);
+}
+
+test('whether there is a newer release is a small question: nothing is downloaded for it (28.12.2026)', async (t) => {
+  const r = await rig(t);
+  assert.equal(await newerForPhone('claude', r.deps), false, 'not here at all: nothing to update');
+  assert.deepEqual(r.asked, []);
+  await older(r.programs);
+  assert.equal(await newerForPhone('claude', r.deps), true);
+  await older(r.programs, '2.1.354');
+  assert.equal(await newerForPhone('claude', r.deps), false);
+  assert.deepEqual([...new Set(r.asked)], ['@anthropic-ai/claude-code-linux-arm64-musl/latest']);
+  assert.equal(r.ranges.length, 0);
+});
+
+test('an update puts the newest beside the older one, which is chosen no more and stays for what runs from it; a second one fetches nothing', async (t) => {
+  const r = await rig(t);
+  const old = await older(r.programs);
+  const exe = await installOnPhone('claude', r.deps);
+  assert.match(path.normalize(exe), /2\.1\.354/);
+  assert.deepEqual(await left(old), ['.retired', 'node_modules']);
+  assert.deepEqual(await left(path.join(r.programs, 'claude', '2.1.354')), ['node_modules']);
+  await installOnPhone('claude', r.deps);
+  assert.equal(r.ranges.length, 1);
+});
+
+test('an update that fails leaves the copy that is there as it was', async (t) => {
+  const r = await rig(t, { answer: () => new Error('fetch failed') });
+  const old = await older(r.programs);
+  await assert.rejects(installOnPhone('claude', r.deps), /Could not install Claude Code/);
+  assert.deepEqual(await left(old), ['node_modules']);
+});
+
 test('a second install beside one that runs says so and leaves it alone', async (t) => {
   let go = () => {};
   const held = new Promise<void>((resolve) => { go = resolve; });
@@ -223,6 +261,17 @@ test('on a phone adding a plan fetches nothing: a missing program is said, one t
   await r.service.forPlan('claude');
   assert.equal(r.asked.length, asked);
 });
+test('on a phone the program that is there passes as it is; only the tap for the newest one updates it', async (t) => {
+  const r = await installs(t);
+  await older(r.programs);
+  await r.service.ensure('claude');
+  assert.equal(r.asked.length, 0);
+  await r.service.ensure('claude', { newest: true });
+  assert.equal(r.ranges.length, 1);
+  assert.match((await r.finder.find('claude'))!.path, /2\.1\.354/, 'the next session starts from it');
+  assert.equal(r.rescans(), 1);
+});
+
 test('on a phone: Google Antigravity says why it does not run there and what does', async (t) => {
   const r = await installs(t);
   await assert.rejects(r.service.ensure('antigravity'), /does not run on a phone: .*Gemini API key works there.*Kimi Code/);

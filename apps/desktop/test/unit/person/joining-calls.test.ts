@@ -9,7 +9,7 @@ import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { PersonStore } from '../../../src/runtime/person/store.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { codeLink } from '../../../src/shared/company/index.ts';
-import { readHome, writeHome } from '../../../src/host/user-home.ts';
+import { readHome } from '../../../src/host/user-home.ts';
 import { userHomes } from '../../../src/shared/model/my-id.ts';
 import { listLocalUsers } from '../../../src/runtime/root/local-users.ts';
 import { bound } from '../../../src/runtime/root/person.ts';
@@ -72,11 +72,11 @@ test('a PC link draft survives restart privately, rejects late approval after Ba
   const nine = await number(office);
   const at = root(t);
   const launcher = open(t, at, { seed: TWO });
-  const main: ClientScope = { kind: 'owner', main: true, person: true };
+  const desktop: ClientScope = { kind: 'owner', desktop: true, person: true };
   const names = () => listLocalUsers(launcher.s.host.app).map(({ name }) => name).sort();
 
   const draft = (setup: boolean) => {
-    const id = linkHome(launcher.s.host.app, setup);
+    const id = linkHome(launcher.s.host.app, 'connect', setup);
     const person = readHome(path.join(at.dir, id))!.user;
     const restart = () => {
       const pc = open(t, at, { id, person, seed: TWO, server, start: { timers: quick } });
@@ -114,16 +114,10 @@ test('a PC link draft survives restart privately, rejects late approval after Ba
     const restarted = restart();
     assert.equal((await restarted.get()).home?.needsName, true);
     assert.ok(names().includes(''), 'the confirmed user can reopen the name form');
-    assert.equal((await launcher.call<{ home: string }>('localUsers.home', { profileId: person }, main)).home, id);
     let reopened: unknown;
     launcher.s.host.openCompany = async input => { reopened = input; return { ok: true, id: input.id ?? null }; };
-    if (setup) {
-      // A user selected under New company after the earlier add-only launch must retain the new intent.
-      const current = readHome(restarted.dir)!;
-      writeHome(restarted.dir, { user: current.user, begin: 'connect' });
-      await launcher.call('localUsers.link', { profileId: person, home: id, setup: true }, main);
-      assert.deepEqual(reopened, { id });
-    }
+    await launcher.call('profiles.open', { profileId: person }, desktop);
+    assert.deepEqual(reopened, { id }, 'their row in the menu opens the window they began in');
     const made = await restarted.call<MyId>('myId.newUser', { name: setup ? 'Chris' : 'Ada' });
     assert.deepEqual(made.home, { begin: 'connect', name: setup ? 'Chris' : 'Ada', ...(setup ? { setup: true } : {}) });
     assert.equal(await number(restarted), before);

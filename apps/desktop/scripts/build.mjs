@@ -4,7 +4,7 @@
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/local-users.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/site.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/plugin-host.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -76,10 +76,9 @@ const targets = {
     await cp(path.join(root, 'src/ui/styles/loader.css'), path.join(out, 'loader.css'));
     await cp(path.join(root, '../android/app/src/main/res/raw/hey_autark.bin'), path.join(out, 'hey_autark.bin'));
   },
-  // __LOADER_CSS__: the user picker's page loads nothing, so the loader's movement is built into it (preload/local-users-page.ts).
   // preload: the app window's; meeting: an agent's hidden meeting window (main/meeting-window.ts); site: the person's website tabs (main/workspace-browser.ts)
-  preload: () => build({ ...common, define: { ...common.define, __LOADER_CSS__: JSON.stringify(readFileSync(path.join(root, 'src/ui/styles/loader.css'), 'utf8')) }, entryPoints: {
-    preload: 'src/preload/index.ts', 'local-users': 'src/preload/local-users.ts',
+  preload: () => build({ ...common, entryPoints: {
+    preload: 'src/preload/index.ts',
     meeting: 'src/preload/meeting.ts', site: 'src/preload/site.ts',
   }, outdir: 'app', outExtension: { '.js': '.cjs' }, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),

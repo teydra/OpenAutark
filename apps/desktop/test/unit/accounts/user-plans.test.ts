@@ -14,7 +14,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { createLocalUser } from '../../../src/runtime/root/local-users.ts';
 import { bind, bound } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, profileLogins } from '../../../src/runtime/root/profiles.ts';
+import { profileLogins, reserveLocalCompany } from '../../../src/runtime/root/profiles.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
@@ -33,7 +33,7 @@ function pc(t: { after(fn: () => void): void }) {
   t.after(() => { for (const db of open) db.close(); rmSync(root, { recursive: true, force: true }); }); // Windows removes no folder with an open database
   const start = { companies, dataDir: companies.first };
   const make = (profileId: string, company: string) => {
-    const app = { companies, dataDir: path.join(companies.dir, createForLocalUser(start, { profileId, company })) };
+    const app = { companies, dataDir: path.join(companies.dir, reserveLocalCompany(start, profileId, { company })) };
     const db = new Db(path.join(app.dataDir, 'workforce.db'));
     open.push(db);
     migrate(db);

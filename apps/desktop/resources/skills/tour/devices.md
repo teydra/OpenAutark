@@ -15,15 +15,18 @@ and others can join with their own view. A device means a computer or a phone.
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
   on the others. On **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
-  on Android. To use a local user instead, choose **Choose a user** on PC or select their name on Android.
+  on Android. To use a user who is already on the device, select their name.
   Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
   other one. Pick the company under "On your other devices", then **Add to this device**.
   I: `devices.add_mine`, `devices/linking-pcs`, `devices/phone-app`.
-- **Another user or a new company.** On a PC or Android phone, **+** in the profile menu opens the user picker.
-  Choose an existing user, create one (**Add another user** on PC, **Create a new user** on Android) or link one
-  (**Link with My ID** on PC, **Connect with My ID** on Android). Adding a user alone creates no company.
-  If they chose **New company** before picking the user, the app continues to company setup after the user is
-  ready; a linked user needs their own name, not the device's name. Android can host only in the app from the website.
+- **Another user or a new company.** The profile menu shows the users of this device, each with their companies.
+  On a PC **+** there offers **New company** (it asks who it is for), **New user** and **Connect my other device**.
+  On an Android phone **+** asks for the user first: choose one, **Create a new user** or **Connect with My ID**.
+  Adding a user alone creates no company. With **New company** the app continues to company setup once the user is
+  ready; a linked user needs their own name, not the device's name. Only the Android app from the website hosts a company
+  itself. In the app from Google Play and on the iPhone, a PC of that same user creates it, and it opens on the phone:
+  the PC must be on, with Autark open and up to date. On the iPhone it is **+**, then **New company**, for the user
+  whose company is open.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
 - **A file sent across.** Try: "Send this file to my laptop." I: `files.send`.

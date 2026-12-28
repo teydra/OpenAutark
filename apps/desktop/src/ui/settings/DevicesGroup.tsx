@@ -181,7 +181,7 @@ function PersonDevices(props: { person: DevicePerson; named: boolean; ceo: boole
     <section class="device-person" aria-label={name}>
       {(person.name || props.named) && (
         <header class="device-person-head">
-          {person.name && (person.personId ? <AgentAvatar agentId={person.personId} size={28} /> : <Avatar name={person.name} size={28} class="human" />)}
+          {person.name && (person.personId ? <AgentAvatar agentId={person.personId} size={28} /> : <Avatar name={person.name} size={28} />)}
           <h4>{name}</h4>
           {person.you && <span class="device-you">You</span>}
         </header>

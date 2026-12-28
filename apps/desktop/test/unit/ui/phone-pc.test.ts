@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { getPhoneProgram, livesHere, phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
-import { installQuestion, phoneProgramHint } from '../../../src/ui/settings/phone-clis.ts';
+import { installQuestion, phoneProgramHint, updateQuestion } from '../../../src/ui/settings/phone-clis.ts';
 
 const open: MessagePort[] = [];
 afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.close(); });
@@ -39,6 +39,7 @@ test('the plans\' programs: a row only for what the app says, with the size befo
   const { programs } = state({ on: true, state: 'on', programs: { claude: { state: 'missing', done: 0, total: 0, fetchMb: 160, keepMb: 330 }, codex: { state: 'melting' }, other: { state: 'there' } } });
   assert.deepEqual(Object.keys(programs), ['claude']);
   assert.match(installQuestion('claude', programs.claude!).body, /160 MB.*330 MB.*Wi-Fi/);
+  assert.match(updateQuestion('claude', programs.claude!).body, /160 MB.*Wi-Fi/, 'an update names its size too');
   assert.match(phoneProgramHint('claude', programs.claude!), /^Not on this phone yet/);
   const hint = (more: object) => phoneProgramHint('codex', { state: 'there', done: 0, total: 0, fetchMb: 155, keepMb: 415, ...more });
   assert.equal(hint({ state: 'downloading' }), 'Getting Codex… · You can leave the app');
@@ -127,8 +128,9 @@ test('removed on another device: seen once it had joined and the list is here, n
 });
 
 test('the goodbye says that its files go, and when its entry stays', () => {
-  assert.match(phonePcGoodbye(false).body, /every file agents kept/);
-  assert.match(phonePcGoodbye(true).body, /until a CEO removes it/);
+  assert.match(phonePcGoodbye().body, /every file agents kept/);
+  assert.match(phonePcGoodbye('away').body, /No PC answers now, so its entry under Devices stays/);
+  assert.match(phonePcGoodbye('ceo').body, /until a CEO removes it/);
 });
 
 test('switching goes to the app, the code only when there is one; without the app nothing is sent', async () => {

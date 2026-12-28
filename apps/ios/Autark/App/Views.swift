@@ -154,10 +154,16 @@ struct StartScreen: View {
             Button("Enter a code instead") { model.showCode() }
                 .font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 44)
                 .accessibilityIdentifier("enter-code")
+            if model.cancelable, model.making != nil {
+                Button("New company", action: model.showNewCompany)
+                    .font(.system(size: 16, weight: .medium)).foregroundStyle(Look.link).frame(minHeight: 44)
+                    .accessibilityIdentifier("new-company")
+            }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 12)
         .background(Look.bg.ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { model.newCompany != nil }, set: { if !$0 { model.newCompany = nil } })) { NewCompanySheet(model: model) }
     }
 }
 

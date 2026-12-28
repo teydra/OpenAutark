@@ -21,7 +21,7 @@ import { loadRows, stopLoad } from '../../../src/runtime/remote/load-rows.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { companiesOfUser, createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, LEGACY, type App } from '../../../src/runtime/root/person.ts';
-import { createForLocalUser, createForProfile, localProfile, profileEntries } from '../../../src/runtime/root/profiles.ts';
+import { reserveLocalCompany, createForProfile, localProfile, profileEntries } from '../../../src/runtime/root/profiles.ts';
 import { FIRST, handlers, hasMark, loopback, tmp, twoPcs } from './account-rig.ts';
 import { CALLERS, sent, TRUST } from './rig.ts';
 
@@ -40,7 +40,7 @@ async function laptop(label: string, whose: Whose) {
   const app = two.app(a2Dir);
   const kim = createLocalUser(app, 'Kim').id;
   const dir = two.dir('company-2');
-  if (whose === 'Kim') createForLocalUser(app, { profileId: kim, company: 'Kims' });
+  if (whose === 'Kim') reserveLocalCompany(app, kim, { company: 'Kims' });
   else if (whose === 'same id') createForProfile(app, profileEntries(app, listCompanies(app)), { start: 'join', profileId: localProfile(app)!.id });
   else { mkdirSync(dir, { recursive: true }); bind(dir, { id: randomUUID(), storeId: LEGACY, start: 'join' }); }
   const { keys } = two as unknown as { keys: Map<string, string> };
@@ -175,7 +175,7 @@ function pc() {
   }
   named(null, 'Workshop', 'Lou');
   named('company-2', 'Side Shop', 'Lou');
-  assert.equal(createForLocalUser(at(null), { profileId: createLocalUser(at(null), 'Kim').id, company: 'Harbour Cafe' }), 'company-3');
+  assert.equal(reserveLocalCompany(at(null), createLocalUser(at(null), 'Kim').id, { company: 'Harbour Cafe' }), 'company-3');
   named('company-3', 'Harbour Cafe', 'Kim');
   return { at, named };
 }
