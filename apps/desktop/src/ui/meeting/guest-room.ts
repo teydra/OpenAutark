@@ -16,55 +16,11 @@ import { handheld, type PeerMedia } from '../chat/call/people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
-import type { LiveLine } from './stage.ts';
-
-/** What the browser gives: devices, sound and connections (a test has its own). */
-export interface GuestMedia {
-  /** What goes out as the guest's voice: one stream for the whole call, silent until `openMic` filled it. */
-  voice(): MediaStream;
-  /** Fails when the browser refuses or `close` came first, and then leaves nothing open. `lost`: it stopped by itself. */
-  openMic(lost: () => void): Promise<void>;
-  openCamera(): Promise<MediaStream>;
-  openScreen(): Promise<MediaStream>;
-  /** `relays`: the media relay's servers, for somebody there is no direct way to. */
-  peer(relays: readonly MediaRelay[]): PeerLike;
-  videoCodecs(): unknown[];
-  /** This device sends and takes a camera in 720p (not a phone). */
-  readonly large: boolean;
-  readonly adjustable: boolean;
-  setVolume(percent: number): void;
-  /** Plays what `key` sends (null: stops). */
-  play(key: string, stream: MediaStream | null): void;
-  meter(stream: MediaStream): (() => number) | null;
-  /** Releases the microphone and every sound. */
-  close(): void;
-}
+import type { GuestMedia, GuestState } from './guest-media.ts';
+export type { GuestMedia, GuestState } from './guest-media.ts';
 
 /** A microphone that is allowed already opens sooner: then the page says nothing about it. */
 const MIC_ASKS_MS = 600;
-
-export interface GuestState {
-  phase: 'join' | 'joining' | 'waiting' | 'in' | 'over';
-  /** While joining: the browser's question for the microphone is still open, and nothing goes on before its answer. */
-  asksMic?: boolean;
-  gone?: GuestGone;
-  /** The host's app knows only the chat (0.3.67 and older). */
-  legacy: boolean;
-  /** Before Join the guest's choice; from then on false only while the microphone is open or Join itself asks for it. */
-  muted: boolean;
-  /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
-  volume: number;
-  /** A camera can start as a local preview. Sharing a screen never replaces it. */
-  camera?: MediaStream;
-  screen?: MediaStream;
-  people: GuestPerson[];
-  lines: LiveLine[];
-  /** Who records the meeting. */
-  recording?: string;
-  speaking: ReadonlySet<string>;
-  /** What did not work, in one sentence. */
-  problem?: string;
-}
 
 const MIC_PROBLEM = 'Your browser does not allow the microphone. Allow it for this page, then unmute.';
 const MIC_LOST = 'Your microphone stopped. Unmute to try again.';
@@ -107,6 +63,8 @@ export class GuestRoom {
     this.state = { ...this.state, ...next };
     this.changed();
   }
+
+  get canShareTabSound(): boolean { return !!this.media.tabCapture && !!this.audio?.takesTabSound; }
 
   get adjustable(): boolean { return this.media.adjustable; }
 
@@ -205,6 +163,11 @@ export class GuestRoom {
       media: (id, media) => this.received(id, media),
       videoCodecs: () => this.media.videoCodecs(),
       large: this.media.large, both: true,
+      takesTab: (id) => !!this.state.people.find((person) => person.id === id)?.guest,
+      listenersChanged: () => {
+        if (this.state.screen && this.state.tabSound && !this.canShareTabSound) this.endSound(this.state.screen);
+        else this.changed();
+      },
       send: (to, data) => Promise.resolve(this.session?.signal(to, data) ?? false),
     });
     this.audio = audio;
@@ -240,6 +203,11 @@ export class GuestRoom {
     // the agents' voice comes from the host's window alone: what another guest calls one is not played as theirs
     const voice = media && !this.state.people.find((person) => person.id === id)?.guest ? media.voice ?? null : null;
     this.media.play(`${id} voice`, voice);
+    // A new presenter takes the stage. Keep our picture available, but never resume its sound automatically.
+    if (media?.video?.kind === 'screen' && this.far.get(id)?.video?.kind !== 'screen' && this.state.screen) {
+      this.endSound(this.state.screen);
+    }
+    this.media.play(`${id} tab`, media?.tabSound ?? null);
     if (media) this.far.set(id, media); else this.far.delete(id);
     this.changed();
   }
@@ -287,13 +255,14 @@ export class GuestRoom {
   }
 
   /** Start or stop one source without disturbing the other. */
-  async toggle(kind: CallShareKind): Promise<void> {
+  async toggle(kind: CallShareKind, includeSound = false): Promise<void> {
     if (this.state.phase === 'over' || this.state.legacy) return;
     const ask = ++this.asks[kind];
     const current = this.state[kind];
     if (current) { this.dropPicture(kind, current); return; }
+    const sound = kind === 'screen' && includeSound && this.canShareTabSound;
     let stream: MediaStream;
-    try { stream = await (kind === 'camera' ? this.media.openCamera() : this.media.openScreen()); }
+    try { stream = await (kind === 'camera' ? this.media.openCamera() : this.media.openScreen(sound)); }
     catch {
       if (kind === 'camera' && ask === this.asks[kind]) this.set({ problem: CAMERA_PROBLEM });
       return; // a closed screen picker is a choice
@@ -304,14 +273,31 @@ export class GuestRoom {
       return;
     }
     track.addEventListener('ended', () => this.dropPicture(kind, stream));
-    this.set({ [kind]: stream, ...(kind === 'camera' && this.state.problem === CAMERA_PROBLEM ? { problem: undefined } : {}) });
+    if (kind === 'screen') {
+      // The picker can still return a window, or a tab with its own audio box unchecked.
+      const tracks = stream.getAudioTracks();
+      const tabSound = sound && this.canShareTabSound && track.getSettings?.().displaySurface === 'browser'
+        && tracks.length === 1 && tracks[0].readyState === 'live';
+      if (tabSound) tracks[0].addEventListener('ended', () => this.endSound(stream));
+      else for (const item of tracks) item.stop();
+      const problem = sound && !tabSound ? TAB_SILENT : this.state.problem === TAB_SILENT ? undefined : this.state.problem;
+      this.set({ screen: stream, tabSound, problem });
+    } else this.set({ camera: stream, ...(this.state.problem === CAMERA_PROBLEM ? { problem: undefined } : {}) });
+    this.sendPictures();
+  }
+
+  private endSound(stream: MediaStream): void {
+    if (this.state.screen !== stream || !this.state.tabSound) return;
+    for (const item of stream.getAudioTracks()) item.stop();
+    this.set({ tabSound: false, problem: TAB_ENDED });
     this.sendPictures();
   }
 
   private dropPicture(kind: CallShareKind, stream: MediaStream): void {
     if (this.state[kind] !== stream) return;
     for (const track of stream.getTracks()) track.stop();
-    this.set({ [kind]: undefined });
+    if (kind === 'screen') this.set({ screen: undefined, tabSound: false, ...(this.state.problem === TAB_SILENT || this.state.problem === TAB_ENDED ? { problem: undefined } : {}) });
+    else this.set({ camera: undefined });
     this.sendPictures();
   }
 
@@ -319,7 +305,7 @@ export class GuestRoom {
     const camera = this.state.camera?.getVideoTracks()[0];
     const screen = this.state.screen?.getVideoTracks()[0];
     const video = camera ? { kind: 'camera' as const, track: camera } : null;
-    if (screen) this.audio?.setVideo({ kind: 'screen', track: screen }, video);
+    if (screen) this.audio?.setVideo({ kind: 'screen', track: screen }, video, this.state.tabSound ? this.state.screen?.getAudioTracks()[0] : undefined);
     else this.audio?.setVideo(video);
   }
 
@@ -335,7 +321,7 @@ export class GuestRoom {
       this.asks[kind]++;
       for (const track of this.state[kind]?.getTracks() ?? []) track.stop();
     }
-    this.set({ camera: undefined, screen: undefined });
+    this.set({ camera: undefined, screen: undefined, tabSound: false });
     this.hear(HUMAN_ID, null);
     this.media.close();
   }
@@ -363,6 +349,14 @@ function canSetVolume(): boolean {
     return probe.volume === 0.5;
   } catch { return false; }
 }
+
+const TAB_ENDED = 'Tab sound stopped. Stop sharing and choose your tab again to try again.';
+const TAB_SILENT = 'Sharing without sound. Choose a browser tab and allow tab audio to include it.';
+const TAB_PICKER = {
+  video: { displaySurface: 'browser' }, audio: true,
+  selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
+  monitorTypeSurfaces: 'exclude', windowAudio: 'exclude',
+} as const;
 
 /** The browser's own devices. The first click that needs sound opens the audio context. */
 export function browserMedia(): GuestMedia {
@@ -395,7 +389,8 @@ export function browserMedia(): GuestMedia {
       opened.getAudioTracks()[0]?.addEventListener('ended', () => { if (mic === opened) { mic = undefined; lost(); } });
     },
     openCamera: () => navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
-    openScreen: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
+    tabCapture: !handheld() && Number(/Chrom(?:e|ium)\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1]) >= 107,
+    openScreen: (withSound) => navigator.mediaDevices.getDisplayMedia(withSound ? TAB_PICKER : { video: true, audio: false }),
     peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
     large: !handheld(),

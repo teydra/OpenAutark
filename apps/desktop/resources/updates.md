@@ -12,6 +12,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - On an employee's linked PC the company's CEO and colleagues now show by their real names, and the CEO with their picture, where it said "Former colleague" or "?" before. The picture comes once the company's PC runs this version too. Nothing to repair.
 - The colleagues on that linked PC now have the same pictures as on the company's PC. They come once both PCs run this version, and stay when the company's PC is off. Nothing to repair.
 - Hey Autark: when it heard a name badly in an order like “Call Clara. It is about the offer.”, for example “Call Claire”, the order could become a silent note. It now asks “Call Clara?”. It does not ring by itself on such a name. Not tried on a real phone yet. Nothing to repair.
+- Guests using desktop Chrome can tick ‘Include tab sound’ before Share, then choose another tab and allow its sound. Updated listeners hear it separately from the microphone. Stop sharing ends both the picture and its sound. While you hear a tab, the app turns off using your words to invite people to a room. Tap again afterwards to allow it. Nothing to repair.
 
 ## 0.3.77-beta.4
 - On your Android phone, the app no longer stays on “Your PC not reachable” when its page missed the app's first word at the start: it asks again until the page answers. What you shared into Autark or opened from a notification waits for that and arrives once. Nothing to repair.

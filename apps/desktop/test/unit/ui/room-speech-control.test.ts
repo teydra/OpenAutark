@@ -24,7 +24,10 @@ const stubs: Record<string, string> = {
 const bundle = await build({
   stdin: { resolveDir: UI, loader: 'ts', contents: `import { h, render } from 'preact'; import { act } from 'preact/test-utils';
     import { RoomSpeechControl } from './meeting/RoomSpeechControl.tsx'; import { askPhoneRoutes } from './calls/phone-route.ts';
-    export { rpc } from './lib/rpc.ts'; export { setCallMuted } from './chat/call/mute.ts'; export { microphoneChanged } from './chat/call/call-sound.ts';
+    export { rpc } from './lib/rpc.ts'; export { setCallMuted } from './chat/call/mute.ts'; export { microphoneChanged, tabPlaying } from './chat/call/call-sound.ts';
+    import { speechTicket } from './chat/call/room-speech.ts';
+    export const ticket = () => speechTicket(() => ({ conversationId: 'ch_room', chatRef: 'ref_1' }));
+    export { setCallVolume } from './chat/call/call-volume.ts';
     export { rememberAudio } from './chat/call/audio-devices.ts';
     export const show = (root) => { askPhoneRoutes(); return act(() => render(h(RoomSpeechControl, { conversationId: 'ch_room', callId: 'call_1' }), root)); };
     export const leave = (root) => act(() => render(null, root));` },
@@ -45,6 +48,9 @@ interface Page {
   rpc: { status: { value: string } };
   setCallMuted(on: boolean): void;
   microphoneChanged(): void;
+  tabPlaying(stream: object, on: boolean): void;
+  ticket(): string | undefined;
+  setCallVolume(value: number): void;
   rememberAudio(patch: { input?: string }): void;
   show(root: Node): Promise<void>;
   leave(root: Node): Promise<void>;
@@ -107,6 +113,34 @@ test('sharing begins with a tap and ends with another, for one ticket; the page 
   assert.equal(new Set(asks.map((one) => one.ticket)).size, 2, 'a new choice is a new ticket');
 });
 
+test('tab sound withdraws the dictation ticket and stops confirming Live words until a fresh tap', async (t) => {
+  const { root, page, pc, asks, said, tap, beat } = await screen(t);
+  const a = {}, b = {};
+  await tap();
+  assert.equal(page.ticket(), asks[0]!.ticket);
+  page.setCallVolume(0);
+  page.tabPlaying(a, true);
+  assert.equal(page.ticket(), asks[0]!.ticket, 'not audible at zero volume');
+  const late = Promise.withResolvers<{ active: boolean; mark: number }>();
+  pc.says.here = late.promise;
+  await beat();
+  page.setCallVolume(0.35);
+  assert.equal(page.ticket(), undefined);
+  assert.deepEqual(said(), ['allow', 'here', 'stop']);
+  late.resolve({ active: true, mark: 42 });
+  page.tabPlaying(b, true);
+  page.tabPlaying(a, false);
+  await beat();
+  assert.match(root.all('span').at(-1)!.textContent, /Shared tab sound/);
+  await tap();
+  page.tabPlaying(b, false);
+  await beat();
+  assert.deepEqual(said(), ['allow', 'here', 'stop'], 'no confirmation of a sentence, no automatic regrant');
+  await tap();
+  assert.notEqual(page.ticket(), asks[0]!.ticket);
+  assert.equal(page.ticket(), asks[3]!.ticket);
+});
+
 test('another microphone, a mute, a lost link or leaving the screen ends sharing at once, also while the PC is still asked', async (t) => {
   const changed = /Your microphone changed\. Tap again to share\./;
   const ends: Array<[name: string, end: (s: Awaited<ReturnType<typeof screen>>) => unknown, notice?: RegExp]> = [
@@ -115,6 +149,7 @@ test('another microphone, a mute, a lost link or leaving the screen ends sharing
     ['another window picks one', (s) => s.elsewhere('headset'), changed],
     ['a headset on the phone is gone', (s) => s.route('speaker'), changed],
     ['mute', (s) => s.page.setCallMuted(true)],
+    ['tab sound', (s) => s.page.tabPlaying({}, true), /Shared tab sound/],
     ['the link', (s) => { s.page.rpc.status.value = 'closed'; }],
     ['the screen', (s) => s.page.leave(s.root)],
   ];

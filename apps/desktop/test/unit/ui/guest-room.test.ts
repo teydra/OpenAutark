@@ -63,7 +63,7 @@ async function rig(t: TestContext, options: object = {}, large = true) {
   };
   const room = new GuestRoom(media, () => undefined, relay.url);
   closers.push(() => room.leave());
-  return { relay, closers, seen, voice, room };
+  return { relay, closers, seen, voice, room, media };
 }
 
 async function hosted(net: Awaited<ReturnType<typeof rig>>) {
@@ -267,6 +267,118 @@ test('a late permission cannot restart a stopped camera, a closed picker leaves 
   assert.deepEqual(seen.pictures.map((track) => track.stopped), [true, true]);
 });
 
+async function tabMeeting(t: TestContext) {
+  const net = await rig(t);
+  const { room, media } = net;
+  const { host, seen, fragment, letIn } = await hosted(net);
+  media.tabCapture = true;
+  let surface = 'browser';
+  const asked: boolean[] = [];
+  const screens: FakeTrack[] = [];
+  const sounds: FakeTrack[] = [];
+  media.openScreen = async (withSound) => {
+    asked.push(!!withSound);
+    const video = Object.assign(new FakeTrack('video'), { getSettings: () => ({ displaySurface: surface }) });
+    const sound = Object.assign(new FakeTrack('audio'), { readyState: 'live' });
+    screens.push(video);
+    sounds.push(sound);
+    return new FakeStream([video, sound]) as unknown as MediaStream;
+  };
+  void room.join(fragment, 'Jo');
+  const jo = await letIn('Jo');
+  await until('an offer', () => seen.signals.some(({ signal }) => signal.op === 'offer'));
+  host.signal(HOST.id, jo, { op: 'answer', sdp: FULL });
+  const peer = net.seen.peers[0];
+  await until('remote tracks', () => !!peer.remoteTracks[3]);
+  const channel = peer.channel!;
+  const said: string[] = [];
+  channel.send = (data) => { said.push(data); };
+  channel.readyState = 'open';
+  channel.onopen?.();
+  assert.equal(room.canShareTabSound, false);
+  channel.onmessage?.({ data: 'takes:tab' });
+  assert.equal(room.canShareTabSound, true);
+  return { net, room, host, jo, screens, sounds, asked, peer, channel, said, select: (kind: string) => { surface = kind; } };
+}
+
+test('another presenter takes the stage: our tab falls silent and stays silent', async (t) => {
+  const { room, channel, screens, sounds, peer, said } = await tabMeeting(t);
+  await room.toggle('screen', true);
+  await until('tab sound', () => said.includes('tab:screen'));
+  channel.onmessage?.({ data: '0:screen' });
+  assert.ok(sounds[0].stopped && !screens[0].stopped);
+  channel.onmessage?.({ data: '0:off' });
+  await until('tab detached', () => peer.slots[1].track === null);
+  assert.equal(room.state.tabSound, false);
+});
+
+test('if nobody can take the screen or the sound, the browser does not keep capturing sound', { timeout: 20_000 }, async (t) => {
+  const { room, peer, sounds, screens } = await tabMeeting(t);
+  for (const index of [1, 3]) {
+    const sender = peer.slots[index].sender;
+    const replace = sender.replaceTrack;
+    sender.replaceTrack = async () => { throw new Error('refused'); };
+    await room.toggle('screen', true);
+    await until('audio released', () => sounds.at(-1)!.stopped);
+    assert.ok(!room.state.tabSound && room.state.screen);
+    assert.match(room.state.problem ?? '', /sound stopped/);
+    assert.ok(!screens.at(-1)!.stopped);
+    assert.equal(peer.slots[1].track, null);
+    sender.replaceTrack = replace;
+    await room.toggle('screen');
+    await until('screen slot empty', () => peer.slots[3].track === null);
+    assert.equal(room.state.problem, undefined);
+  }
+  assert.deepEqual(peer.slots[1].replaced, [], 'no audio-only attachment even if only the screen fails');
+});
+
+test('removing a presenting guest stops capture of both the tab and its sound', { timeout: 20_000 }, async (t) => {
+  const { room, host, jo, screens, sounds, said } = await tabMeeting(t);
+  await room.toggle('screen', true);
+  await until('sharing with sound', () => said.includes('tab:screen'));
+  host.remove(jo);
+  await until('removed', () => room.state.gone === 'removed');
+  assert.ok(screens[0].stopped && sounds[0].stopped);
+  assert.ok(!room.state.tabSound && !room.state.screen);
+});
+
+test('tab sound needs a listening link, an explicit choice and an actual browser tab; it never replaces the mic', { timeout: 20_000 }, async (t) => {
+  const { net, room, screens, sounds, asked, peer, channel, said, select } = await tabMeeting(t);
+  await room.toggle('screen');
+  assert.equal(sounds[0].stopped, true, 'unexpected extra track on an ordinary share');
+  await room.toggle('screen');
+  select('window');
+  await room.toggle('screen', true);
+  assert.equal(sounds[1].stopped, true);
+  assert.equal(peer.slots[1].replaced.length, 0);
+  await room.toggle('screen');
+  select('browser');
+  await room.toggle('screen', true);
+  assert.deepEqual(asked, [false, true, true]);
+  await until('tab sound', () => said.includes('tab:screen'));
+  assert.equal(peer.slots[1].track, sounds[2]);
+  assert.equal(room.state.tabSound, true);
+  await room.toggleMute();
+  assert.equal(net.voice.tracks[0].enabled, false);
+  assert.equal(sounds[2].enabled, true);
+  sounds[2].dispatchEvent(new Event('ended'));
+  await until('sound ended', () => peer.slots[1].track === null);
+  assert.ok(peer.slots[3].track);
+  assert.ok(!room.state.tabSound);
+  await room.toggle('screen');
+  await room.toggle('screen', true);
+  await until('next share', () => peer.slots[1].track === sounds[3] as unknown as MediaStreamTrack);
+  screens[3].dispatchEvent(new Event('ended'));
+  assert.ok(sounds[3].stopped, 'the browser itself stopped the share');
+  assert.equal(room.state.screen, undefined);
+  await room.toggle('screen', true);
+  await until('sharing again', () => peer.slots[1].track === sounds[4] as unknown as MediaStreamTrack);
+  channel.close();
+  await until('no more listeners', () => sounds[4].stopped);
+  assert.equal(room.canShareTabSound, false);
+  assert.ok(!room.state.tabSound);
+});
+
 test('one connection carries both pictures each way, with screen alone for an older app', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { room } = net;
@@ -334,15 +446,23 @@ test('only the host\'s side brings the agents\' voice: what another guest sends 
   await until('the host is offered', () => seen.signals.some(({ from, signal }) => from === jo && signal.op === 'offer'));
   host.signal(HOST.id, jo, { op: 'answer', sdp: FULL });
   await until('both are heard', () => net.seen.played.has(mia) && net.seen.played.has(HOST.id));
+  const channels: Array<{ onmessage: ((event: { data: unknown }) => void) | null }> = [];
   for (const peer of net.seen.peers) {
     let channel = peer.channel;
     if (!channel) { channel = new FakeChannel('autark-media-state-v1'); peer.ondatachannel?.({ channel }); }
+    channels.push(channel);
     channel.onmessage?.({ data: '1:camera' });
     channel.onmessage?.({ data: 'mute:1' });
   }
   assert.deepEqual([...net.seen.played.keys()].sort(), [mia, HOST.id, `${HOST.id} voice`].sort());
   const tiles = net.room.scene().tiles.filter((tile) => !tile.self);
   assert.deepEqual(tiles.map(({ name, guest, muted, stream }) => [name, !!guest, muted, !!stream]).sort(), [['Kim', false, true, true], ['Mia', true, true, true]]);
+  for (const channel of channels) channel.onmessage?.({ data: 'tab:camera' });
+  assert.ok(!net.seen.played.has(`${mia} tab`));
+  for (const channel of channels) channel.onmessage?.({ data: 'tab:screen' });
+  assert.deepEqual([...net.seen.played.keys()].sort(), [mia, HOST.id, `${HOST.id} voice`, `${mia} tab`].sort());
+  for (const channel of channels) channel.onmessage?.({ data: '0:off' });
+  assert.deepEqual([...net.seen.played.keys()].sort(), [mia, HOST.id].sort());
 });
 
 test('a host with the app of 0.3.67: the chat works, camera and microphone are let go', { timeout: 20_000 }, async (t) => {

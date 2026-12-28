@@ -11,6 +11,7 @@ import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
+import { prepareTabSound, checkTabSound, silentShare, shareToLastListener } from './lib/tab-sound.mjs';
 
 const shots = process.env.WORKFORCE_SHOTS || process.env.SCREENSHOTS;
 
@@ -71,8 +72,9 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   const asked = [];
   const errors = [];
   const visitor = (options) => openGuest(browser, relay, link, options, { asked, errors });
-  const jo = await visitor({ viewport: { width: 1280, height: 800 } });
+  const jo = await visitor({ viewport: { width: 1280, height: 800 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
   const mia = await visitor({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' });
+  await prepareTabSound(jo, host, mia);
   for (const [page, name, size] of [[jo, 'Jo', '1280'], [mia, 'Mia', '390']]) {
     await page.getByLabel('Your name').fill(name);
     await page.getByRole('button', { name: 'Turn camera on' }).click();
@@ -143,6 +145,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   };
 
   // a shared screen is large for everyone
+  assert.equal(await jo.getByRole('checkbox', { name: 'Include tab sound' }).isChecked(), false);
   await jo.getByRole('button', { name: 'Share screen' }).click();
   await jo.getByText('You are showing your screen').waitFor();
   for (const page of [host, mia]) {
@@ -154,8 +157,11 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   const strip = await host.locator('.meeting-strip .meeting-tile').first().boundingBox();
   assert.ok(large.width > 3 * strip.width, 'the screen is large beside the strip');
   await checkStops(jo, [host, mia], 'guestShare', async () => {
+    await silentShare(host, mia);
     await shot(host, 'host-shared-screen-1280'); await shot(mia, 'guest-shared-screen-390'); await shot(jo, 'guest-own-screen-1280');
   });
+
+  stats.sound = await checkTabSound(jo, host, mia, shot);
 
   // the host's screen, as guests see it
   await host.getByRole('button', { name: 'Share screen' }).click();
@@ -190,8 +196,10 @@ test('two guests are in a meeting from their browsers: let in, sound, camera and
   await mia.getByText('The host removed you from the meeting').waitFor();
   await shot(mia, 'guest-removed-390');
   await until('Jo sees two', () => tiles(jo).count(), (count) => count === 2);
+  await shareToLastListener(jo, host);
   await host.getByRole('button', { name: 'Leave', exact: true }).click();
   await jo.getByText('The meeting is over').waitFor();
+  assert.deepEqual(await jo.evaluate(() => window.sharedTab.getTracks().map((track) => track.readyState)), ['ended', 'ended'], 'the host ending the meeting stopped capture');
   await shot(jo, 'guest-over-1280');
 
   t.diagnostic(JSON.stringify(stats));

@@ -8,7 +8,7 @@ import { newId } from '../../shared/ids.ts';
 import { roomMatching } from '../../shared/model/room-topics.ts';
 import { microphonePicks } from '../chat/call/audio-devices.ts';
 import { callLinkLost } from '../chat/call/call-link.ts';
-import { microphoneChanges } from '../chat/call/call-sound.ts';
+import { microphoneChanges, tabSoundPlaying } from '../chat/call/call-sound.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { endSharing, keepSharing } from '../chat/call/room-speech.ts';
 import { dropThisLink, rpc } from '../lib/rpc.ts';
@@ -18,6 +18,7 @@ interface Room { conversationId: string; callId: string }
 
 const STATUS: Record<string, string> = {
   asking: ' Connecting…',
+  tab: ' Shared tab sound is playing. Tap again when it stops.',
   changed: ' Your microphone changed. Tap again to share.',
   unavailable: ' Not available on this connection, or because others speak into this microphone.',
 };
@@ -35,14 +36,15 @@ function Choice({ conversationId, callId, chatRef }: Room & { chatRef: string })
 
   useLayoutEffect(() => {
     const mute = callMuted.subscribe((muted) => { if (muted) stop(); });
+    const tab = tabSoundPlaying.subscribe((playing) => { if (playing) stop(); });
     const lost = callLinkLost.subscribe((away) => { if (away) stop(); });
     const other = microphoneChanges.subscribe(() => end.current?.('changed'));
     const pick = microphonePicks.subscribe(() => end.current?.('changed')); // also where no microphone runs yet to change
-    return () => { mute(); lost(); other(); pick(); stop(); };
+    return () => { mute(); tab(); lost(); other(); pick(); stop(); };
   }, []);
 
   const allow = async () => {
-    if (end.current || callMuted.peek() || callLinkLost.peek()) return;
+    if (end.current || tabSoundPlaying.peek() || callMuted.peek() || callLinkLost.peek()) return;
     const grant = { conversationId, callId, ticket: newId('msg') };
     const drop = dropThisLink();
     let release: (() => void) | undefined;
@@ -69,12 +71,12 @@ function Choice({ conversationId, callId, chatRef }: Room & { chatRef: string })
   };
 
   const sharing = state === 'on' || state === 'asking';
-  const unavailable = callLinkLost.value || callMuted.value || state === 'stopping';
+  const unavailable = tabSoundPlaying.value || callLinkLost.value || callMuted.value || state === 'stopping';
   return <div class="meeting-notice">
     <span>AI can use your words from Live or included dictation to privately suggest this room to colleagues and agents. Live starts after a few quiet seconds and skips one turn. Others who speak into this microphone may be heard too. </span>
     <button type="button" aria-pressed={sharing} disabled={!sharing && unavailable} onClick={sharing ? stop : allow}>
       {sharing ? 'Stop using my words' : state === 'stopping' ? 'Stopping…' : 'Use my words for invitations'}
     </button>
-    <span role="status">{STATUS[state] ?? ''}</span>
+    <span role="status">{STATUS[tabSoundPlaying.value ? 'tab' : state] ?? ''}</span>
   </div>;
 }
