@@ -22,7 +22,10 @@ export const calendarOff = signal<ReadonlySet<string>>(new Set());
 export type Draft = { entry: Pick<CalendarEvent, 'id' | 'ownerId' | 'sourceId' | 'externalId' | 'createdAt'> }
   | { entry?: never; date: string; minute: number };
 
-/** The one unsent line: its text, what the person did with its time phrases, the files and recordings for the new task. `field`: where this page shows it. */
+/** The unsent line while it does not stand in the field: words from before this page, or from the phone's bubble or another window. */
+export interface AsideLine { text: string; attachments: Attachment[]; choice: PhraseChoice; at: number }
+
+/** What the person writes now: its text, what they did with its time phrases, the files and recordings for the new task. `field`: where this page shows it. */
 export interface Line {
   text: Signal<string>;
   choice: Signal<PhraseChoice>;
@@ -30,9 +33,11 @@ export interface Line {
   files: Signal<Attachment[]>;
   /** It is on its way to become a task: nothing else gives it or changes it meanwhile. */
   giving: Signal<boolean>;
+  /** A row of its own under the field (WaitingRows.tsx). The field itself only ever holds what was written in it since the page was opened. */
+  aside: Signal<AsideLine | undefined>;
 }
 
-const shared = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false) };
+const shared = { text: signal(''), choice: signal<PhraseChoice>(NO_CHOICE), files: signal<Attachment[]>([]), giving: signal(false), aside: signal<AsideLine | undefined>(undefined) };
 const lines: Record<PageScope, Line> = { main: { ...shared, field: { current: null } }, pane: { ...shared, field: { current: null } } };
 
 /** This page's unsent tasks, oldest first, as the queue was last read (line-sync.ts): on their way or waiting for the person. */

@@ -61,6 +61,18 @@ export const uncleared = (base: Agreed, theirs: Body): Body => mergeDraft({ text
 /** What the PC gets next. Once words were cleared, first a line without any: so new words are never taken for the old ones. */
 export const toSave = (base: Agreed, line: Body): Body => (base.cleared ? { ...line, text: '' } : line);
 
+const rowsOf = (text: string): string[] => text.split('\n').map((row) => row.trim()).filter(Boolean);
+/** Whether `line` holds a row or a file of another PC's line that this PC's does not have. */
+export function carriedOver(base: Agreed, others: readonly Agreed[], line: Body): boolean {
+  const here = new Set(rowsOf(base.body.text));
+  const rows = rowsOf(line.text).filter((row) => !here.has(row));
+  const files = line.attachments.filter((file) => !base.body.attachments.some((one) => one.fileId === file.fileId));
+  return others.some(({ body }) => {
+    const there = new Set(rowsOf(body.text));
+    return rows.some((row) => there.has(row)) || files.some((file) => body.attachments.some((one) => one.fileId === file.fileId));
+  });
+}
+
 /** The line from both sides. After its agreed words went out, what stands here is new and what they add to those words is, too. */
 export function mergeFrom(base: Agreed, mine: Body, theirs: Body): MergedDraft<Attachment> {
   if (base.given) return mergeDraft(EMPTY, mine, mergeDraft(base.body, EMPTY, theirs));

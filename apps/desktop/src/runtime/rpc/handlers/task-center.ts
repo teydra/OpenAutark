@@ -43,7 +43,7 @@ export function register(table: HandlerTable): void {
     const quest = optId(o, 'quest');
     return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}), readOn: readerDevice(ctx) }, HUMAN_ID);
   });
-  table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => taskDraft(ctx.services));
+  table.add('tasks.draft', { agent: 'open', params: { type: 'object', description: 'the owner\'s one unsent task line (Tasks page and phone bubble)', properties: {} } }, (_params, ctx) => ({ ...taskDraft(ctx.services), recalls: true as const }));
   table.add('tasks.now', { agent: 'person', params: {
     type: 'object',
     description: 'what matters to the owner right now: due to-dos and chats with unread lines, the most pressing first; later marks a row that can wait. rank: wait for the AI\'s order. all: every open to-do, planned ones too.',
@@ -59,6 +59,7 @@ export function register(table: HandlerTable): void {
       save: { type: 'string', maxLength: 100, description: 'this save\'s own id' },
       text: { type: 'string', maxLength: DRAFT_TEXT_MAX },
       attachments: { type: 'array', maxItems: DRAFT_FILES_MAX },
+      carried: { type: 'boolean', description: 'it holds words or files of the line on another PC, not written since: what left the line here before does not come back' },
     },
     required: ['store', 'rev', 'save', 'text', 'attachments'],
     additionalProperties: false,
@@ -70,6 +71,7 @@ export function register(table: HandlerTable): void {
       store: String(o.store), rev: optNum(o, 'rev', { min: 0 }) ?? 0, save: text(o, 'save', { max: 100 }),
       text: optText(o, 'text', { max: DRAFT_TEXT_MAX, multiline: true, allowEmpty: true }) ?? '',
       attachments: attachmentsOf(ctx.services, here, { max: DRAFT_FILES_MAX }),
+      ...(optBool(o, 'carried') ? { carried: true } : {}),
     }, files.filter((file) => !here.includes(file)).map((file) => String(file.fileId)));
   });
 }

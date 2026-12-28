@@ -30,7 +30,7 @@ test('the window and the phone have one unsent line; the other side hears that i
   t.after(f.cleanup);
   await f.phone.call('events.subscribe', { topics: ['system'] });
   const none = await read(f.pc);
-  assert.deepEqual(none, { store: '', rev: 0, text: '', attachments: [] });
+  assert.deepEqual(none, { recalls: true, store: '', rev: 0, text: '', attachments: [] });
   const take = await upload(f.pc, 'take.wav');
   const first = await save(f.pc, none, 'Call the bank', [take.id], 'pc1');
   assert.equal(first.saved, true);
@@ -80,4 +80,23 @@ test('a person of the organisation neither reads, saves nor hears of the owner\'
   assert.deepEqual([await refused('tasks.draft'), await refused('tasks.saveDraft', { store: '', rev: 0, save: 's', text: 'x', attachments: [] })], ['forbidden', 'forbidden']);
   const scope = { kind: 'person', personId: 'per_a', deviceId: 'd', tokenId: 't', role: 'ceo', secure: true } as const;
   assert.equal(personMayReceive({} as never, scope, 'system', 'task.draft', { store: 'line_1', rev: 1, save: 's' }), false);
+});
+
+test('a stale copy carried from another PC cannot bring deleted rows and files back; new work survives', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const a = await upload(f.pc, 'old.wav');
+  const b = await upload(f.pc, 'new.wav');
+  const old = 'Earlier idea\nSecond line';
+  const first = await save(f.pc, await read(f.pc), old, [a.id]);
+  const empty = await save(f.phone, first, '');
+  const late = await f.pc.call<SaveTaskDraftResult>('tasks.saveDraft', {
+    store: empty.store, rev: empty.rev, carried: true, save: 'late', text: old + '\nNew idea\n' + old,
+    attachments: [{ fileId: a.id }, { fileId: b.id }],
+  });
+  const now = await read(f.phone);
+  assert.ok(now.rev > late.rev);
+  assert.deepEqual([now.text, now.attachments.map((file) => file.fileId)], ['New idea', [b.id]]);
+  await save(f.phone, now, old, [a.id]);
+  assert.equal((await read(f.pc)).text, old, 'these same words deliberately typed again are new');
 });

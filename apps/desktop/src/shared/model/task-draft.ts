@@ -26,6 +26,8 @@ export interface DraftState {
 export interface TaskDraft extends DraftState, DraftBody<Attachment> {
   /** The id of the save that made this state (SaveTaskDraft.save): a side whose answer got lost knows its own words again. */
   save?: string;
+  /** Only from tasks.draft: this PC knows what left the line and takes `carried` in a save (since 28.12.2026). */
+  recalls?: true;
 }
 
 /** A side's line as it should be, from the state it last agreed on ('' and 0: none). */
@@ -34,6 +36,9 @@ export interface SaveTaskDraft extends DraftState {
   attachments: Array<{ fileId: string; name?: string; durationMs?: number }>;
   /** This save's own id. */
   save: string;
+  /** It brings words or files over from the company's line on another PC. What was sent or deleted here before then goes again at
+   *  once (runtime/tasks/draft-gone.ts). Only for a PC that `recalls`: an older one refuses the save. */
+  carried?: true;
 }
 
 /**

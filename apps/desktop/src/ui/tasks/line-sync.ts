@@ -35,8 +35,16 @@ export const activeLineSync = (): LineSync | undefined => sync;
 export function startLineSync(): void {
   const line = lineOf('main'); // the pane's is the same one
   const keep = {
-    add: (file: Attachment) => { if (!line.files.peek().some((entry) => entry.fileId === file.fileId)) line.files.value = [...line.files.peek(), file]; },
-    drop: (fileId: string) => { if (line.files.peek().some((entry) => entry.fileId === fileId)) line.files.value = line.files.peek().filter((entry) => entry.fileId !== fileId); },
+    add: (file: Attachment) => {
+      const row = line.aside.peek(); // a recording of before, uploaded late: it belongs to the line it was spoken for
+      if (row && !line.text.peek() && !line.files.peek().length) {
+        if (!row.attachments.some((entry) => entry.fileId === file.fileId)) line.aside.value = { ...row, attachments: [...row.attachments, file] };
+      } else if (!line.files.peek().some((entry) => entry.fileId === file.fileId)) line.files.value = [...line.files.peek(), file];
+    },
+    drop: (fileId: string) => {
+      sync?.dropAsideFile(fileId);
+      if (line.files.peek().some((entry) => entry.fileId === fileId)) line.files.value = line.files.peek().filter((entry) => entry.fileId !== fileId);
+    },
     say: (words: string) => { line.text.value = joinSaid(line.text.peek(), words); },
     take: (sound: TakeFile, words: string) => keepLineTake(line, sound, words, (from, to) => sync?.heard(from, to)),
   };
@@ -58,7 +66,7 @@ export function startLineSync(): void {
       sync.stop();
       sync = undefined;
       clearLineTakes();
-      batch(() => { clearLine(line); line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
+      batch(() => { clearLine(line); line.aside.value = undefined; line.giving.value = false; waitingLines.value = []; sendingLine.value = undefined; });
     }
     identity = next;
     if (!allowed) return;

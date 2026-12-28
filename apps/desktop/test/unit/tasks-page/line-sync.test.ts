@@ -485,7 +485,8 @@ test('a Give this device cannot store leaves the field and its draft as they wer
   here.crash();
 });
 
-test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async () => {
+test('online, a device that can store nothing leaves the Give to the page once the PC has its files', async (t) => {
+  t.mock.method(rpc, 'call', async () => { throw new RpcError({ code: 'unavailable', message: 'No link' }); });
   const [here, status] = [side(pc()), rpc.status.peek()];
   rpc.status.value = 'closed'; // the file's upload has nowhere to go in here
   here.kv.fails = true; // full, or a browser without storage
