@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { personLogins, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { DismissedLogins } from '../../../src/runtime/accounts/dismissed.ts';
 import { claimDefault, claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
 import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
@@ -866,4 +868,48 @@ test('a signed-out CLI with one sign-in per PC is free only while no unrecorded 
   keep((repo) => repo.remove('acc_his'));
   assert.equal((await isa.service.add({ provider: 'copilot' })).provider, 'copilot', 'nobody else runs it');
   await isa.settle();
+});
+
+test('a found sign-in is not added while the record cannot be written: a sentence says what to do, "Not here" stays, a later click works', { skip: process.platform === 'darwin' }, async (t) => {
+  const p = pc('unwritten', ['Alex Lane', 'Alex Lane']);
+  p.book(2, [p.home('acc_other')]);
+  for (const n of [1, 2]) p.start(n);
+  const homeDir = path.join(p.dir, 'user');
+  mkdirSync(path.join(homeDir, '.claude'), { recursive: true });
+  writeFileSync(path.join(homeDir, '.claude', '.credentials.json'), '{"claudeAiOauth":{"accessToken":"b","refreshToken":"s","expiresAt":1793900000000}}');
+  writeFileSync(path.join(homeDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'default@example.com' } }));
+  const warned: string[] = [];
+  const quiet = () => {};
+  const h = harness({ app: p.company(1), accounts: p.logins, homeDir, log: { debug: quiet, info: quiet, error: quiet, warn: (message, data) => { warned.push(`${message}: ${String(data?.error)}`); } } });
+  h.login.claude = true;
+  h.login.codex = false;
+  const keys = ['claude:acc_other', 'claude:default'];
+  const marks = () => new DismissedLogins(h.db, () => 0).list();
+  assert.deepEqual((await h.service.detect()).found?.map(({ key }) => key).sort(), keys);
+  for (const key of keys) await h.service.declineFound(key);
+  const declined = marks();
+  assert.equal(declined.length, 4, 'each by its home and by its address');
+
+  const { exec } = DatabaseSync.prototype;
+  const hold = new DatabaseSync(path.join(p.dir, '.profiles', 'owners.db'));
+  try {
+    hold.exec('BEGIN IMMEDIATE');
+    const waits = t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+      if (sql === 'BEGIN IMMEDIATE') exec.call(this, 'PRAGMA busy_timeout = 0'); // the five seconds are over at once
+      exec.call(this, sql);
+    });
+    const said = { code: 'unavailable', message: /^The Claude Code sign-in was not added, .* Try again in a moment\./ };
+    for (const key of keys) await assert.rejects(h.service.useFound(key), said, key);
+    await assert.rejects(h.service.add({ provider: 'claude', detected: true }), said, 'Add again');
+    waits.mock.restore();
+    hold.exec('ROLLBACK');
+  } finally { hold.close(); }
+  assert.deepEqual(h.repo.list(), []);
+  assert.deepEqual(marks(), declined, 'nothing was added, so their "Not here" still stands');
+  assert.equal(warned.filter((line) => /^found sign-in not recorded: .*locked/.test(line)).length, 3, 'the log names the reason');
+
+  assert.equal((await h.service.useFound('claude:acc_other')).id, 'acc_other');
+  assert.equal((await h.service.add({ provider: 'claude', detected: true })).home, undefined, 'the CLI\'s own home');
+  assert.deepEqual(marks(), []);
+  await h.settle();
 });
