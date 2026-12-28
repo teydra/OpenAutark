@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -50,6 +51,23 @@ function processes(base) {
   return result;
 }
 
+// Demo mode also turns off startMyId. Let the real account detector find one
+// synthetic LM Studio endpoint inside this run's private network namespace.
+// No request body is parsed, retained, forwarded or used to produce a reply.
+function localModel(req, res) {
+  req.resume();
+  if (req.method === 'GET' && req.url === '/v1/models') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ object: 'list', data: [{ id: 'fixture-chat', object: 'model' }] }));
+  }
+  if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const choice = { index: 0, delta: { role: 'assistant', content: 'Fixture ready.' }, finish_reason: 'stop' };
+    return res.end('data: ' + JSON.stringify({ choices: [choice] }) + '\n\ndata: [DONE]\n\n');
+  }
+  res.writeHead(404).end();
+}
+
 test('first PC user, selected company owner, restart and switch without mixing', {
   timeout: 420_000,
   skip: process.env.AUTARK_DESKTOP_USERS_PROOF !== '1' && 'explicit Linux desktop proof',
@@ -60,6 +78,13 @@ test('first PC user, selected company owner, restart and switch without mixing',
   assert.ok(os.networkInterfaces().lo?.some(address => address.address === '127.0.0.1'), 'loopback is up');
   assert.ok(process.env.DISPLAY && process.env.DBUS_SESSION_BUS_ADDRESS, 'run under private Xvfb and DBus');
 
+  const server = createServer(localModel);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(1234, '127.0.0.1', resolve);
+  });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+
   const base = await mkdtemp(path.join(os.tmpdir(), 'autark-desktop-users-'));
   t.after(async () => {
     for (const { pid } of processes(base)) {
@@ -69,15 +94,15 @@ test('first PC user, selected company owner, restart and switch without mixing',
     await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
-  // Pass only the display, session bus and executable lookup from the runner, never provider
+  // Pass only the display and session bus from the runner, never provider
   // credentials, test-profile switches, real app paths or a desktop session's home.
   const env = {
-    PATH: process.env.PATH, DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY,
+    PATH: '/usr/bin:/bin', DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS, XDG_CURRENT_DESKTOP: 'GNOME',
     HOME: path.join(base, 'home'), XDG_CONFIG_HOME: path.join(base, 'config'),
     XDG_CACHE_HOME: path.join(base, 'cache'), XDG_DATA_HOME: path.join(base, 'data'),
     XDG_STATE_HOME: path.join(base, 'state'), XDG_RUNTIME_DIR: path.join(base, 'run'),
-    LANG: 'C.UTF-8', AUTARK_NO_COUNT: '1', WORKFORCE_FAKE_ENGINE: '1', AUTARK_USERS_FIXTURE: base,
+    LANG: 'C.UTF-8', AUTARK_NO_COUNT: '1', AUTARK_USERS_FIXTURE: base,
   };
   for (const key of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR']) {
     await mkdir(env[key], { mode: 0o700 });
