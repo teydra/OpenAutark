@@ -20,6 +20,7 @@ import { doneOpen, oneColumn, type PageScope } from './page-state.ts';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
 import { unsentTasks } from './unsent-tasks.ts';
+import { TaskWatches } from './TaskWatches.tsx';
 import { WaitingRows } from './WaitingRows.tsx';
 
 function Switch() {
@@ -57,6 +58,7 @@ export function TasksPage(props: { scope?: PageScope }) {
           {rows(todo, 'To do')}
           {!todo.length && !unsentTasks.value.length && <p class="tasks-empty"><NotLoaded>Nothing to do.</NotLoaded></p>}
           {later.length > 0 && <><h3 class="tasks-sec">Later</h3>{rows(later, 'Later')}</>}
+          <TaskWatches />
           {done.length > 0 && (
             <>
               <button type="button" class="tasks-sec toggle" aria-expanded={doneOpen.value} onClick={() => { doneOpen.value = !doneOpen.value; }}>

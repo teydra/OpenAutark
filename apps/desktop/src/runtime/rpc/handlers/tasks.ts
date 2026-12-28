@@ -7,6 +7,8 @@
 // Owns: param checks and scope rules. Never: business logic – it delegates to the task service. The owner's
 // phones reach these methods too (`who` 'device').
 
+import { WorkforceError } from '../../../shared/errors.ts';
+import { hookUrl } from '../../watch/hook.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
@@ -102,7 +104,35 @@ export function pauseWork(services: RuntimeServices, taskId: string, by: string)
   return view;
 }
 
+const watchRequest = {
+  agent: 'person', secure: true,
+  params: {
+    type: 'object', additionalProperties: false, required: ['id', 'rev', 'since'],
+    properties: { id: { type: 'string', maxLength: 128 }, rev: { type: 'integer', minimum: 0 }, since: { type: 'integer', minimum: 0 } },
+  },
+} as const;
+
+function currentWatch(params: unknown, ctx: HandlerContext) {
+  const o = input(params);
+  const task = taskOrThrow(ctx.services, id(o));
+  const watch = task.ledger.watch;
+  if (!watch || task.rev !== num(o, 'rev') || watch.since !== num(o, 'since') ||
+    task.assigneeKind !== 'agent' || (task.status !== 'open' && task.status !== 'waiting')) {
+    throw new WorkforceError('conflict', 'This task changed. Check its watch again.');
+  }
+  return { task, on: watch.on };
+}
+
 export function register(table: HandlerTable): void {
+  table.add('tasks.stopWatch', watchRequest, (params, ctx) => {
+    const { task } = currentWatch(params, ctx);
+    return ctx.services.tasks.update(task.id, { watch: null }, HUMAN_ID, task.rev);
+  });
+  table.add('tasks.watchUrl', watchRequest, (params, ctx) => {
+    const { task, on } = currentWatch(params, ctx);
+    if (!('hook' in on)) bad('id', 'a task with a hook');
+    return { url: hookUrl(ctx.services.paths.data, task.id, on.hook) };
+  });
   // ---------------------------------------------------------------- tasks
   table.add('tasks.list', { agent: 'open', params: {
     type: 'object',
