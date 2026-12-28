@@ -208,7 +208,8 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   await size(1280, 820);
 
   // ---- Stop on one part ends that part; the others and the agent's own turn work on
-  await line('Prices page').locator('.stop-run').press('Enter');
+  // setSize returns before Shell replaces MobileShell. A press on the outgoing button can lose focus before Enter.
+  await page.locator('.shell .live-bar-row', { hasText: 'Prices page' }).locator('.stop-run').press('Enter');
   await line('Prices page').waitFor({ state: 'detached', timeout: 20_000 });
   await page.waitForFunction(() => document.activeElement?.matches('.live-bar-line, .live-bar-fold'));
   const [group] = await rpc.call('splits.list', { agentId: lena.id });
