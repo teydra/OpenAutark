@@ -59,13 +59,15 @@ final class PcRun {
         void peer(int port);
         /** When the runtime's next work is due, in milliseconds since 1970; 0: none is. At each change. What it said last holds after it ended, too. */
         void due(long at);
-        /** Claude Code or Codex in there: how it stands now. */
+        /** A plan's program in there: how it stands now. */
         void program(Program now);
         void log(String line, Throwable why);
     }
 
-    /** Claude Code or Codex in the phone's Linux, as the runtime says it (apps/desktop remote/phone-programs.ts). A number is 0 where it names none. */
+    /** A plan's program in the phone's Linux, as the runtime says it (apps/desktop remote/phone-programs.ts). A number is 0 where it names none. */
     static final class Program {
+        /** PHONE_CLIS of apps/desktop shared/model/detection.ts: nothing else gets into the runtime's stdin. */
+        private static final java.util.Set<String> KNOWN = new java.util.HashSet<>(java.util.Arrays.asList("claude", "codex", "copilot", "grok-cli", "kimi-cli", "gemini-cli"));
         private static final Pattern TEXT = Pattern.compile("\"(program|state|error)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
         private static final Pattern NUMBER = Pattern.compile("\"(done|total|fetchMb|keepMb)\"\\s*:\\s*(\\d{1,15})");
         final String name, state, error; final long done, total, fetchMb, keepMb;
@@ -87,7 +89,7 @@ final class PcRun {
             Program now = new Program(line);
             return known(now.name) && now.state != null ? now : null;
         }
-        static boolean known(String name) { return "claude".equals(name) || "codex".equals(name); }
+        static boolean known(String name) { return KNOWN.contains(name); }
         long percent() { return total > 0 ? 100 * done / total : -1; }
     }
 
@@ -413,7 +415,7 @@ final class PcRun {
     /** This phone's app wants its place in the company the runtime holds itself (OwnCompany makes the line); grant() brings the answer. */
     void phone(String line) { tell(line); }
 
-    /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
+    /** The person wants a plan's program in there; the runtime answers with program lines. */
     void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
 
     /** The time the runtime named has come, by Android's clock: its own timer may have stood still. */

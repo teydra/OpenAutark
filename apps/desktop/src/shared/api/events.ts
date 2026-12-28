@@ -15,6 +15,7 @@ import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
+import type { MoonMarks } from '../model/moon-marks.ts';
 import type { MoonwalkState } from '../model/moonwalk.ts';
 import type { WorkStopState } from '../model/work-stop.ts';
 import type { BrowserFrame, BrowserViewState } from '../model/browser.ts';
@@ -94,7 +95,7 @@ export interface EventMap {
   'account.removed': { id: string; twinOf?: string };
   /** AF-024 (Autark-Plus #24): an agent's own sign-in ended with its refusal (Gemini CLI: Google no longer serves personal accounts). */
   'account.sign_in_failed': { id: string; message: string };
-  /** Task 2.1.101: Claude Code or Codex is being fetched into a phone's Linux (accounts/phone-install.ts). */
+  /** Task 2.1.101: a plan's program is being fetched into a phone's Linux (accounts/phone-install.ts). */
   'account.installing': CliInstalling;
   'usage.updated': UsageSummary[];
   'models.updated': ModelInfo[];
@@ -155,6 +156,8 @@ export interface EventMap {
   'computer.activity': ComputerActivityState;
   /** The Moonwalk jobs at work on this PC with their step, and how the person's own ended (at most four per second; topic: system). */
   'moonwalk.state': MoonwalkState;
+  /** What Moonwalk writes and draws over this PC's screen now (shared/model/moon-marks.ts; topic: system, owner). */
+  'moonwalk.marks': MoonMarks;
   /** 21.10. 17:09: the person's emergency stop of all agent work on this PC and its Resume (topic: system). */
   'work.state': WorkStopState;
   /** MP8: live view of an agent's browser – its state, and frames (at most 2 per second, only while watched; topic browser:<agentId>, owner). */

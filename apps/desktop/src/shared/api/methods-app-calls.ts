@@ -17,14 +17,16 @@ declare module '../api/methods.ts' {
         choice: AppCallChoice;
         /** What is set per app or caller and differs from the choice, one line each. */
         exceptions: string[];
+        /** What holds for apps without a choice of their own. */
+        others: AppCallChoice;
       };
     };
     /** The one choice for incoming calls; an agent only by the owner's secure window or device. */
-    'appCalls.choose': { params: { choice: AppCallChoice }; result: void };
+    'appCalls.choose': { params: { choice: AppCallChoice; /** only for apps without a choice of their own */ others?: boolean }; result: void };
     /** The owner's own secure window or device. An empty agentId withdraws permission. */
     'appCalls.helper': { params: { agentId: string }; result: void };
-    /** `title` absent keeps the stored one, '' removes it. */
-    'appCalls.set': { params: { app: string; mode: AppCallMode; title?: string }; result: { apps: AppCallRule[] } };
+    /** `title` absent keeps the stored one, '' removes it. `agentId` with mode 'agent': this agent answers the app's calls. */
+    'appCalls.set': { params: { app: string; mode: AppCallMode; title?: string; agentId?: string; company?: boolean }; result: { apps: AppCallRule[] } };
     /** Answers, declines or ends the call of this meeting on the person's phone. Only one of the meeting's source.can.
      *  'talk' lets the owner's AI talk on the answered call, 'myself' gives it back (source.talk). */
     'appCalls.act': { params: { meetingId: string; action: AppCallAction | AppCallTalkAction }; result: void };

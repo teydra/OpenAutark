@@ -3,8 +3,9 @@
 
 import type { VNode } from 'preact';
 import { AudioPicker } from '../calls/AudioPicker.tsx';
+import { CameraPicture } from '../camera/CameraPicture.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
-import { callShares, canShare, flipCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
+import { callShares, canShare, flipCamera, openCamera, shareReady, toggleShare } from '../chat/call/call-view.ts';
 import { setCallMuted } from '../chat/call/mute.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { look } from './MeetingTiles.tsx';
@@ -29,12 +30,15 @@ export function Controls(props: { conversationId: string; phone: boolean; record
         <AudioPicker compact />
       </span>
       {canShare('camera') && (
-        <Control
-          icon={camera ? 'video-camera' : 'video-camera-slash'}
-          disabled={waitCamera} label={waitCamera ? 'Camera waiting for connection' : camera ? 'Turn camera off' : 'Turn camera on'}
-          word="Camera" on={camera}
-          onClick={() => void toggleShare(conversationId, 'camera')}
-        />
+        <span class="meeting-mute">
+          <Control
+            icon={camera ? 'video-camera' : 'video-camera-slash'}
+            disabled={waitCamera} label={waitCamera ? 'Camera waiting for connection' : camera ? 'Turn camera off' : 'Turn camera on'}
+            word="Camera" on={camera}
+            onClick={() => void toggleShare(conversationId, 'camera')}
+          />
+          <CameraPicture caret stream={shares.find((one) => one.kind === 'camera')?.stream} open={openCamera} says="This is how the others see you." />
+        </span>
       )}
       {props.phone && camera && <Control icon="camera-rotate" disabled={!ready} label="Switch between front and back camera" word="Flip" onClick={() => void flipCamera(conversationId)} />}
       {canShare('screen') && (

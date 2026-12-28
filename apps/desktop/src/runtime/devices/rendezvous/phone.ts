@@ -53,6 +53,8 @@ export interface PhoneBridgeDeps {
   /** The companies the phone's person has on their other devices (remote/company-offers.ts forPhone), and one of them for the phone (addToPhone). */
   offers?(deviceId: string, mark: unknown): Promise<unknown[]>;
   add?(deviceId: string, tap: unknown): Promise<object>;
+  /** The phone asks this PC for a new company of its person (remote/asked-company.ts); it asks again until it has the key. */
+  create?(deviceId: string, ask: unknown): object;
   /** The phone says its device mark ({t:'mark'}, devices/marks.ts). */
   mark?(deviceId: string, mark: string): void;
   /** The leaves this PC still carries to the phone with this key (base64url), each with its company (company/parcels.ts parcelsFor). */
@@ -271,8 +273,9 @@ export class PhoneBridge {
     const send = (message: object) => { if (!channel.closed) void channel.send(message); };
     const failed = (what: string, error: unknown) => this.deps.log.warn(what, { deviceId: channel.peerId, error: String((error as Error)?.message ?? error) });
     channel.onMessage((value) => {
-      const asked = value as { t?: unknown; offers?: { mark?: unknown } | null; company?: unknown; user?: unknown; at?: unknown; by?: unknown } | null;
+      const asked = value as { t?: unknown; id?: unknown; offers?: { mark?: unknown } | null; company?: unknown; user?: unknown; at?: unknown; by?: unknown } | null;
       if (asked?.t === 'carriedHeard') { this.parcels(() => this.deps.carriedHeard?.(key, asked)); return; }
+      if (asked?.t === 'create') { send({ t: 'created', id: asked.id, ...(this.deps.create?.(channel.peerId, asked) ?? { no: 'refused' }) }); return; }
       if ((asked?.t !== 'companies' && asked?.t !== 'add') || busy.has(asked.t)) return;
       const { t } = asked;
       busy.add(t);

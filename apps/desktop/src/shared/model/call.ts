@@ -431,6 +431,8 @@ declare module '../api/methods.ts' {
     'calls.peers': { params: { conversationId: string; callId: string }; result: { me: string; audio: boolean; epoch: number; peers: CallPeer[] } };
     /** Team-Call: a WebRTC signal to one of those peers (its PC's window hears the event calls.signal); sent false: not a peer now. */
     'calls.signal': { params: { conversationId: string; callId: string; to: string; data: CallSignal }; result: { sent: boolean } };
+    /** The person goes on in the call's outside meeting: its window is on this PC's screen now (`shown`), or the join runs again. */
+    'calls.outsideJoin': { params: { conversationId: string; callId: string }; result: { shown: boolean } };
   }
 }
 

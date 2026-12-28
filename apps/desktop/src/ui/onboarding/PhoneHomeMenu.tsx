@@ -51,9 +51,7 @@ export function PhoneHomeMenu(props: { look: HomeLook; choose: () => void; creat
     none ? { above: <p class="home-none">No company yet</p>, items: [] } : { items: [], below: <CompanyTiles rows={offerRows.value} close={nothing} /> },
     ...my.sections,
     {
-      above: look.creation
-        ? <button type="button" role="menuitem" class="button primary home-new" disabled={busy} onClick={props.create}><Icon name="plus" size={18} />{look.creation}</button>
-        : <p class="home-none">This phone can’t host another company here. Connect one below or create it on a PC.</p>,
+      above: <button type="button" role="menuitem" class="button primary home-new" disabled={busy} onClick={props.create}><Icon name="plus" size={18} />{look.creation ?? 'New company'}</button>,
       items: [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: 'Enter its Company ID', onSelect: () => ask(askCompany(), 'Could not continue') }],
     },
     ...(look.adding ? [{ items: [{ label: 'Done', onSelect: () => ask(callHome('done'), 'Could not go back') }] }] : []),

@@ -25,6 +25,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { microphoneConstraints } from '../../../shared/voice/capture.ts';
+import { deviceTrack, followLook, freeCamera, holdLook } from '../../camera/camera-picture.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
@@ -101,13 +102,14 @@ export async function openStream(mode: RecordMode, camera: string, device: strin
     const facingMode = camera === 'back' ? 'environment' : camera === 'front' ? 'user' : undefined;
     const pick = device ? deviceConstraint(device) : facingMode ? { facingMode } : {};
     const mic = rememberedDevice('audio');
-    return open({ audio: plain ? microphoneConstraints(plain, deviceConstraint(mic)) : mic ? deviceConstraint(mic) : true, video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    return open({ audio: plain ? microphoneConstraints(plain, deviceConstraint(mic)) : mic ? deviceConstraint(mic) : true, video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } }).then(followLook);
   }
   // Not the preload's capture.screen(): a PNG screenshot (shared/api/desktop.ts) cannot feed a recorder.
   return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
 }
 
 export function stopStream(stream: MediaStream | null): void {
+  if (stream) freeCamera(stream);
   stream?.getTracks().forEach((track) => track.stop());
 }
 
@@ -271,7 +273,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
       live.current.stream = next;
       setStream(next);
       // Screen sharing can be ended from the browser/OS bar: treat it like Stop.
-      next.getVideoTracks()[0]?.addEventListener('ended', () => { if (live.current.recorder?.state === 'recording') live.current.recorder.stop(); });
+      deviceTrack(next)?.addEventListener('ended', () => { if (live.current.recorder?.state === 'recording') live.current.recorder.stop(); });
       const settings = (mode === 'audio' ? next.getAudioTracks() : next.getVideoTracks())[0]?.getSettings?.();
       setFacing(settings?.facingMode);
       void devices.chooser?.refresh(settings?.deviceId); // access is allowed now: device names are readable
@@ -300,6 +302,7 @@ export function useRecorder(mode: RecordMode, options: { camera?: string; maxSec
     if (!current) return;
     const kind = mode === 'audio' ? 'audio' : 'video';
     const mimeType = mode === 'audio' ? 'audio/wav' : pickVideoType();
+    holdLook(current);
     let recorder: TakeRecorder;
     try {
       recorder = mode === 'audio' ? new PcmRecorder(current) : new MediaRecorder(current, mimeType ? { mimeType } : undefined);

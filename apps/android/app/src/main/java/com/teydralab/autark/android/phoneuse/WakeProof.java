@@ -96,8 +96,7 @@ final class WakeProof {
 
     /** A thread of its own; waits for the sound and the network, and ends at once when interrupted. */
     Answer look(Sound sound) throws InterruptedException {
-        Help now = help.get();
-        return now == null ? OPEN : new Look(sound, now).answer();
+        return new Look(sound, help.get()).answer();
     }
 
     private static final class Look {
@@ -123,13 +122,22 @@ final class WakeProof {
 
         Answer answer() throws InterruptedException {
             begun = sound.since();
-            if (late()) return open(null); // it waited too long behind another one: the take hears it
             int longest = 0;
             for (int[] piece : WakeCheck.CUTS) longest = Math.max(longest, piece[1]);
+            if (help == null) {
+                // The link disappeared. A voice still wakes immediately, but the lack of a link is not evidence
+                // for a voice. Give a soft start the same extra 150 ms as the longest look at the name.
+                more(0);
+                if (longEnough() && voicedName()) return OPEN;
+                more(SpokenAudio.samples(longest));
+                return longEnough() && voicedName() ? OPEN : NONE;
+            }
+            if (late()) return open(null); // it waited too long behind another one: the take hears it
             more(SpokenAudio.samples(longest));
+            if (!longEnough()) return NONE;
             if (names(true)) return call(null, false);
-            if (!answered && !help.reachable()) return OPEN; // no plan and no PC: waiting brings nobody
             if (cut == WakeCheck.CUTS.length && !voice) return NONE;
+            if (!answered && !help.reachable()) return voicedName() ? OPEN : NONE;
             more(SpokenAudio.samples(AFTER_MS));
             String first = heard();
             if (first != null && WakeWord.called(first) || names(false)) return call(first, false);
@@ -139,13 +147,16 @@ final class WakeProof {
                 if (named == null) return open(first);
                 if (named) return call(first, true);
             }
-            String all = pause() ? heard() : first;
+            boolean continued = pause();
+            String all = continued ? heard() : first;
             if (all == null) { // nobody could hear now whether a request stood behind it
                 if (first == null || WakeWord.near(first)) return open(first);
                 all = first;
             }
             if (WakeWord.called(all)) return call(all, false);
-            if (all.trim().isEmpty()) return none(first);
+            // An empty transcription of ongoing speech is not silence. Two cuts must have heard a greeting
+            // near the name. Keep listening in doubt, never authorise an action on those guesses.
+            if (all.trim().isEmpty()) return continued && greeted() && help.reachable() ? open(first) : none(first);
             if (WakeWord.bareAlone(all)) return greeted() ? open(first) : none(first);
             String meant = meant(all);
             if ("yes".equals(meant)) return call(all, WakeWord.near(all));
@@ -211,6 +222,27 @@ final class WakeProof {
             int before = loud.length, most = SpokenAudio.samples(MOST_MS);
             for (int after = before - hit; !still() && after < most; ) more(after = Math.min(most, after + SpokenAudio.samples(STEP_MS)));
             return loud.length > before;
+        }
+
+        // A 100 ms puff can touch five 32 ms frames in one cut and count as 160 ms of voice.
+        // Before asking anybody, check that the sound itself spans that long. Count the quiet
+        // between syllables too; the existing voice check still separates speech from room noise.
+        private boolean longEnough() {
+            int from = Math.max(0, hit - SpokenAudio.samples(1_500));
+            int step = SpokenAudio.FRAME / 4, first = -1;
+            double floor = SpokenAudio.VOICE_MIN_LEVEL * 32768;
+            for (int i = from; i + step <= loud.length; i += step) {
+                double sum = 0;
+                for (int j = i; j < i + step; j++) sum += loud[j] * loud[j];
+                if (sum < floor * floor * step) continue;
+                if (first < 0) first = i;
+                if (i + step - first >= SpokenAudio.samples(SpokenAudio.VOICE_MIN_MS)) return true;
+            }
+            return false;
+        }
+
+        private boolean voicedName() {
+            return SpokenAudio.voicedSpan(loud, Math.max(0, hit - SpokenAudio.samples(1_500)), loud.length) != null;
         }
 
         private boolean still() {

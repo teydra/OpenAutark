@@ -11,7 +11,7 @@ import { MOON_KEYS } from '../../src/shared/api/desktop.ts';
 test('the shortcut opens an empty job, shows the step, Stop and the answer, then shows the right tab', { timeout: 90_000 }, async t => {
   const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], ...(process.env.AUTARK_TEST_CHROMIUM ? { executablePath: process.env.AUTARK_TEST_CHROMIUM } : {}) });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 420, height: 196 } });
+  const page = await browser.newPage({ viewport: { width: 440, height: 132 } });
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -19,10 +19,10 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   const shots = process.env.MOON_PICTURES || process.env.SCREENSHOTS;
   const picture = async name => {
     if (!shots) return;
-    for (const width of [420, 360]) for (const colorScheme of ['light', 'dark']) {
-      await page.setViewportSize({ width, height: 196 });
+    for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
-      await page.screenshot({ path: path.join(shots, `quick-${name}-${width}-${colorScheme}.png`) });
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: path.join(shots, `quick-${name}-${colorScheme}.png`) });
     }
   };
   const nothing = () => {};
@@ -36,7 +36,9 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
     await route.fulfill({ status: out.status, contentType: out.headers.get('content-type'), body: (await out.text()).replace('connect-src wf-file://moon','connect-src https://moon.test') });
   });
   class Panel extends EventEmitter {
-    constructor() { super(); panel = this; }
+    constructor(options) { super(); panel = this; this.box = { x: options.x, y: options.y, width: options.width, height: options.height }; }
+    getBounds() { return this.box; }
+    setBounds(box) { this.box = box; void page.setViewportSize({ width: box.width, height: box.height }); }
     webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: nothing, executeJavaScript: code => page.evaluate(code) });
     async loadURL() { await page.goto('https://moon.test/'); this.webContents.emit('did-finish-load'); }
     isDestroyed() { return false; }
@@ -56,7 +58,7 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
     async hear(wav) { assert.ok(Buffer.from(wav, 'base64').length > 1000); return 'Find my open orders'; },
     rpc: { async call(method, args) {
       calls.push([method, args]);
-      if (method === 'moonwalk.start') return change(job);
+      if (method === 'moonwalk.start') { job.id += '+'; return change({ ...job, job: args.job }); }
       if (method === 'moonwalk.stop') return change({ ...job, end: { kind: 'stopped', text: 'Stopped.' } });
       return state;
     } },
@@ -67,6 +69,7 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   press();
   const field = page.getByRole('textbox');
   await field.waitFor();
+  assert.deepEqual([panel.box.x, panel.box.y, panel.box.width], [420, 12, 440], 'top centre');
   await picture('empty');
   await page.getByRole('button', { name: 'Dictate' }).click();
   await page.getByRole('button', { name: 'Finish dictation' }).waitFor();
@@ -82,11 +85,23 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   await page.getByText('Stopped.').waitFor();
   assert.deepEqual(calls.at(-1), ['moonwalk.stop', { id: job.id }]);
   await start();
+  change({ ...job, review: { text: 'Send “Where is my order?” to the shop', until: Date.now() + 60_000 } });
+  await page.getByRole('button', { name: 'Go on now' }).waitFor();
+  await picture('review');
+  await page.getByRole('button', { name: 'Go on now' }).click();
+  await page.waitForFunction(() => true);
+  for (let i = 0; calls.at(-1)[0] !== 'moonwalk.go' && i < 80; i++) await page.waitForTimeout(50);
+  assert.deepEqual(calls.at(-1), ['moonwalk.go', { id: job.id }]);
   change({ ...job, end: { kind: 'answer', text: 'Three orders are still open.' } });
   await page.getByText('Three orders are still open.').waitFor();
   await picture('answer');
-  change({ ...job, job: 'Order two more lanterns', end: { kind: 'ready', text: 'The cart is ready. The last press is yours.' } });
+  await start();
+  change({ ...job, end: { kind: 'ready', text: 'The cart is ready. The last press is yours.' } });
   await page.getByText(/last press/).waitFor();
+  panel.box = { ...panel.box, x: 830, y: 300 };
+  panel.emit('moved');
+  assert.deepEqual([panel.box.x, panel.box.y], [828, 12], 'dropped on the right: the top right corner');
+  assert.deepEqual(calls.at(-1), ['settings.update', { moonwalk: { panel: 'right' } }]);
   await picture('ready');
   await page.getByText('Show tab').click();
   for (let i = 0; !shown && i < 80; i++) await page.waitForTimeout(50);

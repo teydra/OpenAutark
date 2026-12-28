@@ -11,6 +11,7 @@
 - `ui/onboarding` - first-run cards: about, AI plan setup, connect, old data choices, security mode | worth a look: plan-setup.ts:1, plan-actions.tsx:1, plan-status.ts:1 overlap settings ModelSetup.tsx:1; security-mode.ts:1 duplicates Settings security
 - `ui/splits` - split view showing parallel agent parts as lanes with text and menu | worth a look: split-lanes.ts:1/split-model.ts:1/SplitRows.tsx:1 vs team activity run rows
 - `ui/meeting` - meeting room view: tiles, bar, controls, sound | worth a look: MeetingView.tsx:1 overlaps calls InCall.tsx:1 and Roster.tsx:1 (two call-like UIs)
+- `ui/camera` - the own camera's picture: turned, mirrored, zoomed, for calls and video recordings alike; the look is remembered per camera
 - `ui/repair` - repair screen shown when the app fails to start, with state and texts
 - `ui/boot` - startup: desktop bootstrap, readiness gate, voice-live flag | worth a look: voice-live.ts:1 is 100 lines for one boolean
 - `ui/sandbox` - wf.ts: the workflow API injected into sandboxed mini-app frames
@@ -19,6 +20,7 @@
 - `ui/main.tsx` - UI entry point: mounts App and starts boot
 - `ui/preview` - page.ts: preview page builder for a file or page
 - `ui/env.d.ts` - TypeScript ambient declarations for the UI build
+- `shared/media` - several people's pictures as one, for both ends of a call's seat in an outside meeting (main sends the function into the page as text)
 - `shared/model` - shared data shapes and pure rules: chats, tasks, calls, providers, plans, security, pointers, devices | worth a look: hold-human.ts:1, pointer-human.ts:1, scroll-human.ts:1 triplet of humanized-motion code; providers.ts:1 + provider-entries.ts:1 + providers-connect.ts:1; call*.ts:1 six call files
 - `shared/api` - typed RPC method tables, events, protocol and host bridge between UI and runtime | worth a look: 25 methods-*.ts files (methods.ts:1 aggregates); workspace-browser.ts:1 vs workspace-browser-keys.ts:1
 - `shared/blocks` - parses and validates the AI's ui/ask/app blocks from message text | worth a look: lenient-json.ts:1, coerce.ts:1, validate.ts:1, shape.ts:1 four stages doing forgiving input repair

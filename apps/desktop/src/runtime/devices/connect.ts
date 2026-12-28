@@ -278,7 +278,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
-    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap),
+    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap), create: (deviceId, ask) => offers.createForPhone(deviceId, ask),
     mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now(), s.host.app.companies) : []; }, // 22.12.2026: and other companies of this PC

@@ -29,7 +29,7 @@ export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' |
   only?: { id: string; name: string };
   /** Who the phone shows at work and what stops it (step.ts). `signal` above ends each step too. */
   step?: PhoneStepOptions;
-  /** What the bubble says at the end, for a person who reads the phone and no chat. */
+  /** What the bubble says at the end; '' when it leaves with the job. */
   last?: (worked: MoonWorked) => string;
 }
 

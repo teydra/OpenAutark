@@ -7,7 +7,7 @@
 // Owns: the arguments. Never: the seat's life (calls/outside/seats.ts), the window (main/meeting-window.ts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
-import { meetingName, seatLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
+import { meetingName, needsPerson, seatLink, type MeetingPicture } from '../../../shared/model/outside-meeting.ts';
 import { outsideLinkOf } from '../../../shared/model/meeting-addresses.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { closedBy, uninvited } from '../../calls/outside/rights.ts';
@@ -123,9 +123,9 @@ const outside = defineTool<Args>({
     const text = linkOf(args, ctx);
     if (!text) return there ? json({ ok: true, ...there }) : failure("No meeting link: name one (link), or the person sets one in the meeting's settings.");
     const meeting = seatLink(outsideLinkOf(text) ?? text);
-    if (!meeting) return failure('This is no meeting link I can open: I take public https meeting links; for Google Meet and Microsoft Teams the link of the meeting itself. Zoom links are for people only.');
+    if (!meeting) return failure('This is no meeting link I can open: I take public https meeting links; for Google Meet and Microsoft Teams the link of the meeting itself. Zoom takes no agent on its own: put its link in a meeting here, and the call joins it once a person presses "Finish joining".');
     const ours = whole?.bridges.state(whole.callId, meeting.url, true);
-    if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
+    if (ours) return ['joining', 'waiting', 'in'].includes(ours.phase) || needsPerson(ours.phase) ? json({ ok: true, ...ours, note: 'The whole call goes there, me included: I need no seat of my own.' }) : failure(ours.text);
     const name = meetingName(meeting);
     const closed = closedBy(ctx.services.chats.list({ includeHidden: true }), meeting.url, me); // b2 G6: the person chose who joins it
     if (closed && uninvited(closed, me)) return failure('That meeting link is closed to me: a person who may can add me to its meeting.');

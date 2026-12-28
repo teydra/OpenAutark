@@ -84,6 +84,9 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   (`{t:'companies', offers}`), nichts kommt von selbst; der Tipp (`offerAdd` der Seite, Antwort `offerAdded`) schickt `{t:'add'}` mit frischem
   Schlüssel. Eine vom Handy gelöschte Firma wird ein Jahr lang wieder angeboten, ohne andere Firma auf dem Startbild; dann drückt jemand auf einem
   ihrer Geräte Accept. Die Firma vorn bleibt vorn, nur die einzige öffnet sich.
+- **Eine neue Firma** (`Core/NewCompany.swift`, `App/AppNewCompany.swift`): das iPhone hostet keine. Der PC der offenen Verbindung legt sie auf
+  `{t:'create', id, name}` für seinen eigenen Nutzer an, und nur, wenn das Handy diesem Nutzer gehört; dieselbe `id` ergibt immer dieselbe Firma. Danach
+  holt sie der Weg oben aufs Handy, und sie öffnet sich.
 - **Eine Firma verlassen** (`Core/Leaving.swift`, `App/AppLeave.swift`): im Drei-Punkte-Menü „Delete from this phone“ oder „Remove … from …“
   (`phone.leave`). Nur dieses Handy: die Firma geht sofort, auch ohne PC; `LeaveTeller` bringt den unterschriebenen Abschied später
   (`phone.forget {gone}`, `Proofs.goneText`), einen alten PC fragt er ohne. Alle Geräte: der Wunsch steht mit seiner Zeit im Schlüsselbund, bevor etwas gelöscht wird; antwortet kein PC, geht die Firma trotzdem sofort vom

@@ -54,7 +54,7 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
   const badge = tile.kind === 'agent' ? 'AI' : tile.guest ? 'Guest' : '';
   const classes = ['meeting-tile', tile.kind, tile.speaking && 'speaking', tile.listening && 'listening', tile.stream && 'live', (!!tile.doing || !!link) && 'busy'].filter(Boolean).join(' ');
   return h('li', { class: classes, 'data-tile': tile.key, 'aria-label': [tile.name, badge, word, link, tile.muted ? 'muted' : '', tile.speaking ? 'speaking' : ''].filter(Boolean).join(', ') },
-    tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' && !fromBack(tile.stream) })
+    tile.stream ? h(Video, { stream: tile.stream, mirrored: tile.self && tile.kind === 'person' && !tile.mirrored && !fromBack(tile.stream) })
       : h('span', { class: 'meeting-face' }, h(look.face, { tile, size: props.face })),
     tile.doing && h('span', { class: 'meeting-doing' }, tile.doing),
     link && h('span', { class: 'meeting-doing meeting-link' }, link),

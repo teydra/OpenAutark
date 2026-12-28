@@ -1,9 +1,10 @@
 // A hidden seat's way into an outside meeting and its stay there (19.12.2026): the window opens the link, then one look each
 // second until the meeting, the door or the seat itself ends it. An agent's seat (seats.ts) and a whole call's (bridge.ts) use it.
 // Owns: that loop and how long a door is worth waiting at. Never: answers a test for humans – the service asking for one ends
-// the visit –, a call, a voice, or the words people read.
+// the visit, or in a whole call's seat holds it for the person who goes on in the window –, a call, a voice, or the words
+// people read.
 
-import type { MeetingAsk, MeetingLink, MeetingPhase, MeetingTell } from '../../../shared/model/outside-meeting.ts';
+import { needsPerson, type MeetingAsk, type MeetingLink, type MeetingPhase, type MeetingTell } from '../../../shared/model/outside-meeting.ts';
 import type { Assist } from './assist.ts';
 
 export const LOOK_MS = 1_000;
@@ -13,6 +14,8 @@ const LOST_LOOKS = 5;
 /** Looks in a row without getting anywhere before a model is asked for a step, and how many steps one visit may ask for. */
 export const STUCK_LOOKS = 8;
 export const ASSIST_STEPS = 8;
+/** Looks in a row without getting anywhere before a whole call's seat asks for a person: a page that only loads slowly is through by then. */
+const HAND_LOOKS = 30;
 /** In a lobby the model is asked again once the page's controls change, else after this many rounds of STUCK_LOOKS. */
 export const LOBBY_ROUNDS = 8;
 /** A lobby has its own count of asks, enough for the whole wait at the door, never closer than this many rounds. */
@@ -36,6 +39,8 @@ export interface Visitor {
   /** Why it ended, when no phase says it. */
   why?: string;
   sharing?: string;
+  /** A person just opened the window: the wait at the door starts anew. */
+  shown?: boolean;
   over: boolean;
 }
 
@@ -54,7 +59,7 @@ interface Setup {
 }
 
 /** One step of assisted setup. It never ends a visit by failing: without it the seat stays where the fixed words left it. */
-async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<void> {
+async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup, person: boolean): Promise<void> {
   try {
     const { view } = await deps.meeting({ seat: seat.id, do: 'controls' });
     if (!view || (!view.controls.length && !view.text)) return; // still loading: no step spent
@@ -81,6 +86,7 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
     const { needs } = await deps.meeting({ seat: seat.id, do: 'act', action: step.action, control: step.control, label });
     if (!needs) return;
     if (!needed && setup.steps < ASSIST_STEPS) { setup.needed = true; return; } // one wrong answer ends no visit
+    if (person) { seat.phase = 'person'; seat.words = undefined; return; }
     seat.phase = 'refused';
     seat.why = `a person is needed: the page's next step is "${needs}", which I do not do`;
   } catch (error) {
@@ -91,12 +97,15 @@ async function assisted(deps: DoorDeps, seat: Visitor, setup: Setup): Promise<vo
 /** Resolves once the visit is over – `phase`, `words` and `why` say how – or the seat was closed (`over`). `looked`: after each look, at the door or inside. */
 export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise<void>, camera?: true): Promise<void> {
   let inside = false;
+  let held: MeetingPhase | undefined; // what a model read as a person's step; it holds while the page looks unchanged to the fixed words
+  let still = 0;
   const setup: Setup = { stuck: 0, steps: 0, lobbySteps: 0, waiting: false, rounds: 0 };
   // In this beta a model helps on other meeting pages only, not on Meet, Teams or Zoom.
   const assist = seat.meeting.service === 'web' && deps.assist;
   try {
     await deps.meeting({ seat: seat.id, do: 'open', link: seat.meeting.url, name: seat.name, ...(camera ? { camera } : {}) });
     for (let door = 0, lost = 0, since = Date.now(); !seat.over; await waited(deps, LOOK_MS)) {
+      if (seat.shown) { seat.shown = false; door = 0; since = Date.now(); }
       const seen = await deps.meeting({ seat: seat.id, do: 'look' }).catch((error: unknown) => { if (++lost >= LOST_LOOKS) throw error; return null; });
       if (seat.over) return;
       if (!seen?.phase) continue;
@@ -105,20 +114,25 @@ export async function visit(deps: DoorDeps, seat: Visitor, looked: () => Promise
       lost = 0;
       seat.phase = seen.phase;
       seat.words = seen.words;
-      if (seen.phase !== 'joining') { setup.stuck = 0; setup.waiting = false; setup.said = setup.needed = undefined; }
+      still = seen.phase === 'joining' && !setup.waiting ? still + 1 : 0;
+      if (seen.phase !== 'joining') { setup.stuck = 0; setup.waiting = false; setup.said = setup.needed = held = undefined; }
+      else if (held) seat.phase = held;
       else {
         if (setup.waiting) seat.phase = 'waiting'; // the model read a lobby the words do not know
         if (assist && !inside && (setup.waiting ? setup.lobbySteps < LOBBY_STEPS : setup.steps < ASSIST_STEPS) && ++setup.stuck >= STUCK_LOOKS) {
           setup.stuck = 0;
-          await assisted(deps, seat, setup); // also in that lobby: it may have let the seat in meanwhile
+          await assisted(deps, seat, setup, camera === true); // also in that lobby: it may have let the seat in meanwhile
           if (seat.over) return;
+          if (camera && needsPerson(seat.phase)) held = seat.phase;
         }
+        if (camera && !inside && !held && seat.phase === 'joining' && still >= HAND_LOOKS) held = seat.phase = 'person';
       }
+      const person = camera === true && !inside && needsPerson(seat.phase);
       inside ||= seat.phase === 'in';
-      if (seat.phase !== 'in' && !atDoor(seat.phase)) return;
+      if (seat.phase !== 'in' && !atDoor(seat.phase) && !person) return;
       await looked();
       // By the clock too: a page that answers slowly must not stretch the wait.
-      if (!inside && ((door += LOOK_MS) >= DOOR_MS || Date.now() - since >= DOOR_MS)) { seat.phase = 'refused'; seat.why = `nobody there opened the door for ${DOOR_MS / 60_000} minutes`; return; }
+      if (!inside && ((door += LOOK_MS) >= DOOR_MS || Date.now() - since >= DOOR_MS)) { seat.phase = 'refused'; seat.why = `${person ? 'nobody finished joining' : 'nobody there opened the door'} for ${DOOR_MS / 60_000} minutes`; return; }
     }
   } catch (error) {
     if (seat.over) return;

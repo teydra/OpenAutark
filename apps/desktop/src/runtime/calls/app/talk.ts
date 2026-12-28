@@ -1,6 +1,7 @@
 // The meeting's AI voice on a phone app call: the voice joins the meeting's call over the Audio Port's own connection logic
 // (in-process: no server, no token, the port's setting stays off), then the phone's sound (line.ts) is joined to it. The voice
-// comes first, so the owner goes on talking until the AI is really there. One at a time.
+// comes first, so the owner goes on talking until the AI is really there. A call the AI answers itself is
+// answered only once both stand: an app's fast audio (AAudio) passes the line by when the app opened it before the line. One at a time.
 // Owns: the pair of connections and their end. Never: whether the AI may talk, or the meeting's lines (meetings.ts).
 
 import type { Lease } from '../../system/supervisor.ts';
@@ -11,7 +12,13 @@ import { ownerName } from '../voice/outside-leg.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { callAudio, callLineCommand, endHelper, type CallAudio } from './line.ts';
 
-export interface TalkTarget { meetingId: string; deviceId: string; agentId: string; app: string; label: string }
+export interface TalkTarget {
+  meetingId: string; deviceId: string; agentId: string; app: string; label: string;
+  /** The call still rings: answers it, and resolves when it is on. */
+  answer?: () => Promise<void>;
+  /** The app's sound: true at its first sample that is not digital silence, false once when none came for UNHEARD_MS. */
+  sound?: (heard: boolean) => void;
+}
 /** 'talking', 'stopped' (ended while it started) or the one sentence that says what is missing. */
 export type TalkStart = 'talking' | 'stopped' | { why: string };
 
@@ -20,7 +27,11 @@ export type TalkDeps = Pick<AudioPortDeps, 'services' | 'log' | 'realtime' | 'vo
   seat?(callId: string, agentId: string): void;
   /** How long a ready helper may send nothing (line.ts). */
   quietMs?: number;
+  unheardMs?: number;
 };
+
+/** An app whose sound Android keeps back gives nothing but zeros, from the first second on. */
+const UNHEARD_MS = 20_000;
 
 const CANNOT = 'Your AI cannot talk on this call';
 const NO_VOICE = `${CANNOT}: it needs ChatGPT Live or GPT-Live, and neither is free now.`;
@@ -72,6 +83,7 @@ export class AppCallTalk {
     let audio: CallAudio | undefined;
     let callId: string | undefined;
     let live = false;
+    let unheard: ReturnType<typeof setTimeout> | undefined;
     let settle: (why: string | undefined) => void = () => undefined;
     const attached = new Promise<string | undefined>((resolve) => { settle = resolve; });
     const run: Run = { meetingId: target.meetingId, over: false, end: () => undefined };
@@ -91,6 +103,7 @@ export class AppCallTalk {
     const link = portLink(loop, { ...this.deps, phoneAudio: true }, () => undefined);
     run.end = () => {
       run.over = true;
+      clearTimeout(unheard);
       if (this.run === run) this.run = undefined;
       settle(undefined); // first: the link's own 'ended' below is no refusal
       if (audio) audio.close();
@@ -122,14 +135,24 @@ export class AppCallTalk {
       const started = await callAudio(lease, undefined, this.deps.quietMs);
       if (run.over) { started.close(); return gone(); }
       audio = started;
+      void audio.over.then(unexpected);
+      if (target.answer) {
+        await target.answer();
+        if (run.over) return gone();
+      }
     } catch (error) {
       const said = error instanceof Error ? error.message : String(error);
       return fail(`${CANNOT}: ${said.replace(/\.$/, '')}.`);
     }
     live = true;
-    audio.onAudio((pcm) => loop.hear(pcm));
+    let heard = false;
+    unheard = setTimeout(() => { if (!heard && !run.over) target.sound?.(false); }, this.deps.unheardMs ?? UNHEARD_MS);
+    unheard.unref();
+    audio.onAudio((pcm) => {
+      if (!heard && pcm.some((byte) => byte !== 0)) { heard = true; clearTimeout(unheard); target.sound?.(true); }
+      loop.hear(pcm);
+    });
     loop.audio = (pcm) => audio.write(pcm);
-    void audio.over.then(unexpected);
     try {
       voice.sessionOf(callId!)?.tell(`Say first, in one short sentence, that you are ${ownerName(s)}'s AI assistant, then ask how you can help.`);
     } catch { /* the call ends: its 'ended' frame says so */ }

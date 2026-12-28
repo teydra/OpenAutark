@@ -27,6 +27,8 @@ import { installOwn, ownVersions, pruneLeftovers, pruneOwn, retireOwn, versionOf
 import { processes, programRuns, runningTest, type Processes, type RunningTest } from './cli-running.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
+/** Those of which this updater keeps Autark's own copy on a PC; the other own copies are a phone's (accounts/phone-install.ts). */
+export type PcOwnCli = Extract<OwnCli, 'claude' | 'codex'>;
 export type UpdatedCli = 'claude' | 'codex' | AcpPlanProvider;
 const UPDATED_CLIS: readonly UpdatedCli[] = ['claude', 'codex', ...Object.values(ACP_PROVIDERS).map(spec => spec.provider)];
 
@@ -69,9 +71,9 @@ export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unu
 export interface CliWatch {
   seen: Map<UpdatedCli, { path: string; version?: string }>;
   logged: Map<UpdatedCli, { key: string; at: number }>;
-  ownFailed: Map<OwnCli, { version: string; at: number }>;
+  ownFailed: Map<PcOwnCli, { version: string; at: number }>;
   leftovers: LeftoversSeen;
-  behind: Set<OwnCli>;
+  behind: Set<PcOwnCli>;
 }
 export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map(), leftovers: new Map(), behind: new Set() });
 
@@ -224,7 +226,7 @@ function noticed(cli: UpdatedCli, look: Look | undefined, deps: CliUpdateDeps, w
 }
 
 /** npm's latest release of an own-copy CLI; undefined without npm or an answer that is no plain release. */
-async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+async function latestOf(cli: PcOwnCli, npm: Executable | null, deps: CliUpdateDeps, env: NodeJS.ProcessEnv): Promise<string | undefined> {
   if (!npm) return undefined;
   const route = npmCommand(npm, deps.platform ?? process.platform, env, ['view', `${OWN_PACKAGES[cli]}@latest`, 'version']);
   const result = await run(cli, route, deps, env, VERSION_TIMEOUT_MS);
@@ -233,7 +235,7 @@ async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps
 }
 
 /** Claude Code and Codex: in place where that is safe, else Autark's own copy beside it (see the header). */
-async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
+async function updateOwnable(cli: PcOwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
   const platform = deps.platform ?? process.platform;
   const list = deps.processes ?? processes(deps.supervisor, platform);
   const running = deps.running ?? runningTest(deps.supervisor, platform, list);

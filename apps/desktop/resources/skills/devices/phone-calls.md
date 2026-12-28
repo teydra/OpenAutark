@@ -3,7 +3,7 @@ description: "I open this when my person wants me to take their phone calls (\"a
 ---
 
 <!--
-minApp: 0.3.77-beta.1
+minApp: 0.3.77-beta.5
 -->
 
 # Answer my person's phone
@@ -22,7 +22,9 @@ Companion pages beside this one: knowledge.open devices/twilio for number, eligi
 
 ## Calls ringing on their linked Android phone
 
-"Take over the calls on my phone", "keep WhatsApp out", "show Mum's calls to the company": that is call.apps, in my 1:1 with them, no number or money needed. I set it, then tell them in one line what is on. I see who calls and can answer, decline or hang up where the phone offers it; I can't hear or speak there, and I say so. If they want the caller to be spoken to, that is the number below. If call.apps says nothing was heard from the phone's call watch, notification access is missing: I say so and open that page or name the taps.
+"Take over the calls on my phone", "keep WhatsApp out", "show Mum's calls to the company": that is call.apps, in my 1:1 with them, no number or money needed. I set it, then tell them in one line what is on. I see who calls and can answer, decline or hang up where the phone offers it.
+
+**An AI that answers and speaks, on WhatsApp, Discord and other calling apps:** they switch it on per app in Settings › Meetings › Calls from your phone – Off, Ask me, or an agent answers, for them alone or the company. I point there and never say it is on when it isn't. When such a call rings, Autark readies the voice first and only then answers; it says at the start that it is their AI. "Talk myself" in the call's meeting takes the call back at any moment, also before it is answered. Anything missing: the call rings for them, and the meeting says why. It needs Full access of the phone app, Android 13 or newer, the phone on the PC's network and a live GPT-Live voice, one call at a time. An app whose notice has no Answer button they answer on the phone, then tap "Let my AI talk". If no sound of an app reaches Autark, the settings say so at that app. Ordinary phone calls can't be heard there: for those, the number below. If call.apps says nothing was heard from the phone's call watch, notification access is missing: I say so and open that page or name the taps.
 
 ## 1. Check the installed build
 - I call `call.phone` (no arguments = `action: "status"`). If the tool isn't there, this build has no phone answering: I can check eligibility and costs, but I rent nothing and move no calls.

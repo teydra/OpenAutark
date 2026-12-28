@@ -16,8 +16,7 @@
 // id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected. Its shapes and labels: service-shape.ts.
 // A plan's login files travel between the CEO's own PCs in devices/sync/kinds/logins.ts (not here); a sign-out here marks the
 // plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again.
-// 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
-// is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
+// 07.12.2026: what a check leaves on the account is check-result.ts; a synced plan whose program is not here gets it installed (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
 // reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone, cancelLogin ends it.
 // CLI homes and sign-out are shared locally (twins.ts); Remove reaches all of the person's companies and PCs (removed-logins.ts).
@@ -26,7 +25,7 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type PhoneCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { keySwapped, keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
@@ -64,6 +63,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches, firstWord, noteRemoved, ownAtFirst, reusable } from './switches.ts';
 import { offersDefault, SignerMarks } from './signer.ts';
 import { claimDefault, recordHome, withdrawHome } from './home-access.ts';
+import { plansToBring } from './user-plans.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -122,7 +122,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.homes = new CliHomes({ ...store, active: (logins) => activeShared(deps.app, logins, this.removed.list()),
       db: deps.db, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), reusable: (account) => reusable(account, deps.numbers), lastRemoval: (provider) => this.removed.lastRemoval(provider), mkdir: deps.mkdir, });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), log: deps.log, checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => offersDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), log: deps.log, checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo, otherPcs: () => this.otherPcs, bring: () => plansToBring(deps),
       whose: (provider, home) => planWho({ provider, home }), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
@@ -252,6 +252,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
+      if (provider === 'copilot') await this.installs.forPlan(provider);
       return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
@@ -357,7 +358,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** AF-024 (Autark-Plus #24): answers once the CLI is there; the rescan (every CLI's status and ACP start) runs behind it. */
-  async install(provider: InstallableCli): Promise<void> { await this.installs.ensure(provider); }
+  async install(provider: InstallableCli | PhoneCli): Promise<void> { await this.installs.ensure(provider); }
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 

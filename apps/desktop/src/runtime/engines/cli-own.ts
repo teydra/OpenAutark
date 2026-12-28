@@ -18,7 +18,7 @@ import type { Supervisor } from '../system/supervisor.ts';
 import type { Executable } from '../accounts/executables.ts';
 import { runCli, type CliResult } from '../accounts/cli.ts';
 import { npmCommand } from '../accounts/install.ts';
-import { cliFolder, compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, RETIRED_FILE, type OwnCli } from '../accounts/programs.ts';
+import { cliFolder, compareVersions, OWN_PACKAGES, ownExecutable, ownPrograms, RELEASE, RETIRED_FILE, type OwnCli } from '../accounts/programs.ts';
 import type { ProcessInfo, Processes, RunningTest } from './cli-running.ts';
 
 /** A lock untouched this long (its holder touches it every minute) whose holder's process is gone was left mid-install: taken over. */
@@ -40,7 +40,7 @@ const OWN_TRASH = /^(\d{1,4}\.\d{1,4}\.\d{1,6}|\.staging-[0-9a-f]{8})\.trash-[0-
 const TRASH_END = /\.trash-[0-9a-f]{8}$/;
 const INSTALL_MS = 10 * 60_000;
 const VERSION_MS = 30_000;
-const VERSION = /\d+\.\d+\.\d+[^\s()]*/;
+const VERSION = /\d+\.\d+\.\d+(?:[^\s()]*[^\s().])?/; // Copilot CLI ends its line with a full stop
 /** What Codex's code mode runs scripts in, beside its codex.exe (the finder's rule, accounts/executables.ts). */
 const CODEX_HELPER = 'codex-code-mode-host.exe';
 
@@ -57,7 +57,6 @@ export interface OwnDeps {
 
 const pathOf = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);
 const isFile = (file: string) => fsp.stat(file).then((s) => s.isFile(), () => false);
-const program = (file: string): Executable => ({ command: file, prefixArgs: [], path: file });
 
 /**
  * Tries up to five times within a second: a scanner may hold a file for a moment (Windows). True once it is done. Its timers
@@ -245,7 +244,7 @@ export async function placeOwn(cli: OwnCli, version: string, deps: Omit<OwnDeps,
   if (there) {
     const mark = join(target, RETIRED_FILE);
     if (!(await isFile(mark))) return { ok: true, exe: there };
-    if (!(await whole(there)) || await versionOf(deps.supervisor, program(there), owner, deps.env, target) !== version) return { ok: false, why: 'program' };
+    if (!(await whole(there)) || await versionOf(deps.supervisor, ownExecutable(there), owner, deps.env, target) !== version) return { ok: false, why: 'program' };
     await fsp.unlink(mark).catch(() => undefined);
     return (await isFile(mark)) ? { ok: false, why: 'program' } : { ok: true, exe: there };
   }
@@ -256,7 +255,7 @@ export async function placeOwn(cli: OwnCli, version: string, deps: Omit<OwnDeps,
     if (failed) return failed;
     const exe = await ready(staging);
     if (!exe || !(await whole(exe))) return { ok: false, why: 'program' };
-    if (await versionOf(deps.supervisor, program(exe), owner, deps.env, staging) !== version) return { ok: false, why: 'program' };
+    if (await versionOf(deps.supervisor, ownExecutable(exe), owner, deps.env, staging) !== version) return { ok: false, why: 'program' };
     for (let attempt = 0; ; attempt++) {
       try { await fsp.rename(staging, target); break; } catch (error) {
         const done = await ready(target);
