@@ -146,7 +146,7 @@ public final class ShellWiringTest {
         check(main.contains("catch (IOException error) { entranceClosed(error.getMessage()); return; }") && main.contains("if (!paused && link == null && paired != null) open(paired);"), "a taken port shows the screen, whose retry opens the company again");
         String navigation = source("PhoneNavigation.java");
         check(!navigation.contains("offline") && !navigation.contains("onReceivedHttpError") && !main.contains("offline("), "a page load never swaps the page for a native screen");
-        String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });";
+        String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) { pageUp = false; web.reload(); } PhoneUi.resumed(this); });";
         check(!main.contains("version()") && main.indexOf("web.reload()") == main.indexOf(reload) + reload.indexOf("web.reload()") && main.indexOf("web.reload()") == main.lastIndexOf("web.reload()")
                 && main.contains("@Override public void linked() { on(shown -> shown.port.resume()); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
         check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), in.optBoolean(\"starting\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
@@ -238,7 +238,7 @@ public final class ShellWiringTest {
         check(lines.contains("if (!parked) PairScreens.stop();\n        String gate") && main.contains("PairScreens.show(this, pairHost, code,"), "opening a page keeps a parked pairing; the levels have a host of their own");
         check(main.contains("if (parked && companies.setCurrent(shown)) {") && main.contains("if (parked) { backParked(); return; }"), "a pairing that finishes meanwhile waits for Back");
         check(parkedPair.contains("scan.stop()") && parkedPair.contains("scan.start()") && !parkedPair.contains("typed =") && !parkedPair.contains("onCode"), "parking rests the camera and drops no code and no pairing");
-        check(port.contains("if (send(feedbackOpen)) feedbackOpen = null;") && port.indexOf("sendFeedbackOpen();") < port.indexOf("void openFeedback("), "'feedback.open' waits for the page's port");
+        check(port.contains("if (sendOnce(feedbackOpen)) feedbackOpen = null;") && port.indexOf("sendFeedbackOpen();") < port.indexOf("void openFeedback("), "'feedback.open' waits for the page's port");
         check(main.contains("adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)"), "a single key changes the volume as Android would");
         check(main.contains("feedbackKeys(step.feedback > 0)") && main.contains("port.feedback(down)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
         check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");

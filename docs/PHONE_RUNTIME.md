@@ -816,6 +816,10 @@ anywhere else in the Linux.
 - on Android 16, the plan bubble in the top row (`bubble.mjs`): the PC holds three made-up plans, and in light and in dark the points of the
   picture the WebView draws are read, not what the page says of itself: the bubble has its colour and the words of every plan that fits, and the
   title and the icons of the row are drawn before it opens and after Back. It is the emulator's WebView, a phone's can be newer;
+- on Android 16, a page that did not hear the app's hello (`hello.mjs`): the app hands the page the port it reaches its PC through, and says so again
+  while the page does not answer, five times within 45 seconds at most. The proof decides which hello the page hears: none missed, three missed,
+  one answered too late, one that came before the page was there. Each time the page reaches its PC, and what was shared into the app arrives
+  once. With the PC off there is no second hello;
 - on Android 16, the voice with the office PC off (`voice.mjs --joined`): the voice service is set up on the PC, the phone joins, and the PC
   is switched off. Then an agent on the phone is called, asked aloud and heard to answer; a line is dictated and stands in the chat; and
   "Hey Autark" with a request, said to the locked phone, becomes a to-do there, while the same request without the name does not. A quiet
