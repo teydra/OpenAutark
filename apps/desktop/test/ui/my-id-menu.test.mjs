@@ -131,6 +131,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       import { rpc } from './src/ui/lib/rpc.ts';
       import { negotiated, session, sessionDisconnected } from './src/ui/lib/session.ts';
       import { settings } from './src/ui/lib/store.ts';
+      import { toasts } from './src/ui/lib/toasts.ts';
       import { startBack } from './src/ui/pwa/back.ts';
       import { startNativePort } from './src/ui/pwa/native-port.ts';
       import { startPhoneShell } from './src/ui/pwa/phone-companies.ts';
@@ -153,6 +154,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         if (method === 'remote.qr') { // what this PC knows as it is asked; the answer can come late
           const answer = window.companyCode;
           await window.holds[method];
+          if (window.failQr) throw new Error('No connection');
           return answer ? { myId: answer } : {};
         }
         if (method === 'companies.offers') return { offers: [] };
@@ -167,13 +169,15 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
         else for (const fn of heard['myId.updated'] ?? []) fn({ at: Date.now() });
       };
       window.say = (event, data) => { for (const fn of heard[event] ?? []) fn(data); };
+      /** The link is cut; the page still knows who it was. */
+      window.unlink = () => sessionDisconnected();
       /** The page hangs on another link, whose PC says who it takes this page for (session.info). */
       window.link = (kind) => {
         sessionDisconnected();
         session.value = { kind, secure: true, device: 'ph-1', allowedMethods: ['remote.qr', 'remote.state', 'remote.relay'] };
         negotiated.value = session.value;
       };
-      window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest, navigate, isMobile, phonePaneOpen, rpc };
+      window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest, navigate, isMobile, phonePaneOpen, rpc, toasts };
       if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); startMyIdRequests(); isMobile.value = true; } // as boot/desktop.ts does
       rpc.status.value = 'open';
       window.hide = () => render(null, document.getElementById('root'));
@@ -187,8 +191,8 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   if (shots) await mkdir(shots, { recursive: true });
 
   /** A window or phone page with the menu closed and `mine` as this device's My ID. `at`: the real phone frame on that route;
-   *  `late`: the app has not said its 'status' yet, window.online() says it. */
-  const start = async ({ phone = false, mine, falls, on = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false }) => {
+   *  `late`: the app has not said its 'status' yet, window.online() says it. `clock`: page.clock can move the time on. */
+  const start = async ({ phone = false, mine, falls, on = true, can = true, rows = false, name = 'Alex Berger', width, height, zoom = 1, at, late = false, clock = false }) => {
     const viewport = { width: width ?? (phone ? 360 : 760), height: height ?? (phone ? 740 : 720) };
     const context = await browser.newContext({ viewport, deviceScaleFactor: 2 * zoom, ...(phone ? { hasTouch: true, userAgent: 'Mozilla/5.0 AutarkAndroid/0.0.0-test' } : {}) });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -202,6 +206,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(setUp, { phone });
+    if (clock) await page.clock.install();
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: style.text });
     await page.addScriptTag({ content: script.text });
@@ -307,6 +312,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
   /** This page's link: whom its PC takes it for, and the code that PC would hand out. */
   const link = (page, kind, code, more = {}) => page.evaluate(([who, answer, given]) => { Object.assign(window, { companyCode: answer }, given); window.link(who); }, [kind, code && codeOf(code), more]);
   const asked = (page, method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).length, method);
+  const askedFor = (page, method, count) => page.waitForFunction(([wanted, n]) => window.rpcCalls.filter((one) => one.method === wanted).length === n, [method, count], { timeout: 5000 });
   const shownAs = (digits) => `My ID ${grouped(digits)}. Show the QR code large`;
 
   await both('the open company\'s code under the name, small and large, with Copy', async (phone, at) => {
@@ -314,9 +320,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await link(page, phone ? 'device' : 'owner', OWN);
     assert.equal(await asked(page, 'remote.state'), 0, 'reading it lets devices in for a while: not before a code is on show');
     await open();
-    assert.ok(await asked(page, 'remote.state') >= 1, 'with the code a device can join');
     const small = button(shownAs(OWN));
     await small.locator('img').waitFor({ timeout: 5000 });
+    await askedFor(page, 'remote.state', 1); // with the code a device can join
     await fits('the small code');
     const [name, box] = [await popover.getByText('Alex Berger', { exact: true }).first().boundingBox(), await small.boundingBox()];
     assert.ok(box.y >= name.y + name.height, 'under the name');
@@ -409,6 +415,118 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await open();
     await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
     assert.doesNotMatch(await text(), /My ID/);
+    assert.deepEqual(errors, []);
+  });
+
+  await both('a shown code is gone as soon as its link is cut, and stays gone while the next answer waits or fails', async (phone) => {
+    for (const large of [false, true]) {
+      const { page, errors, button, item, popover, open, see, text } = await start({ phone, on: false });
+      const kind = phone ? 'device' : 'owner';
+      const what = large ? 'large' : 'small';
+      const nothing = async (when) => {
+        assert.doesNotMatch(await text(), new RegExp(`${grouped(OWN)}|${grouped(COMPANY)}|asks to join|same network`), `${what}, ${when}`);
+        assert.equal(await popover.locator('img[src^="data:image/png"]').count(), 0, `${what}, ${when}: no QR code`);
+      };
+      const hold = () => page.evaluate(() => { window.holds['remote.qr'] = new Promise((done) => { window.release = done; }); });
+      await link(page, kind, OWN, { relay: 'off', incoming: [{ id: 'r1', kind: 'personal', deviceKind: 'phone', name: 'Test Phone' }] });
+      await open();
+      await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+      await item('Test Phone asks to join').waitFor({ timeout: 5000 });
+      if (large) { await button(shownAs(OWN)).click(); await see('Right now this works only on the same network.'); }
+      await page.evaluate(async () => { window.unlink(); for (const _ of [1, 2]) await new Promise(requestAnimationFrame); });
+      await nothing('the link is cut');
+      // The next link's answer is on its way, then it fails: no old code, and no button that does nothing.
+      await hold();
+      await link(page, kind, COMPANY, { failQr: true, relay: 'connected', incoming: [] });
+      await askedFor(page, 'remote.qr', 2);
+      await nothing('the next answer waits');
+      await page.evaluate(() => { window.release(); delete window.holds['remote.qr']; });
+      await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+      await nothing('the next answer failed');
+      // The PC says something changed: the new link's own code comes.
+      await page.evaluate(() => { window.failQr = false; window.say('remote.updated', { self: {}, hosts: [], incoming: [] }); });
+      await see(grouped(COMPANY));
+      assert.doesNotMatch(await text(), new RegExp(grouped(OWN)));
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  await both('a first answer that fails leaves no empty button, and the next opening asks again', async (phone) => {
+    const { page, errors, button, popover, open, text } = await start({ phone, on: false });
+    await link(page, phone ? 'device' : 'owner', OWN, { failQr: true });
+    await open();
+    await askedFor(page, 'remote.qr', 1);
+    await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+    assert.doesNotMatch(await text(), /My ID/);
+    assert.equal(await asked(page, 'remote.state'), 0, 'no code, so no device is let in');
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached', timeout: 5000 });
+    await page.evaluate(() => { window.failQr = false; });
+    await open();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    assert.deepEqual(errors, []);
+  });
+
+  await both('devices are let in only while the code can be seen: asked again while it stands, not in the account view, not closed, not hidden', async (phone) => {
+    const { page, errors, button, popover, open } = await start({ phone, on: false, clock: true });
+    const later = async () => { await page.clock.fastForward(11 * 60_000); await page.waitForTimeout(150); };
+    const count = async (wanted, when) => assert.equal(await asked(page, 'remote.state'), wanted, when);
+    await link(page, phone ? 'device' : 'owner', OWN);
+    await later();
+    await count(0, 'the menu was never open');
+    await open();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    await askedFor(page, 'remote.state', 1);
+    await later();
+    await count(2, 'the small code stands for longer');
+    await button(shownAs(OWN)).click();
+    await button('Copy My ID').waitFor({ timeout: 5000 });
+    await later();
+    await count(3, 'the large code stands for longer');
+    await button('Back').click();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    await button('Your account').click();
+    await button(shownAs(OWN)).waitFor({ state: 'detached', timeout: 5000 });
+    await later();
+    await later();
+    await count(3, 'the account view has no code');
+    await button('Your account').click();
+    await button(shownAs(OWN)).waitFor({ timeout: 5000 });
+    await askedFor(page, 'remote.state', 4); // the code is back
+    const hide = (hidden) => page.evaluate((value) => { Object.defineProperty(document, 'hidden', { value, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+    await hide(true);
+    await later();
+    await count(4, 'the window is not in view');
+    await hide(false);
+    await askedFor(page, 'remote.state', 5); // in view again
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached', timeout: 5000 });
+    await later();
+    await count(5, 'the menu is closed');
+    // A company without a code of this person: nothing to scan, nobody let in.
+    await link(page, phone ? 'device' : 'owner', null);
+    await open();
+    await askedFor(page, 'remote.qr', 2);
+    await popover.locator('.my-id-show').waitFor({ state: 'detached', timeout: 5000 });
+    await later();
+    await count(5, 'no code stands there');
+    assert.deepEqual(errors, []);
+  });
+
+  await both('Copy says when it could not copy', async (phone) => {
+    const { page, errors, button, open } = await start({ phone, on: false });
+    await link(page, phone ? 'device' : 'owner', OWN);
+    await open();
+    await button(shownAs(OWN)).click();
+    for (const clipboard of ['denied', 'missing']) {
+      await page.evaluate((how) => {
+        window.app.toasts.value = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: how === 'denied' ? { writeText: () => Promise.reject(new Error('Write permission denied.')) } : undefined });
+      }, clipboard);
+      await button('Copy My ID').click();
+      await page.waitForFunction(() => window.app.toasts.value.some(({ title }) => title === 'Could not copy'), undefined, { timeout: 5000 });
+      assert.equal(await page.getByRole('status').filter({ hasText: 'Copied' }).count(), 0, clipboard);
+    }
     assert.deepEqual(errors, []);
   });
 
@@ -1378,6 +1496,10 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       await company.button(shownAs(OWN)).click();
       await company.page.getByRole('img', { name: 'QR code of My ID' }).waitFor({ timeout: 5000 });
       await look(company, 'company-code-large');
+      await company.popover.getByText(grouped(OWN), { exact: true }).scrollIntoViewIfNeeded();
+      await company.button('Copy My ID').scrollIntoViewIfNeeded();
+      await company.button('Copy My ID').click({ timeout: 5000 });
+      await company.page.getByRole('status').filter({ hasText: 'Copied' }).waitFor({ timeout: 5000 });
       const first = await start({ ...size, mine: none('ask', { companies: 5 }) });
       await first.open();
       await first.see('Is this your first device?');
