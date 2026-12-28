@@ -65,6 +65,12 @@ test('the seal opens with nothing but AES-GCM, and what is not whole stays shut'
   const sealed = await sealMessage(seal, utf8('{"v":1}'), fromHex(file.seal.iv));
   assert.equal(fromUtf8((await openMessage(seal, sealed))!), '{"v":1}');
   assert.equal(await openMessage(seal, whole.content.slice(4)), undefined);
+  for (const { why, content: closed } of file.seal.closed) assert.equal(await openMessage(seal, closed), undefined, why);
+  for (let at = 0; at < content.length; at++) {
+    const changed = Buffer.from(content);
+    changed[at]! ^= 1 << (at % 8);
+    assert.equal(await openMessage(seal, changed.toString('base64')), undefined, `one bit of byte ${at} is changed`);
+  }
   assert.deepEqual(file.seal.sizes, SIZES.map((size, at) => ({ size, characters: CHARS[at] })));
   assert.deepEqual(CHARS, [720, 1404, 2768, 5500, 8192]);
 });
@@ -85,15 +91,16 @@ test('every message at its largest fits, and is read back as it was written', ()
 
 test('other ways to write a message are taken, wrong ones refused for the reason given', () => {
   for (const { why, now, json, written } of file.messages.ways) {
-    const read = readMessage(utf8(json), now);
+    const read = readMessage(utf8(json), now ?? undefined);
     assert.ok('message' in read, why);
     if (written) assert.equal(fromUtf8(writeMessage(read.message)), written, why); // `old` of another version is only read
   }
-  for (const { why, now, json, refused } of file.messages.refused) assert.deepEqual(readMessage(utf8(json), now), { refused }, why);
+  for (const { why, now, json, refused } of file.messages.refused) assert.deepEqual(readMessage(utf8(json), now ?? undefined), { refused }, why);
 });
 
 test('words, their pieces, and the largest of them', () => {
   for (const { json } of file.words.good) assert.equal(fromUtf8(writeWord(readWord(utf8(json))!)), json);
+  for (const { why, json, written } of file.words.ways) assert.equal(fromUtf8(writeWord(readWord(utf8(json))!)), written, why);
   for (const { why, json } of file.words.bad) assert.equal(readWord(utf8(json)), undefined, why);
   const { cut } = file.words;
   assert.deepEqual(cutWord(utf8(cut.json), cut.doc), cut.pieces);

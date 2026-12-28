@@ -16,7 +16,7 @@ import { friendText } from '../../src/shared/link/typed/proof.ts';
 import type { Entry } from '../../src/shared/person/entries.ts';
 import { standingOf } from '../../src/shared/person/list.ts';
 import { add, key, listOf, open, remove, verify, type Key } from '../unit/person/people.ts';
-import { bytes, vectorFile } from './fixed.ts';
+import { bytes, headOf, vectorFile } from './fixed.ts';
 
 const must = (holds: boolean, what: string): void => { if (!holds) throw new Error(`the case is not what it says: ${what}`); };
 const AT = 1_798_500_000_000;
@@ -128,7 +128,7 @@ export const ROW_VECTORS = await vectorFile(import.meta.url, 'row-v1.json', asyn
   const mine = listOf(HELD);
   const names = ['boss pc', 'boss laptop', 'second pc', 'member pc', 'old phone', 'lost phone', 'stolen', 'new phone', 'tablet', 'third', 'stranger', 'root', 'pc', 'phone', 'laptop', 'friend root', 'friend', 'friend phone'];
   return {
-    about: 'Written by test/link-vectors/row.ts, which says what each part is.',
+    about: headOf(import.meta.url),
     keys: names.map(key).map(({ name, seed, pub }) => ({ name, seed: hex(seed), pub })),
     company: {
       list: LIST,

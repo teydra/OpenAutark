@@ -1,5 +1,25 @@
 {
-  "about": "Written by test/link-vectors/pairing.ts, which says what each part is. Bytes are hex unless they stand in a message, a word or a signed text.",
+  "about": [
+    "Three whole pairings with every step between (28.12.2026): a phone becomes its owner's device by the number and four digits, two",
+    "persons become friends by the QR, a phone joins a company by the join code. `node test/link-vectors/pairing.ts` writes",
+    "proof-v2.json, read by test/unit/link/pairing.test.ts and by the apps for Android and iPhone.",
+    "Bytes are hex; what stands in a message, a word or a signed text is written as it is there (`q` hex, the rest base64url without padding).",
+    "- keys       the Ed25519 keys by name: seed (hex) and public key (base64url)",
+    "- ceremonies `began`   place, the root of the first messages, and what the asker looks for (`sought`)",
+    "             `reply`   the X25519 secrets of the two reply keys (as drawn, not clamped); rk and ak are their public keys",
+    "             `asks`, `takes`  the two messages without v, m, f, ts; they run under `began`, all words under `talk`",
+    "             `steps`   CPace from the secret to the proofs: channel, the generator's string, hash and point, the scalars, the",
+    "                       points, the shared point, the taker's associated data, the 64 bytes of the session, the MAC key, both",
+    "                       proofs and `join`",
+    "             `signed`  every text and its signature, by the key with that name",
+    "             `words`   what goes over the talk root, in this order; `from` says who speaks. The JSON is one way to write it",
+    "             `grant`   (company) what is sealed, the key it is sealed with, and its nonce",
+    "- wrong      words that must not be taken: `in` the ceremony, `word` in place of its own one, `no` the check that says so first.",
+    "             `sought` stands there when the asker looks for something else",
+    "- digits     `digits` on the asker's side and those of the ceremony on the taker's, all else as in `in`: `askerY` and `takerY` are what goes",
+    "             over, `takerProofSent` is the proof the taker sends for them, `takerProofExpected` the one the asker works out: `no` is",
+    "             `proof`. In the second one `takerY` is no point to work with: `no` is `point`, said to the other side like a wrong proof"
+  ],
   "keys": [
     {
       "name": "root",
@@ -1039,6 +1059,52 @@
       }
     },
     {
+      "in": "device",
+      "why": "the answer says nothing about the PC",
+      "no": "dev",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "list": [
+          {
+            "t": "open",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "key": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "yes": "AYlh6zAE6ABAEZKmCoOBEwqbMrUgCqBbrgvgu7ePavpKAiHmsbxLmm-rHNK0RZqB20pBRfRFLavtLIP9YaQrBw",
+            "sig": "IDp0oNO_kWiRk9u3E-cmsuz_5bNeviGkPvNL1IZaWfOZTtIWAu58AgkuU0g_x_ZnaBo7s_MqMmlgeL7LXSTbDA"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "KRxAkhOoUkZZXDtfvCA_PxsyLPOEZpKB18aC_C4UFQk",
+            "key": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "join": "5-KVGVBB_6TAfPsNiYX2lw",
+            "yes": "5mnXvmgjtz2QR8UsJBo5SAjaBWs4wcynAqTcuANONVNNZ4pqh3HGsI2sFsHXISsdpmY5IGxx45fUcRBTO8LRDA",
+            "sig": "-O6mcOTc3-4cyjALQp7aVnsCvGNBMFqy0Ep43I3s11AfqucOg7kpD--EafHIkPh1Ju_3cX12qjbBeIOSxzMKCQ"
+          },
+          {
+            "t": "add",
+            "root": "kgJRPqr1J5By74kkAZUg1p0VGdYdB9sPbmvfXugaxOE",
+            "by": "0HuB1DS5h3eMUMvFLJZQhNrQIYBZl93BLBU3xcVs74A",
+            "key": "2jK_lsYd1-eU9GWNshtNXiuI0aymErH15V3TeWC062U",
+            "join": "fXQu8o8ENlMS39Yj1SN64A",
+            "yes": "lvtO3wd5Yqtrc--i20Q1rVwFUN07E8b-iZWF5QzXdRqO3ybn-L3mOquFm88xAyeWXG5Cs4KgIt_G2IxSZ7RoCg",
+            "sig": "MLmcBGLVVAFVOal_whLkdkDDTPnsi1yHUljnpu0W51pA-mlnZo4SL8lMUL54gfRxtTwPI6vO-GVAMPmlqvMIBg"
+          }
+        ]
+      }
+    },
+    {
+      "in": "company",
+      "why": "the answer says nothing about the PC",
+      "no": "dev",
+      "word": {
+        "w": "done",
+        "name": "Jörg",
+        "grant": "IrNZWotQ4V4pBlFMfYlRDVdoWv1tPrCTXiwjQ59j0W6HPk5iU1eKYivEVAPpYlNuG-LAzOtbZUL1gN28KVJp26wLBk0MTcfERzteuw6ETcRAR64R"
+      }
+    },
+    {
       "in": "person",
       "why": "the two persons are the wrong way round",
       "no": "note",
@@ -1092,7 +1158,7 @@
       "askerY": "f85af33bb7eb4ca97ae0463cc5701fff7a698dd02bd629fe7c0baeea0520802f",
       "takerY": "1a42cbe3f16b555a8f50ccd6994bf1786ee0c97ef50920a1f5c89c5dcc894968",
       "takerProofExpected": "48a6686c3c4585c3357150ff0cb7322de952290a056107792798593436fdcdb5",
-      "takerProofSent": "4a131c768f223e680a8909b5ef3b2d9af515f1e4b064e75ba87bb46ec3bde68d",
+      "takerProofSent": "63990f884b27ad466fce5b19c99255a6a1ed3569c1e5745c7e395f24b4dd34fe",
       "no": "proof"
     },
     {

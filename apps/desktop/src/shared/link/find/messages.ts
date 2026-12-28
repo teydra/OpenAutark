@@ -107,7 +107,9 @@ function fits(shape: Shape, value: Record<string, unknown>): boolean {
 function only(shape: Shape, value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.keys(shape).filter((name) => value[name] !== undefined).map((name) => [name, name === 'pass' ? only(PASS, value.pass as Record<string, unknown>) : value[name]]));
 }
-const bodyFits = (t: Body['t'], value: Record<string, unknown>): boolean => fits(FIELDS[t], value) && (t !== 'say' || (value.k as number) < (value.of as number));
+/** Every piece of a word but the last is full: so its number alone says where it begins. */
+const pieceFits = ({ k, of, b }: Say): boolean => k < of && (k === of - 1 || fromB64url(b).length === PIECE);
+const bodyFits = (t: Body['t'], value: Record<string, unknown>): boolean => fits(FIELDS[t], value) && (t !== 'say' || pieceFits(value as unknown as Say));
 
 // ------------------------------------------------------------------ messages
 

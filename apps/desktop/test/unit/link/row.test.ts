@@ -5,11 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import type { SignedRow } from '../../../src/shared/company/index.ts';
-import type { CompanyList } from '../../../src/shared/link/find/row.ts';
+import { readCompanyRows, readFriendRows, readOwnRows, type CompanyList } from '../../../src/shared/link/find/row.ts';
 import { ROW_VECTORS, signRow } from '../../link-vectors/row.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
-import { key, type Key } from '../person/people.ts';
+import { key, listOf, verify, type Key } from '../person/people.ts';
+import { oneBitOff } from './helpers.ts';
 
 const file = JSON.parse(ROW_VECTORS.committed());
 type Shown = { why: string; key: string; rows: SignedRow[]; no?: string };
@@ -23,6 +24,28 @@ test('each reason for a no stands in the file', () => {
   assert.deepEqual(reasons(file.company.cases), ['key', 'kind', 'known', 'out', 'person', 'role', 'rows', 'self', 'signer']);
   assert.deepEqual(reasons(file.own.cases), ['known', 'list', 'rows']);
   assert.deepEqual(reasons(file.friend.cases), ['list', 'note', 'rows']);
+});
+
+test('one changed bit in a key or signature, and the rows are not taken', async () => {
+  const { company, own, friend } = file;
+  const free: string[] = [];
+  let changed = 0;
+  for (const [name, cases, read] of [
+    ['company', company.cases, (rows: unknown[], by: string) => readCompanyRows(rows, by, company.list)],
+    ['own', own.cases, (rows: unknown[], by: string) => readOwnRows(rows, by, listOf(own.held), verify)],
+    ['friend', friend.cases, (rows: unknown[], by: string) => readFriendRows(rows, by, listOf(friend.held), verify)],
+  ] as [string, Shown[], (rows: unknown[], by: string) => Promise<object> | object][]) {
+    for (const { why, key: knocks, rows, no } of cases) {
+      if (no) continue;
+      assert.ok(!('no' in await read(rows, knocks)), why);
+      for (const { where, value } of oneBitOff(rows as unknown[])) {
+        changed++;
+        if (!('no' in await read(value, knocks))) free.push(`${name}: ${why}: ${where.replace(/ byte .*/, '')}`);
+      }
+    }
+  }
+  assert.ok(changed > 1000, `${changed} changes`);
+  assert.deepEqual([...new Set(free)], []);
 });
 
 test('what is taken here, admitByRow takes too', async () => {

@@ -4,10 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, diffieHellman, verify as verifyRaw } from 'node:crypto';
-import { utf8 } from '../../../src/shared/bytes.ts';
+import { b64url, utf8 } from '../../../src/shared/bytes.ts';
+import { openGrant } from '../../../src/shared/company/index.ts';
 import { readMessage, readWord } from '../../../src/shared/link/find/messages.ts';
-import { codeParts, digitsSecret } from '../../../src/shared/link/typed/proof.ts';
-import { PAIRING_VECTORS } from '../../link-vectors/pairing.ts';
+import { codeParts, digitsSecret, proofHolds } from '../../../src/shared/link/typed/proof.ts';
+import { ceremonies, PAIRING_VECTORS, saidTo } from '../../link-vectors/pairing.ts';
+import { fromHex, oneBitOff } from './helpers.ts';
 
 const file = JSON.parse(PAIRING_VECTORS.committed());
 const keys = new Map<string, string>(file.keys.map((one: { name: string; pub: string }) => [one.name, one.pub]));
@@ -39,6 +41,36 @@ test('one ceremony per want: the shared point, every signature and every word ho
 test('each reason for a no stands in the file', () => {
   assert.deepEqual([...new Set(file.wrong.map((one: { no: string }) => one.no))].sort(), ['chain', 'dev', 'grant', 'id', 'joinSig', 'list', 'note', 'proof', 'sig']);
   assert.deepEqual(file.digits.map((one: { no: string }) => one.no), ['proof', 'point']);
+});
+
+test('one changed bit in a proof, key, signature, list or grant, and the word is not taken', async () => {
+  const ran = await ceremonies();
+  const free: string[] = [];
+  let changed = 0;
+  for (const { want, steps, asks, words } of file.ceremonies) {
+    for (const { from, word } of words) {
+      if (word.w === 'point' || (from === 'asker' && word.w === 'done')) continue;
+      assert.equal(await saidTo(ran, want, word), undefined, `${want}: ${word.w}`);
+      for (const { where, value } of oneBitOff(word)) {
+        const said = await saidTo(ran, want, value);
+        const proof = word.w !== 'who' || proofHolds(fromHex(steps.takerProof), value.proof);
+        changed++;
+        if (!said && proof) free.push(`${want} ${word.w}${where.replace(/ byte .*/, '')}`);
+      }
+      if (!word.grant) continue;
+      const open = (grant: string) => openGrant(fromHex(steps.session), fromHex(asks.q), grant).then((read) => read ?? null, () => null);
+      const sealed = Buffer.from(word.grant, 'base64url');
+      assert.ok(await open(word.grant));
+      for (let at = 0; at < sealed.length; at++) {
+        const other = Buffer.from(sealed);
+        other[at]! ^= 1 << (at % 8);
+        assert.equal(await open(b64url(other)), null, `grant, byte ${at}`);
+      }
+    }
+  }
+  assert.ok(changed > 1000, `${changed} changes`);
+  // `dev` only informs there; what counts is the key that signed.
+  assert.deepEqual([...new Set(free)], ['device mine.dev.pub', 'device done.dev.pub', 'company done.dev.pub']);
 });
 
 test('digits and codes of another form are no secret', () => {

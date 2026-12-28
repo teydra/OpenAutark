@@ -15,6 +15,12 @@ export function bytes(name: string, length: number): Bytes {
   return own(createHash('sha256').update(`autark link test ${name}`).digest().subarray(0, length));
 }
 
+/** What the head comment of the script at `url` says, for `about`: a builder for another platform has only the file. */
+export function headOf(url: string): string[] {
+  const lines = readFileSync(fileURLToPath(url), 'utf8').split(/\r?\n/);
+  return lines.slice(0, lines.findIndex((line) => !line.startsWith('//') || line.startsWith('// Owns:'))).map((line) => line.slice(3));
+}
+
 export interface VectorFile { text(): Promise<string>; committed(): string }
 /** A vector file beside this one. `make` gives its content; the module at `url` writes it when Node was started with it. */
 export async function vectorFile(url: string, name: string, make: () => Promise<unknown>): Promise<VectorFile> {

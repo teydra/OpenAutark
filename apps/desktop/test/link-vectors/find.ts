@@ -7,12 +7,13 @@
 //             of the hour of `now` and the relays in their order
 // - topics    one root over hours: at the edges of an hour, and the three a listener takes
 // - order     a list of relays, the value of each, and the order
-// - seal      `lengths`: that many letters `a` in place of the JSON: the size they are filled up to and the content's SHA-256;
+// - seal      `lengths`: `length` times the letter `fill` in place of the JSON, sealed with `key` and `iv`: the size it is filled up to
+//             and the SHA-256 of the content, taken over its base64 text;
 //             `whole`: one with everything; `closed`: contents that do not open, with the reason
 // - messages  `largest`: every message with its fields at their largest, sealed with the pair root's key; `ways`: more that are
 //             read (`written`: how we would write what was read); `refused`: what is dropped, with the reason and the reader's
 //             clock (`now`; null: `ts` is not looked at)
-// - words     every word, texts that are none, and one cut into pieces
+// - words     `good`: every word; `ways`: more that are read (`written`: how we would write them); `bad`: texts that are none; `cut`: one cut into pieces
 // - places    addresses that count, and texts that do not (`turn`: those of a passing PC)
 // - sdp       what goes in and what comes out; null: refused
 // - qr, link  the two addresses, and texts that are none
@@ -30,7 +31,7 @@ import {
 } from '../../src/shared/link/find/roots.ts';
 import { checkSdp } from '../../src/shared/link/sdp-check.ts';
 import { key } from '../unit/person/people.ts';
-import { bytes, vectorFile } from './fixed.ts';
+import { bytes, headOf, vectorFile } from './fixed.ts';
 
 const NOW = 1_798_500_000;
 const RELAYS = ['nos.lol', 'relay.primal.net', 'offchain.pub', 'relay.snort.social', 'bucket.coracle.social', 'no.str.cr', 'nostr.data.haus', 'relay.ditto.pub'];
@@ -125,6 +126,10 @@ async function sealOf(root: Bytes) {
   const content = await sealMessage(secret, json, iv);
   const lying = pad(letters(1));
   writeU32(lying, 509);
+  const padded = await sealMessage(secret, letters(509), bytes('iv other', 12)); // 1,052 bytes: one `=`, and two last bits that stand for nothing
+  const last = padded.at(-2)!;
+  const loose = `${padded.slice(0, -2)}${String.fromCharCode(last.charCodeAt(0) + 1)}=`;
+  must(Buffer.from(loose, 'base64').equals(Buffer.from(padded, 'base64')), 'another spelling of the same bytes');
   const flipped = Buffer.from(content, 'base64');
   flipped[20]! ^= 1;
   const closed = [
@@ -133,12 +138,12 @@ async function sealOf(root: Bytes) {
     { why: 'the length in front is more than the size holds', content: b64std(concat(iv, await sealWith(secret, iv, lying))) },
     { why: 'a size that is none of the five', content: b64std(concat(iv, await sealWith(secret, iv, new Uint8Array(500)))) },
     { why: 'the letters of base64url', content: content.replaceAll('+', '-').replaceAll('/', '_') },
-    { why: 'without the padding at the end', content: (await sealMessage(secret, letters(1), bytes('iv other', 12))).slice(0, -1) },
+    { why: 'without the padding at the end', content: padded.slice(0, -1) }, { why: 'another spelling of the same bytes', content: loose },
     { why: 'empty', content: '' },
   ];
   for (const one of closed) must(!(await openMessage(secret, one.content)), one.why);
   return {
-    key: hex(seal), iv: hex(iv), sizes: SIZES.map((size, i) => ({ size, characters: CHARS[i] })), mostJson: MAX_JSON,
+    key: hex(seal), iv: hex(iv), sizes: SIZES.map((size, i) => ({ size, characters: CHARS[i] })), mostJson: MAX_JSON, fill: 'a',
     lengths: await Promise.all([1, 508, 509, 1020, 1021, 2044, 2045, 4092, 4093, MAX_JSON].map(async (length) => {
       const text = await sealMessage(secret, letters(length), iv);
       return { length, size: pad(letters(length)).length, characters: text.length, sha256: createHash('sha256').update(text).digest('hex') };
@@ -188,12 +193,14 @@ const WAYS: Case[] = [
   ['fields nobody knows are left out, also in `pass`', { ...hello, new: [1], pass: { ...pass, more: null } }],
   ['`old` with another version', { ...own, t: 'old', v: 2 }],
   ['the line ends of an SDP', offer],
-  ['the shortest piece', say],
+  ['the shortest piece', say], ['the last piece need not be full', { ...say, k: 1, of: 2 }], ['a piece before it is', { ...say, of: 2, b: zeros(PIECE) }],
+  ['the highest version', { ...own, t: 'old', v: 2_147_483_647 }], ['the last second', { ...hello, ts: 9_999_999_999 }, null],
 ];
 const REFUSED: Case[] = [
   ['no JSON', '{"v":1'], ['a list', '[]'], ['null', 'null'],
   ['no version', without(hello, 'v')], ['version 0', { ...hello, v: 0 }], ['the version as a text', { ...hello, v: '1' }],
   ['capital letters in `m`', { ...hello, m: '0011223344556AFF' }], ['`f` too short', { ...hello, f: '00' }], ['`ts` with a fraction', { ...hello, ts: NOW + 0.5 }],
+  ['a version above 2,147,483,647', { ...own, t: 'old', v: 2_147_483_648 }], ['`ts` with 11 digits', { ...hello, ts: 10_000_000_000 }, null],
   ['121 seconds behind', { ...hello, ts: NOW - 121 }], ['121 seconds ahead', { ...hello, ts: NOW + 121 }],
   ['another version', { ...hello, v: 2 }], ['another version and too late', { ...hello, v: 2, ts: NOW - 121 }], ['another version, a kind and fields nobody knows', { ...own, v: 2, t: 'tell' }],
   ['a kind nobody knows', { ...own, t: 'tell' }], ['a name every object of JavaScript has', { ...own, t: 'toString' }],
@@ -207,6 +214,7 @@ const REFUSED: Case[] = [
   ['a key of 31 bytes', { ...own, t: 'meet', key: zeros(31) }], ['a kind of device nobody knows', { ...ask, kind: 'tv' }], ['a wish nobody knows', { ...ask, want: 'chat' }],
   ['32 bytes in another spelling', { ...ask, rk: `${'A'.repeat(42)}B` }],
   ['`k` is not below `of`', { ...say, k: 1 }], ['21 pieces', { ...say, of: 21 }], ['an empty piece', { ...say, b: '' }],
+  ['a piece that is neither full nor the last', { ...say, of: 2 }], ['`until` with 11 digits', { ...hello, pass: { ...pass, until: 10_000_000_000 } }],
   ['one byte too many in a piece', { ...say, b: zeros(PIECE + 1) }], ['a piece with padding', { ...say, b: 'AA==' }],
 ];
 
@@ -253,7 +261,17 @@ function wordsOf() {
     { w: 'gone', entry: { t: 'leave' } }, { w: 'gone', entry: { t: 'remove' }, vouched: [], words: [{}], rows: [{}], told: ['x'] },
     { w: 'wake', body: { v: 1 } }, { w: 'closed' },
   ];
+  const mine = { w: 'mine', proof: b32, key: pub, sig };
+  const note = { me: pub, them: pub, by: pub, signed: sig };
+  const ways: [string, unknown][] = [
+    ['the most a chain holds', { ...mine, chain: Array(201).fill({}) }], ['a grant of 16 bytes', { w: 'done', grant: zeros(16) }],
+    ['fields nobody knows are left out, whatever they hold', { w: 'done', new: null, name: 'x', more: [1] }], ['the fields in another order', { list: [{}], w: 'list' }],
+  ];
   const bad: [string, unknown][] = [
+    ['202 entries in a chain', { ...mine, chain: Array(202).fill({}) }], ['an empty list', { w: 'list', list: [] }], ['an empty list in `done`', { w: 'done', list: [] }], ['1,001 entries in a list', { w: 'list', list: Array(1001).fill({}) }],
+    ['a list with a text in it', { w: 'list', list: ['x'] }], ['no rows', { w: 'row', rows: [] }], ['a note without its signature', { w: 'done', note: without(note, 'signed') }], ['a note with a key of 31 bytes', { w: 'done', note: { ...note, them: zeros(31) } }],
+    ['a grant of 15 bytes', { w: 'done', grant: zeros(15) }], ['a grant with padding', { w: 'done', grant: `${zeros(16)}==` }], ['a number for a grant', { w: 'done', grant: 1 }],
+    ['a number in `told`', { w: 'gone', entry: {}, told: [1] }], ['a text in `words`', { w: 'gone', entry: {}, words: ['x'] }], ['an object for `rows`', { w: 'gone', entry: {}, rows: {} }], ['an empty chain in `mine`', { ...mine, chain: [] }],
     ['a word nobody knows', { w: 'hello' }], ['no name', {}], ['no JSON', '{'], ['`y` of 31 bytes', { w: 'point', y: zeros(31) }], ['no chain', { ...who, chain: [] }],
     ['a signature of 63 bytes', { ...who, sig: zeros(63) }], ['21 rows', { w: 'row', rows: Array(21).fill({}) }], ['a reason nobody knows', { w: 'no', why: 'late' }],
     ['an empty name', { w: 'done', name: '' }], ['81 letters of a name', { w: 'done', name: 'x'.repeat(81) }], ['null for a list', { w: 'done', list: null }], ['a list for a text', { w: 'text', msg: [] }],
@@ -265,6 +283,7 @@ function wordsOf() {
   return {
     good: words.map((word) => { const json = writeWord(word); must(readWord(json) !== undefined, word.w); return { json: fromUtf8(json), bytes: json.length }; }),
     bad: bad.map(([why, value]) => { const json = typeof value === 'string' ? value : JSON.stringify(value); must(!readWord(utf8(json)), why); return { why, json }; }),
+    ways: ways.map(([why, value]) => { const json = JSON.stringify(value); return { why, json, written: fromUtf8(writeWord(readWord(utf8(json))!)) }; }),
     cut: { json: fromUtf8(long), bytes: long.length, doc, pieces },
   };
 }
@@ -301,7 +320,7 @@ const SDP_TAKEN: Sdp[] = [
   ['an offer', 'offer', 1, sdpOf([HOST, REFLEXIVE, 'a=candidate:4 1 udp 2113937151 2001:db8::7 50000 typ host'])],
   ['an answer, its line ends without CR', 'answer', 1, sdpOf([HOST], { setup: 'active', end: '\n' })],
   ...['192.0.2.9', '198.51.100.9', '203.0.113.9'].map((ip): Sdp => [`relayed over ${ip} in try 2`, 'offer', 2, sdpOf([relayed(ip)])]),
-  ['16 candidates', 'offer', 1, sdpOf(hosts(16))],
+  ['16 candidates', 'offer', 1, sdpOf(hosts(16))], ['the fingerprint in small letters', 'offer', 1, sdpOf([HOST]).replace(/(?<=sha-256 ).*/, (print) => print.toLowerCase())],
 ];
 const SDP_REFUSED: Sdp[] = [
   ['17 candidates', 'offer', 1, sdpOf(hosts(17))], ['no candidate', 'offer', 1, sdpOf([])],
@@ -311,6 +330,7 @@ const SDP_REFUSED: Sdp[] = [
   ['the ufrag of another connection', 'offer', 1, sdpOf([HOST.replace('ufrag abcd', 'ufrag abce')])],
   ['an offer in place of an answer', 'answer', 1, sdpOf([HOST])], ['an answer in place of an offer', 'offer', 1, sdpOf([HOST], { setup: 'passive' })],
   ['a line nobody knows', 'offer', 1, sdpOf([HOST], { more: ['a=extmap:1 urn:x'] })], ['a line twice', 'offer', 1, sdpOf([HOST], { more: ['a=mid:0'] })],
+  ['a line of the session behind the medium', 'offer', 1, sdpOf([HOST], { more: ['a=msid-semantic:WMS *'] })], ['no line `c=`', 'offer', 1, sdpOf([HOST]).replace('c=IN IP4 0.0.0.0\r\n', '')],
   ['a second medium', 'offer', 1, sdpOf([HOST], { more: ['m=audio 9 UDP/TLS/RTP/SAVPF 111'] })],
 ];
 const sdpsOf = () => [[SDP_TAKEN, true], [SDP_REFUSED, false]].flatMap(([cases, taken]) => (cases as Sdp[]).map(([why, op, attempt, sdp]) => {
@@ -365,7 +385,7 @@ export const FIND_VECTORS = await vectorFile(import.meta.url, 'find-v1.json', as
   const [one, two] = [await deviceOf(1), await deviceOf(2)];
   const pair = await pairRoot(one.find.privateKey, one.pub, two.pub);
   return {
-    about: 'Fixed test values for meeting over public relays; nobody\'s keys. Made by find.ts, where each part is explained.', now: NOW,
+    about: headOf(import.meta.url), now: NOW,
     devices: await devicesOf(one, two), roots: await rootsOf(one, two), topics: await topicsOf(pair), order: await orderOf(await inboxPlace(one.pub)), seal: await sealOf(pair),
     messages: await messagesOf(pair), words: wordsOf(), places: placesOf(), sdp: sdpsOf(), ...await linksOf(one),
   };

@@ -135,13 +135,13 @@ export async function sealMessage(key: Key, json: Uint8Array, iv: Uint8Array): P
   return b64std(concat(iv, await sealWith(key, iv, pad(json))));
 }
 
-/** The JSON bytes in an event's content; undefined: another length, another key, or changed. What the filling holds is not looked at. */
+/** The JSON bytes in an event's content; undefined: another length or spelling, another key, or changed. What the filling holds is not looked at. */
 export async function openMessage(key: Key, content: unknown): Promise<Bytes | undefined> {
   if (typeof content !== 'string') return undefined;
   const size = SIZES[CHARS.indexOf(content.length)];
   if (size === undefined || !/^[A-Za-z0-9+/]+={0,2}$/.test(content)) return undefined;
   const all = fromB64std(content);
-  if (all.length !== IV + size + TAG) return undefined;
+  if (all.length !== IV + size + TAG || b64std(all) !== content) return undefined;
   const plain = await openWith(key, all.subarray(0, IV), all.subarray(IV));
   if (!plain) return undefined;
   const length = readU32(plain);

@@ -14,7 +14,9 @@
 //              `grant`   (company) what is sealed, the key it is sealed with, and its nonce
 // - wrong      words that must not be taken: `in` the ceremony, `word` in place of its own one, `no` the check that says so first.
 //              `sought` stands there when the asker looks for something else
-// - digits     other digits, and a point that gives nothing: `no` is `proof`, and `point` for the one that must be refused
+// - digits     `digits` on the asker's side and those of the ceremony on the taker's, all else as in `in`: `askerY` and `takerY` are what goes
+//              over, `takerProofSent` is the proof the taker sends for them, `takerProofExpected` the one the asker works out: `no` is
+//              `proof`. In the second one `takerY` is no point to work with: `no` is `point`, said to the other side like a wrong proof
 // Owns: the inputs and how they are run. Never: changes the code it runs.
 
 import { b64url, concat, fromB64url, fromUtf8, hex, utf8, type Bytes } from '../../src/shared/bytes.ts';
@@ -31,7 +33,7 @@ import type { Entry } from '../../src/shared/person/entries.ts';
 import { chainOf } from '../../src/shared/person/list.ts';
 import { longOf, personNumberOf } from '../../src/shared/person/proof.ts';
 import { add, key, open, remove, verify, type Key } from '../unit/person/people.ts';
-import { bytes, vectorFile } from './fixed.ts';
+import { bytes, headOf, vectorFile } from './fixed.ts';
 
 const must = (holds: boolean, what: string): void => { if (!holds) throw new Error(`the case is not what it says: ${what}`); };
 
@@ -166,10 +168,19 @@ async function plans(): Promise<Plan[]> {
   ];
 }
 
-type Ran = Awaited<ReturnType<typeof run>>;
+export type Ran = Awaited<ReturnType<typeof run>>;
+export const ceremonies = async () => await Promise.all((await plans()).map(run)) as [Ran, Ran, Ran];
 interface Bad { in: Want; why: string; no: Wrong; word: Word; sought?: { number: string } }
 
 /** Every reason of the three checks, in words that are right but for one thing; where two are wrong, the first check speaks. */
+/** What the reader of a word says to it: undefined, or the check that says no first. */
+export async function saidTo(ran: Ran[], where: Want, word: Word, sought?: Sought): Promise<Wrong | undefined> {
+  const { known, mine: own } = ran[(['device', 'person', 'company'] satisfies Want[]).indexOf(where)]!;
+  return word.w === 'who' ? checkWho(word, { ...known.on, sought: sought ?? known.soughtHere }, verify)
+    : word.w === 'mine' ? checkMine(word, { ...known.on, y: known.askerY, taker: known.taker, session: known.session }, verify)
+      : checkDone(word as Done, { want: where, taker: known.taker, me: own.key, ...(own.id ? { myId: own.id } : {}), join: known.join }, verify);
+}
+
 async function wrongOf([device, person, comp]: readonly [Ran, Ran, Ran]): Promise<Bad[]> {
   const stranger = key('stranger');
   const rows = (entries: readonly Entry[]) => entries as unknown as Who['chain'];
@@ -200,15 +211,14 @@ async function wrongOf([device, person, comp]: readonly [Ran, Ran, Ran]): Promis
     { in: 'device', why: 'the list does not hold the new device', no: 'list', word: { ...device.done, list: rows(mine) } },
     { in: 'device', why: 'the new device stands there from another pairing', no: 'list', word: { ...device.done, list: rows(list2) } },
     { in: 'device', why: 'the taker has been removed', no: 'list', word: { ...device.done, list: rows([...list, remove(root, first, [pc], [phone])]) } },
+    { in: 'device', why: 'the answer says nothing about the PC', no: 'dev', word: { ...device.done, dev: undefined } },
+    { in: 'company', why: 'the answer says nothing about the PC', no: 'dev', word: { ...comp.done, dev: undefined } },
     { in: 'person', why: 'the two persons are the wrong way round', no: 'note', word: { ...person.done, note: { ...note, me: note.them, them: note.me } } },
     { in: 'person', why: 'the note is signed by another device', no: 'note', word: { ...person.done, note: { ...note, by: stranger.pub, signed: stranger.sign(friendText(note.me, note.them, stranger.pub)) } } },
     { in: 'company', why: 'no grant', no: 'grant', word: { ...comp.done, grant: undefined } },
   ];
   for (const { in: where, why, no, word, sought } of bad) {
-    const { known, mine: own } = { device, person, company: comp }[where];
-    const said = word.w === 'who' ? await checkWho(word, { ...known.on, sought: sought ?? known.soughtHere }, verify)
-      : word.w === 'mine' ? checkMine(word, { ...known.on, y: known.askerY, taker: known.taker, session: known.session }, verify)
-        : checkDone(word as Done, { want: where, taker: known.taker, me: own.key, ...(own.id ? { myId: own.id } : {}), join: known.join }, verify);
+    const said = await saidTo([device, person, comp], where, word, sought);
     must(said === no, `${why}: ${said}`);
     must(readWord(writeWord(word)) !== undefined, `${why}: it has the form of a word`);
   }
@@ -222,20 +232,21 @@ async function digitsOf({ known }: Ran) {
   const scalar = await x25519FromSeed(bytes('device asker scalar', 32));
   const askerY = await pointOf(secret, known.talk, scalar);
   const wrong = await concludeOf(known.talk, scalar, askerY, fromB64url(known.takerY), 'asker', known.taker);
-  must(!proofHolds(wrong.takerProof, b64url(known.session.takerProof)), 'other digits, another proof');
+  const sent = await concludeOf(known.talk, await x25519FromSeed(bytes('device taker scalar', 32)), askerY, fromB64url(known.takerY), 'taker', known.taker);
+  must(!proofHolds(wrong.takerProof, b64url(sent.takerProof)), 'other digits, another proof');
   const none = new Uint8Array(32);
   must(await concludeOf(known.talk, scalar, askerY, none, 'asker', known.taker).then(() => false, () => true), 'a point of zeros');
   return [
-    { in: 'device', digits: '4072', askerY: hex(askerY), takerY: hex(fromB64url(known.takerY)), takerProofExpected: hex(wrong.takerProof), takerProofSent: hex(known.session.takerProof), no: 'proof' },
+    { in: 'device', digits: '4072', askerY: hex(askerY), takerY: hex(fromB64url(known.takerY)), takerProofExpected: hex(wrong.takerProof), takerProofSent: hex(sent.takerProof), no: 'proof' },
     { in: 'device', digits: '4072', askerY: hex(askerY), takerY: hex(none), no: 'point' },
   ];
 }
 
 export const PAIRING_VECTORS = await vectorFile(import.meta.url, 'proof-v2.json', async () => {
-  const ran = await Promise.all((await plans()).map(run)) as [Ran, Ran, Ran];
+  const ran = await ceremonies();
   const keys = [root, first, pc, phone, friendRoot, friend, company, desk, guest, key('stranger')];
   return {
-    about: 'Written by test/link-vectors/pairing.ts, which says what each part is. Bytes are hex unless they stand in a message, a word or a signed text.',
+    about: headOf(import.meta.url),
     keys: keys.map(({ name, seed, pub }) => ({ name, seed: hex(seed), pub })),
     ceremonies: ran.map(({ shown }) => shown),
     wrong: await wrongOf(ran),

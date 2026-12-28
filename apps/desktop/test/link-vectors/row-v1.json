@@ -1,5 +1,14 @@
 {
-  "about": "Written by test/link-vectors/row.ts, which says what each part is.",
+  "about": [
+    "Rows a device shows with its first knock, and whether the reader takes it (28.12.2026). `node test/link-vectors/row.ts` writes",
+    "row-v1.json, read by test/unit/link/row.test.ts and by the apps for Android and iPhone.",
+    "- keys     the Ed25519 keys by name: seed (hex) and public key (base64url)",
+    "- company  `list` the reader's list (`me`: the reader's own user, `out`: keys taken out); then the cases: `key` that of the device",
+    "           that knocked, `rows` what it shows, and either `takes`, the keys that are stored, in this order, or `no`, the reason",
+    "- own      My ID: `held` the reader's list, the cases with `in`, the devices that are in afterwards",
+    "- friend   `held` as in `own`; `friend` is the R that is taken",
+    "Only yes or no has to be alike everywhere; the reasons help to find a mistake."
+  ],
   "keys": [
     {
       "name": "boss pc",
