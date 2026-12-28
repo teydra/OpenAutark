@@ -11,6 +11,7 @@ one after it names what came since its last beta, for who skips the betas reads 
 - On a phone, opening a saved picture or document above the chat now leaves the messages in place while the phone reads the file. Nothing to repair.
 - Hey Autark: “Call Hanna's brother” or “Tell Hanna Smith …” could ring or write to the Hanna you know, also as an answer to “Send it to whom?”. It no longer does that without asking. “Tell Hanna the key is outside, but don't send it yet” and “Call Hanna, but not yet” stay as a draft. If “don't send it” may be part of the message, it asks. Tested with replayed text, not live speech. Not tried on a real phone yet. Nothing to repair.
 - When a Codex plan changes its sign-in folder, new work uses the new folder right away. Work still finishing in the old one no longer changes the plan’s remaining allowance. Nothing to repair.
+- In Meetings the plus in the header is gone. “New call” now stands in the page, below the meetings with “Create meeting”. Nothing to repair.
 
 ## 0.3.77-beta.2
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
@@ -23,7 +24,6 @@ one after it names what came since its last beta, for who skips the betas reads 
 - When two PCs gave different devices the same number, one device could be missing on one PC. Update both PCs and compare Settings › Devices. If a device is missing, keep the PC that lists it online and restart Autark on the other PC. Check the list again after the PCs reconnect.
 
 ## 0.3.77-beta.1
-- In Meetings the plus in the header is gone. “New call” now stands in the page, below the meetings with “Create meeting”. Nothing to repair.
 - On the same Wi-Fi the iPhone app now tries a known PC directly, even if the meeting server is slow, is off or does not list the PC. This also works after restarting the app if it has kept a reachable address for the PC. Once the chat is connected directly, the daily meeting server limit no longer shows for that connection. First pairing still needs the meeting server. Nothing to repair. If a paired iPhone cannot reach its PC at home, check that Autark may use the local network in Settings > Privacy & Security > Local Network.
 - On Android, a company that runs on the phone itself can open as soon as it starts, without waiting for the meeting server. If you add or remove a PC while the phone reconnects, it now tells the server about the change straight away. Nothing to repair.
 - If Autark on your computer is too old to check the chat, a new message from the Android bubble waits and goes out automatically after you update the computer. Tasks can still go through. Messages already held for review stay there: check the chat before sending those yourself.
