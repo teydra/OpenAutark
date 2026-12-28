@@ -86,7 +86,6 @@
 .work-faces > .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
 .work-faces > .avatar + .avatar { margin-left: -4px; }
 .work-rest-words { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.work-rest[aria-expanded=true] { padding-left: 48px; }
 
 /* pictures: they start under the words and run to the panel's edge */
 .work-picture { box-sizing: border-box; padding: 2px 14px 12px 48px; font-size: calc(12px * var(--ui-text, 1)); line-height: calc(16px * var(--ui-text, 1)); }
