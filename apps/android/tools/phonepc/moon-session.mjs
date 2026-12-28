@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
@@ -153,6 +153,7 @@ async function main() {
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
   let inPhone; // the methods of the phone's own runtime, with --here
+  const keepPhoneLog = async () => writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/home/.autark/logs/runtime.log`, 10_000));
   const line = new PhoneSound();
   cleanup.push(() => line.close());
 
@@ -189,8 +190,13 @@ async function main() {
     await phone.isOn(600_000);
     await until(() => pc.phonePc(), (d) => d?.status === 'online', "the phone's own runtime online in the company", 120_000);
     inPhone = await phone.rpc(0);
-    // the key came over from the PC; for a key this only looks whether a model can work, it starts nothing
-    await until(() => inPhone('moonwalk.warm'), (said) => said?.ready === true, 'an account that can work in the phone', 180_000);
+    // moonwalk.* is the person's there, never a script's: so this reads what the runtime's own choice of a model rests on (ask-seats.ts)
+    await until(async () => ({
+      accounts: (await inPhone('accounts.list')).map((one) => [one.provider, one.label, one.state, one.enabled]),
+      worker: (await inPhone('models.list')).filter((one) => one.provider === 'anthropic' && /^claude-sonnet-5-6/.test(one.model)).map((one) => [one.id, one.available]),
+      paid: (await inPhone('settings.get')).routing?.allowPaidFallback,
+    }), (said) => said?.paid === true && said.accounts.some(([provider, , state]) => provider === 'anthropic' && state === 'ok') && said.worker.some(([, available]) => available !== false),
+    'an account that can work in the phone', 180_000).catch(async (error) => { await keepPhoneLog().catch(() => undefined); throw error; });
     await until(() => inPhone('devices.list'), (list) => list.some?.((d) => d.self && d.caps?.appPhones?.length === 1), "the phone's screen at its own runtime", 120_000);
     fact("The phone's own runtime is on, has a usable account and holds the phone's screen.");
     await phone.home();
@@ -201,7 +207,8 @@ async function main() {
     const front = () => look(FRONT, 10_000), inShop = (text) => text.includes(SHOP);
     const pill = () => phone.tell('moon-line', {}, () => true, 6000);
     const says = (text) => (s) => typeof s === 'string' && s.includes(text);
-    const jobs = async () => (await (HERE ? inPhone : pc.call)('moonwalk.state')).jobs;
+    // with --here: what the phone's own runtime told the app about its jobs, read in the app
+    const jobs = async () => HERE ? JSON.parse(await phone.tell('moon-jobs')).here : (await pc.call('moonwalk.state')).jobs;
     const onPc = async () => (await pc.call('moonwalk.state')).jobs;
     const phoneLog = async () => (await look(`cat ${PRIVATE}/home/.autark/logs/runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
     const presses = async () => ((await look('logcat -d -v brief -s PROBE:I')).match(/shop .+/g) ?? []).map((one) => one.trim()).filter((one) => !['shop create', 'shop touch'].includes(one));
@@ -292,6 +299,7 @@ async function main() {
       throw error;
     } finally {
       watching = false; freeTea(); freeCoffee();
+      if (HERE) await keepPhoneLog().catch((error) => log(`no log of the phone's runtime: ${error.message}`));
       await watched?.catch(() => undefined);
       await look('pkill -INT -x screenrecord', 10_000).catch(() => undefined);
       await film.catch(() => undefined);

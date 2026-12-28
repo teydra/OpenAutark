@@ -11,6 +11,7 @@ import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.DotCall;
+import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -56,6 +57,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
             case "moon-line": said(no, moonLine()); return;
+            case "moon-jobs": said(no, moonJobs()); return;
             case "bubble-call": said(no, bubbleCall()); return;
             case "bubble-early": early(no); return;
             case "bubble-end": said(no, bubbleEnd()); return;
@@ -75,6 +77,19 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             int[] at = new int[2];
             end.getLocationOnScreen(at);
             return (at[0] + end.getWidth() / 2) + " " + (at[1] + end.getHeight() / 2) + " " + line.getText();
+        } catch (ReflectiveOperationException error) { return "failed: " + error; }
+    }
+
+    /** The Moonwalk jobs as each runtime told the app last (MoonWay): `here` the one inside this phone, `pc` the linked PC. Only reads. */
+    private static String moonJobs() {
+        try {
+            UseLink link = UseLink.linked();
+            if (link == null) return "failed: no link";
+            Object way = own(link, "moon").get(link);
+            synchronized (way) {
+                Object here = own(way, "phone").get(way), pc = own(way, "pc").get(way);
+                return Json.write(Json.map("here", own(here, "jobs").get(here), "pc", own(pc, "jobs").get(pc)));
+            }
         } catch (ReflectiveOperationException error) { return "failed: " + error; }
     }
 
