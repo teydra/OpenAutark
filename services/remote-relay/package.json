@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\"",
     "check": "node ../../apps/desktop/node_modules/typescript/bin/tsc -p tsconfig.json"
   },
   "dependencies": {

@@ -25,7 +25,7 @@ and others can join with their own view. A device means a computer or a phone.
   Adding a user alone creates no company. With **New company** the app continues to company setup once the user is
   ready; a linked user needs their own name, not the device's name. Only the Android app from the website hosts a company
   itself. In the app from Google Play and on the iPhone, a PC of that same user creates it, and it opens on the phone:
-  the PC must be on, with Autark open and up to date. On the iPhone it is **+**, then **New company**, for the user
+  the PC is on, with Autark open and up to date. On the iPhone it is **+**, then **New company**, for the user
   whose company is open.
 - **I work on their other computer.** The files are on the other one? I go there. Try: "What is in the Downloads folder
   on my other computer?" I: `devices.list`, then the tool with `device`. Needs: a second computer that is on.
