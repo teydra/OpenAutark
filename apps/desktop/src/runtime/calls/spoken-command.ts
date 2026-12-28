@@ -38,12 +38,12 @@ import { dayZone } from '../day/clock.ts';
 import { othersRead } from '../tasks/thread.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
 import { bareOrder, beforeOrders, onlyReply, orderAlone, closes, tasksAtEnd, reportedEnding, type AskClosing, type Closing } from './spoken-closing.ts';
-import { callsLater, inContext, moreOnCall, newMessage, reported } from './spoken-context.ts';
+import { callsLater, inContext, moreOnCall, newMessage, reported, rungFirst } from './spoken-context.ts';
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
 
@@ -241,7 +241,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (!reading || !(reading.want === 'tell' || reading.want === 'add') || reading.place?.kind === 'task') return undefined;
     const heard = heardNames(plain(text), all).map((hit) => hit.target);
     const whom = reading.place ? all.filter((one) => one.id === reading.place?.id) : heard.length ? heard : all.filter((one) => unwritten(one, all, text)); // "do Thomasa"
-    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) }));
+    const found = whom.map((one) => ({ target: one, held: unwritten(one, all, text) ?? unwritten(one, all, withCall(text, reading.called)) }));
     const { target, held } = found.find((one) => one.held && one.held.among.length > 1) ?? found[0] ?? {};
     if (!target || !held || found.some((one) => !one.held)) return undefined;
     if (!held.whom || input.amid || !(short || input.final || held.among.length > 1)) return {};
@@ -369,6 +369,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     if (input.draft || input.amid || reading.at !== undefined || reading.want !== 'task' || !moonwalk(words)) return rest;
     return sure && (input.final || reading.done) ? { ...placed('note', words, reading), tasks: true } : goesOn(reading);
   }
+  const first = /^(task|note|stop)$/.test(reading.want) && reading.at === undefined && input.places && !input.amid && (input.final || reading.done) ? rungFirst(words, all, reading.want === 'stop') : [];
+  if (first.length) return ask(kindOf(first[0], 'call'), first, words); // a question costs a yes, a silent note costs the call
   switch (reading.want) {
     case 'call':
     case 'join': {
@@ -388,8 +390,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
       return ask('tell', [reading.place, ...(others.length ? others : reading.second ? [reading.second] : [])], words);
     }
     case 'add':
-    case 'note':
-      return placed('note', words, reading);
+    case 'note': return placed('note', words, reading);
     case 'task':
       return whole.length <= TASK_WORDS && reading.sure >= VERY_SURE ? placed('note', words, reading) : goesOn(reading);
     case 'stop': // a longer dictation is not gone on the model's word: it goes back, and the phone keeps it as a draft
@@ -399,8 +400,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
       const request = sure ? nearlyEnded(words) : undefined;
       return request ? sending(request, await read(request, true)) : rest;
     }
-    default: // talk near the phone, or the sentence goes on
-      return rest;
+    default: return rest; // talk near the phone, or the sentence goes on
   }
 }
 

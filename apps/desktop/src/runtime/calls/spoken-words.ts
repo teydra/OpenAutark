@@ -167,6 +167,12 @@ export function withoutWakeName(words: string, called = ''): string {
   return plain(rest).length && plain(called).join('').length < NAME_LETTERS ? words : rest;
 }
 
+/** "call" at the start of the words or at the end of the bent name, however it was heard. Not "cool": people say that before a name. */
+const CALT = '[ck](?:a|o|oa|au)l(?:l(?:e?d|s|ing)?|[dt]e?)';
+const CALT_FIRST = new RegExp(`^\\P{L}*${CALT}[\\s,]+`, 'iu'), CALT_LAST = new RegExp(`(?:^|\\P{L})${CALT}\\P{L}*$`, 'iu');
+/** `text` with the "call" that went with the bent name (`called`) or stands right behind it: "Heyaar kalt, Thomas Snow wei klar." was "call Thomas, no, wait, Clara", and Thomas got the rest as a message (28.12.2026). Only a reason to ask back: nobody is rung for it. Without a bent name the words stay: "Clara called, Thomas, she needs the key." */
+export const withCall = (text: string, called = ''): string => (!called ? text : CALT_LAST.test(called) ? `call ${withoutWakeName(text, called)}` : text.replace(CALT_FIRST, 'call '));
+
 /** How a word sounds, German or English, roughly: the same for the spellings a recognizer mixes up. */
 export function soundOf(word: string): string {
   return plain(word).join('')
@@ -325,6 +331,14 @@ export function givenUp(piece: string, said = plain(piece)): boolean {
   const no = (word: string) => NO_ABROAD.test(word) || (ahead && word === 'no');
   return LETS_BE.test(said.join(' ')) || (said.some(no) && said.every((word) => no(word) || AH.test(word) || AH_ABROAD.test(word)) && !/\?\s*$/.test(piece));
 }
+
+/** A remark behind an order to call that asks for nothing and says nothing against it: "There is no hurry.", "Der wartet schon." A noun is written large, so "Die Fliesen
+ * bestellen." is none. "No, it's fine." and "Das kann warten." let it be. */
+const ASIDE = /^(?:(?:there|it|this|that|he|she|they)(?:['’](?:s|re)| (?:is|are|has|knows|expects|wants|needs|waits))|no (?:rush|hurry)|(?:es|er|sie|der|die|das) (?:(?!(?:mit|seit) )\p{Ll}+t|weiß|will|kann|soll|muss)|keine Eile|eilt nicht)(?!\p{L})/u;
+const AGAINST = /(?<!\p{L})(?:wrong|falsch|enough|reicht|passt|gut|egal|fine|ok(?:ay)?|all ?right|wait|warten|(?:not|nicht)(?! (?:so )?(?:urgent|eilig|dringend))(?<![Ee]ilt nicht))(?!\p{L})/u;
+export const aside = (piece = ''): boolean => { const said = piece.trim(); return ASIDE.test(said.charAt(0).toLowerCase() + said.slice(1)) && !AGAINST.test(said); };
+/** An aside that even behind a "No," speaks for the call. "No, there is no hurry." and "No, she is asleep." speak against it. */
+export const reasonToCall = (piece = ''): boolean => aside(piece) && /(?<!\p{L})(?:wait(?:ing|s)|expect(?:s|ing)|(?:er)?wartet|geht um|about(?! to)|eilt(?! nicht)|(?<!(?:not|nicht) (?:so )?)(?:urgent|dringend))(?!\p{L})/u.test(piece);
 
 /** Judge an order without a pure cancellation. With anything else beside it, keep the whole draft (undefined):
  * Even "Buy milk." matters, whether it comes before the call or after "No, never mind." */
