@@ -14,6 +14,7 @@ import '../../../shared/api/methods-phone.ts';
 import { type PhonePc } from '../../../shared/api/methods-phone.ts';
 import { LINE_TEXT_MAX } from '../../../shared/model/task-center.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { heldDevice } from '../../company/rules.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
@@ -54,7 +55,7 @@ function appOf(ctx: HandlerContext, others: boolean): DeviceRecord & { publicKey
 export function myPcs(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>): PhonePc[] {
   const me = s.numbers?.self()?.user;
   const another = (record: DeviceRecord) => { const user = s.numbers?.deviceByRef(record.id)?.user; return me !== undefined && user !== undefined && user !== me; };
-  const own = (record: DeviceRecord) => !another(record) && ownRow(s.db, record.id) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
+  const own = (record: DeviceRecord) => !another(record) && ownRow(s.db, record.id) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey) && !(s.numbers?.held && heldDevice(s.numbers, record.publicKey));
   return new DevicesRepo(s.db).list({ kinds: ['pc'] }).filter(own)
     .sort((a, b) => Number(b.self) - Number(a.self))
     .slice(0, 16)

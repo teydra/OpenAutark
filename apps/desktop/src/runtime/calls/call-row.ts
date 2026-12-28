@@ -3,6 +3,8 @@
 // Owns: these functions. Never: keeps state or decides who is in a call.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import type { Member, OpenCall } from './call-members.ts';
+import { syncedId } from '../numbers/index.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
 import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
@@ -15,6 +17,24 @@ import type { RuntimeServices } from '../contracts.ts';
 import { hungUp, isOver, stayed, stayIn } from './stay.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+
+/** Create the row here. Without a local device this PC writes for a linked member: the holder is out from the
+ * first write, so no local person or microphone is announced. Every real leg, including a later local one, joins. */
+export function startRow(s: RuntimeServices, conversationId: string, member: (id: string, device: CallDevice, signal?: AbortSignal) => Member, local?: CallDevice, signal?: AbortSignal): OpenCall {
+  const device = local ?? { key: 'meeting', name: 'Meeting' };
+  const now = s.clock.now(), id = syncedId(s.db, 'call', now), text = local ? `Call from ${local.name}` : 'Meeting started';
+  const pc = thisPc(s);
+  const leg = { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}) };
+  const record: CallRecord = {
+    id, ...leg, startedAt: now, lines: [],
+    ...(local ? personHere(s) : { holderOut: true as const }),
+    ...(local?.personId ? { personId: local.personId } : {}),
+    ...(local?.signs ? { signs: callHolder(leg) } : {}),
+    ...(local?.stay ? { stays: { [callHolder(leg)]: local.stay } } : {}),
+  };
+  const row = s.chats.send({ conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
+  return { id, rowId: row.id, conversationId, seq: row.seq, holder: member(id, device, signal), joined: [] };
+}
 
 /** The open call a line goes into: its id, its row (and the row's seq) in its chat, and the device that holds it. */
 export interface LineCall { id: string; rowId: string; conversationId: string; seq: number; holder: { device: CallDevice } }

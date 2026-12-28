@@ -8,6 +8,7 @@ import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, LEGS_PER_PC, sendSignal, servePeer, takesPart, PEER_METHOD } from '../../../src/runtime/calls/call-peer.ts';
 import { PICTURE_LEG } from '../../../src/shared/model/picture-leg.ts';
 import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
+import { liveForDevice } from '../../../src/runtime/rpc/ring-device.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { agent, harness } from '../chat/harness.ts';
 /** Every local leg counts as live (CallLog.live); S1's own test passes the real log. */
@@ -105,6 +106,15 @@ test('a live invite-only meeting drops every device of a former member even with
   assert.equal(peers().audio, false);
 });
 
+test('the PC holding the call takes a former member out of it: their PC cannot tell that any more', () => {
+  const h = setup(false, true);
+  const joined = () => callRecord(h.chats.messages(h.chat.id, { limit: 50 }).find(m => callRecord(m)?.id === h.id)!)!.joined?.map(leg => leg.participant) ?? [];
+  h.chats.setMembers(h.chat.id, { remove: ['ag_cleo'] }, HUMAN_ID);
+  assert.equal(joined().length, 3, 'another change of members moves nobody');
+  h.chats.setMembers(h.chat.id, { remove: ['per_ben'] }, HUMAN_ID);
+  assert.deepEqual(joined(), ['device:phone']);
+});
+
 test('a signal stops once either side lost an invite-only meeting or it was archived', () => {
   for (const close of [(h: ReturnType<typeof setup>) => h.chats.setMembers(h.chat.id, { remove: [HUMAN_ID] }, HUMAN_ID), (h: ReturnType<typeof setup>) => h.chats.archive(h.chat.id)]) {
     const h = setup(false, true);
@@ -169,4 +179,14 @@ test('S2/S4: one linked PC adds at most LEGS_PER_PC legs; the audio port is neve
   assert.deepEqual(servePeer(h.s, { ...note('tab1'), left: true }, 'dev_ben', LIVE), { ok: true }, 'leaving is never capped');
   h.setJoined([h.local, h.remotePc, { participant: `device:${AUDIO_PORT_LEG}`, name: 'Audio Port', pc: 'dev_ava' }]);
   assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', LIVE).peers.map(p => p.id).sort(), ['dev_ava/device:pc', 'dev_ben/device:pc']);
+});
+
+test('the call of an invite-only meeting is not listed for a person who is no longer in it, though this PC keeps the chat', () => {
+  const h = setup(true, true);
+  const call = { callId: h.id, rowId: 'row', conversationId: h.chat.id, state: 'running' as const };
+  const person = { kind: 'owner' as const, person: true as const };
+  assert.deepEqual(liveForDevice(h.s, person, [call]), [call]);
+  h.db.run('UPDATE members SET left_at = 1 WHERE conversation_id = ? AND member_id = ?', [h.chat.id, HUMAN_ID]);
+  assert.deepEqual(liveForDevice(h.s, person, [call]), []);
+  assert.deepEqual(liveForDevice(h.s, { kind: 'owner', agentId: 'ag_cleo' }, [call]), [call], 'an agent view is decided elsewhere');
 });

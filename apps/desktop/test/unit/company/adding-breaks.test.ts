@@ -27,7 +27,7 @@ import { defaultSettings, systemEnvironment } from '../../../src/runtime/setting
 import { pcOf } from '../../../src/runtime/settings/read.ts';
 import { settingsText } from '../../../src/runtime/settings/schema-text.ts';
 import { fakeHost, recordingBus, silentLog } from '../devices/fakes.ts';
-import { acceptOn, World, settle, type On, type Dev } from './rig.ts';
+import { acceptOn, World, settle, stopAll, type On, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
 const [ALPHA, BETA, GAMMA] = ['http://10.0.0.1:47812', 'http://10.0.0.2:47812', 'http://10.0.0.3:47812'];
@@ -508,6 +508,6 @@ for (const cut of ['key', 'lists', 'first address', 'last address', 'row', 'setu
         dev.mesh.close();
         await settle();
       }
-    } finally { db.close(); }
+    } finally { stopAll(); db.close(); } // as the app ends: first the company, then its database
   });
 }

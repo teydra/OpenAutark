@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import { createECDH } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { VapidKeys } from '../../../src/runtime/pwa/vapid.ts';
 import { heldKeys, heldSubs, ownerHeld, pushTo } from '../../../src/runtime/pwa/held.ts';
 import { fakeHost } from './fakes.ts';
@@ -53,6 +54,11 @@ test('a PC\'s push subscriptions and their key reach my other PC, which pushes t
 
   const sent: string[] = [];
   const fetch = async (_url: string, init: { headers: Record<string, string> }) => { sent.push(init.headers.Authorization); return { ok: true, status: 201 }; };
+  setHolds(b.numbers, new Map([[PHONE.key, { ref: PHONE.ref }]]));
+  const targets = ownerHeld(b.h.services, heldSubs(b.h.db));
+  assert.deepEqual(targets.map((sub) => sub.endpoint.slice(-1)), ['1'], 'only the browser while the phone is on hold');
+  assert.equal(heldSubs(b.h.db).length, 2, 'the subscription stays here');
+  setHolds(b.numbers, new Map()); // Keep
   const delivered = await pushTo(b.h.services as never, ownerHeld(b.h.services, heldSubs(b.h.db)), { title: 'hi' }, { fetch });
   assert.equal(delivered, 2, 'B pushes to A\'s phones itself');
   assert.ok(sent.every((header) => header.endsWith(`k=${vapid.publicKey}`)), 'signed with the key they were made under');

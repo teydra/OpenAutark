@@ -101,7 +101,7 @@ export function registerShellNotices(): () => void {
   const off = [
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
-    registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
+    registerCallNotices({ answer: answerCall, talking, leave: hangUp }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
     watchSeen(liveCalls, talking),
     registerNotice(guestNotices),

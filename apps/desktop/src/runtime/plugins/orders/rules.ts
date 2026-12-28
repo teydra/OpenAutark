@@ -25,7 +25,7 @@ import {
 
 /** A PC of the company and whose it is. */
 export interface Side { device: DeviceEntry; user: UserEntry }
-export type Known = Pick<Numbers, 'user' | 'userOf' | 'deviceByKey'>;
+export type Known = Pick<Numbers, 'user' | 'userOf' | 'deviceByKey' | 'held'>;
 
 /** `later`: a person or a PC it names is not known here yet, or not as a CEO yet, so it is asked for again. */
 export type Passes = 'yes' | 'no' | 'later';
@@ -103,7 +103,7 @@ export function decide(order: Order, passer: string | undefined, { self, secure 
   const brought = passer === undefined ? self.user : personOr(known.userOf(passer));
   const device = known.deviceByKey(order.device);
   if (orderer === 'no' || brought === 'no') return { do: 'end' };
-  if (orderer === 'later' || brought === 'later' || !device) return { do: 'wait' };
+  if (orderer === 'later' || brought === 'later' || !device || known.held?.(device)) return { do: 'wait' };
   if (device.removedAt !== undefined || device.user !== orderer.n) return { do: 'end' }; // that PC was taken out or given away since
   const own = same(orderer, self.user);
   if (!same(brought, self.user) && (own || !isCeo(brought))) return { do: 'end' }; // my own order never comes over somebody else
