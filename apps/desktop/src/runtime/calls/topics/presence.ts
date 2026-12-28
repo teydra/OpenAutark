@@ -7,17 +7,13 @@ import type { RoomCandidate } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
+import { fromEmployer } from '../../devices/sync/employee.ts';
 import { linkOf } from '../../devices/sync/home.ts';
 import { callRecordOf, ownerPersonId, personOfPc, thisPc } from '../call-row.ts';
 import { callLogOf, ringsOf } from '../wiring.ts';
 import { confirmAt, joined, seated, type Check, type Proof } from './presence-peer.ts';
+import { employerPresence, type Room } from './presence-seat.ts';
 import { roomRoster } from './roster.ts';
-
-interface Room {
-  conversationId: string;
-  callId: string;
-  people: Omit<RoomCandidate, 'role'>[];
-}
 
 interface Peer { pc: string; id: string; joined: boolean }
 interface Snapshot {
@@ -80,11 +76,14 @@ export function roomPresence(s: RuntimeServices, agentId: string): Room[] {
 }
 
 /** Only an explicit lookup asks another PC. No synced row proves a live seat
- * by itself. After the wait, re-read access, holder, devices and local seats. */
+ * by itself. After the wait, re-read access, holder, devices and local seats.
+ * A company agent moved to a member's PC hears it from the company; asking in
+ * a room (onlyCallId) stays with the PC that holds the call. */
 export async function confirmedPresence(s: RuntimeServices, agentId: string, signal?: AbortSignal, onlyCallId?: string): Promise<Room[]> {
   const stay = whileHere(s.db);
   const stop = signal ? AbortSignal.any([signal, stay]) : stay;
   if (stop.aborted) return [];
+  if (fromEmployer(s.db, agentId, true)) return onlyCallId === undefined ? employerPresence(s, agentId, stop) : [];
   const checks = (ringsOf(s)?.running() ?? []).flatMap(({ conversationId, callId }) => {
     if (onlyCallId !== undefined && callId !== onlyCallId) return [];
     const view = snapshot(s, { conversationId, callId, viewer: agentId });

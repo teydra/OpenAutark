@@ -214,16 +214,20 @@ export function meetingFromEmployer(db: Db, conversationId: string): string | un
   return pc && !ownRoom(db, conversationId) && !ledHere(db, pc) ? pc : undefined;
 }
 
+/** The company PC an agent here came from while this person is only a member there (fromEmployer); undefined for an agent of this company. */
+export function agentFromEmployer(db: Db, agentId: string): string | undefined {
+  const origin = cameFrom(db, `agents/${agentId}`);
+  return origin !== undefined && !ledHere(db, origin) ? origin : undefined;
+}
+
 /**
  * 21.11.2026: on an employee's PC (and their other PCs), an agent of the company they work for: it came from there. It
  * runs only on the company's PCs – never here, and a wake for it here is void (the company delivers the person's line).
  * 25.12.2026: no longer once the person is a CEO of that company. The mark stays and counts again if they become a member.
  */
 export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
-  try {
-    const origin = cameFrom(db, `agents/${agentId}`);
-    return origin !== undefined && !ledHere(db, origin);
-  } catch (error) { if (strict) throw error; return false; }
+  try { return agentFromEmployer(db, agentId) !== undefined; }
+  catch (error) { if (strict) throw error; return false; }
 }
 
 /** A to-do of the person's own on their PC that their company sees too: open and shared. */
