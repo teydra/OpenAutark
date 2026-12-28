@@ -186,10 +186,10 @@ export function phonePcMayGo(open: boolean): boolean {
 /** `company` lives on this phone: before it is deleted the app itself asks, and says whether there is another copy. */
 export const phonePcOwns = (company: string): boolean => phonePc.value?.own === company;
 
-/** The question before it goes. `stays`: its entry in the devices list will still be there, because nobody here can remove it. */
-export function phonePcGoodbye(stays: boolean): { title: string; body: string } {
+/** The question before it goes. `stays`: its entry in the devices list will still be there – nobody here may remove it ('ceo'), or no PC answers to be told (28.12.2026: it stood there and nothing said why). */
+export function phonePcGoodbye(stays?: 'ceo' | 'away'): { title: string; body: string } {
   return {
     title: 'Remove it from this phone?',
-    body: `Its Linux and every file agents kept in it are deleted.${stays ? ' Its entry under Devices stays until a CEO removes it there.' : ' It leaves this company.'}`,
+    body: `Its Linux and every file agents kept in it are deleted.${stays === 'ceo' ? ' Its entry under Devices stays until a CEO removes it there.' : stays === 'away' ? ' No PC answers now, so its entry under Devices stays until you remove it there.' : ' It leaves this company.'}`,
   };
 }

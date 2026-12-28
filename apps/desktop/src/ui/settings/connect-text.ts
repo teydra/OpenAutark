@@ -295,7 +295,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   const connected: DeviceState = { dot: 'online', text: `Connected now${behind}` };
   if (device.self) return { dot: 'online', text: 'Connected now' };
   if (device.held) return { dot: 'offline', text: `On hold since ${device.held.of ?? 'another device'} was removed` };
-  if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
+  if (page.here) return page.open === false ? { dot: 'offline', text: 'No PC is answering' } : connected; // 28.12.2026: the device itself is fine
   if (device.kind !== 'pc') {
     const seen = contactAt(device);
     // its live link says it (via), never the stored status: a phone that was paired and never linked keeps 'online' there; a kept list knows nothing of now

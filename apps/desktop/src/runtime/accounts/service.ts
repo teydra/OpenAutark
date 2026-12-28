@@ -316,6 +316,8 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Signs out through the CLI (Codex, Claude Code), or without it here (sign-in.ts); ACP plans have none Workforce could start. A home of its own is the
    * login's on this PC, so this signs it out for every company using it; it stays signed out: no login from a linked PC comes back.
    * One another person may run too, or that may be another plan's, stays signed in: only this company's account leaves it, for a home of its own.
+   * 28.12.2026: the row keeps its address and tier. Without them a nameless "Sign-in needed" stayed behind, on the person's other PCs too (both
+   * travel), and a Remove after it was not kept for all of them (removed-logins.ts note).
    */
   async logout(id: string): Promise<void> {
     let account = this.require(id);
@@ -325,7 +327,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.homes.isAnothers(account)) account = await this.homes.leave(account);
       else if (await this.signIns.logout(account) === 'window') return;
       signedOut.mark(this.deps.db, account, this.now());
-      this.save({ ...this.require(id), state: 'needs_login', limits: undefined, email: undefined, plan: undefined });
+      this.save({ ...this.require(id), state: 'needs_login', limits: undefined });
     } finally { this.signingOut.delete(id); }
   }
 
