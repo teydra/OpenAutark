@@ -43,7 +43,7 @@ export interface MoonwalkEnd {
   ms: number;
   /** The models' price, when it is known. */
   dollars?: number;
-  /** The person used the page themselves, so the job let go of it: it can go on from there. */
+  /** The person took the page or the phone themselves, so the job let go of it: it can go on from there. */
   yours?: boolean;
 }
 
@@ -58,6 +58,8 @@ export interface MoonwalkJob {
   tab?: string;
   /** The phone it works on, by the name people know it by. Such a job is in no browser. */
   phone?: string;
+  /** The person's own job on a phone: that phone's id, the only one where it can go on. */
+  device?: string;
   /** The agent's run that ordered it, so that the chat showing the run shows this job with it. */
   run?: string;
   /** What it does right now, in a few words. */
@@ -74,7 +76,7 @@ export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.
 /** The job this run of an agent does on a phone. */
 export const onPhoneFor = (job: MoonwalkJob, runId: string): boolean => !!job.phone && job.run === runId && !job.end;
 
-const GO_ON = '\n\nGo on from where the page stands now. Part of this may be done already: look first, and do nothing twice.';
+const GO_ON = '\n\nGo on from where it stands now. Part of this may be done already: look first, and do nothing twice.';
 
 /** The person's own words of a job, without the sentence it got when it went on. */
 export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!;
@@ -87,8 +89,8 @@ export function goOnOrder(job: MoonwalkJob): string {
   return `${orderOf(job)}${GO_ON}`;
 }
 
-/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string }
+/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true }
 
 declare module '../api/methods.ts' {
   interface Methods {

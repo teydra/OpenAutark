@@ -49,7 +49,7 @@ export class MoonLive {
     return [...this.entries.values()].find(({ job }) => !job.agentId && !job.end)?.job;
   }
 
-  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'run' | 'step'>): MoonHandle {
+  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'device' | 'run' | 'step'>): MoonHandle {
     if (!start.agentId) this.dropEnded();
     this.count += 1;
     const id = `moon-${this.count}`;

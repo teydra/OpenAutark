@@ -29,6 +29,8 @@ export interface PhoneMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' |
   only?: { id: string; name: string };
   /** Who the phone shows at work and what stops it (step.ts). `signal` above ends each step too. */
   step?: PhoneStepOptions;
+  /** What the bubble says at the end, for a person who reads the phone and no chat. */
+  last?: (worked: MoonWorked) => string;
 }
 
 const OWN = 'this is Autark itself, where the person answers: a job touches nothing here';
@@ -78,7 +80,7 @@ function written({ nodes, width, height }: MoonScreen): string {
 
 /** Resolves when the job ended; rejects when it could not begin, the phone is away or the signal stopped it before its first look. */
 export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWork, options: MoonLineOptions = {}): Promise<PhoneMoonWorked> {
-  const { phone, serial, app, only, step, onStep, ...rest } = work;
+  const { phone, serial, app, only, step, onStep, last, ...rest } = work;
   moonActive(work.signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
@@ -86,6 +88,7 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
   const signal = AbortSignal.any([work.signal, there.signal]);
   const side = phoneSide({ ...work, signal }, () => there.abort(new WorkforceError('cancelled', ENDED)));
   const bubble = new MoonBubble(phone, serial, step);
+  let said: string | undefined;
   try {
     const hand = new MoonPhone(side);
     // One request opens the app and brings its first screen. Autark's app refuses before anything opens when it is too old or the
@@ -99,11 +102,12 @@ export async function workPhoneMoon(services: RuntimeServices, work: PhoneMoonWo
     }, options);
     // After a stop the person has the phone in hand: what stood there before says nothing any more.
     const left = signal.aborted ? null : hand.left;
+    said = last?.(worked);
     return { ...worked, screen: left && written(left) };
   } catch (error) {
     moonActive(signal); // a stop while the app opens comes back in the phone line's words, not in the person's
     throw error;
   } finally {
-    bubble.end();
+    bubble.end(said);
   }
 }

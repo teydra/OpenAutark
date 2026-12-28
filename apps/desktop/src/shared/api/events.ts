@@ -148,6 +148,8 @@ export interface EventMap {
     clear?: boolean;
     /** This device gets no copy (the phone that itself has the call). */
     notDevice?: string;
+    /** Only this device gets it (the phone a person's own Moonwalk job worked on). */
+    onlyDevice?: string;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { fixture } from '../context/fixture.ts';
 import { recordingBus } from '../devices/fakes.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
-import { lineDeps } from '../../../src/runtime/phone/bubble-input.ts';
+import { lineDeps, MOONWALK } from '../../../src/runtime/phone/bubble-input.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -118,6 +118,14 @@ test('a resend of the same client id is handed over once – also while the firs
   assert.equal(r.told.length, 1);
   await accept(r, 'run_a', 'c2', 'hello');
   assert.equal(r.told.length, 2, 'another client id is another line');
+});
+
+test('the person\'s own Moonwalk job takes no line: the bubble says so instead of "the AI is finished"', async () => {
+  const r = rig();
+  await r.phones.tap(PHONE, 1, 2, { job: 'moonwalk:1', by: MOONWALK });
+  await assert.rejects(accept(r, 'moonwalk:1', 'l1', 'take the second one'), { code: 'not_found', message: /^Moonwalk takes no lines while it works/ });
+  await assert.rejects(accept(r, 'moonwalk:1', 'l2', 'take the second one', OTHER), { code: 'not_found', message: /is finished/ });
+  assert.deepEqual([r.told, r.posted], [[], []]);
 });
 
 test('with phone use off, and for an empty or too long line, nothing is handed over', async () => {

@@ -91,5 +91,7 @@ test('✕ in the bubble says of itself that the person ended it; another refusal
   const ended = await refused('ended', 'The person ended this task on the phone.');
   assert.deepEqual([ended.code, ended.message, ended.details], ['conflict', 'The person ended this task on the phone.', { ended: true }]);
   const paused = await refused('paused', 'The person paused this.');
-  assert.notEqual((paused.details as { ended?: boolean } | undefined)?.ended, true);
+  assert.deepEqual([paused.code, paused.details], ['conflict', { paused: true }], 'their Pause, not their end');
+  const gone = await refused('unavailable', 'No window.');
+  assert.equal(gone.details, undefined);
 });

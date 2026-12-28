@@ -260,6 +260,20 @@ test('the bubble shows the newest step at most once a second, and its own words 
   }
 });
 
+test('a job of the person\'s own leaves its answer in the bubble as the last line, also when no step was told before', async () => {
+  for (const told of [true, false]) {
+    const lines: string[] = [];
+    const timers = hands();
+    const bubble = new MoonBubble({ say: async (_serial, line) => { lines.push(line); return { serial: PHONE }; } }, PHONE, { by: 'Moonwalk' }, timers);
+    if (told) { bubble.tell('reading the screen'); bubble.tell('scrolling'); }
+    await settle();
+    bubble.end('Yes, Anna asks about lunch.');
+    bubble.end('Again');
+    await settle();
+    assert.deepEqual([lines.at(-1), lines.length, timers.left], ['Moonwalk: Yes, Anna asks about lunch.', told ? 2 : 1, 0], String(told));
+  }
+});
+
 test('a bubble that takes no line ends the telling and never the job; a job without a step changes nothing there', async () => {
   let tries = 0;
   const bubble = new MoonBubble({ say: async () => { tries += 1; throw new WorkforceError('conflict', 'closed'); } }, PHONE, { by: 'Ada' }, hands());

@@ -38,7 +38,7 @@ import type { CallScope } from '../../shared/model/call-live.ts';
 import { toastError } from '../lib/toasts.ts';
 import { startScoped } from '../calls/call-live-store.ts';
 import { openWhoWorks } from '../team/WhoWorks.tsx';
-import { openMoonwalk } from '../workspace/moonwalk.ts';
+import { moonOnPhone, openMoonwalk } from '../workspace/moonwalk.ts';
 
 interface Entry {
   id: string;
@@ -57,7 +57,7 @@ function buildEntries(): Entry[] {
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
     ...(iosStoreTextOnly() ? [] : [{ id: 'a:feedback' as const, group: 'Actions', label: 'Feedback', icon: 'megaphone' as IconName, run: openFeedback }]), // not "Send": a build without a sender saves only
-    { id: 'a:moonwalk', group: 'Actions', label: 'Moonwalk: a job for the browser', icon: 'moon', run: openMoonwalk },
+    { id: 'a:moonwalk', group: 'Actions', label: moonOnPhone() ? 'Moonwalk: a job for this phone' : 'Moonwalk: a job for the browser', icon: 'moon', run: openMoonwalk },
     // the emergency stop (no Stop in the chat): Stop while work may run, Resume while stopped
     ...(workStop.value?.stopped
       ? [{ id: 'a:work-resume' as const, group: 'Actions', label: workStop.value.why === 'restored' ? 'Start agent work' : 'Resume agent work', icon: 'arrow-clockwise' as IconName, run: () => { void resumeAllWork(); } }]
