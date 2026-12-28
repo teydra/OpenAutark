@@ -118,7 +118,7 @@ function MoonField(props: { tab: string | undefined; onClose?: () => void }) {
   const asked = moonOpen.value;
   useEffect(() => (field.current ? holdField(key, field.current) : undefined), [key]);
   useLayoutEffect(() => { if (field.current) fitHeight(field.current, 120); }, [text]);
-  useEffect(() => {
+  useLayoutEffect(() => { // with the field itself, so the first key after the press is not lost
     if (asked?.space !== space || asked.ask === handledAsk) return;
     handledAsk = asked.ask;
     field.current?.focus({ preventScroll: true });
