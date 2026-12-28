@@ -476,6 +476,25 @@ test('the app is gone between "done" in the settings file and the rows: the next
   assert.deepEqual(marks(runtime, here.first), [false, false]);
 });
 
+test('the file of a Start that was taken back cannot be read at the next start: the company is made all the same, once', { timeout: 60_000 }, async (t) => {
+  const here = pc(t);
+  let runtime = await here.start();
+  await runtime.shutdown('quit');
+  cutOff(here.first);
+  writeFileSync(path.join(here.first, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' }, onboarding: { completed: true, step: 'done' } }));
+  const free = hold(t, path.join(here.first, START_FILE));
+  runtime = await here.start();
+  const words = () => runtime.services.db.all<{ id: string }>('SELECT id FROM messages ORDER BY id', []).map(({ id }) => id);
+  assert.deepEqual([agents(runtime), chats(runtime)], [1, 2]);
+  const said = words();
+  assert.ok(said.length > 0, 'he greets');
+  free();
+  await runtime.shutdown('quit');
+  runtime = await here.start();
+  assert.deepEqual([agents(runtime), chats(runtime), words()], [1, 2, said]);
+  assert.deepEqual(marks(runtime, here.first), [false, false]);
+});
+
 test('an old company whose person closed every chat and never had a meeting stays as it is at every start', { timeout: 60_000 }, async (t) => {
   const here = pc(t);
   userHomes.on = false; // it is from before homes
