@@ -14,7 +14,7 @@ the demonstration needs.
 
 ## Show these
 
-- **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under your name
+- **Autark on the phone.** Chats and tasks on the way, on Android calls too. Try: tap the QR code under their name
   in the profile menu, scan it with the new phone, then type the code it shows in Settings › Devices and choose Accept.
   Needs: the Android app from openautark.com or the iPhone app from the
   App Store, and a PC or Android phone that runs the company. `devices/phone-app`.

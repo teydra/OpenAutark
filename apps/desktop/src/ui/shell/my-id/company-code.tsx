@@ -9,7 +9,7 @@
 
 import { signal } from '@preact/signals';
 import type { RefObject } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { RelayState } from '../../../shared/model/relay.ts';
 import type { CodeQr, RemoteState } from '../../../shared/model/remote.ts';
 import { Icon } from '../../lib/icons.tsx';
@@ -23,6 +23,8 @@ import { myIdHere } from './door.ts';
 const COPIED_MS = 1600;
 /** Reading remote.state lets devices in for 15 minutes; a code that stays in view longer asks again before that. */
 const STILL_OPEN_MS = 10 * 60_000;
+/** After a read that failed: soon again, or a scan of the code that stands there finds no device. */
+const RETRY_MS = 30_000;
 
 /** What one link said. It counts only while that link stands and is confirmed. */
 interface Said<T> { link: number; value: T }
@@ -83,20 +85,23 @@ export function useCompanyCode(open: boolean, stands: boolean): CompanyCode | un
     ];
     return () => { for (const off of offs) off(); };
   }, [asks, now]);
-  useEffect(() => {
+  useLayoutEffect(() => { // ends in the same step in which the code leaves the screen, so no read comes after it
     if (!shown) return undefined;
     const at = sessionConnection();
     let here = true;
+    let next: ReturnType<typeof setTimeout> | undefined;
     const still = () => here && at === sessionConnection() && sessionConfirmed();
+    const readIn = (ms: number) => { clearTimeout(next); next = setTimeout(read, ms); };
     const read = () => {
+      clearTimeout(next);
       if (document.hidden) return; // nobody sees the code; it asks once the page is in view again
-      if (can('remote.state')) rpc.call('remote.state').then((next) => { if (still()) setState({ link: at, value: next }); }, () => undefined);
-      if (can('remote.relay')) rpc.call('remote.relay').then((next) => { if (still()) setRelay({ link: at, value: next }); }, () => undefined);
+      readIn(STILL_OPEN_MS);
+      if (can('remote.state')) rpc.call('remote.state').then((value) => { if (still()) setState({ link: at, value }); }, () => { if (still()) readIn(RETRY_MS); });
+      if (can('remote.relay')) rpc.call('remote.relay').then((value) => { if (still()) setRelay({ link: at, value }); }, () => undefined);
     };
     read();
-    const again = setInterval(read, STILL_OPEN_MS);
     document.addEventListener('visibilitychange', read);
-    return () => { here = false; clearInterval(again); document.removeEventListener('visibilitychange', read); };
+    return () => { here = false; clearTimeout(next); document.removeEventListener('visibilitychange', read); };
   }, [shown, now]);
   if (!sure || code === null || (!code && !asks)) return undefined;
   const said = of(state);
