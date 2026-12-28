@@ -465,8 +465,8 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 17,
-   "sha256": "d3a8ed0b5842cfd265e4bbf73c8aed2ba0c3dbc541f024cfe7ec87102780b8d9",
+   "v": 18,
+   "sha256": "bca86ce9d30948a5601034af8e820cb6a90c5904128eeb690eea1235ae43cc70",
    "minApp": "0.3.76",
    "uses": [
     "chat.read",
@@ -623,9 +623,9 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 5,
-   "sha256": "9fec0900a47b56235262a27d314ae58957f34338768c587c078f279399572bae",
-   "minApp": "0.3.77-beta.5",
+   "v": 6,
+   "sha256": "cfad397a6c8580eac9148577d947a270a1eabced31c38ac0925f3bb237bf1bcd",
+   "minApp": "0.3.77-beta.6",
    "uses": [
     "call.apps",
     "call.phone",
@@ -1258,8 +1258,8 @@
    ]
   },
   "skills/tour/work.md": {
-   "v": 3,
-   "sha256": "fdb28bb137ac22cf8efbf99ba449bb63fb4a9ddaf47ff59b85f5c466ee0beca3",
+   "v": 4,
+   "sha256": "68ec712b34fafb5f686e34bd218a6615428fa7c76312eed665a99fa31770c63b",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",

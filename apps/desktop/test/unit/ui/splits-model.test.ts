@@ -217,7 +217,7 @@ const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
 test('wiring and fixed boxes: the step; no Ultra cell (B-083)', () => {
   assert.match(read('team/run-steps.tsx'), /entry\.call\.name === SPLIT_TOOL && entry\.result\?\.data\.ok !== false\) return <SplitStep /, 'a refused split call stays an ordinary line');
   assert.match(read('lib/store-events.ts'), /wireSplits\(\);/);
-  // 22.12.2026: a known group was not read as the live bar opened, so a part that had ended could stay "running" there.
+  // 22.12.2026: a known group was not read as the work view opened, so a part that had ended could stay "running" there.
   assert.match(read('splits/SplitRows.tsx'), /function SplitGroupRows[^]*?useEffect\(\(\) => watchSplits\(\{ groupId: props\.groupId \}\), \[props\.groupId\]\);/);
   // B-083 (owner 08.11.2026: "Die soll es einfach selbst erkennen"): the composer has no Ultra switch – the agent splits
   // itself when it pays; an older message that carried the hint still shows its marker.

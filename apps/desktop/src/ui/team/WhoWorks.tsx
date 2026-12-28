@@ -167,7 +167,7 @@ function openRun(run: AgentActivity): void {
 }
 
 const Dot = ({ state }: { state: 'on' | 'rests' | 'needs' }) => (state === 'needs'
-  ? <Icon name="bell" size={13} class="who-bell" /> : <span class={`live-bar-dot${state === 'rests' ? ' waiting' : ''}`} aria-hidden="true" />);
+  ? <Icon name="bell" size={13} class="who-bell" /> : <span class={`work-dot${state === 'rests' ? ' waiting' : ''}`} aria-hidden="true" />);
 
 function RunRow({ run, title, name, now }: { run: AgentActivity; title?: string; name: string; now: number }) {
   const needs = isHeld(run);

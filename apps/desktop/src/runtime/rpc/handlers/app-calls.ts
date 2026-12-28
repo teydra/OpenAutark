@@ -10,7 +10,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callChoice, callHelper, helperChoices, helperSettings, othersChoice, setChoice, setHelper, setOthers } from '../../calls/app/helper.ts';
 import { appCallsOf } from '../../calls/app/meetings.ts';
-import { appSound, callExceptions, DIALERS, listRules, sawWatch, switchApp } from '../../calls/app/rules.ts';
+import { anyDeaf, appSound, callExceptions, DIALERS, listRules, oneForPhone, ordinary, sawWatch, switchApp } from '../../calls/app/rules.ts';
 import { DevicesRepo } from '../../devices/repo.ts';
 import { personOf } from '../../devices/phones/whose.ts';
 import { actorOf } from '../actor.ts';
@@ -40,8 +40,9 @@ function phoneOf(ctx: HandlerContext): string {
 }
 
 /** The apps as the settings show them. */
-const appsOf = (ctx: HandlerContext, person: string, helperId: string | undefined): AppCallRule[] => listRules(ctx.services, person, helperId).map((rule) => ({
-  ...rule, ...(DIALERS.has(rule.app) ? { phone: true as const } : {}), ...(appSound(ctx.services, person, rule.app) === false ? { unheard: true as const } : {}),
+const appsOf = (ctx: HandlerContext, person: string, helperId: string | undefined): AppCallRule[] => oneForPhone(listRules(ctx.services, person, helperId)).map((rule) => ({
+  ...rule, ...(DIALERS.has(rule.app) && !ordinary(rule.app) ? { phone: true as const } : {}),
+  ...((ordinary(rule.app) ? anyDeaf(ctx.services) : appSound(ctx.services, person, rule.app) === false) ? { unheard: true as const } : {}),
 }));
 
 const KEYS = ['key', 'call', 'app', 'label', 'caller', 'state', 'incoming'] as const;
@@ -149,7 +150,7 @@ export function register(table: HandlerTable): void {
     if (mode === 'agent' && (!ctx.secure || !(agentId ? helperChoices(ctx.services, person)?.some((one) => one.id === agentId) : helperId))) {
       throw new WorkforceError('forbidden', 'Choose a call agent on a secure connection first.');
     }
-    if (agentId && DIALERS.has(app)) throw new WorkforceError('bad_request', 'An agent cannot talk on ordinary phone calls.');
+    if (agentId && DIALERS.has(app) && !ordinary(app)) throw new WorkforceError('bad_request', 'No agent can answer through Android’s own call service. Choose it for the phone app.');
     switchApp(ctx.services, person, app, mode, optText(o, 'title', { max: APP_CALL_MAX.title, allowEmpty: true }), agentId ? { agentId, company: !!optBool(o, 'company') } : undefined);
     appCallsOf(ctx.services).settingsChanged(person);
     return { apps: appsOf(ctx, person, helperId) };

@@ -1,5 +1,5 @@
 // What a run does now in words the person would use themselves (28.12.2026: "Konrad, Create Compact, Konrad, One, blablabla"):
-// the line of the chat's live bar while no helper wrote one (runtime/chat/glance.ts), on the PC and on the phone. The step
+// the line of the chat's work view while no helper wrote one (runtime/chat/glance.ts), on the PC and on the phone. The step
 // lists behind ▾, the Work page and the line's title keep the exact step ("Reading form.tsx", step-label.ts).
 // A call says what it is for in its own `why`, a sentence its agent wrote for the person; without a clean one the kind of
 // work says it. An agent's own sentence and a wait's words stay as long as no file, path, code or tool name stands in them.

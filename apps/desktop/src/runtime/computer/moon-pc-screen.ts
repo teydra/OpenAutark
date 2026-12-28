@@ -1,7 +1,7 @@
 // A program's window as Moonwalk reads it: the elements of Windows' UI Automation become the same rows a phone's screen has
 // (phone/moon-touch.ts), so one reader, one loop and one guard work a browser, a phone and a PC program.
 // Owns: which elements are rows, what each one is and says, and the way back from a row to its element.
-// Never: reads a window or acts in it (moon-side.ts), names a thing for the worker or judges a press (phone/moon-screen.ts, moon-guard.ts).
+// Never: reads a window or acts in it (moon-side.ts), names a thing for the worker (phone/moon-screen.ts).
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import type { Box, MoonNode, MoonScreen } from '../phone/moon-touch.ts';

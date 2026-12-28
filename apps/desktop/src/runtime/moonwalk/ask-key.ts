@@ -31,7 +31,7 @@ export interface MoonUsed { usage?: TokenUsage }
 interface KeyDeps { services: RuntimeServices; fetch?: FetchFn }
 
 /** A retry or even the key lookup can outlive a change in Settings. Never pair a new key with an old address. */
-export function assertCurrent(s: RuntimeServices, seat: MoonSeat, exact: boolean): void {
+export function assertCurrent(s: RuntimeServices, seat: MoonSeat): void {
   const { account, model } = seat;
   const current = s.accounts.get(account.id);
   const changed = () => new WorkforceError('conflict', 'The model connection changed. Start the job again.', { details: { sent: false } });
@@ -42,7 +42,7 @@ export function assertCurrent(s: RuntimeServices, seat: MoonSeat, exact: boolean
   const now = s.catalog.list().find((one) => one.id === model.id);
   const access = modelAccess(s, new Set(), 'decision', 'work');
   if (!now || now.provider !== model.provider || now.engine !== model.engine || now.model !== model.model
-      || (exact && !now.efforts.includes(seat.effort)) || !isChatModel(now)
+      || !isChatModel(now)
       || excludes(defaultPolicy(s)?.avoid ?? [], now) || accountCharge(current) !== accountCharge(account)
       || !access.autoFor(now).some((one) => one.id === current.id) || access.pays(now, current) !== seat.pays) throw changed();
 }
@@ -68,11 +68,10 @@ export async function sendByKey(deps: KeyDeps, seat: MoonSeat, question: MoonQue
   try {
     const key = await deps.services.accounts.apiKey(seat.account.id);
     if (!key) throw new HttpEngineError({ code: 'unavailable', message: 'Add an API key for this connection.', details: { sent: false } });
-    const exact = question.role === 'check' || question.role === 'second-check';
-    assertCurrent(deps.services, seat, exact);
+    assertCurrent(deps.services, seat);
     const url = `${endpointFor(seat.account)}/messages`;
     const response = await postJson(deps.fetch ?? streamFetch, url, { 'anthropic-version': '2023-06-01', 'x-api-key': key }, body(seat, question), signal);
-    const reason = await read(response, feed, used, exact ? seat.model.model : undefined);
+    const reason = await read(response, feed, used);
     if (reason === 'refusal') throw new HttpEngineError(declinedError(undefined));
     return { stop: 'done', usage: used.usage, cut: reason !== 'end_turn' };
   } catch (error) {
@@ -82,21 +81,19 @@ export async function sendByKey(deps: KeyDeps, seat: MoonSeat, question: MoonQue
 }
 
 /** Reads the stream to its end and returns why the model stopped. A stream without that reason was cut off on the way. */
-async function read(response: Response, feed: (delta: string) => void, used: MoonUsed, expected?: string): Promise<string> {
+async function read(response: Response, feed: (delta: string) => void, used: MoonUsed): Promise<string> {
   let reason: string | undefined;
-  let wrongModel = false;
   for await (const { data } of readSse(response)) {
     if (!isRecord(data)) continue;
     if (data.type === 'message_start') {
       const message = isRecord(data.message) ? data.message : {};
-      if (expected && typeof message.model === 'string' && !sameClaudeModel(expected, message.model)) wrongModel = true;
       const u = isRecord(message.usage) ? message.usage : {};
       const cacheReadTokens = num(u.cache_read_input_tokens) ?? 0;
       const cacheWriteTokens = num(u.cache_creation_input_tokens) ?? 0;
       used.usage = { inputTokens: (num(u.input_tokens) ?? 0) + cacheReadTokens + cacheWriteTokens, outputTokens: 0, cacheReadTokens, cacheWriteTokens };
     } else if (data.type === 'content_block_delta') {
       const delta = isRecord(data.delta) ? data.delta : {};
-      if (!wrongModel && delta.type === 'text_delta' && typeof delta.text === 'string') feed(delta.text);
+      if (delta.type === 'text_delta' && typeof delta.text === 'string') feed(delta.text);
     } else if (data.type === 'message_delta') {
       const out = isRecord(data.usage) ? num(data.usage.output_tokens) : undefined;
       if (out !== undefined && used.usage) used.usage = { ...used.usage, outputTokens: out };
@@ -107,8 +104,6 @@ async function read(response: Response, feed: (delta: string) => void, used: Moo
       throw new HttpEngineError({ code: 'unavailable', message: 'The provider is overloaded. Retry later.' });
     }
   }
-  // Drain even a substitute's stream for its final usage, without accepting its verdict or cooling the account.
-  if (wrongModel) throw new HttpEngineError({ code: 'unavailable', message: 'A different model answered the check.', details: { local: true, wrongModel: true } });
   if (!reason) throw new HttpEngineError({ code: 'unavailable', message: 'The connection to the model was lost.' });
   return reason;
 }

@@ -17,7 +17,7 @@
 // 13.11.2026 (owner: one context per agent): the plan's thread is the agent's main thread (shared/model/origin.ts) – one
 // native session, volatile-delta record and ledger for every wake, whatever chat, task or source it comes from; the wake's
 // chat only decides which lines the input carries. Rebuild tasks P2 (30.11.2026): a wake on a task without a chat of its own
-// runs in the task's room (tasks/thread.ts roomFor – made, or joined by me, now): I read its new lines there, my live bar
+// runs in the task's room (tasks/thread.ts roomFor – made, or joined by me, now): I read its new lines there, my work view
 // shows there; a chat's wake stays in that chat, a mail's run in none.
 // B-057 (agents/split-turn.ts): a split's turn plans, routes, seeds its session and gets its parent's tool offer there (); the
 // agent's own turn gets its settled splits' "Split results" block in its input (RoutedTurn.splitParts).

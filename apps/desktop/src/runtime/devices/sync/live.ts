@@ -1,4 +1,4 @@
-// The live bar between the PCs of the company's CEOs. Each PC asks the others for their running runs and says whether
+// The live work between the PCs of the company's CEOs. Each PC asks the others for their running runs and says whether
 // somebody looks at it (chat/looking.ts); they answer with the whole list, then tell what changed on feed.changed – the
 // steps only while somebody looks (live-wire.ts). No rows, no command log, no queues: ChatLive owns the state. A number
 // that does not fit, or a PC that takes this one for something else, makes this one ask again; silence or link-down
@@ -31,7 +31,7 @@ const MAX_RUNS = 100;
 const CALL_MS = 15_000;
 
 type Live = Pick<ChatLive, 'snapshot' | 'onChange' | 'setRemote' | 'all' | 'of'>;
-/** The live bar's Stop: the agent of its line and the chat it shows in. */
+/** The work view's Stop: the agent of its line and the chat it shows in. */
 export interface ShownStop { agentId: string; chatId: string }
 /** The linked PCs of the company's CEOs, and the way to one (notices.ts). */
 export interface LiveWay { peers(): string[]; send(peer: string, notice: LiveNotice): void }

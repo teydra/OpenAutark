@@ -1,5 +1,5 @@
-/* The card of a step held for the person, under the live bar (ui/chat/HeldStep.tsx). Kept when the ask strip went (rebuild B). Owns: .held-step*. Never: colours outside tokens.css. */
-/* 11.12.2026 (task 24.1.16): the card of a step held for the person, under the live bar (ui/chat/HeldStep.tsx) – the
+/* The card of a step held for the person, under the work view (ui/chat/HeldStep.tsx). Kept when the ask strip went (rebuild B). Owns: .held-step*. Never: colours outside tokens.css. */
+/* 11.12.2026 (task 24.1.16): the card of a step held for the person, under the work view (ui/chat/HeldStep.tsx) – the
    Tasks page's ask card in the composer's axis, framed like the strip above so it reads as "this waits for you". */
 .held-step {
   --col-inset: clamp(16px, 5cqi, 24px);

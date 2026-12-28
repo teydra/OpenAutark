@@ -156,10 +156,10 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
 
   await win.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await win.locator('textarea.composer-input').waitFor();
-  const row = win.locator('.live-bar-moon');
+  const row = win.locator('.work-moon');
   const steps = new Set();
   const step = async () => {
-    const words = (await row.locator('.live-bar-text').textContent({ timeout: 1_000 }).catch(() => '')) ?? '';
+    const words = (await row.locator('.work-say').textContent({ timeout: 1_000 }).catch(() => '')) ?? '';
     if (words) steps.add(words);
     return words;
   };
@@ -168,10 +168,10 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   world.hold();
   const stopped = await giveJob();
   await row.waitFor({ timeout: 45_000 });
-  await until('the phone by its name', async () => (await row.locator('.live-bar-name').textContent()) === `Moonwalk on ${PHONE}`);
+  await until('the phone by its name', async () => (await row.locator('.work-name').textContent()) === `Moonwalk on ${PHONE}`);
   assert.equal(await row.count(), 1, 'one line for the one job');
   await until('the step while the model looks at the screen', async () => (await step()) === 'Reading the screen');
-  await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.live-bar-time').textContent()));
+  await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.work-time').textContent()));
   const head = win.locator('.chat-head .chat-live-text').first();
   await until('the step in the chat header', async () => (await head.textContent().catch(() => ''))?.includes('Lena: reading the screen'));
   const [job, ...more] = (await rpc.call('moonwalk.state')).jobs;

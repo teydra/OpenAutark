@@ -1,8 +1,7 @@
 // One Moonwalk question over a plan: through the plan's own, unmodified program (Claude Code, Codex), as Autark's engines run it.
 // Starting that program takes longer than the answer, so a job's work keeps one conversation open: each step says only its
-// new message, and the program still holds the ones before. A check or a login's name is one question without a past, and the
-// two checks of a press run at the same time; each gets a program of its own that ends with its answer, so nothing an earlier
-// check read can colour the next one.
+// new message, and the program still holds the ones before. A login's name is one question without a past; it gets a program of
+// its own that ends with its answer.
 // A plan's program takes no answer length and cannot switch thinking off: an answer far past its length is stopped here, and
 // the smallest effort stands in for no thinking.
 // Owns: the kept conversation of one job, and one engine call per try. Never: reads a sign-in, chooses the account, or sends a
@@ -57,28 +56,16 @@ export function planLine(s: RuntimeServices): PlanLine {
   const send: PlanLine['send'] = async (seat, question, feed, signal) => {
     const kept = question.role === 'work' && s.engines.get(seat.model.engine).caps.sessions;
     if (kept) await opening;
-    const exact = question.role === 'check' || question.role === 'second-check';
-    if (exact) {
-      // The catalog combines accounts and can fill in missing efforts from priors. Check this plan's own listing.
-      assertCurrent(s, seat, true);
-      const listed = await s.engines.get(seat.model.engine).listModels(seat.account).catch(() => []);
-      if (signal.aborted || question.signal?.aborted) return { stop: 'interrupted', error: { code: 'cancelled', message: 'The job was stopped.' } };
-      if (!listed.some((model) => model.model === seat.model.model && model.efforts.includes(seat.effort))) {
-        return { stop: 'error', error: { code: 'unavailable', details: { local: true, sent: false },
-          message: `The plan could not confirm ${seat.model.name} at ${seat.effort} effort. The check was not sent.` } };
-      }
-    }
     const full = new AbortController();
     const most = (question.max ?? MAX_ANSWER) * CHARS_PER_TOKEN;
     // A CLI can retry behind the engine's back. Deltas from a discarded try are not commands.
     // Count them to bound the turn, but dispatch only the final text, once.
     let size = 0;
     const run = (one: Talk | undefined): Promise<EngineTurnResult> => {
-      assertCurrent(s, seat, exact);
+      assertCurrent(s, seat);
       return runOnce(s, seat.model.engine, { account: seat.account, model: seat.model.model, effort: seat.effort }, {
         system: question.system,
         finalResultOnly: true,
-        ...(exact ? { exact: true, exactEffort: true } : {}),
         input: [{ type: 'text', text: one ? question.messages[question.messages.length - 1].content : asText(question.messages) }],
         signal: AbortSignal.any([signal, full.signal]),
         onEvent: (event) => {

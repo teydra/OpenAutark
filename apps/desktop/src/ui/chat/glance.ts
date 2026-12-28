@@ -1,39 +1,54 @@
-// A live bar line's short progress line (27.12.2026): what the small helper chose for this job in this chat
-// (runtime/chat/glance.ts) – words, a count or a percentage – as the line draws it, with a small meter for the numbers. And
-// the call that asks for it: only while the person is at this window with the chat before them and work runs in it, a few
-// minutes on after their last move, and at once when they come back. A window nobody sits at asks for nothing.
-// Owns: these texts, the meter's numbers and when this page asks. Never: a number of its own, or a line over what waits for the person.
+// What the work view says and draws for one running job: what the small helper chose for it in this chat (runtime/chat/glance.ts),
+// as a sentence, an amount in words and at most one picture (WorkPicture.tsx). And the call that asks the helper: only while the
+// person is at this window with the chat before them and work runs in it, a few minutes on after their last move, and at once
+// when they come back. A window nobody sits at asks for nothing.
+// Owns: these texts, the pictures' numbers and when this page asks. Never: a number of its own, or a picture over what waits for the person.
 
 import { useEffect, useRef } from 'preact/hooks';
 import '../../shared/api/methods-chat-work.ts'; // chats.look (module augmentation)
-import type { AgentActivity } from '../../shared/model/runs.ts';
+import type { AgentActivity, GlancePart } from '../../shared/model/runs.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { atDevice } from '../lib/at-device.ts';
 import { WAITS_FOR_YOU } from '../tasks/asks.ts';
-import { plainText } from './live-text.ts';
+import { capital, plainText } from './live-text.ts';
 
-/** `steps`: how many pieces the meter has when each can be seen on its own; without it the meter is one bar filled to `part` (0..1). */
-export interface Meter { part: number; done: number; steps?: number }
+/** What the view can draw. `part` (0..1): how full a bar is; at a milestone, how far the current one is, where that is known. */
+export type Picture =
+  | { kind: 'bar'; part: number }
+  | { kind: 'steps'; names: string[]; at: number; part?: number }
+  | { kind: 'parts'; parts: GlancePart[] }
+  | { kind: 'chart'; values: Array<{ label: string; value: number }> };
 
-/** More pieces than this are one bar: single ones could not be told apart at this width. */
-export const STEPS_MAX = 10;
+export interface Said { stage?: string; amount?: string; picture?: Picture }
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
-/** Keep the count separate: the stage can end in an ellipsis without taking the count with it. */
-export function glanceLine(run: AgentActivity, chatId: string): { stage?: string; amount?: string; meter?: Meter } | undefined {
+/** The sentence, the amount and the picture of one job here; undefined when the helper said nothing that still holds. */
+export function glanceLine(run: AgentActivity, chatId: string): Said | undefined {
   const glance = run.glances?.find((entry) => entry.chatId === chatId);
   if (!glance || run.fold || plainText(run) === WAITS_FOR_YOU) return undefined;
   const group = glance.scope === 'group';
   if (run.waiting && !group) return undefined;
-  const { done, total, percent } = glance;
+  const { done, total, percent, steps, parts, chart } = glance;
   const counts = done !== undefined && total !== undefined && total > 0;
+  const part = counts ? Math.min(done / total, 1) : percent !== undefined ? percent / 100 : undefined;
   const far = counts ? `${done} of ${total}${glance.unit ? ` ${glance.unit}` : ''}` : percent !== undefined ? `${percent}%` : '';
   const stage = run.waiting ? plainText(run) : glance.stage ? capital(glance.stage) : undefined;
-  if (!far && (!stage || run.waiting)) return undefined;
-  const meter = counts ? { part: done / total, done, ...(total <= STEPS_MAX ? { steps: total } : {}) } : percent !== undefined ? { part: percent / 100, done: percent } : undefined;
-  return { ...(stage ? { stage } : {}), ...(far ? { amount: group ? `Group: ${far}` : far, meter } : {}) };
+  const picture: Picture | undefined = steps?.names.length ? { kind: 'steps', ...steps, ...(part === undefined ? {} : { part }) }
+    : parts?.length ? { kind: 'parts', parts }
+    : chart?.length ? { kind: 'chart', values: chart }
+    : part === undefined ? undefined : { kind: 'bar', part };
+  if (!picture && (!stage || run.waiting)) return undefined;
+  return { ...(stage ? { stage } : {}), ...(far ? { amount: group ? `Group: ${far}` : far } : {}), ...(picture ? { picture } : {}) };
+}
+
+const PART_WORDS: Record<GlancePart['state'], string> = { open: 'not started', now: 'at work', done: 'done', off: 'stopped' };
+
+/** The picture in one sentence. */
+export function pictureWords(picture: Picture, amount?: string): string {
+  if (picture.kind === 'steps') return `${picture.names[picture.at]}, step ${picture.at + 1} of ${picture.names.length}${amount ? `, ${amount}` : ''}`;
+  if (picture.kind === 'parts') return picture.parts.map((part) => `${part.name}: ${PART_WORDS[part.state]}`).join(', ');
+  if (picture.kind === 'chart') return picture.values.map((entry) => `${entry.label}: ${entry.value.toLocaleString()}`).join(', ');
+  return amount ?? `${Math.round(picture.part * 100)}%`;
 }
 
 /** While the person looks at the chat, this often the runtime hears it (it decides itself whether a new line is due). */

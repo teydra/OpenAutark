@@ -1,5 +1,5 @@
 // The ONE menu of a split (the sidebar's split rows, a split row in a chat, the split's page name, its line in the chat's
-// live bar): Open · Write to it · Stop. The last two show while the part has not settled: what the person writes goes to
+// work view): Open · Write to it · Stop. The last two show while the part has not settled: what the person writes goes to
 // that part alone (splits.note, 27.12.2026), and only it stops. Text only.
 // Owns: the items and what they send. Never: draws the menu (lib/context-menu.tsx) or merges a part's branch.
 
