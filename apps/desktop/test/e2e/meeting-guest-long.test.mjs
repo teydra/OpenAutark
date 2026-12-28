@@ -22,7 +22,7 @@ test('the browser finds the pinned long-link host, proves the original token and
   t.after(async () => { await browser.close(); await relay.close(); });
   const seen = { asked: [], errors: [] };
   const page = (link) => openGuest(browser, relay, link, {}, seen, [localPeers]);
-  const host = await page('https://openautark.com/meet/');
+  const host = await page('https://openautark.com/meet/2/');
   const fragment = await host.evaluate(async () => {
     const { endpoint, identity } = await import('./ui/meeting/guest-endpoint.js');
     const { DEFAULT_RELAY } = await import('./shared/model/relay.js');
@@ -47,7 +47,7 @@ test('the browser finds the pinned long-link host, proves the original token and
     await ready.promise;
     return [self.me, self.box.pub, token].join('.');
   });
-  const guest = await page('https://openautark.com/meet/#' + fragment);
+  const guest = await page('https://openautark.com/meet/2/#' + fragment);
   assert.equal(new URL(guest.url()).hash, '');
   await guest.getByLabel('Your name').fill('Jo');
   await guest.getByRole('button', { name: 'Join', exact: true }).click();
@@ -60,4 +60,23 @@ test('the browser finds the pinned long-link host, proves the original token and
   await host.waitForFunction(() => window.received === 'Only the host hears me');
   assert.ok(seen.asked.every(url => !url.includes(fragment)));
   assert.deepEqual(seen.errors, []);
+});
+
+test('a link from an older host opens the older page, a marked one the page that connects directly', { skip: !channel, timeout: 60_000 }, async (t) => {
+  const relay = await startRelay();
+  const browser = await guestBrowser();
+  t.after(async () => { await browser.close(); await relay.close(); });
+  const code = 'RgjWGAYHFjRYzpeeTPMCnTN';
+  for (const [link, at] of [[code, '/meet/'], [['a'.repeat(64), 'A'.repeat(43), 'A'.repeat(43)].join('.'), '/meet/'], ['2-' + code, '/meet/2/']]) {
+    const seen = { asked: [], errors: [] };
+    const page = await openGuest(browser, relay, 'https://openautark.com/meet/#' + link, {}, seen, [localPeers]);
+    await page.getByLabel('Your name').waitFor();
+    assert.equal(page.url(), 'https://openautark.com' + at, 'the code leaves the address bar');
+    await page.reload();
+    await page.getByLabel('Your name').waitFor();
+    assert.equal(page.url(), 'https://openautark.com' + at, 'and a reload stays on its page');
+    const scripts = seen.asked.filter((url) => url.endsWith('/guest-page.js'));
+    assert.deepEqual([...new Set(scripts)], ['https://openautark.com' + at + 'ui/meeting/guest-page.js']);
+    assert.deepEqual(seen.errors, []);
+  }
 });
