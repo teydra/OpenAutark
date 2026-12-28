@@ -1,7 +1,7 @@
 // Settings › Team: the whole organisation as one plain list – people and agents, each under whom they report to – and
 // two rows that add to it: New agent opens a chat with the new hire (chat/CreateButtons.tsx); "+" is for a person, who
 // joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where their request is
-// accepted. Archived agents stand folded at the end.
+// accepted. Archived agents stand folded at the end. The person's spaces stand above the list (Spaces.tsx).
 // Owns: this list. Never: changes who reports to whom (the profile does).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -21,6 +21,7 @@ import { NotLoaded } from '../shell/NotLoaded.tsx';
 import { agentMenu, personMenu } from './menus.ts';
 import { agentLine, AgentStatusAvatar, AiTag } from './parts.tsx';
 import { statusLabel, teamRows } from './people-model.ts';
+import { Spaces } from './Spaces.tsx';
 import { ensureSpaces, teamPeople } from './org-state.ts';
 
 function Row(props: { depth: number; avatar: preact.ComponentChildren; name: string; line: string; ai?: boolean; onClick: () => void; menu?: object }) {
@@ -93,6 +94,7 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
     : rows;
   return (
     <div class="team-nav">
+      {props.showAdd && <Spaces query={query} />}
       {shown.map((row) => row.agent ? <AgentRow key={row.agent.id} agent={row.agent} depth={row.depth} />
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
       {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : <NotLoaded>No agents yet</NotLoaded>}</p>}

@@ -76,6 +76,16 @@ test('changed rights reach the open app at once: only that person\'s connections
   assert.ok(again.events('person.upserted').some((event) => (event.data as Person).managerId === 'ag_manager'), 'the new manager arrives live');
 });
 
+test('an archived space a person already names stays valid: their other rights can still be saved', async (t) => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const anna = await r.join('Anna Berg');
+  r.org.spaceList = r.org.spaceList.map((space) => (space.id === 'sp_company' ? { ...space, archivedAt: 1 } : space));
+  r.org.spaces = (includeArchived?: boolean) => r.org.spaceList.filter((space) => includeArchived || space.archivedAt === undefined);
+  const saved = await r.owner.call<Person>('people.save', { id: anna.person.id, scopes: { spaces: ['sp_company'], startChats: false, assignAgents: true } });
+  assert.deepEqual(saved.scopes.spaces, ['sp_company']);
+});
+
 test('a joined person stays in (no phone switch since B-078)', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());

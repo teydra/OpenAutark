@@ -79,7 +79,7 @@ function PersonSettings({ person }: { person: Person }) {
   // "Works with your agents" is every space or none; "private" keeps them to the shared ones (owner 18.11.2026).
   const withAgents = scopes.spaces === 'all' || scopes.spaces.length > 0;
   const privateIds = spaces.value.filter((space) => space.kind === 'private').map((space) => space.id);
-  const sharedIds = spaces.value.filter((space) => space.kind !== 'private' && space.archivedAt === undefined).map((space) => space.id);
+  const sharedIds = spaces.value.filter((space) => space.kind !== 'private').map((space) => space.id);
   const withPrivate = scopes.spaces === 'all' || privateIds.some((id) => scopes.spaces.includes(id));
   const checks: Array<{ label: string; checked: boolean; off?: boolean; set: (on: boolean) => PersonScopes }> = [
     { label: 'Works with your agents', checked: withAgents, set: (on) => ({ ...scopes, spaces: on ? 'all' : [] }) },
