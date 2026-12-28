@@ -7,7 +7,7 @@ import { samePress, target } from './job-fresh.ts';
 import { pressOnce } from './job-once.ts';
 import { goesBy, nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
-import { checkingStep, stepOf } from './job-steps.ts';
+import { checkingStep, phoneCheckingStep, phoneStepOf, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
@@ -53,7 +53,7 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 /** Whether this press may go now, and whether it is the one the agent allowed. If not, the model or the agent has heard why. */
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<'go' | 'once' | null> {
   const { page, send } = walk;
-  walk.step(checkingStep(c, shownOf(page, c, press)));
+  walk.step((page.apps ? phoneCheckingStep : checkingStep)(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
   const named = send !== null && goesBy(send.button, press.name, press.label);
@@ -157,7 +157,8 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   walk.alive();
-  walk.step(stepOf(c, nameOnly(page, c.n), nameOnly(page, c.to)));
+  const name = nameOnly(page, c.n);
+  walk.step(page.apps ? phoneStepOf(c, name, page.kinds[c.n ?? -1]) : stepOf(c, name, nameOnly(page, c.to)));
   return page.do(command);
 }
 

@@ -112,7 +112,9 @@ export class JobState {
     this.job = job;
     this.page = page;
     this.logins = logins;
-    this.send = send;
+    // On a phone a "no" can follow a touch that had its effect (a person's hand broke it off), and pressOnce (job-once.ts) reads a
+    // "no" as "did not go". So no job there gets a press to give away.
+    this.send = page.apps ? null : send;
     this.rules = rules;
     this.log = log;
     this.onStep = onStep;

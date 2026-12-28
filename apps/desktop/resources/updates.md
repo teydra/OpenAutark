@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.5
+- See and stop Moonwalk on your phone (18.1.41): while an agent works on your phone with Moonwalk, a line under its name in the chat, on the PC and in the phone app, says “Moonwalk on Pixel” (your phone's name), the step, such as “Tapping on the screen”, and the seconds. “Stop” there ends this one job, and the agent hears that you stopped it. The bubble on the phone shows the agent and the step too; ✕ there ends the agent's work on the phone for this task. A tap already under way may still land. None of these lines says what is typed or what stands on the screen. What can't be taken back, such as sending or paying, the agent still does itself: on the phone a Moonwalk job takes no one-time yes for it. If your app is connected to another PC than the one the agent runs on, you see the step, but not this Stop. Update the PC and the phone app. Nothing to repair.
+
 ## 0.3.77-beta.2
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
 - Removing someone from an invite-only meeting while it runs now takes them out of the call at once. Update all linked PCs. Nothing to repair.

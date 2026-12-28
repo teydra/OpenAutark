@@ -95,9 +95,10 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     });
     // A driver interrupted mid-step can report a closed page before the loop sees the stop. The one allowed press that went out stays told.
     if (signal.aborted && result.end !== 'pressed') {
-      const theirs = signal.reason instanceof WorkforceError && signal.reason.message === MOON_STOPPED;
+      const { reason } = signal;
+      const theirs = reason instanceof WorkforceError && reason.message.startsWith(MOON_STOPPED) ? reason.message : 'The job was stopped.';
       result.end = 'stopped';
-      result.answer = `${theirs ? MOON_STOPPED : 'The job was stopped.'} ${work.cut.answer}`;
+      result.answer = `${theirs} ${work.cut.answer}`;
       result.plain = `You stopped it. ${work.cut.plain}`;
       result.claim = undefined;
       result.unused ??= send?.button; // the one allowed press ends the job, so it did not go

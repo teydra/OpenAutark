@@ -13,7 +13,7 @@ import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
 import { linesOf, notYet, place } from './job-shown.ts';
-import { openingStep, readingStep } from './job-steps.ts';
+import { openingStep, PHONE_READING, readingStep } from './job-steps.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -261,7 +261,7 @@ class Walk extends JobState {
         if (error instanceof MoonRefused) this.over.abort(); // stop a worker still streaming commands
       });
     };
-    this.step(readingStep(this.host()));
+    this.step(this.page.apps ? PHONE_READING : readingStep(this.host()));
     let text: string;
     try {
       text = await this.wait(this.ask({ role: 'work', system: this.rules ?? RULES, messages: this.messages, onLine }, this.bill));

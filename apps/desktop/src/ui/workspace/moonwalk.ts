@@ -5,7 +5,7 @@
 
 import { signal } from '@preact/signals';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
-import type { MoonwalkJob, MoonwalkState } from '../../shared/model/moonwalk.ts';
+import { inOwnBrowser, onPhoneFor, type MoonwalkJob, type MoonwalkState } from '../../shared/model/moonwalk.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { liveState } from '../shell/live-state.ts';
@@ -71,7 +71,12 @@ export function moonJobOn(tab: string | undefined): MoonwalkJob | undefined {
 
 /** An agent's job in its own browser. */
 export function moonJobOf(agentId: string): MoonwalkJob | undefined {
-  return live.state.value?.jobs.find((job) => job.agentId === agentId && !job.tab);
+  return live.state.value?.jobs.find((job) => inOwnBrowser(job, agentId));
+}
+
+/** The job an agent's run does on a phone. */
+export function phoneJobOf(runId: string): MoonwalkJob | undefined {
+  return live.state.value?.jobs.find((job) => onPhoneFor(job, runId));
 }
 
 /** False when the call did not go through (the reason is a toast). */
