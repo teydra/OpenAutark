@@ -44,7 +44,7 @@ export function typedCode(value: string): string {
 const MY_ID_CODE = 'This code belongs to a My ID.';
 
 /** The same on a device whose My ID stands in the profile menu (`inMenu`, my-id/door.ts myIdHere): nothing here speaks of it. */
-const NO_COMPANY_CODE = 'This is not the code of a company.';
+const NO_COMPANY_CODE = 'This is not the code of a company';
 /** A person's own number typed there: it joins no company, the profile menu is where it goes. */
 const MY_ID_NUMBER = 'This is a My ID, not the code of a company. Use it under My ID in the profile menu.';
 

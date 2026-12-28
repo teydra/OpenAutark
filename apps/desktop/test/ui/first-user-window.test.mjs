@@ -71,6 +71,7 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'myId.connect': window.mine = { ...window.mine, home: { begin: 'connect' }, joining: { digits: '48', until: Date.now() + 300_000 } }; return copy(window.mine);
         case 'myId.cancel': window.mine = { ...window.mine, home: {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
+        case 'calls.live': case 'calls.recent': return { calls: [] };
         default: return /(?:^|\\.)list$/.test(method) ? [] : { ok: true };
       }
     };
@@ -104,7 +105,7 @@ test('the first start asks for the user, then shows the menu without a company',
       return route.fulfill(icon ? { contentType: 'image/svg+xml', path: path.join(root, 'assets/icons', icon) } : { contentType: 'text/html', body: '<!doctype html><body><div id="app"></div></body>' });
     });
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
     await page.addInitScript(setUp);
     await page.goto('http://127.0.0.1/');
     await page.addStyleTag({ content: style.text });
@@ -113,13 +114,18 @@ test('the first start asks for the user, then shows the menu without a company',
     settings.profile = { ...settings.profile, name, company: '' };
     settings.onboarding = { ...settings.onboarding, step };
     await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings, narrow: width < 700 });
+    /** Waits for it; when it does not come, the message says what the page shows and which errors it had. */
+    const shows = (wanted) => wanted.waitFor({ timeout: 10_000 }).catch(async (error) => {
+      const text = await page.evaluate(() => document.body.innerText.slice(0, 600));
+      throw new Error([error.message, 'The page shows: ' + JSON.stringify(text), ...errors].join('\n'));
+    });
     const card = (id) => page.locator(`#${id}, [data-card="${id}"], section[aria-labelledby="${id}-title"]`).first();
     return {
       page, errors, card,
       button: (label) => page.getByRole('button', { name: label }),
       item: (label) => page.getByRole('menuitem', { name: label }),
-      title: (words) => page.getByRole('heading', { name: words, exact: true }).waitFor({ timeout: 10_000 }),
-      menu: () => page.locator('.home-menu').waitFor({ timeout: 10_000 }),
+      title: (words) => shows(page.getByRole('heading', { name: words, exact: true })),
+      menu: () => shows(page.locator('.home-menu')),
       calls: (method) => page.evaluate((wanted) => window.rpcCalls.filter((one) => one.method === wanted).map((one) => one.params), method),
       /** Nothing of a company stands beside the screen, and nothing runs past the window. */
       alone: async (what) => {
