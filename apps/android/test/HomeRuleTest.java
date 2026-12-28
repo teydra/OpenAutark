@@ -71,7 +71,8 @@ public final class HomeRuleTest {
         inOrder(method(page, "String open(String code, String gate)"), "one entrance", "close();", "new Entrance(HomeRule.PORT", "new Entrance(0");
         inOrder(method(page, "void heard(JSONObject in"), "who may ask", "if (!stands(origin))", "HomeRule.NOT_HERE", "return;", "switch (");
         inOrder(method(port, "private void receive(String data)"), "what a home may say", "!atHome() &&", "atHome() && !HomeRule.takes(", "return;", "switch (", "HomePage.refuse(");
-        inOrder(method(port, "void pageLoaded("), "no company's word at home", "myId.open(", "if (atHome()) {", "return;", "send(companies)");
+        check(method(port, "void pageLoaded(").contains("hello(loaded, url, 0);"), "loading the page starts the port handshake");
+        inOrder(method(port, "private void hello("), "no company's word at home", "myId.open(", "if (atHome()) {", "return;", "send(companies)");
         System.out.println("home rule: " + assertions + " checks");
     }
 }
