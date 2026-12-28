@@ -11,6 +11,7 @@ import type { Timers } from '../../flow/timers.ts';
 import type { LiveLegs } from '../call-peer.ts';
 import type { CallLive, CallSource } from './hub.ts';
 import type { Live } from './live-wiring.ts';
+import { refreshFocus } from './voice-focus.ts';
 import { choose, hasChoices, SEEN_IDLE_MS, sharesNow } from './seen.ts';
 
 /** Takes the call's shares into its live state; the screens hear it at once when they changed. */
@@ -18,6 +19,7 @@ export function readShown(services: RuntimeServices, hub: CallLive, log: CallSou
   const entry = hub.entry(callId);
   if (!entry || entry.closing) return; // hung up: the log has let its legs go already
   const shares = sharesNow(services, log, entry);
+  refreshFocus(entry, shares);
   if (JSON.stringify(shares) === JSON.stringify(entry.state.shares ?? [])) return;
   entry.state = { ...entry.state, shares };
   hub.touch(entry, true);

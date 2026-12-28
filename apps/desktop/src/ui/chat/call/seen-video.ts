@@ -119,10 +119,6 @@ export async function composed(callId: string, conversationId: string, tiles: re
 async function answer(ask: EventMap['calls.look'], tiles: readonly LookTile[]): Promise<void> {
   const mine = told.get(ask.callId);
   if (!mine?.device || mine.device !== ask.device) return;
-  if (tiles[0]?.startPhone && canSharePhoneScreen() && !requested('screen')) {
-    await toggleShare(mine.conversationId, 'screen');
-    if (told.get(ask.callId)?.device !== ask.device) return;
-  }
   const local = tiles.map((tile) => tile.from ? undefined : requested(tile.kind));
   const others = tiles.map((tile) => tile.from ? remote(ask.callId, tile) : undefined);
   const link = sessionConnection();
@@ -150,6 +146,8 @@ function release(): void {
   if (looking) return;
   const seen = new Set(liveStates.peek().filter((state) => state.shares?.some((share) => share.seenBy && share.via)).map((state) => state.callId));
   const needed = new Set(peopleVideo.peek().filter((one) => seen.has(one.callId)).map((one) => one.stream));
+  for (const picture of agentPictures.peek()) if (liveStates.peek().some((state) => state.callId === picture.callId
+    && state.voiceFocus?.tile?.pictureAgent === picture.agentId)) needed.add(picture.stream);
   for (const [stream, video] of readers) if (!needed.has(stream)) { video.srcObject = null; readers.delete(stream); }
 }
 
@@ -166,6 +164,12 @@ export function watchSeen(calls: ReadonlySignal<readonly LiveCall[]>, talking: (
   const offs = [
     effect(tellAll),
     rpc.onOpen(() => { for (const one of told.values()) one.what = ''; untracked(tellAll); }),
+    rpc.on('calls.startPhoneScreen', ({ callId, device, revision }) => {
+      const mine = told.get(callId);
+      const state = liveStates.peek().find((one) => one.callId === callId);
+      if (mine?.device === device && state?.voiceFocus?.revision === revision && state.media.holder.endsWith('/device:' + device)
+          && canSharePhoneScreen() && !requested('screen')) void toggleShare(mine.conversationId, 'screen');
+    }),
     rpc.on('calls.look', (ask) => { if (ask.tiles) void answer(ask, ask.tiles); }),
     effect(() => {
       // The peer notice names people, not sources. A second source must not overwrite the first one's watchers.
@@ -177,7 +181,7 @@ export function watchSeen(calls: ReadonlySignal<readonly LiveCall[]>, talking: (
       }
       if (JSON.stringify([...next]) !== JSON.stringify([...seenPeers.peek()])) seenPeers.value = next;
     }),
-    effect(() => { void liveStates.value; void peopleVideo.value; release(); }),
+    effect(() => { void liveStates.value; void peopleVideo.value; void agentPictures.value; release(); }),
   ];
   return () => { for (const off of offs) off(); told.clear(); };
 }

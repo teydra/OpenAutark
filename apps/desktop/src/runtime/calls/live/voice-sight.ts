@@ -2,8 +2,7 @@
 // (ui/chat/call/voice-sight.ts) and says so (calls.voiceVideo). OpenAI documents live video for gpt-live-1.2 on its paid API;
 // ChatGPT's route accepts the video line and takes the frames under that name and its own (…-codex), but on 22.12.2026 its
 // voice named nothing they showed. So a voice counts as seeing only once it says the two words that stand in the picture and are
-// told to it nowhere else. Until then the agent answers, who looks in any case (tool call.look). The log says which of the two
-// it was ("call video: …").
+// told to it nowhere else. A new source needs its own proof.
 // Owns: whether the voice gets and sees the videos, on the call's live state, and those log lines. Never: a picture, or whose
 // video is chosen (seen.ts).
 
@@ -16,18 +15,31 @@ const sights = new WeakMap<LiveEntry, Sight>();
 
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
+/** Clear the proof synchronously; the old sender's final stats can come after the next video. */
+export function resetSight(entry: LiveEntry): void {
+  if (sights.delete(entry)) entry.session?.inform('The previous video ended. No current view until new video arrives.');
+  const { voiceVideo: _, ...state } = entry.state;
+  entry.state = state;
+}
+
 /** The window sends the voice the chosen videos, another choice of them, or none any more. */
 export function voiceVideo(hub: CallLive, entry: LiveEntry, video: VoiceVideo): void {
   const { log } = hub.services();
   const { callId, voice, voiceVideo: before } = entry.state;
+  if (video.revision !== entry.state.voiceFocus?.revision) {
+    // Sender counters may return after a switch. Keep the evidence, not the old state.
+    if (!video.videos && video.sent) log.info('call video: previous sender totals', { callId, ...video.sent });
+    return;
+  }
   const check = wordsOf(video.check ?? '');
   const on = video.videos > 0 && check.length > 0;
   const sight = sights.get(entry);
-  if (!on && !sight) return;
-  if (on) sights.set(entry, { check, since: sight?.since ?? hub.nowMs(), open: sight?.open ?? false });
+  if (!on && (!sight || (check.length && check.join(' ') !== sight.check.join(' ')))) return;
+  if (on) sights.set(entry, { check, since: hub.nowMs(), open: sight?.open ?? false });
   else sights.delete(entry);
   const { voiceVideo: _, ...state } = entry.state;
-  entry.state = on ? { ...state, voiceVideo: before ?? 'sent' } : state; // it saw one picture of this call: it sees the next too
+  entry.state = on ? { ...state, voiceVideo: 'sent' } : state;
+  entry.session?.inform(on ? 'Video source changed. Use only new live frames, not earlier images. No view unless you see them.' : 'The video ended. Earlier frames are history. No current view.');
   if (on) log.info('call video: sent to the live voice', { callId, videos: video.videos, size: `${video.width ?? '?'}x${video.height ?? '?'}`, engine: voice?.engine, model: voice?.model });
   else log.info('call video: no longer sent to the live voice', { callId, seconds: Math.round((hub.nowMs() - sight!.since) / 1000), voiceSawIt: before === 'seen', ...video.sent });
   hub.touch(entry, true);

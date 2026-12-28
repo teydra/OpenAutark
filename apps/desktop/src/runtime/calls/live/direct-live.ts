@@ -18,6 +18,7 @@ import { openInPane } from '../../rpc/handlers/side-view.ts';
 import { legDevice, ownerPersonId, quiet } from '../call-row.ts';
 import { picturesOf } from '../pictures.ts';
 import { directOrder, type DirectOrder } from './direct-order.ts';
+import { focusVideo, sharedFeed, watchFeed } from './voice-focus.ts';
 import { directScreen } from './direct-screen.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 
@@ -26,11 +27,15 @@ export function privateMic(record: CallRecord, holder: string, owner: string, so
     && callHolder(record) === holder && callDevices(record).length === 1;
 }
 
-function allowed(hub: CallLive, entry: LiveEntry, holder: string, source: AudioSource): boolean {
+function allowed(hub: CallLive, entry: LiveEntry, holder: string, source: AudioSource, sharedOnly = false): boolean {
   const { callId, conversationId, media } = entry.state;
   if (entry.closing || hub.entry(callId) !== entry || media.holder !== holder) return false;
   const s = hub.services();
   const record = hub.recordOf(entry);
+  // Watching an already shared feed is not permission to control the device or start a share.
+  if (sharedOnly) return !!record && source === 'person-mic' && !record.holderOut && record.endedAt === undefined
+    && record.personId === ownerPersonId(s) && callHolder(record) === holder && !!legDevice(s, holder)
+    && s.security.current().mode === 'trust';
   if (!record || !privateMic(record, holder, ownerPersonId(s), source) || !legDevice(s, holder)) return false;
   const chat = s.chats.get(conversationId);
   if (!chat || isMeeting(chat.settings) || chat.settings.room) return false;
@@ -48,7 +53,7 @@ export async function documentIn(workspace: string, name: string): Promise<strin
   return path.dirname(target) === root && (await stat(target)).isFile() ? target : undefined;
 }
 
-interface Work { stop(): boolean; page?: Promise<{ id: string; url: string } | undefined> }
+interface Work { stop(): boolean; phone?: boolean; page?: Promise<{ id: string; url: string } | undefined> }
 const epoch = new WeakMap<LiveEntry, number>();
 
 // Record only the page the job ended on. A changed URL or a tab switch invalidates a follow-up click.
@@ -57,12 +62,10 @@ export async function activePage(s: RuntimeServices, id: string) {
   const tab = result?.ok && result.tabs?.find((one) => one.active && one.id === id);
   return tab && tab.url ? { id, url: tab.url } : undefined;
 }
-const screens = new WeakMap<LiveEntry, { phone: boolean; display: number }>();
 const work = new WeakMap<LiveEntry, Work>();
 
 export function stopDirect(entry: LiveEntry): boolean {
   epoch.set(entry, (epoch.get(entry) ?? 0) + 1);
-  screens.delete(entry);
   const stopped = work.get(entry)?.stop();
   work.delete(entry);
   return stopped ?? false;
@@ -71,7 +74,8 @@ export function stopDirect(entry: LiveEntry): boolean {
 async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectOrder, { kind: 'moon' }>, phoneId: string | undefined, current: () => boolean): Promise<void> {
   const live = moonLiveOf(s);
   const previous = work.get(entry);
-  const phone = order.phone || screens.get(entry)?.phone;
+  const focus = entry.state.voiceFocus;
+  const phone = order.phone || (focus?.tile ? focus.tile.kind === 'screen' && focus.device === phoneId && !!phoneId : previous?.phone);
   const device = phone && phoneId ? s.devices.list().find((one) => one.id === phoneId) : undefined;
   if (phone && !device) { entry.session?.tell('Start this phone job in a call on that phone.'); return; }
   let tab: string | undefined;
@@ -93,8 +97,7 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
     startPersonMoon(s, { job: order.job, tab }, { openTab: (url) => openInPane(s, url) });
   const mine = live.mine();
   if (!mine) return;
-  const job: Work = { stop: () => live.stop(mine.id) };
-  if (device) screens.set(entry, { phone: true, display: 0 });
+  const job: Work = { phone: !!device, stop: () => live.stop(mine.id) };
   work.set(entry, job);
   entry.session?.tell('Moonwalk started. Briefly say so. Wait for its result.');
   let step = '';
@@ -113,23 +116,27 @@ async function moon(s: RuntimeServices, entry: LiveEntry, order: Extract<DirectO
  * transcript may start an action, never a fragment ("Moonwalk", ", k", "licke") or the model's
  * paraphrase. The public route has no turn events; it needs the last line AND the handover. */
 export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
-  interface Line { source: AudioSource; at: number; trusted: boolean; generation: number; stopped?: boolean }
+  interface Line { source: AudioSource; at: number; trusted: boolean; mayWatch: boolean; generation: number; stopped?: boolean }
   interface Turn extends Line { candidate?: boolean; pass?: () => void }
   let turn: Turn | undefined;
   let pending: (Line & { order: DirectOrder; alone: () => boolean }) | undefined;
+  let last: (Line & { alone: () => boolean }) | undefined;
   let consumed = false;
   const generation = () => epoch.get(entry) ?? 0;
   return {
     heard(text: string, source: AudioSource, alone: () => boolean) {
       consumed = false;
       pending = undefined;
+      last = undefined;
       const engine = entry.state.voice?.engine;
       if (engine !== 'codex-live' && engine !== 'gpt-live') return;
       const order = directOrder(text);
       const plan = engine === 'codex-live' && source === 'person-mic';
-      if (!plan && !order) { turn = undefined; return; }
+      const mayWatch = quiet(() => allowed(hub, entry, holder, source, true), false);
       const trusted = quiet(() => allowed(hub, entry, holder, source), false);
-      const line: Turn = (plan && turn) || { source, at: hub.nowMs(), trusted, generation: generation() };
+      const line: Turn = (plan && turn) || { source, at: hub.nowMs(), trusted, mayWatch, generation: generation() };
+      line.mayWatch &&= mayWatch && line.generation === generation();
+      if (!plan) last = { ...line, alone };
       line.candidate ||= !!order;
       line.trusted &&= trusted && line.generation === generation();
       if (order?.kind === 'stop' && line.trusted && alone()) {
@@ -143,6 +150,7 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       const line = turn;
       turn = undefined;
       if (!line || !agentId) return;
+      if (words) last = { ...line, alone };
       const order = words && directOrder(words);
       if (!order) {
         // An early handover ("Open Plan.pdf") does not overrule a correction ("… no, wait").
@@ -153,9 +161,18 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       pending = { ...line, order, alone };
       consumed = this.take(agentId);
     },
-    delegate(agentId: string, pass: () => void) {
-      if (turn) { turn.pass ??= pass; return; }
-      if (!consumed && !this.take(agentId)) pass();
+    delegate(agentId: string, pass: () => void, request: string) {
+      if (turn) { turn.pass ??= () => this.delegate(agentId, pass, request); return; }
+      // Only a read-only selection can come from Live's own handover, after the owner's turn.
+      const pick = directOrder(request);
+      if (!consumed && !pending && pick?.kind === 'watch') {
+        if (!last) return;
+        pending = { ...last, order: pick };
+        last = undefined;
+      }
+      if (consumed) return;
+      consumed = this.take(agentId);
+      if (!consumed) pass();
     },
     take(agentId: string): boolean {
       const item = pending;
@@ -164,16 +181,28 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       if (!session || !item) return false;
       if (hub.nowMs() - item.at > 10_000) { session.tell('No action taken. Please repeat your request.'); return true; }
       const { order, source } = item;
-      const current = () => item.generation === (epoch.get(entry) ?? 0) && entry.session === session && quiet(() => allowed(hub, entry, holder, source), false);
-      if (!item.trusted || !item.alone() || !current()) {
-        session.tell('No action taken. Direct controls need a private call with the owner and Trust AI.');
+      const sharedOnly = order.kind === 'watch' || order.kind === 'unwatch' || order.kind === 'look';
+      const current = () => item.generation === (epoch.get(entry) ?? 0) && entry.session === session && quiet(() => allowed(hub, entry, holder, source, sharedOnly), false);
+      if (!(sharedOnly ? item.mayWatch : item.trusted) || !item.alone() || !current()) {
+        session.tell(sharedOnly ? 'No action taken. The owner chooses shared feeds.' : 'No action taken. Direct controls need a private call with the owner and Trust AI.');
         return true;
       }
       const s = hub.services();
       const device = holder.split('device:').pop()!;
       const phoneId = device === 'pc' ? undefined : device;
       const run = async () => {
-        if (order.kind === 'file') {
+        if (order.kind === 'watch') {
+          const selected = sharedFeed(entry, device, order.feed, order.who);
+          if (!selected) {
+            focusVideo(hub, entry);
+            session.tell('No single matching feed here. Ask who is sharing. Never start a camera.');
+            return;
+          }
+          watchFeed(hub, entry, selected);
+        } else if (order.kind === 'unwatch') {
+          focusVideo(hub, entry);
+          session.tell('Video to the voice stopped. Sharing with the call is unchanged.');
+        } else if (order.kind === 'file') {
           const file = await documentIn(s.paths.workspace, order.name);
           if (!current()) return;
           if (!file) { session.tell('No matching document in the workspace. Ask for its exact name and extension.'); return; }
@@ -182,15 +211,13 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
         } else if (order.kind === 'moon') {
           await moon(s, entry, order, phoneId, current);
         } else if (order.kind === 'unshare') {
-          screens.delete(entry);
+          focusVideo(hub, entry);
           const ended = picturesOf(s)?.look(entry.state.callId, agentId);
           session.tell(ended ? 'Screen sharing stopped.' : 'No PC share to stop. Use Stop on the phone for a phone share.');
         } else if (order.kind === 'stop') {
           session.tell((item.stopped ?? stopDirect(entry)) ? 'Moonwalk stopped.' : 'No Moonwalk job was running in this call.');
         } else {
-          const target = order.kind === 'look' && !order.phone ? screens.get(entry) ?? order : order;
-          screens.delete(entry);
-          if (await directScreen(hub, entry, agentId, { ...order, phone: target.phone, display: target.display }, device, current)) screens.set(entry, target);
+          await directScreen(hub, entry, agentId, order, device, current);
         }
       };
       void run().catch(() => { if (current()) session.tell('That action did not finish. Do not claim success.'); });

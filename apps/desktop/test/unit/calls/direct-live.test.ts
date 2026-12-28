@@ -8,6 +8,8 @@ import { ownerPersonId } from '../../../src/runtime/calls/call-row.ts';
 import { fakeSession, liveSetup, VOICE } from './live-fixture.ts';
 import { pcRecord } from './away-stage.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
+import { refreshFocus } from '../../../src/runtime/calls/live/voice-focus.ts';
+import { sightSaid, voiceVideo } from '../../../src/runtime/calls/live/voice-sight.ts';
 import { directOrder } from '../../../src/runtime/calls/live/direct-order.ts';
 import { activePage, documentIn, privateMic } from '../../../src/runtime/calls/live/direct-live.ts';
 
@@ -90,7 +92,7 @@ test('Live: the owner’s line opens its file without a turn; a guest joining be
   events.heard('Please read the two words you see on my screen now.', 'person-mic');
   events.delegated('Check the screen', 'now');
   events.inputTurnDone?.('Please read the two words you see on my screen now.');
-  assert.match(session.said.at(-1)!, /no PC display/);
+  assert.match(session.said.at(-1)!, /No unambiguous shared screen/);
   events.heard('Moonwalk, click the green button.', 'person-mic');
   events.delegated('Click the green button', 'now');
   events.inputTurnDone?.('Moonwalk, click the green button.');
@@ -136,5 +138,57 @@ test('Live: a final user transcript resolves split words once; two distinct turn
   assert.equal(asks(), 1);
   events.delegated('Click the green button.', 'now');
   assert.equal(asks(), 1);
+  assert.equal(h.executor.calls.length, 0);
+});
+
+test('Live chooses only an active share on this leg; a guest cannot switch it and watching does not start a screen', () => {
+  const h = liveSetup();
+  new DevicesRepo(h.db).upsert(pcRecord('pc', { self: true }));
+  Object.assign(h.services, { security: { current: () => ({ mode: 'trust' }) } });
+  h.startCall();
+  const record = h.log.records.get('call_1')!;
+  record.personId = ownerPersonId(h.services);
+  record.joined = [{ participant: 'device:other', name: 'visitor' }];
+  const session = fakeSession();
+  const events = h.hub.attachVoice('call_1', session, { ...VOICE, engine: 'codex-live' });
+  const entry = h.hub.entry('call_1')!;
+  entry.state.shares = [
+    { device: 'pc', name: 'PC', kind: 'camera' },
+    { device: 'guest:a', person: 'Alex (guest)', name: 'Alex (guest)', kind: 'camera', via: ['pc'] },
+    { device: 'guest:b', person: 'Lee (guest)', name: 'Lee (guest)', kind: 'camera', via: ['other'] },
+  ];
+  const order = (words: string) => {
+    events.heard(words, 'person-mic');
+    events.inputTurnDone?.(words);
+  };
+  const focus = () => entry.state.voiceFocus?.tile;
+  events.heard('What does the visitor have in hand?', 'person-mic');
+  events.delegated("Watch Alex's camera", 'now');
+  assert.equal(focus(), undefined);
+  events.inputTurnDone?.('What does the visitor have in hand?');
+  const revision = entry.state.voiceFocus?.revision;
+  voiceVideo(h.hub, entry, { revision, videos: 1, check: 'copper zebra' });
+  sightSaid(h.hub, entry, 'Copper zebra', false);
+  assert.equal(entry.state.voiceVideo, 'seen');
+  assert.equal(focus()?.from, 'guest:a');
+  events.heard('Watch my camera', 'caller:guest');
+  events.delegated('Watch my camera', 'now');
+  assert.equal(focus()?.from, 'guest:a');
+  order('Watch my camera');
+  assert.equal(entry.state.voiceVideo, undefined);
+  voiceVideo(h.hub, entry, { revision, videos: 1, check: 'copper zebra' });
+  assert.equal(entry.state.voiceVideo, undefined);
+  assert.equal(focus()?.kind, 'camera');
+  assert.equal(focus()?.from, undefined);
+  refreshFocus(entry, []);
+  assert.equal(focus(), undefined);
+  order("Watch Alex's camera");
+  assert.equal(focus()?.from, 'guest:a');
+  order('Stop watching');
+  assert.equal(focus(), undefined);
+  order("Watch Lee's camera");
+  assert.equal(focus(), undefined);
+  order('Show me your screen');
+  assert.match(session.said.at(-1)!, /No action taken/);
   assert.equal(h.executor.calls.length, 0);
 });
