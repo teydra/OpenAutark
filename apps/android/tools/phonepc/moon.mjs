@@ -175,7 +175,8 @@ async function main() {
     const field = '.moon-sheet .moon-input';
     const sheet = async () => {
       await phone.openAt('#/chats');
-      if (!await phone.page.spot(field)) await phone.tap('button', 'Moonwalk');
+      const here = await until(async () => await phone.page.spot('.moon-sheet') ? 'sheet' : (await phone.page.find('button', 'Moonwalk'))?.hit ? 'button' : '', Boolean, 'the sheet or its button');
+      if (here === 'button') await phone.tap('button', 'Moonwalk');
       await until(() => phone.page.spot(field), Boolean, 'the field for a job');
     };
     // Only the paired, throwaway company after setup. Never record pairing or its code.
@@ -206,6 +207,7 @@ async function main() {
             const [x, y] = line.split(' ').map(Number);
             await phone.press({ x, y });
             await pill(/^hidden$/);
+            await until(() => pc.call('moonwalk.state'), (state) => state.jobs.some((j) => j.end?.kind === 'stopped'), '✕ to cancel the worker before it answers', 8000);
           }
         } finally { resume(); }
         if (stop) {

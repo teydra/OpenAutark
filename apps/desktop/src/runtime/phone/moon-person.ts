@@ -4,7 +4,6 @@
 // Owns: that start, and how the answer reaches the phone: the bubble's last line and one notice.
 // Never: works the screen itself (moon-work.ts), or takes another phone than the one that asked.
 
-import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { moonwalkLimits, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
@@ -14,13 +13,14 @@ import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { moonWords } from '../moonwalk/work.ts';
+import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
 import { OWN_APP } from './old-app.ts';
 import { screenOf as readScreen } from './moon-run.ts';
 import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
 
-type Screen = Pick<PhoneDriver, 'moon' | 'say' | 'key'>;
+type Screen = Pick<PhoneDriver, 'moon' | 'say' | 'key'> & Partial<Pick<AppPhones, 'holdMoon'>>;
 /** What the person did on the phone while the job had it. */
 interface Hand { paused: boolean; ended: boolean }
 
@@ -43,7 +43,7 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
   }).then((end) => {
-    live.end(end);
+    live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
     if (!live.signal.aborted && !hand.ended) notice(services, device.id, end);
   });
 }
@@ -60,8 +60,15 @@ function screenOf(services: RuntimeServices, id: string): Screen {
 
 async function work(services: RuntimeServices, screen: Screen, { job, id }: { job: string; id: string }, live: MoonHandle, hand: Hand, options: MoonLineOptions): Promise<MoonwalkEnd> {
   const { signal } = live;
-  // A name of its own: the phone refuses a job for good once its ✕ was tapped, and the list counts from 1 again after a restart.
-  const step: PhoneStepOptions = { job: `moonwalk:${randomUUID()}`, by: MOONWALK, signal };
+  const run = `moonwalk:${live.id}`;
+  const release = screen.holdMoon?.(id, run);
+  try {
+    return await onPhone(services, screen, job, id, live, hand, options, { job: run, by: MOONWALK, signal });
+  } finally { release?.(); }
+}
+
+async function onPhone(services: RuntimeServices, screen: Screen, job: string, id: string, live: MoonHandle, hand: Hand, options: MoonLineOptions, step: PhoneStepOptions): Promise<MoonwalkEnd> {
+  const { signal } = live;
   const phone = watched(screen, hand);
   // Too old, paused or switched off: said while Autark is still in front.
   const first = await phone.moon!(id, {}, step) as { screen?: unknown };

@@ -116,6 +116,22 @@ export class AppPhones implements PhoneDriver {
   private readonly jobs = new Map<string, Set<string>>();
   /** The runs that hold a phone and the person's lines from its bubble (bubble-input.ts, 3.4.13). */
   readonly inputs: BubbleInputs;
+  /** Keep the person's Stop in reach between model calls. Another job must not replace the pill. */
+  private readonly moonJobs = new Map<string, { job: string; lost: boolean }>();
+
+  holdMoon(device: string, job: string): () => void {
+    if (this.moonJobs.has(device) || [...this.jobs].some(([run, devices]) => devices.has(device) && this.inputs.holds(run, device))) {
+      throw new WorkforceError('conflict', 'An agent is using this phone. Wait until it has finished, then start Moonwalk.');
+    }
+    this.moonJobs.set(device, { job, lost: false });
+    return () => {
+      if (this.moonJobs.get(device)?.job !== job) return;
+      this.moonJobs.delete(device);
+      this.inputs.finished(job);
+      this.idleSoon(job);
+    };
+  }
+
   private readonly idle = new Map<string, unknown>();
   /** The phones a run works on although they were found locked: kept past the idle 'done'. */
   private readonly held: HeldPhones;
@@ -329,6 +345,12 @@ export class AppPhones implements PhoneDriver {
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const off = this.deps.devices().find((device) => device.id === deviceId && device.commOnly);
     if (off) return Promise.reject(new WorkforceError('forbidden', `${off.name} has agents off: ${PHONE_SWITCH}. ${NOT_SENT}`));
+    const moon = this.moonJobs.get(deviceId);
+    // A reconnected phone may now be on a different screen. Never resume the old job's touches.
+    if (moon?.lost && moon.job === step?.job) return Promise.reject(new WorkforceError('unavailable', phoneGone(false)));
+    if (moon && moon.job !== step?.job && takesBubble(op, args.passive)) {
+      return Promise.reject(new WorkforceError('conflict', 'The person is using Moonwalk on this phone. Wait until it ends.'));
+    }
     const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
@@ -379,7 +401,7 @@ export class AppPhones implements PhoneDriver {
   /** A step of this run ended: when no other step of it waits and none follows within PHONE_IDLE_MS, the phone hears 'done'. */
   private idleSoon(job: string): void {
     this.unidle(job);
-    if (this.steps.waiting().some(({ meta }) => meta.job === job)) return;
+    if ([...this.moonJobs.values()].some((one) => one.job === job) || this.steps.waiting().some(({ meta }) => meta.job === job)) return;
     this.idle.set(job, (this.deps.timers ?? realTimers).set(() => { this.idle.delete(job); this.finished(job); }, this.deps.idleMs ?? PHONE_IDLE_MS));
   }
 
@@ -412,6 +434,8 @@ export class AppPhones implements PhoneDriver {
       if (current.sockets > 0) return;
       this.disconnected.set(event.deviceId, current.model);
       this.attached.delete(event.deviceId);
+      const moon = this.moonJobs.get(event.deviceId);
+      if (moon) moon.lost = true;
       this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }

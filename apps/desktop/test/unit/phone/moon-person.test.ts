@@ -32,7 +32,7 @@ interface Options {
 }
 
 async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
-  const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android', title: 'Autark' });
+  const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark.android.phonepc', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
   const lines: string[] = [];
@@ -82,6 +82,7 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   const [running] = r.live.state().jobs;
   assert.deepEqual([running!.job, running!.phone, running!.device, running!.agentId, running!.tab], [JOB, MINE.name, MINE.id, undefined, undefined]);
   await done;
+  assert.equal(r.steps[0]!.job, `moonwalk:${running!.id}`, '✕ sends this exact id back to moonwalk.stop');
   assert.deepEqual(r.order.slice(0, 2), ['look Autark', 'key home'], 'one look while Autark is in front, then the home screen');
   assert.deepEqual(r.driver.opened, ['Mail']);
   const end = r.end()!;

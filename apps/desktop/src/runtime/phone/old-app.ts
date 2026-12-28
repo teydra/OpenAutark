@@ -5,7 +5,7 @@ import type { PhoneUseOp } from '../../shared/api/methods-phone.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 
 /** Autark's own app on the phone, its test build too. */
-export const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
+export const OWN_APP = /^com\.teydralab\.autark\.android(?:\.(?:preview|phonepc))?$/;
 
 export const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 export const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';

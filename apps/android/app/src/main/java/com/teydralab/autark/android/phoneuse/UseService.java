@@ -322,7 +322,12 @@ public final class UseService extends AccessibilityService {
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } release("Pause"); }
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
-            @Override public void end() { synchronized (state) { state.end(); bubble.close(); } release("ended by the person"); }
+            @Override public void end() {
+                UseState.Run shown;
+                synchronized (state) { shown = state.shownRun(); state.end(); bubble.close(); }
+                release("ended by the person");
+                UseLink.stopMoon(shown);
+            }
             private void release(String why) { Relock lock = relock; if (lock != null) lock.end(why); }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
             @Override public void wrote(UseState.Run holder, String words) { personWrote(holder, words); }

@@ -115,6 +115,8 @@ export class BubbleInputs {
     try { await handed; } catch (error) { this.clients.delete(key); throw error; }
   }
 
+  holds(job: string, deviceId: string): boolean { return this.holders.get(job)?.devices.has(deviceId) ?? false; }
+
   /** The run ended: its hold goes. */
   finished(job: string): void { this.holders.delete(job); }
 }

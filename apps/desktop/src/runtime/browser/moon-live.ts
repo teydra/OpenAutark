@@ -2,6 +2,7 @@
 // them ('moonwalk.state'), and the way to stop each. The person's own job stays with its answer until they close it or start the next one.
 // Owns: that list, its events and the stop signals. Never: runs a job (moonwalk/work.ts), or keeps an agent's order or answer.
 
+import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonwalkEnd, MoonwalkJob, MoonwalkState } from '../../shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -52,7 +53,8 @@ export class MoonLive {
   begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'device' | 'run' | 'step'>): MoonHandle {
     if (!start.agentId) this.dropEnded();
     this.count += 1;
-    const id = `moon-${this.count}`;
+    // The phone keeps a tapped ✕ across runtime restarts. Never reuse that job's name.
+    const id = start.device ? randomUUID() : `moon-${this.count}`;
     const entry: Entry = { job: { ...start, id, startedAt: this.deps.now() }, stop: new AbortController() };
     this.entries.set(id, entry);
     this.emitNow();
