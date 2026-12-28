@@ -60,6 +60,7 @@ test('the first start asks for the user, then shows the menu without a company',
     import { isMobile } from './src/ui/lib/platform.ts';
     import { navigate, route, startRouter } from './src/ui/lib/router.ts';
     import { rpc } from './src/ui/lib/rpc.ts';
+    import { paletteOpen } from './src/ui/lib/shell-state.ts';
     import { loaded, settings } from './src/ui/lib/store.ts';
     import { Shell } from './src/ui/shell/Shell.tsx';
     import { myIdOn } from './src/ui/shell/my-id/door.ts';
@@ -94,20 +95,21 @@ test('the first start asks for the user, then shows the menu without a company',
         case 'myId.connect': window.mine = { ...window.mine, home: { begin: 'connect' }, joining: { digits: '48', until: Date.now() + 300_000 } }; return copy(window.mine);
         case 'myId.cancel': window.mine = { ...window.mine, home: window.mine.home.name ? { name: window.mine.home.name } : {}, joining: undefined }; return copy(window.mine);
         case 'myId.qr': return null;
+        case 'agents.activity': return [];
         case 'calls.live': case 'calls.recent': return { calls: [] };
         default: return /(?:^|\\.)list$/.test(method) ? [] : { ok: true };
       }
     };
     window.put = (patch) => { window.mine = { ...window.mine, ...patch }; say('myId.updated', { at: Date.now() }); };
     window.asks = (out) => { window.outgoing = out; say('remote.updated', remoteState()); };
-    window.app = { navigate, route, settings };
+    window.app = { navigate, route, settings, paletteOpen };
     window.show = (given) => {
       Object.assign(window, { mine: given.mine, after: given.after, accepted: given.accepted, down: given.down, slow: given.slow, starting: given.starting, held: Object.fromEntries(given.held.map((method) => [method, true])) });
       userHomes.on = given.on;
       myIdOn.value = given.on;
       isMobile.value = given.narrow;
       settings.value = given.settings;
-      loaded.value = true;
+      loaded.value = given.loaded;
       rpc.status.value = 'open';
       startRouter();
       navigate({ view: 'tasks' });
@@ -119,7 +121,7 @@ test('the first start asks for the user, then shows the menu without a company',
   t.after(() => browser.close());
   if (shots) await mkdir(shots, { recursive: true });
 
-  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760, down = [], held = [], slow = [], starting = false, unset = false, company = false } = {}) => {
+  const start = async (test, { mine = nobody(), on = true, accepted = true, name = '', step = 'tour', width = 1100, height = 760, down = [], held = [], slow = [], starting = false, unset = false, company = false, loaded = true } = {}) => {
     const context = await browser.newContext({ viewport: { width, height } });
     test.after(() => context.close());
     const page = await context.newPage();
@@ -137,7 +139,7 @@ test('the first start asks for the user, then shows the menu without a company',
     const settings = defaultSettings();
     settings.profile = { ...settings.profile, name, company: '' };
     settings.onboarding = { ...settings.onboarding, step };
-    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings: unset ? null : settings, narrow: width < 700, down, held, slow, starting });
+    await page.evaluate((given) => { document.documentElement.dataset.theme = 'light'; window.show(given); }, { mine, after: alex, on, accepted, settings: unset ? null : settings, narrow: width < 700, down, held, slow, starting, loaded });
     /** Waits for it; when it does not come, the message says what the page shows and which errors it had. */
     const shows = (wanted) => wanted.waitFor({ timeout: 10_000 }).catch(async (error) => {
       const text = await page.evaluate(() => document.body.innerText.slice(0, 600));
@@ -569,6 +571,37 @@ test('the first start asks for the user, then shows the menu without a company',
     });
   }
 
+  for (const [how, away] of [['gets no answer', false], ['loses the runtime', true]]) {
+    await t.test(`a cancel that ${how} while a new user is typed says so there too`, async (test) => {
+      const { page, errors, button, title, asked, late, alone, shoot } = await start(test);
+      await title('Who uses this device?');
+      await button('Connect to my other device').click();
+      await page.getByRole('textbox', { name: 'Type My ID' }).fill(NUMBER);
+      await button('Connect').last().click();
+      await page.getByLabel('Your two numbers').waitFor({ timeout: 5000 });
+      await page.evaluate(() => { window.slow = ['myId.cancel']; });
+      await button('Back').click();
+      await asked('myId.cancel', 1);
+      await button('Create a new user').click();
+      await title('Create a new user');
+      if (away) {
+        await page.evaluate(() => { window.testPort.value = null; });
+        await page.locator('.first-run-hold').waitFor({ timeout: 5000 });
+        await page.evaluate(() => { window.testPort.value = Symbol(); });
+      } else await late();
+      await title('Create a new user');
+      const failed = page.getByText('Could not cancel. Your request to connect may still be open.');
+      await failed.waitFor({ timeout: 5000 });
+      await alone('create with the notice');
+      if (!away) await shoot('10-create-not-cancelled');
+      await page.evaluate(() => { window.slow = []; });
+      await button('Try again').click();
+      await failed.waitFor({ state: 'detached', timeout: 5000 });
+      await title('Create a new user');
+      assert.deepEqual(errors, []);
+    });
+  }
+
   await t.test('before the settings are here nothing of a company is drawn', async (test) => {
     const { page, errors, title, alone, late, settings } = await start(test, { unset: true });
     await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
@@ -593,10 +626,26 @@ test('the first start asks for the user, then shows the menu without a company',
     await asked('myId.get', 1);
     await answer('myId.get', 0, nobody());
     await title('Who uses this device?');
-    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.deepEqual(await page.getByRole('dialog').evaluateAll((all) => all.map((one) => one.outerHTML.slice(0, 200))), []);
+    await page.waitForFunction(() => !window.app.paletteOpen.value, undefined, { timeout: 5000 }); // nor does it come back with a company
     await alone('the question');
     assert.deepEqual(errors, []);
   });
+
+  for (const unset of [true, false]) {
+    await t.test(`the first load gets no answer, ${unset ? 'and no settings came' : 'but the settings came by themselves'}: the window offers to ask again`, async (test) => {
+      const { page, errors, button, title, alone, asked, answer, late, settings } = await start(test, { unset, loaded: false, slow: ['settings.get'] });
+      await page.locator('.first-run-hold').waitFor({ timeout: 10_000 });
+      await late();
+      await title('Autark could not start here yet');
+      await alone('the first load');
+      await button('Try again').click();
+      await asked('settings.get', 1);
+      await answer('settings.get', 0, settings);
+      await title('Who uses this device?');
+      assert.deepEqual(errors, []);
+    });
+  }
 
   await t.test('a picture that is still read holds the save, also after Back; then the user is saved once, with it', async (test) => {
     const { page, errors, button, title, menu, calls } = await start(test);

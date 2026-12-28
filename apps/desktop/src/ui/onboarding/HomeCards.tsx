@@ -94,6 +94,7 @@ export function CreateCard() {
       </label>
       <Photo name={name} photo={photo} disabled={busy || reading} reading={(on) => { photoReading.value = on; }} change={(value) => { typedUser.value = { name: typedUser.peek().name, ...(value ? { photo: value } : {}) }; }} />
       <p class="first-run-note">Saved on this device. You can add a company later.</p>
+      <LeftNotice />
     </Card>
   );
 }
