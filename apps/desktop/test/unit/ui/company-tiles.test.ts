@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { searchSections } from '../../../src/ui/settings/sections.ts';
+import { asksToAddPerson, searchSections } from '../../../src/ui/settings/sections.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 
@@ -139,6 +139,9 @@ test('Settings › Devices has no companies: the profile menu is the one place t
   assert.doesNotMatch(readFileSync(path.join(UI, 'settings/DevicesGroup.tsx'), 'utf8'), /Compan(y|ies)Field|settings-companies/);
   const leadsTo = (section: string, words: string) => searchSections(words).some(({ id }) => id === section);
   assert.ok(leadsTo('team', 'company id') && !leadsTo('devices', 'company id'), 'the Company ID stands under Team, at its +');
+  assert.ok(leadsTo('team', 'add a colleague') && !leadsTo('devices', 'add a colleague'), 'and so does adding a colleague');
+  for (const words of ['company id', 'id company', 'add a colleague']) assert.ok(asksToAddPerson(words), `Team keeps "Add a person" for "${words}"`);
+  assert.ok(!asksToAddPerson('Test Orchard') && !asksToAddPerson('company folder'));
   assert.ok(!leadsTo('devices', 'companies'));
 });
 

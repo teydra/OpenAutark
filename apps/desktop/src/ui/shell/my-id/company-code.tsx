@@ -1,8 +1,9 @@
 // My ID in the profile menu while the open company still has a code of its own for this person (remote.qr): the small QR code
 // with the number under it, and both large. Once this device has the one My ID (door.ts myIdHere) that stands here instead.
 // A page can be served by another person's PC: their code never stands under this person's name. So a code is asked for only
-// on a link that said who it is, an answer from an earlier link is thrown away, and on a person's link nothing is kept.
-// While the menu is open the code can be scanned, so remote.state is read then: that lets a device in for a while (codesShown).
+// on a link that said who it is, counts only while that link stands (once it is cut the code is gone, also while the next
+// answer waits or fails), and on a person's link none shows.
+// Reading remote.state lets a device in for a while (codesShown), so it is read only while a code can be seen and scanned.
 // SmallCode and LargeCode need nothing but their props, so a screen without an open company can draw them too.
 // Owns: these two parts and the code they show. Never: which view stands (menu.tsx), accepting a request (Settings › Devices).
 
@@ -20,11 +21,14 @@ import { BackRow } from './bar.tsx';
 import { myIdHere } from './door.ts';
 
 const COPIED_MS = 1600;
-/** Reading remote.state lets devices in for 15 minutes; a code that stays open longer asks again before that. */
+/** Reading remote.state lets devices in for 15 minutes; a code that stays in view longer asks again before that. */
 const STILL_OPEN_MS = 10 * 60_000;
 
-/** The code of the last answer, kept between two openings of the menu; null: this device has none. */
-const kept = signal<CodeQr | null | undefined>(undefined);
+/** What one link said. It counts only while that link stands and is confirmed. */
+interface Said<T> { link: number; value: T }
+
+/** The code of the last answer, kept between two openings of the menu; null: none to show, or the first ask failed. */
+const kept = signal<Said<CodeQr | null> | undefined>(undefined);
 let turn = 0;
 
 /** Whether this link shows its own person's code. A link of another person does not, whatever it would answer. */
@@ -34,8 +38,9 @@ async function load(): Promise<void> {
   const at = ++turn;
   const link = sessionConnection();
   const answer = await rpc.call('remote.qr').catch(() => undefined);
-  if (!answer || at !== turn || link !== sessionConnection() || !sessionConfirmed() || !mine()) return;
-  kept.value = answer.myId ?? null;
+  if (at !== turn || link !== sessionConnection() || !sessionConfirmed() || !mine()) return;
+  if (answer) kept.value = { link, value: answer.myId ?? null };
+  else if (kept.peek()?.link !== link) kept.value = { link, value: null }; // no empty button; the next opening asks again
 }
 
 export interface CompanyCode {
@@ -52,34 +57,50 @@ function noteOf(state: RemoteState | undefined, relay: RelayState | undefined): 
   return relay?.status === 'off' || relay?.status === 'error' ? 'Right now this works only on the same network.' : undefined;
 }
 
-/** The open company's My ID for this person while the menu is `open`; undefined where there is none to show. */
-export function useCompanyCode(open: boolean): CompanyCode | undefined {
-  const [state, setState] = useState<RemoteState>();
-  const [relay, setRelay] = useState<RelayState>();
-  const own = mine() && !myIdHere();
-  const link = negotiated.value;
-  const asks = open && own && link !== null && link === session.value;
-  useEffect(() => {
-    if (own) return;
-    turn++;
-    kept.value = undefined;
-    setState(undefined);
-  }, [own]);
+/**
+ * The open company's My ID for this person while the menu is `open`; undefined where there is none to show.
+ * `stands`: the view the menu shows has the code in it, so it can be scanned.
+ */
+export function useCompanyCode(open: boolean, stands: boolean): CompanyCode | undefined {
+  const [state, setState] = useState<Said<RemoteState>>();
+  const [relay, setRelay] = useState<Said<RelayState>>();
+  const last = kept.value;
+  const now = negotiated.value;
+  const link = sessionConnection();
+  const sure = now !== null && now === session.value && mine() && !myIdHere();
+  const of = <T,>(said: Said<T> | undefined): T | undefined => (sure && said?.link === link ? said.value : undefined);
+  const code = of(last);
+  const asks = open && sure;
+  const shown = asks && stands && !!code;
   useEffect(() => {
     if (!asks) return undefined;
-    let here = true;
-    const read = () => {
-      if (can('remote.state')) rpc.call('remote.state').then((next) => { if (here) setState(next); }, () => undefined);
-      if (can('remote.relay')) rpc.call('remote.relay').then((next) => { if (here) setRelay(next); }, () => undefined);
-    };
+    const at = sessionConnection();
+    const still = () => at === sessionConnection() && sessionConfirmed();
     void load();
+    const offs = [
+      rpc.on('remote.updated', (next) => { if (still()) { setState({ link: at, value: next }); void load(); } }),
+      rpc.on('relay.updated', (next) => { if (still()) setRelay({ link: at, value: next }); }),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, [asks, now]);
+  useEffect(() => {
+    if (!shown) return undefined;
+    const at = sessionConnection();
+    let here = true;
+    const still = () => here && at === sessionConnection() && sessionConfirmed();
+    const read = () => {
+      if (document.hidden) return; // nobody sees the code; it asks once the page is in view again
+      if (can('remote.state')) rpc.call('remote.state').then((next) => { if (still()) setState({ link: at, value: next }); }, () => undefined);
+      if (can('remote.relay')) rpc.call('remote.relay').then((next) => { if (still()) setRelay({ link: at, value: next }); }, () => undefined);
+    };
     read();
     const again = setInterval(read, STILL_OPEN_MS);
-    const offs = [rpc.on('remote.updated', (next) => { setState(next); void load(); }), rpc.on('relay.updated', setRelay)];
-    return () => { here = false; clearInterval(again); for (const off of offs) off(); };
-  }, [asks, link]);
-  if (!own || kept.value === null || (!kept.value && !asks)) return undefined;
-  return { code: kept.value, asking: state?.incoming ?? [], note: noteOf(state, relay) };
+    document.addEventListener('visibilitychange', read);
+    return () => { here = false; clearInterval(again); document.removeEventListener('visibilitychange', read); };
+  }, [shown, now]);
+  if (!sure || code === null || (!code && !asks)) return undefined;
+  const said = of(state);
+  return { code, asking: said?.incoming ?? [], note: noteOf(said, of(relay)) };
 }
 
 /** The small code with the number under it, one button. Its place stands while the first answer is on its way. */
@@ -102,7 +123,9 @@ export function LargeCode(props: { code: Pick<CodeQr, 'code' | 'qrDataUrl'>; com
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
-  const copy = () => { navigator.clipboard.writeText(digits).then(() => setCopied(true), (cause: unknown) => toastError(cause, 'Could not copy')); };
+  const copy = async () => { // a page without a secure address has no clipboard at all: that says so too
+    try { await navigator.clipboard.writeText(digits); setCopied(true); } catch (cause) { toastError(cause, 'Could not copy'); }
+  };
   return (
     <>
       <BackRow onBack={props.onBack} />
@@ -112,7 +135,7 @@ export function LargeCode(props: { code: Pick<CodeQr, 'code' | 'qrDataUrl'>; com
         <div class="my-id-large">
           <span>My ID</span>
           <span class="my-id-number">{digits}</span>
-          <button type="button" class="icon-button small" aria-label="Copy My ID" title="Copy My ID" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={16} /></button>
+          <button type="button" class="icon-button small" aria-label="Copy My ID" title="Copy My ID" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={16} /></button>
           <span class="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         </div>
         {props.note && <p class="my-id-lead my-id-small" role="status">{props.note}</p>}

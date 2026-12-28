@@ -51,8 +51,9 @@ export interface MyIdMenuProps {
 
 export function useMyIdMenu(props: MyIdMenuProps) {
   const state = useMyId();
-  const company = useCompanyCode(props.open); // none once this device has the one My ID
   const [views, setViews] = useState<View[]>([]);
+  const stands = props.open ? views.at(-1) : undefined;
+  const company = useCompanyCode(props.open, !stands || stands === 'qr'); // none once this device has the one My ID
   const [asked, setAsked] = useState<Asked>({ count: 1, kind: 'pc' }); // the last request, while its answer still stands
   const [added, setAdded] = useState('');
   const [removing, setRemoving] = useState<MyDevice>();
@@ -60,7 +61,6 @@ export function useMyIdMenu(props: MyIdMenuProps) {
   const body = useRef<HTMLDivElement>(null);
   const before = useRef<MyId | null>(state);
   const number = state?.is === 'in' ? state.number : undefined;
-  const stands = props.open ? views.at(-1) : undefined;
   const top = stands === 'qr' && !number && !company?.code ? undefined : stands; // no code without a number
   const asking = state?.asking;
   const joining = state?.joining;

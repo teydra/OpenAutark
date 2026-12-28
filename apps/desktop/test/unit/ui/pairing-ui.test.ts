@@ -41,7 +41,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   const nav = code('team/TeamNav.tsx');
   assert.match(nav, /props\.showAdd && !query && <NewAgentRow \/>/);
   assert.doesNotMatch(nav, /New person|people\.save/, 'a person comes through the Company ID');
-  assert.match(nav, /props\.showAdd && !query && can\('remote\.state'\) && <AddPerson \/>/);
+  assert.match(nav, /const adds = props\.showAdd && can\('remote\.state'\) && \(!query \|\| asksToAddPerson\(query\)\);[\s\S]*\{adds && <AddPerson \/>\}/);
   assert.match(nav, /<AddPanel kind="person" onClose=\{\(\) => setOpen\(false\)\} \/>/);
   assert.match(nav, /<Icon name="plus"/);
   assert.match(nav, /\{TEAM_ADD_HELP\}/);
@@ -89,7 +89,7 @@ test('the codes: Company ID and My ID, each with its QR on show and Copy; no but
   assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the rows');
   assert.doesNotMatch(rows, /remote\.newCompanyId|onQr|confirm\(\{/);
   assert.match(code('settings/AddPanel.tsx'), /<IdRows self=\{remote\.data\?\.self\} relay=\{relay\.data\} only=/, 'both small windows of Team show the same rows');
-  assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /IdRows|remote\.qr/, 'Devices shows no code of its own: it is in the profile menu and under Team');
+  assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /<IdRows?\b|rpc\.call\('remote\.qr'/, 'Devices shows no code of its own: it is in the profile menu and under Team');
   assert.match(code('styles/remote.css'), /\.remote-qr\b[^{]*\{[^}]*(width|height)/, 'the QR box reserves its size before the image loads');
 });
 

@@ -69,6 +69,7 @@ export const COMPANY_ID_HINT = 'For new people – they scan it or type the numb
 export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
 /** Settings › Devices, "Add a device": where the code for it stands. */
 export const ADD_OWN_HINT = 'Your own phone or PC joins with My ID in the profile menu.';
+export const ADD_PERSON_HINT = 'A new person joins with the Company ID: Settings › Team, Add a person.';
 export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it with the code their device shows.';
 export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it with the code it shows.';
 export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';

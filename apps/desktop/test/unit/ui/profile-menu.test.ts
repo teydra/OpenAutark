@@ -36,7 +36,7 @@ test('one section: the companies (the current one ticked), then on the PC Settin
   assert.doesNotMatch(source, /start: 'join'/, 'the menu cannot bypass the code and the profile');
   const devices = readFileSync(path.join(UI, 'settings', 'DevicesGroup.tsx'), 'utf8');
   assert.doesNotMatch(devices, /ConnectCompany|ProfileForm/, 'Devices joins no other company');
-  assert.match(devices, /hint=\{<>\{ADD_OWN_HINT\}/, 'and says where the own code stands');
+  assert.match(devices, /own && ADD_OWN_HINT, self\?\.companyId && ADD_PERSON_HINT\][\s\S]*!invites && !where\) return null;[\s\S]*hint=\{<>\{where\}/, 'and says where the own code stands');
   assert.match(source, /<\/?UserBar[\s\S]*\{my\.small\}/, 'My ID under the person\'s own name');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /\{ label: 'Import a company', [^\n]*importCompany\(\)/);

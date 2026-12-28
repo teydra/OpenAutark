@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   acceptDeviceLine, awayText, deviceFacts, deviceState, folderHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, typedDigits, versionsHint, wholeCode, wrongCodeLine,
-  COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
+  ADD_OWN_HINT, ADD_PERSON_HINT, COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import { NOT_ACCEPTED } from '../../../src/runtime/remote/join-parts.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
@@ -160,7 +160,7 @@ test('a join code row: open until, used, expired, revoked, wrong tries – never
 
 test('no join text names one device "the PC" or "your PC"', () => {
   const texts = [
-    ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT, joinCodeHint(true), joinCodeHint(false), JOIN_MADE_HINT,
+    ADD_OWN_HINT, ADD_PERSON_HINT, ENTER_CODE_HINT, COMPANY_ID_HINT, MY_ID_HINT, joinCodeHint(true), joinCodeHint(false), JOIN_MADE_HINT,
     ...(['confirm', 'waiting', 'accepted', 'declined', 'expired', 'cancelled', 'failed'] as const).flatMap((status) => {
       const line = joinLine(out(status, { kind: 'company' }));
       return [line.title, line.hint];

@@ -12,7 +12,8 @@
 // One that is on hold (Device.held) has only Keep and Remove, in its row: it came in after another device was removed.
 // "Add a device" (above the devices while one asks to join): those asking, then "Join code" (InviteRows.tsx, 2.1.87), a one-time
 // code for a cloud PC that joins without anyone accepting. No other code stands here (28.12.2026): My ID is in the profile menu,
-// the Company ID under Team, +, and another company's code goes into the "+" of the profile menu (ProfileMenu.tsx).
+// the Company ID under Team, +, and another company's code goes into the "+" of the profile menu (ProfileMenu.tsx). Its hint says
+// where both stand, also when there is no row: instructions of an older version send people here for them.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
@@ -42,7 +43,7 @@ import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { IncomingRow } from './connect-incoming.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { ADD_OWN_HINT, AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { ADD_OWN_HINT, ADD_PERSON_HINT, AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceFacts, deviceState, forgetHint, FULL_VERSION_HINT, heldHint, hereMark, INSIDE_THIS, insideHint, keepBody, linkHint, NOBODYS_DEVICES, OTHER_USERS, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { phoneOffers } from './company-offers.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { SyncedFolders } from './SyncedFolders.tsx';
@@ -264,14 +265,16 @@ function BrowserRows() {
   );
 }
 
-/** The devices asking to join, then a join code for a cloud PC. */
+/** The devices asking to join, then a join code for a cloud PC; above them where My ID and the Company ID stand. */
 function AddRows(props: { remote?: RemoteState }) {
   const self = props.remote?.self;
   const incoming = props.remote?.incoming ?? [];
   const invites = Boolean(self?.findable && self.companyId) && can('remote.invite');
-  if (!incoming.length && !invites) return null;
+  const own = session.value?.kind !== 'person' && can('remote.qr') && self?.myId; // the profile menu here shows it
+  const where = [own && ADD_OWN_HINT, self?.companyId && ADD_PERSON_HINT].filter(Boolean).join(' ');
+  if (!incoming.length && !invites && !where) return null;
   return (
-    <Group title="Add a device" id="settings-add-device" hint={<>{ADD_OWN_HINT} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>
+    <Group title="Add a device" id="settings-add-device" hint={<>{where} <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>}>
       {incoming.map((request) => <IncomingRow key={request.id + ':' + (request.left ?? 3)} request={request} />)}
       {invites && <InviteRows ceo={self?.ceo === true} />}
     </Group>

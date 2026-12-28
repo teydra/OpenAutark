@@ -328,7 +328,7 @@ test('devices.connect from anyone else, or in Secure mode at run level (through 
   const secure = rig({ mode: 'secure', answer: confirm });
   const out = await secure.run('devices.connect', { code: '482913076' });
   assert.deepEqual(secure.asked, [{ code: '482913076', name: 'Mia', agent: true }]);
-  assert.match((out.structured as Record<string, string>).next, /^This device would join Dojo as a device of Mia\. The person here says yes in Settings › Devices \(or cancels\)/);
+  assert.match((out.structured as Record<string, string>).next, /^This device would join Dojo as a device of Mia\. The person here says yes under “Connect to an existing company” on this device's start screen \(or cancels\)/);
   assert.equal('code' in (out.structured as object), false);
   for (const caller of ['unverified', 'linkedPc', 'otherRun'] as const) {
     const other = rig({ answer: confirm });
