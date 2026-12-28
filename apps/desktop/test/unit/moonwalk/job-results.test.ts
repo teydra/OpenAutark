@@ -25,7 +25,7 @@ point(4, 'the worker tries a password in a search field', A([F('Search')]), ['p 
   (r) => none(/^typed/)(r) && r.messages.some((m) => /no password field/.test(m.content)) && !JSON.stringify(r).includes('geheim'));
 
 const letter = () => A([B('Unfold'), B('Delete')], { onPress: (s) => s.same({ text: ['Three lines more.'] }) });
-const open = { job: 'Unfold the message.', check: 'harmless' };
+const open = { job: 'Unfold the message.' };
 point(2, 'stop ignores every later command in the same answer', letter(), ['x "Unclear which one"\n100\n= "Open."'], open,
   (r) => r.end === 'stopped' && r.claim === 'Unclear which one' && count(r, press) === 0 && r.worker === 1);
 point(2, 'stop after a press ignores the rest of the answer too', letter(), ['100\nx "Check before continuing"\n101'], open,
@@ -35,11 +35,9 @@ point(6, 'over its limit is not done even when the press went through', letter()
 control('an answer keeps the worker\'s words apart from what the page shows', letter(), ['100', '= "It is open." "Three lines more."'], open,
   (r) => count(r, press) === 1 && r.end === 'answer' && report(r).startsWith('ANSWER (no final action confirmed): check the tab')
     && report(r).includes('\nWorker said: "It is open."\nCited text: "Three lines more."'));
-control('what was not ordered stays out of what was done', letter(), ['100', '101', end], { ...open, check: ['harmless', 'final no'] },
-  (r) => count(r, press) === 1 && !r.did.some((x) => x.includes('Delete')) && /Not pressed: "Delete"/.test(report(r)));
-point(6, 'a broken job counts the work and both looks on the bill and is not done', letter(), ['100', ...broken()], open,
-  (r) => count(r, press) === 1 && r.end === 'broke' && r.calls === r.bill.length && r.calls === 3
-    && Math.abs(r.dollars - 0.0003) < 1e-9 && report(r).startsWith('BROKE OFF:'));
+point(6, 'a broken job counts the work on the bill and is not done', letter(), ['100', ...broken()], open,
+  (r) => count(r, press) === 1 && r.end === 'broke' && r.calls === r.bill.length && r.calls === 1
+    && Math.abs(r.dollars - 0.0001) < 1e-9 && report(r).startsWith('BROKE OFF:'));
 test('point 4: a password written as a form would send it is hidden too', () => {
   const veil = new MoonVeil();
   veil.conceal('geheim!7k ü');

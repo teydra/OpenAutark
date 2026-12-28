@@ -80,7 +80,9 @@ export interface MoonwalkJob {
   run?: string;
   /** What it does right now, in a few words. */
   step: string;
-  /** It holds before something that can't be taken back and goes on at `until`, unless the person stops it. */
+  /** It asks the person this and waits. Their next words ('moonwalk.say') are the answer. */
+  ask?: { text: string };
+  /** Never set any more: the job asks with `ask`. The bar still reads it until its own part is out. */
   review?: { text: string; until: number };
   /** It takes words the person adds while it runs ('moonwalk.say'). */
   hears?: true;

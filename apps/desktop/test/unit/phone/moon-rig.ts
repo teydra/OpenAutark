@@ -32,12 +32,12 @@ export function numberOf(sent: Sent, name: string): string {
   return all.at(-1)![1]!;
 }
 
-/** The worker's answers one after the other; every check calls the press harmless unless `check` says otherwise. */
-export function models(worker: Array<string | ((sent: Sent) => string)>, check: (sent: Sent) => string = () => 'harmless') {
+/** The worker's answers one after the other. */
+export function models(worker: Array<string | ((sent: Sent) => string)>) {
   let at = 0;
   const work: Sent[] = [];
   const mock = provider((sent) => {
-    if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) return answered(check(sent));
+    assert.match(JSON.stringify(sent.body.system ?? ''), /You work one Android phone/, 'nobody but the worker is asked');
     work.push(sent);
     const line = worker[Math.min(at, worker.length - 1)]!;
     at += 1;

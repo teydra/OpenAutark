@@ -69,11 +69,11 @@ export function address(a: string | null | undefined, here: string | null | unde
 
 /**
  * One line of the model. Beside what the hands can do (MoonCommand) there are lines only the job loop answers:
- * ready = the costly press is left to the other AI, lines = show lines with these words, more = the JOB breaks off and its rest
+ * ask = the person is asked and answers, lines = show lines with these words, more = the JOB breaks off and its rest
  * is still being spoken, done and stop = the end.
  */
 export interface MoonLine extends Omit<MoonCommand, 'do'> {
-  do: MoonCommand['do'] | 'ready' | 'lines' | 'more' | 'done' | 'stop';
+  do: MoonCommand['do'] | 'ask' | 'lines' | 'more' | 'done' | 'stop';
   /** press: words after the number that belong to no command. */
   tail?: string;
   /** The model marked the step itself as one that can't be taken back, and what it said about it. */
@@ -95,7 +95,7 @@ export function parse(line: string): MoonLine | null {
   let r: RegExpExecArray | null;
   if ((r = m('(\\d{3,4})(?: (.*))?'))) return { do: 'press', n: +r[1], ...(r[2] ? { tail: r[2] } : {}) };
   if ((r = m(`! ?(\\d{3,4})(?: ${Q})?`))) return { do: 'press', n: +r[1], final: un(r[2]) };
-  if ((r = m(`\\$ ?(\\d{3,4})(?: ${Q})?`))) return { do: 'ready', n: +r[1], text: un(r[2]) };
+  if ((r = m(`\\? ?${Q}`))) return { do: 'ask', text: un(r[1]) };
   if ((r = m(`([tas]) (\\d{3,4}) ${Q}`))) return { do: r[1] === 'a' ? 'add' : 'type', n: +r[2], text: un(r[3]), enter: r[1] === 's' };
   if ((r = m(`c (\\d{3,4}) ${Q} ${Q}`))) return { do: 'change', n: +r[1], old: un(r[2]), text: un(r[3]) };
   if ((r = m('p (\\d{3,4}) "?@?([\\w-]+\\.\\w+)"?'))) return { do: 'secret', n: +r[1], ref: `@${r[2]}` };

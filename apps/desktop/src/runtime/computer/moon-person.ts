@@ -11,7 +11,7 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import { callerOf } from './lease.ts';
 import { computerFor } from './moon-place.ts';
@@ -51,7 +51,7 @@ async function work(services: RuntimeServices, computer: PcMoonComputer, job: st
     computer, caller: callerOf({ agent: { id: HUMAN_ID, name: 'Moonwalk' } }), asked: true, live,
     motion: MOTION[moonwalkSpeed(own)], pointer: own?.pointer,
     job: withInstructions(job, own), signal: live.signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`, limits: moonwalkLimits(own),
-    onStep: live.step, review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
+    onStep: live.step, onAsk: live.ask, listen: live.listen, parts: true,
   }, line);
   return endOf(services, worked);
 }

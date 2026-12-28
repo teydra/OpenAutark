@@ -1,6 +1,6 @@
 // computer.moonwalk: an agent gives one job in words, and Moonwalk works the programs of this PC until it has the answer.
 // Owns: the tool's words and inputs, the job's place in the live list with its Stop, the result an agent reads.
-// Never: works a linked PC or for another company's agent, or presses what sends, deletes or pays for good (moonwalk/guard.ts).
+// Never: works a linked PC or for another company's agent, or judges a press (the working model does, moon-rules.ts).
 
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { moonLiveOf } from '../browser/moon-live.ts';
@@ -20,7 +20,7 @@ type Job = { job: string; app?: string };
 export function pcMoonTool(computer: PcMoonComputer, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'computer.moonwalk',
-    description: 'For several steps in a program on this PC, or whenever asked to use Moonwalk there, I give it the whole job. It opens the program, reads, clicks, types and scrolls in app or the window in front, and lets the person\'s mouse go first. Say the goal and where to stop. Model calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action. Leave sending, deleting, ordering and paying for review. For a website: browser.moonwalk.',
+    description: 'For several steps in a program on this PC, or whenever asked to use Moonwalk there, I give it the whole job. It opens the program, reads, clicks, types and scrolls in app or the window in front, and lets the person\'s mouse go first. Say the goal and where to stop. What the job orders it does to the end, also sending, deleting or paying; before such a step the job does not order it stops and brings me the question. Model calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action. For a website: browser.moonwalk.',
     category: 'device', localAgentOnly: true, remote: true,
     needs: { gate: 'computer', app: true }, waitsOn: 'screen',
     inputSchema: {
@@ -50,13 +50,13 @@ export function pcMoonTool(computer: PcMoonComputer, options: MoonLineOptions = 
           signal: AbortSignal.any([ctx.signal, live.signal]), payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
         }, options);
-        const { end, ms, calls, checks } = result;
+        const { end, ms, calls } = result;
         // Whoever goes on after a job looks at the window first: this look comes along. A job that only read is told by its answer.
         const below = screen && (result.did.length || end !== 'answer') ? `THE WINDOW NOW: ${screen}` : '';
         const timing = `The PC · ${ms} ms · $${dollars} in priced calls (${basis})`;
         return {
           ...text([timing, UNTRUSTED, moonSafe(ctx.services, [report(result, 'PC', !!below), below].filter(Boolean).join('\n'))].join('\n')),
-          structured: { end, ms, dollars, calls, checks, finalAction: 'unconfirmed' },
+          structured: { end, ms, dollars, calls, finalAction: 'unconfirmed' },
           // No receipt comes from a program. An answer never becomes one in the journal.
           effect: { status: 'unknown' },
         };

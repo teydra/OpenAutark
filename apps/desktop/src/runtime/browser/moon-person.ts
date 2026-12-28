@@ -13,7 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { openingStep, readingStep } from '../moonwalk/job-steps.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
-import { endOf, failedEnd, MOON_BUSY, personSeats, REVIEW_MS } from '../moonwalk/person-end.ts';
+import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
 import { personGate } from './moon-gate.ts';
 import { moonLiveOf, type MoonHandle } from './moon-live.ts';
 import { sideMoon } from './moon-side.ts';
@@ -80,7 +80,7 @@ async function work(services: RuntimeServices, job: { job: string; start?: strin
   const worked = await workMoon(services, {
     job: withInstructions(job.job, own), url: start, signal, run, gate: personGate(services), payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(own), human: moonwalkSpeed(own) === 'deliberate', onStep: live.step,
-    review: (text) => live.review(text, REVIEW_MS), listen: live.listen, parts: true,
+    onAsk: live.ask, listen: live.listen, parts: true,
   }, line);
   return endOf(services, worked, hand.theirs && !signal.aborted ? YOURS : undefined);
 }

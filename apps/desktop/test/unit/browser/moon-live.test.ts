@@ -90,23 +90,18 @@ test('what the window gets can not change the list, and a listener that fails do
   assert.doesNotThrow(() => broken.begin({ job: 'x', step: 'b' }).end());
 });
 
-test('words during the look before a press hold it back, "ok" lets it go, and "stop" alone ends the job', async () => {
-  const { live, due } = rig();
+test('a question stands on the job until it is answered, and "stop" alone ends the job', () => {
+  const { live } = rig();
   const job = live.begin({ job: 'Write to Tom', step: 'a' });
   assert.equal(live.say(job.id, 'and to Ada'), false, 'it takes no words yet');
   const heard: string[] = [];
   job.listen((text) => heard.push(text));
-  const changed = job.review('press "Send"', 5000);
-  assert.equal(live.say(job.id, 'No, write tomorrow instead.'), true);
-  assert.equal(await changed, false);
-  const fine = job.review('press "Send"', 5000);
-  live.say(job.id, 'Ok.');
-  assert.equal(await fine, true);
-  assert.deepEqual(heard, ['No, write tomorrow instead.']);
-  const waited = job.review('press "Send"', 5000);
-  due.at(-1)!.fn();
-  assert.equal(await waited, true);
-  assert.equal(live.state().jobs[0]!.review, undefined);
+  job.ask('Which Tom?');
+  assert.deepEqual(live.state().jobs[0]!.ask, { text: 'Which Tom?' });
+  assert.equal(live.say(job.id, 'The second one.'), true);
+  assert.deepEqual(heard, ['The second one.']);
+  job.ask(null);
+  assert.equal(live.state().jobs[0]!.ask, undefined);
   live.say(job.id, 'Stopp!');
   assert.equal(job.signal.aborted, true);
 });

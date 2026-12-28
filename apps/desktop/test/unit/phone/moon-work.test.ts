@@ -1,4 +1,4 @@
-// One Moonwalk job on a pretend phone, from its words to its report: the real loop, guard and model line with scripted answers.
+// One Moonwalk job on a pretend phone, from its words to its report: the real loop and model line with scripted answers.
 // Owns: where a phone job may work, what it hands back, and when it must not start. Never: a real phone, model or account.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
@@ -51,38 +51,23 @@ test('one job in one call: the app is opened on the person\'s screen, read and a
   assert.deepEqual(phone.did, []);
 });
 
-test('it fills in a message and hands the Send button back unpressed', async () => {
+test('it fills in the message the job orders and sends it, with no other model beside the worker', async () => {
   const phone = new PretendPhone(INBOX);
   phone.onAct = (act, node) => { if (act === 'tap' && node?.text === 'New mail') phone.show(DRAFT, { title: 'New mail', window: 8 }); };
   const { all } = await services();
   const mock = models([
     (sent) => numberOf(sent, 'New mail'),
     (sent) => `t ${numberOf(sent, 'To')} "anna@test.example"\nt ${numberOf(sent, 'Message')} "Yes, noon is fine."\n${numberOf(sent, 'Send')}`,
-    'x "The message is ready, only Send is left."',
-  ], (sent) => (/at least final/.test(JSON.stringify(sent.body)) ? 'final yes' : 'harmless')); // both checks say the job orders Send
+    '= "Sent."',
+  ]);
   const steps: string[] = [];
   const { result } = await workPhoneMoon(all, {
     job: 'Answer Anna that noon is fine: write to anna@test.example and send it.', phone: asDriver(driverOf(phone)),
     signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1', onStep: (step) => steps.push(step),
   }, { fetch: mock.fetch, pause: noPause });
-  assert.deepEqual(phone.did, ['tap New mail', 'text To=set anna@test.example', 'text Message=set Yes, noon is fine.']);
-  assert.equal(result.end, 'ready');
-  assert.match(result.answer, /^I left "Send" undone: it can't be taken back/);
-  assert.equal(result.button, 'Send');
-});
-
-test('money is never pressed, also when the job orders it and both checks call it harmless', async () => {
-  const phone = new PretendPhone([
-    { cls: 'FrameLayout' }, { in: 0, cls: 'TextView', text: 'Total 23.80 EUR', bounds: [0, 0, 1000, 100] },
-    { in: 0, cls: 'Button', text: 'Pay now', clickable: true, bounds: [0, 1800, 1000, 1900] },
-  ], { pkg: 'com.pizza', title: 'Basket' });
-  const { all } = await services();
-  const mock = models([(sent) => numberOf(sent, 'Pay now'), 'x "Only Pay now is left."']);
-  const { result } = await workPhoneMoon(all, {
-    job: 'Pay for the pizza.', phone: asDriver(driverOf(phone)), signal: new AbortController().signal, payer: 'ag_ada', ref: 'run_1',
-  }, { fetch: mock.fetch, pause: noPause });
-  assert.deepEqual(phone.did, []);
-  assert.equal(result.end, 'ready');
+  assert.deepEqual(phone.did, ['tap New mail', 'text To=set anna@test.example', 'text Message=set Yes, noon is fine.', 'tap Send']);
+  assert.equal(result.end, 'answer');
+  assert.equal(mock.sent.length, mock.work.length);
 });
 
 test('Autark\'s own app and Android\'s permission question stay untouched, whatever the model writes', async () => {
@@ -196,13 +181,6 @@ for (const [when, swap] of [
   });
 }
 
-test('a line that came on top or went while the model thinks costs no second answer: the press goes to its own thing', async () => {
-  for (const later of [['Milk', 'Coffee', 'Tea'], ['Tea']]) {
-    const { phone, seen, second } = await oneTea((at) => { at.show(shop(...later)); });
-    assert.deepEqual([seen, phone.did], [[[]], ['tap Add Tea']], later.join());
-    assert.doesNotMatch(second, /NOT DONE/);
-  }
-});
 test('a stop in the middle: nothing more is touched, and the report says that a step may have taken effect', async () => {
   const phone = new PretendPhone(INBOX);
   const { all } = await services();
