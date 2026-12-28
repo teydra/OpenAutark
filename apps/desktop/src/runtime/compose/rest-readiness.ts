@@ -28,7 +28,7 @@ import { DevicesRepo } from '../devices/repo.ts';
 import { firesHere, homeElsewhere, links, ownRow } from '../devices/sync/home.ts';
 import { laneBusy } from '../devices/sync/lane.ts';
 import { filePulse, fileTransferBusy } from '../devices/sync/lane-activity.ts';
-import { HAS_NS, type Has } from '../devices/sync/pull.ts';
+import { HAS_NS, POSITION_NS, running, type Has } from '../devices/sync/pull.ts';
 import { currentWakeFile } from '../devices/wake-keeper.ts';
 import { parseWakeFile, wakeable } from '../devices/wake-sign.ts';
 import { SERVICE_ACCOUNT_IDS } from '../feedback/receive.ts';
@@ -149,7 +149,16 @@ function behind(s: RuntimeServices): boolean {
   if (!own.length) return false;
   const latest = newestLine(s);
   const kv = new KvRepo(s.db);
-  return own.some(({ record }) => record.n === undefined || (kv.get<Has>(HAS_NS, String(record.n))?.after ?? 0) < latest);
+  const sync = running.get(s);
+  return own.some(({ record }) => {
+    if (record.n === undefined) return true;
+    const has = kv.get<Has>(HAS_NS, String(record.n));
+    if ((has?.after ?? 0) < latest) return true;
+    // A held key is durable, not applied. While linked, let both sides finish the scan and replay.
+    if (!s.devices.online(record.id)) return false;
+    const pos = kv.get<{ scan?: unknown; partial?: boolean }>(POSITION_NS, record.id);
+    return !!(has?.holding || pos?.scan || pos?.partial || sync?.scanning(record.id));
+  });
 }
 
 const newestLine = (s: RuntimeServices): number => Number(s.db.get<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM feed WHERE kind NOT IN ${NOISE}`)?.seq ?? 0);

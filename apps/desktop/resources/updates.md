@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.77-beta.3
+- When your PCs reconnect, a renewed sign-in can now reach the other PC while Autark is still checking files. Update both PCs. If a sign-in has already expired, you may need to sign in again.
 - Tasks → Watches lists each agent’s page, folder, mail, notification or webhook watch. Tap one to see what wakes the agent, show a webhook’s local address or stop just that watch. The task stays open. Update the PC and phone. Existing watches appear automatically.
 - On a phone, opening a saved picture or document above the chat now leaves the messages in place while the phone reads the file. Nothing to repair.
 - Hey Autark: “Call Hanna's brother” or “Tell Hanna Smith …” could ring or write to the Hanna you know, also as an answer to “Send it to whom?”. It no longer does that without asking. “Tell Hanna the key is outside, but don't send it yet” and “Call Hanna, but not yet” stay as a draft. If “don't send it” may be part of the message, it asks. Tested with replayed text, not live speech. Not tried on a real phone yet. Nothing to repair.
