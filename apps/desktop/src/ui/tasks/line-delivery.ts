@@ -11,7 +11,6 @@ import { UploadRefused } from '../lib/files.ts';
 import { isLocalFile, saveLocalFile, uploadLocalFile } from '../lib/local-files.ts';
 import { RpcError } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { dropLineTakes } from './line-takes.ts';
 import { postLine, refusedForGood } from './page-actions.ts';
 
 export interface PendingLine extends DraftBody<Attachment> {
@@ -114,6 +113,5 @@ export async function deliver(entry: PendingLine, { zone, open, id, claim }: Del
     if (failed.length === 1) failed = [sent.text];
     keep = true;
   }
-  if (!keep) dropLineTakes(sent.text);
   return { sent, left: refusedRows(sent, failed, keep, zone, id) };
 }

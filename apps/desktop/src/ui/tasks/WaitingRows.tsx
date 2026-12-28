@@ -11,7 +11,6 @@ import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { FileChip } from './LineExtras.tsx';
 import { lineOf, waitingLines, type AsideLine } from './page-state.ts';
-import { lineSounds, dropLineTakes } from './line-takes.ts';
 import { activeLineSync } from './line-sync.ts';
 import { UnsentEdit, unsentTasks, type UnsentTask } from './unsent-tasks.ts';
 
@@ -77,7 +76,7 @@ function DraftRow({ row }: { row: AsideLine }) {
   const send = async () => {
     if (!sync || sync !== activeLineSync() || row !== lineOf('main').aside.peek()) return;
     try {
-      if (await sync.sendAside(() => lineSounds(row.text))) dropLineTakes(row.text);
+      await sync.sendAside(async () => await row.sounds?.(row.text, true) ?? { files: [] });
     } catch (error) { toastError(error, 'Could not send this draft'); }
   };
   return (
@@ -92,7 +91,7 @@ function DraftRow({ row }: { row: AsideLine }) {
         <div class="wcard-actions">
           <button type="button" class="wcard-btn primary" disabled={busy || (!row.text.trim() && !row.attachments.length)} onClick={() => void send()}>Send</button>
           <button type="button" class="wcard-btn" aria-label="Delete unsent task" title="Delete" disabled={busy}
-            onClick={() => { if (sync && !sync.moving.peek()) { dropLineTakes(row.text); sync.removeAside(); } }}><Icon name="x" size={16} /></button>
+            onClick={() => { if (sync && !sync.moving.peek()) { sync.removeAside(); } }}><Icon name="x" size={16} /></button>
         </div>
       </div>
     </li>

@@ -80,3 +80,38 @@ test('an offline undo back to the agreed words must replace a locally stored typ
   assert.equal(next.row(), 'Call Ben');
   next.crash();
 });
+
+test('a second draft with the same words cannot take the recording or its late correction', async () => {
+  const { keepLineTake, lineSounds } = await import('../../../src/ui/tasks/line-takes.ts');
+  const { rpc } = await import('../../../src/ui/lib/rpc.ts');
+  const { loadSession } = await import('../../../src/ui/lib/session.ts');
+  await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: ['files.upload', 'files.uploadChunk', 'voice.best'] }));
+  const better = Promise.withResolvers<unknown>();
+  const call = rpc.call;
+  const status = rpc.status.peek();
+  rpc.status.value = 'open';
+  (rpc as unknown as { call: unknown }).call = async (method: string) => method === 'voice.best' ? better.promise
+    : { ...rec('file_take'), ref: { ...rec('file_take'), id: 'file_take' }, id: 'file_take', uploadId: 'u', done: true };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const here = side(pc());
+  here.online(false);
+  await here.sync.begin();
+  const words = 'same words';
+  const field = { ...here.field, field: { current: null } };
+  here.type(words);
+  keepLineTake(field, { name: 'first.wav', blob: new Blob(['one'], { type: 'audio/wav' }) }, words);
+  await settle();
+  assert.equal((await lineSounds(words)).files.length, 1);
+  here.sync.opened();
+  here.field.text.value = words;
+  better.resolve({ text: 'Corrected first take' });
+  await settle();
+  await here.sync.settle();
+  try {
+    assert.equal(here.field.text.peek(), words);
+    assert.deepEqual(await lineSounds(words), { files: [] });
+    const [entry] = await here.entries();
+    assert.equal(entry?.sound.files[0]?.fileId, 'file_take');
+    assert.equal(entry?.sound.marks?.dictated?.[0]?.end, words.length);
+  } finally { here.crash(); rpc.call = call; rpc.status.value = status; }
+});

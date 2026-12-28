@@ -10,6 +10,7 @@ import { saveLocalFile } from '../lib/local-files.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { agreedId, blank, sameState, underneath, type Agreed } from './line-base.ts';
 import { source, type PendingLine } from './line-delivery.ts';
+import { dropLineTakes } from './line-takes.ts';
 import { LineOnDevice } from './line-device.ts';
 import { editEntry, leaveEntry, removeEntry, sendEntry } from './line-entries.ts';
 
@@ -182,6 +183,7 @@ export abstract class LineInput extends LineOnDevice {
         if (sameState(this.base, base)) this.base = base; // an answer to an earlier save may have moved it on meanwhile
         batch(() => {
           if (line.text.peek() === text) {
+            dropLineTakes(text); // the queue owns them now; a later delivery may find the same words in a new draft
             line.text.value = '';
             line.choice.value = NO_CHOICE;
           }

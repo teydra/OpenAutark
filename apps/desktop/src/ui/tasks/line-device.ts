@@ -16,6 +16,7 @@ import { agreedId, blank, heardIn, NOTHING, same, sameFiles, type Agreed, type B
 import { refusedRows, source, storable, type PendingLine } from './line-delivery.ts';
 import { DraftRetry, type KeptLine, type LineDrafts, type Sent } from './line-drafts.ts';
 import type { LineOutbox } from './line-outbox.ts';
+import { parkLineTakes } from './line-takes.ts';
 import type { AsideLine, Line } from './page-state.ts';
 
 export interface LineSyncDeps {
@@ -98,7 +99,7 @@ export abstract class LineOnDevice {
   private showAside(body: Body, row?: AsideLine): void {
     if (row ? same(body, row) : blank(body)) return;
     this.d.line.aside.value = blank(body) ? undefined : {
-      text: body.text, attachments: withLocal(body.attachments, row?.attachments ?? []), at: row?.at ?? Date.now(),
+      text: body.text, attachments: withLocal(body.attachments, row?.attachments ?? []), at: row?.at ?? Date.now(), sounds: row?.sounds,
       choice: choiceAfterEdit(row?.text ?? '', body.text, row?.choice ?? NO_CHOICE, Date.now(), this.d.zone()),
     };
   }
@@ -108,9 +109,10 @@ export abstract class LineOnDevice {
     const { text, choice, files, aside } = this.d.line;
     if (aside.peek() || blank(this.field())) return;
     const before = text.peek();
+    const sounds = parkLineTakes(before);
     batch(() => {
       aside.value = blank(body) ? undefined : {
-        text: body.text, attachments: withLocal(body.attachments, files.peek()), at: Date.now(),
+        text: body.text, attachments: withLocal(body.attachments, files.peek()), at: Date.now(), sounds,
         choice: choiceAfterEdit(before, body.text, choice.peek(), Date.now(), this.d.zone()),
       };
       text.value = '';
@@ -132,7 +134,7 @@ export abstract class LineOnDevice {
       const base: Agreed = agreed ? { ...this.base, given: 'new' } : this.base;
       await this.d.queue.give({
         id: agreed ?? this.d.id(), at: row.at, ...held, picked: row.choice.picked, dropped: [...row.choice.dropped],
-        sound: send?.sound ?? { files: [] }, ...(send ? {} : { refused: true as const }),
+        sound: send?.sound ?? await row.sounds?.(row.text, false) ?? { files: [] }, ...(send ? {} : { refused: true as const }),
       }, this.d.box, this.kept(field.held, this.d.line.choice.peek(), base));
       this.base = base;
       this.d.line.aside.value = undefined;

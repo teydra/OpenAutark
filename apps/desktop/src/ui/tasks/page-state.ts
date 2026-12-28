@@ -26,7 +26,9 @@ export type Draft = { entry: Pick<CalendarEvent, 'id' | 'ownerId' | 'sourceId' |
   | { entry?: never; date: string; minute: number };
 
 /** The unsent line while it does not stand in the field: words from before this page, or from the phone's bubble or another window. */
-export interface AsideLine { text: string; attachments: Attachment[]; choice: PhraseChoice; at: number }
+export interface AsideLine { text: string; attachments: Attachment[]; choice: PhraseChoice; at: number;
+  sounds?: ((text: string, send: boolean) => Promise<PendingLine['sound']>) | undefined;
+}
 
 /** What the person writes now: its text, what they did with its time phrases, the files and recordings for the new task. `field`: where this page shows it. */
 export interface Line {
