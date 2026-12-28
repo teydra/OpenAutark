@@ -113,27 +113,32 @@ test('an unpinned offer needs a fresh result for this registration, consumed onc
   assert.equal(relay.stats().introductions, 0);
 });
 
-test('My ID offers still count by wide source and device, no scanned bypass', async (t) => {
+test('My ID discovery slots exclude pinned reconnects but still count new devices by wide source and target', async (t) => {
   const { relay, from } = await server();
   t.after(() => relay.close());
   const me = person();
-  const target = await online(from, '192.0.2.2', me.first, me.proof);
+  const linked = device();
+  const target = await online((address, key) => from(address, key, { peers: [linked.fp] }), '192.0.2.2', me.first, me.proof);
   const id = personOf(me.proof, me.first.fp)!.number;
   const found = async (address: string): Promise<Client> => {
     const client = await from(address);
     assert.equal((await ask(client, { t: 'find', id })).entries[0].pub, target.pub);
     return client;
   };
+  const peer = await from('2001:db8:0:1::1', linked, { peers: [target.fp] });
+  peer.send(offer(target.fp));
+  assert.equal((await target.next('intro')).from, peer.fp);
+  // The pending reconnect does not take a place from a new device on the same connection source.
   const a = await found('2001:db8:0:1::1');
   assert.equal((await ask(a, { ...offer(target.fp), scanned: true })).code, 'bad_request');
   a.send(offer(target.fp));
-  await target.next('intro');
+  assert.equal((await target.next('intro')).from, a.fp);
   assert.equal((await ask(await found('2001:db8:0:fe::2'), offer(target.fp))).code, 'same_address');
   (await found('192.0.2.3')).send(offer(target.fp));
   await target.next('intro');
   assert.equal((await ask(await found('192.0.2.4'), offer(target.fp))).code, 'full');
   assert.deepEqual(await target.next('full'), { t: 'full' });
-  assert.equal(relay.stats().introductions, 2);
+  assert.equal(relay.stats().introductions, 3);
 });
 
 test('only UDP data-channel descriptions, bounded single fields, no extensions carrying data', () => {

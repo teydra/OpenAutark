@@ -364,7 +364,10 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
       const wait = sent.wait(conn.wide, limits.asksPerMinute);
       if (wait) return fail(conn, 'blocked', ref, Math.ceil(wait / 1000));
       sent.add(conn.wide);
-      const held = [...to.pending].map((id) => pairs.get(id)!).filter((p) => p.to === to);
+    }
+    // Linked peers already have bounded RTC introductions. Only number lookups occupy joining places.
+    if (to.person && !known) {
+      const held = [...to.pending].map((id) => pairs.get(id)!).filter((p) => p.to === to && p.listing !== undefined);
       if (held.length >= limits.asksPerDevice) {
         send(to, { t: 'full' });
         return fail(conn, 'full', ref);
