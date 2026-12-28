@@ -40,7 +40,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
             toField: { type: 'string', minLength: 1, maxLength: 200, description: 'The name of the recipient field, e.g. To. Without it the heading over the message counts.' },
             fields: {
               type: 'array', minItems: 1, maxItems: 50,
-              description: 'Every other filled field with its whole text, ticked boxes with the text on, lists with their chosen entry.',
+              description: 'Every other filled field with its whole text, ticked boxes with the text on, lists with their chosen entry. What has no name there: its text alone.',
               items: {
                 type: 'object',
                 properties: { name: { type: 'string', minLength: 1, maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 4000 } },

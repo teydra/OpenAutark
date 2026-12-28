@@ -70,6 +70,37 @@ const LONG = { ...PERMIT, button: 'Send message' };
 /** The letter with a line below the text that the permission names. */
 const telling = (words) => [letter('', `<p>${words}</p>`), { ...PERMIT, also: [words] }];
 
+/** Kits that lay a transparent box without any name over the one they draw, ticked or not: Material UI, Semantic UI React, Element Plus. */
+const COVER = 'position:absolute;opacity:0;width:100%;height:100%;top:0;left:0;margin:0;padding:0;z-index:1';
+const row = (...parts) => `<div style="display:flex;align-items:center;gap:8px">${parts.join('')}</div>`;
+const typo = (words) => `<p class="MuiTypography-root" style="margin:0">${words}</p>`;
+const muiSwitch = (on) => `<span class="MuiSwitch-root" style="display:inline-flex;width:58px;height:38px;overflow:hidden;padding:12px;box-sizing:border-box;position:relative;z-index:0"><span class="MuiSwitch-switchBase ${on && 'Mui-checked'}" style="position:absolute;top:0;left:0;z-index:1;padding:9px"><input class="MuiSwitch-input" type="checkbox" role="switch" ${on} style="${COVER}"><span class="MuiSwitch-thumb" style="display:block;width:20px;height:20px;border-radius:50%;background:#1976d2"></span></span><span class="MuiSwitch-track" style="width:100%;height:100%;background:#888;opacity:.5"></span></span>`;
+const muiBox = (on) => `<span class="MuiCheckbox-root" style="position:relative;display:inline-flex;padding:9px"><input class="PrivateSwitchBase-input" type="checkbox" ${on} data-indeterminate="false" style="${COVER}"><svg focusable="false" aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M19 3H5a2 2 0 0 0-2 2v14l2 2h14l2-2V5z"></path></svg></span>`;
+const semantic = (on, words) => `<div class="field"><div class="ui ${on} checkbox" style="position:relative;display:inline-block;min-height:17px"><input class="hidden" readonly tabindex="0" type="checkbox" ${on} style="position:absolute;top:0;left:0;opacity:0!important;z-index:-1;width:17px;height:17px"><label style="display:block;padding-left:24px">${words}</label></div></div>`;
+const elementSwitch = (on) => `<div class="el-switch" style="display:inline-flex;position:relative;height:32px"><input class="el-switch__input" type="checkbox" role="switch" aria-checked="${!!on}" aria-disabled="false" name="" ${on} style="position:absolute;width:0;height:0;opacity:0;margin:0"><span class="el-switch__core" style="width:40px;height:20px;background:#409eff"></span></div>`;
+const TEAM = 'Notify the whole team';
+const COPYME = 'Send a copy to Anna';
+/** Title, page and permission; whoever only names the words must not press over the ticked one. */
+const COVERED = [
+  ['a Semantic UI box', (on) => letter('', semantic(on, COPYME)), { ...PERMIT, also: [COPYME] }],
+  ['a Material UI box', (on) => letter('', row(muiBox(on), typo(COPYME))), { ...PERMIT, also: [COPYME] }],
+  ['a Material UI switch', (on) => over(row(typo(TEAM), muiSwitch(on))), { ...CHAT, also: [TEAM] }, 'outside'],
+  ['a Material UI switch in the form of a chat', (on) => under('Ben', `<form>${row(typo(TEAM), muiSwitch(on))}${note}${send}</form>`), { ...CHAT, also: [TEAM] }],
+  ['an Element Plus switch', (on) => letter('', row(`<span>${TEAM}</span>`, elementSwitch(on))), { ...PERMIT, also: [TEAM] }],
+];
+/** A contact form with its consent as a box without a name. */
+const consent = (box) => contact(' ').replace(send, box + send);
+const AGREED = { ...CONTACT, fields: [...CONTACT.fields, { text: 'on' }], also: [TERMS] };
+/** A second text field without a name, transparent but not kept from a reader. */
+const clear = (text) => `<textarea readonly tabindex="-1" style="opacity:0;position:absolute;pointer-events:none;height:20px;width:300px">${text}</textarea>`;
+const topic = '<div style="position:relative;width:120px;height:24px"><svg aria-hidden="true" width="16" height="16"><circle cx="8" cy="8" r="7"/></svg><select style="opacity:0;position:absolute;inset:0"><option>Help</option><option selected>Sales</option></select></div>';
+/** Gravity Forms: "(Required)" is a part of each label, and the form carries what the plugin needs. */
+const gravityField = (id, label, control) => `<div class="gfield"><label class="gfield_label" for="input_1_${id}">${label}<span class="gfield_required"><span class="gfield_required_text">(Required)</span></span></label><div class="ginput_container">${control}</div></div>`;
+const GRAVITY = `<h1>Contact us</h1><form method="post" action="/contact/">${gravityField(1, 'Name', '<input name="input_1" id="input_1_1" value="Pat">')}${gravityField(2, 'Email', '<input name="input_2" id="input_1_2" type="email" value="pat@mail.example">')}${gravityField(3, 'Message', `<textarea name="input_3" id="input_1_3">${TEXT}</textarea>`)}
+  <input type="submit" id="gform_submit_button_1" class="gform_button button" value="Send">${[['gform_submission_method', 'postback'], ['is_submit_1', '1'], ['gform_submit', '1'], ['gform_unique_id', ''], ['state_1', 'WyJbXSJd'], ['gform_target_page_number_1', '0'], ['gform_source_page_number_1', '1'], ['gform_field_values', '']].map(([name, value]) => hidden(name, value)).join('')}</form>`;
+const GRAVITY_PERMIT = { button: 'Send', to: 'Contact us', fields: [{ name: 'Name (Required)', text: 'Pat' }, { name: 'Email (Required)', text: 'pat@mail.example' }, { name: 'Message (Required)', text: TEXT }],
+  also: ['gform_submission_method', 'is_submit_1', 'gform_submit', 'state_1', 'gform_target_page_number_1', 'gform_source_page_number_1'] };
+
 /** What has to go: title, page, permission, the button's name when it is not Send, what stands behind the page's address. */
 const GOES = [
   ['a letter with exactly these fields', letter(), PERMIT],
@@ -135,6 +166,13 @@ const GOES = [
   ['a button with an icon made of a word', by('<button><mat-icon class="mat-icon material-icons" role="img" aria-hidden="true">send</mat-icon><span>Send</span></button>'), PERMIT],
   ['a button with an icon made of a word behind its name', by('<button>Send<i class="material-icons right">send</i></button>'), PERMIT],
   ['a chosen account over the chat that the agent has read', over(FROM), { ...CHAT, also: ['From', 'Anna'] }],
+  ...COVERED.map(([title, page, permit]) => [`${title} without its tick`, page(''), permit]),
+  ...COVERED.filter(([, , , place]) => !place).map(([title, page, permit]) => [`${title} whose tick the agent has allowed`, page('checked'), { ...permit, fields: [...permit.fields, { text: 'on' }] }]),
+  ['a consent in a Semantic UI box', consent(semantic('checked', TERMS)), AGREED],
+  ['a consent in a Material UI box beside its words', consent(row(muiBox('checked'), typo(TERMS))), AGREED],
+  ['a transparent list whose entry the agent has allowed', letter('', topic), { ...PERMIT, fields: [...PERMIT.fields, { text: 'Sales' }] }],
+  ['a transparent field that repeats the text', letter('', clear(TEXT)), PERMIT],
+  ['a contact form of Gravity Forms', GRAVITY, GRAVITY_PERMIT],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -303,6 +341,13 @@ const STAYS = [
   ['a chosen tab in a bar', over('<nav><div role="tablist"><button type="button" role="tab" aria-selected="true">Reply all</button><button type="button" role="tab" aria-selected="false">Reply</button></div></nav>'), CHAT, /"Reply all"/],
   ['a drawn box nobody named', letter('', ticked), PERMIT, /"I agree to the privacy policy"/],
   ['a field without a name that holds somebody', letter('', `<input type="hidden" value="${ANNA}">`), PERMIT, /holds an address the permission does not name/],
+  ...COVERED.map(([title, page, permit, place]) => [`${title} with its tick, and only its words allowed`, page('checked'), permit,
+    place ? /a ticked box without a name, beside "Notify the whole team", is filled in too, outside the form, and the permission cannot name it/ : /a ticked box without a name, beside "(?:Notify the whole team|Send a copy to Anna)", is filled in too, .*it does with \{ text: "on" \} in "fields" and the words beside it in "also"/]),
+  ['a box allowed that is not ticked', letter('', semantic('', COPYME)), { ...PERMIT, fields: [...PERMIT.fields, { text: 'on' }], also: [COPYME] }, /not exactly one field holds the allowed text/],
+  ['a box allowed whose words are not', letter('', semantic('checked', COPYME)), { ...PERMIT, fields: [...PERMIT.fields, { text: 'on' }] }, /also shows "Send a copy to Anna"/],
+  ['two boxes without a name where one is allowed', letter('', semantic('checked', COPYME) + semantic('checked', TERMS)), { ...PERMIT, fields: [...PERMIT.fields, { text: 'on' }], also: [COPYME, TERMS] }, /not exactly one field holds the allowed text/],
+  ['a transparent list with a chosen entry', letter('', topic), PERMIT, /a list without a name, with "Sales", is filled in too, .*\{ text: "Sales" \}/],
+  ['a transparent field with a text of its own', letter('', clear('Anna too')), PERMIT, /a field without a name is filled in too, and the permission does not name it$/],
   ['a field without a name that deletes', letter('', '<input type="hidden" value="delete">'), PERMIT, /says "delete"/],
   ['words drawn on the button that readers do not hear', by('<button>Send <span aria-hidden="true">to everyone</span></button>'), PERMIT, /may do more than send/],
   ['words on the button that only readers hear', by('<button>Send<span style="position:absolute;width:1px;height:1px;overflow:hidden"> to everyone</span></button>'), PERMIT, /not the button that was allowed/, { press: 'Send to everyone' }],

@@ -15,7 +15,8 @@
 // The other way round some ordinary pages go back to the agent: "Submit", a price in a sentence, "?to=" in the address of the page,
 // and the first message of a chat with a field of one line; a title that stands beside the form and not above it; a recipient drawn
 // as a chip that is a button or that no label is tied to; a chat whose name stands in no heading and no header; a button whose own
-// value, or whose icon by name, is no word for sending; a button with somebody's account under a chat; two fields of one name.
+// value, or whose icon by name, is no word for sending; a button with somebody's account under a chat; two fields of one name; two
+// ticked boxes without a name, one beside the messages of a chat whose field has one line, and one outside the form.
 // Owns: the comparison inside the isolated world. One line why not leaves it; of a hidden field or a text only its name.
 // Never: reads the job's prose, judges what a page says after the press, or lets a doubt pass.
 // Included by moon-eyes.ts; scan, items, clip, words, nameOf, secret, searching, shown and events come from there.
@@ -180,6 +181,8 @@ export const MOON_PROOF = String.raw`
     const calls = (x) => bare(items.find((y) => y.el === x)?.say() ?? nameOf(x));
     const seen = (x) => shown(x) || items.some((y) => y.el === x); // a box may be hidden behind its drawn label
     const inner = (x) => x.getAttribute('name') || x.id || calls(x);
+    /** Transparent, and still read out by the agent's own snapshot: kits lay the real box or list over the one they draw. A text that only repeats an allowed one measures it. */
+    const told = (x) => holding(x) !== null && x.checkVisibility({ visibilityProperty: true }) && !nearest(x, '[aria-hidden=true]') && !(textual(x) && [permit.to, ...permit.fields.map((f) => f.text)].some((s) => bare(inked(s)) === bare(inked(rawOf(x)))));
     /** The search of the page; one that looks for a second recipient is a field like any other. */
     const seeking = (x) => searching(x) && !${WHO}.test(split(calls(x) + ' . ' + inner(x)));
     const priced = (s) => ${AMOUNT}.test(s) && /[1-9]/.test(s);
@@ -235,7 +238,8 @@ export const MOON_PROOF = String.raw`
       if (!seen(x)) {
         if (!tight(untagged(raw)) || x.matches(':disabled') || (!form && seeking(x))) continue;
         if (pays) return 'the form takes a payment';
-        hidden.push([inner(x), raw]); continue;
+        if (told(x)) left.push({ x, name, text }); else hidden.push([inner(x), raw]);
+        continue;
       }
       if (pays) return 'the form takes a payment';
       if (x.matches('input,textarea') && x.value && secret(x)) return 'a secret field is filled in';
@@ -259,6 +263,13 @@ export const MOON_PROOF = String.raw`
       return called.length ? 'the field ' + quoted(name) + ' does not hold exactly what was allowed' : 'no filled field is called ' + quoted(name);
     };
     const read = pieces(scope, (n) => n === el || quiet.has(n)); const texts = new Map(); const said = (at) => { if (!texts.has(at)) texts.set(at, bare(words(at))); return texts.get(at); };
+    /** What the agent has not named, so that it finds it and can allow it. A text without a name stays unsaid, a box is told by the words beside it. */
+    const about = (x) => {
+      const name = calls(x); if (name) return quoted(name); if (textual(x) || secret(x)) return 'a field without a name';
+      if (!x.matches(TICKS)) return 'a list without a name, with ' + quoted(holding(x)) + ',';
+      let by = ''; for (let at = x; at && !by && !paths.has(at); at = parentOf(at)) by = said(at);
+      return 'a ticked box without a name' + (by ? ', beside ' + quoted(by) + ',' : '');
+    };
     /** Does a piece, or a sentence it is a part of, fit? */
     const says = (p, ok) => { if (ok(p.text, p.x)) return true; for (let at = p.x, k = 0; (p.node || p.sign) && at && k < 6 && at !== scope && at !== document.body; at = at.parentElement, k += 1) { if (ok(said(at), at)) return true; if (at.matches(PRESSES)) return false; } return false; };
     let area = null; // recipients often become words beside a field that then stands empty
@@ -311,7 +322,12 @@ export const MOON_PROOF = String.raw`
     }
     // A sign-up, a login or an order has a "Submit" as well. Only what has a place for a message is sent to somebody.
     if (letter === null) return 'no field there holds a message, so that button may do something else than send one';
-    if (left.length) return (left[0].name ? several(left.map((f) => f.name || 'a field without a name')) : 'a field without a name') + (left.length > 1 ? ' are' : ' is') + ' filled in too, and the permission does not name it';
+    if (left.length) {
+      // Without a name it is allowed by what it holds, when that stands there once.
+      const alone = left.filter((f) => !f.name); const f = alone.length === 1 && !textual(alone[0].x) && !secret(alone[0].x) ? alone[0] : null;
+      return left.slice(0, 5).map((y) => about(y.x)).join(' and ') + (left.length > 5 ? ' and ' + (left.length - 5) + ' more' : '') + (left.length > 1 ? ' are' : ' is') + ' filled in too, and the permission does not name it'
+        + (f ? '; it does with { text: ' + quoted(f.text) + ' } in "fields"' + (f.x.matches(TICKS) ? ' and the words beside it in "also"' : '') : '');
+    }
     // Nobody sees a hidden field, so its name counts, and its value where it says who gets it, what is to happen or the message
     // again. What stands in the address of the page itself was there before, so only what it says counts, not that it is there.
     const unnamed = [];
@@ -323,7 +339,7 @@ export const MOON_PROOF = String.raw`
       if (${TOKEN}.test(key)) continue;
       const whole = permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
       if (!whole && speaks(value)) return 'the hidden field ' + quoted(key) + ' says ' + quoted(value) + ', which is more than sending a message';
-      // A field without any name hands nothing to the server: it measures the text, or stands behind a drawn tick, and that one is compared itself.
+      // Without any name it hands nothing to the server, and the agent's snapshot reads it neither: it measures the text, or stands behind a drawn tick, and that one is compared itself.
       if (nameless) continue;
       const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : (own && !${ALONG}.test(split(key))) || whole || also.has(plain(key));
       if (!named) unnamed.push(key || 'without a name');
@@ -331,14 +347,15 @@ export const MOON_PROOF = String.raw`
     if (unnamed.length) return 'the hidden field' + (unnamed.length > 1 ? 's ' : ' ') + several(unnamed) + (unnamed.length > 1 ? ' are' : ' is') + ' filled in, and the permission does not name it';
     // What no form holds may go along with any button. What another form holds, or a list that is chosen from, counts beside this one.
     const near = (x) => !box && (close(rect(x)) || (heading && above(rect(x))));
-    const lists = under(document.body).filter((x) => x.matches('[role=combobox]') && shown(x)); // a drawn list has no number of its own
+    // A drawn list has no number of its own, and neither has a transparent box.
+    const loose = under(document.body).filter((x) => x.matches(CONTROLS) && (shown(x) ? x.matches('[role=combobox]') : !textual(x) && x.type !== 'file' && !x.matches(':disabled') && told(x)));
     /** Accepted is what it is called and what it holds: "From" alone does not say from whom. */
     const accepted = (x) => { const name = plain(calls(x)); const value = x.matches(TICKS) ? '' : plain(holding(x)); return !!(name || value) && (!name || also.has(name)) && (!value || value === name || also.has(value)); };
-    for (const x of new Set([...items.map((y) => y.el), ...lists])) {
+    for (const x of new Set([...items.map((y) => y.el), ...loose])) {
       if (x === el || inside.has(x) || !(textual(x) || x.matches(CONTROLS)) || holding(x) === null || (textual(x) && seeking(x)) || accepted(x)) continue;
       if (textual(x) || x.matches(TICKS) ? form && (x.form ?? x.closest('form')) && !near(x) : !near(x) || ${PAGEWIDE}.test(split(calls(x) + ' . ' + inner(x)))) continue;
-      const chosen = textual(x) || x.matches(TICKS) || secret(x) || plain(holding(x)) === plain(calls(x)) ? '' : ', with ' + quoted(holding(x));
-      return quoted(calls(x)) + ' is filled in too, outside the form' + chosen + ', and the permission does not name it';
+      const chosen = !calls(x) || textual(x) || x.matches(TICKS) || secret(x) || plain(holding(x)) === plain(calls(x)) ? '' : ', with ' + quoted(holding(x));
+      return about(x) + ' is filled in too, outside the form' + chosen + ', and the permission ' + (calls(x) || !x.matches(TICKS) ? 'does not' : 'cannot') + ' name it';
     }
     if ([...document.querySelectorAll('input[type=file]')].some((x) => x.files.length && !inside.has(x) && !(form && x.form))) return 'a file is attached';
 
