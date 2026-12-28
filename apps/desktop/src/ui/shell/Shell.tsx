@@ -66,7 +66,7 @@ function useGlobalHotkeys(): void {
     const off = [
       hotkey('mod+k', () => { if (!bareWindow()) paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
       hotkey('mod+,', () => { if (!beforeUser()) toggleSettings(); }, { label: 'Open or close Settings' }),
-      hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
+      hotkey('mod+b', () => { if (!bareWindow()) toggleSidebar(); }, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
     ];
     return () => off.forEach((fn) => fn());
   }, []);
@@ -175,6 +175,7 @@ export function Shell() {
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
   useHome();
   const home = bareWindow(); // also while it is not known yet: the rail does not flash up
+  useEffect(() => { if (home) paletteOpen.value = false; }, [home]); // it lists a company's places; without one it does not come back later
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
   useEffect(() => { if (ready) readTerms(); }, [ready]);

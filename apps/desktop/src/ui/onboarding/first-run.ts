@@ -9,6 +9,7 @@
 import { computed, signal } from '@preact/signals';
 import type { OnboardingStep, SettingsPatch } from '../../shared/model/system.ts';
 import '../../shared/model/onboarding.ts'; // onboarding.start / onboarding.reset (module augmentation)
+import { bridge } from '../lib/platform.ts';
 import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -30,10 +31,11 @@ export function firstRunActive(): boolean {
  *  Not where a user is asked for first: another device of the user brings no answer along, so the terms come before the question. */
 export const choosing = computed(() => firstRunActive() && settings.value?.onboarding.step === TOUR_STEP && route.value.view === 'tasks' && !inHome());
 
-/** No rail, chats or pane: a user without a company, or a first start that does not know yet whether it is one (reactive). */
-export const bareWindow = (): boolean => inHome() || (isUnknown(homeNow()) && firstRunActive());
-/** Nobody uses this device yet, so there are no settings to open either (reactive). */
-export const beforeUser = (): boolean => bareWindow() && homeNow() !== 'home';
+/** No rail, chats or pane: a user without a company, or a first start that does not know yet whether it is one (reactive).
+ *  Before the settings are here every start is such a one, unless main has seen a company in this window's folder. */
+export const bareWindow = (): boolean => inHome() || (isUnknown(homeNow()) && (settings.value ? firstRunActive() : !bridge?.holdsCompany));
+/** Nobody uses this device yet, or that is not known yet: there are no settings to open either (reactive). */
+export const beforeUser = (): boolean => bareWindow() && (homeNow() !== 'home' || !settings.value);
 
 /** Another card (with whatever else that card decided in the same write). */
 export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise<void> {

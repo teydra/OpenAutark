@@ -79,7 +79,7 @@ test('"Enter a code" is the first run\'s Connect card (and the "+" of a running 
   assert.match(rows, /rpc\.call\('remote\.cancel'\)/);
   assert.doesNotMatch(rows, /remote\.name|Your name|TextField/, 'CEO 16.12.2026: nobody types a name on the joining side');
   assert.match(rows, /<span class="remote-code-big"/, 'the code big');
-  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\)\)/, 'live');
+  assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\), wait\)/, 'live');
 });
 
 test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {

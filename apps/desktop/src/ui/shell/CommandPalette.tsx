@@ -27,6 +27,7 @@ import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
 import { composerFill, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
+import { bareWindow } from '../onboarding/first-run.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
 import type { PaletteActionId } from './gates.ts';
@@ -146,7 +147,7 @@ function settingsHits(query: string, scored: ReadonlyArray<{ entry: Entry; s: nu
 const liveEntries = computed(() => paletteOpen.value ? buildEntries() : []);
 
 export function CommandPalette() {
-  const open = paletteOpen.value;
+  const open = paletteOpen.value && !bareWindow();
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);

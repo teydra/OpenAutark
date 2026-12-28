@@ -133,6 +133,9 @@ export interface WorkforceDesktopApi {
   showLocalUsers?(): Promise<void>;
   /** This app is not packaged (a development or test run): the UI may show its demo states (ui/calls/call-live-store.ts). */
   development?: boolean;
+  /** This window's folder held a company when the window opened. Only a hint for the first paint, before the settings are
+   *  here: absent says nothing, and no access is ever decided by it. */
+  holdsCompany?: boolean;
   workspaceBrowser?: WorkspaceBrowserApi;
   platform: string;
   titleBarHeight: number;

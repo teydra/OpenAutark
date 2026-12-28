@@ -20,10 +20,11 @@ import { ChatView } from '../chat/ChatView.tsx';
 import { ChatList, chatListHeader } from '../chat/ChatList.tsx';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { bareWindow, beforeUser, firstRunActive } from '../onboarding/first-run.ts';
+import { StartHold } from '../onboarding/HomeCards.tsx';
 import { FIRST_RUN_TITLE } from '../onboarding/first-run-model.ts';
 import { TasksPage } from '../tasks/TasksPage.tsx';
 import { TaskChat } from '../tasks/TaskChat.tsx';
-import { roomOf } from '../lib/store.ts';
+import { roomOf, settings } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
 import { AgentView } from '../team/AgentView.tsx';
@@ -118,6 +119,7 @@ function mainView(current: Route): ZoneView {
 
 /** The Tasks page: the first-run layer while it is open, else the page. */
 function tasksBody(): ZoneView {
+  if (bareWindow() && !settings.value) return { key: 'start-hold', body: h(StartHold, null) };
   return firstRunActive() ? { key: 'first-run', body: h(FirstRun, null) } : { key: 'tasks', body: h(TasksPage, null) };
 }
 
