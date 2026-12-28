@@ -47,9 +47,8 @@ public final class SpokenTurnTest {
         @Override public void instead(String line) { did.add("instead " + line); }
         @Override public void call(String chat, String chatRef, String name, String before) { did.add("call " + chat + (chatRef == null ? "" : " ref:" + chatRef) + (before == null ? "" : " kept:" + before)); }
         @Override public void hangUp() { did.add("hangUp"); }
-        BubbleLock.Calls calls = BubbleLock.Calls.UNLOCK; // the owner's choice for calls from the locked phone
-        @Override public BubbleLock.Calls calls() { return calls; }
-        @Override public void askCalls() { did.add("askCalls"); }
+        boolean calls; // whether a call starts from the locked phone (BubbleLock.calls)
+        @Override public boolean calls() { return calls; }
         SpokenTurn.Request sent;
         @Override public void send(SpokenTurn.Request request) {
             sent = request;
@@ -827,27 +826,21 @@ public final class SpokenTurnTest {
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
     }
 
-    /** A call wanted on the locked phone (26.12.2026): before the owner ever chose, nothing is dialled and he is asked; then as he chose. */
+    /** A call wanted on the locked phone: it starts from there where the setting says so (BubbleLock.calls), else after the unlock. */
     private static void lockedCalls() {
-        for (boolean german : new boolean[] { false, true }) for (Object wanted : new Object[] { thomas(), said("join", "conversationId", "m1", "name", "Monday") }) {
-            Fake f = new Fake(german, true);
-            f.calls = BubbleLock.Calls.ASK;
+        for (Object wanted : new Object[] { thomas(), said("join", "conversationId", "m1", "name", "Monday") }) {
+            Fake f = new Fake(false, true);
+            f.calls = true;
             String told = f.speak(1_600).quiet(1_400).answer(wanted).told();
-            check(told.equals("look | askCalls | say " + (german ? "Nicht angerufen. Entsperr das Handy und wähle, ob Anrufe auch gesperrt gehen sollen."
-                    : "Nothing was dialled. Unlock the phone and choose whether calls work while it is locked.")), "the first one dials nothing and asks: " + told);
-            check(f.spoken().told().equals("over") && f.quiet(60_000).told().isEmpty(), "and nothing comes later either");
+            check(told.startsWith("look | say The call starts. | call "), "it starts, and no name is said aloud: " + told);
         }
-        Fake f = new Fake(false, true);
-        f.calls = BubbleLock.Calls.ALLOW;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say The call starts. | call c1"), "allowed: it starts, and no name is said aloud");
-        f = new Fake(true, true);
-        f.calls = BubbleLock.Calls.ALLOW;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Der Anruf startet. | call c1"), "allowed, in German");
-        f = new Fake(false, true); // denied
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "a no: only after the unlock");
-        f = new Fake(false, false); // unlocked, never chosen: his own call, nothing to ask
-        f.calls = BubbleLock.Calls.ASK;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Calling Thomas. | call c1"), "unlocked no choice is needed");
+        Fake f = new Fake(true, true);
+        f.calls = true;
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Der Anruf startet. | call c1"), "in German");
+        f = new Fake(false, true); // Keep for me
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "only after the unlock");
+        f = new Fake(false, false); // unlocked
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Calling Thomas. | call c1"), "unlocked the setting plays no part");
     }
 
     /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */
