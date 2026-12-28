@@ -153,7 +153,10 @@ async function main() {
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
   let inPhone; // the methods of the phone's own runtime, with --here
-  const keepPhoneLog = async () => writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000));
+  const keepPhoneLog = async () => {
+    writeFileSync(path.join(out, 'phone-link.log'), await look('logcat -d -v time -s AutarkRelay PhonePc autark Autark', 15_000).catch((error) => error.message));
+    writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000));
+  };
   const line = new PhoneSound();
   cleanup.push(() => line.close());
 
@@ -198,7 +201,8 @@ async function main() {
       paid: (await inPhone('settings.get')).routing?.allowPaidFallback,
     }), (said) => said?.paid === true && said.accounts.some(([provider, , state]) => provider === 'anthropic' && USABLE.includes(state)) && said.worker.some(([, available]) => available !== false),
     'an account that can work in the phone', 180_000).catch(async (error) => { await keepPhoneLog().catch(() => undefined); throw error; });
-    await until(() => inPhone('devices.list'), (list) => list.some?.((d) => d.self && d.caps?.appPhones?.length === 1), "the phone's screen at its own runtime", 120_000);
+    await until(() => inPhone('devices.list'), (list) => list.some?.((d) => d.self && d.caps?.appPhones?.length === 1), "the phone's screen at its own runtime", 120_000)
+      .catch(async (error) => { await keepPhoneLog().catch(() => undefined); throw error; });
     fact(`The phone's own runtime is on, has a usable account and holds the phone's screen. Its accounts: ${JSON.stringify(ready.accounts)}`);
     await phone.home();
     await line.open(path.join(kit, 'sound.jar'));
