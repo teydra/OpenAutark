@@ -637,17 +637,27 @@ public class PersonScreenTest {
 
     private static void notice() {
         Screen office = two()[0];
+        office.page.answered();
         office.page.show();
         equal(1, office.words("myId.show"), "the page that is open");
         office.load();
+        office.page.answered();
         equal(0, office.words("myId.show"), "the next page hears it again");
         office.page.closed();
         office.page.show();
         office.page.show();
         office.world.later(MINUTE);
+        office.page.answered(); // none is open
         office.load();
-        equal(1, office.words("myId.show"), "the page that comes next");
+        equal(0, office.words("myId.show"), "a page that may not have its port yet");
         office.load();
+        equal(0, office.words("myId.show"), "nor on the second port");
+        office.page.answered();
+        equal(1, office.words("myId.show"), "the page that comes next, once it has answered");
+        office.page.answered();
+        equal(1, office.words("myId.show"), "and only once");
+        office.load();
+        office.page.answered();
         equal(0, office.words("myId.show"), "and none after it");
     }
 

@@ -44,7 +44,7 @@ public final class PageHelloTest {
         check(hello.contains("if (port == mine && answered != mine) hello(loaded, loaded.getUrl(), again + 1);"), "only the page's newest port asks again, and at the address the page is at by then");
         check(!hello.contains("sendCrash();") && !hello.contains("sendFeedbackOpen();") && !hello.contains("sendShared();"), "a port nobody may hear gets nothing that is said once");
         String heard = body(port, "private void heard(");
-        check(heard.contains("sendCrash();") && heard.contains("sendFeedbackOpen();") && heard.contains("sendShared();"), "the page that answers gets it");
+        check(heard.contains("sendCrash();") && heard.contains("sendFeedbackOpen();") && heard.contains("sendShared();") && heard.contains("myId.page.answered();"), "the page that answers gets it");
         check(body(port, "void share(").contains("sendShared();") && body(port, "void leave()").contains("shared = null;"), "a share waits for its page and never reaches another company's");
         System.out.println("PageHelloTest: " + assertions + " assertions passed");
     }

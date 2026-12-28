@@ -297,6 +297,7 @@ final class NativePort {
         sendCrash();
         sendFeedbackOpen();
         sendShared();
+        if (myId != null) myId.page.answered();
     }
 
     /** Like send(), for what is said only once: false until the page has answered. */
