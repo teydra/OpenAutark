@@ -13,6 +13,8 @@ import { moonSafe, moonSeats, type MoonWorked } from './work.ts';
 
 /** One job of the person at a time, on whichever screen. */
 export const MOON_BUSY = 'Moonwalk is already working for you. Stop that job first.';
+/** So long a step that sends or deletes stands there before it goes: "Go on now" skips it, Stop ends the job. */
+export const REVIEW_MS = 5000;
 
 const KINDS: Record<MoonResult['end'], MoonwalkEndKind> = {
   answer: 'answer', pressed: 'stopped', ready: 'ready', stopped: 'stopped', limit: 'limit', broke: 'failed',

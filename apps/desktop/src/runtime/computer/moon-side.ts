@@ -28,6 +28,10 @@ export interface PcSideDeps {
   motion?: MotionStyle;
   /** The person gave this job, so a window it was told to close may be one they opened. */
   asked?: boolean;
+  /** 'mine': the person wants to see their own pointer go to each press. Else an element is pressed by itself where Windows can. */
+  pointer?: 'own' | 'mine';
+  /** Hears where the next step lands, in physical pixels, just before it does (moon-work.ts draws a mark there). */
+  mark?: (box: { x: number; y: number; width: number; height: number }) => void;
   wait?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -230,6 +234,8 @@ export class MoonPcSide implements MoonPhoneSide {
     const row = step.row === undefined ? undefined : before.rows[step.row];
     const point = (x = 0, y = 0): { x: number; y: number } => ({ x: x + before.origin.x, y: y + before.origin.y });
     const menu = !!before.screen.covers?.length;
+    const rect = row?.node.rect;
+    if (rect) this.deps.mark?.({ x: rect[0], y: rect[1], width: rect[2], height: rect[3] });
     switch (step.act) {
       case 'tap': return this.press(need(row), point(step.x, step.y), menu);
       case 'hold': return this.pointer(need(row), 'right_click');
@@ -264,7 +270,7 @@ export class MoonPcSide implements MoonPhoneSide {
   }
 
   private async press(row: PcRow, at: { x: number; y: number }, menu: boolean): Promise<void> {
-    const quiet = quietPress(row.node);
+    const quiet = this.deps.pointer === 'mine' && row.node.rid && row.node.rect ? undefined : quietPress(row.node);
     if (quiet) {
       try {
         await this.element(row, quiet);
