@@ -13,7 +13,8 @@ import { people } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 
 /** Whether the company has another CEO: then a PC is the person's own only when its row says so (devices/sync/home.ts ownRow). */
-const severalCeos = computed(() => people.value.some((person) => person.id !== 'human' && person.role === 'ceo' && person.status !== 'revoked'));
+// (the CEO a linked PC lists as its employer is not another CEO beside this person)
+const severalCeos = computed(() => people.value.some((person) => person.id !== 'human' && !person.fromEmployer && person.role === 'ceo' && person.status !== 'revoked'));
 
 /** Another PC of the person's own: no phone, not this one, not an employee's PC, the employer's or another CEO's, still linked. `several`: the company has another CEO. */
 export function isOwnPc(device: Device, self?: Device, several = false): boolean {

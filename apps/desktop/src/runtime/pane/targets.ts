@@ -43,12 +43,17 @@ export function defaultPc(pcs: readonly PanePc[], here?: string): PanePc | undef
   return pcs.find((pc) => pc.id === here) ?? (pcs.length === 1 ? pcs[0] : pcs.find((pc) => pc.online) ?? pcs[0]);
 }
 
-/** Every person of the company with their PCs, this PC's person first. */
+/**
+ * Every person of the company with their PCs, this PC's person first. A linked PC's colleagues (`fromEmployer`) without a
+ * known PC are left out: a tab for them would go to the company PC, where their own PC never sees it. Not the CEO there.
+ */
 export function paneTargets(s: Services): PanePerson[] {
   const people = (s.people?.list() ?? []).filter((person) => person.status !== 'revoked');
   const ids = [HUMAN_ID, ...people.map((person) => person.id).filter((id) => id !== HUMAN_ID)];
-  return [...new Set(ids)].map((id) => ({
-    id, me: id === HUMAN_ID, pcs: pcsOf(s, id),
-    name: s.people?.nameOf(id) ?? people.find((person) => person.id === id)?.name ?? (id === HUMAN_ID ? 'Me' : id),
-  }));
+  return [...new Set(ids)].flatMap((id): PanePerson[] => {
+    const person = people.find((one) => one.id === id);
+    const pcs = pcsOf(s, id);
+    if (person?.fromEmployer && id !== OWNER_ALIAS && !pcs.length) return [];
+    return [{ id, me: id === HUMAN_ID, pcs, name: s.people?.nameOf(id) ?? person?.name ?? (id === HUMAN_ID ? 'Me' : id) }];
+  });
 }

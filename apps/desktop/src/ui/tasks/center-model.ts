@@ -10,14 +10,14 @@ import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 // ------------------------------------------------------------------ recipients
 
 type AgentLike = Pick<Agent, 'id' | 'name' | 'role' | 'archivedAt'>;
-type PersonLike = Pick<Person, 'id' | 'name' | 'title' | 'status' | 'owner'>;
+type PersonLike = Pick<Person, 'id' | 'name' | 'title' | 'status' | 'owner' | 'fromEmployer'>;
 
 export interface Recipient { target: QuickTaskTarget; label: string; hint?: string }
 export interface RecipientGroups { agents: Recipient[]; people: Recipient[] }
 
-/** People a task can go to: joined ('active'), not the owner – an invited or removed person never shows. */
+/** People a task can go to: joined ('active'), not the owner – an invited or removed person never shows, nor, on an employee's PC, the company's own (fromEmployer: only shown there). */
 function reachablePeople<T extends PersonLike>(list: readonly T[]): T[] {
-  return list.filter((person) => person.status === 'active' && !person.owner && person.id !== 'human');
+  return list.filter((person) => person.status === 'active' && !person.owner && person.id !== 'human' && !person.fromEmployer);
 }
 
 /** Agents that can be addressed: not archived. */

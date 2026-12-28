@@ -27,7 +27,7 @@ import { pluginAsk, roomMaker, statusText } from './plugin-lines.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { ultraNote } from './split-section.ts'; // B-057 S17: the note of a message that suggested Ultra
 import { chatTitleFor } from '../chat/titles.ts';
 import '../contracts/people.ts';
@@ -113,7 +113,8 @@ function authorLabel(ctx: RenderContext, message: Author): string {
   const ceo = lineCeo(ctx, message);
   if (ceo) return ceo.name;
   // F-52: a person of the organisation is named as a colleague - never under the CEO's label.
-  if (message.authorKind === 'human' && isPersonId(message.authorId)) return personLabel(ctx, message.authorId);
+  // `owner`: the company's CEO on a linked PC – never under the name of the person this PC works for.
+  if (message.authorKind === 'human' && (isPersonId(message.authorId) || message.authorId === OWNER_ALIAS)) return personLabel(ctx, message.authorId);
   if (message.authorId === HUMAN_ID || message.authorKind === 'human') return ctx.humanName;
   if (message.authorId === SYSTEM_ID || message.authorKind === 'system') return 'System';
   // Always marked: a contact called like the CEO must not read as the CEO.
@@ -128,8 +129,8 @@ function authorLabel(ctx: RenderContext, message: Author): string {
 /** "Anna Berg (colleague, Designer)" - a person of the organisation as agents read them (F-52). */
 function personLabel(ctx: Pick<RenderContext, 'services' | 'humanName'>, personId: string): string {
   let person: { name: string; title: string } | undefined;
-  try { person = ctx.services.people?.get(personId); } catch { /* people not wired */ }
-  const name = person?.name ?? 'Former colleague';
+  try { person = ctx.services.people?.known(personId); } catch { /* people not wired */ }
+  const name = person?.name ?? (personId === OWNER_ALIAS ? 'CEO' : 'Former colleague');
   if (name.trim().toLowerCase() === ctx.humanName.trim().toLowerCase()) return `${name} (colleague, not the CEO)`;
   return `${name} (colleague${person?.title ? `, ${person.title}` : ''})`;
 }
@@ -309,7 +310,7 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   if (deleted) {
     if ([...byId.values()].some((message) => tombstoneOf(message) === deleted)) return null;
     const by = typeof details?.by === 'string' && details.by !== HUMAN_ID ? details.by : undefined; // K10: an agent or a plugin deletes its own
-    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) ? 'human' : by.startsWith('ext:') ? 'external' : 'agent' }) : ctx.humanName;
+    const who = by ? authorName(ctx, { authorId: by, authorKind: isPersonId(by) || by === OWNER_ALIAS ? 'human' : by.startsWith('ext:') ? 'external' : 'agent' }) : ctx.humanName;
     return `${who} deleted their message${at > 0 ? ` from ${stampText(at, ctx.zone, ctx.now)}` : ''} (#${Number(details?.seq) || '?'})`;
   }
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);

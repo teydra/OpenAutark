@@ -7,7 +7,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Conversation, Member } from '../../shared/model/chat.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { externalMemberLabel, isPluginAuthor } from '../../shared/model/external-contacts.ts';
 import { displayTitle } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -36,8 +36,9 @@ function lookup(s: NameSources, memberId: string): string {
   if (memberId === SYSTEM_ID) return 'System';
   if (isPluginAuthor(memberId)) return externalMemberLabel(memberId)!;
   if (memberId.startsWith('ext:')) return memberId.split(':').pop()?.trim() || 'External';
-  if (isPersonId(memberId)) {
-    try { return s.people?.get(memberId)?.name ?? 'Former colleague'; } catch { return 'Former colleague'; }
+  if (isPersonId(memberId) || memberId === OWNER_ALIAS) { // `owner`: the company's CEO, as a linked PC calls them
+    const unknown = memberId === OWNER_ALIAS ? 'CEO' : 'Former colleague';
+    try { return s.people?.nameOf(memberId) ?? unknown; } catch { return unknown; }
   }
   try { return s.org?.get(memberId)?.name ?? memberId; } catch { return memberId; }
 }
