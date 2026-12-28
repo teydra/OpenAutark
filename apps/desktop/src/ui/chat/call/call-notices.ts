@@ -5,6 +5,7 @@
 //   and opens the call's chat first, so its call card shows; the person's own join brings the call's voice here
 //   (runtime/calls/call-attach.ts) and the device it left shows this line again.
 //   another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
+//   that call while this window shows its camera or screen there: "Your screen is shared · Call with …"  [Stop] [Open]
 // While the page's PC does not answer, no running call of a chat is offered (offeredCalls); a meeting keeps its card.
 // While a call rings here the person's ring tone plays (ring-tone.ts, notifications.ringtone) for the ring's remaining time,
 // whatever the chat's notification level says; it stops when the ring leaves the list or this device talks in that chat.
@@ -26,6 +27,7 @@ import { isTaken, takeRing } from '../../calls/accepted-call.ts';
 import { onNative } from '../../pwa/native-port.ts';
 import { callLinkLost } from './call-link.ts';
 import { watchPeopleAudio } from './people-call.ts';
+import { callShare, stopShare } from './call-view.ts';
 import { playRing, stopRing } from './ring-tone.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
@@ -46,8 +48,8 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
-export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string; sharing?: { callId: string; kind: 'screen' | 'camera' } }
+export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void; stop(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -89,11 +91,18 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
       { label: 'Decline', run: () => actions.decline(call.callId) },
     ],
   }));
-  const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId) && call.conversationId !== context.meeting).map((call): Notice => {
+  // A linked member's seat counts as talking, so the call they share into is taken along.
+  const elsewhere = calls.filter((call) => call.state === 'running' && call.conversationId !== context.meeting && (context.sharing?.callId === call.callId || !context.talking(call.conversationId))).map((call): Notice => {
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
     // Another person's call – this device joins them, it takes nobody's place
-    const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Sound on ${call.soundOn ?? call.device ?? 'another device'}${last}`;
+    const where = call.others ? `Call with ${call.device ?? 'someone'}` : `Sound on ${call.soundOn ?? call.device ?? 'another device'}`;
+    const text = `${where}${last}`;
+    // A seat in a meeting on another PC has no in-call pill: away from the meeting, this line says what is shared.
+    if (context.sharing?.callId === call.callId) return {
+      id: `call-on:${call.callId}`, tone: 'warn', text: `Your ${context.sharing.kind} is shared · ${where}`, priority: NOTICE_PRIORITY.call,
+      actions: [{ label: 'Stop', primary: true, run: () => actions.stop(call.conversationId) }, { label: 'Open', run: () => actions.open(call.conversationId) }],
+    };
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
       actions: [{ ...join, primary: true }],
@@ -135,11 +144,12 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
     answer: header.answer,
     decline: declineRing,
     open: openCall,
+    stop: stopShare,
   };
   const offNotice = registerNotice(() => {
     void ringClock.value;
-    const at = route.value;
-    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
+    const at = route.value, share = callShare.value;
+    return callNotices(offeredCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}), ...(share?.seat ? { sharing: { callId: share.callId, kind: share.kind } } : {}) }, actions);
   });
   return () => { offRemoved(); offNotice(); };
 }

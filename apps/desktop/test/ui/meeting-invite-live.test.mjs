@@ -1,5 +1,5 @@
 // Removing an invitation while the meeting is live: two real app windows on two linked PCs, both in an invite-only
-// meeting with microphone and camera. What arrives and what is captured is read from each window's WebRTC and media.
+// meeting with microphone and camera; each shows the other their screen. What arrives and what is captured is read from each window's WebRTC and media.
 // The removed person's app ends the call and lets go of both devices, the organizer's meeting goes on, and leaving it
 // frees the organizer's devices too. Microphone and camera are Chromium's fake ones; isolated profiles, fake engines.
 // Run: npm run build && node --test --import ./test/ui/lib/env.mjs test/ui/meeting-invite-live.test.mjs
@@ -38,9 +38,22 @@ const watch = () => {
     keep(...stream.getTracks());
     return stream;
   };
+  const display = media.getDisplayMedia.bind(media);
+  media.getDisplayMedia = async (...args) => {
+    const stream = await display(...args);
+    for (const track of stream.getTracks()) track.testScreen = true;
+    keep(...stream.getTracks());
+    return stream;
+  };
 };
 /** The kinds of capture still running in a window. */
 const capturing = (page) => page.evaluate(() => [...new Set(window.testTracks.filter((track) => track.readyState === 'live').map((track) => track.kind))].sort());
+const screens = (page) => page.evaluate(() => window.testTracks.filter((track) => track.testScreen && track.readyState === 'live').length);
+/** The other person's screen plays on this window's stage. */
+const seesScreen = (name, page) => until(name, () => page.evaluate(() => {
+  const video = document.querySelector('.meeting-screen video');
+  return video ? { width: video.videoWidth, at: video.currentTime } : { width: 0, at: 0 };
+}), (now) => now.width > 0 && now.at > 1, minute);
 const open = (page) => page.evaluate(() => window.testPeers.filter((peer) => peer.connectionState !== 'closed').length);
 const flow = async (page) => (await received(page)).reduce((sum, one) => ({ audio: sum.audio + one.audio, energy: sum.energy + one.energy, frames: sum.frames + one.frames }), { audio: 0, energy: 0, frames: 0 });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -152,6 +165,27 @@ test('removing an invitation ends the removed person’s live call on a linked P
   await shot(kim.page, '01-organizer-both');
   await shot(lenas.page, '02-invited-both');
 
+  // Each linked PC shows its screen to the other; the invited person is still sharing when removed.
+  await kim.page.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await seesScreen('Lena sees the screen of Kim', lenas.page);
+  await kim.page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+  await lenas.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
+  // One picture at a time: the screen took the camera's place. Kim turns it on again, for the end of this test.
+  await kim.page.getByRole('button', { name: 'Turn camera on' }).click();
+  await kim.page.getByRole('button', { name: 'Turn camera off' }).waitFor({ timeout: 20_000 });
+  await lenas.page.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await seesScreen('Kim sees the screen of Lena', kim.page);
+  assert.equal(await screens(lenas.page), 1);
+  await shot(kim.page, '02b-organizer-sees-screen');
+
+  // Looking elsewhere in the app, the sharer still sees that the screen goes out, and it goes on.
+  await lenas.page.evaluate(() => { location.hash = '#/calls'; });
+  await lenas.page.getByText('Your screen is shared').waitFor({ timeout: 20_000 });
+  await shot(lenas.page, '02c-invited-elsewhere');
+  await lenas.page.locator('.status-note', { hasText: 'Your screen is shared' }).getByRole('button', { name: 'Open', exact: true }).click();
+  await lenas.page.getByRole('button', { name: 'Stop sharing', exact: true }).waitFor();
+  assert.equal(await screens(lenas.page), 1);
+
   await kim.page.locator('.meeting-tile[aria-label^="Lena"]').waitFor(); // else "detached" below proves nothing
 
   await host.call('chats.members', { id, remove: [lena.id] });
@@ -167,6 +201,8 @@ test('removing an invitation ends the removed person’s live call on a linked P
   await until('the invited app closes its connections', () => open(lenas.page), (count) => count === 0);
   await until('the organizer closes the removed connections', () => open(kim.page), (count) => count === 0);
   await kim.page.locator('.meeting-tile[aria-label^="Lena"]').waitFor({ state: 'detached' });
+  assert.equal(await screens(lenas.page), 0);
+  await kim.page.locator('.meeting-screen video').waitFor({ state: 'detached' });
   t.diagnostic('removal: no open connection on either PC, no capture on the invited PC');
 
   // Trying again by address neither opens the meeting nor connects anything.
