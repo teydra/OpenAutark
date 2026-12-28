@@ -306,13 +306,13 @@ function startPeopleAudio(conversationId: string, callId: string, restricted: ()
     // A newer list must win even if an older list is still waiting for the relay.
     const stale = () => stopped || round !== asked;
     again ||= relinked;
-    rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
+    rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers, audio }) => {
       if (stale()) return;
       if (known.size) {
         const kept = peers.filter((peer) => known.has(peer.id));
         if (kept.length < known.size) apply(me, kept); // drop removed legs without waiting for a relay login
       }
-      answer(me, peers); // only after any old camera recipients have gone
+      answer(me, peers, audio); // only after any old camera recipients have gone
       const update = (late: boolean) => {
         if (stale()) return;
         apply(me, peers, again || late);

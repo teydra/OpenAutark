@@ -15,12 +15,12 @@ import type { CallSource, LiveEntry } from './hub.ts';
 export const SEEN_IDLE_MS = 120_000;
 
 /** `chosen`: agent → CallShare.device → what it showed when it was chosen; a camera that becomes a screen is chosen anew. */
-interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, Map<string, CallShareKind | undefined>> }
+interface Kept { videos: Map<string, CallVideo[]>; chosen: Map<string, Map<string, CallShareKind | undefined>>; away: Map<string, readonly string[]> }
 const calls = new WeakMap<LiveEntry, Kept>();
 
 function keptOf(entry: LiveEntry): Kept {
   let found = calls.get(entry);
-  if (!found) calls.set(entry, found = { videos: new Map(), chosen: new Map() });
+  if (!found) calls.set(entry, found = { videos: new Map(), chosen: new Map(), away: new Map() });
   return found;
 }
 
@@ -29,8 +29,10 @@ export function receives(entry: LiveEntry, device: string, videos: readonly Call
   keptOf(entry).videos.set(device, [...videos]);
 }
 
-/** Whom the agent sees from now on, by CallShare.device; who is not named is no longer seen. */
-export function choose(entry: LiveEntry, agentId: string, devices: readonly string[]): void {
+/** Whom the agent sees from now on, by CallShare.device; who is not named is no longer seen. `away`: linked members it asked over their PC (linked-look.ts), no share of this call's. */
+export function choose(entry: LiveEntry, agentId: string, devices: readonly string[], away: readonly string[] = []): void {
+  if (away.length) keptOf(entry).away.set(agentId, away);
+  else calls.get(entry)?.away.delete(agentId);
   const kind = (device: string) => entry.state.shares?.find((share) => share.device === device)?.kind;
   if (devices.length) keptOf(entry).chosen.set(agentId, new Map(devices.map((device) => [device, kind(device)])));
   else calls.get(entry)?.chosen.delete(agentId);
@@ -38,6 +40,9 @@ export function choose(entry: LiveEntry, agentId: string, devices: readonly stri
 
 /** Whom the agent sees now, by CallShare.device. */
 export const chosenBy = (entry: LiveEntry, agentId: string): readonly string[] => [...calls.get(entry)?.chosen.get(agentId)?.keys() ?? []];
+
+/** The linked members' windows the agent asked last, by AwayLeg.id. */
+export const awayChosenBy = (entry: LiveEntry, agentId: string): readonly string[] => calls.get(entry)?.away.get(agentId) ?? [];
 
 /** The key of a device of this PC inside a peer's id, or the id itself. */
 function shareKey(services: RuntimeServices, from: string): string {
