@@ -29,6 +29,7 @@ import { ARRIVAL, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PL
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
@@ -390,7 +391,7 @@ export class VoiceCalls {
     // the call's limits and its chat lines belong to its shared voice; a mouth has only its cost lock
     if (held.key === SHARED_VOICE) {
       const limits = this.limits.watch(held.callId, {
-        paid: candidate.offer.paid === 'api', seat: held.seat,
+        paid: candidate.offer.paid === 'api', seat: held.seat, leaves: isPrivatePhoneCall(s.chats.get(held.conversationId)?.settings),
         say: (line) => { try { if (!held.leaving) held.raw?.tell(line); } catch { /* the session went */ } }, // past the mute watchdog: unanswered, the call just ends
         end: (why) => this.hangUp(held, why),
       });

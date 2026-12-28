@@ -213,8 +213,10 @@ class PortLink {
     const candidates = voice?.candidates() ?? [];
     const auto = autoEngine(candidates);
     if (!auto) throw new WorkforceError('unavailable', noPortVoice(candidates));
-    if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
-    if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
+    // a caller needs WebRTC: a free one serves even where the pick for one's own voice is another
+    const caller = !personSource(this.source);
+    if (voice && (TRANSPORT[auto] === 'webrtc' || (caller && candidates.some(({ offer }) => offer.available && TRANSPORT[offer.id] === 'webrtc')))) { await this.attachWebrtc(voice, conversationId, take); return; }
+    if (caller) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
     await this.attachSocket(conversationId, take);
   }
 

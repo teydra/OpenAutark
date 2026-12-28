@@ -27,6 +27,8 @@ import { TestClient } from '../rpc/s1-helpers.ts';
 import { FakeNumbers, OWNER as FIRST_CEO } from '../devices/sync-net.ts';
 import { fakeConnect } from './fake-socket.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
+import { createLive, liveHubOf, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
+import { LEAVE_LINE, LEAVE_NOTE, CallLimits, IDLE_GRACE_MS, IDLE_MS } from '../../../src/runtime/calls/voice/call-limits.ts';
 
 const WHATSAPP = 'com.whatsapp';
 
@@ -73,7 +75,7 @@ async function until(check: () => boolean, what: string) {
   assert.ok(check(), what);
 }
 
-async function rig(t: { after(fn: () => void): void }) {
+async function rig(t: { after(fn: () => void): void }, options: { quietMs?: number } = {}) {
   const r = peopleRig({ modules: [appCalls] });
   const pending = new Map<number, () => void>();
   let next = 0;
@@ -102,13 +104,13 @@ async function rig(t: { after(fn: () => void): void }) {
     sessions.push(session);
     return { session, answer: 'v=0 answer' };
   } });
-  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, hub: () => liveHubOf(services) });
 
   const adb = fakePhone();
   services.phones = { ...services.phones, fullAccessPipe: adb.fullAccessPipe } as RuntimeServices['phones'];
   services.devices = { ...services.devices, call: async () => ({ can: [] }) } as RuntimeServices['devices'];
   const legs: FakeLeg[] = [];
-  meetings.talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice, leg: (onAudio) => { const leg = new FakeLeg(onAudio); legs.push(leg); return leg; } }));
+  meetings.talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice, leg: (onAudio) => { const leg = new FakeLeg(onAudio); legs.push(leg); return leg; }, seat: (callId, agentId) => liveHubOf(services)?.setRole(callId, agentId, 'in', 'start'), quietMs: options.quietMs }));
   t.after(() => { stopAppCalls(r.services); r.cleanup(); });
 
   new DevicesRepo(r.db).upsert({ id: 'dev_own', name: 'My phone', kind: 'phone', publicKey: 'key', fingerprint: 'dev_own', addresses: [], caps: {}, status: 'offline', self: false, pairedAt: r.clock.now(), role: 'client' } as never);
@@ -133,7 +135,12 @@ async function rig(t: { after(fn: () => void): void }) {
     const run = r.services.runs.start({ id: 'run_incoming', agentId: agent.id, conversationId, trigger: 'event' });
     return { ...localAgentTurn(r.services, agent, run.id), services: r.services, conversationId, mode: 'manager', signal: new AbortController().signal, status() {} };
   };
-  return { ...r, agent, meetings, adb, legs, log, told, configs, sessions, accounts, fire, phone, on, report, answered, act, talk, lines, callTurn };
+  /** The talk as the next start of the runtime has it: no voice is on any call. */
+  const restart = () => {
+    stopAppCalls(r.services);
+    appCallsOf(r.services, timers).talkThrough(new AppCallTalk({ services: () => services, log, realtime: {} as RealtimeCalls, voice: () => voice }));
+  };
+  return { ...r, agent, voice, restart, meetings, adb, legs, log, told, configs, sessions, accounts, fire, phone, on, report, answered, act, talk, lines, callTurn };
 }
 
 test('the owner taps: the voice joins the meeting, then the helper; sound goes both ways; Talk myself ends it', async (t) => {
@@ -249,6 +256,7 @@ test('what is missing is one sentence in the meeting, and nothing stays open', a
     ['no Full access', (r) => { r.adb.noAccess = 'switch on Full access for this phone.'; }, /Your AI cannot talk on this call: switch on Full access/],
     ['no voice', (r) => { r.accounts.length = 0; }, /Your AI cannot talk on this call: it needs ChatGPT Live or GPT-Live/],
     ['the helper says error', (r) => { r.adb.says = 'error: needs Android 13\n'; }, /Your AI cannot talk on this call: needs Android 13\./],
+    ['the phone is reached through the relay', (r) => { r.services.phones = { ...r.services.phones!, relayed: () => true }; }, /Your AI cannot talk on this call: your phone needs to be on the same network as this PC\./],
   ];
   for (const [name, arrange, sentence] of cases) {
     await t.test(name, async (sub) => {
@@ -298,4 +306,100 @@ test('a private call’s words reach no turn outside its meeting, and nothing ou
   assert.equal(session.said.length, before, 'as if the call were not there');
   await say(own);
   assert.ok(session.said.length > before);
+});
+
+test('a tap while the helper still starts ends the helper too, and the meeting never claimed the AI was on', async (t) => {
+  const r = await rig(t);
+  const id = await r.answered();
+  r.adb.says = '';
+  const tapped = r.act(id, 'talk');
+  await until(() => r.adb.helpers.length === 1, 'the helper is starting');
+  assert.equal(r.talk(id), 'connecting');
+  await r.act(id, 'myself');
+  await until(() => r.adb.helpers[0]!.closed && r.log.running().length === 0, 'nothing of it stays');
+  await tapped;
+  assert.equal(r.talk(id), 'ready');
+  assert.doesNotMatch(r.lines(id), /Your AI is talking/);
+  r.adb.says = 'ready\n';
+  await r.act(id, 'talk');
+  assert.equal(r.talk(id), 'talking');
+});
+
+test('the voice closes before the helper is ready: one line, and the meeting is set right', async (t) => {
+  const r = await rig(t);
+  const id = await r.answered();
+  r.adb.says = '';
+  const tapped = r.act(id, 'talk');
+  await until(() => r.adb.helpers.length === 1, 'the helper is starting');
+  r.log.end(r.log.running()[0]!.callId);
+  await tapped;
+  assert.match(r.lines(id), /Your AI cannot talk on this call: the voice closed\./);
+  assert.equal(r.talk(id), 'ready');
+  assert.equal(r.adb.helpers[0]!.closed, true);
+});
+
+test('with the real hub, what the agent posts is said before any hand-over', async (t) => {
+  const r = await rig(t);
+  const services = r.services as RuntimeServices;
+  const live = createLive(services, r.log, undefined, () => ({ open: () => {}, say: async () => ({ text: '' }), close: () => {} }) as never);
+  setLive(services, live);
+  t.after(() => { live.stop(); setLive(services, undefined); });
+  const id = await r.answered();
+  await r.act(id, 'talk');
+  r.chats.send({ conversationId: id, body: 'I can do Tuesday at ten.', authorId: r.agent.id });
+  await until(() => /Tuesday at ten/.test(r.told.join('\n')), 'the voice says it');
+});
+
+test('a helper that goes silent is taken for gone', async (t) => {
+  const r = await rig(t, { quietMs: 40 });
+  const id = await r.answered();
+  await r.act(id, 'talk');
+  await until(() => r.adb.helpers[0]!.closed && /Your AI left the call/.test(r.lines(id)), 'ended and said');
+  assert.equal(r.talk(id), 'ready');
+});
+
+test('taken off without the owner’s tap: the phone says so, also after a restart', async (t) => {
+  type Rig = Awaited<ReturnType<typeof rig>>;
+  const pushes = (r: Rig, id: string) => r.notified.filter((note) => note.conversationId === id && /Your AI left the call/.test(JSON.stringify(note))).length;
+  const ends: Array<[string, (r: Rig, id: string) => unknown]> = [
+    ['the phone app started anew', (r) => r.phone.call('appCalls.report', { key: 'call-1', call: 'c-other', app: WHATSAPP, label: 'WhatsApp', state: 'active' })],
+    ['the right to is gone', (r, id) => { r.chats.setMembers(id, { remove: [r.agent.id] }, 'human'); r.fire(); }],
+    ['the runtime restarts', async (r) => { r.restart(); await until(() => r.adb.helpers[0]!.closed, 'the helper is ended'); r.fire(); }],
+  ];
+  for (const [name, end] of ends) {
+    await t.test(name, async (sub) => {
+      const r = await rig(sub);
+      const id = await r.answered();
+      await r.act(id, 'talk');
+      await end(r, id);
+      await until(() => pushes(r, id) === 1, 'told on the phone');
+      assert.notEqual(r.talk(id), 'talking');
+    });
+  }
+});
+
+test('answered before the phone said what it can do: the chosen agent still hears of the call', async (t) => {
+  const r = await rig(t);
+  r.services.devices = { ...r.services.devices, call: () => new Promise(() => {}) } as RuntimeServices['devices'];
+  const id = await r.answered();
+  assert.ok(await r.meetings.incoming(r.agent.id, id), 'it was woken, so it may look');
+});
+
+test('a free WebRTC voice takes the call where the pick for one’s own voice is a socket voice', async (t) => {
+  const r = await rig(t);
+  const real = r.voice.candidates.bind(r.voice);
+  r.voice.candidates = () => { const all = real(); return [{ ...all[0]!, offer: { ...all[0]!.offer, id: 'gemini-live', available: true } }, ...all]; };
+  const id = await r.answered();
+  await r.act(id, 'talk');
+  assert.equal(r.talk(id), 'talking');
+});
+
+test('where only the voice leaves, the quiet call says so', () => {
+  const pending: Array<{ fn: () => void; ms: number }> = [];
+  const limits = new CallLimits({ set: (fn, ms) => pending.push({ fn, ms }), clear: () => {} }, () => 0);
+  const said: string[] = [];
+  limits.watch('call', { paid: false, leaves: true, say: (line) => said.push(line), end: (note) => said.push(note) });
+  pending.find((timer) => timer.ms === IDLE_MS)!.fn();
+  pending.find((timer) => timer.ms === IDLE_GRACE_MS)!.fn();
+  assert.deepEqual(said, [LEAVE_LINE, LEAVE_NOTE]);
 });

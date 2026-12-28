@@ -31,7 +31,7 @@ import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopStandIn } from './spoken-stand-in.ts';
 import { appCallsOf, stopAppCalls } from './app/meetings.ts';
 import { AppCallTalk } from './app/talk.ts';
-import { stopLive, wireLive } from './live/live-wiring.ts';
+import { liveHubOf, stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
 
 /** A ws client socket to the provider (no redirects, bounded frames). */
@@ -75,7 +75,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wirePictures(services, parts); // 22.12.2026: what an agent shows of itself in the call (call.show)
   wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   appCallsOf(services, options.timers ?? realTimers) // calls a phone reports, as meetings (app/): closes those left open
-    .talkThrough(new AppCallTalk({ services: () => services, log, realtime, voice: () => voiceCallsOf(services) })); // the owner's AI on one of them
+    .talkThrough(new AppCallTalk({ services: () => services, log, realtime, voice: () => voiceCallsOf(services), seat: (callId, agentId) => liveHubOf(services)?.setRole(callId, agentId, 'in', 'start') })); // the owner's AI on one of them
   return parts;
 }
 

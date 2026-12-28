@@ -21,7 +21,7 @@ const FAILED: Record<Action, string> = {
 export function AppCallBar({ chat }: { chat: Conversation }) {
   const [busy, setBusy] = useState<Action | null>(null);
   const talk = chat.settings.source?.talk;
-  const actions: Action[] = [...(talk ? [talk === 'talking' ? 'myself' as const : 'talk' as const] : []), ...(chat.settings.source?.can ?? [])];
+  const actions: Action[] = [...(talk ? [talk === 'ready' ? 'talk' as const : 'myself' as const] : []), ...(chat.settings.source?.can ?? [])];
   // createdBy is 'human' in the view of the one whose phone rang, for this PC's person and for everyone else alike.
   if (!actions.length || chat.archivedAt || chat.createdBy !== HUMAN_ID || !can('appCalls.act')) return null;
   const run = async (action: Action) => {
@@ -32,6 +32,7 @@ export function AppCallBar({ chat }: { chat: Conversation }) {
   // While the AI is still taking the call, taking it back and hanging up stay possible.
   return (
     <div class="app-call-bar" role="group" aria-label="This call on your phone">
+      {talk === 'connecting' && <span class="app-call-wait" role="status">Connecting your AI – you’re still on the line</span>}
       {actions.map((action) => (
         <button key={action} type="button" class={`app-call-${action}`} disabled={busy !== null && (busy !== 'talk' || action === 'talk')} onClick={() => void run(action)}>{LABEL[action]}</button>
       ))}

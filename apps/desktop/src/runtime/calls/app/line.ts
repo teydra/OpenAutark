@@ -18,6 +18,8 @@ export interface CallAudio {
 
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 const START_MS = 20_000;
+/** A ready helper sends without a pause, silence included: this long without a byte, the link is dead. */
+const QUIET_MS = 5_000;
 /** At most half a second waits for the phone: older sound is worth less than a late answer. */
 const WAITING_MAX = 24_000;
 
@@ -28,21 +30,36 @@ export function callLineCommand(app: string): string {
     + `CLASSPATH=\${a#package:} exec app_process / com.teydralab.autark.android.shell.AppCallLine ${app}`;
 }
 
+/** Closing its stdin ends the helper; one that does not leave is killed after a moment. */
+export function endHelper(lease: Lease): void {
+  try { lease.child.stdin?.end(); } catch { /* gone */ }
+  lease.releaseAfter(3_000);
+}
+
 /** The running helper as a pipe, once it says `ready`; its `error: …` (or its silence) rejects and ends it. */
-export function callAudio(lease: Lease, startMs = START_MS): Promise<CallAudio> {
+export function callAudio(lease: Lease, startMs = START_MS, quietMs = QUIET_MS): Promise<CallAudio> {
   const { stdin, stdout, stderr } = lease.child;
   let closed = false;
+  let ready = false;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
   let listener: ((pcm: Uint8Array) => void) | undefined;
   let half: Buffer | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
-    try { stdin?.end(); } catch { /* gone */ }
-    lease.releaseAfter(3_000);
+    clearTimeout(quiet);
+    endHelper(lease);
   };
-  const over = lease.exited.then(() => undefined, () => undefined).then(() => { closed = true; });
+  const listen = () => {
+    clearTimeout(quiet);
+    if (closed || !ready) return;
+    quiet = setTimeout(close, quietMs); // `over` follows, and whoever uses the pipe hears it
+    quiet.unref?.();
+  };
+  const over = lease.exited.then(() => undefined, () => undefined).then(() => { closed = true; clearTimeout(quiet); });
   stdin?.on('error', () => { /* the helper left: `over` says so */ });
   stdout?.on('data', (chunk: Buffer) => {
+    listen();
     const data = half ? Buffer.concat([half, chunk]) : chunk;
     const whole = data.length - (data.length % 2);
     half = whole < data.length ? data.subarray(whole) : undefined;
@@ -61,7 +78,7 @@ export function callAudio(lease: Lease, startMs = START_MS): Promise<CallAudio> 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (why === undefined) resolve(audio);
+      if (why === undefined) { ready = true; listen(); resolve(audio); }
       else { close(); reject(new Error(why)); }
     };
     const timer = setTimeout(() => settle('the phone did not answer'), startMs);
