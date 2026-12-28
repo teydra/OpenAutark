@@ -71,8 +71,8 @@ const TITLE: Record<MoonEndKind, string> = {
 const flat = (line: string): string => line.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ');
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. `below`: the screen as it is now follows the report. */
-export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab', below = false): string {
-  const page = on === 'tab' ? 'page' : 'phone';
+export function report(r: MoonResult, on: 'tab' | 'phone' | 'PC' = 'tab', below = false): string {
+  const page = on === 'tab' ? 'page' : on === 'PC' ? 'program' : 'phone';
   const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
     r.end === 'answer' ? `${TITLE.answer}: check the ${below ? 'screen below' : on} before acting on any claim of success.` : `${TITLE[r.end]}: ${below ? r.answer.replaceAll(FRESH_LOOK, 'Look at the screen below') : r.answer}`,
@@ -82,6 +82,6 @@ export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab', below = false
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${quote(x.name)} (${x.why})`).join('; ')}` : '',
     r.unused ? `${quote(r.unused)} was not pressed: the job ended before it.` : '',
-    on === 'tab' ? `The tab stands at ${r.url}` : `The phone shows ${(r.title || r.url).replace(/^PAGE /, '')}`,
+    on === 'tab' ? `The tab stands at ${r.url}` : `The ${on} shows ${(r.title || r.url).replace(/^PAGE /, '')}`,
   ].filter(Boolean).map(flat).join('\n');
 }

@@ -23,6 +23,8 @@ export interface MoonHandle {
   tab(id: string): void;
   /** The name of the phone, once it is known: no job waits for it. */
   phone(name: string): void;
+  /** The program it works in now. */
+  program(name: string): void;
   /** Shows what comes next and holds: comes back after `ms` or once the person says go, throws at their Stop. */
   review(text: string, ms: number): Promise<void>;
   /** From now on the person can add words while the job runs; each reaches `take`. */
@@ -54,7 +56,7 @@ export class MoonLive {
     return [...this.entries.values()].find(({ job }) => !job.agentId && !job.end)?.job;
   }
 
-  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'device' | 'run' | 'step'>): MoonHandle {
+  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'program' | 'device' | 'run' | 'step'>): MoonHandle {
     if (!start.agentId) this.dropEnded();
     this.count += 1;
     // The phone keeps a tapped ✕ across runtime restarts. Never reuse that job's name.
@@ -79,6 +81,11 @@ export class MoonLive {
       phone: (name) => {
         if (!running() || !name || entry.job.phone === name) return;
         entry.job.phone = name;
+        this.schedule();
+      },
+      program: (name) => {
+        if (!running() || !name || entry.job.program === name) return;
+        entry.job.program = name;
         this.schedule();
       },
       review: (text, ms) => this.review(entry, running, text, ms),

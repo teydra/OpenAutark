@@ -209,7 +209,11 @@ class Walk extends JobState {
       const before = at.last;
       const text = await this.answer(content);
       if (!text) this.failed.push('no command came');
-      if (this.hasEnded()) return;
+      if (this.hasEnded()) {
+        if (!this.waiting || !/^(?:answer|stopped|ready)$/.test(this.endKind())) return;
+        this.end = null; // the person added something while the last answer came: that is still to be done
+        continue;
+      }
       if (this.acted) {
         await this.settle();
         const now = await this.look();
@@ -223,6 +227,8 @@ class Walk extends JobState {
   }
 
   /** The lines of an answer set the end while it streams. */
+  private endKind(): string { return this.end?.end ?? ''; }
+
   private hasEnded(): boolean {
     return this.end !== null;
   }
@@ -236,8 +242,10 @@ class Walk extends JobState {
     const offer = secretField ? `\nLOGINS: ${offers || 'none for this site'}` : '';
     const given = extra.length && this.lastFull === at.last ? '' : pageText(at.last, this.lastFull, this.words);
     this.lastFull = at.last;
+    const added = this.takeHeard();
     return page.safe([
       head,
+      added ? `THE PERSON ADDS TO THE JOB: ${added}\n` : '',
       failed.length ? `NOT DONE: ${failed.join('; ')}\n` : '',
       did.length && !messages.length ? `DONE by the program: ${did.join(', ')}\n` : '',
       '\n',

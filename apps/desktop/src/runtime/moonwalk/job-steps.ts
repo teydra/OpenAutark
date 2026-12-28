@@ -52,6 +52,16 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
   }
 }
 
+// ---- on a PC ----
+
+export const pcCheckingStep = (c: MoonLine, name: string): string => (c.do === 'address' ? 'checking the program first' : checkingStep(c, name));
+
+/** As in a browser, but with a program in place of an address and a window in place of the page. */
+export function pcStepOf(c: MoonLine, name: string, onto = ''): string {
+  if (c.do === 'address') return `opening ${named(c.text ?? '', 'a program')}`;
+  return stepOf(c, name, onto).replace(/the page$/, 'the window');
+}
+
 // ---- on a phone ----
 
 /** Names that every app gives its own buttons. On a phone the things to tap are mostly people, messages and files, and nothing in a

@@ -72,6 +72,8 @@ export interface MoonwalkJob {
   tab?: string;
   /** The phone it works on, by the name people know it by. Such a job is in no browser. */
   phone?: string;
+  /** The program of this PC it works in, by the name people know it by; '' until it is known. Such a job is in no browser tab. */
+  program?: string;
   /** The person's own job on a phone: that phone's id, the only one where it can go on. */
   device?: string;
   /** The agent's run that ordered it, so that the chat showing the run shows this job with it. */
@@ -95,7 +97,7 @@ export function withInstructions(job: string, settings: MoonwalkSettings | undef
 }
 
 /** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
-export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone;
+export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone && job.program === undefined;
 
 /** The job this run of an agent does on a phone. */
 export const onPhoneFor = (job: MoonwalkJob, runId: string): boolean => !!job.phone && job.run === runId && !job.end;
@@ -125,7 +127,8 @@ export function goOnOrder(job: MoonwalkJob): string {
 }
 
 /** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true }
+/** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean }
 
 declare module '../api/methods.ts' {
   interface Methods {

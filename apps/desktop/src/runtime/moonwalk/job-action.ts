@@ -7,7 +7,7 @@ import { samePress, target } from './job-fresh.ts';
 import { pressOnce } from './job-once.ts';
 import { goesBy, nameOf, nameOnly, pathOf, shownOf, stateOf, weigh } from './job-press.ts';
 import type { Press } from './job-press.ts';
-import { checkingStep, phoneCheckingStep, phoneStepOf, stepOf } from './job-steps.ts';
+import { checkingStep, pcCheckingStep, pcStepOf, phoneCheckingStep, phoneStepOf, stepOf } from './job-steps.ts';
 import { isHidden, siteOf } from './job-text.ts';
 import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
@@ -29,7 +29,7 @@ function commandOf(c: MoonLine): MoonCommand {
 /** An address the job does not name and no page links to is asked about, or refused. It puts the whole address into the command. */
 async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean> {
   const { at } = walk;
-  if (walk.page.apps) return true; // a phone: the words name an app, not a site
+  if (walk.page.apps) return true; // a phone or a PC: the words name an app, not a site
   const whole = address(c.text, walk.page.raw ?? '');
   if (!whole) return true; // the hands say that this is no address
   c.whole = whole;
@@ -53,7 +53,7 @@ async function mayGo(walk: JobState, c: MoonLine, line: string): Promise<boolean
 /** Whether this press may go now, and whether it is the one the agent allowed. If not, the model or the agent has heard why. */
 async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Promise<'go' | 'once' | null> {
   const { page, send } = walk;
-  walk.step((page.apps ? phoneCheckingStep : checkingStep)(c, shownOf(page, c, press)));
+  walk.step((page.pc ? pcCheckingStep : page.apps ? phoneCheckingStep : checkingStep)(c, shownOf(page, c, press)));
   const said = await walk.wait(walk.looks.at(press));
   const does = ruling(press.floor, said);
   const named = send !== null && goesBy(send.button, press.name, press.label);
@@ -111,6 +111,11 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself. To go on in the form, press what you need or leave the field with k tab`);
     return null;
   }
+  // The job orders it, and the person sits in front of it: they see what comes and can still stop it. act() looks once more after it.
+  if (walk.review) {
+    await walk.wait(walk.review(page.safe(told(page, c))));
+    return 'go';
+  }
   walk.held += 1;
   await walk.leave(c, press);
   return null;
@@ -159,9 +164,14 @@ async function hand(walk: JobState, c: MoonLine): Promise<string | null> {
     command.points = ROUND.map(([x, y]) => [50 + (x * r) / w, 50 + (y * r) / h]);
   }
   walk.alive();
-  const name = nameOnly(page, c.n);
-  walk.step(page.apps ? phoneStepOf(c, name, page.kinds[c.n ?? -1]) : stepOf(c, name, nameOnly(page, c.to)));
+  walk.step(told(page, c));
   return page.do(command);
+}
+
+function told(page: JobState['page'], c: MoonLine): string {
+  const name = nameOnly(page, c.n);
+  if (page.pc) return pcStepOf(c, name, nameOnly(page, c.to));
+  return page.apps ? phoneStepOf(c, name, page.kinds[c.n ?? -1]) : stepOf(c, name, nameOnly(page, c.to));
 }
 
 /** The hands could not do it. A phone says so together with its new screen: the worker decides on that one, not on the old. */

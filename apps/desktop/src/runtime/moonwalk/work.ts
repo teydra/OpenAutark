@@ -24,7 +24,7 @@ export interface MoonWork {
   job: string;
   /** Where it starts, checked by whoever opens the page; without it the job begins on what the page shows. */
   url?: string;
-  /** The one final press an agent allowed. A person's own job has none: that press stays theirs. */
+  /** The one final press an agent allowed. A person's own job has none: `review` shows them such a press, or it stays theirs. */
   send?: MoonPermit;
   /** The page to work on, not opened yet. It is closed when the job ends. */
   page: MoonPage & { open(): Promise<unknown>; close(): Promise<void> };
@@ -39,6 +39,9 @@ export interface MoonWork {
   limits?: MoonJob['limits'];
   /** Each step in a few words, as it begins. */
   onStep?(step: string): void;
+  /** Only a person's own job: the pause before a press that can't be taken back, and the words they add (job-state.ts). */
+  review?: MoonJob['review'];
+  listen?: MoonJob['listen'];
   /** The page is open; from here on the job may act. */
   opened?(): void;
   /** What a stop leaves open: for the agent, and for the person who ordered the job. */
@@ -70,7 +73,7 @@ export function moonActive(signal: AbortSignal): void {
 }
 
 export async function workJob(services: RuntimeServices, work: MoonWork, options: MoonLineOptions = {}): Promise<MoonWorked> {
-  const { job, url, send, page, signal, rules, limits, onStep } = work;
+  const { job, url, send, page, signal, rules, limits, onStep, review, listen } = work;
   moonActive(signal);
   moonWords(services, job);
   const prices: AttemptCost[] = [];
@@ -94,7 +97,8 @@ export async function workJob(services: RuntimeServices, work: MoonWork, options
     work.opened?.();
     const result = await moonwalk({
       job, url, send, page, signal,
-      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}),
+      ...(rules ? { rules } : {}), ...(limits ? { limits } : {}), ...(listen ? { listen } : {}),
+      ...(review ? { review: (text: string) => review(moonSafe(services, text)) } : {}),
       ...(onStep ? { onStep: (step: string) => onStep(moonSafe(services, step)) } : {}),
       ask: (question, bill) => line.ask({
         ...question, messages: question.messages.map(({ role, content }) => ({ role, content: moonSafe(services, content) })),

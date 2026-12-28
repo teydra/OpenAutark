@@ -10,6 +10,8 @@ export interface MoonNode extends PhoneNode {
   edit?: boolean;
   /** Text of several lines: only there a line break is one. */
   lines?: boolean;
+  /** A PC's document or note: more of its text is shown and kept than of a field on a phone. */
+  long?: boolean;
   /** What stands in the field while it is empty. */
   hint?: string;
   /** A secret field that holds something; what it holds never leaves the phone. */

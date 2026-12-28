@@ -52,11 +52,13 @@ const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
 const SECRET = 'a secret field, only the person fills it: stop with x and say so';
 /** The loop never sends one here (moonwalk/job-state.ts): a touch that was broken off comes back as a "no" too, and may have had its effect. */
-const NO_PERMIT = 'a phone takes no permission for a final press: that one is the agent\'s, with phone.act';
+const NO_PERMIT = 'no permission for a final press counts here: that one is the agent\'s';
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
 const NOT_HERE = 'this can\'t be done here: take another way or stop with x';
 const WHY_LENGTH = 300;
+/** So much of a PC's document stays with the reading: a piece of it is only changed when it is known to stand there once. */
+const LONG_TEXT = 4000;
 const HIDDEN = '••••••••';
 /** The app's name for the keyboard among what lies over the app. */
 export const KEYBOARD = 'keyboard';
@@ -91,9 +93,10 @@ function turned(before: number[], now: number[]): boolean {
 
 function nodeOf(value: unknown, index: number): MoonNode {
   const raw = object(value);
-  const on = (['edit', 'lines', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
+  const on = (['edit', 'lines', 'long', 'filled', 'heading', 'down', 'up'] as const).filter((key) => raw[key] === true);
   const hint = words(raw.hint, 300);
-  return { ...safeNode(value, index), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
+  const long = raw.long === true && raw.edit === true ? words(raw.text, LONG_TEXT) : '';
+  return { ...safeNode(value, index), ...(long ? { text: long } : {}), ...(hint ? { hint } : {}), ...Object.fromEntries(on.map((key) => [key, true])) };
 }
 
 /** The screen in an answer of the app, or null when it could not read one. */
@@ -197,7 +200,7 @@ export class MoonPhone {
     this.last = null; // whatever comes of it, the reading before is over
     const raw = object(await this.side.step(step));
     const reply = { done: raw.done === true, why: words(raw.why, 40), over: said(words(raw.over, 80)), changed: raw.changed === true || raw.why === 'gone' || raw.why === 'changed', screen: screenOf(raw.screen) };
-    if (step.act && !reply.done && !reply.why) throw new Error('The phone gave no readable answer; the step may have taken effect.');
+    if (step.act && !reply.done && !reply.why) throw new Error(`The ${this.side.pc ? 'PC' : 'phone'} gave no readable answer; the step may have taken effect.`);
     if (reply.screen) this.last = { screen: reply.screen, changed: reply.changed, looked: false };
     return reply;
   }
@@ -213,7 +216,7 @@ export class MoonPhone {
     if (seen !== this.looks.id || !now) return CHANGED;
     if (step.do === 'address') return this.open(step.whole ?? '');
     const screen = this.last?.screen ?? now.screen;
-    if (screen.locked) return 'the phone is locked, only the person can open it: stop with x';
+    if (screen.locked) return this.locked;
     const closed = this.side.closed?.(screen.pkg);
     if (closed) return closed;
     const n = step.n;
@@ -231,7 +234,7 @@ export class MoonPhone {
 
   private async open(address: string): Promise<string | null> {
     const app = address.startsWith(APP) ? address.slice(APP.length).trim() : '';
-    if (!app) return 'a phone opens apps by their name: u "App name"';
+    if (!app) return this.side.pc ? 'programs open by their name: u "Program name"' : 'a phone opens apps by their name: u "App name"';
     try {
       await this.start(app);
       return null;
@@ -239,6 +242,8 @@ export class MoonPhone {
       return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, WHY_LENGTH);
     }
   }
+
+  private get locked(): string { return `the ${this.side.pc ? 'PC' : 'phone'} is locked, only the person can open it: stop with x`; }
 
   /** What goes to the cursor or to the screen as a whole. */
   private keys(step: MoonStep, screen: MoonScreen, now: Now): MoonPhoneStep | string {
@@ -342,7 +347,9 @@ export class MoonPhone {
       case 'end': return NO_MORE;
       case 'person': if (this.side.pc) return 'the person is using the mouse or the keyboard: look where it stands now, or stop with x';
         return 'Android broke the touch off, perhaps because the person touched the phone too: it may have had an effect, so look where it stands now';
-      case 'locked': return 'the phone is locked, only the person can open it: stop with x';
+      case 'agent': return 'another agent has the mouse and the keyboard: look again, or stop with x';
+      case 'forbidden': return NOT_HERE;
+      case 'locked': return this.locked;
       default: return CHANGED;
     }
   }
