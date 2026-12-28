@@ -23,15 +23,26 @@ const MAX_TELLERS = 64;
 const MAX_SAYS = 512;
 const MAX_KNOWS = 256;
 const MAX_SIGNERS = 16;
+/** So far two readings of when a machine started may differ and still count as the same: no clock was set by more in between. */
+const STEADY_MS = 60_000;
 
-/** What a device says of one it lists or listed: who brought that one there, and when. Without `by` it has no note of it. `heard`: since when it says so. `here`: `at` by the clock here, where its own is behind. */
-export interface Said { heard: number; by?: string[]; at?: number; here?: number }
+/** `here`: a time a teller wrote, by the clock here, where its own is behind. `run`: set in the run its account is in, which can still show that it is less behind. */
+export interface Shift { here?: number; run?: true }
 
-/** What a linked device told of its list. `noted`: since when it keeps notes; an app from before does not say; `here`: that by the clock here, as above. `knows`: the removed keys it told of, and when it first did. */
-export interface Account { noted?: number; here?: number; says: Record<string, Said>; knows: Record<string, number> }
+/**
+ * A stretch in which neither machine restarted and no clock was set by much, as far as both tell: when the teller's machine started
+ * by its clock (`sent`) and when this one did by the clock here (`own`), both as the first message of it said.
+ */
+export interface Run { sent: number; own: number }
+
+/** What a device says of one it lists or listed: who brought that one there, and when. Without `by` it has no note of it. `heard`: since when it says so. */
+export interface Said extends Shift { heard: number; by?: string[]; at?: number }
+
+/** What a linked device told of its list. `noted`: since when it keeps notes; an app from before does not say. `knows`: the removed keys it told of, and when it first did. */
+export interface Account extends Shift { noted?: number; clock?: Run; says: Record<string, Said>; knows: Record<string, number> }
 
 /** The parts of 'company.state' (state.ts) an account is made of, as they came. */
-export interface Telling { listed?: unknown; former?: unknown; noted?: unknown; removed?: unknown; earlier?: unknown }
+export interface Telling { listed?: unknown; former?: unknown; noted?: unknown; removed?: unknown; earlier?: unknown; now?: unknown; started?: unknown }
 
 /** A kept removal that stands: of whom, from when on, whose word it is, and since when it is known here. */
 export interface Loss { key: string; since: number; whose: ReadonlySet<string>; heard: number }
@@ -66,17 +77,43 @@ function saidOf(value: unknown, now: number): Said | undefined {
   return isTime(at) && Array.isArray(by) && by.length > 0 && by.length <= MAX_SIGNERS && by.every(isKey) ? { heard: now, by: [...by], at } : undefined;
 }
 
+/** The run a message belongs to: that of the ones before (`had` itself) while both sides say the same of when their machines started. An app from before says nothing. */
+function runOf({ now, started }: Telling, own: number | undefined, had: Run | undefined): Run | undefined {
+  if (!isTime(now) || !isTime(started) || own === undefined) return undefined;
+  return had && Math.abs(had.sent - started) <= STEADY_MS && Math.abs(had.own - own) <= STEADY_MS ? had : { sent: started, own };
+}
+
 /**
  * Keeps what the linked device `from` tells now. The same word keeps the time it was first heard; one it says nothing of any more, or
- * has no note of any more, keeps the last one. `behind`: by how much its clock is behind the one here (state.ts). A time it wrote
- * down by that clock seems too early here, as if that device had come before the removal. One later than its clock is now it wrote
- * down by another clock. Where its clock is ahead nothing is moved: that could only let devices in. True: it tells something new.
+ * has no note of any more, keeps the last one. `behind`: by how much a clock that shows `told` is behind one that shows `here`
+ * (state.ts). A time it wrote down by a clock that is behind seems too early here, as if that device had come before the removal.
+ * One later than its clock is now it wrote down by another clock. Where its clock is ahead nothing is moved: that could only let
+ * devices in. `started`: when this machine started, by the clock here. True: it tells something new.
  */
-export function noteAccount(db: Db, from: string, told: Telling, now: number, behind = 0): boolean {
+export function noteAccount(db: Db, from: string, told: Telling, now: number, behind: (told: unknown, here: number) => number, started?: number): boolean {
   const all = accountsOf(db);
   const had = own(all, from);
-  const here = (at: number | undefined): { here?: number } => (at !== undefined && behind > 0 && at + behind <= now ? { here: at + behind } : {});
-  const says = new Map(Object.entries(had?.says ?? {}));
+  const clock = runOf(told, started, had?.clock);
+  const goesOn = clock !== undefined && clock === had?.clock;
+  const off = behind(told.now, now); // what this message shows
+  // Over the run, measured from its first clocks: a clock set a little does not move it. Sleep counts on both sides.
+  // `leeway`: how much further behind than that the teller's clock is taken to be.
+  const shows = goesOn ? (leeway: number): number => behind(clock.sent + ((told.now as number) - (told.started as number)) - leeway, clock.own + (now - started!)) : undefined;
+  const over = shows ? shows(0) : off;
+  // A word heard now: the most either shows. One heard before never gets more than it has, and less where the run shows less.
+  const here = (at: number | undefined): Shift => {
+    const by = Math.max(0, off, over);
+    return at !== undefined && by > 0 && at + off <= now ? { here: at + by, ...(clock ? { run: true as const } : {}) } : {};
+  };
+  // A shift made earlier: while its run goes on, what that run shows by now counts; after it, it stays as it was made. Inside a
+  // run either clock may have been set by STEADY_MS, so none of a shift is taken back that this could make up.
+  const kept = ({ here: was, run }: Shift, at: number | undefined): Shift => {
+    if (was === undefined) return {};
+    if (!run || !shows || at === undefined) return { here: was };
+    const left = shows(2 * STEADY_MS);
+    return left > 0 ? { here: Math.min(was, at + left), run: true } : {};
+  };
+  const says = new Map(Object.entries(had?.says ?? {}).map(([key, { here: was, run, ...said }]) => [key, { ...said, ...kept({ here: was, run }, said.at) } as Said]));
   for (const [key, value] of [...entriesOf(told.former), ...entriesOf(told.listed)]) {
     const said = isKey(key) ? saidOf(value, now) : undefined;
     const before = says.get(key);
@@ -89,7 +126,8 @@ export function noteAccount(db: Db, from: string, told: Telling, now: number, be
     if (isKey(key) && !knows.has(key)) knows.set(key, now);
   }
   const next: Account = {
-    ...(isTime(told.noted) ? { noted: told.noted, ...(told.noted !== had?.noted ? here(told.noted) : had?.here === undefined ? {} : { here: had.here }) } : {}),
+    ...(isTime(told.noted) ? { noted: told.noted, ...(told.noted !== had?.noted ? here(told.noted) : kept(had, had.noted)) } : {}),
+    ...(clock ? { clock } : {}),
     says: Object.fromEntries([...says].sort(([, a], [, b]) => b.heard - a.heard).slice(0, MAX_SAYS)),
     knows: Object.fromEntries([...knows].sort(([, a], [, b]) => b - a).slice(0, MAX_KNOWS)),
   };

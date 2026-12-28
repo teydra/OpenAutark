@@ -8,6 +8,7 @@ import type { Clock, Logger } from '../../src/runtime/contracts.ts';
 /** A clock that only moves when told to. */
 export class ManualClock implements Clock {
   private value: number;
+  private run = 0;
 
   constructor(start = Date.UTC(2026, 9, 17, 9, 0, 0)) {
     this.value = start;
@@ -21,7 +22,13 @@ export class ManualClock implements Clock {
     this.value = ms;
   }
 
+  /** The time that passed by `advance`, as a machine's uptime does. `set`, or going back, puts the clock elsewhere, as somebody would, and leaves this. */
+  uptime(): number {
+    return this.run;
+  }
+
   advance(ms: number): number {
+    this.run += Math.max(0, ms);
     this.value += ms;
     return this.value;
   }
