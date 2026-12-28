@@ -304,8 +304,11 @@ test('6.1.43: "Not finished yet" waits like any other words while a command runs
   const other = await start(b, 'build b');
   t.after(async () => { await first.end(0); await other.end(0); }); // one still open would keep a failed test's process alive
   const says = (one: World, id: string, text: string) => one.runs.item(one.lanes.lanes.get(id)!.runId, { kind: 'note', name: 'Answer', effectStatus: 'none', data: { answer: true, text, visibility: 'internal' } });
-  says(w, a, words);
-  w.lanes.end(a, 'failed', { unfinished: true, error: words }); // how split-turn.ts reports such an end
+  assert.match(first.text, /shell\.exec with wait would keep my turn open/);
+  const example = /plain text "(Not finished yet: waiting for the result\.)"/.exec(first.text)?.[1];
+  assert.ok(example, 'a part can copy the last line straight from the answer');
+  says(w, a, example);
+  w.lanes.end(a, 'failed', { unfinished: true, error: example }); // how split-turn.ts reports such an end
   assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['queued', COMMAND_WAIT]);
   assert.equal(w.splits.get(a)!.split.attempts, 0, 'no attempt used');
   assert.equal(wakesOf(w), 0, 'no failure is told');
@@ -554,10 +557,12 @@ test('the main turn\'s own command wakes it as before, and so does one whose par
   const { start } = shell(w);
   const own = await start();
   assert.match(own.text, /When it ends I am woken/);
+  assert.doesNotMatch(own.text, /Not finished yet/);
   await own.end(0);
   assert.equal(wakesOf(w), 1);
   const lost = await start('spl_gone', 'npm run other');
   assert.match(lost.text, /When it ends I am woken/);
+  assert.doesNotMatch(lost.text, /Not finished yet/);
   await lost.end(4);
   assert.match(w.wakes.list('ag_ava').map((wake) => wake.note).join('\n'), /npm run other[\s\S]*exit 4/);
 });
