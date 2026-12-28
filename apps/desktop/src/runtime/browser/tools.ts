@@ -226,7 +226,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
 
   const open = defineTool<{ url: string; newTab?: boolean; tab?: string; where?: Place | 'chrome' }>({
     name: 'browser.open', replaces: { 'browser.navigate': true },
-    description: "Opens a web page and returns its snapshot: the page's elements with refs for browser.act. A tab I opened in a person's browser I close (browser.tabs) once nobody needs it, so theirs stays tidy. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
+    description: "Opens a web page and returns its snapshot: refs for one browser.act or a whole job with browser.moonwalk. A tab I opened in a person's browser I close (browser.tabs) once nobody needs it, so theirs stays tidy. where says whose browser it is. own is mine, with the logins I made in it. chat is this chat's area above its messages, where everyone here sees the page and works along. global is the person's own pane, theirs across all chats; a login the person makes in chat or global holds in both. chrome is the person's own Chrome or Edge on this PC, with their profile and logins: it comes back as a UI tree, and I work in that window with computer.act.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -265,7 +265,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
   const act = defineTool<ActCall>({
     name: 'browser.act',
     replaces: { 'browser.batch': true, 'browser.click': (args) => ({ action: 'click', ...args }) },
-    description: 'Acts on the page (click, fill, select, press, upload, drag) and returns what changed. I name the element by its ref from the last snapshot, the surest way, or by role and name, label, placeholder or text. fill sets a field\'s value at once; type presses real keys, which autocomplete fields need. A secret or a 2FA code goes in as its handle (secret://<id>), so the value never reaches me. Several actions on one tab go in one call as steps: it stops at the first that fails and says how many ran. submit: true marks the action that sends, posts, pays, books or signs in; it is journaled as an outside effect.',
+    description: 'Acts on the page (click, fill, select, press, upload, drag) and returns what changed. I name the element by its ref from the last snapshot, the surest way, or by role and name, label, placeholder or text. fill sets a field\'s value at once; type presses real keys, which autocomplete fields need. A secret or a 2FA code goes in as its handle (secret://<id>), so the value never reaches me. For several clicks use browser.moonwalk. For a fixed sequence use steps: it stops at the first that fails and says how many ran. submit: true marks the action that sends, posts, pays, books or signs in; it is journaled as an outside effect.',
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP, motion: MOTION_PROP, full: FULL_PROP, tab: TAB_PROP, where: WHERE_PROP }, additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab', files: ['files'], more: stepNeeds },
