@@ -1,10 +1,9 @@
 // Voice conversation ("wie ChatGPT Voice / Siri – wenn man spricht, spricht die KI zurück"), one loop for the
 // desktop window and the phone page (ui/chat/composer/pwa-conversation.ts owns the microphone and the speech
 // output): an utterance the page cut and uploaded → voice.transcribe → messages.send (marked spoken live, with the
-// call's id) → the agent's reply is read aloud → listen again. Each talking chat is a call on this device (calls.start
-// when it starts – the call's row in the chat, written by this device's PC – and calls.end when it ends; a page that
-// cannot start calls, a person's, talks without one). The agent's answer is read when its row is final. The wait for a
-// reply goes on while an agent of the chat works (a row that streams, also one synced from another PC) and ends
+// call's id) → the agent's reply is read aloud → listen again. Each talking chat has a call (calls.start/end).
+// A person's page can talk without a call row; a meeting cannot. The agent's final answer is read aloud.
+// The wait for a reply continues while a chat agent works (including one streaming on another PC) and ends
 // REPLY_TIMEOUT_MS after the line otherwise; an agent that starts working later opens it again. A call is this same
 // mode started from the chat header (realtime voice is the other way, ui/chat/call/realtime-call.ts).
 // Parallel voice (SM11, simplest form): up to MAX_VOICE_SESSIONS chats talk at once over the one microphone. The
@@ -35,6 +34,7 @@
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
 import { HUMAN_ID } from '../ids.ts';
+import { isMeeting } from '../model/meeting.ts';
 import { callRecord } from '../model/call.ts';
 import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
@@ -108,7 +108,7 @@ export class VoiceSessions {
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
       chat.release = release;
       const taking = { ...voiceAddress(chat), ...(callId ? { callId } : {}) };
-      const call = await this.deps.rpc.call('calls.start', taking, undefined, chat).catch((error: unknown) => { if (callId || error instanceof VoiceTargetChanged) throw error; return undefined; }); // a person's page talks without a call row
+      const call = await this.deps.rpc.call('calls.start', taking, undefined, chat).catch((error: unknown) => { if (callId || (summary.settings && isMeeting(summary.settings)) || error instanceof VoiceTargetChanged) throw error; return undefined; }); // a person's page talks without a call row
       if (!this.chats.includes(chat)) { this.endCall(call?.callId, chat); throw new Error('Voice conversation was cancelled.'); }
       entered(chat, call);
       chat.starting = false;

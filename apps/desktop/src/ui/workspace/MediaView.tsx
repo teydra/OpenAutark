@@ -132,7 +132,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   if (!file) stage = wait.away || failed ? <p class="pane-note">{wait.away ? ON_PC : failed}</p> : wait.late ? <Spinner label="Loading file" /> : null;
   else if (viewed) stage = <FileStage file={file} way={wayToIt(file)} />;
   else if (kind === 'image') stage = <MediaImage src={file.id} fileId={file.id} alt={file.name} />;
-  else if (kind === 'video' || kind === 'audio') stage = <MediaPlayer src={file.id} fileId={file.id} kind={kind} />;
+  else if (kind === 'video' || kind === 'audio') stage = <MediaPlayer src={file.id} fileId={file.id} originalSize={file.size} kind={kind} />;
   else if (pdfFrame) stage = <iframe class="pane-media-pdf" src={pdfFrame} title={file.name} />;
   else if (text) stage = <TextStage file={file} kind={text} />;
 

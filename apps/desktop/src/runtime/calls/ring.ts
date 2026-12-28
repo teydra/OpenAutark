@@ -35,7 +35,6 @@ import { otherPerson, pcLeft, sendRingReply } from './call-peer.ts';
 import { ownerPersonId, quiet, thisPc, unanswered, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat, isVoiceScript } from './voice-text.ts';
-
 export { RING_MS };
 
 /** Call rows newer than this are read again at start (a ring or call that still runs). */
@@ -104,6 +103,7 @@ export class Rings {
       bus.on('device.upserted', (device) => changed(device?.id)),
       bus.on('numbers.changed', ({ list }) => { if (list === 'devices' && this.entries.size) changed(); }),
       bus.on('calls.state', () => this.emit()), // roster changes use the same live-list publisher
+      bus.on('conversation.upserted', ({ id }) => { if ([...this.entries.values()].some((entry) => entry.conversationId === id)) { this.shown = ''; this.emit(); } }), // who is told may differ now (rpc/ring-device.ts)
     ];
     this.seed();
   }

@@ -452,3 +452,23 @@ test('Remove retires an offer from the CLI itself but leaves the CLI signed in',
   assert.deepEqual(await laptop.others(), []);
   line.checkMetadata();
 });
+
+test('a company hold hides even a cached offer; My ID can only suggest a separate sign-in', fileLogin, async (t) => {
+  const line = new Line();
+  const net = new Net();
+  const office = herPc(t, line, 'office', 'Office PC', { studio: true, net });
+  const laptop = herPc(t, line, 'laptop', 'Laptop', { net });
+  link(office, laptop);
+  office.studioPlan('plan-1', 'fixture-session-office');
+  const shared = 'device:office:claude:plan-1';
+  assert.ok((await laptop.others()).some((p) => p.key === shared));
+  const row = laptop.numbers.deviceByRef('office')!;
+  laptop.numbers.hold(new Map([[row.key, { ref: 'office' }]]));
+  assert.deepEqual((await laptop.others()).map((p) => [p.company, p.providerSignIn]), [['Studio', true]]);
+  line.unreadable = 'office';
+  assert.deepEqual(await laptop.others(), []);
+  assert.ok(laptop.numbers.held(row));
+  line.checkMetadata();
+  laptop.numbers.hold(new Map());
+  assert.ok((await laptop.others()).some((p) => p.key === shared));
+});

@@ -5,6 +5,7 @@
 // has none to look at and says them at its start, before a member's PC says its own row again.
 // Owns: that one time. Never: decides what a row says or who takes it (kinds/numbers.ts, access.ts).
 
+import { listedDevices } from '../../company/rules.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { selfId } from './home.ts';
 import type { DeviceSync } from './pull.ts';
@@ -32,7 +33,7 @@ export function sayRowsOnce(core: DeviceSync): () => void {
     kv.set(NS, KEY, true, s.clock.now());
   };
   const me = numbers.self();
-  if (me && ceo(me.user) && !numbers.devices().some(({ n, kind, user }) => kind === 'pc' && n !== me.device && ceo(user))) { say(me); return () => {}; }
+  if (me && ceo(me.user) && !listedDevices(numbers).some(({ n, kind, user }) => kind === 'pc' && n !== me.device && ceo(user))) { say(me); return () => {}; }
   const off = core.onPulled((peer) => {
     const self = numbers.self();
     if (!self || core.peer(peer)?.user.role !== 'ceo') return;

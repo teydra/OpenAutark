@@ -24,10 +24,31 @@ import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 /** How a device row is stored here (devices/repo.ts allow column). */
 export interface Relation { personId?: string; joinedAs?: 'employee' | 'colleague' }
 
-/** The listed, not removed device with this key. */
-export function liveDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+/** The devices held here from now on (heard.ts restoreHolds): a pause on this PC, never a removal, and none for a phone paired again. */
+export function setHolds(numbers: Numbers, devices: ReadonlyMap<string, { ref?: string }>): void { numbers.hold?.(devices); }
+
+/** The entry of this key in the list here, held or not; undefined: none, or it is removed. */
+export function listedDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
   const device = key ? numbers.deviceByKey(key) : undefined;
-  return device && device.removedAt === undefined ? device : undefined;
+  return device?.removedAt === undefined ? device : undefined;
+}
+
+/**
+ * Every device in the list here that is not removed, the held ones too: whoever asks which devices somebody has asks this.
+ * `numbers.devices()` leaves the held ones out – that is the question who has a say, a link or a tick.
+ */
+export const listedDevices = (numbers: Pick<Numbers, 'devices'>): DeviceEntry[] => numbers.devices({ withRemoved: true }).filter((device) => device.removedAt === undefined);
+
+/** The entry of this key when it is held here: listed, not removed, and without a say until it is let go. */
+export function heldDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+  const device = listedDevice(numbers, key);
+  return device && numbers.held?.(device) ? device : undefined;
+}
+
+/** The listed device with this key that has a say here: neither removed nor held. */
+export function liveDevice(numbers: Numbers, key: string | undefined): DeviceEntry | undefined {
+  const device = listedDevice(numbers, key);
+  return device && !numbers.held?.(device) ? device : undefined;
 }
 
 /** The user of the listed, not removed device with this key. */
@@ -36,10 +57,10 @@ export function userOfKey(numbers: Numbers, key: string | undefined): UserEntry 
   return device ? numbers.user(device.user) : undefined;
 }
 
-/** Whether a listed, not removed device is the user's with this record id. */
+/** Whether a listed, not removed device is the user's with this record id; one held here is. */
 export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean {
   const user = numbers?.userOf(ref);
-  return user !== undefined && numbers!.devices().some((device) => device.user === user.n);
+  return user !== undefined && listedDevices(numbers!).some((device) => device.user === user.n);
 }
 
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
@@ -58,10 +79,10 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
   return { joinedAs: 'colleague' };
 }
 
-/** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none) adds their own; one without gets the first from another CEO. */
+/** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none; one held here is) adds their own; one without gets the first from another CEO. */
 export function addsOwn(numbers: Numbers, by: number, forUser: number): string | undefined {
   const user = numbers.user(forUser);
-  if (by === forUser || !isCeo(user) || !numbers.devices().some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
+  if (by === forUser || !isCeo(user) || !listedDevices(numbers).some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
   return addsTheirOwn(user!.name);
 }
 const addsTheirOwn = (name: string): string => `${name} is a CEO and adds their own devices: the device joins with ${name}'s My ID. If ${name} has no working device left, remove the lost ones from the company first; then you can add one.`;
@@ -93,6 +114,21 @@ export function mayAccept(numbers: Numbers, decider: string, forUser: number | '
   if (forUser === 'new' || forUser === user.n) return undefined;
   if (!own && isCeo(user)) return addsOwn(numbers, user.n, forUser);
   return own ? 'Only a device of the person whose My ID was typed confirms it.' : 'Only a device of that person or of a CEO adds a device for an existing person.';
+}
+
+/**
+ * A refusal, or undefined: the device with key `decider` may let go of `device`, which is held here (heard.ts). As mayAccept for an
+ * existing person, except that what is held does not count as a device its person has: a CEO whose only PC waits here could never
+ * be kept otherwise, only removed.
+ */
+export function mayKeep(numbers: Numbers, decider: string, device: Pick<DeviceEntry, 'user'>): string | undefined {
+  const user = userOfKey(numbers, decider);
+  if (!user) return 'This device is not in the company\'s devices list.';
+  if (device.user === user.n) return undefined;
+  if (!isCeo(user)) return 'Only a device of that person or of a CEO keeps it.';
+  const owner = numbers.user(device.user);
+  if (!isCeo(owner) || !numbers.devices().some((one) => one.user === device.user && one.kind !== 'web')) return undefined;
+  return `${owner!.name} is a CEO and keeps their own devices: press Keep in Settings › Devices on one of them.`;
 }
 
 /**

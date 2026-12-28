@@ -5,7 +5,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { isHomeHost } from '../../shared/home-address.ts';
-import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
+import type { Device, DeviceCaps, DeviceHold } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
 import { RefusedError, type Signer } from '../../shared/link/index.ts';
@@ -42,6 +42,10 @@ export interface MeshCompany {
   awaitingRow?(): boolean;
   /** This device was removed from the company: it links with no PC. */
   removed?(): boolean;
+  /** The PC with this key is held here: no link with it, until it is let go (company/held-links.ts). */
+  held?(key: string): boolean;
+  /** What a person reads of a device that is held here (company/held-view.ts); undefined: it is not. */
+  hold?(key: string): DeviceHold | undefined;
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */
