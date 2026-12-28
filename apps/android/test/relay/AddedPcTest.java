@@ -5,6 +5,7 @@
 // that is taken off the list ends at once and the page moves on. One that is taken off while the phone dials it, or dials another, is not
 // heard from then on, gets nothing more of the page and never carries it; one that is back on the list is heard, on a new channel when its
 // old one missed something. A question that starts while its link ends does not wait for an answer.
+// When a link drops during another handshake the page moves at once, or reports the loss. A removed PC loses its kept tunnel too.
 // Never: how a PC with an address is found (LanFirstTest), or a real phone.
 package com.teydralab.autark.android.relay;
 
@@ -42,6 +43,10 @@ public final class AddedPcTest {
         cases.put("removedAndBackWhileAnotherOpens", AddedPcTest::removedAndBackWhileAnotherOpens);
         cases.put("tunnelAsTheLinkEnds", AddedPcTest::tunnelAsTheLinkEnds);
         cases.put("questionAsTheLinkEnds", AddedPcTest::questionAsTheLinkEnds);
+        cases.put("droppedWhileAnotherOpens", AddedPcTest::droppedWhileAnotherOpens);
+        cases.put("onlyOneDroppedWhileAnotherOpens", AddedPcTest::onlyOneDroppedWhileAnotherOpens);
+        cases.put("removedOnKeptTunnel", AddedPcTest::removedOnKeptTunnel);
+        cases.put("sharedLinkEnds", AddedPcTest::sharedLinkEnds);
         LanFirstTest.run(AddedPcTest.class, args, cases);
         System.out.println(LanFirstTest.assertions + " added-PC assertions passed.");
     }
@@ -287,6 +292,127 @@ public final class AddedPcTest {
             check(LanFirstTest.until(SOON_MS, () -> t.heard.contains(FRAME) && "true".equals(last(t.page))), "and it is heard there, with the page up: " + t.heard + " " + t.page);
         }
     }
+    /** Two PCs on Wi-Fi; the phone is waiting for a third one's welcome when the first drops. The page cannot wait
+     *  for that welcome. Its next request reaches the other PC, without dropping the app's call listening. */
+    private static void droppedWhileAnotherOpens() throws Exception {
+        try (Phone t = new Phone(2, 3)) {
+            List<Thread> notices = new java.util.concurrent.CopyOnWriteArrayList<>();
+            t.connection.onLinked(() -> notices.add(Thread.currentThread()));
+            java.util.concurrent.atomic.AtomicInteger down = new java.util.concurrent.atomic.AtomicInteger();
+            t.connection.pageLink().onUnlinked(down::incrementAndGet);
+            t.direct(0, 1);
+            FakePeer next = t.near.get(1), slow = t.near.get(2);
+            java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+            slow.greeted = () -> await(() -> release.getCount() == 0);
+            t.now(0, 1, 2);
+            try {
+                check(LanFirstTest.until(SOON_MS, () -> !slow.hellos.isEmpty()), "the third PC has the hello: " + t.said);
+                t.near.get(0).drop();
+                t.movedOn("the first PC dropped during the third one's handshake");
+                check(LanFirstTest.until(GONE_MS, () -> t.on.size() == 2) && last(t.on).equals(t.pcs.get(1).pinned().name), "the page heard the move: " + t.on);
+                t.connection.pageLink().fromPage(Json.map("id", 7, "method", "test.call", "params", Json.map()));
+                check(LanFirstTest.until(GONE_MS, () -> next.frames.stream().anyMatch(frame -> "test.call".equals(frame.get("method")))),
+                        "the next request reached the second PC: " + next.frames + " " + t.heard);
+                check(t.heard.isEmpty() && down.get() == 0 && slow.stood.get() == 0, "no unavailable, no lost link, no third PC yet: " + t.heard + " " + t.page);
+            } finally { release.countDown(); }
+            check(LanFirstTest.until(SOON_MS, () -> slow.stood.get() == 1 && notices.size() == 2) && notices.get(0) == notices.get(1),
+                    "the connection's thread told the app of both PCs: " + notices);
+        }
+    }
+
+    /** With no second channel even the status line must stop saying "Connected" before the welcome. */
+    private static void onlyOneDroppedWhileAnotherOpens() throws Exception {
+        try (Phone t = new Phone(1, 2)) {
+            t.direct(0);
+            FakePeer slow = t.near.get(1);
+            slow.welcomes = false;
+            t.now(0, 1);
+            check(LanFirstTest.until(SOON_MS, () -> !slow.hellos.isEmpty()), "the second PC has the hello: " + t.said);
+            t.near.get(0).drop();
+            check(LanFirstTest.until(GONE_MS, () -> "false".equals(last(t.page)) && last(t.status).startsWith("false ")),
+                    "the page and status both say the only connection ended: " + t.page + " " + t.status);
+        }
+    }
+
+    /** The small tunnel is kept for the port question, not yet in the list of open channels. The server link belongs to
+     *  another connection, so removing this PC doesn't close it. A frame from that PC ends the tunnel even before the loop resumes. */
+    private static void removedOnKeptTunnel() throws Exception {
+        try (Phone t = new Phone(1)) {
+            Door.nets = () -> Collections.singletonList(new int[] { DirectPipe.ipv4("http://127.0.0.1:1"), 24 });
+            t.meeting.small = true;
+            FakeMeeting.Pc off = t.pcs.get(0);
+            off.answers = call -> null;
+            PhoneConnection lender = new PhoneConnection(t.connection.paired().withPcs(Collections.emptyList()), (text, connected) -> {});
+            lender.guests(t.list(0, 1));
+            java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1), release = new java.util.concurrent.CountDownLatch(1);
+            t.connection.through(() -> {
+                if (off.calls.stream().anyMatch(call -> Door.METHOD.equals(call.get("method")))) {
+                    held.countDown();
+                    await(() -> release.getCount() == 0);
+                }
+                return lender;
+            });
+            try {
+                lender.start();
+                t.connection.start();
+                check(LanFirstTest.until(SOON_MS, () -> !off.calls.isEmpty()), "the phone asked: " + t.said);
+                t.connection.nudge();
+                check(held.await(SOON_MS, java.util.concurrent.TimeUnit.MILLISECONDS) && t.connection.linkedCount() == 0, "the loop paused with a kept tunnel: " + t.said);
+                t.now(1);
+                off.say.accept(FRAME);
+                check(LanFirstTest.until(GONE_MS, () -> t.meeting.closed.get() == 1) && t.heard.isEmpty(), "its tunnel closed without passing the frame: " + t.heard + " " + t.said);
+            } finally { release.countDown(); lender.stop(); }
+        }
+    }
+
+    /** Two channels run over one link. Even before the second close notice, neither tunnel can serve the page.
+     *  With a third, direct channel, it alone can take over. Drive the real link without the loop reconnecting. */
+    private static void sharedLinkEnds() throws Exception {
+        for (int direct = 0; direct <= 1; direct++) try (Phone t = new Phone(2 + direct)) {
+            byte[] seed = Crypto.newSeed();
+            Map<String, byte[]> pins = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < 2; i++) pins.put(t.pcs.get(i).fp, t.pcs.get(i).key);
+            RelayLink link = new RelayLink(seed, pins, new RelayLink.Events() {
+                @Override public void presence(boolean online) {}
+                @Override public void down(String reason) {}
+            });
+            List<Integer> left = new java.util.concurrent.CopyOnWriteArrayList<>();
+            java.util.concurrent.atomic.AtomicInteger down = new java.util.concurrent.atomic.AtomicInteger();
+            t.connection.pageLink().onUnlinked(down::incrementAndGet);
+            try {
+                link.connect(t.meeting.url());
+                for (int i = 0; i < 2 + direct; i++) {
+                    FakeMeeting.Pc pc = t.pcs.get(i);
+                    Pipe pipe;
+                    if (i < 2) pipe = link.open(pc.fp);
+                    else {
+                        FakePeer near = new FakePeer(pc.seed);
+                        t.near.put(i, near);
+                        pipe = DirectPipe.open(DirectPipe.url("http://127.0.0.1:" + near.port(), pc.fp));
+                    }
+                    long start = System.currentTimeMillis();
+                    PeerChannel[] channel = new PeerChannel[1];
+                    channel[0] = PeerChannel.connect(pipe, seed, "dev_phone", pc.key, new PeerChannel.Listener() {
+                        @Override public void message(Map<String, Object> frame) {}
+                        @Override public void closed() {
+                            t.connection.channelEnded(pc.fp, channel[0], start);
+                            left.add(t.connection.linkedCount());
+                        }
+                    });
+                    t.connection.adopt(pc.fp, channel[0]);
+                }
+                t.connection.settleNow();
+                String a = t.pcs.get(0).pinned().name, c = t.pcs.get(2).pinned().name;
+                check(t.on.equals(Collections.singletonList(a)), "on the first tunnel: " + t.on);
+                link.closed("gone");
+                check(t.on.equals(direct == 1 ? java.util.Arrays.asList(a, c) : Collections.singletonList(a))
+                        && t.page.equals(direct == 1 ? java.util.Arrays.asList("false", "true", "false", "true") : java.util.Arrays.asList("false", "true", "false"))
+                        && down.get() == 1 - direct, "no move to the other dead tunnel: " + t.page + " " + t.on);
+                check(left.equals(java.util.Arrays.asList(direct, direct)), "both tunnels gone from the first callback: " + left);
+            } finally { link.kill(); }
+        }
+    }
+
     /** The server answered, but the link ends before its new tunnel is handed to the phone. */
     private static void tunnelAsTheLinkEnds() throws Exception {
         try (FakeMeeting meeting = new FakeMeeting()) {

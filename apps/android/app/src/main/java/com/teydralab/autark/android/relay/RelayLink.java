@@ -333,6 +333,7 @@ public final class RelayLink implements WebSocketClient.Listener {
 
     private Tunnel tunnel(int tid, String fp, byte[] sendKey, byte[] receiveKey, boolean small) {
         Tunnel tunnel = new Tunnel(tid, fp, new Tunnel.Link() {
+            @Override public boolean down() { return RelayLink.this.down; }
             @Override public void send(byte[] frame) {
                 if (line != null) {
                     if (!line.full()) { line.sendBinary(frame); return; }
