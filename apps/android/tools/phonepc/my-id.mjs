@@ -23,7 +23,7 @@ import { arg, Pc, proof, until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { APP, look, run as adbRun, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
-import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, yes } from './my-id-rig.mjs';
+import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
 import { sleep } from './stand-in.mjs';
 
 const [appRoot, out, apk] = ['runtime', 'out', 'apk'].map((name) => arg(name) && path.resolve(arg(name)));
@@ -58,7 +58,13 @@ async function handOn(kind, from, to) {
 async function beforeTheLens(words) {
   const folder = mkdtempSync(path.join(tmpdir(), 'lens-')), file = path.join(folder, 'code.png');
   cleanup.push(() => rmSync(folder, { recursive: true, force: true }));
-  await QR.toFile(file, words, { width: 1024, margin: 2, errorCorrectionLevel: 'L' });
+  // API 36's portrait camera cuts off the left third of the wall poster. Keep all four margins in view.
+  const { PNG } = createRequire(library.resolve('qrcode'))('pngjs');
+  const code = PNG.sync.read(await QR.toBuffer(words, { width: 560, margin: 4, errorCorrectionLevel: 'L' }));
+  const poster = new PNG({ width: 1024, height: 1024 });
+  poster.data.fill(255);
+  PNG.bitblt(code, poster, 0, 0, code.width, code.height, 448, 400);
+  writeFileSync(file, PNG.sync.write(poster));
   const said = String(await adbRun(['emu', 'virtualscene-image', 'wall', file])).trim();
   if (!/^OK/m.test(said)) throw new Error(`the emulator hangs no picture before its camera: ${said.replaceAll(file, '…').slice(0, 200)}`);
 }
@@ -394,13 +400,8 @@ async function main() {
     try { await yes(() => has(tile(name)), what, 90_000); } catch (error) { await phone.picture('no-other-company'); throw new Error(`${error.message}; the menu says "${(await text('.company-tiles-none')).trim()}"`); }
     await sleep(1500); // its icons are files of their own
   };
-  /** The app shows another company: a page of its own. */
-  const nowShows = async (words, what) => {
-    await yes(async () => { await phone.attach(); return (await phone.page.text())?.includes(words); }, what, 90_000);
-    await glass.measure();
-  };
   /** From the tile to the open company, each tap under the finger. */
-  const added = async (name, chat, pictures) => {
+  const added = async (name, chat, pictures, confirmation) => {
     await offered(name, `${name} to stand under "On your other devices"`);
     if ((await companies()).includes(name)) throw new Error(`${name} is on the phone before anybody took it`);
     await phone.picture(`${pictures}-on-your-other-devices`);
@@ -409,13 +410,14 @@ async function main() {
     await sleep(1000);
     await phone.picture(`${pictures}-one-tap-away`);
     await glass.tap('#company-strip button', 'Add to this device');
-    try { await yes(async () => await strip() === 'Added to this device', `${name} to be added without another question`, 120_000); } catch (error) {
+    try { await yes(async () => await strip() === confirmation, `${name} to be added without another question`, 120_000); } catch (error) {
       await phone.picture(`${pictures}-not-added`);
       throw new Error(`${error.message}; the line says "${(await strip()).replace(/\d/g, '·')}"`);
     }
     await phone.picture(`${pictures}-added`);
     await glass.tap('#company-strip button', 'Open');
-    await nowShows(chat, `the chat "${chat}" of ${name} on the phone`);
+    await seeChat(phone, chat, `the chat "${chat}" of ${name} on the phone`);
+    await glass.measure();
     await phone.picture(`${pictures}-its-chats-are-there`);
   };
   /** Off the phone again, by the choice that stands ready; the phone goes back to Tile House and offers the other one anew. */
@@ -430,7 +432,12 @@ async function main() {
     if (!/\bDelete from this device\b/.test(await page('document.querySelector(".dialog-choices input:checked, .dialog-choices [aria-checked=true]")?.closest("label, button")?.innerText ?? ""'))) throw new Error('"Delete from this device" is not the choice that stands ready');
     await glass.tap('button[type=submit]', 'Delete');
     await sleep(3000);
-    await nowShows('Tile House', 'the phone to go back to its other company').catch(async (error) => { await phone.picture(`${pictures}-after-the-delete`); throw error; });
+    await yes(async () => { await phone.attach(); return has('button.profile-button'); }, 'the profile menu button after deletion', 90_000);
+    await glass.measure();
+    await menu();
+    const current = '.profile-menu .menu-item[role=menuitemcheckbox][aria-checked=true] .menu-label > span';
+    await yes(async () => await text(current) === 'Tile House', 'the phone to go back to its other company', 20_000)
+      .catch(async (error) => { await phone.picture(`${pictures}-after-the-delete`); throw error; });
     await offered(name, `${name} to be offered again`);
     if ((await companies()).includes(name)) throw new Error(`${name} still stands among the companies of the phone`);
     await phone.picture(`${pictures}-gone-from-the-phone`);
@@ -448,7 +455,7 @@ async function main() {
     await boat.start();
     const kept = await furnished(boat, BOAT, CHAT);
 
-    await added(BOAT, CHAT, 'same-pc');
+    await added(BOAT, CHAT, 'same-pc', 'Added to this device');
     fact(`7: ${BOAT} stands under "On your other devices"; "Add to this device" under the finger adds it, with no code and no word on the PC, and "Open" shows it with its chat "${CHAT}"`);
     await deleted(BOAT, 'same-pc');
     if (!await kept()) throw new Error(`the chat of ${BOAT} is gone on the PC`);
@@ -485,7 +492,7 @@ async function main() {
     await yes(async () => (await get()).devices.some((one) => one.kind === 'phone'), `${NAME} to show the phone`, ASKS);
     fact(`8: ${NAME}, a PC with a company of its own, is in the My ID of the phone by the typed number`);
 
-    await added(INN, CHAT, 'other-pc');
+    await added(INN, CHAT, 'other-pc', `${INN} is on this device now.`);
     fact(`8: ${INN} stands under "On your other devices"; "Add to this device" under the finger adds it, and "Open" shows it with its chat "${CHAT}"`);
     const { waiting, loads } = await harbour.window('myId.loads');
     if (waiting.length) throw new Error(`${NAME} still asks whether the phone is the person's own`);

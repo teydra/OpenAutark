@@ -47,6 +47,20 @@ export function personOn(folder, id) {
   return (pc) => writeFileSync(path.join(pc.data, '.local-profile.json'), JSON.stringify({ id, storeId: id }));
 }
 
+/** A company's first screen is Tasks. Go to Chats as the person would and look for the chat only this company has.
+ *  Open and Done can replace the whole WebView; a cold-start proof also watches for a flash of the user picker. */
+export async function seeChat(phone, title, what, watch) {
+  await yes(async () => {
+    if (watch) await watch(); // cold start: observe the page immediately after phone.open()
+    else await phone.attach();
+    const page = phone.page;
+    if (await page.eval(`[...document.querySelectorAll('.chat-row .row-title')].some((el) => el.getClientRects().length && el.innerText.includes(${JSON.stringify(title)}))`)) return true;
+    const tab = await page.spot('.tab-bar .tab:not(.active) .tab-label', 'Chats');
+    if (tab?.hit && await page.eval('document.readyState === "complete"')) await page.tapAimed(tab);
+    return false;
+  }, what, 90_000);
+}
+
 /** A started company gets its name and a chat to know it by; gives whether that chat is still there. */
 export async function furnished(pc, name, title) {
   await pc.call('settings.update', { onboarding: { completed: true, step: 'done' }, profile: { company: name, name: 'Robin' } });

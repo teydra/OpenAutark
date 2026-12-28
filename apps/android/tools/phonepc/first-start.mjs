@@ -20,7 +20,7 @@ import { arg, Pc, proof, until } from './company.mjs';
 import { Glass } from './emulator-glass.mjs';
 import { APP, look, quoted, shell } from './emulator-page.mjs';
 import { EmulatorPhone, FRONT } from './emulator-phone.mjs';
-import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, yes } from './my-id-rig.mjs';
+import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
 import { NEW_USER, OTHER_DEVICE, picker, secondUserOwnsCompany, user } from './phone-users.mjs';
 import { sleep } from './stand-in.mjs';
 
@@ -416,7 +416,7 @@ async function main() {
     }
     await phone.picture('added');
     await glass.tap('#company-strip button', 'Open');
-    await yes(async () => { await phone.attach(); return (await phone.page.text())?.includes(CHAT); }, `the chat "${CHAT}" of ${INN}`, 90_000);
+    await seeChat(phone, CHAT, `the chat "${CHAT}" of ${INN}`);
     await sleep(2000);
     await phone.picture('the-company-is-open');
     if ((await harbour.window('myId.loads')).waiting.length) throw new Error('the PC still asks whether the phone is the person’s own');
@@ -427,7 +427,7 @@ async function main() {
     await ended();
     await phone.open();
     const seen = new Set();
-    await yes(async () => { seen.add(await screen()); return (await phone.page.text())?.includes(CHAT); }, `the app to start in ${INN}`, 90_000);
+    await seeChat(phone, CHAT, `the app to start in ${INN}`, async () => { seen.add(await screen()); });
     if (await screen() || [...seen].some(Boolean)) throw new Error(`the home stood there as well: ${[...seen].join(', ')}`);
     await secondUserOwnsCompany();
     await phone.picture('started-in-the-company');
@@ -441,12 +441,12 @@ async function main() {
     await accept('create');
     await ended();
     await phone.open();
-    await yes(async () => (await phone.page.text())?.includes(CHAT), 'the paired company despite unfinished setup', 90_000);
+    await seeChat(phone, CHAT, 'the paired company despite unfinished setup');
     await phone.tap('button', 'Profile menu');
     await leaving(() => phone.tap('button', 'Add a company'));
     await create(NAME);
     await leaving(() => phone.tap('menuitem', 'Done'));
-    await yes(async () => { await phone.attach(); return (await phone.page.text())?.includes(CHAT); }, 'Done to return to the paired company', 90_000);
+    await seeChat(phone, CHAT, 'Done to return to the paired company');
     await phone.tap('button', 'Profile menu');
     await plus();
     await select(NAME, 3);
