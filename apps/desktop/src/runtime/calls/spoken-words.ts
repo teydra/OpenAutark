@@ -60,11 +60,11 @@ const LINKS = new Set(['please', 'bitte', 'mal', 'doch', 'nochmal', 'jetzt', 'no
 const SOON = new Set(['bitte', 'mal', 'jetzt', 'doch', 'gleich', 'sofort', 'kurz', 'schnell', 'nochmal', 'eben', 'please']);
 /** Asking to pass something on. Only the forms of an order: "I said" and "he says" tell of one. */
 const TELLS: ReadonlySet<string> = new Set(['tell', 'ask', 'write', 'text', 'send', 'let', 'inform', 'remind', 'sag', 'sage', 'sagen', 'schreib', 'schreibe', 'schreiben', 'frag', 'fragen', 'schick', 'schicke', 'schicken', 'sende', 'richte', 'ausrichten', 'bescheid', 'erinnere',
-  'dile', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'dille', 'scrivi', 'chiedi', 'avvisa',
+  'dile', 'diselo', 'digale', 'decir', 'escribe', 'escribele', 'preguntale', 'pregunta', 'avisa', 'avisale', 'manda', 'mandale', 'envia', 'enviale', 'dis', 'dites', 'dire', 'ecris', 'ecrire', 'demande', 'envoie', 'previens', 'digli', 'diglielo', 'dille', 'scrivi', 'chiedi', 'avvisa',
   'diga', 'dizer', 'escreve', 'escreva', 'pergunta', 'pergunte', 'avise', 'mande', 'powiedz', 'napisz', 'zapytaj', 'spytaj', 'wyslij', 'wyślij', 'przekaz', 'zeg', 'vraag', 'schrijf', 'stuur', 'soyle', 'yaz', 'sor']);
 
-/** … and behind an order to ring somebody, where they are no words of a tale: "Call Thomas and say the tiles come on Monday." */
-const TELLS_ON = /^(say|explain|mention|erzahle?|erklare?|cuentale|comentale|explicale|raconte|explique|raccontagli|spiegagli|conta|conte|opowiedz|geef|vertel|meld|anlat)$/;
+/** … and behind an order to ring somebody, where they are no words of a tale: "Call Thomas and say the tiles come on Monday." "Ruf Thomas an und sag:" is also heard as "Ruft Thomas an und sagt:". */
+const TELLS_ON = /^(say|sagt|explain|mention|erzahle?|erklare?|cuentale|comentale|explicale|raconte|explique|raccontagli|spiegagli|conta|conte|opowiedz|geef|vertel|meld|anlat)$/;
 export const tellsBehind = (said: readonly string[]): boolean => tellsAt(said) >= 0 || said.some((word) => TELLS_ON.test(word));
 
 /** Where the words ask to pass something on, or -1. Italian "di" is mostly "of": only "di a Thomas" asks for it. */
@@ -129,7 +129,7 @@ export const RANG = /\b(yesterday|earlier|ago|last|already|this morning)\b.* (ca
 const HOUR = '(\\d+|half|halb|noon|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eins?|zwei|drei|vier|funf|sechs|sieben|acht|neun|zehn|elf|zwolf)';
 const SPAN = '(sec(ond)?s?|sekunden?|min(ute)?[sn]?|moments?|momenten?|momentchen|augenblick\\w*|hours?|(viertel|dreiviertel)?stunden?|days?|tag(en?)?|weeks?|wochen?|months?|monat(en?)?|while|weile|bit)';
 const NOT_NOW = '(?!(you (can|could|are ready)|du (kannst|konntest)|((it|its|is|s|es|das|dir|wie|irgendwie) )*(possible|convenient|moglich\\w*|geht|ginge|passt))\\b)';
-const LATER = new RegExp(`^(a \\d+|tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w+(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
+const LATER = new RegExp(`^(a \\d+|tomorrow|tonight|later|ubermorgen|spater|(heute |morgen )?(abend|nachmittag|mittag)|morgen|nachher|this (evening|afternoon)|(at|um|gegen|around|by) ${HOUR}|in (?!this|diese)(\\w+ ){1,3}${SPAN}|(on|am|next|nachste\\w*) \\w*(day|tag|woche|week|mittwoch)|(as soon as|when|wenn|sobald) ${NOT_NOW}\\w+|after (?!(all|that)( and\\b|$))\\w+|nach (?!moglichkeit)\\w+)\\b`);
 /** … and what may stand between the two. */
 const AGAIN = /^(back|again|please|bitte|mal|doch|dann|then|zuruck|wieder|nochmal|kurz|eben)$/;
 /** The words behind a name, or ahead of it, begin with another time than now. */
