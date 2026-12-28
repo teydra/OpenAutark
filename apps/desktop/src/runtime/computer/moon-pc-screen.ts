@@ -5,7 +5,7 @@
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import type { Box, MoonNode, MoonScreen } from '../phone/moon-touch.ts';
-import type { WindowNodes } from './service.ts';
+import type { WindowInfo, WindowNodes } from './service.ts';
 import type { UiNode } from './tree.ts';
 
 /** A row and the element it stands for: which window it is in, and its own place on the screen in physical pixels. */
@@ -141,6 +141,18 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
       covers: starts, ...(starts.length ? { front: true } : {}),
     },
     rows, origin: { x, y },
+  };
+}
+
+/** Nothing to read: no window is open, or this one is not for a job. */
+export function pcNothing(window: WindowInfo | undefined, process: string): PcReading {
+  const [x, y, width, height] = window?.rect ?? [0, 0, 1, 1];
+  return {
+    screen: {
+      nodes: window ? [] : [{ index: 0, depth: 0, parent: -1, cls: 'TextView', pkg: '', text: 'No program is open. Open one with u "Name".', bounds: [0, 0, 1, 1] }],
+      pkg: process, title: window?.title ?? '', window: window?.hwnd ?? 0, width: Math.max(1, width), height: Math.max(1, height),
+    },
+    rows: [], origin: { x, y },
   };
 }
 

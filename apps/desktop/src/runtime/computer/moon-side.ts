@@ -10,7 +10,7 @@ import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import type { MoonPhoneSide, MoonPhoneStep } from '../phone/moon-run.ts';
 import type { ElementAction } from './element-act.ts';
 import { isLeaseRefusal, type ComputerCaller } from './lease.ts';
-import { pcMark, pcScreen, type PcReading, type PcRow } from './moon-pc-screen.ts';
+import { pcMark, pcNothing, pcScreen, type PcReading, type PcRow } from './moon-pc-screen.ts';
 import { isPresenceRefusal } from './presence.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 import type { UiNode } from './tree.ts';
@@ -46,6 +46,8 @@ const STEP_MS = 120;
 const STILL_MS = 2500;
 /** So long after a step showed what it did and then stood still, that reading is the screen: the next look takes it as it is. */
 const FRESH_MS = 300;
+/** A look that took so long has waited out what a step sets going: when it shows a change, it needs no second one. */
+const LONG_LOOK_MS = 400;
 /** A program that starts shows its window late, and its content later still. */
 const OPEN_MS = 12_000;
 /** The person's hand on the mouse mostly rests again soon; a job waits so long before it says so. */
@@ -99,6 +101,8 @@ export class MoonPcSide implements MoonPhoneSide {
   private known: Set<number> | undefined;
   /** When the newest reading was seen to stand still. */
   private calm = -Infinity;
+  /** The field in which the step before this one marked everything: what is written there now takes its place. */
+  private marked: string | undefined;
 
   constructor(deps: PcSideDeps) { this.deps = deps; this.wanted = deps.window; }
 
@@ -128,11 +132,15 @@ export class MoonPcSide implements MoonPhoneSide {
       return { done: true, changed, screen: reading.screen };
     }
     this.calm = -Infinity;
+    const marked = this.marked;
+    this.marked = undefined;
     if (step.act === 'open') return this.open(step.app ?? '');
     const before = this.readings.get(step.seen ?? -1);
     if (!before) return { done: false, why: 'changed', screen: null };
     try {
-      await this.do(step, before);
+      const field = step.row === undefined ? before.rows.find((row) => row.node.focused)?.node.rid : before.rows[step.row]?.node.rid;
+      await this.do(marked && marked === field && step.mode === 'add' ? { ...step, mode: 'set' } : step, before);
+      if (step.act === 'key' && keysOf(step.keys ?? '') === 'ctrl+a') this.marked = field;
     } catch (error) {
       this.deps.signal.throwIfAborted();
       const why = error instanceof Refused ? error.why : whyOf(error);
@@ -198,7 +206,7 @@ export class MoonPcSide implements MoonPhoneSide {
     for (let tries = 0; ; tries += 1) {
       const window = await this.current();
       const process = !window ? '' : window.app ? OWN : window.process;
-      if (!window || this.closed(process)) return this.keep(empty(window, process));
+      if (!window || this.closed(process)) return this.keep(pcNothing(window, process));
       try {
         return this.keep(pcScreen(await computer.nodes({ window: window.hwnd, signal, caller }), { process, rect: window.rect }, 0));
       } catch (error) {
@@ -225,6 +233,8 @@ export class MoonPcSide implements MoonPhoneSide {
     if (max) await this.pause(STEP_MS / 2);
     let from = this.time();
     let reading = await this.read();
+    const shown = (now: string): boolean => !!before && this.time() - from >= LONG_LOOK_MS && pcMark(before) !== now;
+    if (shown(pcMark(reading))) { this.calm = this.time(); return { reading, changed: true }; }
     for (let mark = pcMark(reading); this.time() < until;) {
       // From look to look: a window that takes long to read needs no pause on top.
       await this.pause(Math.max(0, STEP_MS - (this.time() - from)));
@@ -232,7 +242,7 @@ export class MoonPcSide implements MoonPhoneSide {
       const next = await this.read();
       const now = pcMark(next);
       reading = next;
-      if (now === mark && next.screen.nodes.length) { this.calm = this.time(); break; }
+      if ((now === mark && next.screen.nodes.length) || shown(now)) { this.calm = this.time(); break; }
       mark = now;
     }
     return { reading, changed: !before || pcMark(before) !== pcMark(reading) };
@@ -285,10 +295,11 @@ export class MoonPcSide implements MoonPhoneSide {
     const quiet = this.deps.pointer === 'mine' && row.node.rid && row.node.rect ? undefined : quietPress(row.node);
     if (quiet) {
       try {
-        await this.element(row, quiet);
+        const after = await this.element(row, quiet);
         if (quiet !== 'select') return;
         // Some lists say yes to a choice and open nothing: only the click does what the person's own would.
         if (row.node.role !== 'listitem' && row.node.role !== 'dataitem') return;
+        if (after?.selected) return;
         const now = await this.fresh(row);
         if (!now || now.selected) return;
       } catch (error) {
@@ -311,11 +322,11 @@ export class MoonPcSide implements MoonPhoneSide {
     }
   }
 
-  private async element({ hwnd, node }: PcRow, action: ElementAction, value?: string): Promise<{ after?: string }> {
+  private async element({ hwnd, node }: PcRow, action: ElementAction, value?: string): Promise<UiNode | undefined> {
     const { computer, caller } = this.deps;
     if (!node.rid) throw new Refused('off');
     const ref = computer.refTo({ hwnd, rid: node.rid, name: node.name ?? '', role: node.role, ...(node.rect ? { rect: node.rect } : {}), ...(node.patterns ? { patterns: node.patterns } : {}) }, caller);
-    return this.politely(() => computer.act({ ref, action, ...(value === undefined ? {} : { value }), settleMs: 0, ...this.how() }));
+    return (await this.politely(() => computer.act({ ref, action, ...(value === undefined ? {} : { value }), settleMs: 0, ...this.how() }))).now;
   }
 
   private async write(row: PcRow, { mode, text = '', old = '' }: MoonPhoneStep): Promise<void> {
@@ -343,14 +354,14 @@ export class MoonPcSide implements MoonPhoneSide {
 
   /** Sets the value of a field by itself. False: it did not take it. */
   private async put(row: PcRow, text: string): Promise<boolean> {
+    const holds = (now?: UiNode): boolean => !!now && held(String(now.value ?? '')).startsWith(held(text.slice(0, WHOLE_VALUE)));
     try {
-      await this.element(row, 'set_value', text);
+      if (holds(await this.element(row, 'set_value', text))) return true;
     } catch (error) {
       if (error instanceof WorkforceError && (error.code === 'bad_request' || error.code === 'unavailable')) return false;
       throw error;
     }
-    const now = await this.fresh(row);
-    return !!now && held(String(now.value ?? '')).startsWith(held(text.slice(0, WHOLE_VALUE)));
+    return holds(await this.fresh(row)); // some programs show it a moment later
   }
 
   /** The element as it is right now. */
@@ -361,8 +372,7 @@ export class MoonPcSide implements MoonPhoneSide {
 
   /** Keys go where the cursor is: it has to be in this field at the moment they go. */
   private async cursor(row: PcRow): Promise<void> {
-    if ((await this.fresh(row))?.focused) return;
-    await this.element(row, 'focus');
+    if ((await this.element(row, 'focus'))?.focused) return;
     if (!(await this.fresh(row))?.focused) await this.pointer(row, 'click');
   }
 
@@ -425,16 +435,4 @@ function whyOf(error: unknown): string | undefined {
     case 'forbidden': return 'forbidden';
     default: return undefined;
   }
-}
-
-/** Nothing to read: no window is open, or this one is not for a job. */
-function empty(window: WindowInfo | undefined, process: string): PcReading {
-  const [x, y, width, height] = window?.rect ?? [0, 0, 1, 1];
-  return {
-    screen: {
-      nodes: window ? [] : [{ index: 0, depth: 0, parent: -1, cls: 'TextView', pkg: '', text: 'No program is open. Open one with u "Name".', bounds: [0, 0, 1, 1] }],
-      pkg: process, title: window?.title ?? '', window: window?.hwnd ?? 0, width: Math.max(1, width), height: Math.max(1, height),
-    },
-    rows: [], origin: { x, y },
-  };
 }

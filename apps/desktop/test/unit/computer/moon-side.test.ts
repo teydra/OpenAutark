@@ -54,8 +54,62 @@ test('a step that shows nothing yet is looked at further, so what comes late is 
   assert.match(words((await side.step({ still: true })).screen), /Saved/);
 });
 
-test('a window that takes long to read gets no pause on top', async () => {
-  const { at, press } = rig({ slow: 400 });
-  await press();
-  assert.deepEqual(at.map((ms) => ms - at[0]!), [0, 400]);
+test('a window that takes long to read is read once when it shows the change, else again without a pause on top', async () => {
+  const once = rig({ slow: 400 });
+  assert.match(once.words((await once.press()).screen), /Saved/);
+  assert.equal(once.at.length, 1);
+  const late = rig({ slow: 400, late: 300 });
+  assert.match(late.words((await late.press()).screen), /Saved/);
+  assert.deepEqual(late.at.map((ms) => ms - late.at[0]!), [0, 400]);
+});
+
+/** A window with two fields that take a value by themselves; what is done there is noted. */
+function fields() {
+  let now = 1000;
+  let looks = 0;
+  const did: string[] = [];
+  const nodes = [
+    { d: 0, p: -1, rid: '1', role: 'window', name: 'Save as', rect: [0, 0, 800, 600] },
+    { d: 1, p: 0, rid: '2', role: 'edit', name: 'File name', value: 'Milk', focused: true, patterns: ['value'], rect: [10, 10, 80, 20] },
+    { d: 1, p: 0, rid: '3', role: 'edit', name: 'Tags', value: 'food', patterns: ['value'], rect: [10, 40, 80, 20] },
+  ] as { rid: string; name: string; value?: string; focused?: boolean }[];
+  const computer = {
+    windows: async () => [{ hwnd: 7, title: 'Save as', process: 'Notes', pid: 7, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false }],
+    nodes: async () => { looks += 1; return { hwnd: 7, title: 'Save as', popups: [], truncated: false, nodes: nodes.map((node) => ({ ...node })) }; },
+    refTo: ({ rid }: { rid: string }) => rid,
+    act: async ({ ref, action, value }: { ref: string; action: string; value?: string }) => {
+      const node = nodes.find((one) => one.rid === ref)!;
+      if (action === 'set_value') node.value = value;
+      if (action === 'focus') for (const one of nodes) one.focused = one === node;
+      did.push(`${action} ${node.name}${value === undefined ? '' : `: ${value}`}`);
+      return { now: { ...node } };
+    },
+    key: async ({ combo }: { combo: string }) => { did.push(combo); },
+  } as unknown as PcHands;
+  const side = new MoonPcSide({ computer, caller: {} as never, signal: new AbortController().signal, launch: async () => false, wait: async (ms) => { now += ms; }, now: () => now });
+  const row = (screen: { nodes: object[] } | null, name: string) => screen!.nodes.findIndex((node) => JSON.stringify(node).includes(name));
+  const seen = () => side['count'] as number;
+  return { side, did, row, seen, looks: () => looks };
+}
+
+test('what is written after everything in a field was marked takes its place, in that field only', async () => {
+  const { side, did, row, seen } = fields();
+  await side.step({});
+  let { screen } = await side.step({ act: 'key', keys: 'ctrl+a', seen: seen() });
+  await side.step({ act: 'text', mode: 'add', text: 'list.txt', row: row(screen, 'File name'), seen: seen() });
+  ({ screen } = await side.step({ act: 'key', keys: 'ctrl+a', seen: seen() }));
+  await side.step({ act: 'text', mode: 'add', text: ' and drink', row: row(screen, 'Tags'), seen: seen() });
+  assert.deepEqual(did, ['ctrl+a', 'set_value File name: list.txt', 'ctrl+a', 'set_value Tags: food and drink']);
+});
+
+test('a field says by itself what it holds and that it has the cursor: no window is read for that', async () => {
+  const { side, did, row, seen, looks } = fields();
+  const { screen } = await side.step({});
+  let before = looks();
+  await side.step({ act: 'text', mode: 'set', text: 'list.txt', row: row(screen, 'File name'), seen: seen() });
+  assert.equal(looks() - before, 2);
+  before = looks();
+  await side.step({ act: 'enter', row: row(screen, 'Tags'), seen: seen() });
+  assert.equal(looks() - before, 2);
+  assert.deepEqual(did, ['set_value File name: list.txt', 'focus Tags', 'enter']);
 });
