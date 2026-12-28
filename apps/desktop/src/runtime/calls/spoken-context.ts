@@ -156,14 +156,19 @@ export function callsLater(said: readonly string[], all: readonly CallTarget[]):
   return later(said) || heardNames(said, all).some((one) => later(said.slice(one.from + one.count)));
 }
 
+/** What a call is about: no message by itself. */
+const WHAT_ABOUT = /^\s*(?:it(?: i|['’])s about(?! to)|es geht um)(?!\p{L})/iu;
 /** Who is to be rung although a task, a note or a stop was read: the words begin with that order alone, and only asides follow. "Call Thomas. There is no hurry, it is about the offer."
  * became a silent note (28.12.2026). A list ("Call Thomas. Buy milk."), a time and "I will call Thomas." stay a task.
- * Read as a stop it takes a reason to call: "Nee, der wartet schon." asks, "Nee, der schläft schon." does not. For any other reading cancelled() below sees to that. */
-export function rungFirst(text: string, all: readonly CallTarget[], stopped = false): CallTarget[] {
+ * Read as a stop it takes a reason to call: "Nee, der wartet schon." asks, "Nee, der schläft schon." does not. For any other reading cancelled() below sees to that.
+ * Read as a message, a bent wake name (`called`) may have taken the "call" with it: "Hey orr, Thomas. It is about the offer." says nothing to him.
+ * It asks at an open look too: the phone posts a note after five quiet seconds without looking again, and a stop ends at once. */
+export function rungFirst(text: string, all: readonly CallTarget[], { want, called }: { want: string; called?: string }): CallTarget[] {
   const [first = '', no = '', ...more] = pieces(text), but = /,\s*$/.test(no) && NO.test(plain(no).join(' ')), rest = but ? more : no ? [no, ...more] : [];
-  if (stopped && !reasonToCall(rest[0])) return [];
+  if (want === 'stop' && !reasonToCall(rest[0])) return [];
+  if (want === 'tell' && !(called && rest.length === 1 && WHAT_ABOUT.test(rest[0]))) return [];
   const said = plain(first), hits = heardNames(said, all), [hit] = hits, line = plain(text);
-  if (!hit || !rest.length || !rung(said, hit.from, hit.count)) return [];
+  if (!hit || !rest.length || !(want === 'tell' ? said.length === hit.count : rung(said, hit.from, hit.count))) return [];
   if (!said.every((word, n) => (n >= hit.from && n < hit.from + hit.count) || calling(word) || (FILLER.has(word) && word !== 'i' && word !== 'ich'))) return [];
   if (rest.some((piece, n) => (n === 0 || /[.!?…\n]\s*$/u.test(rest[n - 1])) && !aside(piece)) || line.some((_, n) => later(line.slice(n)))) return [];
   return hits.map((one) => one.target);

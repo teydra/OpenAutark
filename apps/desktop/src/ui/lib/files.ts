@@ -24,7 +24,7 @@ import { isLocalFile, localFileBlob, pickedScope } from './local-file-store.ts';
 import type { ChatTarget } from './chat-target.ts';
 import { checkAuthor, localAuthor } from './draft-author.ts';
 import { sessionConnection, takesAnySize } from './session.ts';
-import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled } from './file-link.ts';
+import { FileTooLarge, GIVE_UP_MS, overLimit, PIECES, piecesOverLink, readOverLink, settled, sharedReads } from './file-link.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { SILENT, within } from '../pwa/kept-file-rows.ts';
@@ -170,8 +170,7 @@ async function readBlob(fileId: string, max: number, progress: (ratio: number) =
   return new Blob([bytes], { type: mime });
 }
 
-/** The reads over a phone's link that run now, by file and limit: a chat that draws a picture while its line fetches it asks once. `hear`: who waits for it, and whether they still do. */
-const reads = new Map<string, { blob: Promise<Blob>; hear: Map<(ratio: number) => void, () => boolean> }>();
+const readOnce = sharedReads(keepFile);
 
 /**
  * A stored file's bytes: in a phone app from the phone when it holds them (whatever their size: they cost nothing there),
@@ -183,29 +182,12 @@ export async function readStored(fileId: string, max: number, progress: (ratio: 
   if (isLocalFile(fileId)) return pickedBlob(fileId);
   if (!onPhoneLink()) return readBlob(fileId, max, progress);
   let slow: Blob | undefined;
-  let came: (blob: Blob) => void = () => undefined;
+  let came!: (blob: Blob) => void;
   const late = new Promise<Blob>((resolve) => { came = resolve; });
-  const held = await keptFile(fileId, (blob) => { slow = blob; came(blob); });
+  const held = (await keptFile(fileId, (blob) => { slow = blob; came(blob); })) ?? slow;
   if (held) return held;
   if (over()) throw new LoadStopped();
-  const key = `${fileId}:${max}`;
-  let running = reads.get(key);
-  if (!running) {
-    const hear = new Map([[progress, over]]);
-    const end = () => { if (reads.get(key)?.hear === hear) reads.delete(key); };
-    const enough = () => {
-      if (slow !== undefined) return true;
-      if (![...hear.values()].every((gone) => gone())) return false;
-      end(); // whoever asks from now on starts a read of their own
-      return true;
-    };
-    const linked = readBlob(fileId, max, (ratio) => { for (const one of hear.keys()) one(ratio); }, enough);
-    running = { hear, blob: Promise.race([late, linked]).finally(end) };
-    reads.set(key, running);
-    running.blob.then((blob) => keepFile(fileId, blob), () => undefined);
-  }
-  running.hear.set(progress, over);
-  return running.blob;
+  return readOnce(fileId, max, progress, over, late);
 }
 
 const KEPT_PIECE = 1024 * 1024;
