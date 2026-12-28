@@ -31,7 +31,7 @@ interface Options {
   commOnly?: boolean;
 }
 
-async function rig({ worker = [ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
+async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnly = false }: Options = {}) {
   const phone = new PretendPhone(AUTARK, { pkg: 'com.teydralab.autark', title: 'Autark' });
   const driver = driverOf(phone, { Mail: () => phone.show(INBOX, { pkg: 'com.mail', title: 'Inbox', window: 9 }) });
   const order: string[] = [];
@@ -77,7 +77,7 @@ async function rig({ worker = [ANSWER], refuses, use = 'on', commOnly = false }:
 }
 
 test('Autark steps aside, Moonwalk works the phone, and the answer stands in the list, the bubble and one notice of this phone', async () => {
-  const r = await rig({ worker: ['a "Mail"', ANSWER] });
+  const r = await rig({ worker: ['u "Mail"', ANSWER] });
   const done = r.start(`  ${JOB} `);
   const [running] = r.live.state().jobs;
   assert.deepEqual([running!.job, running!.phone, running!.device, running!.agentId, running!.tab], [JOB, MINE.name, MINE.id, undefined, undefined]);
@@ -85,7 +85,7 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.deepEqual(r.order.slice(0, 2), ['look Autark', 'key home'], 'one look while Autark is in front, then the home screen');
   assert.deepEqual(r.driver.opened, ['Mail']);
   const end = r.end()!;
-  assert.deepEqual([end.kind, end.text, end.quote, end.yours], ['answer', 'Yes, Anna asks about lunch. [masked]', 'Lunch at noon?', undefined]);
+  assert.deepEqual([end.kind, end.text, end.quote, end.yours], ['answer', 'Yes, Anna asks about lunch. [masked]', '[Anna Berger] | Lunch at noon?', undefined]);
   assert.equal(r.lines.at(-1), 'Moonwalk: Yes, Anna asks about lunch. [masked]');
   assert.deepEqual(r.notices(), [{
     kind: 'done', title: 'Moonwalk is done', body: 'Yes, Anna asks about lunch. [masked]', route: '#/chats', tag: 'moonwalk', to: 'phone', onlyDevice: MINE.id,
@@ -110,7 +110,7 @@ const paused = (): WorkforceError => new WorkforceError('conflict', 'The person 
 
 test('✕ in the bubble is their stop, at any moment: no notice for what they just did themselves', async () => {
   for (const at of [1, 2, 3]) {
-    const r = await rig({ worker: ['a "Mail"', ANSWER], refuses: (step) => (step >= at ? ended() : undefined) });
+    const r = await rig({ worker: ['u "Mail"', ANSWER], refuses: (step) => (step >= at ? ended() : undefined) });
     await r.start();
     const end = r.end()!;
     assert.equal(end.kind, 'stopped', `step ${at}`);
@@ -121,7 +121,7 @@ test('✕ in the bubble is their stop, at any moment: no notice for what they ju
 
 test('Pause gives the phone back: the job stops, says so and can go on', async () => {
   for (const at of [1, 2, 3]) {
-    const r = await rig({ worker: ['a "Mail"', ANSWER], refuses: (step) => (step >= at ? paused() : undefined) });
+    const r = await rig({ worker: ['u "Mail"', ANSWER], refuses: (step) => (step >= at ? paused() : undefined) });
     await r.start();
     const end = r.end()!;
     assert.deepEqual([end.kind, end.text, end.yours], ['stopped', 'You paused it on the phone, so I stopped.', true], `step ${at}`);

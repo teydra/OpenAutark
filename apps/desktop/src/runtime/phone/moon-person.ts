@@ -32,8 +32,8 @@ export function startPhoneMoon(services: RuntimeServices, words: string, device:
   const list = moonLiveOf(services);
   if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
   moonWords(services, words);
-  personSeats(services);
   const screen = screenOf(services, device.id);
+  personSeats(services);
   const job = words.trim();
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
   const hand: Hand = { paused: false, ended: false };
