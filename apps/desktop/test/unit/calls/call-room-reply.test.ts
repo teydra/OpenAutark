@@ -11,6 +11,7 @@ import { offerAgent, queueAgentOffer } from '../../../src/runtime/calls/topics/a
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { callRoomReplyTools } from '../../../src/runtime/tools/builtin/call-room-reply.ts';
 import { callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
+import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { CallLiveHub } from '../../../src/shared/model/call-live.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
@@ -49,6 +50,13 @@ function fixture(t: TestContext) {
   return { services, ctx, timers, active, emit, seats, me, chat, call };
 }
 
+test('the tool named in a room offer registers at engine startup', (t) => {
+  const { services } = fixture(t);
+  const registry = new Registry({ services: () => services });
+  for (const tool of callRoomReplyTools) registry.register(tool);
+  assert.ok(registry.get('call.room_reply'));
+});
+
 test('no separate model turn: the selected local main turn alone gets one private option', (t) => {
   const { services, active, timers, emit, seats } = fixture(t);
   queueAgentOffer(services, offer, () => true, timers);
@@ -64,7 +72,7 @@ test('no separate model turn: the selected local main turn alone gets one privat
   const note = withAppNotes('main', { content: [] }, (line) => log.push(line)).content;
   assert.equal(note.length, 1);
   const text = note[0]?.type === 'text' ? note[0].text : '';
-  assert.match(text, /call\.roomReply.*"decline".*"request".*if approved.*call\.ring/);
+  assert.match(text, /call\.room_reply.*"decline".*"request".*if approved.*call\.ring/);
   assert.deepEqual(JSON.parse(text.split('\n').at(-1)!), { conversationId, callId, reason: offer.reason });
   assert.doesNotMatch(text, /private transcript/);
   assert.ok(!log.join('').includes(offer.reason));
@@ -105,7 +113,7 @@ test('no offer to a paused agent, for a replacement call or with matching off', 
 
 test('only the current local agent can reply, and never to grant access', async (t) => {
   const { ctx, seats } = fixture(t);
-  const reply = callRoomReplyTools.find((tool) => tool.name === 'call.roomReply')!;
+  const reply = callRoomReplyTools.find((tool) => tool.name === 'call.room_reply')!;
   const args = { conversationId, callId, action: 'request' };
   assert.equal(reply.localAgentOnly, true);
   for (const extra of [{ fromPc: 'remote' }, { fromCompany: 'elsewhere' }, { agent: agent('ag_two', 'Two') },

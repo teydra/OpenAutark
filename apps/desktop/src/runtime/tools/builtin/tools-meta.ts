@@ -84,7 +84,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'spaces.': 'space area branch brand private', // B-075: "company" finds companies.list – a space is an area inside one company
   'companies.': 'company firm firma profile other', // B-075: the companies on this PC; tools.call with company acts in one
   decide: 'choose choice pick option decision',
-  'call.roomReply': 'meeting room suggestion request decline invitation',
+  'call.room_reply': 'meeting room suggestion request decline invitation',
   'call.ask': 'meeting room ask question answer person',
   'call.presence': 'meeting room participants people present agents',
   'call.ring': 'call ring phone talk voice speak', // B-081

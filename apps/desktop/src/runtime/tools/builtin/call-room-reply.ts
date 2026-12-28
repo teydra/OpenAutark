@@ -8,7 +8,7 @@ import { defineTool, internal } from './util.ts';
 interface Reply { conversationId: string; callId: string; action: 'request' | 'decline' }
 
 const roomReply = defineTool<Reply>({
-  name: 'call.roomReply',
+  name: 'call.room_reply',
   description: 'Declines my private meeting suggestion or asks to enter that call. I use the two ids from the suggestion. A request waits for the room’s decision. Even when approved I have not joined: I can use call.ring with room and the same callId.',
   inputSchema: {
     type: 'object',
