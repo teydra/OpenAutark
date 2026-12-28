@@ -24,14 +24,14 @@ test('dummy DMG: only /get/mac, the checksums file and the Mac facts change; eve
     writeFileSync(dmg, bytes); // dummy bytes, lives only in this temp folder
     const sha = createHash('sha256').update(bytes).digest('hex');
     // wrong expected hash: refused, map untouched
-    assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.75', '--date', '2026-12-10', '--expect-sha256', '0'.repeat(64)], { cwd: join(dir, 'site'), stdio: 'pipe' }), /does not match/);
+    assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.76', '--date', '2026-12-10', '--expect-sha256', '0'.repeat(64)], { cwd: join(dir, 'site'), stdio: 'pipe' }), /does not match/);
     assert.equal(readFileSync(join(dir, 'site/worker/release-map.mjs'), 'utf8'), readFileSync(join(site, 'worker/release-map.mjs'), 'utf8'));
-    const out = execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.75', '--date', '2026-12-10', '--expect-sha256', sha, '--out', join(dir, 'out')], { cwd: join(dir, 'site'), encoding: 'utf8' });
+    const out = execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.76', '--date', '2026-12-10', '--expect-sha256', sha, '--out', join(dir, 'out')], { cwd: join(dir, 'site'), encoding: 'utf8' });
     const r = JSON.parse(out);
-    assert.match(r.key, /^v0\.3\.75\/notarized-[a-f0-9]{16}\.dmg$/);
+    assert.match(r.key, /^v0\.3\.76\/notarized-[a-f0-9]{16}\.dmg$/);
     // the checksum file's key follows the hash of its own text, not the DMG's: a later change to any line gives a new key
     const sumsText = Object.entries(JSON.parse(readFileSync(join(dir, 'site/src/data/release-sums.json'), 'utf8'))).map(([n, s]) => s + '  ' + n + '\n').join('');
-    assert.equal(r.sumsKey, `v0.3.75/SHA256SUMS-${createHash('sha256').update(sumsText).digest('hex').slice(0, 16)}-filename-v3.txt`);
+    assert.equal(r.sumsKey, `v0.3.76/SHA256SUMS-${createHash('sha256').update(sumsText).digest('hex').slice(0, 16)}-filename-v3.txt`);
     assert.notEqual(r.sumsKey, 'v0.3.28/SHA256SUMS-notarized-9dc3606520f97380-filename-v2.txt');
     const next = (await import(new URL('file:///' + join(dir, 'site/worker/release-map.mjs').replaceAll('\\', '/')).href)).default;
     for (const id of Object.keys(liveMap)) {
@@ -42,11 +42,11 @@ test('dummy DMG: only /get/mac, the checksums file and the Mac facts change; eve
     // only /get/mac leads to the new DMG in its own GitHub release; every other link stays, and none is the update feed or GitHub's Latest
     const to = (plan) => Object.fromEntries(fileRoutes(plan).map((route) => [route.from, route.to]));
     const [before, after] = [to(liveMap), to(next)];
-    assert.equal(after['/get/mac'], `https://github.com/teydra/OpenAutark/releases/download/v0.3.75/${r.name}`);
+    assert.equal(after['/get/mac'], `https://github.com/teydra/OpenAutark/releases/download/v0.3.76/${r.name}`);
     assert.deepEqual({ ...after, '/get/mac': before['/get/mac'] }, before);
     for (const [from, target] of Object.entries(after)) assert.ok(!/latest|\.yml/.test(from + target), from);
     // the checked copy validates, and --out holds the checksum text with the new DMG in it
-    execFileSync(process.execPath, ['--input-type=module', '-e', "import { validateRelease } from './src/release-check.mjs'; import { release } from './src/config.mjs'; import sums from './src/data/release-sums.json' with { type: 'json' }; validateRelease({ ...release.fallback, sums }); if (release.fallback.mac.version !== '0.3.75' || release.fallback.windows.version !== '0.3.75' || release.fallback.macZip.version !== '0.3.75') throw new Error('versions');"], { cwd: join(dir, 'site') });
+    execFileSync(process.execPath, ['--input-type=module', '-e', "import { validateRelease } from './src/release-check.mjs'; import { release } from './src/config.mjs'; import sums from './src/data/release-sums.json' with { type: 'json' }; validateRelease({ ...release.fallback, sums }); if (release.fallback.mac.version !== '0.3.76' || release.fallback.windows.version !== '0.3.76' || release.fallback.macZip.version !== '0.3.76') throw new Error('versions');"], { cwd: join(dir, 'site') });
     assert.equal(readFileSync(join(dir, 'out/SHA256SUMS.txt'), 'utf8'), sumsText);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -55,7 +55,7 @@ test('the script refuses a placeholder-sized file and bad input', () => {
   const dir = copy();
   try {
     const tiny = join(dir, 'tiny.dmg'); writeFileSync(tiny, 'placeholder');
-    assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', tiny, '--version', '0.3.75', '--date', '2026-12-10'], { cwd: join(dir, 'site'), stdio: 'pipe' }), /placeholder/);
+    assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', tiny, '--version', '0.3.76', '--date', '2026-12-10'], { cwd: join(dir, 'site'), stdio: 'pipe' }), /placeholder/);
     assert.throws(() => execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', tiny, '--version', 'x', '--date', '2026-12-05'], { cwd: join(dir, 'site'), stdio: 'pipe' }));
     assert.equal(readFileSync(join(dir, 'site/worker/release-map.mjs'), 'utf8'), readFileSync(join(site, 'worker/release-map.mjs'), 'utf8'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
