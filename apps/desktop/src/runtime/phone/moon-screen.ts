@@ -1,50 +1,14 @@
 // A phone's screen as Moonwalk reads it: the rows of Android's accessibility tree become the same short numbered lines
 // as a web page does (runtime/browser/moon-eyes.ts), so one loop, one guard and one language work both.
-// Owns: which rows are things, their names, kinds and states, what stands in one line, and the point a touch goes to.
-// Never: asks a phone (moon-run.ts), gives out numbers (shared/model/moon-look.ts), judges a press (moonwalk/guard.ts with the
-// phone's own words in moon-guard.ts; here the guard only gets all that the screen says about a thing).
+// Owns: which rows are things, their names, kinds and states, and what stands in one line.
+// Never: asks a phone (moon-run.ts), finds the point of a touch (moon-touch.ts), gives out numbers (shared/model/moon-look.ts),
+// judges a press (moonwalk/guard.ts with the phone's own words in moon-guard.ts; here the guard only gets all that the screen
+// says about a thing).
 import { createHash } from 'node:crypto';
 import type { EyesItem, EyesRead } from '../../shared/model/moon-look.ts';
 import type { Floor } from '../moonwalk/guard.ts';
 import { enterFloor, held, isMessage, isSecret, isSecretId, pressFloor, RISKY, said, type PhoneThing } from './moon-guard.ts';
-import type { PhoneNode } from './uiautomator.ts';
-
-/** A row of the step `moon`: that of `ui_tree`, plus what only a worker without eyes needs to know. */
-export interface MoonNode extends PhoneNode {
-  /** It takes text. */
-  edit?: boolean;
-  /** Text of several lines: only there a line break is one. */
-  lines?: boolean;
-  /** What stands in the field while it is empty. */
-  hint?: string;
-  /** A secret field that holds something; what it holds never leaves the phone. */
-  filled?: boolean;
-  heading?: boolean;
-  /** This list goes on below, or above. */
-  down?: boolean;
-  up?: boolean;
-}
-
-/** Something over the app. A small window of the app itself (the suggestions under a field) is read too: its rows start at `from`,
- *  and it covers only the ones before. */
-export interface Cover { bounds: [number, number, number, number]; name: string; from?: number }
-
-export interface MoonScreen {
-  /** The app's number of this reading. */
-  id?: number;
-  nodes: MoonNode[];
-  pkg: string;
-  title: string;
-  /** Android's number of the window in front: another one is another place, also in the same app. */
-  window: number;
-  width: number;
-  height: number;
-  /** A dialog or a menu stands in front of the app. */
-  front?: boolean;
-  /** What lies over the app: the keyboard, the bars of the system, a small window of its own. A touch there never reaches the app. */
-  covers?: Cover[];
-  locked?: boolean;
-}
+import { area, listOf, type Box, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
 export interface ScreenRead {
   read: EyesRead;
@@ -55,7 +19,6 @@ export interface ScreenRead {
 }
 
 type Kind = 'press' | 'field' | 'box' | 'pick';
-type Box = [number, number, number, number];
 interface Piece { box: Box; parts: (string | number)[] }
 /** Words on the screen, and the row they stand in. */
 interface Words { row: number; box: Box; text: string }
@@ -81,7 +44,6 @@ const TICKS = /(?:CheckBox|RadioButton|CheckedTextView|Chip)$/;
 const BESIDE_MAX = 8;
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-const area = ([l, t, r, b]: Box): number => Math.max(0, r - l) * Math.max(0, b - t);
 /** Text and description of one thing: the longer one when it says the other too, else both. "OK" can be described as "Buy now". */
 function both(text = '', desc = ''): string {
   if (!text || !desc) return text || desc;
@@ -97,59 +59,6 @@ export function idWords(id: string | undefined): string {
 
 /** What a touch at this row does by itself. A box that only shows its state belongs to the row around it. */
 const touchable = (node: MoonNode): boolean => !!(node.clickable || node.edit || node.checkable);
-
-/** The row a touch at this point reaches: the last one drawn there that takes a touch. The app asks the same again (MoonScreen.java). */
-export function touched(nodes: readonly MoonNode[], x: number, y: number): number {
-  let hit = -1;
-  nodes.forEach((node, i) => {
-    const b = node.bounds;
-    if (b && (node.clickable || node.edit) && x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) hit = i;
-  });
-  return hit;
-}
-
-/** What lies over the app at this point for a touch meant for `row`. The app asks the same again (MoonScreen.java). */
-export function coverAt(screen: MoonScreen, x: number, y: number, row: number): string | undefined {
-  return screen.covers?.find(({ bounds: b, from }) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3] && (from === undefined || row < from))?.name;
-}
-
-/** The middle of what shows of this row. */
-export function middleOf(screen: MoonScreen, row: number): { x: number; y: number } | null {
-  const box = shown(screen, row);
-  return box && { x: Math.floor((box[0] + box[2]) / 2), y: Math.floor((box[1] + box[3]) / 2) };
-}
-
-function shown(screen: MoonScreen, row: number): Box | null {
-  const bounds = screen.nodes[row]?.bounds;
-  if (!bounds) return null;
-  const box: Box = [Math.max(0, bounds[0]), Math.max(0, bounds[1]), Math.min(screen.width, bounds[2]), Math.min(screen.height, bounds[3])];
-  return area(box) ? box : null;
-}
-
-/** A point of this row that really reaches it: its middle, else one beside what lies over it. Null: it is covered. */
-export function pointOf(screen: MoonScreen, row: number): { x: number; y: number } | null {
-  const box = shown(screen, row);
-  if (!box) return null;
-  for (const [across, down] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.5], [0.9, 0.5]] as const) {
-    const x = Math.floor(box[0] + (box[2] - box[0]) * across);
-    const y = Math.floor(box[1] + (box[3] - box[1]) * down);
-    if (touched(screen.nodes, x, y) === row && coverAt(screen, x, y, row) === undefined) return { x, y };
-  }
-  return null;
-}
-
-/** The nearest list around a row that can go on in this direction, else the largest one on the screen. */
-export function listOf(screen: MoonScreen, row: number | null, back: boolean): number {
-  const { nodes } = screen;
-  const goes = (i: number): boolean => !!(back ? nodes[i]?.up : nodes[i]?.down);
-  for (let i = row ?? -1; i >= 0; i = nodes[i]?.parent ?? -1) if (goes(i)) return i;
-  if (row !== null) return -1;
-  let best = -1;
-  nodes.forEach((node, i) => {
-    if (goes(i) && node.bounds && (best < 0 || area(node.bounds) > area(nodes[best]?.bounds ?? [0, 0, 0, 0]))) best = i;
-  });
-  return best;
-}
 
 class Reader {
   private readonly nodes: MoonNode[];

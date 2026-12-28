@@ -11,7 +11,8 @@ import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { APP } from '../browser/moon-page.ts';
 import { safeNode } from './app-driver.ts';
 import { BREAKS, held, said } from './moon-guard.ts';
-import { coverAt, listOf, middleOf, pointOf, readScreen, type MoonNode, type MoonScreen, type ScreenRead } from './moon-screen.ts';
+import { readScreen, type ScreenRead } from './moon-screen.ts';
+import { coverAt, listOf, middleOf, pointOf, type MoonNode, type MoonScreen } from './moon-touch.ts';
 
 /** One step `moon` for the app. `seen` and `row` name a reading the app still holds, so the thing itself never travels back. */
 export interface MoonPhoneStep {

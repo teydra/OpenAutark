@@ -1,5 +1,5 @@
 {
-  "about": "Which row a touch at a point reaches, and what lies over it there. Both copies of the rule are held to it: apps/desktop/src/runtime/phone/moon-screen.ts and apps/android MoonScreen.java.",
+  "about": "Which row a touch at a point reaches, and what lies over it there. Both copies of the rule are held to it: apps/desktop/src/runtime/phone/moon-touch.ts and apps/android MoonScreen.java.",
   "cases": [
     {
       "name": "a button in a card",

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { agreed, enterFloor, held, isMessage, isSecret, isSecretId, pressFloor, said, type PhoneThing } from '../../../src/runtime/phone/moon-guard.ts';
-import type { MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import type { MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 import { cleanupB055 } from '../browser/b055-fakes.ts';
 import { button, field, icon, made, ROOT, words, work } from './moon-job.ts';
 import type { Row } from './pretend-phone.ts';

@@ -3,7 +3,7 @@
 // A red case is a finding, a red "control" says that the test itself is wrong. Never: a real phone, model, app or account.
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import type { MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import type { MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 import { cleanupB055 } from '../browser/b055-fakes.ts';
 import { button, field, icon, made, ROOT, words, work, type Aim } from './moon-job.ts';
 import type { Row } from './pretend-phone.ts';

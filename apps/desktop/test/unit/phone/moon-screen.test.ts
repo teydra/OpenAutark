@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { coverAt, idWords, listOf, pointOf, readScreen, touched, type Cover, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import { idWords, readScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import { coverAt, listOf, pointOf, touched, type Cover, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 
 type Row = Partial<MoonNode> & { in?: number };
 const screen = (rows: Row[], more: Partial<MoonScreen> = {}): MoonScreen => ({

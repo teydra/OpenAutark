@@ -1,7 +1,7 @@
 // One Moonwalk job on a pretend phone, from the worker's line to the touch, while both checks answer "harmless": what stays
 // unpressed was held by the guard alone. Never: a real phone, model, app or account.
 import assert from 'node:assert/strict';
-import type { MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import type { MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 import { workPhoneMoon, type PhoneMoonWork } from '../../../src/runtime/phone/moon-work.ts';
 import { entered } from '../models/harness.ts';
 import { answered, company, noPause, provider, type Sent } from '../moonwalk/ask-company.ts';

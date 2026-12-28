@@ -1,7 +1,7 @@
 // A pretend phone for Moonwalk's tests: it answers the step `moon` by the rules the Autark app follows on a real one
 // (apps/android MoonScreen.java and UseService.java): the thing named has to be the same and still there, right before the touch.
 import type { MoonPhoneStep } from '../../../src/runtime/phone/moon-run.ts';
-import { coverAt, touched, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-screen.ts';
+import { coverAt, touched, type MoonNode, type MoonScreen } from '../../../src/runtime/phone/moon-touch.ts';
 
 export type Row = Partial<MoonNode> & { in?: number };
 
