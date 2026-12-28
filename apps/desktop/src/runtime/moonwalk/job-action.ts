@@ -12,6 +12,7 @@ import type { MoonCommand } from './types.ts';
 import { address } from './words.ts';
 import type { MoonLine } from './words.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { quote } from '../../shared/model/moon-look.ts';
 import { bareName, isSendName } from '../../shared/model/moon-permit.ts';
 import type { JobState } from './job-state.ts';
 
@@ -257,9 +258,6 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
 
 /** The user name of a login: everybody may read it. Every other value belongs into a password field. */
 const isUser = (ref: string): boolean => /\.user$/.test(ref);
-
-/** Words of the page or of the worker, in marks they cannot end themselves: nothing in them reads as a step that was done. */
-const quote = (words = ''): string => `"${words.replace(/["“”„]/g, '\'').replace(/\s+/g, ' ').trim()}"`;
 
 /** What was done, in words for the agent. */
 function didOf(c: MoonLine, label: string, onto: string): string {

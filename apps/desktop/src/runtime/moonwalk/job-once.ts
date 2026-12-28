@@ -10,6 +10,7 @@ import { Stopped } from './job-state.ts';
 import type { JobState } from './job-state.ts';
 import { readable } from './job-text.ts';
 import type { MoonLine } from './words.ts';
+import { quote } from '../../shared/model/moon-look.ts';
 import { bareName, TIME_OVER } from '../../shared/model/moon-permit.ts';
 
 const ends = (error: unknown): boolean => error instanceof MoonRefused || error instanceof Stopped;
@@ -20,9 +21,11 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   const permit = walk.send;
   if (!permit) return walk.leave(c, press);
   walk.send = null; // spent before it goes: neither an error nor a later line can use it again
-  const no = (why: string): Promise<void> => {
+  walk.unpressed = permit.button; // a stop or an error up to the press says so in the report
+  const no = async (why: string): Promise<void> => {
     walk.held += 1;
-    return walk.leave(c, press, why);
+    await walk.leave(c, press, why);
+    walk.unpressed = null; // the end itself names it now
   };
   const same = page.order.filter((m) => page.kinds[m] !== 'field' && bareName(nameOnly(page, m)) === bareName(permit.button));
   const n = c.do === 'press' ? c.n : c.do === 'key' && same.length === 1 ? same[0] : undefined;
@@ -30,22 +33,24 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
 
   const before = new Set(walk.at.last.lines);
   let lost = '';
+  let why: string | null = null;
   walk.alive();
   if (walk.late()) return no(TIME_OVER); // the answers it waited for may have used it up
   try {
-    const why = await page.do({ do: 'press', n, permit, within: walk.rest() });
-    if (why) return no(why);
+    why = await page.do({ do: 'press', n, permit, within: walk.rest() });
   } catch (error) {
     if (ends(error)) throw error;
     lost = error instanceof Error ? error.message : String(error);
   }
+  if (why) return no(why);
+  walk.unpressed = null;
   walk.acted += 1;
-  walk.did.push(`pressed "${permit.button}" once${lost ? ', though it is not certain that the page received it' : ''}`);
+  walk.did.push(`pressed ${quote(permit.button)} once${lost ? ', though it is not certain that the page received it' : ''}`);
 
   const pressed = (said: string[]): void => {
     walk.end = {
       end: 'pressed', fixed: true, button: permit.button, said,
-      answer: `"${permit.button}" was pressed once${lost ? `, but it is not certain that the page received it (${lost.slice(0, 160)})` : ''}. `
+      answer: `${quote(permit.button)} was pressed once${lost ? `, but it is not certain that the page received it (${lost.slice(0, 160)})` : ''}. `
         + 'Nobody has checked whether it worked. Take a fresh snapshot, and do not press it again before you know.',
     };
   };

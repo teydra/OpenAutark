@@ -69,7 +69,7 @@ test('one job in this chat on the chosen tab; the model and the report get no pr
   assert.doesNotMatch(JSON.stringify(mock.sent[0]!.body), /test-marker/);
   assert.match(JSON.stringify(mock.sent[0]!.body), /3 orders are open/);
   assert.match(textOf(out), /Worker said: "Three orders\. \[masked\]"/);
-  assert.match(textOf(out), /Cited text: 3 orders are open/);
+  assert.match(textOf(out), /Cited text: "3 orders are open"/);
   assert.doesNotMatch(JSON.stringify(out), /test-marker|messages|key-of-/);
   const info = out.structured as { end: string; ms: number; dollars: number; calls: number };
   assert.equal(info.end, 'answer');
@@ -222,6 +222,7 @@ test('a refused app gate also stops the allowed press', async () => {
   assert.deepEqual(inputs, ['type']);
   assert.equal((out.structured as { end: string }).end, 'stopped');
   assert.match(textOf(out), /STOPPED: Declined\./);
+  assert.match(textOf(out), /"Send" was not pressed: the job ended before it\./);
 });
 
 test('the press an agent allows is named before it runs, and holds no secret', async () => {

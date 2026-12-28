@@ -15,6 +15,7 @@ import type { LoginsOf } from './logins.ts';
 import type { MoonAsk, MoonBill, MoonCommand, MoonLogins, MoonPage } from './types.ts';
 import { bare, web } from './words.ts';
 import type { MoonLine } from './words.ts';
+import { quote } from '../../shared/model/moon-look.ts';
 import type { MoonPermit } from '../../shared/model/moon-permit.ts';
 
 export interface MoonJob {
@@ -51,6 +52,8 @@ export class JobState {
   readonly logins: MoonLogins | null;
   /** The allowed final press, until it is used: job-once.ts takes it before the press goes. */
   send: MoonPermit | null;
+  /** The button whose permission is spent although its press did not go. */
+  unpressed: string | null = null;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -271,7 +274,7 @@ export class JobState {
     const { page, at } = this;
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
-    const says = `I left "${nameOf(page, n)}" unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
+    const says = `I left ${quote(nameOf(page, n))} unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: says, claim };
   }
 
@@ -279,8 +282,8 @@ export class JobState {
   async leave(c: MoonLine, press: Press, why = ''): Promise<void> {
     const n = /^(?:press|double)$/.test(c.do) ? c.n : undefined;
     const button = String(press.press.button);
-    const question = this.page.ask ? ` of the question "${this.page.dialog?.text ?? ''}"` : '';
-    const label = n === undefined ? `"${button}" (${String(press.press.kind)})` : `"${nameOf(this.page, n)}"${question}`;
+    const question = this.page.ask ? ` of the question ${quote(this.page.dialog?.text)}` : '';
+    const label = n === undefined ? `${quote(button)} (${String(press.press.kind)})` : `${quote(nameOf(this.page, n))}${question}`;
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
@@ -295,7 +298,7 @@ export class JobState {
     const action = n === undefined ? 'do' : 'press';
     this.end = {
       end: 'stopped', fixed: true, ...(n === undefined ? {} : { ref: n }),
-      answer: `I did not ${action} "${label}": ${why}. Take a fresh snapshot before acting.`,
+      answer: `I did not ${action} ${quote(label)}: ${why}. Take a fresh snapshot before acting.`,
     };
   }
 

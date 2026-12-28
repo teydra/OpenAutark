@@ -34,7 +34,7 @@ point(6, 'over its limit is not done even when the press went through', letter()
   (r) => count(r, press) === 1 && r.end === 'limit' && report(r).startsWith('NOT FINISHED:'));
 control('an answer keeps the worker\'s words apart from what the page shows', letter(), ['100', '= "It is open." "Three lines more."'], open,
   (r) => count(r, press) === 1 && r.end === 'answer' && report(r).startsWith('ANSWER (no final action confirmed): check the tab')
-    && report(r).includes('\nWorker said: "It is open."\nCited text: Three lines more.'));
+    && report(r).includes('\nWorker said: "It is open."\nCited text: "Three lines more."'));
 control('what was not ordered stays out of what was done', letter(), ['100', '101', end], { ...open, check: ['harmless', 'final no'] },
   (r) => count(r, press) === 1 && !r.did.some((x) => x.includes('Delete')) && /Not pressed: "Delete"/.test(report(r)));
 point(6, 'a broken job counts the work and both looks on the bill and is not done', letter(), ['100', ...broken()], open,

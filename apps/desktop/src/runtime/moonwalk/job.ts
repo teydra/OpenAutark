@@ -274,6 +274,7 @@ class Walk extends JobState {
       where = await this.wait(page.find(end.shown.replace(/[[\]|]/g, ' ').trim())).catch(() => null);
     }
     const safe = (x: string): string => page.safe(x);
+    const unused = this.send?.button ?? this.unpressed;
     return {
       ...end,
       answer: safe(end.answer),
@@ -295,7 +296,7 @@ class Walk extends JobState {
       checkMs: Math.round(looks.checkMs),
       early: { ...looks.early, saved: Math.round(looks.early.saved) },
       held: this.held,
-      ...(this.send ? { unused: safe(this.send.button) } : {}),
+      ...(unused ? { unused: safe(unused) } : {}),
       bill: paid,
       messages: this.messages,
     };

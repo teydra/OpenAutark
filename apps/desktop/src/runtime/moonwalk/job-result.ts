@@ -2,6 +2,7 @@
 // Owns: the shape of a result and its words. Never: runs a job (job.ts).
 
 import type { MoonBill } from './types.ts';
+import { quote } from '../../shared/model/moon-look.ts';
 
 /**
  * answer = the worker returned an answer, not confirmation of a final action; pressed = the one press the agent allowed went
@@ -51,7 +52,7 @@ export interface MoonResult extends MoonEnd {
   early: { begun: number; hits: number; saved: number };
   /** Presses that were held back. */
   held: number;
-  /** The button whose one permission the job never came to use. */
+  /** The button whose one permission led to no press: the job never came to it, or ended right before it. */
   unused?: string;
   bill: MoonBill[];
   messages: { role: 'user' | 'assistant'; content: string }[];
@@ -70,11 +71,11 @@ export function report(r: MoonResult): string {
   return [
     r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
     claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
-    r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
-    r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
+    r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
+    r.said?.length ? `The page then said: ${r.said.map(quote).join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
-    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
-    r.unused ? `"${r.unused}" was not pressed: the job ended before it.` : '',
+    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${quote(x.name)} (${x.why})`).join('; ')}` : '',
+    r.unused ? `${quote(r.unused)} was not pressed: the job ended before it.` : '',
     `The tab stands at ${r.url}`,
   ].filter(Boolean).map(flat).join('\n');
 }

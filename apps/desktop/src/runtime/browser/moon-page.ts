@@ -17,6 +17,7 @@ import type { MoonGate } from './moon-gate.ts';
 
 /** So long the look that came with settle or go stands for the next one, when nothing was asked of the tab since. */
 const SAME_LOOK_MS = 200;
+const OVER = 'this Moonwalk job is over';
 /** After these the thing itself has the focus. */
 const FOCUSES: ReadonlySet<MoonCommand['do']> = new Set(['press', 'type', 'add', 'change', 'secret']);
 
@@ -60,6 +61,8 @@ export class MoonTabPage implements MoonPage {
   /** The look the fields above come from; the tab's side refuses numbers of an older one. */
   private seen = 0;
   private next: { view: MoonView; at: number } | null = null;
+  /** When that look came in. The tab's side counts the time of the one allowed press from the same look. */
+  private seenAt = 0;
   private closing?: Promise<void>;
   private readonly stop = (): void => { void this.close(); };
 
@@ -86,8 +89,9 @@ export class MoonTabPage implements MoonPage {
   }
 
   async look(): Promise<MoonLook> {
-    const ready = this.next;
-    const view = ready && this.now() - ready.at <= SAME_LOOK_MS ? ready.view : (await this.call({ op: 'look' })).view;
+    const kept = this.next && this.now() - this.next.at <= SAME_LOOK_MS ? this.next : null;
+    const view = kept ? kept.view : (await this.call({ op: 'look' })).view;
+    this.seenAt = kept ? kept.at : this.now();
     this.next = null;
     if (!view) throw new Error('the tab gave no look');
     this.fill(view);
@@ -119,10 +123,21 @@ export class MoonTabPage implements MoonPage {
     const closed = leads && this.options.refuse?.(leads);
     if (closed) return closed;
     const from = this.now();
-    const expect = await this.allowed(command); // it may wait for the person's answer
+    let expect: string | ExpectedTarget | undefined;
+    try {
+      expect = await this.allowed(command); // it may wait for the person's answer
+      if (this.closing) throw new Error(OVER);
+    } catch (error) {
+      if (!command.permit || error instanceof MoonRefused) throw error;
+      return error instanceof Error ? error.message : String(error); // nothing was handed over yet: this press did not go
+    }
     if (typeof expect === 'string') return expect;
-    if (step.within !== undefined) step.within -= this.now() - from;
-    if (step.within !== undefined && step.within <= 0) return TIME_OVER;
+    if (step.within !== undefined) {
+      const now = this.now();
+      const left = step.within - (now - from);
+      if (left <= 0) return TIME_OVER;
+      step.within = left + (now - this.seenAt); // from the look on, so no wait on the way there makes it longer
+    }
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
     const why = (await this.call({ op: 'do', step, seen: this.seen, ...(expect ? { expect } : {}) })).why ?? null;
     const { n } = command;
@@ -177,7 +192,7 @@ export class MoonTabPage implements MoonPage {
   // ---- what came back ----
 
   private async call(call: MoonCall): Promise<MoonAnswer> {
-    if (this.closing) throw new Error('this Moonwalk job is over');
+    if (this.closing) throw new Error(OVER);
     if (call.op !== 'look') this.next = null;
     return this.run(call);
   }

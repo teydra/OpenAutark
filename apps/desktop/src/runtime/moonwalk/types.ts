@@ -44,7 +44,7 @@ export interface MoonPage {
   binding?: { route: string; values: string } | undefined;
   /** The page as text; the same thing keeps its number on every page. It fills the fields below. */
   look(): Promise<MoonLook>;
-  /** One command. null: done; else one line that says why not. */
+  /** One command. null: done; else one line that says why not. With `permit` a line means that the press did not go, an error that nobody knows. */
   do(command: MoonCommand): Promise<string | null>;
   /** Waits until the page answered the last command and stands still. Whether anything changed. */
   settle(): Promise<boolean>;

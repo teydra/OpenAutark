@@ -162,6 +162,7 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
           result.end = 'stopped';
           result.claim = undefined;
           result.answer = 'The job was stopped. An interrupted step may have reached the page. Check the tab before retrying.';
+          result.unused ??= args.send?.button; // the one allowed press ends the job, so it did not go
         }
         const { end, ms, calls, checks } = result;
         const { costUsd: dollars = 0, basis } = combineCosts(prices);

@@ -5,7 +5,7 @@
 
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
-import { deep, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
+import { deep, quote, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
 import { TIME_OVER, type MoonPermit } from './moon-permit.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
@@ -40,13 +40,24 @@ export class MoonHands {
   /** One command. null: it was done; else one line that says why not. `seen`: the look its numbers come from. */
   async do(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
-    this.until = step.within === undefined ? Infinity : tab.clock.now() + step.within;
+    this.until = step.within === undefined ? Infinity : tab.lookedAt + step.within;
+    pointer.sent = false;
+    try {
+      return await this.go(step, seen, expect);
+    } catch (error) {
+      // Nothing of the one allowed press reached the page yet, so it is certain that it did not go: a reason, no error.
+      if (step.permit && !pointer.sent && !(error instanceof MoonBusy)) return error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  }
+
+  private async go(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
+    const { tab, pointer } = this;
     if (tab.moving) await tab.moving;
     if (await this.yields()) return USED;
     if (!tab.current) return SWITCHED;
     if (!tab.dialog) await tab.catchFiles(true);
     tab.chooser = null;
-    pointer.sent = false;
     try {
       if (seen !== tab.looks.id) throw new Refused('the page changed: look again before continuing');
       if (tab.dialog || tab.looks.ask) return step.permit ? OPENED : await this.answer(step);
@@ -118,7 +129,7 @@ export class MoonHands {
     if (!expect) return;
     const read = await this.read(element);
     if (sameTarget(expect, read)) return;
-    const told = (it: { role?: string; name?: string } | null): string => (it ? `"${`${it.role ?? ''} ${it.name ?? ''}`.trim()}"` : 'nothing');
+    const told = (it: { role?: string; name?: string } | null): string => (it ? quote(`${it.role ?? ''} ${it.name ?? ''}`) : 'nothing');
     throw new Refused(`this is not what was agreed to any more (it was ${told(expect)}, it is ${told(read)}), so nothing was done: look at it again`);
   }
 
@@ -133,7 +144,7 @@ export class MoonHands {
       await this.agree(`__moon.el(${thing.i})`, expect);
       const now = await this.at(n);
       if (now.x === spot.x && now.y === spot.y) return now; // even one pixel away may hit the button beside it
-      if (round === 2) throw new Refused(`${thing.n} "${thing.what}" does not stand still, so nothing was pressed`);
+      if (round === 2) throw new Refused(`${thing.n} ${quote(thing.what)} does not stand still, so nothing was pressed`);
       spot = now;
     }
   }

@@ -26,7 +26,7 @@ export interface MoonStep {
   file?: string;
   /** press: the one final press the agent allowed. The page has to show exactly this right before it, else nothing is pressed. */
   permit?: MoonPermit;
-  /** With `permit`: the press goes only within so many milliseconds from here. */
+  /** With `permit`: the press goes only within so many milliseconds from the look its number comes from. */
   within?: number;
 }
 

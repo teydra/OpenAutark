@@ -281,9 +281,13 @@ export class MoonTab {
   }
 
   // ---- seeing and opening ----
+  /** When the look whose numbers count now was begun. The time of the one allowed press counts from there. */
+  lookedAt = 0;
+
   async look(): Promise<MoonView> {
     for (;;) {
       if (this.moving) await this.moving;
+      const at = this.clock.now();
       const world = this.world;
       let read: EyesRead | null = null;
       if (!this.dialog) {
@@ -292,6 +296,7 @@ export class MoonTab {
       if (!read && !this.dialog) continue; // the dialog closed while I looked
       if (this.moving || (read && world !== this.world)) continue;
       this.seen = this.here;
+      this.lookedAt = at;
       this.seenDialog = read ? null : this.dialog;
       return this.looks.view(read, this.seenDialog, this.seat.hidden, { pending: this.pending, held: this.seat.held?.() });
     }

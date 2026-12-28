@@ -10,7 +10,8 @@ export interface MoonPermit {
   toField?: string;
   /** Everything else that is filled in, whole; a ticked box holds "on". Without a name exactly one field may hold that text. */
   fields: { name?: string; text: string }[];
-  /** What else the form may show or hold, each whole: a sentence that stands there, or the name of a hidden field. */
+  /** What else the form may show or hold, each whole: a sentence that stands there, or the name of a hidden field. The agent has
+   *  read it and accepts it; the words below are only a net under that, for money and for what no message does. */
   also?: string[];
 }
 
@@ -21,7 +22,14 @@ export const KEYS = /[\s(]+(?:(?:ctrl|strg|cmd|command|alt|shift|umschalt|enter|
 /** "Submit" is none of them: it closes an order or an account as well as a letter, and its name does not say which. */
 export const SENDS = /^(?:send(?: (?:it|now|message|e-?mail|mail|reply|text|sms|request|inquiry|enquiry|feedback|form))?|(?:(?:nachricht|e-?mail|mail|antwort|anfrage|feedback|formular|sms|jetzt) )?(?:ab)?(?:senden|schicken))$/i;
 /** Words for something else than a message. Where a form says one of them, its "Send" stays with the agent. */
-export const OTHER = /(?<![a-zäöüß])(?:delet(?:e|ion)|eras(?:e|ure)|remov(?:e|al)|cancel(?:lation)?|unsubscribe|terminat(?:e|ion)|(?:close|deactivate) (?:my |your |the )?account|publish|post publicly|public (?:reviews?|comments?|posts?)|pay|payments?|buy|purchase|checkout|(?:place|confirm) (?:my |your |the |an )?order|order now|transfer|donat(?:e|ion)|withdraw|(?:log|sign)[ _-]?(?:out|off)|(?:konto |account )?löschen|löschung|loeschen|entfernen|kündigen|kündigung|kuendigen|kuendigung|storn(?:o|ieren|ierung)|widerruf(?:en)?|abbestellen|veröffentlichen|veroeffentlichen|(?:be)?zahlen|zahlung|(?:zahlungs|kosten)pflichtig|(?:ein)?kaufen|kauf|kasse|bestellen|überweisen|überweisung|ueberweisen|ueberweisung|spenden?|abmelden|ausloggen|deduct(?:ed|s)?|charge[ds]|fees?|costs?|guthaben|belastet|abgebucht|abbuchung|geb(?:ü|ue)hr(?:en)?|kostet|publicly|visible to (?:everyone|everybody|anyone|all|the public)|(?:everyone|everybody|anyone) (?:can|will|may) (?:see|read)|für (?:alle|jeden) sichtbar|öffentlich(?:e[rn]? (?:kommentare?|beitr[aä]ge?|bewertung(?:en)?))?|oeffentlich)(?![a-zäöüß])/i;
+export const OTHER = /(?<![a-zäöüß])(?:delet(?:e[ds]?|ing|ion)|eras(?:e[ds]?|ing|ure)|remov(?:e[ds]?|ing|al)|cancel(?:s|l?ed|l?ing|lation)?|unsubscribe[ds]?|terminat(?:e[ds]?|ion)|(?:close|deactivate)s? (?:my |your |the )?account|publish(?:e[ds]|ing)?|post publicly|public (?:reviews?|comments?|posts?)|pay|payments?|buy|purchase|checkout|(?:place|confirm) (?:my |your |the |an )?order|order now|transfer|donat(?:e|ion)|withdraw|(?:log(?:s|ged|ging)?|sign(?:s|ed|ing)?)(?:[ _-]?| you | me )(?:out|off)|(?:konto |account )?(?:ge)?lösch(?:en|t)|löschung|(?:ge)?loesch(?:en|t)|entfern(?:en|t)|(?:ge)?kündig(?:en|t|ung)|(?:ge)?kuendig(?:en|t|ung)|storn(?:o|ieren|iert|ierung)|widerruf(?:en)?|abbestell(?:en|t)|ver(?:ö|oe)ffentlich(?:en|t|ung)|(?:be)?zahl(?:en|t|st)|zahlung|(?:zahlungs|kosten)pflichtig|(?:ein)?kaufen|kauf|kasse|bestellen|überweisen|überweisung|ueberweisen|ueberweisung|spenden?|abmelden|abgemeldet|abmeldung|ausloggen|ausgeloggt|deduct(?:ed|s|ions?)?|(?<!free of |no |without )charg(?:e[ds]?|ing)|fees?|costs?|guthaben|belastet|abgebucht|abbuchung|geb(?:ü|ue)hr(?:en)?|kostet|publicly|visible to (?:everyone|everybody|anyone|all|the public)|(?:everyone|everybody|anyone) (?:can|will|may) (?:see|read)|für (?:alle|jeden) sichtbar|öffentlich(?:e[rn]? (?:kommentare?|beitr[aä]ge?|bewertung(?:en)?))?|oeffentlich)(?![a-zäöüß])/i;
+
+/** Words for money and for the public that also stand in harmless addresses; in a sentence the agent names they count as well. */
+export const NOTICE = /(?<![a-zäöüß])(?:public|paid|bill(?:s|ed|ing)?|invoiced?|credits?|balance|dollars?|euros?|cents?|prices?|subscriptions?|kosten|preise?|rechnung|berechnet|bezahlt|abo)(?![a-zäöüß])/i;
+/** Words of an address that sends to more than the one who is named. A group counts only where the recipient stands in a field:
+ *  an open chat may be a group itself. */
+export const MANY = /(?<![a-zäöüß])(?:reply ?(?:to )?all|forward(?:s|ed|ing)?|broadcasts?|everyone|everybody|all ?(?:members|users|contacts|staff)|bulk|mass(?: ?mail(?:ing)?)?|weiterleit(?:en|ung)|(?:an )?allen|an alle|allen antworten|rund(?:mail|schreiben))(?![a-zäöüß])/i;
+export const GROUPS = /(?<![a-zäöüß])(?:groups?|gruppen?)(?![a-zäöüß])/i;
 
 /** Why the allowed press stayed out when an answer or a wait before it used up the job's time. */
 export const TIME_OVER = 'the time for this job was over';

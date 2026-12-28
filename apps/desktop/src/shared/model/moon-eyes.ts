@@ -80,15 +80,18 @@ export const MOON_EYES = String.raw`(() => {
     if (found === 'x') return inWindow(el) ? '(close)' : '(x)'; if (found) return ('(' + found + ')'); if (el.matches('[aria-expanded],[aria-haspopup]:not([aria-haspopup=false])')) return '(menu)';
     if (el.tagName === 'A' && /^https?:/.test(el.href) && !/^#/.test(el.getAttribute('href'))) return ('(' + clip(lastPart(el.getAttribute('href')).replace(/\s*(?:\.\w+)?\s*$/, '') || el.hostname, 30) + ')'); return '';
   };
+  /** The name a page gives to a thing for readers, whatever is drawn there. */
+  const ariaOf = (el) => { const aria = flat(el.getAttribute('aria-label')); if (aria) return aria; const by = el.getAttribute('aria-labelledby'); return by ? flat(by.split(/\s+/).map((id) => el.getRootNode().getElementById?.(id)?.textContent ?? '').join(' ')) : ''; };
   const nameOf = (el) => {
-    const aria = flat(el.getAttribute('aria-label')); if (aria) return aria;
-    const by = el.getAttribute('aria-labelledby'); if (by) { const t = flat(by.split(/\s+/).map((id) => el.getRootNode().getElementById?.(id)?.textContent ?? '').join(' ')); if (t) return t; }
+    const aria = ariaOf(el); if (aria) return aria;
     if (el.labels?.length) { const t = words(el.labels[0]); if (t) return t; }
     if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type)) return flat(el.value) || { submit: 'Submit', reset: 'Reset' }[el.type] || hint(el); if (el.tagName === 'INPUT' && el.type === 'image') return flat(el.alt) || hint(el);
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return flat(el.placeholder || el.getAttribute('aria-placeholder') || el.title || el.name || '');
     const t = words(el) || flat(el.title || el.querySelector('[aria-label]')?.getAttribute('aria-label') || el.querySelector('svg title')?.textContent || el.querySelector('[title]')?.title || el.alt || ''); return /^[×✕✖✗❌x]$/i.test(t) ? (inWindow(el) ? '(close)' : '(x)') : t || hint(el);
   };
   const BUTTONS = 'button,input[type=submit],input[type=button],input[type=image],[role=button]'; const submits = (e) => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && /^(submit|image)$/.test(e.type));
+  /** The label of a button presses that button: it is no thing of its own, or one button would stand there twice under two names. */
+  const forButton = (el) => { if (el.matches('a[href],button,input,select,textarea')) return false; for (let at = el; at; at = at.assignedSlot || at.parentElement || at.getRootNode().host) if (at.tagName === 'LABEL') return !!at.control && at.control !== el && at.control.matches(BUTTONS); return false; };
   /** Does a field with this name search? Whole words only: "Research topic", "Versuche" or "How did you find us?" are none. */
   const searchy = (s) => { const w = flat(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean); return w[0] === 'find' || (w.length === 1 && /^(?:q|query)$/.test(w[0])) || w.some((x) => /^(?:search|filter)|^such(?:e|en|begriff|feld|wort|text)|^\p{L}{3,}(?<!be|ge|ver|unter)suche$/u.test(x)); };
   const searching = (el) => { if (el.type === 'search' || el.getAttribute('role') === 'searchbox') return true; if (el.type === 'number') return false; const name = nameOf(el); return searchy(name) || ((!name || name === flat(el.name)) && coded(el)); }; const coded = (el) => el.type !== 'number' && [el.name, el.id].some(searchy); // what it is called on the page counts first: "Quantity" with name="q" is no search
@@ -163,7 +166,7 @@ export const MOON_EYES = String.raw`(() => {
       const isRow = (tag === 'TR' || el.getAttribute('role') === 'row') && !el.querySelector('table'); // a row is one line, whatever stands in its cells
       const edge = () => { if (row) gap(cell ? ' | ' : ' '); else if (block) end(); };
       edge(); if (isRow) { end(); row += 1; }
-      const k = marked.has(el) ? null : kindOf(el, style);
+      let k = marked.has(el) ? null : kindOf(el, style); if (k && forButton(el)) k = null;
       const deep = k && !k[0] && el.querySelector(inner); // a pressable card with buttons of its own: both
       if (k && !deep) thing(el, k[0], k[1], () => nameOf(el));
       else if (tag === 'IMG' || tag === 'VIDEO') { const alt = flat(el.alt ?? el.title); if (alt && !bare) put(('(picture: ' + clip(alt, 60) + ')'), el.getBoundingClientRect()); }
@@ -171,7 +174,7 @@ export const MOON_EYES = String.raw`(() => {
       else {
         if (deep) thing(el, 'open', k[1], () => clip(words(el), 60));
         if (/^H[1-4]$/.test(tag) && !bare && !row) put('# ', null);
-        const quiet = bare || (tag === 'LABEL' && !!el.control); // the label's words stand in the field's name
+        const quiet = bare || (tag === 'LABEL' && !!el.control && !(el.control.matches(BUTTONS) && nameOf(el.control) !== words(el))); // the label's words stand in the field's name
         for (const c of (el.shadowRoot ?? el).childNodes) { if (c.tagName === 'SLOT') for (const s of c.assignedNodes({ flatten: true }).length ? c.assignedNodes({ flatten: true }) : c.childNodes) walk(s, quiet); else walk(c, quiet); }
       }
       if (isRow) row -= 1; edge(); if (isRow) end();
