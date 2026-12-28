@@ -23,7 +23,7 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
-import { bindingIn, homeIn, pendingHome, userOfFolder } from '../host/home-folder.ts';
+import { bindingIn, homeIn, onlyMeant, pendingHome, userOfFolder } from '../host/home-folder.ts';
 import { again, homeOf } from '../host/user-home.ts';
 import { personId } from '../shared/home-user.ts';
 import { staysHome, userHomes } from '../shared/model/my-id.ts';
@@ -134,8 +134,8 @@ export function isReady(companies: Places, id: string | null): boolean {
 export function foldersOf(companies: Places, user: string): { ready: Array<string | null>; homes: Array<string | null> } {
   const theirs = folderIds(companies).filter((id) => {
     try {
-      const bound = bindingIn(place(companies, id));
-      return bound?.user === user && !bound.reserved;
+      const dir = place(companies, id);
+      return bindingIn(dir)?.user === user && !onlyMeant(dir);
     } catch { return false; }
   });
   return { ready: theirs.filter((id) => isReady(companies, id)), homes: theirs.filter((id) => homeIn(place(companies, id))) };
@@ -144,7 +144,7 @@ export function foldersOf(companies: Places, user: string): { ready: Array<strin
 /** More than ready: a company is there. A folder only meant for one, by its binding or its creation mark, is no place to go to. */
 export function isCompanyToOpen(companies: Places, id: string | null): boolean {
   const dir = place(companies, id);
-  try { return isReady(companies, id) && !bindingIn(dir)?.reserved && holdsCompany(readdirSync(dir), Infinity); } catch { return false; }
+  try { return isReady(companies, id) && !onlyMeant(dir) && holdsCompany(readdirSync(dir), Infinity); } catch { return false; }
 }
 
 /** What a removal mark says; undefined: it is there and says nothing (cut off while it was written, or not to be read).

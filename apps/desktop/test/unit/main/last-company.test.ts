@@ -20,6 +20,7 @@ import type { WorkforceError } from '../../../src/shared/errors.ts';
 import { CREATING_FILE } from '../../../src/host/company-folder.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { lastCompany, staysHome, userHomes } from '../../../src/shared/model/my-id.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { homePc } from '../host/home-fixture.ts';
 
 const NOTE = '.last-person.json';
@@ -316,6 +317,30 @@ test('a folder already meant for another company is not one that is left', async
   assert.deepEqual([p.homes().length, p.who(p.homes()[0])], [1, person]);
 });
 
+test('a company made with "+" keeps the name it was made for in its binding: once set up it is one that is left', async (t) => {
+  for (const [what, made] of [['named', { company: 'shop' }], ['joined', { start: 'join' }], ['in its database', { start: 'join' }]] as const) {
+    const p = pc(t), user = p.registered();
+    p.gone(1, user);
+    for (const n of [2, 3]) {
+      p.company(n, user);
+      writeFileSync(path.join(p.folder(n), LOCAL_PROFILE_FILE), JSON.stringify({ id: user, storeId: user, ...made }));
+      if (what !== 'in its database') writeFileSync(path.join(p.folder(n), 'settings.json'), JSON.stringify({ onboarding: { step: 'done' } }));
+      else {
+        const { db, close } = p.boot(n);
+        new KvRepo(db).set('company.state', 'setUp', true, 1);
+        close();
+      }
+    }
+    const r = remove(p, 'company-2');
+    await r.run();
+    assert.deepEqual([r.calls, p.homes(), p.start()], [['spawn --company=company-3', 'quit'], [], 'company-3'], what);
+    swept(p, 'company-2');
+    assert.equal(p.start(), 'company-3', what);
+    await remove(p, 'company-3').run();
+    assert.deepEqual([p.homes().length, p.who(p.start())], [1, { user, storeId: user }], what);
+  }
+});
+
 test('two processes at the same moment end with one home', async (t) => {
   const child = `
     const { lastCompany, userHomes } = await import(process.argv[1]);
@@ -427,6 +452,37 @@ test('the folder got another company while the removal waited: that one is not t
     assert.deepEqual(readdirSync(p.at('company-2')), [LOCAL_PROFILE_FILE]);
     assert.equal(existsSync(path.join(p.dir, NOTE)), false);
     if (from) assert.deepEqual(r.calls, ['spawn', 'quit'], 'its own window goes, and not to the other person');
+  }
+});
+
+test('a drive that keeps no creation time, where a folder looks new after every write, still lets a company go', async (t) => {
+  const real = fs.lstatSync;
+  const asThere = async (run: () => Promise<unknown>) => { // as Node answers there: the last change in its place
+    (fs as any).lstatSync = ((file: string, options: never) => {
+      const stat = real(file, options) as unknown as fs.BigIntStats | undefined;
+      if (stat?.isDirectory()) stat.birthtimeNs = stat.ctimeNs;
+      return stat;
+    }) as never;
+    syncBuiltinESMExports();
+    try { return await code(run); } finally { (fs as any).lstatSync = real; syncBuiltinESMExports(); }
+  };
+  for (const from of [null, 'company-2']) {
+    const p = pc(t), anna = p.registered(), ben = p.registered();
+    p.gone(1, anna);
+    const person = p.company(2, anna);
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    const r = remove(p, 'company-2', from);
+    assert.equal(await asThere(r.run), 'none');
+    assert.ok(existsSync(path.join(p.at('company-2'), REMOVED_FILE)));
+    assert.deepEqual([p.homes().length, p.who(p.start())], [1, person]);
+    if (from) assert.deepEqual(r.calls, [`spawn --company=${p.homes()[0]}`, 'quit']);
+
+    p.company(5, anna);
+    let held: ReturnType<typeof companyOwnership> | undefined = companyOwnership(p.dir, 'exclusive');
+    const swap = () => { rmSync(p.at('company-5'), { recursive: true }); p.company(5, ben); };
+    const other = remove(p, 'company-5', null, { setTimer: (fn) => { if (held) { held.close(); held = undefined; swap(); } fn(); } });
+    assert.equal(await asThere(other.run), 'not_found', 'another company in its place is still told apart');
+    assert.deepEqual([existsSync(path.join(p.at('company-5'), REMOVED_FILE)), p.who('company-5').user], [false, ben]);
   }
 });
 

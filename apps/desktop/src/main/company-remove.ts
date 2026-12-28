@@ -37,7 +37,7 @@ import { persistChanges } from '../host/replacement-durability.ts';
 import { again } from '../host/user-home.ts';
 import { handOver, LEAVING_DIR, stopWaits } from '../host/stop-mark.ts';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
@@ -121,28 +121,43 @@ function keepPerson(companies: Companies, id: string | null): string | undefined
 }
 
 const gone = () => new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+/** `moves`: `born` may be no creation time; `binding` then tells more. */
+interface Generation { at: string; born: bigint; moves: boolean; binding?: string }
 /** Which folder it is, not just its name, which a new company can get again. Undefined: there is none. */
-const generation = (dir: string): string | undefined => { try { return folderStamp(dir); } catch { return undefined; } };
+function generation(dir: string): Generation | undefined {
+  try {
+    const { dev, ino, birthtimeNs: born, ctimeNs } = lstatSync(dir, { bigint: true });
+    const found = { at: `${dev}:${ino}`, born, moves: born === ctimeNs };
+    try { return found.moves ? { ...found, binding: folderStamp(path.join(dir, LOCAL_PROFILE_FILE)) } : found; } catch { return found; }
+  } catch { return undefined; }
+}
+/** Some systems keep no creation time: Node then gives the last change, which our own file in the folder moves. The
+ * binding, which a new company writes anew, tells the two apart there. */
+function isStill(dir: string, meant: Generation | undefined): boolean {
+  const now = generation(dir);
+  return !!now && !!meant && now.at === meant.at
+    && (now.born === meant.born || (now.moves && meant.moves && now.binding === meant.binding));
+}
 
 /** Before it is linked as the mark. The sweep takes one that a cut left behind: the mark must be a file with one name. */
 const REMOVING = '.removing-';
 
 /** The mark, whole and in one step, in the very folder that was meant: linking a file that lies in it finds no other one. A
  * mark that is there already, such as a stop's with what it still owes, stays as it is. Throws only while there is none. */
-function publishMark(dir: string, meant: string, text: string): void {
+function publishMark(dir: string, meant: Generation, text: string): void {
   const file = path.join(dir, REMOVED_FILE);
   const temp = path.join(dir, REMOVING + randomUUID());
   const whole = { flag: 'wx', mode: 0o600, flush: true };
   try {
     writeFileSync(temp, text, whole);
-    if (generation(dir) !== meant || homeIn(dir)) throw gone();
+    if (!isStill(dir, meant) || homeIn(dir)) throw gone();
     try { linkSync(temp, file); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
       if (!existsSync(file)) writeFileSync(file, text, whole); // a drive without hard links
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
-    if (generation(dir) !== meant || !isRemoved(dir)) throw error;
+    if (!isStill(dir, meant) || !isRemoved(dir)) throw error;
   } finally { try { rmSync(temp, { force: true }); } catch { /* the sweep takes it */ } }
   try { persistChanges([], [dir]); } catch { /* it is decided: from now on every app here reads it */ }
 }
@@ -182,7 +197,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
     }
   } else if (stays) {
     if (!isRemoved(dir)) await alone(deps, () => {
-      if (meant === undefined || generation(dir) !== meant || isRemoved(dir)) {
+      if (!meant || !isStill(dir, meant) || isRemoved(dir)) {
         if (self) return; // another window was faster: this one still goes
         throw gone();
       }
@@ -195,7 +210,7 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   }
   if (self) {
     const visible = deps.visible();
-    const ours = stays && generation(dir) === meant ? whereNext(deps.companies, dir) : undefined;
+    const ours = stays && isStill(dir, meant) ? whereNext(deps.companies, dir) : undefined;
     const last = stays ? ours === undefined || !isCompanyToOpen(deps.companies, ours) : !left.length;
     if (visible || last) {
       try {
