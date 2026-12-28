@@ -318,7 +318,8 @@ async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, 
   }
   return sync.s.db.tx(() => {
     if (state === null) {
-      if (existed && kind.drop(id, ctx) === 'kept') return after('kept', kind.read(id) as State | undefined);
+      // What went here as an old message has no row, but its files are still noted.
+      if ((existed || line?.h === OLD) && kind.drop(id, ctx) === 'kept') return after('kept', kind.read(id) as State | undefined);
       keep(null);
       return 'applied' as const;
     }

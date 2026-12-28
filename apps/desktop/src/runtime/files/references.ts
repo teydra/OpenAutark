@@ -19,6 +19,9 @@
 //              are no longer held
 //   schedules  active ones only
 //   kv         saved mini-app/block state and other module state (not the clean-up queue)
+//   old lines  a message that went from this PC as an old one and held the file (noted by chat/reclaim.ts): another PC may
+//              still show it, so it keeps the file from the clean-up. The person cannot see it here, so it is in no list of
+//              uses and refuses no media.delete.
 // "Busy" (an agent works with it): an unfinished run's journal or a pending wake names the id
 // (tool calls and results, "path: …" lines of answer wakes – a blob path ends with the id).
 // The media library row itself is not a use, and a finished run's journal is history.
@@ -34,6 +37,8 @@ import { MEDIA_USE_KINDS, type MediaUseKind, type MediaUses } from '../../shared
 export const FILE_ID = /^[a-f0-9]{64}$/;
 /** The clean-up queue's kv namespace (files/cleanup.ts) – never counted as a use. */
 export const RECLAIM_NS = 'files.reclaim';
+/** What messages that went here as old ones held, by message id (chat/reclaim.ts). */
+export const OLD_LINE_FILES_NS = 'old_line_files';
 /** Messages listed per file (media.uses, conflict details). */
 export const MESSAGE_LIMIT = 100;
 
@@ -48,11 +53,14 @@ const OTHER_SQL: Record<Exclude<MediaUseKind, 'settings'>, string> = {
   chat: 'SELECT id AS chat FROM conversations WHERE instr(settings, ?1) > 0 LIMIT 1',
   feedback: "SELECT NULL AS chat FROM feedback WHERE screenshot_file_id = ?1 OR annotation_file_id = ?1 OR instr(json_extract(context, '$.imageFileIds'), ?1) > 0 LIMIT 1",
   schedule: 'SELECT conversation_id AS chat FROM schedules WHERE active = 1 AND instr(payload, ?1) > 0 LIMIT 1',
-  app: `SELECT NULL AS chat FROM kv WHERE ns NOT IN ('${RECLAIM_NS}', '${MEMORY_BLOBS_NS}') AND instr(value, ?1) > 0 LIMIT 1`,
+  app: `SELECT NULL AS chat FROM kv WHERE ns NOT IN ('${RECLAIM_NS}', '${MEMORY_BLOBS_NS}', '${OLD_LINE_FILES_NS}') AND instr(value, ?1) > 0 LIMIT 1`,
 };
 
 const ATTACHED = `SELECT id, conversation_id FROM messages WHERE attachments <> '[]' AND instr(attachments, ?) > 0 LIMIT ?`;
 const NAMED = `SELECT m.id, m.conversation_id, m.kind, m.body FROM messages_fts f JOIN messages m ON m.rowid = f.rowid WHERE messages_fts MATCH ? LIMIT ?`;
+// CROSS JOIN: first the few notes that name the file, then the chat of each. A note whose chat is gone holds nothing.
+const OLD_LINE = `SELECT c.id AS chat FROM kv CROSS JOIN conversations c ON c.chat_ref = json_extract(kv.value, '$.chat')
+  WHERE kv.ns = '${OLD_LINE_FILES_NS}' AND instr(kv.value, ?) > 0 LIMIT 1`;
 const RUNNING = `SELECT 1 AS hit FROM run_items i JOIN runs r ON r.id = i.run_id WHERE r.status IN ('queued', 'running') AND instr(i.data, ?) > 0 LIMIT 1`;
 const WAKING = 'SELECT 1 AS hit FROM wakes WHERE instr(note, ?) > 0 LIMIT 1';
 
@@ -106,9 +114,14 @@ export function fileUses(db: Db, fileId: string, settingsFile?: string, limit = 
   return uses;
 }
 
+/** The chat of an old message that went from this PC and held the file (see the header). */
+export function oldLineChat(db: Db, fileId: string): string | undefined {
+  return db.get<{ chat: string }>(OLD_LINE, [fileId])?.chat;
+}
+
 /**
- * The first use found (messages first – a mention counts here – then the kinds in their stable
- * order) with the chat it belongs to – undefined when nothing uses the file. Stops at the first hit.
+ * The first use found (messages first – a mention counts here – then the kinds in their stable order, then old messages
+ * that went) with the chat it belongs to – undefined when nothing uses the file. Stops at the first hit.
  */
 export function firstUse(db: Db, fileId: string, settingsFile?: string): { kind: 'message' | MediaUseKind; conversationId?: string } | undefined {
   if (!FILE_ID.test(fileId)) return undefined;
@@ -119,7 +132,8 @@ export function firstUse(db: Db, fileId: string, settingsFile?: string): { kind:
     const row = useOf(db, kind, fileId, settingsFile);
     if (row) return row.chat ? { kind, conversationId: row.chat } : { kind };
   }
-  return undefined;
+  const chat = oldLineChat(db, fileId);
+  return chat ? { kind: 'message', conversationId: chat } : undefined;
 }
 
 /** The ids not in the clean-up queue yet: one already queued keeps its due time (a hold another entry set). */

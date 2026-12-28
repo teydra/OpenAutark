@@ -1,12 +1,14 @@
 // A chat's number routes a row; only its reference identifies it across number changes.
-// Owns: one reference for the same chat on every PC, its draft kept with it, and re-offering history with its parent.
+// Owns: one reference for the same chat on every PC, its draft and what its old messages left kept with it, and re-offering history with its parent.
 // Never: hands a draft, pending send, recording or receipt to another chat.
 
 import { isStamp } from '../../../shared/stamp.ts';
 import { taskRoom } from './deleted-chats.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
-import { ConversationRepo } from '../../chat/conversation-repo.ts';
+import { ConversationRepo, OLD_READ } from '../../chat/conversation-repo.ts';
 import { laterKeep } from '../../chat/keep.ts';
+import { OLD_GONE } from '../../chat/lifecycle.ts';
+import { moveOldLines, oldLineChat } from '../../chat/reclaim.ts';
 import { SKEW_MS } from '../../company/heard.ts';
 import { json, type Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -127,7 +129,7 @@ export function otherChat(db: Db): (wire: Wire) => boolean {
     if (k === 'messages') {
       if (!chatRef) return false;
       const message = db.get<{ conversation_id: string }>('SELECT conversation_id FROM messages WHERE id = ?', [id]);
-      if (!message) return false;
+      if (!message) return (oldLineChat(db, id) ?? chatRef) !== chatRef; // it went here as an old one
       id = message.conversation_id;
     }
     const parent = k === 'conversations' && row;
@@ -197,6 +199,9 @@ export function writeChat(db: Db, row: State, existed: boolean, put: (chat: Stat
       [ref, id, here.chat_ref],
     );
     db.run('DELETE FROM held_drafts WHERE conversation_id = ? AND chat_ref = ?', [id, here.chat_ref]);
+    // What its old messages left here: how far they went, the read mark on one of them, the files they held.
+    for (const ns of [OLD_GONE, OLD_READ]) db.run('UPDATE OR REPLACE kv SET key = ? WHERE ns = ? AND key = ?', [ref, ns, here.chat_ref]);
+    moveOldLines(db, here.chat_ref, ref);
     // Committed history only. Re-sample those lines for phones; don't turn them into
     // new edits or translate the original sender's proof in message.meta.chatRef.
     db.run(

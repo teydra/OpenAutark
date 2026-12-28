@@ -164,9 +164,13 @@ export class Feed {
     this.db.run(hereOnly('?', '?'), [kind, id]);
   }
 
-  /** The rows of `ids` went here because they were old (chat/old-lines.ts), right before this call in the same transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. */
-  keptOld(kind: string, ids: readonly string[]): void {
-    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE kind = ? AND id IN (${ids.map(() => '?').join(', ')})`, [OLD, kind, ...ids]);
+  /** `remove` takes the rows of `ids` from this PC because they are old (chat/old-lines.ts), in the caller's transaction: their lines tell nobody and stay as the memory that they were here, so apply.ts takes none of them again. Each keeps the version it had: nothing was changed, and a Delete from a PC that still has the row has to win. */
+  keptOld(kind: string, ids: readonly string[], remove: () => void): void {
+    const these = `kind = ? AND id IN (${ids.map(() => '?').join(', ')})`;
+    const had = this.db.all<Row>(`SELECT * FROM feed WHERE ${these}`, [kind, ...ids]);
+    remove();
+    this.db.run(`UPDATE feed SET gone = 0, h = ? WHERE ${these}`, [OLD, kind, ...ids]);
+    for (const { id, l, at, by } of had) this.db.run('UPDATE feed SET l = ?, at = ?, by = ? WHERE kind = ? AND id = ?', [l, at, by, kind, id]);
   }
 
   /**

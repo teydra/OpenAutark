@@ -598,10 +598,13 @@ watcher's ring and morning-pass timers §4.3).
   an open question to a person hangs on. A task's room is made with `always` (`tasks/thread.ts`). The first removal comes a day after
   the last change of `keep` (`keepSince`), so setting it back within that day undoes it.
   Only the pair `keep` and `keepSince` travels, and of two PCs' pairs the later one stays; no PC tells another what it removed. The
-  message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`), and `devices/sync/apply.ts` passes over a message
+  message's line in the change list stays without its row (`Feed.keptOld`, `h` = `old`, under the version it had, so that a Delete from another PC still wins), and `devices/sync/apply.ts` passes over a message
   known by such a line, so a PC that was off never brings it back. Expiry never queues files for removal: another PC may still have the
-  message but not the bytes. Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks
-  `chats.oldRemoved` after its next successful pull (`ui/pwa/local-page.ts dropOld`).
+  message but not the bytes. What a removed message held is noted here under its id (kv `old_line_files`, `chat/reclaim.ts
+  noteOldLines`), and the note keeps those files from every other clean-up (`files/references.ts firstUse`). It ends when that message is
+  deleted on a PC that still has it, or its chat is; then what nothing else uses goes as usual.
+  Pages hear `messages.oldRemoved` with the time before which lines are gone; a phone that was away asks `chats.oldRemoved` after its next
+  successful pull (`ui/pwa/local-page.ts dropOld`).
   The person meets it in three places (`ui/chat/KeepMessages.tsx`): the orange bar in a chat without `keep` that holds at least 200
   messages older than a month, "Keep messages" in the chat's details under Advanced, and the line at the very top of a chat with a time.
   Agents set it with `keep` in `chat.update`, in a chat with a person only when that person asked. Who looks for a message that went reads

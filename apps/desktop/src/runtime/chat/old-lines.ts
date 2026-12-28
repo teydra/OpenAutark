@@ -6,6 +6,7 @@
 // A chat's first removal comes a day after its time was set, so setting it back within that day undoes it.
 // A phone holds copies of its PC's lines: an event tells it for the chat it shows, for the others it asks (`oldRemoved`).
 // The person's read mark travels between their PCs by a message's id, so the id of the one it stood on is kept when that goes.
+// The files of what went stay here for a PC that still shows it: what each message held is noted (reclaim.ts noteOldLines).
 // Owns: that border, the removal and the note of what went. Never: touches a chat without `keep`, or cancels a task.
 
 import type { ConversationSettings, KeepTime } from '../../shared/model/chat.ts';
@@ -17,7 +18,7 @@ import { ConversationRepo, OLD_READ } from './conversation-repo.ts';
 import { isKeepTime } from './keep.ts';
 import { BLOCK_STATE, OLD_GONE } from './lifecycle.ts';
 import { MessageRepo } from './message-repo.ts';
-import { ofMessages } from './reclaim.ts';
+import { noteOldLines, ofMessages } from './reclaim.ts';
 import { KvRepo } from '../store/kv.ts';
 import { APP_FILES_NS } from '../tasks/app-files.ts';
 
@@ -141,10 +142,10 @@ function removePortion(s: Services, conversationId: string): number {
   const read = new ConversationRepo(s.db).syncMembers(conversationId).find((member) => member.read_id)?.read_id;
   s.db.tx(() => {
     // Expiry is local. Another PC may still need the bytes for a line it kept, or a finished turn may name them.
+    noteOldLines(s.db, chatRef, ids, s.clock.now());
     for (const ns of [BLOCK_STATE, APP_FILES_NS]) s.db.run(`DELETE FROM kv WHERE ns = ? AND ${ofMessages(ids.length)}`, [ns, ...ids]);
     s.db.run(`DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE id IN ${these})`, ids);
-    s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids);
-    new Feed(s.db, () => s.clock.now()).keptOld('messages', ids);
+    new Feed(s.db, () => s.clock.now()).keptOld('messages', ids, () => s.db.run(`DELETE FROM messages WHERE id IN ${these}`, ids));
     notes.set(OLD_GONE, chatRef, Math.max(gone, notes.get<number>(OLD_GONE, chatRef) ?? 0), s.clock.now());
     if (ids.includes(String(read))) notes.set(OLD_READ, chatRef, read, s.clock.now());
   });
