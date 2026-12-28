@@ -274,7 +274,7 @@ test('the guest page is whole: every module, style and icon it names is there, a
   walk(join(meet, 'ui/meeting/guest-page.js'));
   assert.ok(seen.size > 20, 'walked ' + seen.size);
   const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
     assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
   }
   assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
@@ -307,7 +307,7 @@ test('after a version switch the built site names the previous release only in i
     const zipOwn = release.fallback.macZip.version !== current.version; // and for the Mac ZIP behind the update path
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
     if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
-    if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
+    if (androidOwn) t = t.replace(/"android(Full)?":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/"full": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
     if (zipOwn) t = t.replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '').replace(/ZIP button downloads version [\d.]+ \(/, 'ZIP button downloads (').replace(/"macZip": \{\s*"version": "[^"]+"/, '');
     if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
     // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.

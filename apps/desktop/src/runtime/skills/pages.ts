@@ -6,9 +6,12 @@
 // Owns: the folder layering, the page list, one file inside the folders, the page file's text. Never: discovery, routes or the
 // cache (skills/service.ts), or a file outside the skill's folders.
 
-import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, type Stats } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import path from 'node:path';
-import type { SkillPage } from '../contracts.ts';
+import type { SkillLesson, SkillPage } from '../contracts.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { writeAtomic } from '../root/text-doc.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import { parseFrontMatter } from './frontmatter.ts';
 import { isPageFile, oneLine, pageText } from './skill-file.ts';
@@ -55,7 +58,7 @@ export function folderPages(skill: string, folders: readonly string[]): SkillPag
       const name = file.slice(0, -3).toLowerCase();
       if (found.has(name)) continue;
       const full = path.join(dir, file);
-      found.set(name, { skill, name, file: full, description: knownDescription(full) });
+      found.set(name, { skill, name, file: full, ...knownPage(full) });
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -83,38 +86,85 @@ export function folderFile(folders: readonly string[], relative: string): string
  */
 export function writePage(dir: string, page: string, text: string, given: string, before?: SkillPage): { file: string; description: string } {
   const file = path.join(dir, `${page}.md`);
+  const previous = before ? pageDetails(before.file, false) : undefined;
+  if (previous?.lessonRevision || (file !== before?.file && safeStat(file) && pageDetails(file, false).lessonRevision)) {
+    throw new WorkforceError('conflict', 'This page now holds a lesson. Reopen it and use lesson.revises.');
+  }
   const description = oneLine(given);
   const ownHead = !description && /^\uFEFF?---\r?\n/.test(text);
-  const kept = description || (before && !ownHead ? pageDescription(before.file, false) : '');
+  const kept = description || (!ownHead && previous ? previous.description : '');
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, ownHead ? text : pageText(text, kept), 'utf8');
-  return { file, description: kept || pageDescription(file) };
+  described.delete(file);
+  return { file, description: kept || pageDetails(file).description };
 }
 
-const described = new Map<string, string>(); // `<file>|<revision>` → description: a page unchanged since is not read again
+type Details = Pick<SkillPage, 'description' | 'lessonRevision' | 'lessonWhen'>;
+const described = new Map<string, { key: string; details: Details }>();
 
-/** pageDescription of a page file as it stands now, read once per revision (the catalogue lists pages on every prompt). */
-function knownDescription(file: string): string {
+/** Page metadata as it stands now, read once per revision (the catalogue lists pages on every prompt). */
+function knownPage(file: string): Details {
   const stat = safeStat(file);
-  if (!stat) return '';
-  const key = `${file}|${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
-  const known = described.get(key);
-  if (known !== undefined) return known;
+  if (!stat) return { description: '' };
+  const key = `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
+  const known = described.get(file);
+  if (known?.key === key) return known.details;
   if (described.size >= 2000) described.clear();
-  const description = pageDescription(file);
-  described.set(key, description);
-  return description;
+  const details = pageDetails(file);
+  described.set(file, { key, details });
+  return details;
 }
 
 /** A page's description: its front matter's, else (with `fallback`) its first heading and sentence. */
-function pageDescription(file: string, fallback = true): string {
+function pageDetails(file: string, fallback = true): Details {
   try {
-    const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
+    const raw = readFileSync(file, 'utf8');
+    const { data, body } = parseFrontMatter(raw);
     const given = typeof data.description === 'string' ? oneLine(data.description) : '';
-    return given || (fallback ? fallbackDescription(body) : '');
+    const trigger = data['lesson-when'];
+    const description = given || (fallback ? fallbackDescription(body) : '');
+    if (typeof trigger !== 'string' || !oneLine(trigger)) return { description };
+    return { description, lessonRevision: revisionOf(raw), lessonWhen: oneLine(trigger).slice(0, 180) };
   } catch {
-    return '';
+    return { description: '' };
   }
+}
+
+const revisionOf = (raw: string) => createHash('sha256').update(raw).digest('hex').slice(0, 16);
+
+/** A checked method is still a page. Scope is visible before opening it and inside it, including on a direct search hit.
+ * Prepare it before creating a missing parent. A retry is harmless; a stale writer reopens the newer lesson first. */
+export function planLesson(skill: string, page: string, text: string, lesson?: SkillLesson, before?: SkillPage) {
+  if (!lesson) {
+    if (before?.lessonRevision) throw new WorkforceError('conflict', `Open ${skill}/${page} and use lesson.revises to improve this method, or choose another page.`);
+    return undefined;
+  }
+  const { when, except, check, revises } = lesson;
+  if (![when, except, check].every(value => typeof value === 'string' && oneLine(value)) || when.length > 180 || except.length > 180 || check.length > 600) {
+    throw new WorkforceError('bad_request', 'A lesson needs when it applies and where it does not (180 characters each), and a check that worked (600 characters).');
+  }
+  const lessonWhen = oneLine(when);
+  const description = `When: ${lessonWhen} · Except: ${oneLine(except)}`;
+  const raw = `---\nlesson-when: ${JSON.stringify(lessonWhen)}\ndescription: ${JSON.stringify(description)}\n---\n\n${description}\n\n${text.trim().replace(/\r\n/g, '\n')}\n\nCheck: ${check.trim()}\n`;
+  const lessonRevision = revisionOf(raw);
+  const conflict = () => new WorkforceError('conflict', `Open ${skill}/${page} again. Keep what still holds and pass its current revision in lesson.revises, or use a new page if this one is gone.`);
+  if (before && !before.lessonRevision) throw new WorkforceError('conflict', `${skill}/${page} is an ordinary page. Choose a different name for the lesson.`);
+  if (before?.lessonRevision !== revises && before?.lessonRevision !== lessonRevision) throw conflict();
+  return (dir: string) => {
+    const file = path.join(dir, `${page}.md`);
+    const guard = () => {
+      const current = lstatSync(file, { throwIfNoEntry: false });
+      if (current && (!current.isFile() || file !== before?.file)) throw conflict();
+      if (before && revisionOf(readFileSync(before.file, 'utf8')) !== before.lessonRevision) throw conflict();
+    };
+    if (before?.lessonRevision === lessonRevision) {
+      guard();
+      return { file: before.file, description, lessonRevision, lessonWhen };
+    }
+    writeAtomic(file, raw, undefined, guard);
+    described.delete(file); // even on filesystems where two equal-sized writes can have the same timestamp
+    return { file, description, lessonRevision, lessonWhen };
+  };
 }
 
 function safeStat(file: string): Stats | undefined {

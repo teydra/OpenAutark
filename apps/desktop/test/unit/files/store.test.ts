@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import type { FreeBytes } from '../../../src/runtime/files/room.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
@@ -113,6 +115,28 @@ test('borrow: bytes stored to stay meanwhile stay, a new loan during the removal
     assert.ok(existsSync(store.path(id)), 'a message brought it');
     await assert.rejects(store.borrow(new Uint8Array(0), 'empty', 'audio/wav'), WorkforceError);
     assert.equal(await store.remove(id), true, 'nothing holds it any more');
+  } finally { cleanup(); }
+});
+
+test('borrow: a disk that does not say whether the bytes were here before takes nothing away', async (t) => {
+  const { store, cleanup } = setup();
+  const real = fsp.stat;
+  let refused = 0;
+  try {
+    const data = new TextEncoder().encode('a spoken line');
+    const { id } = await store.put(data, 'mine.txt');
+    const mock = t.mock.method(fsp, 'stat', (...args: Parameters<typeof real>) => {
+      if (args[0] !== store.path(id) || refused) return real(...args);
+      refused++;
+      return Promise.reject(Object.assign(new Error('resource busy'), { code: 'EBUSY' }));
+    });
+    syncBuiltinESMExports();
+    let loan;
+    try { loan = await store.borrow(data, 'part.txt', 'text/plain'); } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+    await loan.release();
+    assert.equal(refused, 1, 'the first look at the file failed');
+    assert.ok(existsSync(store.path(id)), 'they were here before the loan');
+    assert.deepEqual(await store.read(id), data);
   } finally { cleanup(); }
 });
 

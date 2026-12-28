@@ -25,13 +25,13 @@ import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
-import { chatTitleFor } from '../chat/titles.ts';
+import { sharedTitleFor } from '../chat/titles.ts';
 
 /**
  * `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat.
  * `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team).
  */
-export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
+export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askedRun?: string; askDetail?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -50,7 +50,7 @@ function fromChat(t: TaskServiceImpl, id: string | undefined): Origin | undefine
   if (!id) return undefined;
   const room = t.repo.get(id);
   if (room) return handedOn(room.origin);
-  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+  return chatOrigin(id, sharedTitleFor(t.s, id));
 }
 
 /**
@@ -61,7 +61,7 @@ function meetingOrigin(t: TaskServiceImpl, id: string | undefined): Origin | und
   if (!id || !shutMeeting(t.s.db, id)) return undefined;
   const from = fromChat(t, id);
   if (from?.source.startsWith('chat:') && shutMeeting(t.s.db, from.source.slice(5))) return from;
-  return chatOrigin(id, chatTitleFor(t.s, id, HUMAN_ID));
+  return chatOrigin(id, sharedTitleFor(t.s, id));
 }
 
 /** Its origin (see the header). */
@@ -109,6 +109,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
       ...(options.askedIn ? { askedIn: options.askedIn } : {}),
       ...(options.askedFor ? { askedFor: options.askedFor } : {}),
+      ...(options.askedRun ? { askedRun: options.askedRun } : {}),
       ...(options.askDetail ? { askDetail: options.askDetail } : {}),
     },
     sort: now, rev: 0, createdAt: now, updatedAt: now,

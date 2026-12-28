@@ -10,10 +10,11 @@
 
 import { AUDIO_DECODE_LIMITS } from '../shared/api/host-bridge.ts';
 import type { DecodedAudio } from '../shared/api/host-bridge.ts';
+import { CLIP_LIMITS } from '../shared/model/video-preview.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isBlobId } from './protocols/rules.ts';
 
-export interface AudioRequest { fileId: string; mime?: string; startMs: number; maxMs: number }
+export interface AudioRequest { fileId: string; mime?: string; startMs: number; maxMs: number; clip?: boolean }
 
 /** What the page is told for a sound job (media-analyzer-audio.ts). */
 export interface AudioSpec {
@@ -54,13 +55,19 @@ const isInt = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 
 /** The host op's arguments, checked: a blob id, a start ≥ 0 and a span (capped at AUDIO_DECODE_LIMITS.maxMs), an audio/video MIME type or none. */
-export function audioRequest(args: { fileId?: unknown; mime?: unknown; startMs?: unknown; maxMs?: unknown }): AudioRequest {
+export function audioRequest(args: { fileId?: unknown; mime?: unknown; startMs?: unknown; maxMs?: unknown; clip?: unknown }): AudioRequest {
   if (typeof args.fileId !== 'string' || !isBlobId(args.fileId)) throw bad('Invalid file id.');
   const start = args.startMs ?? 0;
   if (typeof start !== 'number' || !Number.isFinite(start) || start < 0 || start > MAX_MS) throw bad('startMs must be milliseconds from 0.');
   const span = args.maxMs ?? AUDIO_DECODE_LIMITS.maxMs;
   if (typeof span !== 'number' || !Number.isFinite(span) || span < 1) throw bad('maxMs must be at least 1 millisecond.');
   const mime = typeof args.mime === 'string' ? args.mime.split(';')[0].trim().toLowerCase() : '';
+  if (args.clip !== undefined && typeof args.clip !== 'boolean') throw bad('clip must be a boolean.');
+  if (args.clip) {
+    if (!MEDIA_MIME.test(mime) || !mime.startsWith('video/')) throw bad('A clip needs a video MIME type.');
+    if (!isInt(span, 100, CLIP_LIMITS.ms)) throw bad('Choose a video clip of 0.1 to 30 seconds.');
+    return { fileId: args.fileId, mime, startMs: Math.floor(start), maxMs: span, clip: true };
+  }
   return { fileId: args.fileId, startMs: Math.floor(start), maxMs: Math.min(AUDIO_DECODE_LIMITS.maxMs, Math.floor(span)), ...(MEDIA_MIME.test(mime) ? { mime } : {}) };
 }
 

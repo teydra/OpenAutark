@@ -20,8 +20,10 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
+import { loadingOf } from '../../host/company-loading.ts';
 import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { codeLink, type PairCode } from '../../shared/company/index.ts';
 import { resting } from '../../shared/model/company-rest.ts';
 import { RUN_STATE_FILE, type RunState } from '../../shared/model/launch.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
@@ -78,7 +80,8 @@ export function listCompanies(app: CompanyApp): CompanyEntry[] {
   const here = path.resolve(app.dataDir);
   const entry = (id: string | null, dir: string): CompanyEntry => {
     const created = createdAt(dir);
-    return { id, label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here, ...(created ? { created } : {}) };
+    const loading = loadingOf(dir);
+    return { id, ...(loading ? { loading } : {}), label: companyLabel(profileOf(dir)), folder: folderOf({ id }), current: path.resolve(dir) === here, ...(created ? { created } : {}) };
   };
   let ids: string[] = [];
   try {
@@ -154,14 +157,17 @@ export async function withOtherFacts(app: CompanyApp, entries: CompanyEntry[], o
 
 /**
  * The company running on this PC beside this one whose Company ID or My ID `code` is, as it says itself (remote.qr over
- * loopback, `timeoutMs` each). One that does not run cannot say.
+ * loopback, `timeoutMs` each). A code from a link that names its company's key means that company alone: two companies can have the
+ * same nine digits. One that does not run cannot say.
  */
-export async function companyWithCode(app: CompanyApp, code: string, options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry | undefined> {
+export async function companyWithCode(app: CompanyApp, code: PairCode, options: { signal?: AbortSignal; timeoutMs: number }): Promise<CompanyEntry | undefined> {
+  type Shown = { code?: unknown; url?: unknown };
+  const means = (shown?: Shown) => (code.company ? shown?.url === codeLink(code.digits, code.company) : shown?.code === code.digits);
   const found = await Promise.all(listCompanies(app).map(async (entry) => {
     const dir = entry.current ? undefined : companyFolder(app, entry.id);
     if (!dir) return undefined;
-    const own = await callCompany(dir, 'remote.qr', undefined, options).catch(() => undefined) as { companyId?: { code?: unknown }; myId?: { code?: unknown } } | null | undefined;
-    return own?.companyId?.code === code || own?.myId?.code === code ? entry : undefined;
+    const own = await callCompany(dir, 'remote.qr', undefined, options).catch(() => undefined) as { companyId?: Shown; myId?: Shown } | null | undefined;
+    return means(own?.companyId) || means(own?.myId) ? entry : undefined;
   }));
   return found.find((entry) => entry !== undefined);
 }

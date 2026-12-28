@@ -25,9 +25,11 @@ export class ChatsRun {
   constructor(s: RuntimeServices) { this.s = s; }
 
   /** What the next request says of the chats: how far they are here, and whether they go first. */
-  ask(position: Position): Pick<Ask, 'chats' | 'chatsFirst'> {
+  ask(position: Position, most: number): Pick<Ask, 'chats' | 'chatsFirst' | 'retry'> {
     if (this.news && !this.round && !position.others) { this.news = false; this.round = true; }
-    return { ...(position.chats ? { chats: position.chats } : {}), ...(this.round ? { chatsFirst: true } : {}) };
+    // A chats page never answers by key. Do not send the same keys with every page of a long chat.
+    const retry = this.round ? [] : position.retry.slice(0, most);
+    return { retry, ...(position.chats ? { chats: position.chats } : {}), ...(this.round ? { chatsFirst: true } : {}) };
   }
 
   /** An answer is here and its lines are written next: how, once this PC knows its own (`ready`; tables and read marks are noted as they change). */

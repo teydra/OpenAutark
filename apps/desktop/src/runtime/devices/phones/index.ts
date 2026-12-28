@@ -7,4 +7,4 @@
 // Owns: this door. Never: anything of its own.
 
 export { BEAT_MS, PhoneLinks, type PhoneLinksDeps } from './link.ts';
-export { phoneGone, phoneScope, type ScopeDeps } from './scope.ts';
+export { phoneGone, phoneHeld, phoneScope, type ScopeDeps } from './scope.ts';

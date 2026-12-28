@@ -16,6 +16,7 @@
 // People choose live room entry and topic matching, independently of who sees the chat.
 // Never: business logic – it delegates to the chat service.
 
+import '../../../shared/api/methods-chat-work.ts'; // chats.look (module augmentation)
 import { checkChatTarget } from '../chat-target.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -28,6 +29,7 @@ import { canMatchRoom } from '../../../shared/model/room-topics.ts';
 import { timedMeetings } from '../../calendar/meetings.ts';
 import { INVITED_ADD } from '../../chat/members-change.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
+import { lookAt } from '../../chat/glance.ts';
 import { setParent } from '../../chat/children.ts';
 import { oldLines, oldRemoved } from '../../chat/old-lines.ts';
 import { SHARED_ROOMS, sharedRooms } from '../../chat/shared-rooms.ts';
@@ -177,6 +179,11 @@ export function register(table: HandlerTable): void {
     const access = who.reads(id(input(params)));
     const summary = named(ctx.services, who, ctx.services.chats.summary(access.chat.id));
     return access.readOnly ? { ...summary, readOnly: true } : summary;
+  });
+  table.add('chats.look', { ...PEOPLE, params: { type: 'object', description: 'Somebody has this chat before them while work runs for it: its jobs may get short progress lines (runtime/chat/glance.ts).', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'] } }, (params, ctx) => {
+    const { chat } = actorOf(ctx).reads(id(input(params)));
+    if (!asideScope(ctx.scope)) void lookAt(ctx.services, chat.id); // an agent with the app on its own screen is nobody who looks
+    return { ok: true };
   });
   table.add('chats.create', { ...PEOPLE, agent: chatNeed, params: {
     type: 'object',

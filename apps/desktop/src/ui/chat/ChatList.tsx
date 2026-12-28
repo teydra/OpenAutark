@@ -31,6 +31,7 @@ import { focusMessage } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { listSection, type ListSection } from './archive.ts';
 import { useFindInChat } from './details/find-in-chat.ts';
+import { CreateButtons } from './CreateButtons.tsx';
 import { ChatRow, previewText } from './ChatRow.tsx';
 import { nestChats, orderChats, type ChatNode } from './list-order.ts';
 import { hitSnippet } from './search-snippet.ts';
@@ -209,6 +210,7 @@ export function ChatList() {
 
   return (
     <div class="chat-list">
+      <CreateButtons />
       {!q && <Decisions />}
       <div class="chat-rows" role="list">
         <Rows nodes={nestChats(main, agentMap.value)} activeId={activeId} mark={q} />

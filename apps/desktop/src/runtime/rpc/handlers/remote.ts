@@ -14,7 +14,7 @@ import { codeLink } from '../../../shared/company/index.ts';
 import { heldBy, WITH_ANOTHER_USER } from '../../remote/already-here.ts';
 import { approvedPhone, linkProfile, markedPhone, takePhone } from '../../remote/profile-phone.ts';
 import { takeWish } from '../../person/line-ticket.ts';
-import { approvedPc, dropFollowMark, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
+import { approvedPc, followHere, isSibling, takeFollow, takePc } from '../../remote/profile-pc.ts';
 import { readDecide } from '../../remote/shown.ts';
 import { refuseBlindAccept, refuseUnseenCode } from '../join-codes.ts';
 import { ownWord } from '../own-word.ts';
@@ -50,13 +50,14 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const { remote } = ctx.extras;
     const { app } = ctx.services.host;
-    const { digits: code, company } = pairCode(input(params), 'code');
+    const pair = pairCode(input(params), 'code');
+    const { digits: code, company } = pair;
     await remote.keyReady();
     const { companyId, myId } = remote.ids();
     // each refusal names the folder that holds the company (HeldHere, folderFor): the picker of this PC's users says whose it is by it
     const ours = !company || company === ctx.extras.company.keys.pub(); // another company can have the same nine digits
     if (ours && (code === companyId || code === myId)) throw new WorkforceError('conflict', 'This is your own code: it lets others join you. Enter the code the other side shows.', { details: { heldBy: heldBy(app) } });
-    const here = await companyWithCode(app, code, { signal: ctx.signal, timeoutMs: CODES_MS });
+    const here = await companyWithCode(app, pair, { signal: ctx.signal, timeoutMs: CODES_MS });
     if (here) {
       const folder = folderFor(ctx, here.id);
       throw new WorkforceError('conflict', sameUser(app, here.id) ? `${here.label} is on this PC already. Open it from the menu at the company name.` : WITH_ANOTHER_USER, folder === undefined ? {} : { details: { heldBy: folder } });
@@ -129,10 +130,12 @@ export function register(table: HandlerTable): void {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     return takePc(ticket, folder);
   });
-  table.add('profiles.linkPc', internal, async ({ ticket, folder }, ctx) => {
+  for (const method of ['profiles.linkPc', 'profiles.repeatPc'] as const) table.add(method, internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
-    return ctx.extras.remote.linkPc(await approvedPc(ctx.services.host.app, ticket, folder));
+    const approval = await approvedPc(ctx.services.host.app, ticket, folder);
+    if ((method === 'profiles.repeatPc') !== Boolean(approval.repeat)) throw new WorkforceError('forbidden', 'This company cannot link the PC.');
+    return ctx.extras.remote.linkPc(approval);
   });
   const asked: MethodSpec = { agent: 'open', secure: true, params: {
     type: 'object',
@@ -180,9 +183,7 @@ export function register(table: HandlerTable): void {
   table.add('profiles.followPc', internal, async ({ ticket, folder }, ctx) => {
     if (ctx.scope.kind !== 'owner') throw new WorkforceError('forbidden', 'Local runtimes only.');
     const app = ctx.services.host.app;
-    const done = await ctx.extras.remote.followed((device) => followHere(app, ticket, folder, device));
-    dropFollowMark(app);
-    return done;
+    return ctx.extras.remote.followed((device) => followHere(app, ticket, folder, device), app.dataDir);
   });
   // the lines between the person's own devices (person/line-ticket.ts): useLine lends them, takeLine says for what; My ID off: neither does anything
   table.add('profiles.useLine', internal, async ({ ticket, folder }, ctx) => {
@@ -214,7 +215,8 @@ export function register(table: HandlerTable): void {
     const app = ctx.services.host.app;
     // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
-    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
+    const localPhone = phone && ctx.scope.kind === 'owner' && ctx.scope.desktop;
+    await ctx.extras.remote.decide(id, accept, { ...naming, ...(accept && ownWord(ctx) ? { byHand: true, ...(localPhone ? { localPhone: true } : {}) } : {}), ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (input) => ctx.services.host.openCompany!(input)) } : {}) });
     return { ok: true as const };
   });
   // 2.1.87: join codes for a device with nobody at it (a cloud PC) – an Accept given ahead, answered by this device only

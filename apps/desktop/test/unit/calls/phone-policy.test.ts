@@ -6,7 +6,9 @@
 // Owns: these checks. Never: a real settings file, secret or phone.
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { agent, harness } from '../chat/harness.ts';
+import { phoneNumbers } from './forwarded-fixture.ts';
 import { forwardCodes, telLink, type PhoneAnswerSettings } from '../../../src/shared/model/phone-answer.ts';
 import { admit, hoursAllow, type AdmitInput } from '../../../src/runtime/calls/phone/admit.ts';
 import { validateCalls } from '../../../src/runtime/settings/call-keys.ts';
@@ -57,7 +59,7 @@ const check = (phone: unknown) => { try { validateCalls({ audioPort: false, phon
 test('calls.phone is checked strictly; hours merge and clear; it never travels to another PC', () => {
   assert.equal(check(valid), 'ok');
   assert.equal(check({}), 'ok');
-  for (const [key, value] of Object.entries({ answer: 'yes', receivingNumber: '0664123', accountSid: 'AC123', authTokenRef: 'plain-token-value', publicUrl: 'http://x.example', routeId: 'short', port: 80, language: 'fr', provider: 'sip', hours: { from: '08:00', to: '08:00' }, token: 'x' })) {
+  for (const [key, value] of Object.entries({ answer: 'yes', handling: 'auto', receivingNumber: '0664123', accountSid: 'AC123', authTokenRef: 'plain-token-value', publicUrl: 'http://x.example', routeId: 'short', port: 80, language: 'fr', provider: 'sip', hours: { from: '08:00', to: '08:00' }, token: 'x' })) {
     assert.equal(check({ ...valid, [key]: value }), `calls.phone.${key}`, key);
   }
   const merged = deepMerge<{ calls: CallSettings }>({ calls: { audioPort: false, phone: valid } }, { calls: { phone: { hours: null, answer: false } } });
@@ -66,6 +68,12 @@ test('calls.phone is checked strictly; hours merge and clear; it never travels t
   assert.equal(merged.calls.phone?.receivingNumber, valid.receivingNumber);
   assert.equal(travels('calls.phone'), false);
   assert.equal(travels('calls.floor'), true);
+});
+
+test('calls.phone validates the carrier timer and advice limits', () => {
+  for (const ringSeconds of [5, 10, 15, 20, 25, 30]) assert.equal(check({ ringSeconds, guidance: 'a'.repeat(2000) }), 'ok');
+  for (const ringSeconds of [0, 7, 12.5, 35, '20']) assert.equal(check({ ringSeconds }), 'calls.phone.ringSeconds');
+  for (const guidance of [false, 'a'.repeat(2001)]) assert.equal(check({ guidance }), 'calls.phone.guidance');
 });
 
 test('carrier codes: GSM no-answer with timer, busy, unreachable, each with check and erase as tel: links', () => {
@@ -81,14 +89,18 @@ test('carrier codes: GSM no-answer with timer, busy, unreachable, each with chec
   assert.equal(telLink('##002#'), 'tel:%23%23002%23');
 });
 
-function fakeServices(initial: PhoneAnswerSettings = {}) {
+function fakeServices(t: TestContext, initial: PhoneAnswerSettings = {}) {
   let settings: { calls: CallSettings } = { calls: { audioPort: false, phone: initial } };
+  const { db, bus, org } = harness();
+  t.after(() => db.close());
+  const mia = org.add(agent('agent-1', 'Mia'));
+  org.add(agent('old', 'Old', { archivedAt: 1 }));
   const updates: unknown[] = [];
   return {
     updates,
     services: {
       settings: { get: () => settings, update: (patch: unknown) => { updates.push(patch); settings = deepMerge(settings, patch); check(settings.calls.phone) === 'ok' || (() => { throw new Error('invalid'); })(); return settings; } },
-      org: { get: (id: string) => (id === 'agent-1' ? { id, name: 'Mia', role: 'Assistant' } : id === 'old' ? { id, name: 'Old', archivedAt: 1 } : undefined) },
+      db, org, numbers: phoneNumbers(bus, mia),
       secrets: { list: () => [{ id: 'twilio-auth' }] },
       clock: { now: () => Date.parse('2026-12-10T10:00:00') },
       log: { info() {}, warn() {} },
@@ -101,8 +113,54 @@ const run = async (args: Record<string, unknown>, services: unknown) => {
   try { return { error: result.isError, value: JSON.parse(text) as Record<string, unknown> }; } catch { return { error: result.isError, value: { text } }; }
 };
 
-test('call.phone: status says what is missing; set makes the route once, checks agent and handle; only set needs the setup switch', async () => {
-  const fresh = fakeServices();
+test('old answering lines keep the message-only contract until explicitly changed; switch back independently of ringing', async (t) => {
+  const { services } = fakeServices(t, valid);
+  for (const patch of [{}, { ringSeconds: 10 }, { answer: false }, { answer: true }]) {
+    const { value } = await run({ action: 'set', ...patch, language: 'de' }, services);
+    assert.equal(value.handling, 'message-only');
+    assert.match(String(value.upgrade), /transcript/);
+  }
+  assert.equal(services.settings.get().calls.phone?.handling, undefined);
+  const changed = await run({ action: 'set', handling: 'agent' }, services);
+  assert.equal(changed.value.handling, 'agent');
+  assert.equal(changed.value.upgrade, undefined);
+  const back = await run({ action: 'set', handling: 'message-only' }, services);
+  assert.equal(back.value.ringSeconds, 10);
+  assert.equal(back.value.handling, 'message-only');
+});
+
+test('call.phone previews without saving, keeps advice private and offers a standalone provider fallback', async (t) => {
+  const { services, updates } = fakeServices(t, { receivingNumber: valid.receivingNumber, language: 'de', routeId: valid.routeId, port: valid.port });
+  const first = await run({}, services);
+  assert.equal(first.value.ringSeconds, 20);
+  assert.equal(first.value.hasGuidance, false);
+  const fallback = first.value.fallback as { setOn: string; twiml: string };
+  assert.match(fallback.setOn, /Primary handler fails/);
+  assert.match(fallback.twiml, /<Response><Say language="de-DE">[^<]+<\/Say><Hangup\/><\/Response>$/);
+  for (const args of [{ ringSeconds: 11 }, { action: 'set', ringSeconds: 31 }, { action: 'set', guidance: 'a'.repeat(2001) }]) {
+    assert.equal((await run(args, services)).error, true);
+  }
+  assert.equal(updates.length, 0);
+  const guidance = 'Ask for the order number';
+  const saved = await run({ action: 'set', ringSeconds: 15, guidance }, services);
+  assert.equal(saved.value.ringSeconds, 15);
+  assert.equal(saved.value.previewRingSeconds, null);
+  assert.equal(saved.value.hasGuidance, true);
+  assert.equal(services.settings.get().calls.phone?.guidance, guidance);
+  const preview = await run({ ringSeconds: 25 }, services);
+  assert.equal(preview.value.ringSeconds, 15);
+  assert.equal(preview.value.previewRingSeconds, 25);
+  const code = (value: Record<string, unknown>) => (value.forwarding as { codes: { set: string }[] }).codes[0].set;
+  assert.equal(code(preview.value), '**61*0012025550100**25#');
+  assert.equal(code((await run({}, services)).value), '**61*0012025550100**15#');
+  assert.equal(updates.length, 1);
+  assert.equal(JSON.stringify([saved, preview]).includes(guidance), false);
+  assert.equal((await run({ action: 'set', guidance: '' }, services)).value.hasGuidance, false);
+  assert.equal(services.settings.get().calls.phone?.guidance, undefined);
+});
+
+test('call.phone: status says what is missing; set makes the route once, checks agent and handle; only set needs the setup switch', async (t) => {
+  const fresh = fakeServices(t);
   const before = await run({}, fresh.services);
   assert.deepEqual(before.value.missing, ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'routeId']);
   assert.deepEqual(before.value.answersNow, { no: 'answering is off' });
@@ -113,6 +171,7 @@ test('call.phone: status says what is missing; set makes the route once, checks 
   const { routeId: _r, answer: _o, agentId: agent, ...fields } = valid;
   const set = await run({ action: 'set', ...fields, agent, answer: true }, fresh.services);
   assert.equal(set.error, undefined);
+  assert.equal(set.value.handling, 'agent');
   const route = (fresh.services.settings.get().calls.phone as PhoneAnswerSettings).routeId!;
   assert.match(route, /^[A-Za-z0-9_-]{22}$/);
   const port = (fresh.services.settings.get().calls.phone as PhoneAnswerSettings).port!;

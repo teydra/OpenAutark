@@ -22,7 +22,7 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
-function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls?: boolean; joined?: boolean; runtimeCall?: string; chat?: { chatRef: string; settings?: { roomPublished?: string } }; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
+function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls?: boolean; meeting?: boolean; joined?: boolean; runtimeCall?: string; chat?: { chatRef: string; settings?: { roomPublished?: string } }; live?: string[] | 'unknown'; shown?: (conversationId: string) => Promise<Array<{ fileId: string; name: string; mime: string; size: number }>> } = {}) {
   const listeners = new Map<string, Array<(message: Message) => void>>();
   const sent: Array<{ conversationId: string; body: string; live?: boolean; cut?: boolean; call?: string; attachments?: string[] }> = [];
   const addressed: Array<Record<string, unknown>> = [];
@@ -42,7 +42,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   let sending: (() => void) | undefined;
   const rpc: ConversationRpc = {
     call: (async (method: string, params: Record<string, unknown>) => {
-      if (method === 'chats.get') return { id: params.id, title: params.id === 'ch_b' ? 'Research' : 'Main', ...options.chat };
+      if (method === 'chats.get') return { id: params.id, settings: options.meeting ? { meeting: 'restricted' } : {}, title: params.id === 'ch_b' ? 'Research' : 'Main', ...options.chat };
       if (method === 'agents.activity') return [...working].map((chat, index) => ({ agentId: 'ag_tom', runId: `run_${index}`, note: '', startedAt: 0, chats: [chat] }));
       if (method === 'voice.transcribe') { transcribed.push(params); await options.gate; if (transcribeError) throw transcribeError; return { text: heard.shift() ?? '' }; }
       if (method === 'calls.start') {
@@ -231,6 +231,13 @@ test('talking over the reading marks the next line `cut`, only that one; a follo
   await t.voice.utterance(view.id, 'f3');
   await tick();
   assert.deepEqual(t.sent.map((line) => [line.body, line.cut]), [['a', undefined], ['b', true], ['c', undefined]]);
+});
+
+test('a failed meeting join never starts a voice conversation outside the meeting', async () => {
+  const t = setup([], { noCalls: true, meeting: true });
+  await assert.rejects(t.voice.start('ch_a'), /forbidden/);
+  assert.equal(t.voice.active, false);
+  assert.deepEqual(t.sent, []);
 });
 
 test('a page that cannot start calls talks without one', async () => {

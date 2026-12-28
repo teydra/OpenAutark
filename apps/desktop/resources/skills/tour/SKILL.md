@@ -4,7 +4,7 @@ description: "I read this when a new person says yes to seeing everything Autark
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # The tour

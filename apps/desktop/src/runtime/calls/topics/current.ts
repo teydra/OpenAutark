@@ -25,7 +25,7 @@ export function currentRoom(s: RuntimeServices, chat: string, call: string) {
   const devices = callDevices(row).filter(d => !isNobodysLeg(d));
   const present = new Set(devices.map(d => d.personId));
   const agents = callHub(s)?.state(call)?.agents ?? [];
-  const starter = roomStarter(row);
+  const starter = roomStarter(row, s);
   // They may return on another paired device while the original leg is still out.
   const hosts = new Set(devices.filter(d => starter && d.personId === starter && d.participant.startsWith('device:')
     && !isOver(row, legStay(row, d)) && (d.pc === row.pc ? log.live(chat, call, d.participant.slice('device:'.length))

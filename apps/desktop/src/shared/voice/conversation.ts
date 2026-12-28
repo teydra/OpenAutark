@@ -1,18 +1,14 @@
 // Desktop and phone dictation: ui/chat/composer/pwa-conversation.ts owns mic and output. A take is uploaded,
 // transcribed, then sent as a spoken line. Only after echo rejection may a consenting room use that same final.
-// Each talking chat is a call on this PC (calls.start/end) unless the page cannot start calls. Unlike realtime
+// Each talking chat is a call on this PC (calls.start/end) unless a non-meeting page cannot start calls. Unlike realtime
 // voice, the final reply is read here. Wait while an agent works (including synced streams); otherwise give it
 // REPLY_TIMEOUT_MS. A later start resumes the wait. Read call system lines, even before the person speaks.
 // Up to MAX_VOICE_SESSIONS chats share a mic. The last focused gets the next take and reads first, others with
 // their title. Speech while waiting replaces the expected reply, never stops agent work. Queue in order behind
 // transcription or a reading. The page guards against echo and can stop a reading when someone speaks.
-// B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
-// agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
-// (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end, also while the row keeps it as that person's `quiet` leg (8.1.22), and so does one whose agent hung up; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
-// 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
-// once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
-// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
+// Taking a call reads its opening then each agent line, naming a new speaker. A change of holder or an
+// agent hangup ends quietly. A lost PC or call ends with CALL_LOST; leave a remote call to free its guest leg.
+// add() brings in a pin from the browser. Shapes and helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
 // device that heard the person's newest line of it: a person's line of my call said on another device makes this one
@@ -26,6 +22,7 @@
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
 import { HUMAN_ID } from '../ids.ts';
+import { isMeeting } from '../model/meeting.ts';
 import { callRecord } from '../model/call.ts';
 import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { ResultOf } from '../api/methods.ts';
@@ -102,7 +99,7 @@ export class VoiceSessions {
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
       chat.release = release;
       const taking = { ...voiceAddress(chat), ...(callId ? { callId } : {}) };
-      const call = await this.deps.rpc.call('calls.start', taking, undefined, chat).catch((error: unknown) => { if (callId || error instanceof VoiceTargetChanged) throw error; return undefined; }); // a person's page talks without a call row
+      const call = await this.deps.rpc.call('calls.start', taking, undefined, chat).catch((error: unknown) => { if (callId || (summary.settings && isMeeting(summary.settings)) || error instanceof VoiceTargetChanged) throw error; return undefined; }); // a person's page talks without a call row
       if (!this.chats.includes(chat)) { this.endCall(call?.callId, chat); throw new Error('Voice conversation was cancelled.'); }
       entered(chat, call);
       chat.starting = false;

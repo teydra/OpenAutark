@@ -17,6 +17,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -46,6 +47,7 @@ public final class FullAccess {
     private static final long COMES_MS = 17_000;
     private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
     private static final Map<String, ShellStream> OPEN = new ConcurrentHashMap<>();
+    private static volatile long ended;
     /** For what may take seconds; reads and writes answer from their stream's own threads. */
     private static final ExecutorService WORK = Executors.newFixedThreadPool(4, run -> {
         Thread thread = new Thread(run, "full-access-ask");
@@ -67,6 +69,9 @@ public final class FullAccess {
     private static boolean may(Context context, String device) {
         return available(context) && ShellState.granted(context, device) && UseService.current() != null && UseConsent.agreed(context) && AgentsHere.screen(context);
     }
+
+    /** When a PC last worked on this phone this way, in ms since the phone started, now while a connection of it is open; 0: never yet. */
+    public static long used() { return OPEN.isEmpty() ? ended : SystemClock.elapsedRealtime(); }
 
     // ---------------------------------------------------------------- what a PC asks
 
@@ -165,7 +170,7 @@ public final class FullAccess {
         FileDescriptor socket = end.getFileDescriptor();
         ShellStream stream = new ShellStream(new FileInputStream(socket), new FileOutputStream(socket),
             () -> { try { Os.shutdown(socket, OsConstants.SHUT_RDWR); } catch (ErrnoException ended) { /* the helper went first */ } },
-            () -> { OPEN.remove(key); try { end.close(); } catch (IOException closed) { /* it is */ } UpdatePhoneGate.endStep(); });
+            () -> { ended = SystemClock.elapsedRealtime(); OPEN.remove(key); try { end.close(); } catch (IOException closed) { /* it is */ } UpdatePhoneGate.endStep(); });
         OPEN.put(key, stream);
         stream.start();
         if (!reply.connected() || !may(context, device)) { stream.close(); reply.error("off", OFF); return; } // changed while it opened

@@ -3,10 +3,10 @@
 // Owns: resolving paths and storing that copy. Never: reads a private chat's description or transcript for matching bytes.
 
 import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import { AUDIO_DECODE_LIMITS } from '../../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { MediaInfo } from '../../../shared/model/media.ts';
-import { reclaimerOf } from '../../files/cleanup.ts';
 import { storedId } from '../../media/outputs.ts';
 import { MediaRepo } from '../../media/repo.ts';
 import { fileMime } from '../../media/vision-image.ts';
@@ -34,15 +34,19 @@ export async function mediaPath(ctx: ToolContext, given: string): Promise<Source
   }
 }
 
-/** Copy only after the caller has checked the type and the need for a decoder. Never queue older files for clean-up. */
+/**
+ * Copy only after the caller has checked the type and the need for a decoder. The copy goes an hour after it came. Bytes that
+ * were stored before stay, and so do bytes someone stores meanwhile. A simple store without putTemporary keeps the copy.
+ */
 export async function mediaCopy(ctx: ToolContext, file: string, mime: string, verb: 'view' | 'listen to'): Promise<{ info: MediaInfo } | { refused: ToolOutput }> {
   const s = ctx.services;
   const now = s.clock.now();
   const kind = mime.startsWith('video/') ? 'video' : 'audio';
   try {
     if ((await stat(file)).size > COPY_BYTES) return { refused: failure(`This ${kind} is over ${COPY_BYTES / 1024 / 1024} MB: use a smaller copy or a cut of it.`) };
-    const stored = await s.files.putPath(file, mime, workChat(ctx));
-    if (stored.createdAt >= now) reclaimerOf(s.files)?.reclaim([stored.id], { notBefore: now + COPY_HOLD_MS });
+    const held = await s.files.putTemporary?.(file, path.basename(file), mime, COPY_HOLD_MS, { conversationId: workChat(ctx) });
+    held?.release(false);
+    const stored = held?.ref ?? await s.files.putPath(file, mime, workChat(ctx));
     new MediaRepo(s.db).insert({ fileId: stored.id, name: stored.name, mime: stored.mime, kind, now });
     const found = readableMedia(ctx, stored.id, verb);
     if ('refused' in found || found.info.kind === kind) return found;

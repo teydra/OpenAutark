@@ -168,5 +168,7 @@ test('lines that say it went wrong, and lines that leave it open', () => {
   for (const line of ['(! Email', 'The order could not be saved', 'Bitte füllen Sie das Feld aus', 'Your card was declined', '# 502 Bad Gateway', '504 Gateway Time-out', '403 Forbidden', '# Forbidden']) assert.equal(isTrouble(line), true, line);
   for (const line of ['Saved', 'Lamp | out of stock | 3', 'Invoice 7 | missing | Ben', 'Tickets for the Forbidden City', 'Time for a coffee']) assert.equal(isTrouble(line), false, line);
   for (const line of ['Your payment is processing', 'Zahlung in Bearbeitung', 'The server did not answer']) assert.equal(isUnsure(line), true, line);
-  assert.equal(isUnsure('Payment received'), false);
+  for (const line of ['Network error', 'Connection lost. Try again.', '504 Gateway Time-out', 'This is taking longer than usual.', 'No connection to the server.',
+    'Verbindung unterbrochen. Erneut versuchen?', 'Keine Internetverbindung']) assert.equal(isUnsure(line), true, line);
+  for (const line of ['Payment received', 'Invalid address', 'Your connections', 'Ben is offline']) assert.equal(isUnsure(line), false, line);
 });

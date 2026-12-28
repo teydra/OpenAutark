@@ -9,8 +9,8 @@
 // request holds many images) goes as it is; anything else becomes a text line that names media.view. A turn waits at
 // most VISION_LIMITS.turnMs for its copies (a copy finished later is still cached); a copy over passBytes is made once
 // more, smaller.
-// A workspace or PC file that needs the analyzer is stored as a blob first and queued for clean-up right away
-// (files/cleanup.ts: it goes once it is a minute old and nothing uses it).
+// A workspace or PC file that needs the analyzer is stored as a blob for that time (FileStore.putTemporary): only a copy made
+// here goes again, a minute after its use. Bytes that were stored before stay, and so do bytes someone stores meanwhile.
 // Owns: these limits, when a copy is made and the line for an image that cannot go. Never: changes a stored blob, reads more
 // than VISION_LIMITS.readBytes of one image, decodes a PNG above VISION_LIMITS.decodePixels here, or fails a turn
 // over an image (a line instead).
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { IMAGE_LIMITS, type ImageRegion, type NormalizedImage } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { reclaimerOf } from '../files/cleanup.ts';
+import type { FileRef } from '../../shared/model/system.ts';
 import { cachedCopy as cached, storeCopy as store } from './vision-cache.ts';
 import { detectMime, imageSize } from '../files/mime.ts';
 import { decodePng, downscale, encodePng, pngSize, type RawImage } from '../computer/png.ts';
@@ -39,6 +39,9 @@ export const VISION_LIMITS = {
   /** The longest one turn waits for its images' copies (the analyzer may be busy with recordings or videos). */
   turnMs: 60_000,
 } as const;
+
+/** How long a copy stored for the analyzer stays after its use. */
+const COPY_HOLD_MS = 60_000;
 
 /** The image types every engine reads (Anthropic, OpenAI, Gemini, Codex). */
 export const VISION_MIMES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -207,9 +210,16 @@ export async function visionImage(s: VisionServices, input: { fileId: string; mi
   }
 }
 
+/** The image as a stored file while the analyzer works on it. A simple store without putTemporary keeps it. */
+async function forAnalyzer(s: VisionServices, source: Uint8Array | string, name: string, mime: string, conversationId?: string): Promise<{ ref: FileRef; release(): void }> {
+  if (s.files.putTemporary) return s.files.putTemporary(source, name, mime, COPY_HOLD_MS, { conversationId });
+  const ref = typeof source === 'string' ? await s.files.putPath(source, mime, conversationId) : await s.files.put(source, name, mime, conversationId);
+  return { ref, release: () => undefined };
+}
+
 /**
  * An image file outside the store (workspace, PC – the caller checked the path), judged by its first bytes: as it is
- * when it fits; else stored as a blob for the analyzer (queued for clean-up) – headless, a PNG is shrunk here (never
+ * when it fits; else stored as a blob while the analyzer needs it – headless, a PNG is shrunk here (never
  * in this process while the analyzer can do it: a big PNG would hold up every agent for seconds). Throws a
  * WorkforceError (not an image, too big …).
  */
@@ -224,12 +234,8 @@ export async function visionFile(s: VisionServices, file: string, conversationId
   const asIs = async () => ({ data: await readBounded(file), mime, width: facts.width, height: facts.height, converted: false, cut: false, name, bytes });
   if (fitsAsIs(facts)) return asIs();
   if (s.host?.media?.image) {
-    const ref = await s.files.putPath(file, mime, conversationId);
-    try {
-      return { ...await visionImage(s, { fileId: ref.id, mime }), name, bytes };
-    } finally {
-      reclaimerOf(s.files)?.reclaim([ref.id]); // goes once it is a minute old, unless a chat or the library uses those bytes
-    }
+    const { ref, release } = await forAnalyzer(s, file, name, mime, conversationId);
+    try { return { ...await visionImage(s, { fileId: ref.id, mime }), name, bytes }; } finally { release(); }
   }
   const png = mime === 'image/png' ? pngHere(await readBounded(file)) : undefined;
   if (png) return { ...png, converted: true, cut: false, name, bytes };
@@ -239,18 +245,18 @@ export async function visionFile(s: VisionServices, file: string, conversationId
 
 /**
  * 16.12.2026: an image a tool answers with (a page screenshot, an app's picture) for a model, bounded like an attachment: as it
- * is when it fits, else a copy (stored for the converter, queued for clean-up); a line when nothing can be shown.
+ * is when it fits, else a copy (the image is stored while the converter needs it); a line when nothing can be shown.
  */
 export async function visionPart(s: VisionServices, part: { mime: string; dataBase64: string }, conversationId?: string): Promise<{ type: 'image'; mime: string; dataBase64: string } | { type: 'text'; text: string }> {
   const data = Buffer.from(part.dataBase64, 'base64');
   const mime = visionMime(part.mime);
   if (fitsAsIs({ mime, bytes: data.length, ...headFacts(data.subarray(0, HEADER_BYTES), mime) })) return { type: 'image', mime, dataBase64: part.dataBase64 };
   try {
-    const ref = await s.files.put(data, `tool-image.${mime.split('/')[1] ?? 'img'}`, mime, conversationId);
+    const { ref, release } = await forAnalyzer(s, data, `tool-image.${mime.split('/')[1] ?? 'img'}`, mime, conversationId);
     try {
       const shown = await visionImage(s, { fileId: ref.id, mime });
       return { type: 'image', mime: shown.mime, dataBase64: Buffer.from(shown.data).toString('base64') };
-    } finally { reclaimerOf(s.files)?.reclaim([ref.id]); }
+    } finally { release(); }
   } catch (error) { return { type: 'text', text: `[image omitted: ${reason(error)}]` }; }
 }
 

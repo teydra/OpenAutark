@@ -3,7 +3,7 @@ description: "I open this when a plugin goes into the store – publish, share, 
 ---
 
 <!--
-minApp: 0.3.76-beta.11
+minApp: 0.3.76
 -->
 
 # The plugin store

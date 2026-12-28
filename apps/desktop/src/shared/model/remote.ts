@@ -176,6 +176,8 @@ export interface Offer {
   /** This device was taken out on another one: it asks there with `code`, and somebody accepts it. */
   ask?: true;
   code?: string;
+  /** Desktop only. Not a second offer: the copy this PC is still getting. */
+  load?: { id: string; operation?: string; retryHint?: string; stage: 'asking' | 'filling' | 'busy' };
   /** This PC is adding it now, for so many milliseconds. */
   adding?: number;
 }
@@ -205,8 +207,9 @@ declare module '../api/methods.ts' {
     'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
     'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
     'profiles.markPhone': { params: { ticket: string; folder: string }; result: { ok: true } };
-    'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; mark?: string } };
+    'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; mark?: string; repeat?: true } };
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
+    'profiles.repeatPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
     /** How a device of this company's own person stands with it (runtime/remote/company-offers.ts); empty: it is offered nothing. */
     'profiles.standing': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { as?: 'tap' | 'accept'; code?: string } };
     /** 24.12.2026: a device leaves the person's other companies on this PC too (runtime/remote/remove-elsewhere.ts): asked first, then with a ticket. No `live`: the company cannot tell. */

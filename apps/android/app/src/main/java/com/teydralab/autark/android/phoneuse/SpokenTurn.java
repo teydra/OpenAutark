@@ -579,8 +579,10 @@ final class SpokenTurn {
         // these, with the name when it was the answer to a question and stands nowhere in them
         // – unless they wait: then the owner sends them himself
         if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
-                BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0), at, hold);
+        BubbleNow.Row row = new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
+                BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0);
+        // Outbox sends nothing to a chat without its reference: it waits for the owner, and a locked phone must not say "Sent."
+        return new Request(text, row, at, hold || (locked && row.chatRef == null && !row.needsRoom()));
     }
 
     private void send(Request request) {
@@ -592,10 +594,18 @@ final class SpokenTurn {
 
     private boolean holds; // the request that was just given away waits for the owner
 
-    /** The locked phone's request is kept for the agents or the owner (Outbox), or the phone had no room for it: then it stays a draft. */
-    void sent(boolean done) {
+    /** Only the PC can confirm a send. Saving the words on the locked phone is not a receipt. */
+    enum Delivery { DRAFT, HELD, QUEUED, UPDATE, SENT }
+
+    void sent(Delivery result) {
         if (phase != Phase.SAYING || ends) return;
-        finish(done && !holds ? line("Sent.", "Gesendet.") : waiting(), done ? null : "");
+        String answer = waiting();
+        if (!holds) {
+            if (result == Delivery.SENT) answer = line("Sent.", "Gesendet.");
+            if (result == Delivery.UPDATE) answer = line("It will send when you update Autark on your computer.", "Es geht raus, sobald du Autark auf deinem PC aktualisierst.");
+            if (result == Delivery.QUEUED) answer = line("Saved in the bubble.", "In der Blase gespeichert.");
+        }
+        finish(answer, result == Delivery.DRAFT ? "" : null);
     }
 
     private String waiting() { return keep ? line("Kept. It waits in the bubble.", "Notiert. Es wartet in der Blase.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."); }

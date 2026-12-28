@@ -32,7 +32,8 @@ jobs:
     # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-15
-    timeout-minutes: 20
+    # With the pictures it takes up to 20 minutes on a slow machine; a run that was cut off there had passed every test.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/ios
@@ -227,10 +228,6 @@ jobs:
           sleep 5
           xcrun simctl io "$UDID" screenshot "$SHOTS/02-code-light.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen scan
-          sleep 4
-          xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl launch "$UDID" com.teydralab.autark
           sleep 5
@@ -238,12 +235,22 @@ jobs:
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl ui "$UDID" appearance light || true
           xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen who -AutarkPrefill "Ana Berg"
-          sleep 3
+          sleep 5
           xcrun simctl io "$UDID" screenshot "$SHOTS/05-who-joins.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen who
-          sleep 3
+          sleep 5
           xcrun simctl io "$UDID" screenshot "$SHOTS/06-new-account.png"
+          xcrun simctl terminate "$UDID" com.teydralab.autark || true
+          # Scan last: the system camera question can outlive the scanner and cover every later picture.
+          # Only request camera on simulators offering that service. Otherwise 03 shows the permission screen.
+          services=$(xcrun simctl help privacy 2>&1 || true)
+          if grep -Eq '^[[:space:]]*camera([[:space:]:]|$)' <<< "$services"; then
+            xcrun simctl privacy "$UDID" grant camera com.teydralab.autark
+          fi
+          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen scan
+          sleep 4
+          xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark || true
           ls -la "$SHOTS"
 

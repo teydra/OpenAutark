@@ -36,9 +36,10 @@ test('the old ways are gone: no nearby list, no address, no phone QR of one devi
   assert.doesNotMatch(code('team/TeamNav.tsx'), /IncomingRow|useConnectState|qrDataUrl|Copy link/, 'Team holds no pairing code of its own');
 });
 
-test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built from Devices\' own rows; no "New agent" field, no name-only person', () => {
+test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built from Devices\' own rows; separate from New agent, no name-only person', () => {
   const nav = code('team/TeamNav.tsx');
-  assert.doesNotMatch(nav, /New agent|New person|agents\.create|people\.save/, 'agents are made by the AI; a person comes through the Company ID');
+  assert.match(nav, /props\.showAdd && !query && <NewAgentRow \/>/);
+  assert.doesNotMatch(nav, /New person|people\.save/, 'a person comes through the Company ID');
   assert.match(nav, /props\.showAdd && !query && can\('remote\.state'\) && <AddPerson \/>/);
   assert.match(nav, /<AddPanel kind="person" onClose=\{\(\) => setOpen\(false\)\} \/>/);
   assert.match(nav, /<Icon name="plus"/);

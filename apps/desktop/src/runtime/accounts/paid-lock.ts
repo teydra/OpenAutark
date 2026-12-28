@@ -24,7 +24,7 @@
 
 import type { Account, AccountLimits } from '../../shared/model/providers.ts';
 import { accountCharge, enteredKey, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
-import { windowApplies } from '../../shared/model/plan-quota.ts';
+import { hasPools, POOLS, quotaResetAt, windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
 import { mergeLimits } from './limits.ts';
@@ -54,10 +54,12 @@ export function paidAllowed(settings: PaidSettings | undefined): boolean {
   try { return settings?.get().routing?.allowPaidFallback === true; } catch { return false; }
 }
 
-/** A window at 100 % that has not reset (an unknown reset counts as not reset), or a provider that reports calls on extra usage. */
+/** A window at 100 % that has not reset (an unknown reset counts as not reset), or a provider that reports calls on extra usage.
+ *  A plan with two pools (1.9.5) is gone as a whole (no model named) only when both are. */
 function includedGone(account: Pick<Account, 'limits'>, now: number, model?: string): boolean {
   if ((account.limits?.overageUntil ?? 0) > now) return true;
-  return (account.limits?.windows ?? []).some((window) => window.usedPercent >= 100 && (window.resetsAt === undefined || window.resetsAt > now) && windowApplies(window.name, model));
+  if (!model && hasPools(account.limits)) return POOLS.every(([, one]) => includedGone(account, now, one));
+  return (account.limits?.windows ?? []).some((window) => window.usedPercent >= 100 && (window.resetsAt === undefined || window.resetsAt > now) && windowApplies(window.name, model, account.limits));
 }
 
 /**
@@ -77,7 +79,7 @@ export function paidCause(account: Account | undefined, now: number, model?: str
     // 08.12.2026: a plan whose provider bills no extra usage (charge.ts extraUsageOf – Gemini, Grok, Kimi …) stops at its limit
     // instead of charging, so a missing reading cannot hide a cost. Before, such ACP plans report no windows and never ran a turn.
     if (account.auth === 'cli' && !extraUsageOf(account).ok) return undefined;
-    const windows = account.limits?.windows.filter((reading) => windowApplies(reading.name, model));
+    const windows = account.limits?.windows.filter((reading) => windowApplies(reading.name, model, account.limits));
     if (!windows?.length || windows.some((reading) => !Number.isFinite(reading.usedPercent) || (reading.resetsAt !== undefined && reading.resetsAt <= now))) return 'extra_usage_unverified';
   }
   return undefined;
@@ -95,12 +97,8 @@ export function withinPlan<T extends Account>(settings: PaidSettings | undefined
 
 /** When a plan whose included quota is gone has it again; undefined when no reset is known (or nothing holds it). */
 export function includedAgainAt(account: Pick<Account, 'limits'>, now: number, model?: string): number | undefined {
-  const resets = (account.limits?.windows ?? [])
-    .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined && window.resetsAt > now && windowApplies(window.name, model))
-    .map((window) => window.resetsAt!);
-  const overage = account.limits?.overageUntil;
-  if (overage !== undefined && overage > now) resets.push(overage);
-  return resets.length ? Math.max(...resets) : undefined;
+  const back = Math.max(quotaResetAt(account.limits, now, model) ?? 0, account.limits?.overageUntil ?? 0);
+  return back > now ? back : undefined;
 }
 
 /** The words every refusal of the lock starts with (the error id stands in them for logs, runs and split results). */

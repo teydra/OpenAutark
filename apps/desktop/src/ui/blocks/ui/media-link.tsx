@@ -9,7 +9,7 @@
 
 import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import { ANY_SIZE, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, loadRuns, LoadStopped, overLimit, PREVIEW_MAX, stopLoad } from '../../lib/files.ts';
+import { ANY_SIZE, fileBlob, fileFacts, fileUrlReady, heldFileUrl, holdFileUrl, loadProgress, loadRuns, LoadStopped, overLimit, PREVIEW_MAX, stopLoad } from '../../lib/files.ts';
 import { fileSize } from '../../lib/format.ts';
 import { platform } from '../../lib/platform.ts';
 import { errorText } from '../../lib/rpc.ts';
@@ -17,6 +17,7 @@ import { Icon, Spinner } from '../../lib/ui.tsx';
 import { ON_PC, useAgain, useAway, useLate, useNotHere } from '../../pwa/away.ts';
 import { isPhoneApp } from '../../pwa/native.ts';
 import { onPhoneLink } from '../../pwa/phone-link.ts';
+import { cantSave } from '../../workspace/media-save.ts';
 import { SaveButton } from '../../workspace/SaveButton.tsx';
 
 export type LinkKind = 'video' | 'audio' | 'image' | 'file';
@@ -42,14 +43,17 @@ export function LoadingShare(props: { noun: string; share: number; onStop?: () =
 }
 
 /** Why nothing shows and how to get it all the same: a player that cannot play the file, a picture that cannot be shown. `save: false` where the view's own line already has the one Save button (the Video tab). */
-export function CantShow(props: { kind: LinkKind; fileId?: string | null; why?: string; save?: boolean }) {
+export function CantShow(props: { kind: LinkKind; fileId?: string | null; originalSize?: number; why?: string; save?: boolean }) {
   const noun = NOUN[props.kind];
   const verb = props.kind === 'image' || props.kind === 'file' ? 'shown' : 'played';
   const desktop = platform === 'desktop';
+  // Save means the original, even when the player was trying a smaller copy.
+  const size = props.originalSize ?? (props.fileId ? fileBlob(props.fileId)?.size : undefined);
+  const limit = size === undefined ? '' : cantSave(size);
   const way = desktop ? 'Open it with another app.' : `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} and open it with another app.`;
   return (
-    <MediaNote text={`This ${noun} can't be ${verb} here.${props.why ? ` ${props.why}` : ''} ${way}`}>
-      {!desktop && props.fileId && props.save !== false && <SaveButton fileId={props.fileId} class="b-media-save" />}
+    <MediaNote text={`This ${noun} can't be ${verb} here.${props.why ? ` ${props.why}` : ''} ${limit || way}`}>
+      {!desktop && !limit && props.fileId && props.save !== false && <SaveButton fileId={props.fileId} class="b-media-save" />}
     </MediaNote>
   );
 }

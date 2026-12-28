@@ -5,12 +5,15 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { removeOldLines, wentOld } from '../../../src/runtime/chat/old-lines.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { visionFile, visionPart } from '../../../src/runtime/media/vision-image.ts';
+import { halves, SVG } from '../media/vision-image-fixture.ts';
 import { needBlob } from '../../../src/runtime/devices/sync/blobs.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { tempDir } from '../store/helpers.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import { agent } from '../chat/harness.ts';
+import { agent, FakeTimers } from '../chat/harness.ts';
 import { BEN, employee } from './ceo-net.ts';
 import { link, makePc, Net, relink, settle, unitCalls, type Pc } from './sync-net.ts';
 
@@ -174,23 +177,25 @@ test('the time chosen last counts on both PCs, also against a newer change of th
   assert.equal(unitCalls(net, 'conversations').length, calls, 'both have the same: nothing goes back and forth');
 });
 
-test('a PC can first open an attachment after its message expired on the only PC with the bytes', async (t) => {
+for (const source of ['none', 'path', 'tool'] as const) test(`a PC can first open an attachment after expiry on the only PC with the bytes (conversion: ${source})`, async (t) => {
   const { net, pc } = rig(t);
   const a = pc('dev_a');
   const b = pc('dev_b');
   const store = (one: Pc) => {
     const temp = tempDir();
     const { db, clock, services } = one.h;
-    const files = new Blobs({ db, clock, blobs: temp.dir, log: services.log });
+    const timers = new FakeTimers();
+    const files = new Blobs({ db, clock, blobs: temp.dir, log: services.log, timers });
     services.files = files;
     t.after(() => { files.cleanup.dispose(); temp.cleanup(); });
-    return { files, paths: { ...services.paths, blobs: temp.dir } };
+    return { files, timers, paths: { ...services.paths, blobs: temp.dir, temp: temp.dir } };
   };
   const here = store(a);
   const there = store(b);
   link(a, b);
   const chat = a.h.chats.create({ agentIds: [MARA], createdBy: 'human' }).id;
-  const file = await here.files.put(new TextEncoder().encode('the plan'), 'plan.txt');
+  const bytes = source === 'none' ? new TextEncoder().encode('the plan') : SVG;
+  const file = await here.files.put(bytes, source === 'none' ? 'plan.txt' : 'plan.svg');
   const first = say(a, chat, 'open later', { attachments: [{ fileId: file.id, name: file.name, size: file.size, mime: file.mime }] });
   await settled();
   assert.ok(there.files.get(file.id), 'the file card arrived');
@@ -200,13 +205,34 @@ test('a PC can first open an attachment after its message expired on the only PC
   await clean(a);
   await here.files.cleanup.idle();
   assert.ok(wentOld(a.h.db, first.id));
+  const other = path.join(here.paths.temp, 'other.svg');
+  if (source !== 'none') {
+    const s = { ...a.h.services, ...here, host: { ...a.h.services.host, media: {
+      keyframes: async () => { throw new Error('unused'); },
+      image: async () => ({ data: halves(40, 20), mime: 'image/png' as const, width: 40, height: 20 }),
+    } } };
+    if (source === 'path') {
+      writeFileSync(other, bytes);
+      assert.ok((await visionFile(s, other, chat)).converted);
+    } else {
+      assert.equal((await visionPart(s, { mime: file.mime, dataBase64: Buffer.from(bytes).toString('base64') }, chat)).type, 'image');
+    }
+    await here.files.cleanup.idle();
+    pass(net, 1);
+    if (here.timers.only()) here.timers.fire();
+    await here.files.cleanup.idle();
+  }
   net.up = true;
   relink(net);
   await settled();
   const line = b.h.chats.messages(chat, { limit: 100 }).find((m) => m.id === first.id);
   assert.equal(line?.attachments?.[0]?.fileId, file.id, 'the other PC still has the message');
-  assert.ok(await needBlob({ ...b.h.services, ...there }, file.id));
-  assert.equal(new TextDecoder().decode(await there.files.read(file.id)), 'the plan');
+  const fetched = await needBlob({ ...b.h.services, ...there }, file.id);
+  assert.deepEqual({
+    row: !!here.files.get(file.id), stored: existsSync(here.files.path(file.id)),
+    external: existsSync(other), fetched, opened: existsSync(there.files.path(file.id)),
+  }, { row: true, stored: true, external: source === 'path', fetched: true, opened: true });
+  assert.deepEqual(await there.files.read(file.id), bytes);
 });
 
 test('a file cleaned up on one PC stays on the other, and comes again when it is sent again', async (t) => {

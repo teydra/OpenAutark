@@ -2,7 +2,7 @@
 // no JSON-RPC 2.0 tag, lines up to CODEX_LINE_MAX (a generated image comes as one line), RpcError for every failure.
 // B-080: a request with timeoutMs 0 has no timer – it waits for Codex's answer (the caller ends its own wait,
 // helper-thread.ts orStopped); close() still rejects it.
-// Owns: that wire, its error codes, threadGone and threadHeld (a refusal that says the thread is gone, or cannot go now). Never: knows thread/turn semantics beyond that reading (server.ts / engine.ts do) or logs message bodies.
+// Owns: that wire, its error codes, and what a refusal says about its thread: threadGone, threadHeld (it cannot go now), threadClosing. Never: knows thread/turn semantics beyond that reading (server.ts / engine.ts do) or logs message bodies.
 
 import type { ChildLike } from '../../system/supervisor.ts';
 import { LineRpc } from '../line-rpc.ts';
@@ -39,6 +39,9 @@ export function threadGone(error: RpcError): boolean {
 export function threadHeld(error: RpcError): boolean {
   return /forked history still references it|while attached thread \S+ exists|already has an active writer/i.test(error.message);
 }
+
+/** `thread/resume` refused in the few ms in which Codex closes the thread (0.180: "thread … is closing; retry thread/resume after the thread is closed"). */
+export function threadClosing(error: RpcError): boolean { return /\bthread\b[^\n]{0,80}\bis closing\b/i.test(error.message); }
 
 export class RpcClient extends LineRpc {
   /** Where the context view's requests of this connection's turns come from (server.ts sets the process's recording). */

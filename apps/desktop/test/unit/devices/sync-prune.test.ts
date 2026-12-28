@@ -75,6 +75,8 @@ test('a device that has not taken a removal, or whose position is unknown, holds
   relink(net);
   for (let i = 0; i < 3; i++) await settle();
   assert.equal(pruneGone(a.h.db, unknown, late), 0, 'a device without a known position holds every removal back');
+  const held = { self: unknown.self, devices: (options?: { withRemoved?: boolean }) => options?.withRemoved ? unknown.devices() : a.h.services.numbers!.devices() };
+  assert.equal(pruneGone(a.h.db, held, late), 0, 'one that only waits here, out of the list for now, does too: it comes back with what it had');
   assert.equal(pruneSometimes(a.h.db, a.h.services.numbers, late + 2 * 60 * 60_000), 1, 'once B took it');
   a.h.db.run("INSERT INTO feed (kind, id, seq, l, at, by, gone) VALUES ('calendar_events', 'x', 999999, 1, 0, '', 1)");
   assert.equal(pruneSometimes(a.h.db, a.h.services.numbers, late + 2 * 60 * 60_000 + 60_000), 0, 'at most once an hour');

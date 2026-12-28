@@ -14,9 +14,8 @@ import { confirmSpec, countedSpec } from './answers.mjs';
 import { step } from './relay.mjs';
 import { stepDraft } from './steps.mjs';
 import { outOfSight } from './waiting.mjs';
-import { isMine, openMine } from './do-mine.mjs';
+import { PARTS, isMine, openMine } from './do-mine.mjs';
 
-const PARTS = { fix: 'fix', helped: 'fix', got: 'got', error: 'got', applies: 'applies', system: 'applies', title: 'title', why: 'why', tried: 'tried', check: 'check', expected: 'expected', goal: 'goal', text: 'text', how: 'how' };
 const STEP_PARTS = { tried: 'tried', result: 'result', system: 'system', next: 'next', solved: 'solved' };
 const nothing = (s) => /^(unknown|nothing|none|no|not known|nobody knows|not solved|unsolved)?$/i.test(s);
 const system = (s) => (/^(system|your system|unknown)$/i.test(s) ? '' : s);
@@ -119,7 +118,7 @@ async function goPublic(env, request, d, at, read = null) {
   if (!r.n && voice) return countedSpec(path, voice, r.body.error, Boolean(r.already));
   if (!r.n) return message(path, 'Not published', r.body.error, 'Your draft is still there:', { go: '', url: `${BASE}/do/${id}${tail}` });
   await draftDone(env, id, r.n);
-  // The draft asked for what is missing, and a public text cannot be corrected by address. A question can still take a step.
+  // The draft asked for what is missing already. A question can still take a step.
   const desk = r.made && !r.me.app ? `/${r.made.desk}` : tail, open = r.text?.kind === 'question' && !r.text.fields.tried;
   return publishedSpec({ ...r, better: '', hidden: [...new Set([...(_hidden ?? []), ...(r.hidden ?? [])])] }, path, raw.step ? (Number(raw.solved) > 0 ? 'COUNTED' : 'YOUR STEP IS PUBLIC') : raw.comment ? 'YOUR COMMENT IS PUBLIC' : 'PUBLISHED',
     open ? [{ p: 'You tried something already, or will? Write it down here, so nobody does it twice:' }, { go: '', url: `${BASE}/do/${r.n}/step/WHAT-I-TRIED/WHAT-HAPPENED/SYSTEM${desk}` }] : []);
@@ -190,7 +189,7 @@ export async function openDo({ request, env, ctx, url, now }, segments) {
   if (first === 'number') return message(path, 'The pattern', 'Put the number of the text in place of NUMBER. It stands in its address, for example 7:', { go: '', url: `${BASE}/do/7/${rest.slice(1).map((x) => encodeURIComponent(wordsOf(x))).join('/')}${tail}` });
   if (!number) return lost(path);
   const second = String(rest[1]).toLowerCase();
-  if (second === 'delete' || second === 'unlike') return openMine({ env, request, ...at }, [second, number, ...rest.slice(2)]);
+  if (['change', 'delete', 'unlike'].includes(second)) return openMine({ env, request, ...at }, [second, number, ...rest.slice(2)]);
   if (second === 'step') return newStep(env, request, Number(number), rest.slice(2), at);
   return onText(env, request, Number(number), rest.slice(1), at);
 }

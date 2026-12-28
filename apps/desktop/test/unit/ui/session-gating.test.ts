@@ -16,7 +16,7 @@ import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
 import { HTTPS_NOTE, blockedNote, can, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
 import { accounts, loadAll, loaded, loadError, usage } from '../../../src/ui/lib/store.ts';
-import { chatRouteAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
+import { chatRouteAllowed, creationAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
 
 const table = createHandlerTable();
 
@@ -28,6 +28,28 @@ const INSECURE = device(false);
 /** What session.info answers this scope (the same table the server dispatches with). */
 const infoFor = (scope: ClientScope): SessionInfo => sessionInfo(table, scope);
 const as = (scope: ClientScope): SessionInfo => { session.value = infoFor(scope); return session.value; };
+
+test('New chat and New agent follow the rights of the connected PC, phone or colleague', () => {
+  const buttons = () => [creationAllowed('chat'), creationAllowed('agent')];
+  for (const scope of [OWNER, FULL]) {
+    as(scope);
+    assert.deepEqual(buttons(), [true, true]);
+  }
+  const person = (role: 'member' | 'ceo', startChats = true) => {
+    const id = 'per_anna0000001';
+    session.value = sessionInfo(table, { kind: 'person', personId: id, deviceId: 'dv_anna', role, secure: true }, {
+      id, role, name: 'Anna', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false,
+      scopes: { spaces: 'all', startChats, assignAgents: true }, createdAt: 0, updatedAt: 0,
+    });
+  };
+  person('member');
+  assert.deepEqual(buttons(), [true, false]);
+  person('member', false);
+  assert.deepEqual(buttons(), [false, false]);
+  person('ceo');
+  assert.deepEqual(buttons(), [true, true]);
+  session.value = null;
+});
 
 const profileItems = () => [
   can('accounts.list') && 'Usage', 'Settings', 'Feedback',

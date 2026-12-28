@@ -39,11 +39,12 @@ export class Stage {
     return stage;
   }
 
-  /** The device `dev` as the app runs it: its leaves act (compose.ts), its meeting-server connection starts with online(). */
-  pc(dev: Dev): Pc {
+  /** The device `dev` as the app runs it: its leaves act (compose.ts), its meeting-server connection starts with online(). `id`: a later company of that PC, else the first. */
+  pc(dev: Dev, id?: string): Pc {
     const first = path.join(this.root, dev.name, 'Autark');
-    mkdirSync(first, { recursive: true });
-    const app = { dataDir: first, companies: { first, dir: path.join(this.root, dev.name, 'Autark Companies') } };
+    const companies = { first, dir: path.join(this.root, dev.name, 'Autark Companies') };
+    const app = { dataDir: id ? path.join(companies.dir, id) : first, companies };
+    for (const dir of [first, app.dataDir]) mkdirSync(dir, { recursive: true });
     const pc = { dev, removed: 0, revoked: [], asked: [], app, dir: parcelsDir(app)! } as unknown as Pc;
     const settings = { get: () => ({ profile: { company: 'Teydra' } }) };
     const s = {

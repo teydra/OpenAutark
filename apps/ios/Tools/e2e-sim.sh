@@ -18,6 +18,10 @@ printf '{"out":"%s","shots":"%s"}' "$OUT" "$SHOTS" > /tmp/autark-e2e-config.json
 export TEST_RUNNER_AUTARK_E2E_OUT="$OUT" TEST_RUNNER_AUTARK_E2E_SHOTS="$SHOTS"
 
 xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1 || true
+# Reduce Motion, before the app starts: its loader (AutarkLoader) then stands still. While it moves, the app never comes to rest, and
+# XCTest waits for that rest after a tap: the wait level with its 4-digit code was gone before the test looked (run 51816371255).
+xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true > /dev/null 2>&1 \
+  || echo "AUTARK-E2E-STATUS Reduce Motion not set"
 
 # Store-only: XCTest verifies the page before asking simctl for the native-pixel screenshot.
 WATCHER=
@@ -105,6 +109,8 @@ reached store-devices-hint|AUTARK-E2E verified the native Devices hint
 store screenshot captured (not part of the function test)|AUTARK-E2E store screenshot captured
 store screenshot not captured (not part of the function test)|AUTARK-E2E store screenshot not captured
 store screenshot request not written (not part of the function test)|AUTARK-E2E store screenshot request not written
+reached server-off (open app, a message both ways)|AUTARK-E2E verified a message both ways without the meeting server, in the open app
+reached server-off (cold start, a message both ways)|AUTARK-E2E verified a message both ways without the meeting server, after a cold start
 reached cold-start-own-interface|AUTARK-E2E own interface after the PC was gone
 failed at config (APP_STORE flag)|but this is not the Store run
 failed at config (APP_STORE flag)|did not compile the test target with APP_STORE
@@ -131,6 +137,10 @@ failed at phone-home-again (not visible in the chat)|the second message and its 
 failed at phone-home-again (not relay only)|the iPhone did not use only the meeting server after restart
 failed at phone-home (missing app process)|no app process before restart
 failed at phone-home-again (the app was started again)|the app was started again in between
+failed at server-off (it did not go away)|the meeting server did not go away
+failed at server-off (open app)|no message both ways in the open app without the meeting server
+failed at server-off (cold start, chat did not open)|the chat did not open after a cold start without the meeting server
+failed at server-off (cold start)|no message both ways after a cold start without the meeting server
 failed at store devices hint|Devices settings lack the native notification hint
 failed at cold start (PC did not stop)|the PC did not stop
 failed at cold start (own interface did not come up)|the app's own interface did not come up without a PC
@@ -141,6 +151,18 @@ failed at cold start (native Try-again button)|a native Try-again button covers 
 failed at cold start (no 'not reachable' on the page)|the page does not say 'not reachable' after a cold start
 failed at reading pc.json|pc.json has no
 TABLE
+# How far the PC came with this phone, and how often XCTest gave up waiting for the app to rest: event names and a number, no contents.
+for event in request accepted phone-listed; do
+  grep -q "\"event\":\"$event\"" "$OUT/pc.log" 2>/dev/null && echo "AUTARK-E2E-STATUS pc saw $event"
+done
+echo "AUTARK-E2E-STATUS app not at rest $(grep -cE '(idle|animations complete) notification not received' "$SHOTS/xcodebuild-test.log" 2>/dev/null) times"
+# What the page showed last: yes or no for each of these fixed names, nothing else of the file.
+python3 - "$SHOTS/app-status.json" 2>/dev/null <<'STATE' || echo "AUTARK-E2E-STATUS last page state unreadable"
+import json, sys
+state = json.load(open(sys.argv[1]))
+names = ('rendered', 'atChat', 'composer', 'connectCard', 'notReachable', 'waitingFor', 'nothingHere', 'sendReady', 'sent', 'halloVisible', 'echoVisible')
+print('AUTARK-E2E-STATUS last page state: ' + ' '.join('%s=%s' % (name, 'yes' if state.get(name) is True else 'no') for name in names))
+STATE
 if [[ -n "$SAMPLER" ]]; then kill "$SAMPLER" 2>/dev/null || true; fi
 if [[ -n "$WATCHER" ]]; then
   kill "$WATCHER" 2>/dev/null || true

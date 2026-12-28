@@ -223,7 +223,7 @@ async function exercise(context, mode, change) {
       assert.equal(result.end, 'stopped', JSON.stringify(result));
     } else {
       assert.deepEqual(events, mode === 'click' ? ['sample'] : ['Enter', 'sample']);
-      assert.equal(result.end, 'done', JSON.stringify(result));
+      assert.equal(result.end, 'answer', JSON.stringify(result));
       assert.equal(result.answer, 'Shelf B17');
       assert.match(result.shown, /Shelf B17/);
     }

@@ -13,10 +13,11 @@ import { sameCompany } from '../devices/sync/switch.ts';
 import type { DeviceEntry, Numbers, Renumbered, UserEntry } from '../numbers/types.ts';
 
 /** numbers.join, with the plans this PC brings. */
-export function joinCompany(db: Db, numbers: Numbers, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }): Renumbered {
+export function joinCompany(db: Db, numbers: Numbers, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, along?: () => void): Renumbered {
   const person = theirs.users.find((user) => user.n === me.user)?.ref;
   const again = sameCompany(theirs, { users: numbers.users(), devices: numbers.devices({ withRemoved: true }) });
-  return numbers.join(theirs, me, person === undefined || again ? undefined : () => plansTo(db, person));
+  const plans = person === undefined || again ? undefined : () => plansTo(db, person);
+  return numbers.join(theirs, me, along ? () => { plans?.(); along(); } : plans);
 }
 
 /** Every plan here that names somebody, kept to them or opened by them, names `person`; when that was chosen stays. */

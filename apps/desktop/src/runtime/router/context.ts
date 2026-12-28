@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { said, saidTitle } from '../../shared/text/plugin-label.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
+import { FROM_MEETING_IDS } from '../knowledge/acl.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { jobOf } from '../org/system-parts.ts';
 import { PICTURE_MAX } from './picture-file.ts';
@@ -60,7 +61,7 @@ const label = (name: string, role: string | undefined): string => excerpt(role?.
 function openTitles(s: ContextDeps, who: string): string[] {
   try {
     const rows = s.db.all<{ title: string; created_by: string }>(
-      `SELECT title, created_by FROM tasks WHERE status IN ('open', 'waiting') AND ${who === HUMAN_ID ? `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')` : 'assignee_id = ?'}
+      `SELECT title, created_by FROM tasks WHERE status IN ('open', 'waiting') AND id NOT IN (${FROM_MEETING_IDS}) AND ${who === HUMAN_ID ? `assignee_kind = 'human' AND (assignee_id IS NULL OR assignee_id = 'human')` : 'assignee_id = ?'}
        ORDER BY CASE WHEN kind = 'quest' THEN 0 ELSE 1 END, updated_at DESC LIMIT ?`, who === HUMAN_ID ? [OPEN_TITLES] : [who, OPEN_TITLES]);
     return rows.map((row) => said(row.created_by, String(row.title), TITLE_CHARS));
   } catch { return []; }
@@ -72,6 +73,7 @@ function chatTitles(s: ContextDeps, who: string): string[] {
     const rows = s.db.all<{ title: string }>(
       `SELECT c.title AS title FROM members m JOIN conversations c ON c.id = m.conversation_id
        WHERE m.member_id = ? AND m.left_at IS NULL AND c.archived_at IS NULL AND c.title_named = 1
+         AND c.id NOT IN (${FROM_MEETING_IDS})
          AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = c.id)
        ORDER BY c.last_message_at DESC LIMIT ?`, [who, CHAT_TITLES]);
     return rows.map((row) => excerpt(String(row.title), TITLE_CHARS));

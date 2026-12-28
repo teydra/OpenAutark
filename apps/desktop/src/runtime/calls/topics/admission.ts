@@ -6,7 +6,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { callDevices, isNobodysLeg, type CallJoin, type CallRecord } from '../../../shared/model/call.ts';
 import { roomEntry } from '../../../shared/model/room-topics.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { quiet } from '../call-row.ts';
+import { ownerPersonId, quiet, thisPc } from '../call-row.ts';
 
 type Scope = Pick<RuntimeServices, 'db' | 'chats'>;
 type Kind = 'agent' | 'person';
@@ -37,7 +37,11 @@ export function agentAdmitted(s: Scope, conversationId: string, callId: string, 
 }
 
 /** A holderOut row keeps the starter's place, not a live seat or permission to answer requests. */
-export function roomStarter(record: CallRecord): string | undefined {
+export function roomStarter(record: CallRecord, s?: Scope): string | undefined {
+  // Direct entry may switch to Ask while only a linked member is in. The writing PC's owner
+  // can still take the empty place by joining, but cannot approve anything before that.
+  if (s && record.holderOut && !record.personId && record.participant === 'device:meeting'
+    && record.pc && record.pc === thisPc(s)) return ownerPersonId(s);
   return record.participant.startsWith('device:') && !isNobodysLeg(record) ? record.personId : undefined;
 }
 
@@ -45,7 +49,7 @@ function admitted(s: Scope, chat: string, call: string, record: CallRecord | und
   const room = s.chats.get(chat);
   if (!room?.settings || roomEntry(room) === 'open') return true;
   return !!id && (granted(s, chat, call, 'person', id) || record?.id === call
-    && (roomStarter(record) === id || callDevices(record).some(leg => leg.personId === id)));
+    && (roomStarter(record, s) === id || callDevices(record).some(leg => leg.personId === id)));
 }
 
 export function requireRoom(s: Scope, chat: string, call: string, record: CallRecord, id?: string): void {

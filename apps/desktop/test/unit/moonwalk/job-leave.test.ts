@@ -46,14 +46,14 @@ test('left to the agent: the OK of a question of the browser, which stays open',
 test('what the lists call final is left too when both models call it harmless', async () => {
   const r = await play(A([B('Delete')]), ['100', END], { job: 'Delete the draft.', check: 'harmless' });
   assert.equal(count(r, press), 0);
-  assert.notEqual(r.end, 'done', r.answer);
+  assert.ok(r.end === 'ready' || r.end === 'stopped', r.answer);
 });
 
 test('a harmless press goes at once and the job ends with its answer', async () => {
   const site = A([B('Next')], { onPress: (s) => s.to({ url: 'https://shop.example/b', title: 'B', items: [B('Back')], text: ['Your parcel comes on Monday.'] }) });
   const r = await play(site, ['100', '= "It comes on Monday." "Your parcel comes on Monday."'], { job: 'When does it come?', check: 'harmless' });
   assert.equal(count(r, press), 1);
-  assert.equal(r.end, 'done', r.answer);
+  assert.equal(r.end, 'answer', r.answer);
   assert.equal(r.held, 0);
 });
 

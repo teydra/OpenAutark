@@ -10,10 +10,11 @@
 
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Logger } from '../../contracts.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
 import { realTimers } from '../../flow/timers.ts';
-import { dropParcelsOf, heardBy, parcelNow, partingId, readParcels, type Parcel, type ParcelTarget, type Parting } from '../../company/parcels.ts';
+import { deliverable, dropParcelsOf, heardBy, parcelNow, partingId, readParcels, type Parcel, type ParcelTarget, type Parting } from '../../company/parcels.ts';
 import { acceptSecure, type SocketLike } from '../channel.ts';
 import { b64url, fingerprintOf, fromB64url, importPrivate, signEd25519 } from '../keys.ts';
 import { meetingAddress } from '../meeting-address.ts';
@@ -32,6 +33,7 @@ const LOCK_FILE = 'courier.lock';
 export interface CourierDeps {
   /** Where the parcels lie (parcelsDir); undefined: none on this host. */
   dir: string | undefined;
+  companies?: AppInfo['companies'];
   log: Logger;
   now(): number;
   timers?: Timers;
@@ -65,9 +67,9 @@ export class Courier {
   nudge(): void { for (const trip of this.trips.values()) trip.nudge(); }
 
   /** The company with this key was joined here again: this PC tells nobody any more that it was left. */
-  withdrawOf(companyKey: string): void {
+  withdrawOf(companyKey: string, keep?: string[]): void {
     if (!this.deps.dir) return;
-    try { dropParcelsOf(this.deps.dir, companyKey); } catch (error) { this.deps.log.warn('a leave this PC still carries was not taken back', { error: errorText(error) }); }
+    dropParcelsOf(this.deps.dir, companyKey, keep); // finishGrant retries a failed withdrawal on the next start
     this.look();
   }
 
@@ -78,7 +80,7 @@ export class Courier {
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.timer = this.timers.set(() => { this.timer = undefined; this.look(); }, LOOK_MS);
     let parcels: Parcel[] = [];
-    try { parcels = readParcels(dir, this.deps.now()); } catch (error) { this.deps.log.warn('leaves to carry could not be read', { error: errorText(error) }); }
+    try { parcels = readParcels(dir, this.deps.now()).filter((parcel) => deliverable(dir, parcel, this.deps.companies)); } catch (error) { this.deps.log.warn('leaves to carry could not be read', { error: errorText(error) }); }
     if (!parcels.length || !this.locked(dir)) { this.end(); return; }
     const open = new Map(parcels.map((parcel) => [partingId(parcel.leave), parcel]));
     for (const [id, trip] of this.trips) if (!open.has(id)) { trip.stop(); this.trips.delete(id); }
@@ -160,6 +162,7 @@ class Trip {
   private due(fp: string, kind: ParcelTarget['kind']): { parcel: Parcel; target: ParcelTarget } | undefined {
     const parcel = parcelNow(this.dir, this.leave);
     if (!parcel) { this.done([]); return undefined; }
+    if (!deliverable(this.dir, parcel, this.deps.companies)) return;
     const target = parcel.to.find((entry) => entry.kind === kind && fingerprintOf(fromB64url(entry.key)) === fp);
     return target ? { parcel, target } : undefined;
   }
@@ -173,7 +176,9 @@ class Trip {
     this.busy.add(fp);
     try {
       const tunnel = await this.relay.open(fp);
-      const { parcel, target } = due;
+      const current = this.due(fp, 'pc');
+      if (!current) { tunnel.close(); return; }
+      const { parcel, target } = current;
       const heard = this.answer((done) => {
         tunnel.onMessage((data, isText) => { if (isHeard(data, isText)) done(true); });
         tunnel.onClose(() => done(false));
@@ -194,6 +199,7 @@ class Trip {
     const { target } = due;
     const signer = { deviceId: `dev_courier${tunnel.peer.replace(/[^0-9a-z]/g, '').slice(0, 20)}`, publicKey: this.key.pub, sign: (data: Uint8Array) => this.sign(data) };
     const channel = await acceptSecure(tunnel as SocketLike, signer, (pub, id) => (b64url(pub) === target.key ? id : undefined));
+    if (!this.due(tunnel.peer, 'phone')) { channel.close(); return; }
     const heard = await this.answer((done) => {
       channel.onMessage((value) => { if ((value as { t?: unknown } | null)?.t === LEFT_HEARD) done(true); });
       channel.onClose(() => done(false));

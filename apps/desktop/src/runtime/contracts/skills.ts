@@ -32,23 +32,37 @@ export interface SkillImportInput {
   main?: boolean;
 }
 
+/** A checked method on an ordinary skill page. The page name stays with the case as the method improves. */
+export interface SkillLesson {
+  when: string;
+  except: string;
+  check: string;
+  /** The revision the writer opened; absent for a new page. */
+  revises?: string;
+}
+
 /** 2.1.89: a page beside a skill's SKILL.md – in no prompt, opened by `<skill>/<page>`; also an agent's notepad page. */
 export interface SkillPageSaveInput {
   /** The skill (an old name a merged skill took in counts as that skill); a missing one is made with a short SKILL.md. */
   name: string;
   /** The page's name: lowercase letters, digits and hyphens. */
   page: string;
-  /** Stored word for word. */
+  /** Stored word for word on a plain page. With lesson: what went wrong, what worked and why. */
   text: string;
   /** One line for the page's front matter: when to open it. Absent keeps the page's current one. */
   description?: string;
   ownerAgentId?: string;
+  lesson?: SkillLesson;
 }
 
 export interface SkillPage {
   skill: string;
   name: string;
   file: string;
+  /** A lesson's content revision. No marker on an ordinary page. */
+  lessonRevision?: string;
+  /** Only the positive scope goes into possible leads on a later request. */
+  lessonWhen?: string;
   /** From the page's front matter, else its first heading and sentence. */
   description: string;
 }

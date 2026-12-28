@@ -88,6 +88,7 @@ export class Rings {
       bus.on('device.upserted', (device) => changed(device?.id)),
       bus.on('numbers.changed', ({ list }) => { if (list === 'devices' && this.entries.size) changed(); }),
       bus.on('calls.state', () => this.emit()), // roster changes use the same live-list publisher
+      bus.on('conversation.upserted', ({ id }) => { if ([...this.entries.values()].some((entry) => entry.conversationId === id)) { this.shown = ''; this.emit(); } }), // who is told may differ now (rpc/ring-device.ts)
     ];
     this.seed();
   }

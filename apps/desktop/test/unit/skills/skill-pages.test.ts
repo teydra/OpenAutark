@@ -183,6 +183,112 @@ test('skills.save with page keeps a notepad page in my own folder: the built-in 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a saved overlay outlives its parent: no stub on conflict, preserve the old page description on ordinary writes', () => {
+  const { root, workspace, skills } = fixture();
+  try {
+    const orphan = path.join(workspace, 'agents', 'top', 'skills', 'warehouse');
+    const page = path.join(orphan, 'catalogue-import.md');
+    write(page, '---\ndescription: "The original description."\n---\n\nAn ordinary page.');
+    const args = { ...learned, name: 'warehouse', ownerAgentId: 'top' };
+    assert.throws(() => skills.savePage(args), /ordinary page/);
+    assert.equal(existsSync(path.join(orphan, 'SKILL.md')), false);
+    assert.match(readFileSync(page, 'utf8'), /An ordinary page/);
+    const saved = skills.savePage({ ...args, lesson: undefined });
+    assert.equal(saved.description, 'The original description.');
+    assert.equal(saved.created, true);
+    const lesson = skills.savePage({ ...args, page: 'second-case' });
+    rmSync(path.join(orphan, 'SKILL.md'));
+    skills.invalidate();
+    assert.throws(() => skills.savePage({ ...args, page: 'second-case', lesson: undefined }), /lesson.revises/);
+    assert.equal(existsSync(path.join(orphan, 'SKILL.md')), false);
+    assert.match(readFileSync(lesson.file, 'utf8'), /Set just the stock code/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const learned = {
+  name: 'app', page: 'catalogue-import', text: 'General import lost the initial zeros. Set just the stock code column to text.',
+  lesson: { when: 'Stock codes are identifiers', except: 'Quantities used in sums', check: 'Reopen the export: 0042 stays 0042 and the total is still 7.' },
+};
+
+test('a checked method reaches a fresh reader before a long skill, not the prompt or another branch', async () => {
+  const { root, workspace, resources, skills } = fixture();
+  try {
+    const file = path.join(resources, 'skills', 'app', 'SKILL.md');
+    const original = readFileSync(file, 'utf8') + 'Long instructions. '.repeat(480);
+    write(file, original);
+    const top = toolContext(skills, 'top', workspace);
+    const saved = JSON.parse(textOf(await saveTool.run({ ...learned, name: 'app-guide' } as never, top)));
+    assert.equal(saved.name, 'app');
+    assert.match(saved.revision, /^[a-f0-9]{16}$/);
+    assert.equal(readFileSync(file, 'utf8'), original);
+    const fresh = new SkillLibrary({ paths: { workspace, resources }, clock: new ManualClock(), home: '', chain: id => id === 'low' ? ['top'] : [] });
+    const report = toolContext(fresh, 'low', workspace);
+    const catalogue = catalogueSection({ skills: fresh } as never, agent('low'), { ...GENERAL_MODE, key: 'video' });
+    assert.match(catalogue, /catalogue-import/);
+    assert.doesNotMatch(catalogue, /Stock codes|initial zeros|0042/);
+    const skill = await open(report, { id: 'app' });
+    assert.match(skill, /knowledge.open app\/catalogue-import – When: Stock codes are identifiers · Except: Quantities used in sums/);
+    assert.match(skill, /page 1 of 2/);
+    assert.doesNotMatch(skill, /initial zeros|0042/);
+    const lesson = await open(report, { id: 'skill:app/catalogue-import' });
+    for (const part of [saved.revision, learned.lesson.when, learned.lesson.except, learned.text, learned.lesson.check]) assert.ok(lesson.includes(part), part);
+    assert.doesNotMatch(await open(toolContext(fresh, 'other', workspace), { id: 'app' }), /catalogue-import|Stock codes/);
+    // A report can adapt the method in its own overlay, not rewrite the manager's.
+    const local = { ...learned, text: 'Local importer: choose plain text.', lesson: { ...learned.lesson, revises: saved.revision } };
+    const mine = JSON.parse(textOf(await saveTool.run(local as never, report)));
+    assert.notEqual(mine.file, saved.file);
+    assert.match(await open(report, { id: 'app/catalogue-import' }), /Local importer/);
+    assert.doesNotMatch(await open(top, { id: 'app/catalogue-import' }), /Local importer/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('one page per method: revise the current result, refuse a stale correction and never replace plain pages', async () => {
+  const { root, workspace, skills } = fixture();
+  try {
+    const ctx = toolContext(skills, 'top', workspace);
+    const save = async (args: object) => saveTool.run(args as never, ctx) as Promise<Result>;
+    const a = { ...learned, name: 'stock-sheets', description: 'I open this when I import stock sheets.' };
+    for (const invalid of [
+      { ...a, page: undefined }, { ...a, main: true }, { ...a, from: 'outside' },
+      { ...a, lesson: { ...a.lesson, check: '  ' } }, { ...a, lesson: { ...a.lesson, except: '' } },
+      { ...a, lesson: { ...a.lesson, revises: '1234567890abcdef' } },
+    ]) {
+      assert.equal((await save(invalid)).isError, true);
+      assert.equal(skills.get(a.name, 'top'), undefined, 'not even a stub');
+    }
+    const original = await open(ctx, { id: 'app/settings' });
+    assert.equal((await save({ ...learned, page: 'settings' })).isError, true);
+    assert.equal(await open(ctx, { id: 'app/settings' }), original);
+    const saved = JSON.parse(textOf(await save(a)));
+    assert.ok(saved.created);
+    assert.equal(skills.get(a.name, 'top')!.info.description, a.description);
+    assert.equal(JSON.parse(textOf(await save(a))).revision, saved.revision, 'retry');
+    const second = { ...a, page: 'another-case', text: 'Keep this second case as well.' };
+    assert.equal(JSON.parse(textOf(await save(second))).ok, true);
+    const correction = { ...a, text: 'Choose text before opening the file, not afterward.',
+      lesson: { ...a.lesson, when: 'Codes include leading zeros', revises: saved.revision } };
+    const updated = JSON.parse(textOf(await save(correction)));
+    assert.notEqual(updated.revision, saved.revision);
+    for (const stale of [a, { ...correction, text: 'An older answer.' }, { ...a, lesson: undefined, text: 'Overwrite without opening.' }]) {
+      const result = await save(stale);
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), /lesson.revises/);
+    }
+    const page = await open(ctx, { id: 'stock-sheets/catalogue-import' });
+    assert.ok(page.includes(updated.revision));
+    assert.match(page, /Codes include leading zeros[\s\S]*before opening/);
+    assert.doesNotMatch(page, /Stock codes|General import|older answer/);
+    assert.match(await open(ctx, { id: 'stock-sheets/another-case' }), /Keep this second case/);
+    assert.equal(skills.pages(a.name, 'top').length, 2);
+    const sameLength = { ...correction, text: correction.text.replace('file', 'book'), lesson: { ...correction.lesson, revises: updated.revision } };
+    const again = JSON.parse(textOf(await save(sameLength)));
+    assert.notEqual(again.revision, updated.revision);
+    const latest = await open(ctx, { id: 'stock-sheets/catalogue-import' });
+    assert.ok(latest.includes(again.revision));
+    assert.match(latest, /opening the book/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('my page comes first also on another agent\'s skill; a changed page shows its new description; a huge file does not open', async () => {
   const { root, workspace, skills } = fixture();
   try {

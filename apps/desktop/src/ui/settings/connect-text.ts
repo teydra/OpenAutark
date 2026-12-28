@@ -26,6 +26,7 @@ import { pcTitle } from './place.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
 export { PHONE_IN_USE_MS };
+export { heldHint, keepBody } from './held-text.ts';
 
 /** "482 913 076" / "482 913". */
 export function groupDigits(value: string): string {
@@ -276,6 +277,7 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   const behind = device.behindSince ? ` · Not up to date since ${time(device.behindSince)}` : '';
   const connected: DeviceState = { dot: 'online', text: `Connected now${behind}` };
   if (device.self) return { dot: 'online', text: 'Connected now' };
+  if (device.held) return { dot: 'offline', text: `On hold since ${device.held.of ?? 'another device'} was removed` };
   if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
   if (device.kind !== 'pc') {
     const seen = contactAt(device);

@@ -13,7 +13,7 @@ import { connectSecure, type SecureChannel } from '../../../src/runtime/devices/
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
-import { PhoneLinks, phoneGone, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
+import { PhoneLinks, phoneGone, phoneHeld, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
@@ -59,7 +59,7 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   table.add('test.slow' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, () => new Promise((resolve) => { slow.push(resolve); }) as never);
   const rpc = new RpcServer({ services: () => services, extras: () => ({ door: options.door?.() }) as RpcExtras, table, log: silentLog });
   const whose = { db, numbers: options.numbers ?? (() => undefined) };
-  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), ...(options.out ? { out: options.out } : {}), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
+  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope(whose, deviceId), gone: (deviceId) => phoneGone(whose, deviceId), held: (deviceId) => phoneHeld(whose, deviceId), ...(options.out ? { out: options.out } : {}), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
   return { db, bus, events, identity, rpc, links, repo, bridge, stored, slow, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };

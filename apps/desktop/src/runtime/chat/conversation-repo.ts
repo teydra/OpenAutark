@@ -221,6 +221,11 @@ export class ConversationRepo {
     return this.db.get('SELECT 1 FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq > ? AND x.seq <= m.read_seq WHERE m.conversation_id = ? AND m.member_id = ?', [seq, conversationId, memberId]) ? 'ahead' : 'kept';
   }
 
+  /** Puts the cursor exactly there, also back: only for an agent that comes from another PC (agents/move-reads.ts). True when it moved. */
+  setRead(conversationId: string, memberId: string, seq: number): boolean {
+    return this.db.run('UPDATE members SET read_seq = ? WHERE conversation_id = ? AND member_id = ? AND read_seq <> ?', [seq, conversationId, memberId, seq]).changes > 0;
+  }
+
   /** Moves the cursor onto `seq` only when the member had seen everything before it. */
   advanceReadIfCaughtUp(conversationId: string, memberId: string, seq: number): void {
     this.db.run(

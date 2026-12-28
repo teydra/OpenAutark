@@ -45,6 +45,7 @@ import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
+import { afterLoading } from './remote/loading.ts';
 import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMyId, type MyIdStart } from './person/start.ts'; // 23.12.2026: the person's own My ID
@@ -134,7 +135,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
   }, () => log.warn('Could not read the local profile'));
   const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
-  const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
+  const network = await createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
   links.lap('network');
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -143,6 +144,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const watcher = s.rootWatcher;
   const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
   links.lap('sync');
+  const loading = afterLoading(s, sync.core);
+  if (loading.waiting) loading.run(() => network.devices?.loaded?.());
   const offBackWake = wakeWhenBack(s); // B-080: an agent that could not reach a linked PC is woken once when it is back
   const offMoves = startMoves(s, { mesh: core.mesh, sync: sync.core }); // Umzug 21.11.2026: an agent's PC changed – what it runs and its record follow (agents/move.ts)
   startContextAnswers(s, core.mesh); // 23.12.2026: … and what an agent's model was last sent here (context/context-ask.ts)
@@ -214,9 +217,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // ---- start the event-driven parts
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
   const offOldLines = startOldLines(s); // once a day, messages older than their chat's time (chat/old-lines.ts)
-  const offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); // a company opened from a backup waits for its Start
+  let offHeld = (): void => {};
+  loading.run(() => { offHeld = afterFirstStart(s, () => { core.scheduler.start(); watches.start(); }); }); // a company opened from a backup waits for its Start
   // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
-  core.accountMonitor.start(firstPulled(s, sync.core));
+  loading.run(() => core.accountMonitor.start(firstPulled(s, sync.core)));
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself
@@ -267,6 +271,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offCliUpdate();
       s.texts?.stop();
       offDirects();
+      loading.stop();
       offClaims?.();
       offPeerOpened();
       myId.stop();
@@ -287,8 +292,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   };
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
-  core.dispatcher.start();
-  core.scheduler.arm(); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
+  loading.run(() => { core.dispatcher.start(); core.scheduler.arm(); }); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
   log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
   void finishPreUpdateCopy(s.db, (copy) => { giveCopyTask(s, copy); }, () => { endCopyTasks(s); }); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the

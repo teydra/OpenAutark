@@ -53,6 +53,8 @@ export interface CompanyApi {
   remove(key: string, word?: { own?: boolean }): void;
   /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
   removeSelf(): Promise<void>;
+  /** A person lets a device go that is on hold here (company/held-view.ts); throws forbidden where this PC may not. */
+  keep(deviceId: string): void;
   setCommOnly(deviceId: string, on: boolean): void;
   /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
   give(input: DeviceGiveInput): void;
@@ -60,8 +62,8 @@ export interface CompanyApi {
   given(deviceId: string): DeviceGift;
   /** 22.12.2026: a sibling company of the account here names a phone's device mark and the keys it had there before (devices/marks.ts sibling). */
   marked(key: string, mark: string, was: readonly string[]): void;
-  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. */
-  leaveAlone(): Promise<() => void>;
+  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. `stop`: the claim of an add that is stopped. */
+  leaveAlone(stop?: string): Promise<() => void>;
   /** A phone's own signed goodbye (phone.forget): whether that phone is off the list now, or as soon as the answer to it is out. */
   phoneGone(key: string, gone: unknown): Promise<boolean>;
   /** 21.12.2026: this company off all my devices (company/leaving.ts). */
@@ -149,8 +151,8 @@ export interface RemoteApi {
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
   /** How a device of this company's own person stands with it (remote/standing.ts); undefined: it is offered nothing. */
   standing(person: string, device: import('../remote/company-offers.ts').Asking, speaks?: import('../remote/standing.ts').Speaks): import('../remote/company-offers.ts').Standing | undefined;
-  /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
-  followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
+  /** This new folder's company followed from the person's other PC: `take` gets its grant for this device; `dir`: the folder whose add must still stand (remote/followed.ts). */
+  followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>, dir?: string): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
   decide(id: string, accept: boolean, naming: Naming): void | Promise<void>;
   /** A new Company ID (a CEO's device): every device takes the new key. */

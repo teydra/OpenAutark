@@ -12,6 +12,7 @@ import { uploadFile } from '../lib/files.ts';
 import { leaveGone, showsChat } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { activeConversationId, conversations, messages, removeById } from '../lib/store.ts';
+import { chatRemoved } from '../lib/chat-map.ts';
 import { toastError } from '../lib/toasts.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { archiveNote, listSection } from './archive.ts';
@@ -88,7 +89,7 @@ export async function setParent(chat: ConversationSummary, parentId: string | nu
 const leaveEnv: LeaveEnv = {
   confirm,
   leave: (params) => rpc.call('chats.members', params),
-  left: (id) => { removeById(conversations, id); messages.delete(id); away(id); },
+  left: (id) => { removeById(conversations, id); messages.delete(id); away(id); chatRemoved(id); }, // and this device leaves its call
   failed: (error) => toastError(error, 'Could not leave the chat'),
 };
 

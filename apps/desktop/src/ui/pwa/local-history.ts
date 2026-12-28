@@ -16,7 +16,7 @@ type LocalLine = Message & { unitChatRef?: string | null };
 /** The reference of a chat's row. */
 export const parentOf = (chat?: Row): string | undefined => chat && chatRefOfRow(chat);
 
-/** null: this phone stored the line before 0.3.76-beta.11, and the PC does not send it again for a reference alone. */
+/** null: this phone stored the line before 0.3.76, and the PC does not send it again for a reference alone. */
 export function localLine(row: Row): LocalLine {
   return Object.assign(lineOf(row), { unitChatRef: typeof row.chat_ref === 'string' && row.chat_ref ? row.chat_ref : null });
 }

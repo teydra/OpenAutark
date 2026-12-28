@@ -41,7 +41,7 @@ test('22.11.2026: a context fold says "Folding its context" instead of its step 
   assert.equal(doingOf({ step: 'Reading a.pdf', note: 'bash' }), 'Reading a.pdf');
   assert.equal(doingOf({ note: 'bash' }), 'bash');
   assert.equal(doingText({ step: 'Reading a.pdf', note: 'bash', fold: true }), 'Folding its context');
-  assert.match(source('LiveBar.tsx'), /const text = lineText\(run\);/, 'the bar\'s line reads it too (live-text.ts lineText → doingText)');
+  assert.match(source('LiveBar.tsx'), /const step = lineText\(run\);/, 'the bar\'s line reads it too (live-text.ts lineText → doingText)');
   assert.match(source('live-text.ts'), /const doing = doingText\(run\);/);
 });
 

@@ -139,11 +139,20 @@ aufgeht, führt den **gepinnten Handshake** (`wf-peer-v1`, derselbe wie im Tunne
 (`Route.first`). Geht keine auf oder scheitert der Handshake, öffnet `Route.open` den **Tunnel über den Treffpunkt**; ein PC hat immer nur eine Leitung (der Direktkanal ersetzt den
 Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly.“. Das sind die **beiden einzigen Wege** (gespeicherte/gesehene Adresse direkt, sonst Tunnel; kein WebRTC).
 
-- **Wechsel der Route bei Netzwechsel/Vordergrund:** `check()` (aus `scenePhase = .active` und `NWPathMonitor`) setzt die Wartezeiten zurück, prüft Treffpunkt **und** jeden
-  Direktkanal binnen 2 s und versucht den PC der Seite, wenn er über den Tunnel läuft, sofort direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
-  (das Gerät antwortet auf seinem neuesten Kanal), dann schließt der Tunnel; die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
+- **Im selben WLAN zuerst (`Known`, wie Android 16.1.31):** ein bekannter PC, dessen Adresse in einem Netz liegt, in dem das iPhone selbst ist, wird sofort gewählt, neben der Leitung zum
+  Treffpunkt und ohne auf ihn zu warten. Ist der Treffpunkt aus, antwortet er nach 3 s noch nicht oder nennt er den PC nicht, versucht das iPhone auch bekannte
+  Adressen in anderen Netzen. Findet es so keinen PC, bekommen langsame PCs einen zweiten Versuch mit 5 s. Eine Verbindung braucht in jedem Fall den
+  Nachweis des bekannten Geräteschlüssels. Ein PC, den das iPhone nur über einen gefragten Port
+  (`Door`) kennt, ist ohne Treffpunkt erst wieder zu finden, wenn der Tunnel einmal stand: diese Ports bleiben nur im Speicher.
+- **Wechsel der Route bei Netzwechsel/Vordergrund:** `check()` (aus `scenePhase = .active` und `NWPathMonitor`) setzt die Wartezeiten zurück, fragt Treffpunkt **und** jeden
+  Direktkanal, ob sie noch da sind (`Probe`), und versucht den PC der Seite, wenn er über den Tunnel läuft, sofort direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
+  (das Gerät antwortet auf seinem neuesten Kanal); die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
   (Direktweg zuerst, sonst Tunnel).
-- **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn.
+- **Der ersetzte Kanal (`Replaced`, wie Androids `Leaving`):** er nimmt nichts Neues mehr an und bleibt für das, was noch zu ihm gehört: mindestens 15 s, danach, bis kein Aufruf mehr
+  auf ihm läuft (in beiden Richtungen, `PageLink.whenQuiet`), höchstens 200 s. So bekommt ein Aufruf, der beim Wechsel läuft, seine Antwort. Endet der neue Kanal vorher, geht die Seite
+  nicht auf den alten zurück, sondern bekommt einen neuen Tunnel.
+- **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn. War der PC in den
+  letzten 10 Minuten direkt da oder liegt seine Adresse im eigenen Netz, kommen davor drei schnelle Versuche nach 5, 10 und 20 s.
   Im Hintergrund hält iOS die Schleife an, ein fälliger Schritt läuft, sobald sie weiterläuft. Die Schritte zählen wie `Door` auf einer Uhr, die nie zurückgestellt wird.
 - **Port auf Anfrage (`Door`):** Hat das Gerät keine Adresse (ein Handy, das Autark hält), fragt die App es über den Tunnel mit `direct.open {nets}` nach einem Port, einmal
   sobald der Tunnel steht, dann auf den Schritten, höchstens dreimal in denselben Netzen. `OwnNets` nennt nur WLAN, Kabel und den eigenen Hotspot. Gewählt werden nur Adressen
@@ -151,13 +160,20 @@ Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly
   Gerät. Gibt der Treffpunkt nur einen kleinen Tunnel, geht die Frage vor der Seite hinaus, die für Antwort, Wählen und Handshake zusammen höchstens 5 s wartet;
   so lange öffnet die Schleife kein weiteres Gerät. Ist davon weniger als 1 s übrig, nimmt die Seite erst den Tunnel, und der Port wird danach mit voller Zeit gewählt.
 - **Lebenszeichen:** URLSession beantwortet die Pings des PCs selbst und zeigt sie der App nicht; `DirectPipe.checkAlive()` pingt deshalb nach 25 s Stille (Pong zählt als Rahmen),
-  `probe()` beendet den Socket, wenn binnen 2 s gar kein Rahmen kommt. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
+  `probe()` beendet den Socket erst, wenn binnen 5 s gar kein Rahmen kommt; nach 2 s Stille wird nur schon ein neuer Weg vorbereitet, damit ein PC, der gerade viel tut, seinen Kanal behält.
+  Kam die Prüfung selbst zu spät (iOS hatte die App angehalten), fragt sie noch einmal. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
+  Endet ein Kanal oder die Leitung zum Treffpunkt, steht im Log, wie lange er stand und warum er endete (`Ended`: ohne Adresse, Namen und Schlüssel).
 - **Woher die Adressen kommen:** aus der Zusage der Kopplung (die Geräte der Firma mit ihren Adressen) und aus der Antwort auf `phoneUse.attach` (bei jedem Link, wie Android;
   der frühere eigene `phone.pcs`-Strom mit dem Token ist weg). Neue Adressen des Seiten-PCs probiert das nächste `check()`.
 - **Berechtigung (Local Network):** der lokale Netzwerkzugriff braucht unter iOS die Freigabe der Person: `NSLocalNetworkUsageDescription` steht in `project.yml` (der Text sagt, dass die
   App ohne sie weiter über den Treffpunkt geht). `NSBonjourServices` ist nicht nötig – die App sucht nichts im Netz, sie wählt nur die von den Geräten genannten Adressen. Bis die Person
-  zustimmt (oder wenn sie ablehnt), scheitert der Direktversuch (höchstens 1,5 s) und der Tunnel springt ein. **Nur auf einem Gerät zu prüfen.**
-- **Nicht wie Android:** der Direktweg setzt wie dort den Treffpunkt voraus (Präsenz kommt von dort): ein reines LAN ohne Internet reicht nicht.
+  zustimmt (oder wenn sie ablehnt), scheitert der Direktversuch (höchstens 1,5 s) und der Tunnel springt ein.
+  *Nie gefragt:* iOS fragt beim ersten Direktversuch in der offenen App, nie im Hintergrund, und darf diesen Versuch gleich ablehnen. Nach der Antwort wird die App wieder aktiv, damit läuft
+  `check()` und der nächste Direktversuch sofort. *Abgelehnt:* iOS fragt nicht noch einmal; die App erfährt es nicht (es gibt dafür keine Abfrage) und bleibt auf dem Tunnel. Ist auch der
+  Treffpunkt aus, bleibt sie ohne Verbindung und nennt den Grund nicht. Ändern lässt es sich in den Einstellungen unter Datenschutz & Sicherheit › Lokales Netzwerk; zurück in der App
+  prüft `check()` neu. Quelle: Apples TN3179. Der Simulator kennt diese Freigabe nicht: **nur auf einem Gerät zu prüfen.**
+- **Ohne Treffpunkt geprüft:** `LanFirstTests` (Treffpunkt aus, stumm, ohne den PC in seiner Liste, zwei PCs), dazu `RealPcInteropTests` und der Simulator-Lauf gegen einen echten PC,
+  dessen Treffpunkt mitten im Lauf ausgeht: eine Nachricht hin und zurück in der offenen App und nach einem Kaltstart. Die erste Kopplung braucht den Treffpunkt weiterhin.
 
 ## Wecken eines geschlossenen PCs (aus `relay/Wake.java`)
 
@@ -335,9 +351,9 @@ Seit 02.12.2026 (identity-sync §6 Antwort 4) hat kein Handy einen WebRTC-Weg me
   Link selbst (gepinnter Handshake, AES-GCM). Der Treffpunkt ist `wss://` mit den normalen Zertifikatsprüfungen. Ob ATS `ws://` zu einer LAN-/Tailnet-IP
   ohne weitere Ausnahme zulässt, ist **am Gerät zu bestätigen** (scheitert es, springt der Tunnel ein).
 - **Local Network:** `NSLocalNetworkUsageDescription` (Text in `project.yml`); kein Bonjour, also kein `NSBonjourServices`. Verweigert die Person den Zugriff
-  oder hat sie noch nicht geantwortet, scheitert der Direktversuch binnen 1,5 s und der Tunnel dient (`Route.open`).
+  oder hat sie noch nicht geantwortet, scheitert der Direktversuch binnen 1,5 s und der Tunnel dient (`Route.open`; was die Person dann sieht, steht oben beim Direktweg unter Berechtigung).
 - **Hintergrund:** iOS beendet die Sockets im Hintergrund. Die App versucht nichts, um wach zu bleiben (kein `UIBackgroundModes`, keine Keep-alive-Tricks):
-  bei `scenePhase == .active` und bei jedem Netzwechsel (`NWPathMonitor`) prüft `check()` den Treffpunkt binnen 2 s und verbindet sofort neu; eine Kopplung
+  bei `scenePhase == .active` und bei jedem Netzwechsel (`NWPathMonitor`) prüft `check()` die Leitungen und verbindet sofort neu; eine Kopplung
   im Warten meldet sich neu an (`Pairing.resumed()`). Push bleibt **nur vorbereitet** (APNs, `AutarkPushEnabled: false`, siehe „Benachrichtigungen“).
 - **Keychain:** die Firmenliste mit Geräteschlüssel, Firmenzertifikat und dem privaten Firmenschlüssel liegt im Keychain mit
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`KeychainStore`; kein iCloud-Abgleich, kein Backup auf ein anderes Gerät). Kein Token mehr.

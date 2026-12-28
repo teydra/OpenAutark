@@ -45,6 +45,7 @@ async function desk(t: TestContext): Promise<Desk> {
 
 /** Every call that needs the person's own press, with params that would do. */
 const NEEDS_A_PRESS = (laptop: Home) => [
+  ['myId.stopLoad', { id: 'company-2', key: 'a'.repeat(43), operation: 'b'.repeat(64) }],
   ['myId.remove', { key: laptop.pc.me, asked: [], mine: [] }], ['myId.first', { instead: true }],
   ['myId.connect', { number: NINE, instead: true }], ['myId.connect', { url: SCANNED, instead: true }], ['myId.again', {}], ['myId.cancel', {}], ['myId.cancel', { waiting: 'pending' }],
   ['myId.enter', { digits: '42' }], ['myId.decline', {}],
@@ -111,7 +112,7 @@ test('reading is for this device\'s person too: a phone, a linked PC, another pe
 });
 
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
-  for (const method of ['myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
+  for (const method of ['myId.stopLoad', 'myId.remove', 'myId.first', 'myId.connect', 'myId.again', 'myId.cancel', 'myId.enter', 'myId.decline'] as const) {
     const { rule } = table.get(method)!;
     for (const scope of [{ kind: 'peer', deviceId: 'd' }, { kind: 'agent', agentId: 'a', runId: 'r' }, { kind: 'person', personId: 'p', deviceId: 'd', secure: true, role: 'ceo' }] as ClientScope[]) {
       assert.notEqual(scopeDenial(rule, scope), undefined, `${method} ${scope.kind}`);
@@ -158,6 +159,7 @@ const KNOWN = [
   'remote/other-pcs.ts', // gives own-plans.ts the one door, ownDevices(services)
   'remote/own-plans.ts', // only the type of that door: devices, trusts, ask, on, changed, for plan.offers and plan.removed
   'rpc/handlers/chats.ts', // SAYS: the first line of a new chat
+  'rpc/handlers/companies.ts', // myId.stopLoad checks the screen only, without keeping the press
   'rpc/handlers/messages.ts', // SAYS: a line in a chat
   'rpc/handlers/my-id.ts', // the menu's calls: every signing one asks for the press
   'rpc/handlers/remote.ts', // lends the line to another company of this PC, by a ticket that works once, for local runtimes only (scope owner): no key, no signing
@@ -172,6 +174,11 @@ test('no other part of the runtime reaches the person\'s service or key: a new o
   const found = (readdirSync(src, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))
     .filter((name) => name.endsWith('.ts') && !name.startsWith('person/') && reaches.test(readFileSync(path.join(src, name), 'utf8')));
   assert.deepEqual(found.sort(), KNOWN);
+  const companies = readFileSync(path.join(src, 'rpc/handlers/companies.ts'), 'utf8').split(/\r?\n/);
+  assert.deepEqual(companies.filter((line) => reaches.test(line) || line.includes('requireOwnScreen')), [
+    "import { requireOwnScreen } from '../../person/own-screen.ts';",
+    '    requireOwnScreen(ctx.scope);',
+  ]);
   for (const name of SAYS) {
     const reached = readFileSync(path.join(src, name), 'utf8').match(new RegExp(reaches.source, 'g'));
     assert.deepEqual(reached?.length, 1, name);

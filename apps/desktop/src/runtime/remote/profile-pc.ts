@@ -3,8 +3,8 @@
 // that new runtime gets its grant over the link of this one (account.grant). The other PC's company of that key admits it by
 // its own rules, as its own person's PC (service.ts linkPc) – never an employee's PC or one that was removed. As for a phone
 // of the account (profile-phone.ts), a loopback token alone never authorizes anything: each step is a random one-time ticket
-// redeemed at its issuer. A follow that fails before its grant went out takes its new folder off again, so no empty company
-// stays (one a restart broke off goes afterwards, tidyFollows); while a database here cannot be read nothing is added, so a
+// redeemed at its issuer. An unanswered ask keeps the folder for the next tap. The first full pull ends the wait, not
+// the grant (loading.ts). While a database here cannot be read nothing is added, so a
 // busy folder never gets a second copy. A tap on a company that is being added already waits with the first one. The new folder
 // belongs to that add until it ends: nobody sets it up or joins another company in it by hand meanwhile (useByHand), and one
 // that holds a company after all is neither used again, joined over nor removed. Another user of this PC (root/local-users.ts
@@ -13,27 +13,29 @@
 // Never: brings a company nobody asked for, one a folder here holds already (one follow per key at a time), or hands out
 // more than a grant for one PC key.
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { FOLLOW_FILE, dropMark, followMarkAt, loadingOf, mayHavePlace, readMark, unfinishedJoin } from '../../host/company-loading.ts';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { folderOf, isCompanyId, REMOVED_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import { PC_WORD } from '../accounts/signer.ts';
-import { isCeo, severalCeos } from '../company/rules.ts';
+import { isCeo, liveDevice, severalCeos } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import { parseJoiner, type JoinerInfo } from '../devices/pair-proof.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
-import type { DeviceEntry, Numbers } from '../numbers/types.ts';
+import type { Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { callCompany, companyAnswers, companyFolder, companyRuns, listCompanies } from '../root/companies.ts';
 import { sameUser } from '../root/local-users.ts';
-import { createForProfile, profileEntries } from '../root/profiles.ts';
-import { writeAtomic } from '../root/text-doc.ts';
+import { profileEntries, reserveFollow } from '../root/profiles.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
+import { cameByHand } from './by-hand.ts';
 import { WITH_ANOTHER_USER } from './already-here.ts';
-import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
+import { heldKey, keysHere, type KeyRead } from './company-keys.ts';
+import { NOT_ADDED, followProfile, markedFor, ownReservation, stillEmpty, writeFollowMark } from './follow-folders.ts';
 import { START_MS, freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
@@ -41,14 +43,14 @@ type App = Pick<AppInfo, 'dataDir' | 'companies'>;
 export interface Here { app: App; db: Db; numbers?: Numbers }
 type MeshCall = (deviceId: string, method: string, params: unknown, signal?: AbortSignal, timeoutMs?: number) => Promise<unknown>;
 /** What a sibling here hands its company with a ticket: the PC to admit, its person's name and the mark it is known by (devices/marks.ts). */
-export interface PcApproval { pc: JoinerInfo; person: string; mark?: string }
+export interface PcApproval { pc: JoinerInfo; person: string; mark?: string; repeat?: true }
 /** A company's grant for one PC key and the device that signed it (applyGrant's holder). */
 export interface PcGrant { grant: object; holder: JoinerInfo }
 type Linked = Pick<DeviceRecord, 'kind' | 'publicKey' | 'revokedAt' | 'status'> | undefined;
 export interface Checks { read?: (dir: string) => KeyRead; person?: (dir: string) => string | undefined; runs?: (dir: string) => boolean; call?: typeof callCompany }
 
-/** In a folder made for a company of the other PC, until it joined: which company and which sibling brings it. */
-export const FOLLOW_FILE = '.follow.json';
+export { FOLLOW_FILE };
+export { addingHere, addingSince, claimByHand, NOT_ADDED, useByHand } from './follow-folders.ts';
 /** Each call outlasts the ones inside it: the company on the other PC may have to start first (follow-lock.ts START_MS), and then links the new folder. */
 const TAKE_MS = 15_000;
 const LINK_MS = 60_000;
@@ -61,17 +63,17 @@ const WAY_MS = FOLLOW_MS - GRANT_MS;
 export const BACK_MS = 5_000;
 const pending = new Map<string, PcApproval & { folder: string; wanted(): boolean }>();
 /** A follow under way, by its ticket; `granted`: its grant went to the new folder, which may join with it any moment. */
-interface Follow { folder: string; key: string; grant(device: JoinerInfo): Promise<unknown>; granted?: true }
+interface Follow { folder: string; key: string; grant(device: JoinerInfo): Promise<PcGrant>; granted?: true }
 const follows = new Map<string, Follow>();
 const deny = (): never => { throw new WorkforceError('forbidden', 'This PC cannot take the account’s companies.'); };
-const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+const errorText = (error: unknown) => error instanceof WorkforceError ? error.code : 'unavailable';
 
 /** This company and the others of its local profile here; undefined without a profile. */
 export function siblings(app: App): { own: CompanyEntry; others: CompanyEntry[] } | undefined {
   const entries = profileEntries(app, listCompanies(app));
   const own = entries.find((entry) => entry.current);
   if (!own?.profile) return undefined;
-  return { own, others: entries.filter((entry) => !entry.current && entry.profile?.id === own.profile!.id) };
+  return { own, others: entries.filter((entry) => !entry.current && !entry.loading && entry.profile?.id === own.profile!.id) };
 }
 
 export const dirOf = (app: App, entry: CompanyEntry) => companyFolder(app, entry.id)!;
@@ -87,9 +89,9 @@ export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked):
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
-  const listed = numbers.deviceByKey(pub);
+  const listed = liveDevice(numbers, pub);
   const owner = numbers.user(user);
-  if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
+  if (!listed || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
   return { pub, name: listed.name, person: owner.name.trim() };
 }
 
@@ -97,18 +99,6 @@ export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked):
 export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
   const own = listedAsOwn(here, record);
   return own?.person ? own : undefined;
-}
-
-/**
- * Devices of this PC's person that they let in themselves on it, by key: their Accept here, or their tap on one that another
- * company of theirs here has proven. A version before 23.12.2026 kept an Accept for the whole account in the same place.
- */
-const HAND = { pc: 'profile-pc', phone: 'profile-phone' } as const;
-/** How that device came in (accept.ts): `byHand` as above; a new one that came any other way (another device's Accept, an agent's, a join code) has no proof. */
-export function keepHand(db: Db, { kind, key, addedAt }: Pick<DeviceEntry, 'kind' | 'key' | 'addedAt'>, byHand: boolean): void {
-  const ns = HAND[kind === 'pc' ? 'pc' : 'phone'];
-  const kv = new KvRepo(db);
-  if (byHand) kv.set(ns, key, [], addedAt); else kv.delete(ns, key);
 }
 
 /**
@@ -122,7 +112,7 @@ export function proven({ db, numbers }: Pick<Here, 'db' | 'numbers'>, kind: 'pc'
   const word = kind === 'pc' ? kv.get<boolean>(PC_WORD, pub) : undefined;
   if (word !== undefined) return word;
   const onlyCeo = numbers !== undefined && isCeo(numbers.user(numbers.self()?.user ?? 0)) && !severalCeos(numbers);
-  return onlyCeo || kv.has(HAND[kind], pub);
+  return onlyCeo || cameByHand(db, kind, pub);
 }
 
 /** The person's own PC that may hear of their other companies here, and get one. */
@@ -143,7 +133,7 @@ const grantOf = (reply: unknown): PcGrant => {
  * company's list has for that PC and the mark this company knows it by (`isDevice`), never by a name it gives itself.
  * Once nobody waits for it any more (`left`), nothing is granted: the company would keep a PC whose folder is gone.
  */
-export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean; left?(): number } = {}): Promise<PcGrant> {
+export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean; left?(): number; repeat?: boolean } = {}): Promise<PcGrant> {
   const { read = heldKey, runs = companyRuns, call = callCompany, left = () => Infinity } = checks;
   const { company, device, mark } = (params ?? {}) as { company?: unknown; device?: unknown; mark?: unknown };
   const own = provenPc(here, record);
@@ -155,9 +145,10 @@ export async function grantForPc(here: Here, record: Linked, params: unknown, ch
   if (left() <= 0) throw unavailable(NOT_ADDED);
   const ticket = randomBytes(32).toString('hex');
   const known = isMark(mark) && checks.isDevice?.(own.pub, mark) ? { mark } : {};
-  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, folder: entry.folder, wanted: () => left() > 0 && provenPc(here, record) !== undefined });
+  pending.set(ticket, { pc: { ...pc, name: own.name }, person: own.person, ...known, ...(checks.repeat ? { repeat: true } : {}), folder: entry.folder, wanted: () => left() > 0 && provenPc(here, record) !== undefined });
   try {
-    return grantOf(await call(dirOf(here.app, entry), 'profiles.linkPc', { folder: mine.own.folder, ticket }, { timeoutMs: Math.min(LINK_MS, left()) }));
+    const method = checks.repeat ? 'profiles.repeatPc' : 'profiles.linkPc';
+    return grantOf(await call(dirOf(here.app, entry), method, { folder: mine.own.folder, ticket }, { timeoutMs: Math.min(LINK_MS, left()) }));
   } finally { pending.delete(ticket); }
 }
 
@@ -167,22 +158,24 @@ export function takePc(ticket: string, folder: string): PcApproval {
   if (!approval || folder !== approval.folder) return deny();
   pending.delete(ticket);
   if (!approval.wanted()) return deny(); // taken out here while that company answered
-  const { pc, person, mark } = approval;
-  return { pc, person, ...(mark ? { mark } : {}) };
+  const { pc, person, mark, repeat } = approval;
+  return { pc, person, ...(mark ? { mark } : {}), ...(repeat ? { repeat } : {}) };
 }
 
 /** The approval behind `ticket`, redeemed at the sibling here that issued it (`issuer`, its folder). */
 export async function approvedPc(app: App, ticket: string, issuer: string, call = callCompany): Promise<PcApproval> {
   const mine = siblings(app);
   const from = mine?.others.find((entry) => entry.folder === issuer);
-  if (!mine || !from) return deny();
+  if (!mine || mine.own.loading || !from) return deny();
   const reply = await call(dirOf(app, from), 'profiles.takePc', { ticket, folder: mine.own.folder }, { timeoutMs: TAKE_MS }) as Partial<PcApproval> | null;
   const pc = parseJoiner(reply?.pc);
-  return pc?.kind === 'pc' && typeof reply?.person === 'string' ? { pc, person: reply.person, ...(isMark(reply.mark) ? { mark: reply.mark } : {}) } : deny();
+  return pc?.kind === 'pc' && typeof reply?.person === 'string' ? {
+    pc, person: reply.person, ...(isMark(reply.mark) ? { mark: reply.mark } : {}), ...(reply.repeat === true ? { repeat: true } : {}),
+  } : deny();
 }
 
 export interface FollowDeps extends Here, Checks {
-  /** This company's own key (company/keys.ts pub). */
+  /** The key of the company this folder holds (company/keys.ts heldPub). */
   ownKey(): string | undefined;
   /** The linked PC's methods (devices/mesh.ts call). */
   mesh: MeshCall;
@@ -212,79 +205,19 @@ export function heldHere(app: App, own: string | undefined, read?: (dir: string)
     const made = app.companies && followMarkAt(path.join(app.companies.dir, folder))?.key;
     return !made || made === adding;
   };
-  return here.some(unknown) ? undefined : here.flatMap((entry) => (entry.key ? [entry.key] : []));
-}
-
-/** For how long this PC has been adding the company `key` now; undefined: it is not. */
-export function addingSince(app: App, key: string): number | undefined {
-  return app.companies ? heldSince(lockOf(app.companies.dir, key)) : undefined;
-}
-
-/** A folder of this company's user made for `key` before and not removed (its follow broke off): it is used again, never a second one. */
-function markedFor(app: App, root: string, key: string, read?: (dir: string) => KeyRead): string | undefined {
-  let ids: string[];
-  try { ids = readdirSync(root).filter(isCompanyId); } catch { return undefined; }
-  return ids.find((id) => !existsSync(path.join(root, id, REMOVED_FILE)) && followMarkAt(path.join(root, id))?.key === key && sameUser(app, id) && stillEmpty(path.join(root, id), read));
-}
-
-/** A marked folder that holds no company yet, by its own database: only such a one is used again or removed. One that has a company is its own and loses the mark. */
-function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): boolean {
-  const key = read(dir);
-  if (key) dropMark(dir);
-  return key === undefined;
-}
-
-const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
-const WAS_REMOVED = 'This company was removed from this PC. Close this window and open Autark again.';
-/** With its mark left the folder would still count as one being added, and could be removed as such. */
-const MARK_STAYS = 'Another program is using this company\'s folder right now. Please try again in a moment.';
-
-/** This folder is made for a company that is being added to it right now (remote.state `adding`). */
-export function addingHere(app: App): boolean {
-  const mark = followMarkAt(app.dataDir);
-  return mark !== undefined && addingSince(app, mark.key) !== undefined;
-}
-
-/**
- * The person is about to set this company up, or to join one in it, by hand: why that cannot be now – the add this folder
- * was made for still runs, or the folder was removed while it started (tidyFollows: it goes to the bin once it ends) –, else
- * undefined, and what is left of an add that broke off is off it: the folder is theirs.
- */
-export function useByHand(app: App): string | undefined {
-  const refusal = () => (existsSync(path.join(app.dataDir, REMOVED_FILE)) ? WAS_REMOVED : undefined);
-  const mark = readMark(app.dataDir);
-  if (mark === 'held') return refusal() ?? MARK_STAYS; // an add may still run for it
-  if (!mark || !app.companies) return refusal();
-  const lock = lockOf(app.companies.dir, mark.key);
-  if (!takeLock(lock)) return BEING_ADDED;
+  if (here.some(unknown)) return;
   try {
-    const removed = refusal(); // looked at under the lock: the tidying removes under it too
-    return removed ?? (dropMark(app.dataDir) ? undefined : MARK_STAYS); // the add may have ended before the lock was held: its mark is gone then
-  } finally { freeLock(lock); }
+    return here.flatMap(({ folder, key }) => {
+      if (!key) return [];
+      if (app.companies && isCompanyId(folder) && ownReservation(app, folder)) {
+        const dir = path.join(app.companies.dir, folder);
+        if (followMarkAt(dir)?.key === key && loadingOf(dir) === 'asking' && unfinishedJoin(dir)) return [];
+      }
+      return [key];
+    });
+  } catch { return; }
 }
 
-/** The same before the person's own first run goes on here (settings.update, onboarding.start): refused while the add runs. */
-export function claimByHand(app: App): void {
-  const refusal = useByHand(app);
-  if (refusal) throw new WorkforceError('conflict', refusal);
-}
-
-function followMarkAt(dir: string): { key: string; from: string } | undefined {
-  const mark = readMark(dir);
-  return mark === 'held' ? undefined : mark;
-}
-
-/** The mark in `dir`; 'held': there is one, and it cannot be read now (another program has the file). */
-function readMark(dir: string): { key: string; from: string } | 'held' | undefined {
-  let text: string;
-  try { text = readFileSync(path.join(dir, FOLLOW_FILE), 'utf8'); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : 'held'; }
-  try {
-    const mark = JSON.parse(text) as { key?: unknown; from?: unknown } | null;
-    return typeof mark?.key === 'string' && typeof mark.from === 'string' ? { key: mark.key, from: mark.from } : undefined;
-  } catch { return undefined; }
-}
-
-export const NOT_ADDED = 'This company could not be added now. Try again in a moment.';
 const unavailable = (text: string) => new WorkforceError('unavailable', text);
 
 /** The folder here that holds the company `key`; undefined: none, or it cannot be read now. */
@@ -317,10 +250,14 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
   if (!root || !mine?.own.profile) throw unavailable('This PC cannot add a company now.');
   mkdirSync(root, { recursive: true }); // a PC with its first company only may have no folder for more yet
   const lock = lockOf(root, key);
+  const stopping = () => heldSince(lock + '.stop') !== undefined;
+  if (stopping()) throw unavailable(NOT_ADDED);
   if (!takeLock(lock)) return followedBy(deps, key);
   const ticket = randomBytes(32).toString('hex');
   let made: { id: string; dir: string } | undefined;
   let follow: Follow | undefined;
+  let uncertain = false;
+  let active = true;
   try {
     const held = heldHere(deps.app, deps.ownKey(), deps.read, key); // never a second copy
     if (!held) throw unavailable('A company on this PC is busy. Try again in a moment.');
@@ -328,59 +265,119 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
       const there = holding(deps, key);
       throw there && !sameUser(deps.app, there.id) ? withAnotherUser() : new WorkforceError('conflict', 'This company is on this PC already.');
     }
-    const id = markedFor(deps.app, root, key, deps.read) ?? createForProfile(deps.app, [mine.own], { start: 'join', profileId: mine.own.profile.id }); // for the user of the company that asks, or not at all
+    const reuse = markedFor(deps.app, root, key, deps.read);
+    const previous = reuse ? followMarkAt(path.join(root, reuse)) : undefined;
+    if (reuse && !previous) throw unavailable(NOT_ADDED);
+    // A reply may be lost after the device got its place. Only that same PC can repeat the answer.
+    if (previous?.asked && (previous.from !== mine.own.folder || previous.asked !== peer)) throw unavailable(NOT_ADDED);
+    const outstanding = !!previous && mayHavePlace(previous);
+    uncertain = outstanding;
+    const old = reuse ? unfinishedJoin(path.join(root, reuse)) : undefined;
+    if (old?.onboard || (previous?.recover && !old)) throw unavailable(NOT_ADDED);
+    // A repeat cannot register a PC. If that reply too was interrupted, the same saved
+    // place may be confirmed by another holder, never by falling back to an admission.
+    const reservation = {
+      ...previous, ...(outstanding ? { unanswered: true as const } : {}),
+      ...(old ? { device: old.device, recover: true as const, holder: undefined } : {}),
+      key, from: mine.own.folder, asked: old ? previous?.asked : peer, pressed: Date.now(), operation: randomBytes(16).toString('hex'),
+    };
+    const reserve = (folder: string) => writeFollowMark(folder, reservation);
+    const id = reuse ?? reserveFollow(deps.app, mine.own, reserve);
     const dir = path.join(root, id);
+    if (reuse) reserve(dir);
     made = { id, dir };
-    writeAtomic(path.join(dir, FOLLOW_FILE), JSON.stringify({ key, from: mine.own.folder }));
     const open = () => deps.open({ id, ...(existsSync(path.join(dir, DB_FILE)) ? {} : { create: true, start: 'join' as const }), background: true });
-    await startCompany(dir, { runs, open, startMs: Math.min(startMs, left() - 2 * WAY_MS), time });
+    await startCompany(dir, { runs, open, startMs: Math.min(startMs, left() - 2 * WAY_MS), time, stopping });
     if (left() < 2 * WAY_MS) throw unavailable(NOT_ADDED); // too late for a grant and the way back
-    const grant = async (device: JoinerInfo): Promise<unknown> => { // the other PC hears how long this one waits and ends before it: nothing is granted to a tap that is over
+    const current = () => {
+      const now = followMarkAt(dir);
+      if (!active || stopping() || existsSync(path.join(dir, REMOVED_FILE)) || !now || now.stop ||
+          now.operation !== reservation.operation || now.key !== key || now.from !== reservation.from ||
+          now.pressed !== reservation.pressed || now.asked !== reservation.asked || now.device !== reservation.device ||
+          now.holder !== reservation.holder) throw unavailable(NOT_ADDED);
+    };
+    const grant = async (device: JoinerInfo): Promise<PcGrant> => { // the other PC hears how long this one waits and ends before it: nothing is granted to a tap that is over
       const ms = Math.min(GRANT_MS, left() - WAY_MS), mark = deps.mark?.();
+      current();
       if (ms <= BACK_MS) throw unavailable(NOT_ADDED);
-      return deps.mesh(peer, 'account.grant', { company: key, device, ms: ms - BACK_MS, ...(mark ? { mark } : {}) }, undefined, ms);
+      if (reservation.device && reservation.device !== device.pub) throw unavailable(NOT_ADDED);
+      reservation.device = device.pub;
+      uncertain = true; // on a storage failure keep the previous reservation intact for retry
+      reserve(dir); // durable before the other PC can register us
+      const controller = new AbortController();
+      const timer = setInterval(() => { if (stopping()) controller.abort(); }, 500);
+      let reply: unknown;
+      // Separate methods at both hops: an older peer cannot ignore a flag and register a new PC.
+      try { reply = await deps.mesh(peer, old ? 'account.repeatPc' : 'account.grant', { company: key, device, ms: ms - BACK_MS, ...(mark ? { mark } : {}) }, controller.signal, ms); }
+      catch (error) {
+        if (error instanceof WorkforceError && error.code === 'forbidden') uncertain = outstanding;
+        throw error;
+      } finally { clearInterval(timer); }
+      // Only the lock owner writes the holder. A delayed loopback answer cannot restore a stopped
+      // operation after its caller timed out, or overwrite the next tap's reservation.
+      current();
+      const got = grantOf(reply);
+      if ((got.grant as { company?: { key?: { pub?: unknown } } }).company?.key?.pub !== key ||
+          (reservation.holder && reservation.holder !== got.holder.id)) return deny();
+      const me = (got.grant as { me?: { user?: unknown; device?: unknown } }).me;
+      if (old?.place && (me?.user !== old.place.user || me.device !== old.place.device)) return deny();
+      reservation.holder = got.holder.id;
+      reserve(dir);
+      return got;
     };
     follow = { folder: folderOf({ id }), key, grant };
     follows.set(ticket, follow);
-    await call(dir, 'profiles.followPc', { ticket, folder: mine.own.folder }, { timeoutMs: Math.min(FOLLOW_MS, left()) });
+    const joined = await call(dir, 'profiles.followPc', { ticket, folder: mine.own.folder }, { timeoutMs: Math.min(FOLLOW_MS, left()) });
+    if (!follow.granted || (joined as { ok?: unknown } | null)?.ok !== true) throw unavailable(NOT_ADDED);
     deps.log.info('a company of the person came here', { folder: folderOf({ id }) });
     return id;
   } catch (error) {
-    deps.log.warn('a company of the person did not come here', { error: errorText(error) });
+    active = false;
+    deps.log.warn('a company of the person did not come here', { reason: error instanceof WorkforceError ? error.code : 'unavailable' });
     follows.delete(ticket); // from here on the ticket gets no grant: the folder cannot join with it any more
-    // a folder that never joined and got no grant goes again: no empty company stays in the menu or runs in the background
-    if (made && !follow?.granted && existsSync(path.join(made.dir, FOLLOW_FILE)) && deps.remove && stillEmpty(made.dir, deps.read)) {
+    if (stopping()) throw new WorkforceError('conflict', 'You stopped adding this company.', { details: { stopped: true } });
+    // Never discard an unanswered ask. The other PC may already have given this device its place.
+    if (made && !uncertain && !follow?.granted && followMarkAt(made.dir)?.key === key && deps.remove && stillEmpty(made.dir, deps.read)) {
       await deps.remove({ id: made.id }).catch((failed: unknown) => deps.log.warn('the folder of a company that did not come stays', { folder: folderOf({ id: made!.id }), error: errorText(failed) }));
     }
     throw isWithAnotherUser(error) ? error : unavailable(NOT_ADDED); // that one does not change in a moment
   } finally {
+    active = false;
     follows.delete(ticket);
     freeLock(lock);
   }
 }
 
-/**
- * After a restart in the middle of an add: the folder this company's runtime made for it and that never joined goes again,
- * so no empty company stays; one that did join only loses its mark. One that is being added now, or cannot be read, stays.
- */
-export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remove' | 'log'>): Promise<void> {
-  const { app, read } = deps;
+/** Resume a first pull even if its original window is gone. Only an unused reservation expires. True: a folder could not be
+ *  read now or still fills, so another look is needed. */
+export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remove' | 'log' | 'runs'> & Partial<Pick<FollowDeps, 'open'>>): Promise<boolean> {
+  const { app, read, runs = companyAnswers } = deps;
   const root = app.companies?.dir;
   const own = siblings(app)?.own.folder;
-  if (!root || !own || !existsSync(root)) return;
+  let again = false;
+  if (!root || !own || !existsSync(root)) return again;
   for (const id of readdirSync(root).filter(isCompanyId)) {
     const dir = path.join(root, id);
-    const mark = followMarkAt(dir);
-    if (mark?.from !== own || existsSync(path.join(dir, REMOVED_FILE))) continue;
-    const lock = lockOf(root, mark.key);
-    if (!takeLock(lock)) continue;
+    const mark = readMark(dir);
+    if (!mark || dir === app.dataDir || existsSync(path.join(dir, REMOVED_FILE)) || !ownReservation(app, id)) continue;
+    const named = typeof mark === 'object' ? mark : undefined; // a broken one names no company, so no add can run for it
+    const lock = named && lockOf(root, named.key);
+    if (mark === 'held' || (lock && !takeLock(lock))) { again = true; continue; }
     try {
       const still = followMarkAt(dir); // read again: until the lock was held the person may have taken the folder (useByHand)
-      if (still?.key === mark.key && still.from === own && stillEmpty(dir, read)) await deps.remove?.({ id });
+      if (still?.key !== named?.key || still?.from !== named?.from || !ownReservation(app, id)) continue;
+      const stage = loadingOf(dir);
+      if (stage === 'busy' || stage === 'filling') again = true;
+      if (stage === 'filling' && !(await runs(dir))) await deps.open?.({ id, background: true });
+      if (stage !== 'asking' || !still || mayHavePlace(still) || !stillEmpty(dir, read)) continue;
+      const last = still.pressed ?? statSync(path.join(dir, FOLLOW_FILE)).mtimeMs;
+      if (Date.now() - last >= 7 * 24 * 60 * 60_000) await deps.remove?.({ id });
     } catch (error) {
+      again = true;
       deps.log.warn('a folder whose add broke off stays', { folder: folderOf({ id }), error: errorText(error) });
-    } finally { freeLock(lock); }
+    } finally { if (lock) freeLock(lock); }
   }
+  return again;
 }
 
 /** profiles.takeFollow: the grant for the new folder `folder` (its `device`), asked for over this PC's link – once, for it only. */
@@ -389,7 +386,7 @@ export async function takeFollow(ticket: string, folder: string, device: unknown
   const pc = parseJoiner(device);
   if (!follow || folder !== follow.folder || pc?.kind !== 'pc') return deny();
   follows.delete(ticket);
-  const got = grantOf(await follow.grant(pc));
+  const got = await follow.grant(pc);
   follow.granted = true;
   return got;
 }
@@ -400,17 +397,18 @@ export async function takeFollow(ticket: string, folder: string, device: unknown
  */
 export async function followHere(app: App, ticket: string, issuer: string, device: JoinerInfo, call = callCompany): Promise<PcGrant> {
   const mark = followMarkAt(app.dataDir);
-  const mine = siblings(app);
-  const from = mine?.others.find((entry) => entry.folder === issuer);
-  if (!mark || !mine || !from || mark.from !== issuer) return deny();
-  const got = grantOf(await call(dirOf(app, from), 'profiles.takeFollow', { ticket, folder: mine.own.folder, device }, { timeoutMs: TAKE_FOLLOW_MS }));
-  return (got.grant as { company?: { key?: { pub?: unknown } } }).company?.key?.pub === mark.key ? got : deny();
+  const entries = profileEntries(app, listCompanies(app));
+  const own = entries.find((entry) => entry.current);
+  const from = entries.find((entry) => !entry.current && !entry.loading && entry.folder === issuer);
+  if (!mark || !own || !from || mark.from !== issuer || !followProfile(app, from.id, own.profile?.id, from.profile?.id)) return deny();
+  const got = grantOf(await call(dirOf(app, from), 'profiles.takeFollow', { ticket, folder: own.folder, device }, { timeoutMs: TAKE_FOLLOW_MS }));
+  const still = followMarkAt(app.dataDir);
+  if ((got.grant as { company?: { key?: { pub?: unknown } } }).company?.key?.pub !== mark.key ||
+      still?.key !== mark.key || still.from !== issuer || still.pressed !== mark.pressed || still.asked !== mark.asked || still.operation !== mark.operation ||
+      !mark.operation || still.stop || still.device !== device.pub || still.holder !== got.holder.id ||
+      !followProfile(app, from.id, own.profile?.id, from.profile?.id) || existsSync(path.join(app.dataDir, REMOVED_FILE))) return deny();
+  return got;
 }
 
-/** The new folder joined: its mark goes. */
+/** For a completed first pull in the in-memory rig. */
 export const dropFollowMark = (app: App): void => { dropMark(app.dataDir); };
-
-/** Whether no mark is left. */
-function dropMark(dir: string): boolean {
-  try { unlinkSync(path.join(dir, FOLLOW_FILE)); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
-}

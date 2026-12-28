@@ -211,7 +211,7 @@ test('an invited person and a second CEO are offered nothing and get nothing, on
     if (label === 'ceo') assert.equal(bea.role, 'ceo');
     assert.deepEqual(await two.offers(a2Dir).forThisPc(), [], label);
     assert.deepEqual(await one.offers(a1Dir).forThisPc(), [], 'nor is his PC offered hers');
-    for (const method of ['account.offers', 'account.phone', 'account.grant', 'account.companies']) {
+    for (const method of ['account.offers', 'account.phone', 'account.grant', 'account.repeatPc', 'account.companies']) {
       await assert.rejects(a2.mesh.call(a1.identity.deviceId, method, { company: b, device: newPc(1) }), /does not run/, `${label}: a link of another person does not even reach ${method}`);
     }
 
@@ -502,13 +502,13 @@ test('one entry per company: the device that is on, and the one that adds at onc
 
 // ---------------------------------------------------------------- the way of one tap between two PCs (profile-pc.ts)
 
-test('an add that fails takes its new folder off again; one that broke off without that uses its folder again', async () => {
+test('an add whose answer was lost keeps its folder and uses it again', async () => {
   const { one, two, a2Dir, b, c, b1Dir } = await twoPcs('fails');
   loopback.linkFails = b1Dir; // it was offered, then its grant failed
   try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; }
-  assert.deepEqual(two.ids(), [null], 'no empty company in the menu');
-  assert.ok(hasMark(two, 'company-2'));
-  assert.equal(two.devs.has(two.dir('company-2')), false, 'nor running in the background');
+  assert.deepEqual(two.ids(), [null, 'company-2'], 'the answer might have been sent');
+  assert.ok(!hasMark(two, 'company-2'));
+  const original = two.dev('company-2').company.selfKey;
 
   const cannot = two.offers(a2Dir) as unknown as { deps: { remove?: unknown } };
   const { remove } = cannot.deps;
@@ -520,6 +520,7 @@ test('an add that fails takes its new folder off again; one that broke off witho
   const opened = two.opened.length;
   assert.deepEqual(await two.offers(a2Dir).addHere(b), { ok: true, id: broken }, 'no third folder');
   assert.equal(two.opened.length, opened, 'it ran already');
+  assert.ok(two.dev('company-2').company.selfKey === original, 'the same device, even after two unanswered tries');
   assert.ok(one.ids().length);
 
   two.busy = two.dir(broken); // its database cannot be read now: what it holds is unknown
@@ -541,6 +542,21 @@ test('a company admits the other PC\'s new folder only as its own person\'s, wit
   assert.equal(b1.numbers.deviceByKey(pub(3))?.user, 1, 'the person\'s own PC');
   b1.company.remove(pub(3));
   await assert.rejects(link(3), /cannot link/, 'a key that was taken out never comes back');
+});
+
+test('a repeat request only recovers the existing active place of that same PC', async () => {
+  const { a1, a2, b1, b } = await twoPcs('repeat-only');
+  const pc = newPc(3);
+  const repeat = (device = pc) => a2.mesh.call(a1.identity.deviceId, 'account.repeatPc', { company: b, device });
+  await assert.rejects(repeat());
+  assert.ok(!b1.numbers.deviceByKey(pc.pub));
+  const first = await b1.remote.linkPc({ pc, person: OWNER });
+  await assert.rejects(repeat({ ...pc, id: newPc(4).id }));
+  const again = await repeat() as typeof first;
+  assert.deepEqual((again.grant as { me: unknown }).me, (first.grant as { me: unknown }).me);
+  assert.equal(b1.repo.list().filter((record) => record.publicKey === pc.pub).length, 1);
+  b1.company.remove(pc.pub);
+  await assert.rejects(repeat());
 });
 
 test('a forged, reused or stale ticket is refused, and the methods answer local runtimes only', async () => {
@@ -576,7 +592,7 @@ test('a forged, reused or stale ticket is refused, and the methods answer local 
 
   const device = { kind: 'pc', name: 'Laptop' };
   const params: Record<string, object> = { 'profiles.standing': { folder: 'company-2', person: OWNER, device }, 'profiles.takeFollow': { ticket: 't', folder: 'company-2', device: newPc(9) }, 'profiles.holds': { folder: 'company-2', person: OWNER, device: { ...device, key: pub(9) } } };
-  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater', 'profiles.useLine', 'profiles.takeLine']) {
+  for (const method of ['profiles.holds', 'profiles.removeDevice', 'profiles.takeRemoval', 'profiles.takePc', 'profiles.linkPc', 'profiles.repeatPc', 'profiles.takeFollow', 'profiles.followPc', 'profiles.standing', 'profiles.takePhone', 'profiles.linkLater', 'profiles.useLine', 'profiles.takeLine']) {
     await assert.rejects(async () => handlers.get(method)!.handler((params[method] ?? { ticket: 't', folder: 'company-2' }) as never, {
       scope: { kind: 'agent', agentId: 'agt_x' }, services: { host: { app: two.app(a2Dir) } }, extras: { remote: a2.remote },
     } as never), /Local runtimes only/, method);

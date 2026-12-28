@@ -411,6 +411,26 @@ struct StoreDraftSheet: View {
     @State private var confirmDiscard = false
     @State private var discardID: String?
 
+    private func destination(for post: SharedPost) -> String {
+        guard let chat = post.hold?.offer ?? post.chat else { return "Destination: New task" }
+        return "Chat: \(chat.title) (\(chat.id))"
+    }
+
+    private func previewSection(for post: SharedPost) -> some View {
+        Section("Review before sending") {
+            Text(model.storeDraftCompanyLabel)
+            Text(destination(for: post))
+            if let hold = post.hold { Text(hold.line) }
+            if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
+            ForEach(Array(review.preview.enumerated()), id: \.offset) { index, file in
+                if review.previewImages.indices.contains(index), let image = review.previewImages[index] {
+                    Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(file.name)
+                } else { Text(file.name) }
+            }
+            if !review.previewComplete { Text("This draft contains a missing or unsupported attachment. It cannot be sent here.") }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -425,18 +445,7 @@ struct StoreDraftSheet: View {
                     }
                 }
                 if let post = review.selected, review.sceneActive {
-                    Section("Review before sending") {
-                        Text(model.storeDraftCompanyLabel)
-                        Text((post.hold?.offer ?? post.chat).map { "Chat: " + $0.title + " (" + $0.id + ")" } ?? "Destination: New task")
-                        if let hold = post.hold { Text(hold.line) }
-                        if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
-                        ForEach(Array(review.preview.enumerated()), id: \.offset) { index, file in
-                            if review.previewImages.indices.contains(index), let image = review.previewImages[index] {
-                                Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(file.name)
-                            } else { Text(file.name) }
-                        }
-                        if !review.previewComplete { Text("This draft contains a missing or unsupported attachment. It cannot be sent here.") }
-                    }
+                    previewSection(for: post)
                     Section {
                         if review.approved {
                             if review.sending {

@@ -23,7 +23,7 @@ export function isCooling(account: Account, now: number): boolean {
 
 /** Current readings that limit a turn on `model` (expired readings are unknown, not 0 %). */
 export function applicableWindows(account: Account, now: number, model?: string): LimitWindow[] {
-  return (account.limits?.windows ?? []).filter((reading) => (reading.resetsAt === undefined || reading.resetsAt > now) && windowApplies(reading.name, model));
+  return (account.limits?.windows ?? []).filter((reading) => (reading.resetsAt === undefined || reading.resetsAt > now) && windowApplies(reading.name, model, account.limits));
 }
 
 /** The account's turn on `model` runs on extra usage now: a plan allowed to, with a used-up window that applies. */

@@ -3,7 +3,7 @@
 // such a call stays on the phone – Android gives an app no access to it, so nothing here carries audio.
 // Owns: these shapes and their limits. Never: behaviour.
 
-export const APP_CALL_MODES = ['off', 'private', 'company'] as const;
+export const APP_CALL_MODES = ['off', 'private', 'company', 'agent'] as const;
 export type AppCallMode = (typeof APP_CALL_MODES)[number];
 
 export const APP_CALL_STATES = ['ringing', 'active', 'ended'] as const;
@@ -40,6 +40,8 @@ export interface AppCallRule {
   app: string;
   label: string;
   mode: AppCallMode;
+  /** Seen on the phone, never configured. Old Off entries without this flag stay Off. */
+  discovered?: true;
   /** The person's own meeting name; with it no caller name or number is stored or shown. */
   title?: string;
 }
@@ -48,4 +50,4 @@ export interface AppCallRule {
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other'; label?: string; can?: AppCallAction[] }
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[] }

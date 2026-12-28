@@ -134,6 +134,8 @@ const MAIN: ClientScope = { kind: 'owner', main: true };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true };
 const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
 const PHONE_ASIDE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true, aside: true }; // the phone app on an agent's second screen
+const PHONE_AFTER: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secure: true, agentTap: true }; // its own screen, right after an agent's step
+const tapsAgain = (call: Promise<unknown>): Promise<void> => assert.rejects(call, (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && /Try again 10 seconds after the agent stops/.test(error.message));
 const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
 
 function handlers(mode?: 'trust' | 'secure', more: object = {}) {
@@ -259,11 +261,12 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
     for (const scope of [WINDOW, PHONE]) await uses(scope);
     assert.deepEqual(log, [`use ${key}`, `use ${key}`]);
     for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN, PHONE_ASIDE]) await forbidden(call('accounts.useFound', { key }, scope));
+    await tapsAgain(call('accounts.useFound', { key }, PHONE_AFTER));
     assert.equal(log.length, 2, mode);
   }
   const report = { clis: [], envKeys: [], found: [CODEX], notMine: [{ device: 'dev_laptop000001', name: 'Laptop' }] } as unknown as DetectionReport;
   const seen = (scope: ClientScope): DetectionReport => offersFor({ scope, services: {} as RuntimeServices }, report);
-  assert.deepEqual([seen(WINDOW), seen(PHONE)], [report, report]);
+  assert.deepEqual([seen(WINDOW), seen(PHONE), seen(PHONE_AFTER)], [report, report, report]);
   for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_ASIDE]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });
 });
 
@@ -289,6 +292,9 @@ test('Use says for whom, and Remove takes a plan from all the person\'s companie
       await removes(scope, {}, 'remove acc_x');
     }
     for (const scope of [OWNER, MAIN, AGENT_WF, CEO_PHONE, PHONE_ASIDE]) await removes(scope, { everywhere: true }, 'remove acc_x');
+    await tapsAgain(call('accounts.remove', { id: 'acc_x', everywhere: true }, PHONE_AFTER));
+    assert.deepEqual(log, [], 'removed nowhere: the next tap does all of it');
+    await removes(PHONE_AFTER, {}, 'remove acc_x');
     for (const everywhere of [true, false]) {
       await assert.rejects(call('accounts.remove', { id: 'acc_shared', everywhere }, WINDOW), { code: 'forbidden' });
       assert.deepEqual(log, [], 'sharing a plan never gives the other CEO the right to remove it');
@@ -436,6 +442,7 @@ test('"It is mine" about another PC opens this PC\'s plans to it: only the perso
     assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, WINDOW), { ok: true });
     assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: false }, PHONE), { ok: true });
     for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN, PHONE_ASIDE]) await forbidden(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, scope));
+    await tapsAgain(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, PHONE_AFTER));
     assert.deepEqual(log, ['planPc dev_desk00000001 true', 'planPc dev_desk00000001 false'], mode);
     await assert.rejects(call('accounts.planPc', { device: 'dev_desk00000001' }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
   }

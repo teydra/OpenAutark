@@ -54,6 +54,7 @@ import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults } from './split-turn.ts'; // B-057
+import { videoInputs } from '../context/video-input.ts';
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { voiceInputs } from '../context/voice-input.ts'; // owner 20.12.2026: a voice message as audio for a model that hears
 import { hearsInTurn } from '../decision/listener.ts';
@@ -64,6 +65,7 @@ import { noteLabel, taskSubject } from './note-label.ts';
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { askPlugins } from '../plugins/turn-lines.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 
 /** Wakes the human caused (a retry of a stopped answer is 'manual'): the only ones that end the human's pause of a task. */
 const BY_HUMAN: ReadonlySet<WakeReason> = new Set(['answer', 'manual']);
@@ -135,6 +137,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
 
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
+  if (!member && isPrivatePhoneCall(conversation?.settings)) return undefined; // a wake left over from before the call was taken back
   const memberCursor = member?.readSeq ?? 0;
   const until = conversationId ? mainSees(services, agent.id, conversationId) : undefined; // a part of mine stays in this chat: what came after that is for it
   const lastInput = conversationId ? newestAsk(services, conversationId, memberCursor, { until }) : undefined;
@@ -366,7 +369,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (prefix || own) lines.unshift(...[head, prefix, own].filter((text): text is string => text !== undefined), PROJECTION.fresh);
   else if (before.length) lines.unshift(...(earlier ? [] : [freshText(before)]), PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
-  if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
+  if (engine.caps.images && !plan.imagesHidden) {
+    input.push(...await visionInputs(services, delta.images));
+    if (info?.caps.vision && !plan.callId && delta.videos) input.push(...await videoInputs(services, delta.videos, delta.images.length));
+  }
   input.push(...await voiceInputs(services, delta.voice, info)); // a model that hears gets the recording beside its stored words, never heard twice
   // A cut-off first turn may have only titles for retractions, no confirmed input. As after an engine compaction,
   // send my handover again before the live sections.

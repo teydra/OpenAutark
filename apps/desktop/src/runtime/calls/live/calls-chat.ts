@@ -20,6 +20,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { forUnnamedWork } from '../../../shared/model/agent-kind.ts';
 import { personCanJoinCall, type CallRecord } from '../../../shared/model/call.ts';
 import { isMeeting, isRestricted } from '../../../shared/model/meeting.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 import { invited } from '../../chat/own-pair.ts';
 import type { CallLiveState, CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -108,6 +109,8 @@ export function joinCallsChat(services: Pick<RuntimeServices, 'chats'>, conversa
 export function personMayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, personId: string = HUMAN_ID): string | undefined {
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return undefined; // the call log says not_found
+  // A private phone call's meeting holds no live call here: a live call's lines reach its agents' other turns (live/bridge.ts).
+  if (isPrivatePhoneCall(chat.settings)) return 'this is a phone call, its sound stays on the phone';
   const members = quiet(() => services.chats.members(conversationId), []);
   // By the person, not by the row: a `human` row of another CEO's meeting is not this PC's person.
   if (isRestricted(chat.settings)) return invited(services, chat.settings, members, personId) ? undefined : 'this meeting is for invited people only';

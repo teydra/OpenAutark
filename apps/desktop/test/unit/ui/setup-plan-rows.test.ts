@@ -43,6 +43,7 @@ const STUBS: Record<string, string> = {
     export const Spinner = () => null;`,
   'settings/controls.tsx': `import { h } from 'preact';
     export const useBusy = () => [false, (run) => run()];
+    export const Note = (p) => h('div', { class: 'set-note' }, p.children);
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',

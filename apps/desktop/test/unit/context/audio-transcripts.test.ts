@@ -149,6 +149,9 @@ test('video label; without a decoding host (B-058 T2 hearable): a format no serv
     await t.context.prepare({ agentId: 'ag_ada', conversationId: t.chat.id, sinceSeq: 0 });
     const out = delta(t);
     assert.match(out.text, /\[Video: clip\.mp4\] \(video\/mp4, \d+ B, 0:04, stored at /);
+    assert.match(out.text, /For the complete video use media.view .*video: true, then follow next/);
+    assert.deepEqual(out.videos, [{ fileId: clip.id, mime: 'video/mp4', seq: message.seq }]);
+    assert.equal(delta(t, message.seq).videos, undefined, 'no repeat on the next turn');
     assert.ok(out.text.includes('Transcript:\nHeard recording 1'));
     assert.match(out.text, /\[Audio: voice\.aac\][^\n]*\n\(no transcript – only WAV recordings can be heard here; this format needs the desktop app\)/);
     assert.match(out.text, /\[Audio: long\.wav\] \(audio\/wav, 26\.0 MB, 1:02:05, [^\n]*\n[^\n]*\nTranscript:\nHeard recording 2/, 'its length counts, not its 26 MB');

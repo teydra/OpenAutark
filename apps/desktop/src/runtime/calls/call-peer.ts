@@ -79,9 +79,10 @@ function goneAgent(s: RuntimeServices, conversationId: string, agent: string | u
  * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
  * An invite-only meeting: invited people only, on their own PCs as on every other.
  */
-export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps, conversationId: string, pc: string | undefined, admittedJoin = false): boolean {
+export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps & Partial<Pick<RuntimeServices, 'people'>>, conversationId: string, pc: string | undefined, admittedJoin = false): boolean {
   if (!pc || pc === thisPc(s)) return true;
   const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
+  if (link?.kind === 'employee' && s.people && s.people.get(link.personId)?.status !== 'active') return false;
   const chat = quiet(() => s.chats.get(conversationId), undefined);
   if (link?.kind === 'employee') {
     if (quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined) return true;

@@ -3,6 +3,7 @@
 // any other model its sound tags and who can judge it. The clip is silent except for one beep, so frames and sound can be
 // matched. Refusals ask the host for nothing; a part's words are never transcribed (a transcript has no times). A video file by
 // its path is looked at the same way through a copy that leaves the store after an hour, unless it was there before.
+// With video: true the complete video comes piece by piece (media-piece.ts), each naming the call for the next.
 // Owns: these tests. Never: loads the real sound model, reaches a host or a network.
 
 import { test } from 'node:test';
@@ -16,6 +17,9 @@ import type { HostMedia } from '../../../src/runtime/host.ts';
 import { setSoundTagger, SoundTagger } from '../../../src/runtime/media/sounds.ts';
 import { COPY_BYTES as VIDEO_FILE_BYTES, COPY_HOLD_MS as VIDEO_FILE_HOLD_MS } from '../../../src/runtime/tools/builtin/media-file.ts';
 import { LOOK_SOUND_MS } from '../../../src/runtime/tools/builtin/media-look.ts';
+import { COMPLETE_NOTE } from '../../../src/runtime/tools/builtin/media-piece.ts';
+import { nestedImageSteer } from '../../../src/runtime/engines/code-mode.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { mediaTools } from '../../../src/runtime/tools/builtin/media.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { parseWav } from '../../../src/shared/voice/wav.ts';
@@ -44,7 +48,7 @@ const MODELS: Record<string, ModelInfo> = {
 };
 
 /** A stored 90 s clip in Ada's chat, a host that answers the asked part, the sound model installed and a model catalog. */
-async function setup() {
+async function setup(length = LENGTH_MS, decodedLength = length) {
   const t = sttSetup();
   const services = t.services as RuntimeServices;
   const data = path.join(t.temp.dir, 'data');
@@ -56,11 +60,13 @@ async function setup() {
   const sound = beepAt();
   const asked: Array<Parameters<HostMedia['keyframes']>[0]> = [];
   const decoded: Array<{ startMs?: number; maxMs?: number }> = [];
+  const still = { on: false };
   const keyframes = async (input: Parameters<HostMedia['keyframes']>[0]): Promise<Keyframes> => {
     asked.push(input);
     const from = input.startMs ?? 0;
-    const frames = [from, from + 1_000].map((atMs) => ({ atMs, scene: false, data: new Uint8Array([0xff, 0xd8]), width: 768, height: 432, mime: 'image/jpeg' as const }));
-    return { durationMs: LENGTH_MS, width: 1920, height: 1080, frames };
+    // Two pictures per job, each of its own bytes unless the clip stands still.
+    const frames = [from, from + 1_000].map((atMs) => ({ atMs, scene: false, data: new Uint8Array(still.on ? [0xff, 0xd8] : [0xff, 0xd8, atMs >> 16, (atMs >> 8) & 255, atMs & 255]), width: 768, height: 432, mime: 'image/jpeg' as const }));
+    return { durationMs: decodedLength, width: 1920, height: 1080, frames };
   };
   const audio: HostMedia['audio'] = async (input) => { decoded.push({ startMs: input.startMs, maxMs: input.maxMs }); return decodedSpan(sound, input); };
   Object.assign(services, {
@@ -68,7 +74,7 @@ async function setup() {
     host: { ...services.host, media: { keyframes, audio } },
     catalog: { ...services.catalog, get: (id: string) => MODELS[id] },
   });
-  const clip = await t.put(webmWithDuration(LENGTH_MS), 'machine.webm', 'video/webm');
+  const clip = await t.put(webmWithDuration(length), 'machine.webm', 'video/webm');
   t.attach(t.chat.id, clip);
   await t.media.idle();
   const run = (args: Record<string, unknown>, modelId: string) => {
@@ -80,7 +86,7 @@ async function setup() {
   /** When the store's clean-up looks at a file again (undefined: it is not queued). */
   const goesAt = (id: string) => t.h.db.get<{ due: number }>(`SELECT updated_at AS due FROM kv WHERE ns = 'files.reclaim' AND key = ?`, [id])?.due;
   const done = () => { setSoundTagger(data, undefined); t.temp.cleanup(); };
-  return { t, services, clip, asked, decoded, run, render, goesAt, done };
+  return { t, services, clip, asked, decoded, still, run, render, goesAt, done };
 }
 
 const summaryOf = (out: ToolOutput) => out.structured as Record<string, unknown>;
@@ -140,16 +146,17 @@ test('a part longer than a minute, and a model that does not hear, get its sound
   } finally { s.done(); }
 });
 
-test('the whole video keeps its frames, words and tags; a model that hears is told how to hear a part itself', async () => {
+test('a preview of the whole video keeps its frames, words and tags, and says how my model gets the complete video', async () => {
   const s = await setup();
   try {
     const whole = await s.run({}, 'ear');
     assert.deepEqual(s.asked, [{ fileId: s.clip.id, mime: 'video/webm', frames: 6 }]);
     assert.equal(soundIn(whole).length, 0);
-    assert.equal(summaryOf(whole).soundNote, 'With start and end (at most 60 s apart) I get one part with its own sound and hear it myself.');
+    assert.equal(summaryOf(whole).complete, COMPLETE_NOTE.hears);
+    assert.match(COMPLETE_NOTE.hears, /^This is a preview\..*start and end \(up to 60 s, or 30 s on long or large videos\).*its own sound.*video: true.*complete video/);
     assert.equal(summaryOf(whole).part, undefined);
     assert.equal(s.t.calls.count, 0, 'a preview does not transcribe the video');
-    assert.equal(summaryOf(await s.run({}, 'eyes')).soundNote, undefined);
+    assert.equal(summaryOf(await s.run({}, 'eyes')).complete, COMPLETE_NOTE.sees);
     assert.deepEqual(s.asked.at(-1), { fileId: s.clip.id, mime: 'video/webm', frames: 6, adaptive: true });
     await s.run({ frames: 3, start: 5, end: 7 }, 'eyes');
     assert.deepEqual(s.asked.at(-1), { fileId: s.clip.id, mime: 'video/webm', frames: 3, startMs: 5000, endMs: 7000 });
@@ -259,11 +266,11 @@ test('video:true gives only a confirmed cut to a video model and removes the tem
     assert.deepEqual(asked, [{ fileId: s.clip.id, mime: 'video/webm', clip: { startMs: 40_000, endMs: 43_000 } }]);
     assert.deepEqual(out.content.slice(1), [{ type: 'video', mime: 'video/mp4', dataBase64: data.toString('base64') }]);
     assert.equal(summaryOf(out).part, '0:40.0–0:43.0');
+    assert.equal(summaryOf(out).piece, '0:40.0–0:43.0 of the complete video (1:30.0 long): all of the part asked for; the video goes on after it.');
     assert.equal(existsSync(file), false);
     assert.deepEqual(s.asked, []);
     assert.deepEqual(s.decoded, []);
-    assert.ok((await s.run({ ...args, end: 71 }, 'movie')).isError);
-    assert.equal(asked.length, 1);
+    assert.equal(summaryOf(await s.run({}, 'movie')).complete, COMPLETE_NOTE.clip);
     old = true;
     const none = await s.run(args, 'movie');
     assert.ok(none.isError);
@@ -276,17 +283,150 @@ test('video:true gives only a confirmed cut to a video model and removes the tem
   } finally { s.done(); }
 });
 
+test('a video model gets the complete video as cuts of 30 s, each with the call for the next', async () => {
+  const s = await setup();
+  try {
+    const cuts: unknown[] = [];
+    s.services.host!.media!.preview = async (input) => {
+      cuts.push(input.clip);
+      const file = path.join(s.t.temp.dir, 'cut.mp4');
+      writeFileSync(file, 'cut');
+      return { file, size: 3, width: 320, height: 240, durationMs: input.clip!.endMs - input.clip!.startMs, mime: 'video/mp4', clip: input.clip };
+    };
+    let args: Record<string, unknown> | undefined = { video: true };
+    let last = '';
+    while (args) {
+      const summary = summaryOf(await s.run(args, 'movie'));
+      last = String(summary.piece);
+      args = summary.next as Record<string, unknown> | undefined;
+    }
+    assert.deepEqual(cuts, [[0, 30_000], [30_000, 60_000], [60_000, 90_000]].map(([startMs, endMs]) => ({ startMs, endMs })));
+    assert.equal(last, '1:00.0–1:30.0 of the complete video (1:30.0 long): the last piece.');
+  } finally { s.done(); }
+});
+
+test('the complete video for a model that hears: a minute at a time, a picture every second and all of its sound', async () => {
+  const s = await setup();
+  try {
+    const first = await s.run({ video: true }, 'ear');
+    assert.equal(first.isError, undefined, lastText(first));
+    assert.deepEqual(s.asked.map((job) => [job.startMs, job.endMs, job.frames]), [0, 12, 24, 36, 48].map((from) => [from * 1000, (from + 12) * 1000, 12]), 'as many as the host takes at a time, one job after another');
+    assert.equal(first.content.filter((part) => part.type === 'image').length, 10, 'the pictures of all five');
+    const summary = summaryOf(first);
+    assert.deepEqual([summary.part, summary.sound], ['0:00.0–1:00.0', '0:00.0–1:00.0']);
+    assert.equal(summary.piece, '0:00.0–1:00.0 of the complete video (1:30.0 long). Pieces like this still to come: 1: media.view with next gives the following one.');
+    assert.deepEqual(summary.next, { file: s.clip.id, video: true, start: 60 });
+    assert.equal(summary.complete, undefined, 'a piece is no preview');
+    assert.deepEqual((summary.frames as unknown[])[1], { atMs: 1000 });
+    assert.match(String(nestedImageSteer('media.view', 'exec-1', first, true)![0].text), / Sound: 0:00\.0–1:00\.0\. The complete video goes on at start: 60\.$/, 'also where a script does not print the answer');
+
+    const second = await s.run(summary.next as Record<string, unknown>, 'ear');
+    assert.deepEqual(s.asked.slice(5).map((job) => [job.startMs, job.endMs, job.frames]), [[60_000, 70_000, 10], [70_000, 80_000, 10], [80_000, 90_000, 10]]);
+    assert.equal(summaryOf(second).sound, '1:00.0–1:30.0');
+    assert.equal(summaryOf(second).piece, '1:00.0–1:30.0 of the complete video (1:30.0 long): the last piece.');
+    assert.equal(summaryOf(second).next, undefined);
+    assert.doesNotMatch(String(nestedImageSteer('media.view', 'exec-2', second, true)![0].text), /goes on/);
+    assert.equal(s.t.calls.count, 0, 'no transcription');
+  } finally { s.done(); }
+});
+
+test('next is usable past a short stored estimate, and after the first day of a long video', async () => {
+  const s = await setup(60_000, 61_000);
+  try {
+    const next = summaryOf(await s.run({ video: true }, 'ear')).next as Record<string, unknown>;
+    assert.equal(next.start, 60);
+    const last = summaryOf(await s.run(next, 'ear'));
+    assert.equal(last.sound, '1:00.0–1:01.0');
+    assert.equal(last.next, undefined);
+  } finally { s.done(); }
+  const day = await setup(90_000_000);
+  try {
+    const first = summaryOf(await day.run({ video: true, start: 86_400 }, 'eyes'));
+    const next = first.next as Record<string, unknown>;
+    assert.equal(next.start, 86_412);
+    const props = tool.inputSchema.properties as Record<string, { maximum?: number }>;
+    assert.equal(props.start.maximum, 172_800);
+    assert.equal(props.end.maximum, 172_800);
+    assert.equal((await day.run(next, 'eyes')).isError, undefined);
+  } finally { day.done(); }
+});
+
+test('a short estimate corrected to a long video replans both frames and sound before advancing', async () => {
+  const s = await setup(60_000, 1_893_000);
+  try {
+    for (const [model, args] of [['ear', {}], ['eyes', { fps: 0.1 }]] as const) {
+      const first = summaryOf(await s.run({ video: true, ...args }, model));
+      assert.deepEqual(first.next, { file: s.clip.id, start: 30, video: true, ...args });
+      assert.equal(first.part, '0:00.0–0:30.0');
+      assert.equal(s.asked.at(-1)?.endMs, 30_000);
+      assert.equal(s.decoded.at(-1)?.maxMs, 30_000);
+      if (model === 'ear') assert.equal(first.sound, first.part);
+      else assert.equal(first.soundNote, 'Tags only, my model does not hear sound.');
+    }
+  } finally { s.done(); }
+});
+
+test('long video: decode just the cut, even after 30 minutes, with the original start and the end of the last piece', async () => {
+  const s = await setup(1_893_000);
+  try {
+    const calls: Array<Parameters<NonNullable<HostMedia['audio']>>[0]> = [];
+    s.services.host!.media!.audio = async (input) => {
+      calls.push(input);
+      const samples = new Float32Array(RATE * input.maxMs! / 1000);
+      return { ...decodedSpan(samples, {}), startMs: input.startMs!, durationMs: 1_893_000 };
+    };
+    const first = await s.run({ video: true, start: 1860 }, 'ear');
+    assert.equal(first.isError, undefined, lastText(first));
+    assert.equal(summaryOf(first).sound, '31:00.0–31:30.0');
+    assert.deepEqual(summaryOf(first).next, { file: s.clip.id, start: 1890, video: true });
+    const last = await s.run(summaryOf(first).next as Record<string, unknown>, 'ear');
+    assert.equal(summaryOf(last).sound, '31:30.0–31:33.0');
+    assert.equal(summaryOf(last).next, undefined);
+    const tags = summaryOf(await s.run({ video: true, start: 1860, fps: 0.1 }, 'eyes'));
+    assert.deepEqual(tags.next, { file: s.clip.id, start: 1890, video: true, fps: 0.1 });
+    assert.equal(tags.soundNote, 'Tags only, my model does not hear sound.');
+    assert.deepEqual(calls, [
+      { fileId: s.clip.id, mime: 'video/webm', startMs: 1_860_000, maxMs: 30_000, clip: true },
+      { fileId: s.clip.id, mime: 'video/webm', startMs: 1_890_000, maxMs: 3_000, clip: true },
+      { fileId: s.clip.id, mime: 'video/webm', startMs: 1_860_000, maxMs: 30_000, clip: true },
+    ]);
+  } finally { s.done(); }
+});
+
+test('a model that only sees gets the complete video too, 12 s at a time; what stands still is left out; a failed job says so', async () => {
+  const s = await setup();
+  try {
+    const seen = summaryOf(await s.run({ video: true, start: 5 }, 'eyes'));
+    assert.deepEqual(s.asked, [{ fileId: s.clip.id, mime: 'video/webm', frames: 12, adaptive: true, startMs: 5_000, endMs: 17_000 }]);
+    assert.deepEqual(seen.next, { file: s.clip.id, video: true, start: 17 });
+    assert.match(String(seen.soundNote), /^Tags only, my model does not hear sound/);
+
+    s.still.on = true;
+    const still = await s.run({ video: true, end: 24 }, 'ear');
+    assert.equal(still.content.filter((part) => part.type === 'image').length, 1);
+    assert.equal(summaryOf(still).unchangedSkipped, '3: a picture that equals the one before it is left out.');
+    assert.equal(summaryOf(still).sound, '0:00.0–0:24.0', 'its sound is whole');
+
+    const frames = s.services.host!.media!.keyframes;
+    s.services.host!.media!.keyframes = async (input) => { if (input.startMs) throw new WorkforceError('timeout', 'The video took too long.'); return frames(input); };
+    const broken = await s.run({ video: true }, 'ear');
+    assert.equal(broken.isError, true, 'never a piece with a hole nobody named');
+    assert.equal(lastText(broken), 'The video took too long.');
+  } finally { s.done(); }
+});
+
 test('a reader on a plan with pictures and sound gets both, not the file; rate and size go to the local reader', async () => {
   const s = await setup();
   try {
     const args = { video: true, start: 40, end: 43, edge: 256, fps: 4 };
     const out = await s.run(args, 'ear');
     assert.deepEqual(s.asked, [{ fileId: s.clip.id, mime: 'video/webm', startMs: 40_000, endMs: 43_000, frames: 12, edge: 256 }]);
-    assert.match(String(summaryOf(out).videoNote), /timed frames/);
     assert.equal(soundIn(out).length, 1);
-    assert.ok((await s.run({ ...args, fps: 9 }, 'ear')).isError);
+    assert.match(lastText(await s.run({ start: 40, end: 43, fps: 9 }, 'ear')), /add video: true to get all of it piece by piece/);
+    assert.match(lastText(await s.run({ fps: 9 }, 'ear')), /^For fps give a time range or video: true/);
     assert.equal(s.asked.length, 1);
-    await s.run({ video: true }, 'ear');
-    assert.equal(s.asked[1].endMs, 30_000);
+    const fast = summaryOf(await s.run({ ...args, fps: 30 }, 'ear'));
+    assert.deepEqual(s.asked.slice(1).map((job) => job.frames), [12, 12, 12, 12, 12], '60 pictures of 2 s');
+    assert.deepEqual(fast.next, { file: s.clip.id, video: true, start: 42, end: 43, fps: 30, edge: 256 });
   } finally { s.done(); }
 });

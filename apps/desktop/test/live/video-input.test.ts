@@ -12,7 +12,7 @@ import type { inspect } from './fixtures/video-input-page.ts';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const electron = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron');
-type Report = Awaited<ReturnType<typeof inspect>> & { atMs: number[]; durationMs: number; sampled: number; unchanged: number; mime: string };
+type Report = Awaited<ReturnType<typeof inspect>> & { sound: { startMs: number; seconds: number; peak: number }; edges: number[]; atMs: number[]; durationMs: number; sampled: number; unchanged: number; mime: string };
 
 test('video input: one second with sound, and fewer pixels without losing movement', {
   skip: process.env.WORKFORCE_LIVE !== '1' && 'starts Electron: set WORKFORCE_LIVE=1', timeout: 180_000,
@@ -34,10 +34,14 @@ test('video input: one second with sound, and fewer pixels without losing moveme
   const { stdout, stderr } = await promisify(execFile)(electron, [main], { cwd: dir, env, windowsHide: true, timeout: 150_000 });
   const line = stdout.split(/\r?\n/).find((s) => s.startsWith('RESULT '));
   assert.ok(line, stderr.slice(-2000));
-  const { pictures, peak, duration, images, atMs, durationMs, sampled, unchanged, mime } = JSON.parse(line.slice(7)) as Report;
+  const { pictures, peak, duration, images, sound, edges, atMs, durationMs, sampled, unchanged, mime } = JSON.parse(line.slice(7)) as Report;
   t.diagnostic(`${durationMs} ms → ${mime} ${duration} s, audio peak ${peak}, marker at ${pictures.map((p) => p.x)} px`);
   assert.ok(Math.abs(durationMs - 4000) < 150 && Math.abs(duration - 1) < 0.15);
   assert.ok(peak > 0.1, 'decoded sound inside the requested second');
+  t.diagnostic('Sound from the private cut: ' + JSON.stringify(sound) + '; chat preview edges: ' + edges.join(', '));
+  assert.equal(sound.startMs, 2250);
+  assert.ok(Math.abs(sound.seconds - 1) < 0.1 && sound.peak > 0.1, 'the cut reached the audio decoder');
+  assert.ok(edges.length >= 1 && edges.length <= 4 && edges.every((edge) => edge <= 384), 'small chat preview');
   assert.ok(pictures.every((p) => p.green > 140 && p.blue < 90), 'green, not the blue opening');
   // At 2.50 and 3.00 s the marker starts at x=160 and x=320. Allow rounding by one frame.
   assert.ok(Math.abs(pictures[0].x - 160) <= 32 && Math.abs(pictures[1].x - 320) <= 32);

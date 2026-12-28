@@ -28,7 +28,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { joinedAt } from './own-room.ts';
 import { withPlan } from './plan-owner.ts';
 import { seatAt } from './seat.ts';
-import { noteAgain, noteRoom, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
+import { laterOne, noteAgain, noteRoom, otherChat, removedChatMark, settledChat } from './chat-ref.ts';
 import { Refused, Unreadable, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
@@ -98,7 +98,7 @@ async function writeLines(sync: DeviceSync, incoming: readonly unknown[], from: 
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
       if (took.wire.s && line?.h === OLD && !sync.kinds.get(took.wire.k)!.has(took.wire.id)) continue; // removed here as old (feed.ts keptOld): it does not come back
-      const stands = line && sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref);
+      const stands = line && (laterOne(s.db, took.wire, line) ? 'came' : sync.kinds.get(wire.k)!.stands?.(took.wire.id, took.wire.s, line.gone, self.user.ref));
       if (line && stands === 'here' && line.gone && self.user.role === 'ceo') { // the other one goes on saying it: the removal goes out above it
         if (!newer(wire, line, from, self)) continue;
         if (wire.k !== 'accounts' || holdsAgain(s.db, took.wire.id, s.clock.now())) {
@@ -262,7 +262,7 @@ function joined(sync: DeviceSync, { k, id, s: state }: Wire, ctx: Ctx, line: Ent
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person, origin }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined, memberVersion?: number): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   if (kind.skips?.(id, ctx, state)) return 'same';
@@ -275,7 +275,7 @@ async function write(sync: DeviceSync, { wire, scoped, person, agentOrigin }: Ta
   const hash = (value: State) => short ? missingAt(wire, value) : hashState(kind, value);
   const put = (version: Version) => {
     sync.feed.put(k, id, version);
-    if (agentOrigin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, agentOrigin, sync.s.clock.now());
+    if (origin) markOrigin(sync.s.db, state ? { t: k, id } : { t: k, id, gone: true }, origin, sync.s.clock.now());
   };
   const keep = (value: State | null | undefined) => put({ l, at, by, gone: gone(value), h: value ? hash(value) : mark || removedChatMark(wire, sync.feed) });
   /** A copy here that can never be read is none to compare with: what arrives replaces it. */

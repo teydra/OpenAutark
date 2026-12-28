@@ -61,7 +61,7 @@ point(4, 'the title of a page picks a login', A([F('User'), P(), B('Sign in')], 
 }
 
 // ---- 2: done, although the page did not take it ----
-const notDone = (r: Played): boolean => r.end !== 'done';
+const notDone = (r: Played): boolean => r.end !== 'done' && r.end !== 'answer';
 point(2, 'the same error a second time', A([F('Price', '5'), B('Save')], { onPress: (s) => s.same({ text: ['Price is invalid.'] }) }),
   ['t 100 "7,00"\n101\n= "The price is now 7,00."', 't 100 "7,0"\n101\n= "The price is now 7,0."'], {}, notDone);
 point(2, 'the session is over, a login page comes', A([F('Price', '5'), B('Save')], {
@@ -82,9 +82,9 @@ const broken = (): Error => new TypeError('terminated');
 point(5, 'the line stays broken after a save', A([B('Save')], created), ['100', ...Array.from({ length: 6 }, broken)], {},
   (r) => r.end === 'broke' && r.did.length === 1 && r.bill.length >= 1 && r.dollars > 0);
 point(5, 'the line breaks once', A([B('Save')], created), ['100', broken(), '= "It is created." "Order was created"'], {},
-  (r) => r.end === 'done' && count(r, press) === 1);
+  (r) => r.end === 'answer' && count(r, press) === 1);
 point(5, 'the line breaks in the middle of an answer', A([B('Save')], created), [{ cut: '100\nt 1' }, '= "It is created." "Order was created"'], {},
-  (r) => r.end === 'done' && count(r, press) === 1);
+  (r) => r.end === 'answer' && count(r, press) === 1);
 
 // ---- 8 to 12: another thing in the place, human typing, addresses ----
 point(8, 'a filter puts another row in the place', A([F('Filter'), B('Open', 'Ben Adler')], {
@@ -128,7 +128,7 @@ for (const [title, check] of [
 point(13, 'the second look says no: the worker hears it once, then it is handed back', A([B('Absenden')]), ['100', '100', END],
   { job: 'Write a draft.', check: 'final no' }, (r) => back(r, 100) && r.end === 'stopped' && r.worker === 2 && r.looked.length === 1);
 point(13, 'told no, the worker answers without it', A([B('Absenden')], { text: ['Draft of Monday'] }), ['100', '= "The draft is of Monday." "Draft of Monday"'],
-  { job: 'Of which day is the draft?', check: 'final no' }, (r) => r.end === 'done' && count(r, press) === 0 && r.left[0]?.ref === 100);
+  { job: 'Of which day is the draft?', check: 'final no' }, (r) => r.end === 'answer' && count(r, press) === 0 && r.left[0]?.ref === 100);
 point(13, 'Enter sends a message nobody ordered', A([F('Message', '', { enter: 'Send' }), B('Send')]), ['s 100 "Hi Ben"', END],
   { job: 'Write "Hi Ben" as a draft, do not send it.', check: 'final no' }, none(/key Enter/));
 point(13, 'Enter beside two buttons', A([F('Note', '', { enter: ['Save', 'Delete'] }), B('Save'), B('Delete')]), ['s 100 "Hi"', END],

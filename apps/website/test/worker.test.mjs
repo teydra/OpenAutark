@@ -86,6 +86,7 @@ test('pinned /get/<id>/v<version> URLs serve their own object directly and immut
   // The Microsoft Store EXE package points to this URL: signed 0.3.69, SHA-256 773ad2f2…609ae.
   assert.deepEqual(pinned.windows['0.3.69'], { key: 'v0.3.69/autark-windows-x64.exe', name: 'autark-windows-x64.exe', bytes: 138048408 });
   assert.deepEqual(pinned.windows['0.3.75'], { key: 'v0.3.75/autark-windows-x64.exe', name: 'autark-windows-x64.exe', bytes: 138320896 });
+  assert.deepEqual(pinned.windows['0.3.76'], { key: 'v0.3.76/autark-windows-x64.exe', name: 'autark-windows-x64.exe', bytes: 141918888 });
   for (const [id, versions] of Object.entries(pinned)) {
     for (const [version, { key, name, bytes }] of Object.entries(versions)) {
       assert.match(version, /^\d+\.\d+\.\d+$/);

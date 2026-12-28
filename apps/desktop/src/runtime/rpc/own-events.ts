@@ -24,8 +24,11 @@ import { inMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ownChats, type OwnChats } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { isOwnCode, showsPerson } from './page-client.ts';
+import type { Db } from '../db/database.ts';
+import { heardPrivateCall, noteShut } from '../knowledge/acl.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import type { Actor } from './actor.ts';
-import { showsPerson } from './page-client.ts';
 import { ringForDevice } from './ring-device.ts';
 
 const CHAT = 'chat:';
@@ -52,6 +55,23 @@ export function withoutTheirs(active: AgentActivity[], theirs: (chat: string) =>
   return cut ? left : active;
 }
 
+/** For `reader` (an agent; '' a page or a plugin's code): whoever else heard a private call shows that it works, never its words (step, headline, target). */
+export function withoutCallWords(db: Db, reader: string | undefined, active: AgentActivity[]): AgentActivity[] {
+  if (reader === undefined) return active;
+  let cut = false;
+  const left = active.map((run): AgentActivity => {
+    if (run.agentId === reader || !heardPrivateCall(db, run.agentId)) return run;
+    cut = true;
+    const { agentId, runId, startedAt, deviceId, conversationId, chats } = run;
+    return { agentId, runId, note: '', startedAt, ...(deviceId ? { deviceId } : {}), ...(conversationId ? { conversationId } : {}), ...(chats ? { chats } : {}) };
+  });
+  return cut ? left : active;
+}
+
+/** The agent whose own session this connection is; none: a person's view, the app itself. */
+const agentOf = (scope: ClientScope): string | undefined =>
+  scope.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
+
 /** The chats a run tells of: its own, and for a part's run the one its split was made in. */
 export function chatsOfRun(s: Partial<Pick<RuntimeServices, 'splits'>>, run: Pick<Run, 'conversationId' | 'splitId'>): string[] {
   const parent = run.splitId ? s.splits?.get(run.splitId)?.group.conversationId : undefined;
@@ -74,9 +94,12 @@ export class OwnEvents {
   private rule: OwnChats | null | undefined;
   private readonly theirs = new Map<string, boolean>();
   private readonly runs = new Map<string, string[]>();
+  private readonly homeOf: (runId: string) => Pick<Run, 'conversationId' | 'splitId'> | undefined;
 
-  constructor(services: () => RuntimeServices) {
+  /** `homeOf`: a run's chat and split where the caller keeps them already (rpc/run-agents.ts); else the journal is read. */
+  constructor(services: () => RuntimeServices, homeOf?: (runId: string) => Pick<Run, 'conversationId' | 'splitId'> | undefined) {
     this.services = services;
+    this.homeOf = homeOf ?? ((runId) => services().runs.get(runId));
   }
 
   /** Every event, before it goes to anyone: what is kept here may be out of date now. */
@@ -101,12 +124,17 @@ export class OwnEvents {
   /** Whether this event stays away from a connection of `scope`. */
   hides(scope: ClientScope, topic: Topic, event: EventName, data: unknown): boolean {
     const inChat = topic.startsWith(CHAT);
-    if (!inChat && !TELLS.has(event)) return false;
-    const agentId = scope.kind === 'owner' && !showsPerson(scope) && !scope.main && !scope.desktop && scope.agentId && !isHumanActor(scope.agentId) ? scope.agentId : undefined;
+    const agentId = agentOf(scope);
+    const code = isOwnCode(scope);
+    const reader = agentId ?? (code ? '' : undefined); // whom a private phone call is kept from
+    if (reader !== undefined && this.ofCall(reader, topic, event, data)) return true;
+    // A notice carries a line's words: an agent hears none of a restricted meeting it is no member of.
+    if (!inChat && !TELLS.has(event) && !((agentId || code) && event === 'notify')) return false;
     if (!agentId && !showsPerson(scope)) return false;
     const chats = (inChat ? [topic.slice(CHAT.length)] : this.chatsOf(event, data)).filter(Boolean);
     if (!chats.length) return false; // e.g. a calendar row of no meeting: nobody's chat to ask about
     const own = agentId ? null : this.own();
+    if (code && chats.some((chat) => this.privateCall(chat))) return true;
     if (!own) return chats.some((chat) => this.shut(agentId ?? HUMAN_ID, chat));
     // The first CEO reads another's own chat by its id, and hears its ordinary notices; never a restricted meeting they are not in.
     const ordinary = event === 'notify' && !(data as EventMap['notify']).call;
@@ -131,6 +159,17 @@ export class OwnEvents {
     return left ? id : undefined;
   }
 
+  /** A note, or the work of an agent, that holds what was said in a private call. */
+  private ofCall(reader: string, topic: Topic, event: EventName, data: unknown): boolean {
+    if (event === 'knowledge.upserted') return noteShut(this.services().db, reader, String((data as { id: string }).id).replaceAll(':', '/'));
+    const whose = topic.startsWith('runs:') ? topic.slice(5) : event === 'run.upserted' || event === 'split.upserted' ? (data as { agentId?: string }).agentId : undefined;
+    return !!whose && whose !== reader && heardPrivateCall(this.services().db, whose);
+  }
+
+  private privateCall(id: string): boolean {
+    return isPrivatePhoneCall(this.services().chats.get(id)?.settings);
+  }
+
   private restricted(id: string): boolean {
     return isRestricted(this.services().chats.get(id)?.settings ?? {});
   }
@@ -141,8 +180,14 @@ export class OwnEvents {
 
   /** agent.activity for a connection of `scope`: the same object when nothing in it is another CEO's own. */
   work<T extends { active: AgentActivity[] }>(scope: ClientScope, work: T): T {
+    const reader = agentOf(scope);
+    if (reader && work.active.length) {
+      const seen = withoutCallWords(this.services().db, reader, withoutTheirs(work.active, (chat) => this.shut(reader, chat)));
+      return seen === work.active ? work : { ...work, active: seen };
+    }
     const theirs = work.active.length ? this.theirsFor(scope) : undefined;
-    const active = theirs ? withoutTheirs(work.active, theirs) : work.active;
+    let active = theirs ? withoutTheirs(work.active, theirs) : work.active;
+    if (isOwnCode(scope)) active = withoutCallWords(this.services().db, '', active);
     return active === work.active ? work : { ...work, active };
   }
 
@@ -152,11 +197,15 @@ export class OwnEvents {
     return chats.length === news.chats.length ? news : { chats };
   }
 
-  /** Whether a chat is kept from a person's connection: another CEO's own, or, where nothing tells CEOs apart, a restricted meeting without their row. */
+  /**
+   * Whether a chat is kept from a person's connection: another CEO's own, or, where nothing tells CEOs apart, a restricted
+   * meeting without their row; from a page's or a plugin's code every private phone call too.
+   */
   theirsFor(scope: ClientScope): ((chat: string) => boolean) | undefined {
     if (!showsPerson(scope)) return undefined;
     const own = this.own();
-    return own ? (chat) => this.other(own, chat) : (chat) => this.shut(HUMAN_ID, chat);
+    const kept = own ? (chat: string): boolean => this.other(own, chat) : (chat: string): boolean => this.shut(HUMAN_ID, chat);
+    return isOwnCode(scope) ? (chat) => this.privateCall(chat) || kept(chat) : kept;
   }
 
   /** Match calendar.list: one row per invitee of a restricted meeting, the same id through removal; other meetings pass as they are. */
@@ -191,7 +240,7 @@ export class OwnEvents {
     const { runId } = data as { runId: string };
     if (!this.runs.has(runId)) {
       if (this.runs.size >= RUNS_MAX) this.runs.delete(this.runs.keys().next().value!);
-      const run = this.services().runs.get(runId);
+      const run = this.homeOf(runId);
       this.runs.set(runId, run ? chatsOfRun(this.services(), run) : []);
     }
     return this.runs.get(runId)!;

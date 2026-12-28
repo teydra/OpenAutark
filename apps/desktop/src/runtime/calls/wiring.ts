@@ -19,6 +19,7 @@ import { registerAgentLeave } from './live/agent-leave.ts';
 import { registerRoomPeer } from './topics/peer.ts';
 import { registerTransferPeer } from './topics/transfer.ts';
 import { watchRooms } from './topics/room.ts';
+import { registerMeetingStart } from './meeting-start.ts';
 import { registerCallPeer } from './call-peer.ts';
 import { registerPresencePeer } from './topics/presence-peer.ts';
 import type { EngineSocket, SocketFactory } from './realtime/engine.ts';
@@ -57,6 +58,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   registerAgentLeave(services);
   registerRoomPeer(services);
   registerTransferPeer(services, log);
+  registerMeetingStart(services, log);
   registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   registerPresencePeer(services, log);
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });

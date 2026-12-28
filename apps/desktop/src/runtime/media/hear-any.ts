@@ -70,8 +70,8 @@ export function hearable(info: { mime: string; name?: string; durationMs?: numbe
   return { ok: true, partial: true, note: `only the first ${limit} minutes of this ${Math.round(info.durationMs / 60_000)}-minute recording are heard` };
 }
 
-/** The span [startMs, startMs + maxMs) of a file's sound (maxMs ≤ AUDIO_DECODE_LIMITS.maxMs) as 16 kHz mono floats. */
-export async function pcmOf(s: HearServices, fileId: string, opts: { startMs?: number; maxMs?: number } = {}): Promise<HeardPcm> {
+/** The span [startMs, startMs + maxMs) as 16 kHz mono floats. clip: cut just that part of a long video locally before decoding. */
+export async function pcmOf(s: HearServices, fileId: string, opts: { startMs?: number; maxMs?: number; clip?: boolean } = {}): Promise<HeardPcm> {
   const ref = s.files.get(fileId);
   if (!ref) throw new WorkforceError('not_found', 'That file is not stored here.');
   const startMs = Math.max(0, Math.floor(opts.startMs ?? 0));
@@ -87,7 +87,7 @@ export async function pcmOf(s: HearServices, fileId: string, opts: { startMs?: n
   } else if (format !== 'host' || !hostDecodes(s)) {
     throw new WorkforceError('unavailable', format === 'host' ? 'Only WAV recordings can be heard here; this format needs the desktop app.' : `This file type (${ref.mime || 'unknown'}) cannot be heard.`);
   }
-  return hostPcm(s, fileId, ref.mime, startMs, maxMs);
+  return hostPcm(s, fileId, ref.mime, startMs, maxMs, opts.clip);
 }
 
 /** A span as mono floats at the file's own rate, with the whole file's frames and where the span ends. */
@@ -166,14 +166,14 @@ async function readAt(handle: FileHandle, into: Uint8Array, position: number): P
 const running = new Map<string, Promise<HeardPcm>>(); // fileId:startMs:maxMs → the decode in flight
 
 /** The host's decode of the span. */
-async function hostPcm(s: HearServices, fileId: string, mime: string, startMs: number, maxMs: number): Promise<HeardPcm> {
-  const key = `${fileId}:${startMs}:${maxMs}`;
+async function hostPcm(s: HearServices, fileId: string, mime: string, startMs: number, maxMs: number, clip = false): Promise<HeardPcm> {
+  const key = `${fileId}:${startMs}:${maxMs}:${clip}`;
   const already = running.get(key);
   if (already) return already;
   const job = (async () => {
     const media = s.host.media;
     if (!media?.audio) throw new WorkforceError('unavailable', 'Only WAV recordings can be heard here; this format needs the desktop app.');
-    const decoded = await media.audio.call(media, { fileId, mime, startMs, maxMs });
+    const decoded = await media.audio.call(media, { fileId, mime, startMs, maxMs, ...(clip ? { clip } : {}) });
     return { samples: pcm16Samples(decoded.pcm), sampleRate: RATE, durationMs: decoded.durationMs, startMs: decoded.startMs, partial: decoded.partial } satisfies HeardPcm;
   })().finally(() => running.delete(key));
   running.set(key, job);

@@ -171,11 +171,11 @@ final class DirectPipeTests: XCTestCase {
         socket.backdate(40)
         pipe.checkAlive()
         XCTAssertEqual(socket.pings, 1, "after 25 s of quiet checkAlive pings (URLSession hides the PC's own pings)")
-        Thread.sleep(forTimeInterval: 2.5)
+        Thread.sleep(forTimeInterval: 5.5)
         XCTAssertFalse(pipe.isClosed, "a socket that answers stays")
         socket.answerPings = false
         pipe.probe()
-        eventually(6, "a probe on a socket that does not answer ends it within seconds") { pipe.isClosed }
+        eventually(7, "a probe on a socket that does not answer ends it within seconds") { pipe.isClosed }
         eventually(3, "the listener heard it") { sink.heardClosed }
     }
 }
@@ -226,7 +226,7 @@ final class DirectConnectionTests: XCTestCase {
 
     func testCheckMovesAPageOnTheTunnelToTheDirectChannelAndThePageHearsNothing() throws {
         let r = rig(addresses: [address])
-        let (connection, statuses) = try start(r)
+        let (connection, statuses) = try r.start { PhoneConnection(paired: $0, connector: $1, again: DirectAgain(), door: Door(), stays: Replaced.Times(graceMs: 100), status: $2) }
         defer { connection.stop() }
         let linked = Locked(0)
         connection.onLinked { linked.with { $0 += 1 } }
@@ -273,7 +273,7 @@ final class DirectConnectionTests: XCTestCase {
         let (connection, statuses) = try start(r)
         defer { connection.stop() }
         eventually(10, "connected directly") { statuses.value.contains("+Connected to Studio PC directly.") }
-        // a phone paired before asks the device once to enrol: its answer is a frame, and a frame within the probe's 2 s proves the
+        // a phone paired before asks the device once to enrol: its answer is a frame, and a frame within the probe's 5 s proves the
         // socket alive – the silence starts after it
         eventually(5, "the enrolment asked and answered") { r.direct.frameSides.first?.enrolAsked == 1 }
         Thread.sleep(forTimeInterval: 0.3)

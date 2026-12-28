@@ -29,7 +29,7 @@ import { originLines, siblingLines } from '../splits/live-lines.ts';
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { catalogueSection } from '../knowledge/catalogue.ts';
 import { homeSection } from '../agent-core/prompt.ts';
-import { aroundSection, companySection, ownFileTools, whereSection } from './environment.ts';
+import { aroundSection, companySection, fullHere, ownFileTools, whereSection } from './environment.ts';
 import { workNearbySection } from '../work-presence/context-line.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts';
@@ -130,6 +130,8 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
   const split = splitFacts(services, input.thread); // B-057: a split's turn (thread split:<id>)
   const reach = conversationId ?? split?.group?.conversationId; // B-057 S15: a split's pinned notes are its parent chat's
   const mode = ownMode(services, input);
+  const around = { agent, mode, split: !!split };
+  const full = fullHere(services, around);
   const selected: string[] = [];
   const modelDetails: string[] = [];
   const labels: string[] = [];
@@ -137,7 +139,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
     ['skills', () => catalogueSection(services, agent, mode)], // 2.1.89: each skill by name, description and its pages' names; texts load on knowledge.open
     ['where', () => whereSection(services)], // this device with its state, this company, the others here
-    ['around', () => aroundSection(services, { agent, mode, split: !!split }, selected)], // ids, settings, the security mode
+    ['around', () => aroundSection(services, around, selected, full)], // ids, settings, the security mode
     ['security-choices', () => selected.length ? ['# Secure mode selections', ...selected].join('\n') : ''],
     ['company', () => companySection(services, { agent, mode })], // people and agents, what needs a look, the connected apps
     ['models', () => modelsSection(services, templates, modelDetails)],
@@ -155,7 +157,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
-    ['quests', () => myQuestsSection(services, agent.id, zone)],
+    ['quests', () => myQuestsSection(services, agent.id, zone, false, full)],
     ['people-lists', () => peopleListsSection(services, agent.id, zone)], // 22.12.2026 (2.1.103): what each person has under Tasks now, beside my own above
     ['todo-care', () => todoCareSection(services, agent.id, zone)], // to-dos left open that I keep for a person, told once (context/todo-care.ts)
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],

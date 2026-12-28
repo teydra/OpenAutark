@@ -30,7 +30,7 @@ export interface Pick { atMs: number; scene: boolean; tiny?: boolean }
 /** A mean grey difference of the small signatures below this is the same scene. */
 export const SCENE_CHANGE = 0.08;
 export const MAX_SAMPLES = 48;
-const MAX_DURATION_MS = 48 * 3_600_000;
+const MAX_DURATION_MS = KEYFRAME_LIMITS.maxDurationMs;
 const MAX_SIDE = 16_384;
 const VIDEO_MIME = /^video\/[a-z0-9][a-z0-9.+-]{0,63}$/;
 

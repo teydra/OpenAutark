@@ -24,6 +24,7 @@ import type { Person } from '../../shared/model/people.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { heardPrivateCall } from '../knowledge/acl.ts';
 import { roomForPerson, chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
 import { personSettings, viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
 import { sharedPane } from './rpc-pane.ts';
@@ -200,8 +201,12 @@ export function personActivity(s: Services, self: string, active: readonly Agent
   const theirs = (chat: string | null | undefined): chat is string => Boolean(chat) && (chats.has(chat!) || (ceo && companyChat(s.db, chat!)));
   return active.filter((entry) => sees(s.org?.get(entry.agentId))).flatMap((entry) => {
     const visible = [...new Set([...(entry.chats ?? []), activityChat(s, entry)])].filter(theirs);
-    if (visible.length) return [{ ...entry, chats: visible, ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
-    return entry.split ? [] : [{ agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt }];
+    const bare = { agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt };
+    // An agent that heard a private call may name it in any step: it only works, also in their chats.
+    if (heardPrivateCall(s.db, entry.agentId)) return entry.split ? [] : [{ ...bare, ...(visible.length ? { chats: visible } : {}), ...(entry.conversationId && visible.includes(entry.conversationId) ? { conversationId: entry.conversationId } : {}) }];
+    const glances = entry.glances?.filter((glance) => visible.includes(glance.chatId)); // a progress line was written from the lines of its own chat
+    if (visible.length) return [{ ...entry, chats: visible, ...(entry.glances ? { glances } : {}), ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
+    return entry.split ? [] : [bare];
   });
 }
 

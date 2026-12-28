@@ -110,6 +110,9 @@ export const SAID = word(
 export const IN_ROWS = /(?<![\p{L}])(?:missing|required|mandatory|fehlt|fehlen|erforderlich|insufficient|not enough)(?!\p{L})/giu;
 /** A line that leaves open whether it worked. */
 export const UNSURE = word(
-  'did(?: not|n.t) (?:answer|respond)|no (?:response|answer)|timed? ?out|in time|took too long|(?:try|check) (?:it )?(?:again )?later|pending|processing|in progress|not sure|unknown',
+  '(?:network|connection|server|gateway|unexpected) error|bad gateway|service unavailable|something went wrong|you(?: are|.re) offline',
+  'connection (?:(?:was|is|has been) )?(?:lost|interrupted|closed|reset|failed)|(?:no|lost) (?:internet |network )?connection|tak(?:es|ing) (?:longer|too long)',
+  'netzwerkfehler|serverfehler|verbindungsfehler|verbindung (?:(?:wurde|ist) )?(?:unterbrochen|abgebrochen|verloren|getrennt|fehlgeschlagen)|keine (?:internet|netzwerk)?verbindung|etwas (?:ist )?schiefgelaufen',
+  'did(?: not|n.t) (?:answer|respond)|no (?:response|answer)|time(?:d ?| |-)?out|in time|took too long|(?:try|check) (?:it )?(?:again )?later|pending|processing|in progress|not sure|unknown',
   'keine antwort|antwortet nicht|zeitüberschreitung|später|in bearbeitung|wird (?:bearbeitet|geprüft|verarbeitet)|dauert',
 );

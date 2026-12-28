@@ -29,6 +29,7 @@ import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversationMap, conversations, removeById, shownConversationId, upsertById } from '../lib/store.ts';
+import { chatRemoved } from '../lib/chat-map.ts';
 import { dropBefore, forgetChat, forgetLines, linesBefore, messages, onListChange, onOpen, onRead, setLocalLines } from '../lib/chat-lines.ts';
 import { storeFilled, storeRead, whenStoreRead } from '../lib/local-store.ts';
 import { dropTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
@@ -328,7 +329,7 @@ export class LocalPage {
             const changed = prior ? parentOf(prior) !== parentOf(s ?? undefined) : !!known && known.chatRef !== parentOf(s ?? undefined);
             if (changed || !s) { this.marks.delete(id); this.readHere.delete(id); }
             if (s) { this.chats.set(id, s); this.dirty.add(id); }
-            else { this.chats.delete(id); removeById(conversations, id); this.first.changed([id]); }
+            else { this.chats.delete(id); removeById(conversations, id); if (known) chatRemoved(id); this.first.changed([id]); }
             this.history.replace(id, s, changed);
           } else if (k === 'reads') {
             this.marks.set(id, marksOf(s));

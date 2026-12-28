@@ -6,12 +6,19 @@
 // from the recycle bin or joined here again before anybody was told; a changed leave; two Autarks on one PC.
 
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { connectSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
+import { Courier } from '../../../src/runtime/devices/rendezvous/courier.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { finishGrant, type GrantDeps } from '../../../src/runtime/remote/grant.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
-import { PARCEL_MS, parcelsDir, parcelsFor, phoneHeard, type Parcel } from '../../../src/runtime/company/parcels.ts';
+import { sweepRemoved } from '../../../src/main/company-remove.ts';
+import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
+import { PARCEL_MS, dropParcelsOf, parcelName, writeParcel, parcelsDir, parcelsFor, phoneHeard, type Parcel } from '../../../src/runtime/company/parcels.ts';
 import type { Leave } from '../../../src/shared/company/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
@@ -294,4 +301,121 @@ test('two Autarks on one PC: one carries; when it ends the other goes on', async
   two.look();
   pb.online();
   await until('the second told Beta', () => pb.removed === 1);
+});
+
+for (const later of ['local removal', 'another all-device leave']) {
+  test(`a failed rejoin withdrawal survives the bin after ${later}`, async (t) => {
+    const stage = await Stage.open(t);
+    const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+    const phone = await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false });
+    const key = phone.company.selfKey;
+    a.repo.upsert({ id: 'dev_phone0000000001', name: 'Phone', kind: 'phone', role: 'client', fingerprint: phone.identity.fingerprint,
+      publicKey: key, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000 });
+    const pc = stage.pc(a, 'company-2');
+    const { dir, app: { dataDir, companies } } = pc;
+    const me = a.numbers.self()!;
+    const leave = a.company.leaves.make(a.numbers, me.user);
+    const old = writeParcel(dir, { leave, relay: '', rows: [], to: [{ key, kind: 'phone' }], made: a.clock.now(), told: [] },
+      (pub) => a.company.certFor(me.device, me.user, pub));
+    const file = path.join(dir, parcelName(leave));
+    const obstacle = file + '.withdrawn';
+    mkdirSync(obstacle);
+    const kv = new KvRepo(a.db);
+    const company = old.cert.company;
+    kv.set('company', 'joining', { title: '', rows: [], removed: [], company }, 1);
+    const deps = (a.remote as unknown as { grantDeps(): GrantDeps }).grantDeps();
+    await finishGrant({ ...deps, rejoined: (pub) => dropParcelsOf(dir, pub) });
+    assert.ok(kv.get<string[]>('company', 'withdrawing')?.includes(company));
+    const newer = later === 'another all-device leave';
+    a.clock.advance(1_000);
+    if (newer) await pc.leaving.leaveAll();
+    const db = path.join(dataDir, 'workforce.db');
+    a.db.raw.exec(`VACUUM INTO '${db.replaceAll("'", "''")}'`);
+    writeFileSync(path.join(dataDir, REMOVED_FILE), JSON.stringify({ at: Date.now() }));
+    const sweep = () => sweepRemoved({
+      companies, now: Date.now, waitMs: 0, graceMs: 0,
+      unregister: async () => undefined, notify() {}, log() {},
+      trash: async (folder) => { renameSync(folder, path.join(companies.dir, 'bin')); },
+    });
+    const left = () => parcelsFor(dir, key, a.clock.now(), companies).map((parting) => parting.at);
+    const wanted = newer ? [a.clock.now()] : [];
+    assert.deepEqual(await sweep(), [{ id: 'company-2', removed: false }], 'the only record of a withdrawal cannot go');
+    assert.ok(existsSync(db));
+    rmSync(obstacle, { recursive: true });
+    assert.deepEqual(left(), wanted, 'the database fences only the previous leave');
+    assert.deepEqual(await sweep(), [{ id: 'company-2', removed: true }]);
+    assert.ok(!existsSync(db) && !existsSync(file));
+    writeFileSync(file, JSON.stringify(old)); // an acknowledgement rewrote the copy it read before the sweep
+    assert.deepEqual(left(), wanted, 'the phone never receives the withdrawn leave after the bin');
+  });
+}
+
+test('a sibling courier waiting on a tunnel and a phone see a committed rejoin before replay, even when withdrawal fails', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const phone = await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false });
+  a.repo.upsert({ id: 'dev_phone0000000001', name: 'Phone', kind: 'phone', role: 'client', fingerprint: phone.identity.fingerprint,
+    publicKey: phone.company.selfKey, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000 });
+  const pa = stage.pc(a);
+  off(b, a);
+  await pa.leaving.leaveAll();
+  const { dir, app: { companies } } = pa;
+  // Another tap stopped after making its database but before migrating it. Neither the phone
+  // nor the courier can wait for that unrelated tap to be tried again.
+  for (const id of ['company-3', 'company-4']) {
+    const empty = path.join(companies.dir, id);
+    mkdirSync(empty);
+    using db = new DatabaseSync(path.join(empty, 'workforce.db'));
+    if (id === 'company-4') db.exec('CREATE TABLE meta (version INTEGER)');
+  }
+  const folder = path.join(companies.dir, 'company-2');
+  mkdirSync(folder);
+  const file = path.join(folder, 'workforce.db');
+  a.db.raw.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+  const db = new Db(file);
+  const now = () => a.clock.now();
+  const courier = new Courier({ dir, companies, log: silentLog, now });
+  const joining = new Courier({ dir, companies, log: silentLog, now });
+  try {
+    const kv = new KvRepo(db);
+    const company = a.company.keys.pub()!;
+    const left = () => parcelsFor(dir, phone.company.selfKey, now(), companies);
+    const rest = { title: '', rows: [], removed: [] };
+    kv.set('company', 'joining', { ...rest, company: 'another' }, 1);
+    assert.equal(left().length, 1, 'another load must not block this delivery');
+    courier.start();
+    type Trip = { relay: { open(): Promise<unknown> }; tell(fp: string): Promise<void> };
+    const [trip] = (courier as unknown as { trips: Map<string, Trip> }).trips.values();
+    assert.ok(trip);
+    let waited = false, sent = false;
+    const opened = Promise.withResolvers<void>();
+    trip.relay.open = async () => {
+      waited = true;
+      await opened.promise;
+      return { close() {}, send() { sent = true; }, onMessage() {}, onClose(done: () => void) { done(); } };
+    };
+    const delivery = trip.tell(b.identity.fingerprint);
+    assert.ok(waited);
+    kv.set('company', 'joining', { ...rest, company }, 2); // the other runtime's commit, before finishGrant
+    opened.resolve();
+    await delivery;
+    assert.equal(sent, false);
+    assert.deepEqual(left(), []);
+    const obstacle = path.join(dir, readdirSync(dir).find((name) => name.endsWith('.json'))! + '.withdrawn');
+    mkdirSync(obstacle);
+    let named = 0;
+    const deps = { ...(a.remote as unknown as { grantDeps(): GrantDeps }).grantDeps(), db,
+      named: () => { named++; }, rejoined: (key: string) => joining.withdrawOf(key) };
+    await finishGrant(deps);
+    rmSync(obstacle, { recursive: true });
+    assert.equal(parcels(pa).length, 1);
+    assert.equal(kv.get('company', 'joining'), undefined);
+    assert.ok(kv.get<string[]>('company', 'withdrawing')?.includes(company));
+    assert.deepEqual(left(), [], 'still suppressed when the file is available again');
+    await finishGrant(deps);
+    assert.equal(parcels(pa).length, 0);
+    assert.equal(kv.get('company', 'withdrawing'), undefined);
+    assert.equal(named, 1, 'a withdrawal retry must not rename the company');
+  } finally { joining.stop(); courier.stop(); db.close(); }
 });

@@ -17,7 +17,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import type { AddLineParams, AddLineResult, LineFrom } from '../../shared/model/task-center.ts';
 import { linesOf, lineTodosOf, type LineTodo, type PhraseChoice } from '../../shared/model/task-line.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
-import { chatTitleFor } from '../chat/titles.ts';
+import { sharedTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess } from '../people/access.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
@@ -36,7 +36,7 @@ function choiceOf(input: Pick<LineInput, 'picked' | 'dropped'>): PhraseChoice {
 function fromChat(s: Deps, id: string, by: string): Origin {
   const chat = s.chats.get(id);
   if (!chat || (isPersonId(by) && !chatAccess(s.db, by, chat))) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: id } });
-  return chatOrigin(id, chatTitleFor(s, id, HUMAN_ID));
+  return chatOrigin(id, sharedTitleFor(s, id));
 }
 
 /** What the line's source gives it (see the header): an origin. None: typed. */

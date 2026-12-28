@@ -1,6 +1,6 @@
 // 3.1.161 (PHONE-ANSWER-DESIGN.md proof order 1, the note): one answered phone call with a fake provider session, leg
 // and voice – audio flows both ways through the raw leg, the caller's speech clears the provider's playback, the voice
-// opens with stranger instructions only (no context, history or tools); the one note needs speech after the disclosure,
+// delegates work to the chosen agent; the one note needs speech after the disclosure,
 // the fixed form and the caller's own yes after the read-back; decline, silence, a no, a second note or a non-note give
 // nothing; markup, mentions and control characters in caller words become plain text; every end direction tears down
 // once and posts at most one note after the teardown, a failing post is not retried; the posted line carries the
@@ -31,19 +31,26 @@ function fakeSession(callerNumber?: string) {
   return { session, log, caller: (bytes: number) => audio.forEach((l) => l(new Uint8Array(bytes))), hangUp: (r = 'hung-up') => ends.forEach((l) => l(r)) };
 }
 
-async function answered(options: { callerNumber?: string; post?: (note: Readonly<CallerNote>) => Promise<void>; failVoice?: boolean } = {}) {
+async function answered(options: { messageOnly?: boolean; callerNumber?: string; post?: (note: Readonly<CallerNote>) => Promise<void>; failVoice?: boolean } = {}) {
   const phone = fakeSession(options.callerNumber);
   const legLog: string[] = [];
   let toVoice: ((u: Uint8Array) => void) | undefined;
   let events!: LiveVoiceEvents;
   const told: string[] = [];
+  const requests: string[] = [];
+  const transcript: string[] = [];
   let opened: { instructions: string } | undefined;
   const notes: CallerNote[] = [];
   const ended: Array<{ reason: string; note: string }> = [];
   const voice: LiveVoiceSession = { transport: 'webrtc', interrupt: () => undefined, inform: () => undefined, tell: (t) => { told.push(t); }, redirect: () => undefined, setQuiet: () => undefined, close: () => { legLog.push('voice closed'); events.closed('closed'); } };
   const call = new PhoneCall(phone.session, {
-    agent: { id: 'agent-1', name: 'Mia', role: 'Assistant' },
+    agent: { id: 'agent-1', name: 'Mia' },
     language: 'en',
+    desk: options.messageOnly ? undefined : {
+      line: (side, text) => transcript.push(side + ': ' + text),
+      ask: (request, speak) => { requests.push(request); speak('We open at nine.'); },
+      cancel: () => undefined, disconnect: () => undefined, finish: () => undefined,
+    },
     leg: (onAudio) => { toVoice = onAudio; const leg: PhoneLeg = { offer: async () => 'v=offer', answer: async (sdp) => { legLog.push(`answer ${sdp}`); }, send: (u) => { legLog.push(`leg ${u.byteLength}`); }, setOutputCut: (on) => { legLog.push(`cut ${on}`); }, close: () => { legLog.push('leg closed'); } }; return leg; },
     openVoice: async (input) => { if (options.failVoice) throw new Error('no voice'); events = input.events; opened = input; return { session: voice, answer: 'v=answer' }; },
     postNote: options.post ?? (async (note) => { notes.push(note); }),
@@ -51,10 +58,57 @@ async function answered(options: { callerNumber?: string; post?: (note: Readonly
     ended: (r) => ended.push(r),
   });
   await call.start();
-  return { call, phone, legLog, told, notes, ended, opened: () => opened, events: () => events, voiceAudio: (n: number) => toVoice?.(new Uint8Array(n)) };
+  return { call, phone, legLog, told, requests, transcript, notes, ended, opened: () => opened, events: () => events, voiceAudio: (n: number) => toVoice?.(new Uint8Array(n)) };
 }
 
+test('a stalled voice opening closes the stream; even a late answer cannot reopen the call', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const phone = fakeSession();
+  const closed: string[] = [];
+  let started!: () => void;
+  const opening = new Promise<void>((resolve) => { started = resolve; });
+  let release!: () => void;
+  const late = new Promise<void>((resolve) => { release = resolve; });
+  let openingSignal!: AbortSignal;
+  const call = new PhoneCall(phone.session, {
+    agent: { id: 'a', name: 'Mia' }, language: 'en', now: () => 1,
+    desk: { line() {}, ask() {}, cancel() {}, disconnect() {}, finish() { closed.push('desk'); } },
+    leg: () => ({ async offer() { return 'offer'; }, async answer() { closed.push('answered'); }, send() {}, setOutputCut() {}, close() { closed.push('leg'); } }),
+    openVoice: async ({ signal }) => {
+      openingSignal = signal;
+      started();
+      await late;
+      return { answer: 'late', session: { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, close() { closed.push('voice'); } } };
+    },
+    postNote: async () => {},
+  });
+  const done = call.start();
+  await opening;
+  t.mock.timers.tick(15_000);
+  await call.done;
+  assert.equal(openingSignal.aborted, true);
+  assert.deepEqual(phone.log, ['end voice-timeout']);
+  release();
+  await done;
+  assert.deepEqual(closed, ['leg', 'desk', 'voice']);
+});
+
 const NOTE = 'NOTE | name: Alex | urgent: yes | message: Please call me back about the invoice.';
+
+test('message-only still takes the confirmed note, without an agent turn or transcript', async () => {
+  const c = await answered({ messageOnly: true });
+  assert.doesNotMatch(c.opened()!.instructions, /transcript|to my agent/);
+  c.events().heard('Check my order.', 'caller:phone');
+  c.events().delegated('Check my order.', 'now');
+  assert.deepEqual(c.told, ['Offer to take a message.']);
+  c.events().said('Shall I ask for a callback?', { words: 6 });
+  c.events().heard('Yes.', 'caller:phone');
+  c.events().delegated(NOTE, 'now');
+  await c.call.end('hung-up');
+  assert.deepEqual(c.requests, []);
+  assert.deepEqual(c.transcript, []);
+  assert.equal(c.notes.length, 1);
+});
 
 test('audio flows through the raw leg both ways; the caller\'s speech clears the provider\'s playback', async () => {
   const c = await answered();
@@ -66,7 +120,17 @@ test('audio flows through the raw leg both ways; the caller\'s speech clears the
   c.events().speechStarted();
   assert.ok(c.phone.log.includes('clear'));
   const instructions = c.opened()!.instructions;
-  assert.match(instructions, /stranger/);
+  assert.doesNotMatch(instructions, /stranger|only take a note/);
+  assert.match(instructions, /delegate/);
+  c.events().heard('When do you open?', 'caller:phone');
+  c.events().delegated('Find the opening time', 'now');
+  assert.deepEqual(c.requests, ['Find the opening time']);
+  assert.deepEqual(c.told, ['We open at nine.']);
+  c.events().said('We open at nine.', { words: 4 });
+  assert.deepEqual(c.transcript, ['caller: When do you open?', 'voice: We open at nine.']);
+  await c.call.end('hung-up');
+  c.events().delegated('Too late', 'now');
+  assert.equal(c.requests.length, 1);
   assert.match(instructions, /NOTE \| name:/);
   assert.equal(phoneInstructions({ id: 'a', name: 'Mia' }, 'de').includes('German'), true);
 });
@@ -95,12 +159,12 @@ test('one note: speech, the fixed form and the caller\'s yes after the read-back
   assert.equal(c.notes.length, 1, 'no second post, however it ends');
 });
 
-test('no note on a no, a non-note, silence or a voice that never opened; the voice is told it can only take notes', async () => {
+test('no note on a no, a non-note, silence or a voice that never opened; other requests go to the agent', async () => {
   const no = await answered();
   no.events().heard('No, do not pass anything on.', 'caller:phone');
   no.events().delegated(NOTE, 'now');
   no.events().delegated('Look up her calendar for tomorrow', 'now');
-  assert.match(no.told.at(-1)!, /can only take a note/);
+  assert.deepEqual(no.requests, ['Look up her calendar for tomorrow']);
   no.phone.hangUp();
   await no.call.done;
   assert.equal(no.notes.length, 0);

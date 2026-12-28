@@ -45,7 +45,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
-        void send(SpokenTurn.Request request, Consumer<Boolean> sent);
+        void send(SpokenTurn.Request request, Consumer<SpokenTurn.Delivery> sent);
         /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
         void over(boolean keep);
     }
@@ -77,7 +77,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** From where in the take's text it is the answer to the phone's last line. */
     private int from;
     private int lines;
-    private boolean speaking, aloud = true;
+    private boolean speaking, sending, aloud = true;
     private String said; // the last line
 
     /** `keep`: on the locked phone all of it waits for the owner (BubbleLock.KEEP). */
@@ -210,7 +210,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             tone.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS);
             main.postDelayed(tone::release, 2 * TONE_MS);
         } catch (RuntimeException none) { /* the phone has no tone to give now */ }
-        main.postDelayed(() -> { if (!over && !speaking) take.deaf(false); }, 2 * TONE_MS);
+        main.postDelayed(() -> { if (!over && !speaking && !sending) take.deaf(false); }, 2 * TONE_MS);
     }
 
     @Override public void say(String line) {
@@ -269,7 +269,12 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public void hangUp() { host.hangUp(); }
 
     @Override public void send(SpokenTurn.Request request) {
-        host.send(request, (kept) -> { if (!over) turn.sent(kept); });
+        // The end word has already been heard. Don't add nearby speech while the locked phone waits for a receipt.
+        if (locked) {
+            sending = true;
+            take.deaf(true);
+        }
+        host.send(request, (result) -> { if (!over) turn.sent(result); });
     }
 
     @Override public boolean keeps() { return SpokenTurn.keeps(began, take.sure()); }
