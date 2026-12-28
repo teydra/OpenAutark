@@ -25,6 +25,8 @@ public final class FirstUser {
     static final int PICTURE_MOST = 48_000;
     static final String TERMS = "terms";
     static final String EDITED = "edited";
+    /** A PC says this where nobody knows when the name was given (desktop runtime/person/companies/profile.ts). */
+    static final long UNDATED = 1;
     private static final String PICTURE = "picture";
     /** One for each folder: the home's page and My ID's thread both change it. */
     private static final Map<String, FirstUser> HERE = new ConcurrentHashMap<>();
@@ -89,12 +91,14 @@ public final class FirstUser {
     /**
      * The person as another device of their My ID says them: taken over when nobody is here yet or when it is the later change. `picture` is the
      * one of its digest, or null while it is not here; the name does not wait for it. True: that picture is still wanted.
+     * Without a known time it only fills what is blank: two PCs with an old name or picture each would otherwise take turns here.
      */
     public synchronized boolean adopt(Profile said, String picture) {
         LocalUser there = user();
         String name = Notes.plain(said.name), old = there == null ? null : picture(there.picture);
         long mine = there == null ? 0 : edited();
         if (name == null || said.at < mine || said.at == mine && !name.equals(there.name)) return false;
+        if (said.at <= UNDATED && there != null && (!name.equals(there.name) || old != null)) return false;
         boolean has = said.digest != null && old != null && said.digest.equals(Crypto.hex(Crypto.sha256(Crypto.utf8(old))));
         String next = said.digest == null ? null : has || !isPicture(picture) ? old : picture;
         if (there == null) make(name, next); else if (!name.equals(there.name) || !Objects.equals(old, next)) change(there, name, next);
