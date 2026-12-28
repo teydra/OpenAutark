@@ -1,11 +1,11 @@
 // A program's window as Moonwalk reads it: the elements of Windows' UI Automation become the same rows a phone's screen has
 // (phone/moon-touch.ts), so one reader, one loop and one guard work a browser, a phone and a PC program.
 // Owns: which elements are rows, what each one is and says, and the way back from a row to its element.
-// Never: reads a window or acts in it (moon-side.ts), names a thing for the worker or judges a press (phone/moon-screen.ts, moon-guard.ts).
+// Never: reads a window or acts in it (moon-side.ts), names a thing for the worker (phone/moon-screen.ts).
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import type { Box, MoonNode, MoonScreen } from '../phone/moon-touch.ts';
-import type { WindowNodes } from './service.ts';
+import type { WindowInfo, WindowNodes } from './service.ts';
 import type { UiNode } from './tree.ts';
 
 /** A row and the element it stands for: which window it is in, and its own place on the screen in physical pixels. */
@@ -141,6 +141,18 @@ export function pcScreen(read: WindowNodes, window: { process: string; rect?: [n
       covers: starts, ...(starts.length ? { front: true } : {}),
     },
     rows, origin: { x, y },
+  };
+}
+
+/** Nothing to read: no window is open, or this one is not for a job. */
+export function pcNothing(window: WindowInfo | undefined, process: string): PcReading {
+  const [x, y, width, height] = window?.rect ?? [0, 0, 1, 1];
+  return {
+    screen: {
+      nodes: window ? [] : [{ index: 0, depth: 0, parent: -1, cls: 'TextView', pkg: '', text: 'No program is open. Open one with u "Name".', bounds: [0, 0, 1, 1] }],
+      pkg: process, title: window?.title ?? '', window: window?.hwnd ?? 0, width: Math.max(1, width), height: Math.max(1, height),
+    },
+    rows: [], origin: { x, y },
   };
 }
 

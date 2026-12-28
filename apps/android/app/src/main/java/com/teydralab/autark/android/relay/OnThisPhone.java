@@ -2,6 +2,9 @@
 // listener has on 127.0.0.1 right now. PhoneConnection asks it: that PC is there while its port is known, with the meeting
 // server reachable, away or blocked, and is dialed at that port before anything else. The port changes with every start of
 // the runtime, so it is kept here in memory only and never in the stored pairing.
+// 28.12.2026: a phone can also be one more PC of a company that lives on others ("Run agents on this phone"). That one is
+// `beside`: it never counts as the company being there and never takes the page by itself, but it is dialed at its port too,
+// so a job on this phone's screen runs in here, with no PC and no server in between (PhoneConnection.openBeside).
 // Never: decides trust (whatever answers on that port passes the same pinned handshake as any other address), starts or
 // ends the runtime (phonepc.PhonePc does), or names a PC that runs somewhere else.
 package com.teydralab.autark.android.relay;
@@ -17,7 +20,9 @@ public final class OnThisPhone {
     private static final class Here {
         final String fingerprint, why;
         final int port;
-        Here(String fingerprint, int port, String why) { this.fingerprint = fingerprint; this.port = port; this.why = why; }
+        final boolean beside;
+        Here(String fingerprint, int port, String why) { this(fingerprint, port, why, false); }
+        Here(String fingerprint, int port, String why, boolean beside) { this.fingerprint = fingerprint; this.port = port; this.why = why; this.beside = beside; }
     }
 
     private static final java.util.Map<String, Here> HERE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -32,14 +37,20 @@ public final class OnThisPhone {
     /** It belongs on this phone and does not run; `why`: one sentence for the person, who has no page that could say it. */
     public static void stopped(String fingerprint, String why) { put(fingerprint == null ? null : new Here(fingerprint, 0, why)); }
 
+    /** This phone runs one more PC of a company that lives on others, and its listener is at `port` of 127.0.0.1. */
+    public static void beside(String fingerprint, int port) { if (fingerprint != null && port > 0 && port < 65536) put(new Here(fingerprint, port, STARTING, true)); }
+
+    /** That one ended or closed its port. One whose company is on this phone stays as it is. */
+    public static void notBeside(String fp) { if (isBeside(fp)) gone(fp); }
+
     /** No PC of any company belongs on this phone. */
-    public static void gone() { HERE.clear(); wakeAll(); }
+    public static void gone() { HERE.values().removeIf(each -> !each.beside); wakeAll(); }
     public static void gone(String fp) { if (fp != null && HERE.remove(fp) != null) wakeAll(); }
 
     private static void put(Here next) {
         if (next == null || next.fingerprint.isEmpty()) return;
         Here before = HERE.put(next.fingerprint, next);
-        if (before != null && before.port == next.port && before.why.equals(next.why)) return;
+        if (before != null && before.port == next.port && before.beside == next.beside && before.why.equals(next.why)) return;
         wakeAll();
     }
 
@@ -47,10 +58,16 @@ public final class OnThisPhone {
         for (Runnable wake : CONNECTIONS) wake.run();
     }
 
-    /** True while `fp` runs on this phone and can be dialed. */
+    /** True while the company of `fp` is on this phone and can be dialed. */
     static boolean up(String fp) {
         Here now = fp == null ? null : HERE.get(fp);
-        return now != null && now.port > 0 && now.fingerprint.equals(fp);
+        return now != null && now.port > 0 && !now.beside;
+    }
+
+    /** True while `fp` runs on this phone beside a company that lives on other PCs. */
+    static boolean isBeside(String fp) {
+        Here now = fp == null ? null : HERE.get(fp);
+        return now != null && now.beside;
     }
 
     /** True when `fp` belongs on this phone, also while it cannot be dialed. */

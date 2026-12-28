@@ -168,7 +168,7 @@ test('the person sees which agent works on the phone with Moonwalk, at what step
   world.hold();
   const stopped = await giveJob();
   await row.waitFor({ timeout: 45_000 });
-  await until('the phone by its name', async () => (await row.locator('.work-name').textContent()) === `Moonwalk on ${PHONE}`);
+  await until('the phone by its name', async () => (await row.locator('.sr-only').textContent()) === `Moonwalk on ${PHONE}: `);
   assert.equal(await row.count(), 1, 'one line for the one job');
   await until('the step while the model looks at the screen', async () => (await step()) === 'Reading the screen');
   await until('seconds that count', async () => /^[1-9]\d* s$/.test(await row.locator('.work-time').textContent()));

@@ -5,7 +5,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { sitesIn } from '../moonwalk/job-text.ts';
-import { worked } from './moon-side.ts';
+import { plain, worked } from './moon-windows.ts';
 import type { ComputerService, WindowInfo } from './service.ts';
 
 const computers = new WeakMap<object, ComputerService>();
@@ -25,8 +25,6 @@ const WRITTEN = /(?<![\p{L}\p{N}])(?:Word|Teams|Paint|Editor|Rechner|Einstellung
 const HANDS = /^(?:please\s+|bitte\s+)?(?:click|press|tap|type|select|fill|scroll|klicke?|drücke?|tippe?|wähle?|fülle?|scrolle?|markiere?)(?![\p{L}])/iu;
 const BROWSERS = new Set(['chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'arc', 'iexplore']);
 
-const plain = (text: string): string => text.normalize('NFKC').toLowerCase().replace(/\.exe$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-
 /** Names an open window's program ("DaVinci Resolve", "autocad"). Short or everyday-looking names are left to the lists above. */
 function namesOpen(job: string, windows: readonly WindowInfo[]): boolean {
   const said = ` ${plain(job)} `;
@@ -35,6 +33,14 @@ function namesOpen(job: string, windows: readonly WindowInfo[]): boolean {
     const title = plain(w.title.split(/ [-–—] /).at(-1)!);
     return [plain(w.process), title].some((name) => name.length >= 5 && said.includes(` ${name} `));
   });
+}
+
+/** The program a job says to begin with ("Open Notepad and …"), as they wrote it. */
+export function beginsIn(job: string): string | undefined {
+  const words = job.trim();
+  const first = /^(?:please\s+|bitte\s+)?(?:open|start|launch|öffne|starte?|in|im)\s+(?:(?:the|den|die|das|dem)\s+)?/iu.exec(words);
+  const rest = first ? words.slice(first[0].length) : '';
+  return [NAMES, WRITTEN].map((names) => names.exec(rest)).find((found) => found?.index === 0)?.[0];
 }
 
 export type MoonPlace = 'pc' | 'tab';

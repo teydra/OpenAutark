@@ -84,6 +84,10 @@ public final class PageLink {
     private final AtomicLong nextApp = new AtomicLong();
     private volatile PeerChannel shown;
     private volatile String shownPc;
+    /** 28.12.2026: the channel to the runtime inside this phone while its company lives on other PCs (OnThisPhone.beside); null: none. */
+    private volatile PeerChannel here;
+    private final List<Runnable> hereListeners = new CopyOnWriteArrayList<>();
+    private final List<Live> hereLives = new CopyOnWriteArrayList<>();
 
     public PageLink(Channels channels, Executor out) { this.channels = channels; this.out = out; }
 
@@ -173,6 +177,29 @@ public final class PageLink {
                 appCallOn(channel == channels.used() ? channel : null, method, params, answer);
     }
 
+    /** The runtime inside this phone is on `channel` now, null: it is not there. Only ever a direct one to a pinned device
+     *  (PhoneConnection.openBeside): what works on this phone's screen takes no way through a server. */
+    void here(PeerChannel channel) {
+        PeerChannel now = channel == null || channel.isClosed() ? null : channel;
+        synchronized (hereListeners) { if (here == now) return; here = now; }
+        for (Runnable listener : hereListeners) { try { listener.run(); } catch (RuntimeException ignored) { /* the others still run */ } }
+    }
+
+    /** What Reply.peer() is for a call of the runtime inside this phone, or null while there is none. */
+    public Object herePeer() { PeerChannel now = here; return now == null || now.isClosed() ? null : now; }
+
+    /** `listener` runs when the runtime inside this phone came, went or has another channel. */
+    public void onHere(Runnable listener) { hereListeners.add(listener); }
+
+    /** `live` hears the live frames of the runtime inside this phone while the page is on another PC: they are not the page's. */
+    public void onHereLive(Live live) { hereLives.add(live); }
+
+    /** Whether the page itself is on the runtime inside this phone too (no other PC in reach). */
+    public boolean pageIsHere() { PeerChannel now = here; return now != null && now == channels.used(); }
+
+    /** One call to the runtime inside this phone, whichever PC the page is on. */
+    public void hereCall(String method, Map<String, Object> params, Answer answer) { appCallOn(here, method, params, answer); }
+
     /** The same on `channel`, also one the page does not ride (Door: the small tunnel before the page has it); no call about topics. */
     void appCallOn(PeerChannel channel, String method, Map<String, Object> params, Answer answer) {
         long id = nextApp.decrementAndGet();
@@ -237,8 +264,9 @@ public final class PageLink {
         if (id == null && message.get("event") instanceof String) {
             Object data = message.get("data");
             @SuppressWarnings("unchecked") Map<String, Object> map = data instanceof Map ? (Map<String, Object>) data : Json.map();
-            for (Live live : lives) { try { live.live((String) message.get("event"), map); } catch (RuntimeException ignored) { /* the others still hear it */ } }
-            deliver(message);
+            boolean beside = from != null && from == here && from != channels.used();
+            for (Live live : beside ? hereLives : lives) { try { live.live((String) message.get("event"), map); } catch (RuntimeException ignored) { /* the others still hear it */ } }
+            if (!beside) deliver(message);
             return;
         }
         if ("beat".equals(message.get("t"))) { deliver(message); return; }
@@ -256,6 +284,7 @@ public final class PageLink {
         pcCalls.values().removeIf(each -> each == channel);
         serving.values().removeIf(each -> each == channel);
         leaving.remove(channel);
+        if (channel == here) here(null);
     }
 
     /** `then` runs on `out` once no call runs on `channel` either way – the app's without an answer yet, the device's with its

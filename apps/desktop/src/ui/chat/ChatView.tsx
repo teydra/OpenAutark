@@ -1,6 +1,6 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
 // (the chat's area when open – ChatArea.tsx, its tabs –, the offer to remove old messages – KeepMessages.tsx –, message list,
-// the work view of who works for the chat – WorkView.tsx –, under it the card of a step held for the person's
+// at its end, scrolling with it, the work view of who works for the chat – WorkView.tsx –, under the list the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
@@ -8,7 +8,7 @@
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
 // 04.12.2026 (owner: a task opens as the normal chat): a task's room is this view too (tasks/TaskChat.tsx – the same
-// header, list, ask strip, work view, composer and details panel; no second layout); ChatPlaceholder is the frame while
+// header, list with the work view at its end, ask strip, composer and details panel; no second layout); ChatPlaceholder is the frame while
 // a chat is not there yet or is gone; NotHere says which of the two (24.12.2026: a phone away from its PC says in words that it
 // does not hold the chat, instead of loading forever, and shows no sign while it still reads its own store).
 // Owns: chat layout, read marking and the catch-up start. Never: message rendering details (MessageList/Item).
@@ -137,8 +137,7 @@ function ChatBody(props: { conversationId: string; embedded?: boolean }) {
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <AppCallBar chat={chat} />
           {!embedded && <OldLinesBar key={conversationId} chat={chat} />}
-          <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
-          <WorkView chat={chat} />
+          <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} foot={<WorkView chat={chat} />} />
           <PcOff chat={chat} />
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />

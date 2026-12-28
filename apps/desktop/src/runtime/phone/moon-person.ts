@@ -1,21 +1,23 @@
 // The person's own Moonwalk job on the phone in their hand: they say in Autark's app what to do, Autark steps aside, and
 // Moonwalk works the phone's apps while the bubble shows its step. ✕ there or Stop in Autark ends it, Pause gives the phone back.
 // What is wrong before it runs (no words, no account, phone use off) goes to the caller while Autark is still in front.
-// Owns: that start, and how the answer reaches the phone: one notice. The bubble leaves for it, both stand at the top of the screen.
+// Owns: that start, and how the answer reaches the phone: in the bubble's open session, else one notice. The bubble leaves for it, both stand at the top of the screen.
 // Never: works the screen itself (moon-work.ts), or takes another phone than the one that asked.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { moonwalkLimits, withInstructions, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, sessionOrder, withInstructions, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
 import { PHONE_READING } from '../moonwalk/job-steps.ts';
 import { endOf, failedEnd, MOON_BUSY, personSeats } from '../moonwalk/person-end.ts';
+import { withLateWords } from '../moonwalk/person-late.ts';
 import { moonWords } from '../moonwalk/work.ts';
 import type { AppPhones } from './app-driver.ts';
 import { MOONWALK } from './bubble-input.ts';
 import type { PhoneDriver, PhoneStepOptions } from './driver.ts';
+import { takeWarm } from './moon-ahead.ts';
 import { OWN_APP } from './old-app.ts';
 import { screenOf as readScreen } from './moon-run.ts';
 import { workPhoneMoon, type MoonDriver } from './moon-work.ts';
@@ -26,25 +28,31 @@ interface Hand { paused: boolean; ended: boolean }
 
 const YOURS = 'You paused it on the phone, so I stopped.';
 const TITLES: Record<MoonwalkEndKind, string> = {
-  answer: 'Moonwalk is done', ready: 'Moonwalk: the last step is yours', stopped: 'Moonwalk stopped', limit: 'Moonwalk stopped', failed: 'Moonwalk could not do it',
+  answer: 'Moonwalk is done', stopped: 'Moonwalk stopped', limit: 'Moonwalk stopped', failed: 'Moonwalk could not do it',
 };
 
+/** The open bubble on the phone talks with the person and shows the answer itself. `earlier`: what they ordered in it before. */
+export interface PhoneSession { earlier: readonly string[] }
+
 /** Starts the job on the phone `device` and comes back at once; the promise ends with it (nobody but a test has to wait for it). */
-export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions = {}): Promise<void> {
+export function startPhoneMoon(services: RuntimeServices, words: string, device: { id: string; name: string }, options: MoonLineOptions = {}, session?: PhoneSession): Promise<void> {
   const list = moonLiveOf(services);
   if (list.mine()) throw new WorkforceError('conflict', MOON_BUSY);
-  moonWords(services, words);
+  const order = session ? sessionOrder(session.earlier, words) : words.trim();
+  moonWords(services, order);
   const screen = screenOf(services, device.id);
   personSeats(services);
   const job = words.trim();
   const live = list.begin({ job, phone: device.name, device: device.id, step: PHONE_READING });
+  live.listen(); // the phone still opens: what they say meanwhile is kept for the job
   const hand: Hand = { paused: false, ended: false };
-  return work(services, screen, { job, id: device.id }, live, hand, options).catch((error: unknown) => {
+  const late = (): string => (hand.ended ? '' : live.late()); // ✕ on the phone is a stop too
+  return withLateWords({ late, order: live.order, signal: live.signal }, order, (next) => work(services, screen, { job: next, id: device.id }, live, hand, options).catch((error: unknown) => {
     services.log.warn('moonwalk: the person\'s job on the phone ended early', { error: error instanceof Error ? error.message : String(error) });
     return failedEnd(services, error, { stopped: live.signal.aborted || hand.ended, yours: hand.paused ? YOURS : undefined });
-  }).then((end) => {
+  }), session?.earlier).then((end) => {
     live.end(live.signal.aborted && end.kind !== 'stopped' ? { kind: 'stopped', text: 'You stopped it.', did: end.did, ms: end.ms } : end);
-    if (!live.signal.aborted && !hand.ended) notice(services, device.id, end);
+    if (!session && !live.signal.aborted && !hand.ended) notice(services, device.id, end);
   });
 }
 
@@ -78,7 +86,8 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
   const worked = await workPhoneMoon(services, {
     job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
     limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
-  }, options);
+    onAsk: live.ask, listen: live.listen, parts: true,
+  }, { plan: takeWarm(services), ...options });
   return endOf(services, worked, yours());
 }
 

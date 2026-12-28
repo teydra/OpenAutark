@@ -90,7 +90,7 @@ function layoutProblems() {
   for (const head of document.querySelectorAll('.split-row-head, .team-split-row, .work-head, .split-branch-line')) {
     if (!shown(head)) continue;
     const box = head.getBoundingClientRect();
-    const kids = [...head.children].filter((kid) => shown(kid) && kid.getBoundingClientRect().width > 0);
+    const kids = [...head.children].filter((kid) => shown(kid) && kid.getBoundingClientRect().width > 0 && getComputedStyle(kid).position !== 'absolute'); // .work-end lies over a row's end on purpose
     kids.forEach((kid, index) => {
       const r = kid.getBoundingClientRect();
       if (r.left < box.left - 0.5 || r.right > box.right + 0.5) out.push(`${kid.className} sticks out of ${head.className}`);

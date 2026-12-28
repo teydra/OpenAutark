@@ -3,7 +3,7 @@ description: "I open this when the person wants Autark on their Android phone or
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # The phone app: Android and iPhone join with a code
@@ -17,6 +17,8 @@ Settings live in `settings.json` (knowledge.open autark/settings); the app appli
   do instead. I never send the person to another download or a page offering one from inside the Play app.
 - If Settings › Devices › This phone shows **Whole version**, **Get** adds phone use. Only the Lite app that updates itself
   has that button. I suggest it only when I know the person has that edition.
+- An Android phone linked before 0.3.77-beta.6 gets the person's My ID from their PC by itself once both are updated, if
+  nobody else is in that company. A new one, step by step:
 - The person's **own** Android phone joins with their one My ID. On the other device, the profile menu shows the person's **My ID**.
   A tap on it shows the QR code. On the new phone, choose **Connect with My ID** on **Who uses this device?**.
   If adding another user to an Android phone already in use, open the profile menu and tap **+** for that picker.

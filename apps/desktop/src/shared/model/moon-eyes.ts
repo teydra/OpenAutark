@@ -9,8 +9,6 @@
 // Owns: the in-page part of a Moonwalk job. Never: reads cookies or storage, or presses anything itself – moon-hands.ts does.
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
-import { MOON_CHECKED } from './moon-checked.ts';
-import { MOON_PROOF } from './moon-proof.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -91,47 +89,13 @@ export const MOON_EYES = String.raw`(() => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return flat(el.placeholder || el.getAttribute('aria-placeholder') || el.title || el.name || '');
     const t = words(el) || flat(el.title || el.querySelector('[aria-label]')?.getAttribute('aria-label') || el.querySelector('svg title')?.textContent || el.querySelector('[title]')?.title || el.alt || ''); return /^[×✕✖✗❌x]$/i.test(t) ? (inWindow(el) ? '(close)' : '(x)') : t || hint(el);
   };
-  const BUTTONS = 'button,input[type=submit],input[type=button],input[type=image],[role=button]'; const submits = (e) => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && /^(submit|image)$/.test(e.type));
-  const ICONWORD = /(?:^|\s)material-(?:icons|symbols)/;
-  /** What a reader hears a button called, where that is not its whole name: without what is not drawn or is kept from readers, such as a waiting "Sending...", and without the word an icon is made of. '' when it says the same. */
-  const heard = (el) => {
-    if (!el.firstElementChild || !el.matches(BUTTONS) || ariaOf(el)) return ''; let t = '';
-    const go = (n) => {
-      const here = getComputedStyle(n).visibility === 'visible';
-      for (const c of n.childNodes) {
-        if (c.nodeType === 3) { if (here) t += drawn(c) ? '*' : c.nodeValue; continue; }
-        if (c.nodeType !== 1 || SKIP.has(c.tagName) || /^(SELECT|TEXTAREA|BUTTON)$/.test(c.tagName) || c.getAttribute('aria-hidden') === 'true' || getComputedStyle(c).display === 'none' || ICONWORD.test(CLASSNAME(c))) continue;
-        t += ' '; if (c.tagName === 'IMG') t += c.alt + ' '; else go(c);
-      }
-    };
-    go(el); t = flat(t); return /\p{L}/u.test(t) && t !== nameOf(el) ? t : '';
-  };
-  /** The label of a button presses that button: it is no thing of its own, or one button would stand there twice under two names. */
+  const BUTTONS = 'button,input[type=submit],input[type=button],input[type=image],[role=button]';  /** The label of a button presses that button: it is no thing of its own, or one button would stand there twice under two names. */
   const forButton = (el) => { if (el.matches('a[href],button,input,select,textarea')) return false; for (let at = el; at; at = at.assignedSlot || at.parentElement || at.getRootNode().host) if (at.tagName === 'LABEL') return !!at.control && at.control !== el && at.control.matches(BUTTONS); return false; };
   /** Does a field with this name search? Whole words only: "Research topic", "Versuche" or "How did you find us?" are none. */
   const searchy = (s) => { const w = flat(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean); return w[0] === 'find' || (w.length === 1 && /^(?:q|query)$/.test(w[0])) || w.some((x) => /^(?:search|filter)|^such(?:e|en|begriff|feld|wort|text)|^\p{L}{3,}(?<!be|ge|ver|unter)suche$/u.test(x)); };
   const searching = (el) => { if (el.type === 'search' || el.getAttribute('role') === 'searchbox') return true; if (el.type === 'number') return false; const name = nameOf(el); return searchy(name) || ((!name || name === flat(el.name)) && coded(el)); }; const coded = (el) => el.type !== 'number' && [el.name, el.id].some(searchy); // what it is called on the page counts first: "Quantity" with name="q" is no search
-  const SEEK = /^(?:\(?(?:search|find|filter)\)?|suchen?|finden|go|los|[🔍🔎\uFE0F]+)?$/iu; const submitOf = (form) => [...form.getRootNode().querySelectorAll('button,input')].find((e) => e.form === form && submits(e));
-  /** Is this the form of a search ('search') or of a sign-in ('login')? Else ''. */
-  const easy = (form) => {
-    const f = [...form.elements].filter((e) => /^(INPUT|TEXTAREA)$/.test(e.tagName) && !/^(hidden|submit|button|reset|image|checkbox|radio)$/.test(e.type) && shown(e)); if (!f.length) return ''; if (form.closest('[role=search],search') || f.every(searching)) return 'search'; if (f.every((e) => searching(e) || coded(e))) { const b = submitOf(form); return b && SEEK.test(nameOf(b)) ? 'search' : ''; }
-    const p = f.filter((e) => e.type === 'password'); if (p.length !== 1 || p[0].autocomplete === 'new-password' || f.length > 3) return ''; const said = ('' + (form.getAttribute('aria-label') ?? '') + ' ' + (form.ownerDocument.querySelector('h1,h2')?.textContent ?? '') + ' ' + words(form));
-    return !/delet|remov|clos|cancel|transfer|confirm|pay|lösch|kündig|überweis|zahl|bestätig/i.test(said) && (f.length > 1 || /(?:sign|log)[ -]?in|anmeld|einlogg/i.test(said)) ? 'login' : '';
-  };
-  /** The same for the button itself: only one that is called so, or says nothing but "Submit". "Extend now" stays a button like any other, whatever form it stands in. */
-  const sortOf = (b) => { const name = nameOf(b); return SEEK.test(name) || /^submit$/i.test(name) || /(?:sign|log)[ -]?in|log ?on|anmeld|einlogg/i.test(name) ? easy(b.form) : ''; };
-  /** What Enter in this field would press: a name = the button of its form, { name, how } = the same in a search or a sign-in, a list = the ones right beside it when there is no form (a chat sends that way), an empty list = nobody can tell. */
-  const enterOf = (el) => {
-    const form = el.form ?? el.closest('form'); const b = form && submitOf(form); if (b) { const name = nameOf(b); const how = sortOf(b) || (SEEK.test(name) && (searching(el) || coded(el)) ? 'search' : ''); return how ? { name, how } : name; } if (searching(el)) return { name: '', how: 'search' };
-    for (let up = el.parentElement, k = 0; up && k < 4 && up !== up.ownerDocument.body; up = up.parentElement, k += 1) { const all = [...up.querySelectorAll(BUTTONS)].filter(shown); if (all.length) return all.slice(0, 3).map(nameOf); if (up.matches('form,dialog,[role=dialog],tr,li')) break; } return [];
-  };
   /** Where a real link leads. A link that a script answers ("#", onclick) has no address: nobody can tell from outside what it does. */
   const toOf = (el) => { if (!/^(A|AREA)$/.test(el.tagName) || !el.hasAttribute('href') || !/^https?:$/.test(el.protocol)) return ''; const raw = el.getAttribute('href').trim(); return (/^#/.test(raw) && !/^#[/!]./.test(raw)) || el.matches('[onclick],[data-method],[data-remote],[data-confirm],[data-turbo-method],[download]') ? '' : el.href; };
-  /** How much a press on it can do: 'tick' = it only chooses or opens, 'search' and 'login' = the button of such a form, 'soft' = a link or a card, whose name may be a title, 'row' = the same as a row of a list. */
-  const howOf = (el, kind) => {
-    const role = (el.getAttribute('role') ?? '').split(' ')[0]; if (kind === 'pick' || (kind === 'box' && el.tagName === 'INPUT' && el.form)) return 'tick'; if (kind === 'open' || el.tagName === 'TR' || role === 'row') return 'row'; if (kind) return ''; if (/^(tab|option|treeitem)$/.test(role) || el.tagName === 'SUMMARY') return 'tick';
-    const sort = el.form && submits(el) ? sortOf(el) : ''; if (sort) return sort; if (/^(BUTTON|INPUT)$/.test(el.tagName) || /^(button|menuitem)/.test(role)) return ''; return /(?<![a-z])(?:btn|button)(?![a-z])/i.test(CLASSNAME(el)) ? '' : 'soft';
-  };
   /** Whether something is drawn in a drawing field: a drawing changes no text, so the page would look the same after it. */
   const small = document.createElement('canvas'); small.width = 40; small.height = 20;
   const ink = (el) => { try { const g = small.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.clearRect(0, 0, 40, 20); g.drawImage(el, 0, 0, 40, 20); const d = g.getImageData(0, 0, 40, 20).data; let n = 0; for (let i = 4; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) + Math.abs(d[i + 3] - d[3]) > 16) n += 1; return n ? ('drawn on, ' + Math.ceil(n / 8) + '% covered') : 'empty'; } catch { return ''; } };
@@ -162,9 +126,7 @@ export const MOON_EYES = String.raw`(() => {
   /** Is thing i still what it was when the page was read? A list that filters itself puts other rows into the same places. */
   const other = (it) => clip(it.say(), 140) !== it.name || (it.up && (!it.up.contains(it.box) || beside(it) !== it.about));
 
-  ${MOON_CHECKED}
-  ${MOON_PROOF}
-  function scan() {
+  function read() {
     items = []; codes = none(); learn(document); const lines = []; let line = null; let row = 0; const marked = new Map();
     const end = () => { if (line?.parts.length) lines.push(line); line = null; };
     const put = (part, r) => { line ??= { parts: [], t: Infinity, b: -Infinity, l: Infinity, r: -Infinity }; line.parts.push(part); if (r && r.height) { line.t = Math.min(line.t, r.top); line.b = Math.max(line.b, r.bottom); line.l = Math.min(line.l, r.left); line.r = Math.max(line.r, r.right); } };
@@ -209,7 +171,7 @@ export const MOON_EYES = String.raw`(() => {
     for (const group of same.values()) { if (group.length < 2) continue; for (const i of group) { let up = i.el; while (up.parentElement && !group.some((g) => g !== i && up.parentElement.contains(g.el))) up = up.parentElement; i.up = up; i.about = beside(i); } }
     const on = hand();
     lookedAt = on;
-    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, label: kind ? '' : clip(heard(el), 140), about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
+    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', to: kind ? '' : toOf(el) })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
       codes: { values: codes.values, loose: codes.loose.map(({ run, boxes, sure }) => ({ items: run.map((f) => items.findIndex((i) => i.el === f)).filter((i) => i >= 0), boxes, sure })) } };
   }
 
@@ -312,5 +274,5 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, permits, landed, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
 })();`;

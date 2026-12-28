@@ -502,6 +502,7 @@ public final class PhoneConnection {
                 }
                 if (!portFirst && !door.keeps()) openDirect(false); // the known PCs the server does not list
                 settle(order, current, failure == null ? null : failure.getMessage());
+                openBeside(order);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
                 Offers asking = offers;
@@ -516,6 +517,7 @@ public final class PhoneConnection {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 String here = OnThisPhone.waiting(order());
                 if (!pageCarried() && !openDirect(true)) whenUnlinked(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage());
+                openBeside(order());
                 pause(backoff(attempt++, front));
             }
         }
@@ -725,6 +727,36 @@ public final class PhoneConnection {
             catch (IOException | RuntimeException error) { links.failed(fp, System.currentTimeMillis(), front); continue; }
             if (links.used() == null) settle(order, link, null);
         }
+        openBeside(order);
+    }
+
+    /**
+     * 28.12.2026: the runtime inside this phone, in a company that lives on other PCs. The page stays where it is; beside it
+     * one direct channel to 127.0.0.1 carries what works on this phone's screen, and takes the place of a tunnel to it. It is
+     * dialed only once a PC carries the page: a channel that is there first would get the page itself. Also from openHere, so
+     * that it does not wait for the meeting server; one that did not answer rests BESIDE_MS.
+     */
+    private static final long BESIDE_MS = 2_000;
+    private long besideFrom;
+
+    private void openBeside(List<String> order) {
+        PeerChannel now = null;
+        for (String fp : order) {
+            if (stopped || errand || !pinned(fp) || !OnThisPhone.isBeside(fp)) continue;
+            PeerChannel old = links.open(fp), used = links.used();
+            if (used != null && old != used && (old == null || !old.direct()) && Door.nowMs() >= besideFrom) {
+                try {
+                    openChannel(fp, true);
+                    if (old != null) leaving.hold(fp, old);
+                } catch (IOException | RuntimeException error) {
+                    besideFrom = Door.nowMs() + BESIDE_MS;
+                    status.log("the runtime inside this phone does not answer: " + error.getMessage());
+                }
+            }
+            PeerChannel open = links.open(fp);
+            if (open != null && open.direct() && !open.isClosed()) now = open;
+        }
+        pageLink.here(now);
     }
 
     /** Online at the meeting server, or running on this phone. */

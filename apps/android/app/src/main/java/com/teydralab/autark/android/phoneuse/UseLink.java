@@ -26,6 +26,9 @@
 // other apps' calls noticed for Meetings (CallWatch: appCalls.report).
 // An adb stream with the phone's debugging rights (op `shell`, 2.1.145) goes to shell/FullAccess, which asks its own switch.
 // A program an agent wrote for the app (op `code`) goes to code/AgentCode, which has a switch of its own too; every 'done' of its job ends it.
+// 28.12.2026: when a runtime lives inside this phone beside the PC the page is on (PageLink.here), the phone attaches there too, over
+// 127.0.0.1, and that runtime works this phone's screen by itself: its steps, its done and its status are a side of their own
+// (Side). The person's moonwalk.* calls go to the runtime that does the job (MoonWay); every other call stays with the PC.
 // Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
@@ -40,6 +43,7 @@ import com.teydralab.autark.android.CallWatch;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.code.AgentCode;
+import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.shell.FullAccess;
@@ -80,6 +84,7 @@ public final class UseLink {
     private static volatile Runnable linkChanged;
     private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
+    private static volatile java.util.function.Consumer<Map<String, Object>> moonEar;
 
     private final Context context;
     private final String origin;
@@ -101,10 +106,19 @@ public final class UseLink {
     private final Runnable onService = this::changed;
     private volatile boolean stopped;
     private volatile Events events;
-    /** Who the bubble's status belongs to: this link object (UseService.link / finished / beginStep). */
-    private final Object owner = new Object();
-    /** Steps received but not yet admitted, per run (done refuses that run's waiting ones); guarded by lock. */
-    private final StepOrder order = new StepOrder();
+    /** One runtime that works this phone's screen: the PC the page is on, or the one inside this phone. */
+    private static final class Side {
+        /** Who the bubble's status belongs to (UseService.link / finished / beginStep): stable while the link object lives. */
+        final Object owner = new Object();
+        /** Steps received but not yet admitted, per run (done refuses that run's waiting ones); guarded by lock. */
+        final StepOrder order = new StepOrder();
+        final boolean here;
+        Side(boolean here) { this.here = here; }
+    }
+    private final Side pc = new Side(false), here = new Side(true);
+    private final MoonWay moon = new MoonWay();
+    /** The channel on which the runtime inside this phone knows the screen, or null. */
+    private volatile Object hereReady;
     private final Object lock = new Object();
     private static final String FINISHED = "This phone-use job finished before the step could run.";
 
@@ -122,15 +136,30 @@ public final class UseLink {
 
     /** ✕ already blocks every touch here. Cancel the person's model call too, even if it is still thinking. */
     static void stopMoon(UseState.Run shown) {
-        UseLink pc = linked();
-        String prefix = "moonwalk:";
-        if (pc == null || shown == null || shown.link != pc.owner || shown.job == null || !shown.job.startsWith(prefix)) return;
+        UseLink link = linked();
+        String prefix = MoonWay.JOB;
+        if (link == null || shown == null || shown.job == null || !shown.job.startsWith(prefix)) return;
         String id = shown.job.substring(prefix.length());
         if (id.isEmpty()) return;
-        pc.callAsync("moonwalk.stop", Json.map("id", id), new Answer() {
+        Answer nobody = new Answer() {
             @Override public void result(Object result) {}
             @Override public void error(String message) {} // the phone itself still refuses this run
-        });
+        };
+        if (shown.link == link.here.owner) link.steps.post(() -> link.hereCall("moonwalk.stop", Json.map("id", id), nobody));
+        else if (shown.link == link.pc.owner) link.steps.post(() -> link.call("moonwalk.stop", Json.map("id", id), nobody));
+    }
+
+    /** The person's words for the run `shown`, when the runtime inside this phone runs it: they go straight there (the outbox knows
+     *  only the PC). False: it is not one of its runs. */
+    static boolean lineHere(UseState.Run shown, String words, Runnable taken, Runnable lost) {
+        UseLink link = linked();
+        if (link == null || shown == null || shown.link != link.here.owner) return false;
+        Map<String, Object> line = Json.map("job", shown.job, "id", java.util.UUID.randomUUID().toString(), "text", words);
+        if (!link.steps.post(() -> link.hereCall("phoneUse.line", line, new Answer() {
+            @Override public void result(Object result) { taken.run(); }
+            @Override public void error(String message) { lost.run(); }
+        }))) lost.run();
+        return true;
     }
 
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
@@ -141,6 +170,9 @@ public final class UseLink {
 
     /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
     static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
+
+    /** `listener` hears (any thread) what the linked company's Moonwalk jobs do now (moonwalk.state): the open session in the bubble. */
+    static void onMoon(java.util.function.Consumer<Map<String, Object>> listener) { moonEar = listener; }
 
     private static void tellLinked() {
         Runnable listener = linkChanged;
@@ -172,6 +204,9 @@ public final class UseLink {
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
         link.onUnlinked(this::unlinked);
         link.onUnlinked(UseLink::tellReach);
+        link.onHereLive(this::hereLive);
+        link.onHere(() -> steps.post(this::attachHere));
+        steps.post(this::attachHere);
         if (link.linked()) steps.post(this::attach);
         synchronized (UseLink.class) { linked = this; }
         tellLinked();
@@ -179,7 +214,7 @@ public final class UseLink {
 
     /** Any thread (a company switch stops the old link on a thread of its own, CompanyLink.stop). */
     public void stop() {
-        synchronized (lock) { stopped = true; order.clear(); }
+        synchronized (lock) { stopped = true; pc.order.clear(); here.order.clear(); }
         UseService.dropChange(onService);
         AgentsHere.unlink(onService);
         steps.stop();
@@ -188,7 +223,7 @@ public final class UseLink {
         FullAccess.end(deviceId);
         AgentCode.end(deviceId);
         UseService service = UseService.current();
-        if (service != null) service.link(owner, false);
+        if (service != null) { service.link(pc.owner, false); service.link(here.owner, false); }
         depart();
     }
 
@@ -212,15 +247,78 @@ public final class UseLink {
 
     /** A request from a UI surface: queue the write on this link's step thread. */
     public void callAsync(String method, Map<String, Object> params, Answer answer) {
-        if (!steps.post(() -> call(method, params, answer))) answer.error(UNLINKED);
+        Answer told = method.startsWith("moonwalk.") ? moonAnswer(false, answer) : answer;
+        if (!steps.post(() -> routed(method, params, answer, () -> call(method, params, told)))) answer.error(UNLINKED);
     }
+
+    /** One moonwalk.* call to the runtime inside this phone. */
+    private void hereCall(String method, Map<String, Object> params, Answer answer) {
+        if (stopped) { answer.error(UNLINKED); return; }
+        Answer told = moonAnswer(true, answer);
+        link.hereCall(method, params, new PageLink.Answer() {
+            @Override public void result(Object result) { told.result(result); }
+            @Override public void error(String message, String code) { told.error(message, code); }
+        });
+    }
+
+    /** `toPc` as before, or the runtime inside this phone for a Moonwalk that is its own (MoonWay). */
+    private void routed(String method, Map<String, Object> params, Answer answer, Runnable toPc) {
+        Object channel = hereReady;
+        boolean ready = channel != null && channel == link.herePeer();
+        if (!method.startsWith("moonwalk.") || !moon.here(method, params, ready, now())) { toPc.run(); return; }
+        if (!MoonWay.isStart(method)) {
+            hereCall(method, params, answer);
+            if (MoonWay.STATE.equals(method) && link.linked() && !link.pageIsHere()) toPc.run(); // both tell theirs; each answer holds all
+            return;
+        }
+        hereCall(method, params, new Answer() {
+            @Override public void result(Object result) { answer.result(result); }
+            @Override public void error(String message) { error(message, null); }
+            @Override public void error(String message, String code) {
+                boolean linkedToPc = link.linked() && !link.pageIsHere();
+                // Without a PC the phone's own sentence stands: it says what is missing here.
+                if (linkedToPc && MoonWay.pcMayStart(code, UNLINKED.equals(message))) steps.post(toPc);
+                else answer.error(message, code);
+            }
+        });
+    }
+
+    /** The person opened the moon: the runtime that will do the job gets its model ready, so that the first look waits for less. */
+    void moonOpens() {
+        Answer nobody = new Answer() {
+            @Override public void result(Object result) {}
+            @Override public void error(String message) {} // an older one starts it with the job
+        };
+        Runnable toPc = () -> call(MoonWay.WARM, Json.map(), nobody);
+        steps.post(() -> routed(MoonWay.WARM, Json.map(), new Answer() {
+            @Override public void result(Object result) {
+                if (result instanceof Map && Boolean.FALSE.equals(((Map<?, ?>) result).get("ready"))) steps.post(toPc); // no account here: the PC will do it
+            }
+            @Override public void error(String message) { steps.post(toPc); }
+        }, toPc));
+    }
+
+    /** Whether a Moonwalk on this phone can start now: on the PC or on the phone itself. */
+    boolean moonReach() { return reachable() || !stopped && hereReady != null; }
+
+    /** Why none can, and where the person turns on that the phone does it alone. */
+    static String noMoon(Context context) {
+        if (PhonePc.wanted(context)) return "Autark on this phone is not ready yet. Settings › Devices shows why.";
+        Map<String, Object> own = PhonePc.state(context, null);
+        return own != null && Boolean.TRUE.equals(own.get("available"))
+                ? "Autark is not connected. To use Moonwalk with this phone alone, turn on “Run agents on this phone” in Settings › Devices."
+                : "No connection. Try again when Autark is connected.";
+    }
+
+    private static long now() { return android.os.SystemClock.elapsedRealtime(); }
 
     /** This tap is for the link and device channel checked on the screen, never a later one. */
     void callCurrentAsync(String method, Map<String, Object> params, Answer answer) {
         Pinned channel = pinned();
+        Answer told = method.startsWith("moonwalk.") ? moonAnswer(false, answer) : answer;
         if (!steps.post(() -> {
             if (linked != this) { answer.error(UNLINKED); return; }
-            channel.call(method, params, answer);
+            routed(method, params, answer, () -> channel.call(method, params, told));
         })) answer.error(UNLINKED);
     }
 
@@ -328,19 +426,61 @@ public final class UseLink {
     private void changed() {
         if (stopped) return;
         steps.post(this::attach);
+        steps.post(this::attachHere);
+    }
+
+    private Map<String, Object> screen() {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        return Json.map("model", model(), "ready", ready(UseService.current()),
+                "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels));
+    }
+
+    /** The same at the runtime inside this phone (on the step thread), at each of its channels and at every change; without one its
+     *  side goes down. Its list of PCs is the company's, which the page's PC tells already. */
+    private void attachHere() {
+        if (stopped) return;
+        Object channel = link.herePeer();
+        if (channel == null || channel != hereReady) hereDown();
+        if (channel == null) return;
+        link.hereCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
+        hereCall("phoneUse.attach", screen(), new Answer() {
+            @Override public void result(Object result) {
+                synchronized (lock) {
+                    if (stopped || channel != link.herePeer()) return;
+                    hereReady = channel;
+                    UseService service = UseService.current();
+                    if (service != null) service.link(here.owner, true);
+                }
+            }
+            @Override public void error(String message) { /* the next channel attaches again */ }
+        });
+    }
+
+    private void hereDown() {
+        synchronized (lock) {
+            if (hereReady == null) return;
+            hereReady = null;
+            down(here);
+        }
+    }
+
+    /** The way to that runtime ended: its waiting steps go and its status in the bubble goes down (with lock). */
+    private void down(Side side) {
+        side.order.clear();
+        moon.gone(side.here);
+        UseService service = UseService.current();
+        if (service != null) service.link(side.owner, false);
     }
 
     /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
     private void attach() {
         if (stopped || !link.linked()) return;
         link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
-        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        call("phoneUse.attach", Json.map("model", model(), "ready", ready(UseService.current()),
-                "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
+        call("phoneUse.attach", screen(), new Answer() {
             @Override public void result(Object result) {
                 synchronized (lock) {
                     UseService service = UseService.current();
-                    if (!stopped && service != null) service.link(owner, true); // back: the AI's bubble drops its "no connection"
+                    if (!stopped && service != null) service.link(pc.owner, true); // back: the AI's bubble drops its "no connection"
                 }
                 if (result instanceof Map) {
                     List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(((Map<?, ?>) result).get("pcs"));
@@ -391,8 +531,32 @@ public final class UseLink {
             if (draft != null && linked == this) draft.accept(data);
             return;
         }
+        if ("moonwalk.state".equals(event)) moonState(link.pageIsHere(), data);
         Events ear = events;
         if (ear != null) ear.event(event, data);
+    }
+
+    /** What one runtime's Moonwalk jobs do now, to the open session, together with the other's: a job that one does not know is not over. */
+    @SuppressWarnings("unchecked")
+    private void moonState(boolean here, Map<String, Object> data) {
+        Object all = moon.heard(here, data, link.pageIsHere());
+        java.util.function.Consumer<Map<String, Object>> ear = moonEar;
+        if (ear != null && linked == this) ear.accept((Map<String, Object>) all);
+    }
+
+    /** The answer of a moonwalk.* call, with the jobs of both runtimes in it. */
+    private Answer moonAnswer(boolean here, Answer answer) {
+        return new Answer() {
+            @Override public void result(Object result) { answer.result(moon.heard(here || link.pageIsHere(), result, link.pageIsHere())); }
+            @Override public void error(String message) { answer.error(message); }
+            @Override public void error(String message, String code) { answer.error(message, code); }
+        };
+    }
+
+    /** A live frame of the runtime inside this phone while the page is on a PC: only what its Moonwalk jobs say and how one ended. */
+    private void hereLive(String event, Map<String, Object> data) {
+        if ("moonwalk.state".equals(event)) moonState(true, data);
+        else if ("notify".equals(event) && "moonwalk".equals(Json.str(data, "tag"))) live(event, data);
     }
 
     /** The device's phoneUse.request (the link's thread): 'done' at once, every other step in order on the step thread. */
@@ -400,9 +564,12 @@ public final class UseLink {
         String op = Json.str(request, "op");
         if (op == null) { reply.error("bad_request", "No step."); return; }
         String job = Json.str(request, "job");
-        if ("done".equals(op)) { finish(job, over(request), reply); return; }
+        Object peer = reply.peer();
+        Side side = peer != null && peer == link.herePeer() ? here : pc; // by the channel, so a job keeps its side when the page moves
+        if ("done".equals(op)) { finish(side, job, over(request), reply); return; }
         if ("alive".equals(op)) { // the run still works (2.1.98): a phone it opened stays open for it, never behind its own steps
             UseService service = UseService.current();
+            moon.alive(side.here, job, now());
             reply.result(Json.map("relock", service != null && service.alive(job)));
             return;
         }
@@ -415,11 +582,11 @@ public final class UseLink {
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
         synchronized (lock) {
             if (stopped) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
-            StepOrder.Ticket ticket = order.received(job);
+            StepOrder.Ticket ticket = side.order.received(job);
             if (!steps.post(() -> {
-                try { handle(request, op, ticket, reply); }
-                finally { synchronized (lock) { order.take(ticket); } }
-            })) { order.take(ticket); reply.error("cancelled", "Phone use stopped on the phone."); }
+                try { handle(side, request, op, ticket, reply); }
+                finally { synchronized (lock) { side.order.take(ticket); } }
+            })) { side.order.take(ticket); reply.error("cancelled", "Phone use stopped on the phone."); }
         }
     }
 
@@ -431,11 +598,12 @@ public final class UseLink {
 
     /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay);
      *  `really`: and a phone it opened is locked again. */
-    private void finish(String job, boolean really, PageLink.Reply reply) {
+    private void finish(Side side, String job, boolean really, PageLink.Reply reply) {
         synchronized (lock) {
-            order.finished(job);
+            side.order.finished(job);
+            moon.over(side.here, job);
             UseService service = UseService.current();
-            if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
+            if (!stopped && service != null && UseConsent.agreed(context)) service.finished(side.owner, job);
             if (really && service != null) service.over(job);
         }
         AgentCode.finished(deviceId, job);
@@ -443,7 +611,7 @@ public final class UseLink {
     }
 
     /** One step's admission and run (the deadline's worker): refused once its run finished or the service changed meanwhile. */
-    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
+    private Object runStep(Side side, UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
         try {
@@ -452,22 +620,23 @@ public final class UseLink {
                 if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!AgentsHere.screen(context)) throw new UseService.UseError("off", AgentsHere.refusal(context));
-                if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
-                step = service.beginStep(owner, op, params, ticket.job, by);
+                if (!side.order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
+                if (!moon.begins(side.here, ticket.job, now())) throw new UseService.UseError("conflict", MoonWay.TAKEN);
+                step = service.beginStep(side.owner, op, params, ticket.job, by);
             }
             return step.run();
         } finally { UpdatePhoneGate.endStep(); }
     }
 
-    private void handle(Map<String, Object> request, String op, StepOrder.Ticket ticket, PageLink.Reply reply) {
+    private void handle(Side side, Map<String, Object> request, String op, StepOrder.Ticket ticket, PageLink.Reply reply) {
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
         boolean ready = ready(service);
         boolean cancelled;
         synchronized (lock) {
-            cancelled = !order.waiting(ticket);
-            if (!ready) order.take(ticket);
+            cancelled = !side.order.waiting(ticket);
+            if (!ready) side.order.take(ticket);
         }
         if (cancelled) { reply.error("cancelled", FINISHED); return; }
         if (!AgentsHere.screen(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // a no of the person's: nothing asks again
@@ -479,20 +648,17 @@ public final class UseLink {
         }
         // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
         long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by")), limit)); }
+        try { reply.result(deadline.run(() -> runStep(side, service, op, params, ticket, Json.str(request, "by")), limit)); }
         catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
         catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }
         catch (Exception error) { reply.error("conflict", "The step failed on the phone: " + error.getClass().getSimpleName()); }
     }
 
-    /** The link to every device ended: the bubble's call hears it, the bubble's status of this link goes down, waiting steps go. */
+    /** The link to every device ended: the bubble's call hears it, the bubble's status of this link goes down, waiting steps go.
+     *  What the runtime inside this phone does goes on. */
     private void unlinked() {
-        synchronized (lock) {
-            order.clear();
-            UseService service = UseService.current();
-            if (service != null) service.link(owner, false);
-        }
+        synchronized (lock) { down(pc); }
         FullAccess.end(deviceId);
         AgentCode.end(deviceId);
         Events ear = events;

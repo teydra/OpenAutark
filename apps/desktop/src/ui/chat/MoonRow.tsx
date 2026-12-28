@@ -31,8 +31,8 @@ function Row(props: { job: MoonwalkJob }) {
   };
   return (
     <div class="work-moon" data-moon-job={job.id} title={`${name}\n${step}`}>
-      <Icon name="moon" size={14} />
-      <span class="work-words"><b class="work-name">{name}</b> <span class="work-say">{step}</span></span>
+      <Icon name="moon" size={13} /><span class="sr-only">{`${name}: `}</span>
+      <span class="work-words"><span class="work-say">{step}</span></span>
       <span class="work-time tabular">{Math.max(0, Math.floor((now - job.startedAt) / 1000))} s</span>
       {can('moonwalk.stop') && (
         <button type="button" class="stop-run" aria-busy={stopping || undefined} disabled={stopping} onClick={() => void stop()}

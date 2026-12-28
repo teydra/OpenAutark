@@ -1,16 +1,19 @@
-// Between a person's own PCs with no common company, My ID carries only plan offers and removals.
+// Between a person's own PCs with no common company, My ID carries their plan offers, removals and logins.
 // The company holding the lines answers for this person on the PC. Each of their companies can ask.
-// Use starts the provider's regular sign-in here. There is no request for a session, in either direction.
-// Owns: plan.offers, plan.removed, the last offers per device and retrying removals. Never: reads a token,
+// 28.12.2026 (CEO 1.1.4 #86): Use brings the login itself (own-logins.ts), and a company that starts uses each one unasked
+// (accounts/adoption.ts). Only a login that is no file on both sides (macOS Keychain), an older Autark or a PC that is off
+// leaves the provider's regular sign-in here (providerSignIn).
+// Owns: plan.offers, plan.removed, the last offers per device and when what was not said is tried again. Never: reads a token,
 // creates an account or decides which devices are trusted (person/own-devices.ts).
 
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import type { ProviderId } from '../../shared/model/providers.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OwnOffer } from '../accounts/adoption.ts';
-import { defaultLogin, loginDir, loginFiles, oneLogin, personLogins, planWho, sameEmail, sharedLogins } from '../accounts/cli-homes.ts';
+import { defaultLogin, loginDir, loginFiles, oneLogin, personLogins, planWho, sameEmail, sharedLogins, type SharedLogin } from '../accounts/cli-homes.ts';
 import { defaultKey, homeKey } from '../accounts/company-homes.ts';
 import { homeLoginKey, loginKey } from '../accounts/dismissed.ts';
 import { knownHomes } from '../accounts/home-access.ts';
@@ -22,18 +25,23 @@ import type { OwnDevices, Told } from '../person/own-devices.ts';
 import { KvRepo } from '../store/kv.ts';
 import { keychainOffers } from './keychain-offer.ts';
 import { offeredNow, stillOffered } from './offer-life.ts';
+import type { OwnLogins } from './own-logins.ts';
 import { planCompanies } from './plan-companies.ts';
 import { heardFrom } from './plan-offers.ts';
 import { dirOf, siblings, type Here } from './profile-pc.ts';
 
 export interface OwnPlansDeps {
-  own: Pick<OwnDevices, 'devices' | 'trusts' | 'ask' | 'on' | 'changed'>;
+  own: Pick<OwnDevices, 'devices' | 'trusts' | 'sure' | 'ask' | 'on' | 'changed'>;
   offered(): OwnOffer[];
   here(): Here;
   timers: Timers;
   now(): number;
   removed(): RemovedLogin[];
   takeRemoved(logins: readonly RemovedLogin[]): Promise<boolean>;
+  /** The logins themselves; without it every offer is a sign-in here. */
+  logins?: Pick<OwnLogins, 'take' | 'meet' | 'listen' | 'look' | 'close'>;
+  /** A device came or went. */
+  came?(): void;
   log?: Logger;
 }
 
@@ -49,7 +57,7 @@ const fields = (body: unknown): Record<string, unknown> => (body && typeof body 
 const markOf = (logins: RemovedLogin[]): string => createHash('sha256').update(logins.map(({ key, at }) => `${key} ${at}`).sort().join('\n')).digest('hex');
 
 /** A plan may still live in its original company folder. The folder alone never proves ownership. */
-function offerLogins(app: Here['app'], accounts: string) {
+export function offerLogins(app: Here['app'], accounts: string) {
   const logins = personLogins(accounts, app);
   const family = app.companies && siblings(app);
   if (!family) return logins;
@@ -76,12 +84,12 @@ export function personOffers(
   const companies = planCompanies(app, { own: true });
   const keychain = keychainOffers({ app, db });
   const all: HomeOffer[] = [];
-  const add = (provider: ProviderId, home: string | undefined, email?: string, who?: string) => {
+  const add = (provider: ProviderId, home: string | undefined, travels: boolean, email?: string, who?: string) => {
     const at = home ? homeKey(home) : defaultKey(provider);
     const company = companies.find(({ runs }) => runs(at))?.label;
     all.push({ homes: [at],
       key: home ? homeLoginKey(provider, home) : loginKey(provider), provider, where: home ? 'other-company' : 'this-pc',
-      ...(email ? { email } : {}), ...(who ? { who } : {}), ...(company ? { company } : {}),
+      ...(email ? { email } : {}), ...(who ? { who } : {}), ...(company ? { company } : {}), ...(travels ? { travels: true as const } : {}),
     });
   };
   for (const { provider, home, signer, signedIn, email: noted } of offerLogins(app, accounts)) {
@@ -89,7 +97,7 @@ export function personOffers(
     if (signedIn === false) continue;
     const email = noted ?? defaultLogin(provider, { CODEX_HOME: home, CLAUDE_CONFIG_DIR: home }).email;
     if (!signedIn && !keychain({ provider, home, email, signedIn })) continue;
-    add(provider, home, email, planWho({ provider, home, email }, env, homeDir));
+    add(provider, home, signedIn === true, email, planWho({ provider, home, email }, env, homeDir));
   }
   for (const provider of ['claude', 'codex'] as const) {
     if (!offersDefault(app, provider)) continue;
@@ -101,7 +109,7 @@ export function personOffers(
     if (after !== undefined && !planCompanies(app, { own: true, after }).some(({ runs }) => runs(defaultKey(provider)))) continue;
     const { email, who } = defaultLogin(provider, env, homeDir);
     if (!file && !keychain({ provider, email, after })) continue;
-    add(provider, undefined, email, who);
+    add(provider, undefined, file !== undefined, email, who);
   }
   const out: OwnOffer[] = [];
   const live = offeredNow(app, all, removed);
@@ -125,9 +133,9 @@ export class OwnPlans {
     this.deps = deps;
     const { own } = deps;
     this.off = [
-      own.on('plan.offers', () => ({ plans: deps.offered().slice(0, MAX) })),
+      own.on('plan.offers', ({ from }) => ({ plans: own.sure(from) ? deps.offered().slice(0, MAX) : [] })),
       own.on('plan.removed', (told) => this.hearRemoved(told)),
-      own.changed(() => this.meet()),
+      own.changed(() => { this.meet(); if (!this.closed) deps.came?.(); }),
     ];
     this.meet();
   }
@@ -135,6 +143,7 @@ export class OwnPlans {
   close(): void {
     this.closed = true;
     for (const end of this.off.splice(0)) end();
+    this.deps.logins?.close();
     this.on.clear();
     if (this.timer !== undefined) this.deps.timers.clear(this.timer);
   }
@@ -150,13 +159,23 @@ export class OwnPlans {
     if (!devices.length) return;
     await Promise.all(devices.filter(({ online }) => online !== false).map(async ({ key }) => {
       const { no, body } = await own.ask(key, 'plan.offers', {}, ASK_MS);
-      if (this.closed || no || !own.trusts(key)) return;
+      if (this.closed || no || !own.sure(key)) return;
       const plans = heardFrom(body).plans.filter(({ provider }) => provider === 'claude' || provider === 'codex');
       kv.set(HEARD, key, { plans }, this.deps.now());
     }));
   }
 
-  list(): DeviceOffer[] {
+  list(): DeviceOffer[] { return this.offers().map(({ offer }) => offer); }
+
+  /** "Use": the login comes from that device into a home of this PC. */
+  async take({ device }: Pick<DeviceOffer, 'device'>): Promise<SharedLogin> {
+    const found = this.offers().find(({ offer }) => offer.device === device);
+    if (!found || !this.deps.logins) throw new WorkforceError('not_found', 'That plan is not offered any more.');
+    return this.deps.logins.take(found.key, { key: found.plan, name: found.offer.name });
+  }
+
+  /** What each device last offered, those it can bring now first. */
+  private offers(): Array<{ key: string; plan: string; offer: DeviceOffer }> {
     const devices = this.deps.own.devices();
     if (!devices.length) return [];
     const kv = this.kv();
@@ -165,14 +184,15 @@ export class OwnPlans {
     const { numbers } = this.deps.here();
     const scope = [numbers?.device(1)?.key, numbers?.self()?.user];
     return devices.flatMap(({ key, name, online }) => {
-      if (!this.deps.own.trusts(key)) return [];
+      if (!this.deps.own.sure(key)) return [];
       const last = kv.get<{ plans: OwnOffer[] }>(HEARD, key);
       if (!last) return [];
-      return stillOffered(last.plans, removed).map((plan): DeviceOffer => ({
+      return stillOffered(last.plans, removed).map(({ travels, ...plan }) => ({ key, plan: plan.key, offer: {
         ...plan, device: 'own:' + createHash('sha256').update(JSON.stringify([...scope, key, plan.key])).digest('hex').slice(0, 32),
-        name: plainLabel(name ?? '') || 'Another PC', on: online === true, providerSignIn: true,
-      }));
-    });
+        name: plainLabel(name ?? '') || 'Another PC', on: online !== false, // undefined: only the company holding the lines knows
+        ...(travels && online !== false && this.deps.logins && loginFiles(plan.provider).length ? {} : { providerSignIn: true as const }),
+      } }));
+    }).sort((a, b) => Number(Boolean(a.offer.providerSignIn)) - Number(Boolean(b.offer.providerSignIn)));
   }
 
   /** One sender for all companies. Their removal record is shared, so the line holder also checks it on each tick. */
@@ -188,9 +208,13 @@ export class OwnPlans {
     do {
       this.steps.set(key, false);
       this.again.delete(key);
-      try { await this.tell(key); } catch {
+      try {
+        await this.tell(key);
+        if (this.deps.own.sure(key)) await this.deps.logins?.meet(key);
+        else this.later(key); // the person is asked whether it is theirs: no sign-in until they say so
+      } catch {
         this.later(key);
-        this.deps.log?.warn('plan removals not sent to another own device yet');
+        this.deps.log?.warn('plans not told to another own device yet');
       }
     } while (!this.closed && this.steps.get(key));
     this.steps.delete(key);
@@ -228,6 +252,7 @@ export class OwnPlans {
     for (const key of this.on) if (!on.has(key)) { this.on.delete(key); this.again.delete(key); }
     if (!this.on.size && on.size) this.seen = markOf(this.deps.removed());
     for (const key of on) if (!this.on.has(key)) { this.on.add(key); void this.step(key); }
+    this.deps.logins?.listen(this.on.size ? () => { for (const key of this.on) void this.step(key); } : undefined);
     if (this.on.size) this.timer ??= this.deps.timers.set(() => this.tick(), LOOK_MS);
     else if (this.timer !== undefined) { this.deps.timers.clear(this.timer); this.timer = undefined; }
   }
@@ -242,6 +267,7 @@ export class OwnPlans {
   /** Another company may have removed a plan while the company holding the lines stayed open. */
   look(): void {
     if (this.closed || !this.on.size) return;
+    this.deps.logins?.look();
     const mark = markOf(this.deps.removed());
     const now = this.deps.now();
     for (const key of this.on) if (mark !== this.seen || (this.again.get(key) ?? Infinity) <= now) void this.step(key);

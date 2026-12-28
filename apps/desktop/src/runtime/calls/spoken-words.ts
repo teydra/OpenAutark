@@ -287,6 +287,14 @@ export function moonwalk(words: string): boolean {
   return !!moonwalkJob(words);
 }
 
+/** Opening it is all these say. */
+const OPENS = new Set(['start', 'starte', 'open', 'offne', 'launch']);
+/** Nothing but the name ("Moonwalk, please", "Start Moonwalk"): the phone opens its session and hears the job there. */
+export function bareMoonwalk(words: string): boolean {
+  const rest = plain(words).filter((word) => !AROUND_MOONWALK.has(word) && !OPENS.has(word));
+  return rest.length > 0 && rest.length <= 2 && MOONWALK.test(rest.join(''));
+}
+
 /** Slice the original, not the normalized words: keep case, accents, prices and punctuation in the job. */
 export function moonwalkJob(words: string): string | undefined {
   const tokens = [...words.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)];

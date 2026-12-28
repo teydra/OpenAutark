@@ -903,7 +903,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
 * **The detail** (04.12.2026: a task opens as the normal chat – `#/tasks/<id>` shows `ChatView` for the task's room in
   the main zone, a pushed screen on the phone, through `TaskChat` and `openTask(id)` in `ui/tasks/jump.ts`; the chat's own
-  header, message list, ask strip, work view, composer and details panel). The start message (`TaskStart`) is drawn from
+  header, message list with the work view at its end, ask strip, composer and details panel). The start message (`TaskStart`) is drawn from
   the task's row, never stored a second time: the creator's avatar and name, the title, the notes as Markdown, "Done when",
   the task's files, and for the person's own open to-do its tool (`TodoWidget`: the ask widget, a mini-app, the recorder –
   its big teleprompter only while recording); none when an ask's own line stands in the room. Title and menu are the
@@ -2582,7 +2582,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   no plan's login (neither sent nor taken, B-080), one login is checked and written at a time, a sign-out mark (the home's
   `.autark-login.json`, kv `accounts.signed-out`) takes none until a new sign-in here; a folder watch makes a CLI's refresh
   a change within a second. The workspace of a Claude Code login is told along (`who`), no change of its own. A plan that
-  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel. **Plan
+  arrives while one of its CLI is being taken out here is asked for again (`accounts/taking-out.ts`). Antigravity, Copilot CLI and Kimi Code logins and Claude Code's on macOS (Keychain) do not travel.
+  Between a person's own devices without a common company the same unit runs over the My ID line
+  (`remote/own-logins.ts`, Claude Code and Codex only, owner 28.12.): `remote/own-plans.ts` says which plans there are,
+  `accounts/adoption.ts` switches them on, `Only me`, in a company being set up and offers them in the person's others. **Plan
   readings** (`kinds/readings.ts`): a plan's limits are the plan's – the newest reading time wins in the write (turned into
   this PC's clock by the link's ping offset), so a PC whose own read fails shows what another read; state and cooling stay
   each PC's own. **Files** (`kinds/files.ts`, CEO users' PCs only): the root `data` – `theme.css`, `prompts/`, `modes/`,
@@ -3592,9 +3595,9 @@ area). On the phone, files open with the system app.
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
   – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
-  schedules, message search. The work view above the composer has one entry per job of this chat
+  schedules, message search. The work view, the last lines of the message list, has one entry per job of this chat
   (`chat/WorkView.tsx`; below) with its own Stop (a split part's Stop ends that part alone; a normal run on another own PC stops
-  there; split controls stay on their host, §8); the header has no Stop. The header's live line opens and closes the jobs there; an
+  there; split controls stay on their host, §8); the header has no Stop. The header's live line opens and closes the jobs there and scrolls to them; an
   open job (`chat/WorkMore.tsx`) shows its last steps, its ways (task, Watch live, menu) and, for a split part, its group's rows.
   **Chat list** (`chat/ChatList.tsx`, `list-order.ts` `nestChats`): the person's 1:1s with agents nest under the 1:1 of
   their top-most manager in the list (one level; an explicit `parentId` wins; a person ends the chain), parents open by
@@ -3612,19 +3615,24 @@ area). On the phone, files open with the system app.
   it, are one job. So several things one agent does here are several entries, and work from another chat is none. What needs
   the person stands first, the only one with a colour, also while nothing runs; its tap goes to the held step, the
   question's line, or the task. It is derived from the task, so an answer takes it away.
-* **The work view** (28.12.2026; `chat/work-view.ts` arranges, `WorkView.tsx`, `WorkRow.tsx`, `WorkPicture.tsx` draw): needs, then one
-  job large with its picture (the lead keeps its place while it is there), then up to three lines, two on a phone, then one sentence
-  for the rest that opens them all. One quiet job is one calm line. A tap opens a job in place. The view grows upwards, so the
-  composer stays where it is, and its height glides unless the person wants no motion.
+* **The work view** (28.12.2026; `chat/work-view.ts` arranges, `WorkView.tsx`, `WorkRow.tsx`, `WorkPicture.tsx` draw): the last quiet
+  lines of the conversation, no box. It is the message list's `foot`, so it scrolls with the messages: who reads further up does not
+  see it and nothing moves there; at the end the list stays at the end while the view changes its height, which glides unless the
+  person wants no motion. Needs first (at most two; a small accent and "Answer"), then up to three jobs, one line each, then a few words for the
+  rest that open them all. A line is a small graphic with about two words, a short sentence, or both. No agent names: a small
+  face where several agents work, else a dot; the name is in the title, for screen readers and in the opened job. A tap opens a job in
+  place with its large picture, name and time; its Stop shows there, with a mouse also over the line. `HeldStep` and `PcOff` stay
+  above the composer, because they are to be answered.
   `tasks.pause` stops one task's turn and starts no new part of it (parts at work finish); Resume is `tasks.update` with
   status 'open'. `splits.note` writes to one part.
 * **Progress lines** (27.12.2026; `chat/glance.ts` here and in the runtime): while somebody at their device has the chat
   before them, the page says so every 30 s (`chats.look`). Only then, only when a worker or a part said something new and the
   pause is over (2 to 10 min, the helper's choice), one question to the small helper (low effort, never an account billed per use)
   covers up to ten jobs of the chat, with shorter notes for larger groups: the chat's last lines and what the workers and their parts said between steps, no tool calls and
-  no other chats. It answers in fixed fields: per job a sentence, its place (large, a
-  line, or summed up), and one of the app's own pictures – a long bar for a count or a percentage, 2 to 6 named steps, the parts of a
-  split, a small chart of values –, and one sentence for the jobs it sums up. The app draws every shape and every word as text: no
+  no other chats. It answers in fixed fields: per job a sentence, its place (first, a
+  line, or summed up), and one of the app's own pictures – a bar or dots for a count or a percentage, 2 to 6 named steps, the parts of a
+  split, a small chart of values, a wave for steady work that has no end to count –, with a `label` of about two words where the picture
+  says enough alone, and one sentence for the jobs it sums up. The app draws every shape and every word as text: no
   markup from a model, because the chat it read can hold text from outside. The runtime shows a number only
   when a worker wrote it or this PC counted it, takes names of steps and values only from what the job said, drops words that speak to the
   person or hold a link, and uses no work that somebody in the chat may not read. A line lives in memory (`AgentActivity.glances`), goes only to that chat and expires; without a
@@ -3907,6 +3915,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Skills, secrets | `runtime/skills/*`, `resources/skills/*`, `runtime/secrets/*` (`export.ts`, `units.ts`, `metadata.ts` word index and ranking, `text-capture.ts` keys in chat text), `runtime/find/secrets.ts`, `shared/secrets/token-patterns.ts`, `shared/model/key-values.ts`, UI `ui/settings/SecretRows.tsx`, `ui/settings/secret-catalog.ts` |
 | Link wire (one TS core, identity-sync P3) | `shared/link/*` – door `index.ts`: handshake and channel over any Wire (`dial`/`answer`), relay seal and tunnel, the connect request's SAS, the two digits a person's new device proves (`digit-proof.ts` over `cpace.ts` and `elligator.ts`), on WebCrypto; `shared/bytes.ts`; runtime side `runtime/devices/channel.ts` (ws adapter, close codes); vectors `test/link-vectors/` (desktop, Android `test/relay/LinkVectorsTest.java` and `ProofVectorsTest.java`, Swift `DesktopVectors.swift` and `ProofVectors.swift`) |
 | A person's device list (My ID) | `shared/person/*`: what an entry must hold (`entries.ts`), who is in and what may still come (`list.ts`), taking and giving entries and joining two lists (`taking.ts`), keys and signatures (`keys.ts`), the meeting server's proof and the nine digits (`proof.ts`). The Android app has the same rule as plain Java in `apps/android` `person/` (`Entry`, `DeviceList`, `Taking`, `Keys`, `PersonProof`). The iPhone app has it in Swift in `apps/ios` `Autark/Core/` (`PersonEntries`, `PersonList`, `PersonTaking`, `PersonKeys`, `PersonPoint`, `PersonProof`). All must answer every list alike, so a rule changes on all three sides together with its case in `test/link-vectors/person.ts`, which writes `person-v1.json` (desktop `test/unit/person/vectors.test.ts`, Android `test/person/PersonVectorsTest.java`, iPhone `Tests/CoreTests/PersonVectorTests.swift`, which reads the copy that `apps/ios/Tools/embed-vectors.mjs` writes) |
+| One My ID for devices a company already knows as one person's | Who begins: `runtime/person/alone.ts` (the person's PC with the lowest device number in every company; phones and browsers never), each company's word `beside.ts`. The others join it: `linked.ts`, over the company link (mesh method, and `myId.linked` for a phone), with the signed steps every join has (`join/run.ts` `known`, `joining.ts` `letIn`). Without a question only where the person is the only human the company ever had, checked on both sides: elsewhere another member could have written the device entry, so the number is typed. Two real My IDs are never merged (`twin`). An older version does not know the method and keeps its pairing. Android `person/Linked.java` only ever joins. |
 | Companies of the person's other devices (My ID, "Add to this device") | PC `runtime/person/companies/*`: what this device has and says (`rows.ts`), the tap (`tap.ts`), the ask and its check (`ask.ts`), the device that gives (`holder.ts`, `hand.ts`), who may be in twice (`ties.ts`). Android `person/`: `TheirCompanies` (rows, the page's calls), `LoadTap` (one tap over all devices that have the company), `LoadBook` (what survives an ended app), `Load` (the signed ask); it only ever asks, a company on the phone is not given on from there. `LoadedCompanies` and `CompanyOffers.loaded` store it; nothing in `person/` knows the companies' own classes (`PersonBesideTest`). The page asks PC and phone alike through `ui/settings/company-load.ts` and `company-offers.ts`, on a phone over `ui/shell/my-id/door.ts` (calls `companies`, `load`, `loading`). The signed ask is the same on both: `test/link-vectors/person-load-v1.json`. Android against the PC's own code: `apps/android/test/person/with-pc-load.mjs` |
 | Devices | `runtime/devices/*` (sync: `runtime/devices/sync/*` – `engine.ts`, `kinds/*`, `blobs.ts`, `live.ts`; `runtime/devices/files/*` the one file engine; `load.ts`; `rendezvous/phone.ts` and `phone-traffic.ts` the phones' paths), `runtime/remote/*` (`shown.ts` every device that may accept shows the request; `join.ts`, `find.ts`, `accept.ts`, `grant.ts`), `runtime/company/*` (company key, certificate, trust, rules, signed removals), `runtime/phone/*`, `runtime/computer/*`, `runtime/pointers/*`, `runtime/cloud/*` (the Claude cloud machine, no device), `main/screen-cursor.ts` (the AI cursor on the screen), `code/services/remote-relay`, UI `ui/settings/DevicesGroup.tsx`, `connect-rows.tsx`, `devices-connection.tsx`, `device-version.ts`, `ui/onboarding/ConnectCard.tsx` |
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (long voice messages as Ogg Opus), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`call.ring`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |

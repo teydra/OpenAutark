@@ -1,4 +1,5 @@
 // Pair on the old APK, PC and server. Stop all three before switching to direct-only introductions.
+// After the update the PC begins the person's one My ID and the phone joins it over the pairing, with no press on either.
 // Fresh API 36 CI emulator, two local sitePhonepc builds, one isolated network and no real data.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,7 +11,6 @@ import { Glass } from './emulator-glass.mjs';
 import { adb, APP, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
 import { desktop, furnished, hush, LOCAL, ownServer, personOn, PORT, seeChat, yes } from './my-id-rig.mjs';
-import { sleep } from './stand-in.mjs';
 
 const [baseline, oldRoot, appRoot, out, before, apk] = ['baseline', 'before-runtime', 'runtime', 'out', 'before-apk', 'apk']
   .map((name) => arg(name) && path.resolve(arg(name)));
@@ -105,12 +105,28 @@ async function main() {
     await phone.open();
   };
   const withoutNumber = async () => {
-    assert.ok(!await page("Boolean(document.querySelector('.my-id-show, .my-id-number'))"), 'the page showed a My ID without a choice');
+    assert.ok(!await page("Boolean(document.querySelector('.my-id-show, .my-id-number'))"), 'the page showed a My ID before the update');
     const folders = `${DATA}/no_backup/my-id ${DATA}/no_backup/users/*/my-id`;
     assert.ok(await shell(`for d in ${folders}; do for f in list list.new made; do [ ! -e $d/$f ] || exit 1; done; done; echo none`).catch(() => '') === 'none',
-      'Android wrote a My ID record without a choice');
-    assert.equal(personNumbers().length, 0, 'someone reserved a My ID before the explicit setup');
-    if (pc.window) assert.ok((await get()).is === 'ask', 'the PC did not wait for explicit setup');
+      'Android has a My ID record before the update');
+    assert.equal(personNumbers().length, 0, 'someone reserved a My ID before the update');
+  };
+  let number;
+  /** The PC and its phone in one My ID, the same nine digits on both, and no second number anywhere. */
+  const oneNumber = async (glass) => {
+    await yes(async () => {
+      const state = await get(), rows = state.devices ?? [];
+      if (state.is !== 'in' || !isPersonNumber(state.number ?? '') || !records.has(state.number)) return false;
+      number ??= state.number;
+      assert.ok(state.number === number, 'the PC changed its My ID');
+      return rows.length === 2 && rows.filter((row) => row.kind === 'phone').length === 1;
+    }, 'exactly the PC and its phone to be in one My ID, without a press', WAIT);
+    await glass.ready();
+    await glass.measure();
+    await glass.tap('button.profile-button');
+    await yes(async () => (await page("document.querySelector('.my-id-show, .my-id-number')?.innerText ?? ''")).replace(/\D/g, '') === number,
+      'the phone to show the same My ID as its PC', WAIT);
+    assert.equal(personNumbers().length, 1, 'more than one My ID was made for one person');
   };
   const atChat = async (original, watchMs = 0) => {
     let bad = false, stableAt;
@@ -175,51 +191,9 @@ async function main() {
       await cold();
       await atChat(original, 12_000); // watch also for deferred startup
       await samePairing(original);
-      await withoutNumber();
-      fact(`launch ${count}: the same PC, company codes, origin, phone and chat over a direct link; no first-start UI seen and no My ID created`);
+      await oneNumber(new Glass(phone, ACTIVITY));
+      fact(`launch ${count}: the same PC, company codes, origin, phone and chat over a direct link; no first-start UI seen; PC and phone show one My ID, with nothing pressed`);
     });
   }
-
-  await step('Explicitly link this phone to its PC’s My ID', async () => {
-    await pc.window('myId.first', {});
-    let number;
-    await yes(async () => {
-      const state = await get();
-      number = state.number;
-      return state.is === 'in' && isPersonNumber(number ?? '') && records.has(number);
-    }, 'the PC to have a My ID on the local relay', WAIT);
-    const glass = new Glass(phone, ACTIVITY);
-    await glass.ready();
-    await glass.measure();
-    await glass.tap('button.profile-button');
-    await glass.tap('.my-id-choices button', 'No, connect it to my other device');
-    const pad = await until(() => glass.keys(), (keys) => Boolean(keys?.['1']), 'the native number pad', 20_000);
-    for (const digit of number) { await glass.touch(pad[digit]); await sleep(250); }
-    // The native pad can require Connect after the last digit.
-    await sleep(1_000);
-    const action = (await glass.keys())?.action;
-    if (action) await glass.touch(action);
-    let digits;
-    await yes(async () => {
-      digits = (await page("document.querySelector('.my-id-digits')?.getAttribute('aria-label') ?? ''")).replace(/\D/g, '');
-      return /^\d{2}$/.test(digits) && Boolean((await get()).asking);
-    }, 'the phone to show two digits and its PC to see the request', WAIT);
-    assert.ok((await pc.window('myId.enter', { digits })).ok, 'the PC did not accept the phone’s confirmation');
-    await yes(async () => {
-      const rows = (await get()).devices;
-      return rows.length === 2 && rows.filter((row) => row.kind === 'phone').length === 1;
-    }, 'exactly the PC and the phone to be in the My ID', WAIT);
-    await cold();
-    await atChat(original);
-    await samePairing(original);
-    await glass.measure();
-    await glass.tap('button.profile-button');
-    await yes(async () => (await page("document.querySelector('.my-id-number')?.innerText ?? ''")).replace(/\D/g, '') === number,
-      'the phone to show the same My ID after reopening', WAIT);
-    assert.equal(personNumbers().length, 1, 'linking must not create another My ID');
-    const rows = (await get()).devices;
-    assert.ok(rows.length === 2 && rows.filter((row) => row.kind === 'phone').length === 1, 'My ID has a duplicate device after reopening');
-    fact('the explicit link survives a restart and does not add a company, a second phone or a second My ID');
-  });
 }
 await run(main, 25);

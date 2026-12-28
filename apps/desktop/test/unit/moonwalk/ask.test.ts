@@ -42,25 +42,10 @@ test('the request: streamed, short, cached on the standing text and the newest m
   });
 });
 
-test('a login is picked without thinking, a second check at medium', async () => {
+test('a login is picked without thinking', async () => {
   const t = await line([() => answered('done')]);
   await t.ask({ role: 'pick-login', max: 40 });
-  await t.ask({ role: 'second-check' });
   assert.deepEqual([t.sent[0].body.model, t.sent[0].body.max_tokens, t.sent[0].body.thinking, t.sent[0].body.output_config], ['claude-haiku-5-5', 40, { type: 'disabled' }, undefined]);
-  assert.deepEqual([t.sent[1].body.model, t.sent[1].body.thinking, t.sent[1].body.output_config], ['claude-haiku-5-5', undefined, { effort: 'medium' }]);
-});
-
-test('a key cannot substitute Sonnet on the second check; its usage still counts and its account stays ready', async () => {
-  const reply = (model: string) => streamed([
-    { type: 'message_start', message: { model, usage: { input_tokens: 41 } } }, says('YES'), ends(6),
-  ]);
-  const t = await line([() => reply('claude-sonnet-5-6'), () => reply('claude-haiku-5-5-20261201')]);
-  await assert.rejects(t.ask({ role: 'second-check', tries: 2 }), code('unavailable'));
-  assert.equal(t.sent.length, 1);
-  assert.deepEqual(t.used, ['acc_key 41/6']);
-  assert.deepEqual(t.bill.map((b) => [b.in, b.out, b.cut]), [[41, 6, true]]);
-  assert.equal(t.h.accounts.get(key.id)?.state, 'ok');
-  assert.equal(await t.ask({ role: 'second-check', tries: 1 }), 'YES');
 });
 
 test('a line is heard while the model still writes the next one', async () => {
@@ -129,21 +114,19 @@ test('only end_turn makes the final line a whole command', async () => {
   assert.equal(t.bill[0].cut, true);
 });
 
-test('a complete first line is never enough for a cut check or login choice', async () => {
-  for (const role of ['check', 'second-check', 'pick-login'] as const) {
-    for (const reason of ['max_tokens', 'pause_turn']) {
-      const t = await line([() => streamed([begins(), says('harmless\nmore'), ends(12, reason)])]);
-      await assert.rejects(t.ask({ role, tries: 1 }), code('unavailable'));
-      assert.deepEqual(t.lines, []);
-      assert.equal(t.bill[0].cut, true);
-    }
+test('a complete first line is never enough for a cut login choice', async () => {
+  for (const reason of ['max_tokens', 'pause_turn']) {
+    const t = await line([() => streamed([begins(), says('1\nmore'), ends(12, reason)])]);
+    await assert.rejects(t.ask({ role: 'pick-login', tries: 1 }), code('unavailable'));
+    assert.deepEqual(t.lines, []);
+    assert.equal(t.bill[0].cut, true);
   }
 });
 
 test('a provider that never answers: the promise ends in time, the call is stopped, and nobody asks again', async () => {
   const t = await line([silent]);
   const started = performance.now();
-  await assert.rejects(t.ask({ role: 'check', onLine: undefined, timeoutMs: 60, tries: 2 }), code('timeout'));
+  await assert.rejects(t.ask({ role: 'pick-login', onLine: undefined, timeoutMs: 60, tries: 2 }), code('timeout'));
   assert.ok(performance.now() - started < 1500);
   assert.equal(t.sent.length, 1);
   assert.equal(t.sent[0].signal.aborted, true);
@@ -156,9 +139,9 @@ test('an answer that stalls after a command ends with that command', async () =>
   assert.equal(t.sent[0].signal.aborted, true);
 });
 
-test('a check whose answer breaks is never half read', async () => {
+test('a choice whose answer breaks is never half read', async () => {
   const t = await line([() => streamed([begins(), says('no payment\n')], 'lost')]);
-  await assert.rejects(t.ask({ role: 'check', onLine: undefined, tries: 2 }), code('unavailable'));
+  await assert.rejects(t.ask({ role: 'pick-login', onLine: undefined, tries: 2 }), code('unavailable'));
   assert.equal(t.sent.length, 2);
 });
 
@@ -171,14 +154,6 @@ test('a stopped job ends its question at once', async () => {
   assert.equal(t.sent[0].signal.aborted, true);
   await assert.rejects(t.ask({ signal: job.signal }), code('cancelled'));
   assert.equal(t.sent.length, 1);
-});
-
-test('the two checks of a press run side by side', async () => {
-  const both = gate();
-  let open = 0;
-  const t = await line([async () => { if (++open === 2) both.open(); await both.wait; return answered('NO'); }]); // answers only once both have asked
-  assert.deepEqual(await Promise.all([t.ask({ role: 'check', onLine: undefined }), t.ask({ role: 'second-check', onLine: undefined })]), ['NO', 'NO']);
-  assert.deepEqual(t.sent.map((one) => one.body.model).sort(), ['claude-haiku-5-5', 'claude-sonnet-5-6']);
 });
 
 test('a used-up account hands the question to another one, and the job stays there', async () => {
@@ -236,5 +211,4 @@ test('the lock on paid use holds at the moment of sending: nothing leaves', asyn
   await assert.rejects(t.ask(), (error: unknown) => error instanceof WorkforceError && isPaidLock(error));
   assert.equal(t.sent.length, 0);
   assert.deepEqual([t.bill, t.used], [[], []]);
-  await assert.rejects(t.ask({ role: 'check' }), /paid use is off in Settings, so this press could not be checked/);
 });

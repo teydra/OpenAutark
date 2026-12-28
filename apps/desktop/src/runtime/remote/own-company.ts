@@ -151,14 +151,17 @@ export async function linkOwnPhone(remote: Pick<RemoteService, 'linkPhone'>, val
   }
 }
 
-/** Says the listener's port now and at each change, null while it is closed; returns the end of it. */
-export function tellPeerPort(peer: Pick<PeerServer, 'state' | 'onChange'>, say: (message: { peer: number | null }) => void): () => void {
+/**
+ * Says the listener's port now and at each change, null while it is closed; returns the end of it. `fp`: this runtime's own
+ * fingerprint, so the app knows which of the company's PCs is the one inside this phone and pins exactly that one.
+ */
+export function tellPeerPort(peer: Pick<PeerServer, 'state' | 'onChange'>, fp: string, say: (message: { peer: number | null; fp: string }) => void): () => void {
   let said: number | null | undefined;
   const tell = (state: ReturnType<PeerServer['state']>) => {
     const port = state.status === 'open' ? state.port ?? null : null;
     if (port === said) return;
     said = port;
-    say({ peer: port });
+    say({ peer: port, fp });
   };
   const off = peer.onChange(tell);
   tell(peer.state());

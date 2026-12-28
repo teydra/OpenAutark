@@ -504,6 +504,7 @@ final class TodoButton {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
             wakeRest.there(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the screen was on"); // also a press so short that it is dark again before followWake looks
             if (off) micDraft = null;
+            if (moon != null && (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction()))) moon.dark(off);
             if (off || Intent.ACTION_USER_PRESENT.equals(intent.getAction())) lockSession = new Object();
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
@@ -722,6 +723,7 @@ final class TodoButton {
         main.post(() -> {
             closed = true;
             draftEpoch++;
+            endMoon();
             BubbleTasks.close(tasks);
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
@@ -743,6 +745,13 @@ final class TodoButton {
     /** Whether whoever speaks may be anybody ("Hey Autark"): the phone is locked, or an agent holds it open (Relock). Its unlock under
      *  the black cover says nothing about who stands beside the phone, so the words may do there what they may do on the lock screen. */
     private boolean guarded() { return locked() || service.agentHolds(); }
+
+    Handler main() { return main; }
+
+    /** The person's open Moonwalk session, or null (main thread). */
+    private MoonSession moon;
+
+    private void endMoon() { if (moon != null) moon.close(); }
 
     /** The choice changed in the gear strip: the bubble follows, the quick area's row says it. */
     private void lockChoiceChanged() {
@@ -1028,7 +1037,7 @@ final class TodoButton {
         // a take from "Hey Autark" only once its first seconds held the words (WakeCheck): a wrong reaction holds nothing
         // the bubble's open camera too (review 20.12.2026): the screen does not time out mid-video
         boolean holding = (hold.active() && !hold.released()) || (dictation != null && !transcribing && dictation.sure()) || recording != null
-                || camera != null;
+                || camera != null || moon != null && moon.listens();
         // a long take: its last word holds it on beyond that (ScreenAwake.SPOKE_MS), so the lock does not end it
         if (dictation != null && dictation.sure()) awake.spoke(dictation.spokeAt());
         if (recording != null) awake.spoke(recording.spokeAt());
@@ -4604,7 +4613,7 @@ final class TodoButton {
 
     /** Something of the bubble or the page uses the microphone, or is about to. */
     private boolean micBusy() {
-        return dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
+        return moon != null && moon.listens() || dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
                 || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime()) || UseService.pageTakes();
     }
 
@@ -4612,6 +4621,7 @@ final class TodoButton {
     void microphone() {
         if (talk == null) { if (sendAfter == null) leaveCallTake(); finishDictation(); } // words kept, a waiting Send goes on; no call from half a take
         micWatch.given(SystemClock.elapsedRealtime());
+        endMoon();
         stopWake();
         voiceChanged();
     }
@@ -4743,6 +4753,8 @@ final class TodoButton {
         }
 
         private boolean dark() { return talk != null && talk.locked(); }
+
+        @Override public void moonwalk(String words) { main.post(() -> moonSoon(link, words, 0)); }
 
         @Override public boolean locked() { return guarded() && BubbleLock.shows(lockChoiceNow(), true); } // in Off the lock ends the take (sync)
 
@@ -5417,9 +5429,12 @@ final class TodoButton {
         } catch (RuntimeException shutDown) { /* the service went off */ }
     }
 
-    /** The moon sends only what stands in this field, now. An AI's finger never starts a person's job. */
+    /** The moon opens a session that listens at once: what stands in the field are its first words, the rest is spoken (MoonSession).
+     *  Tapped again it ends, and its job with it. An AI's finger never starts a person's job. */
     private void moonwalk() {
-        if (aiTap() || busy || asking || words() == null) return;
+        if (aiTap()) return;
+        if (moon != null) { endMoon(); return; }
+        if (busy || asking || words() == null) return;
         if (guarded()) { say("Unlock your phone to start Moonwalk."); return; }
         UseLink pc = UseLink.linked();
         if (!mayUseDraft(pc)) return;
@@ -5427,23 +5442,43 @@ final class TodoButton {
         if (!joining.isEmpty() || shooting || shots.coming() || !post.bare() || shared.offers(company(), false)) {
             say("Moonwalk takes words only. Keep the attachments for a task."); return;
         }
-        String order = currentText();
-        if (order.trim().isEmpty()) { say("Type or dictate a job, then tap the moon."); return; }
-        if (pc == null || !pc.reachable()) { say("No connection. Try again when Autark is connected."); return; }
-        setBusy(true);
-        BubbleMoon.start(pc, order.trim(), main, problem -> {
-            boolean same = !closed && pc == UseLink.linked() && order.equals(currentText()) && post.bare();
-            if (same && problem == null) draftSent();
-            setBusy(false);
-            if (!same) {
-                if (!closed && problem != null && order.equals(currentText())) mayUseDraft(UseLink.linked());
-                return;
-            }
-            if (problem != null) say(problem);
-            else if (look == Look.PANEL) fold();
-        });
+        if (pc == null || !pc.moonReach()) { say(UseLink.noMoon(service)); return; }
+        if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
+        if (!Mic.allowed(service)) { withMic(this::moonwalk); return; }
+        String problem = openMoon(pc, currentText());
+        if (problem != null) { say(problem); return; }
+        draftSent();
+        if (look == Look.PANEL) fold();
     }
 
+    /** Opens the session; what went wrong, or null. */
+    private String openMoon(UseLink pc, String first) {
+        UseBubble bubble = service.agentBubble();
+        if (bubble == null) return "Moonwalk did not start. Try again.";
+        stopWake(); // its microphone is the session's now
+        MoonSession next = new MoonSession(service, pc, language(), bubble, main, ended -> {
+            if (moon == ended) moon = null;
+            keepAwake();
+            voiceChanged();
+        });
+        moon = next;
+        pc.moonOpens(); // the model gets ready while they say the job
+        if (next.start(first)) { keepAwake(); return null; }
+        moon = null;
+        voiceChanged();
+        return "The microphone did not open. Try again.";
+    }
+
+    private static final int MOON_TRIES = 10;
+    private static final long MOON_AGAIN_MS = 200;
+
+    /** "Hey Autark, Moonwalk …": the session opens as soon as the turn that heard it has let go of the microphone. */
+    private void moonSoon(UseLink pc, String first, int tries) {
+        if (closed || moon != null || guarded() || pc != UseLink.linked()) return;
+        if (dictation != null && tries < MOON_TRIES) { main.postDelayed(() -> moonSoon(pc, first, tries + 1), MOON_AGAIN_MS); return; }
+        String problem = dictation != null || DotCall.PHONE.active() ? "The microphone is in use. Try again." : openMoon(pc, first);
+        if (problem != null) WakeLine.show(service, problem);
+    }
     private void submit() { submit(false); }
 
     private void submit(boolean omitPage) { submit(omitPage, null); }
@@ -5634,7 +5669,7 @@ final class TodoButton {
      * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
      * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String job, String words, Runnable taken, Runnable lost) {
+    void line(UseState.Run holder, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String reply = BubbleLock.reply(choice, wasLocked, words);
@@ -5644,7 +5679,8 @@ final class TodoButton {
             Outbox.Entry entry;
             try {
                 if (!mayWrite()) { main.post(lost); return; }
-                entry = outbox.putLine(company, job, reply, System.currentTimeMillis());
+                if (UseLink.lineHere(holder, reply, () -> main.post(taken), () -> main.post(lost))) return;
+                entry = outbox.putLine(company, holder.job, reply, System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {

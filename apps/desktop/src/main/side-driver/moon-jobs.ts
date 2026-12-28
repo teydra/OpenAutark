@@ -4,7 +4,7 @@
 // engine. Never: chooses or opens a tab (driver.ts), or decides what a job may press (the runtime's gates do, before the call).
 
 import { MoonBusy, type MoonClock, type MoonSeat } from '../../shared/model/moon-call.ts';
-import { MoonEngine, unreached } from '../../shared/model/moon-engine.ts';
+import { MoonEngine } from '../../shared/model/moon-engine.ts';
 import type { MotionStep } from '../../shared/model/pointer-motion.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../../shared/model/side-browser.ts';
@@ -58,10 +58,9 @@ export class MoonJobs {
     if (asked.op === 'begin') return this.begin(key, call, asked.human);
     const job = this.jobs.get(key);
     if (asked.op === 'end') { if (job) await this.finish(job); return { ok: true, moon: {} }; } // also when its tab is gone
-    if (!job) return { ok: true, moon: unreached(asked, new SideError(OVER)) };
+    if (!job) throw new SideError(OVER);
     this.rest(job);
-    let tab: SideTab;
-    try { tab = await this.at(job, call); } catch (error) { return { ok: true, moon: unreached(asked, error) }; }
+    const tab = await this.at(job, call);
     const acts = asked.op === 'do' && !tab.dialog; // a page that waits for its dialog's answer takes no word from here
     if (acts) {
       this.deps.worked(tab.id, job.agent);
@@ -73,7 +72,7 @@ export class MoonJobs {
       return { ok: true, tab: job.engine.tabId ?? tab.id, moon };
     } catch (error) {
       if (!(error instanceof MoonBusy)) throw error;
-      return { ok: true, tab: tab.id, moon: unreached(asked, new SideError(this.deps.busy, { personActive: true })) };
+      throw new SideError(this.deps.busy, { personActive: true });
     } finally {
       if (acts) void tab.holdPicking(false);
       if (this.jobs.get(key) === job) this.rest(job);

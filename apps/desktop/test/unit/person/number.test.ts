@@ -167,7 +167,7 @@ test('the person\'s own connection says hello with the person\'s key and names n
   await office.service.start();
   const hello = await until('hello', () => heard[0]);
   assert.equal(hello.pub, office.pc.me);
-  assert.deepEqual(Object.keys(hello).sort(), ['box', 'boxSig', 'findable', 'peers', 'pub', 'sig', 't', 'v']);
+  assert.deepEqual(Object.keys(hello).sort(), ['box', 'boxSig', 'directOnly', 'findable', 'peers', 'pub', 'sig', 't', 'v']);
   assert.deepEqual([hello.peers, hello.findable], [[], false]);
   assert.doesNotMatch(JSON.stringify(heard), /Office|company-of/);
 });

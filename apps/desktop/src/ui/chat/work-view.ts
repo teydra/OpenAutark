@@ -1,15 +1,17 @@
-// How the jobs of a chat stand in its work view, pure: first what needs the person, then one job large (the lead), a few as
-// lines, and the rest told in one sentence. The small helper proposes the places (runtime/chat/glance.ts); without it, or when
-// its words no longer fit the jobs that are here, the view arranges itself. The lead keeps its place while it works, so
-// nothing changes places under the person's eyes.
+// How the jobs of a chat stand in its work view, pure: first what needs the person, then the job that matters most (the lead) and
+// two more, each one line, and the rest in a few words. So the closed view is never higher than about four lines of text, whatever
+// is going on (Stanislaus 28.12.2026: "it can simply contain just what it needs right now"). The small helper proposes the places
+// (runtime/chat/glance.ts); without it, or when its words no longer fit the jobs that are here, the view arranges itself. The lead
+// keeps its place while it works, so nothing changes places under the person's eyes.
 // Owns: which job stands where and the last line's words. Never: which jobs there are (jobs.ts), the store, the DOM or a clock.
 
 import type { RunGlance } from '../../shared/model/runs.ts';
 import { foldText, type ChatJob } from './jobs.ts';
 
-/** Lines under the lead that stand without opening the view: in a window, and on a phone. */
-export const LINES = 3;
-export const LINES_PHONE = 2;
+/** Lines under the lead that stand without opening the view. */
+export const LINES = 2;
+/** So many jobs that need the person stand closed; more are told in the last line, first. A question may take two lines. */
+export const NEEDS = 2;
 
 export interface WorkSource {
   chatId: string;
@@ -18,7 +20,6 @@ export interface WorkSource {
   /** What waits, is paused or is open. */
   folded: readonly ChatJob[];
   lines: number;
-  nameOf: (job: ChatJob) => string;
   /** The job that led before. */
   lead?: string;
   /** Jobs the person opened: always in sight. */
@@ -54,36 +55,34 @@ function sumOf(jobs: readonly ChatJob[], chatId: string): string | undefined {
   return jobs.every((job) => glanceOf(job, chatId)?.sum === first.sum) ? first.sum : undefined;
 }
 
-const NAMES_MAX = 4;
-function names(jobs: readonly ChatJob[], nameOf: WorkSource['nameOf']): string {
-  const all = [...new Set(jobs.map(nameOf))];
-  return all.length > NAMES_MAX ? `${all.slice(0, NAMES_MAX).join(', ')} …` : all.join(', ');
-}
-
 export function arrange(source: WorkSource): Arranged {
-  const { chatId, rows, folded, nameOf, all = false, opened } = source;
-  const needs = rows.filter((job) => job.state === 'needs-you');
+  const { chatId, rows, folded, all = false, opened } = source;
+  const asking = rows.filter((job) => job.state === 'needs-you');
   const working = rows.filter((job) => job.state !== 'needs-you');
-  const lead = leadOf(working, chatId, source.lead);
+  // two questions fill the view: what else runs is told in the last line, unless the person opened it
+  const lead = !all && asking.length >= NEEDS ? leadOf(working.filter((job) => opened?.has(job.key)), chatId, source.lead) : leadOf(working, chatId, source.lead);
   const others = working.filter((job) => job !== lead);
-  if (all) return { needs, lead, lines: [...others, ...folded], rest: [], words: '' };
+  if (all) return { needs: asking, lead, lines: [...others, ...folded], rest: [], words: '' };
 
+  const needs = asking.slice(0, NEEDS);
+  const later = asking.slice(NEEDS);
   const stays = (job: ChatJob) => opened?.has(job.key) === true;
   const told = others.filter((job) => !stays(job) && glanceOf(job, chatId)?.place === 'sum');
   const sum = sumOf(told, chatId);
   const first = [...others].sort((a, b) => Number(stays(b)) - Number(stays(a))); // stable: only what is open goes ahead
   const candidates = sum ? first.filter((job) => !told.includes(job)) : first;
-  let room = Math.max(source.lines - needs.length, 0, candidates.filter(stays).length);
-  if (!sum && !folded.length && candidates.length === room + 1) room++; // a last line for one job would take the room the job itself needs
+  let room = Math.max(source.lines - 2 * needs.length, 0, candidates.filter(stays).length);
+  if (!sum && !folded.length && !later.length && candidates.length === room + 1) room++; // a last line for one job would take the room the job itself needs
   const kept = new Set(candidates.slice(0, room));
   const hidden = candidates.filter((job) => !kept.has(job));
 
-  const more = hidden.length ? (sum ? `Also ${names(hidden, nameOf)}` : `${hidden.length} more: ${names(hidden, nameOf)}`) : '';
-  const still = foldText(folded, rows.length === 0 || hidden.length > 0 || sum !== undefined);
+  const asks = later.length ? `${later.length} more ${later.length === 1 ? 'needs' : 'need'} you` : '';
+  const more = hidden.length ? `${hidden.length} more` : '';
+  const still = foldText(folded, rows.length === 0 || later.length > 0 || hidden.length > 0 || sum !== undefined);
   return {
     needs, lead,
     lines: others.filter((job) => kept.has(job)),
-    rest: [...(sum ? told : []), ...hidden, ...folded],
-    words: [sum?.replace(/[.\s]+$/, ''), more, still].filter(Boolean).join('\u00a0· '),
+    rest: [...later, ...(sum ? told : []), ...hidden, ...folded],
+    words: [asks, sum?.replace(/[.\s]+$/, ''), more, still].filter(Boolean).join('\u00a0· '),
   };
 }

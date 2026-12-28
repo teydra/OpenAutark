@@ -73,10 +73,10 @@ test('a send without an answer never touches the field – neither a newer draft
   assert.deepEqual([waiting?.body, waiting?.meta.pending], ['lost line', 'waiting'], 'it waits in the outbox for the next connect');
 });
 
-test('the work view shrinks in a short column (the composer under it stays), and the composer never shrinks', () => {
+test('the work view scrolls with the messages, so it never takes the composer\'s place, and the composer never shrinks', () => {
   const styles = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/styles');
-  const view = readFileSync(path.join(styles, 'work-view.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const view = readFileSync(path.join(styles, '../chat/ChatView.tsx'), 'utf8');
   const composer = readFileSync(path.join(styles, 'composer.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(view, /\.work-view \{[^}]*flex: 0 1 auto;[^}]*min-height: 44px/);
+  assert.match(view, /<MessageList [^\n]*foot=\{<WorkView /);
   assert.match(composer, /\.composer-area \{[^}]*flex: none;/);
 });

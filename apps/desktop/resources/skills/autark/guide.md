@@ -3,7 +3,7 @@ description: "I open this for the whole map of the app: the idea of the AI compa
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # How this app works
@@ -98,6 +98,9 @@ References are the person's own words, reasons and corrections ("Remember why…
 would; a guess at how they would answer carries its sources.
 
 ## Devices, computer use and browser
+- A person's own devices that already share a company, with nobody else in it, come to one My ID by themselves once all are
+  updated: their first PC takes the number, the others get it from there. By hand only a new device, or one in a company
+  with other people:
 - A person's own device joins with their one My ID (profile menu, under the name): its nine digits are typed in the profile
   menu of the new device, which shows two numbers for a device they already have; in Trust AI mode I let it in with
   `devices.add_mine`. At first start use **Connect to my other device** on PC or **Connect with My ID** on Android.

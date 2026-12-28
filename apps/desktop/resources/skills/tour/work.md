@@ -3,7 +3,7 @@ description: "I open this when I show everyday work – chats, tasks and reminde
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77-beta.6
 -->
 
 # Everyday work
@@ -25,9 +25,9 @@ learned. Usually the best place to start a tour.
 - **A whole team, not one helper.** I hire specialists with their own role, face and voice, who pass work to each
   other; the Team page shows who does what. Try: "Who should we hire for my bookkeeping?" I: `agents.templates`, then
   `agents.create` with their yes.
-- **They see who works on what.** Right above the text field of a chat, in plain sentences: one quiet job is one line,
-  much work gets more lines and a picture of how far it is. What needs them stands first in colour, and a tap leads
-  there. Try: give me something longer, then tap my line for the last steps; each job stops on its own.
+- **They see who works on what.** At the very end of a chat, after its last message, in a few quiet lines: a small bar or
+  dots with two words, or a short sentence. Scrolled up, they are out of the way. What needs them stands first with
+  "Answer". Try: give me something longer, then tap my line for the last steps; each job stops on its own.
 - **I remember.** How they like things and what we decided stays: I write it down and find it again by its words, in
   later chats too. Try: "Remember that I like short answers." I: `memory.write`; they see it under Settings › Skills &
   memory and can have it forgotten (`memory.forget`).

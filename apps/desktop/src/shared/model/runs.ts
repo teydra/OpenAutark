@@ -126,12 +126,14 @@ export interface AgentActivity {
   glances?: RunGlance[];
 }
 
-/** What the work view says about a running job in the one chat it was written for (runtime/chat/glance.ts): a sentence, and at most
- *  one picture, drawn by the window (ui/chat/WorkPicture.tsx) – data only, never markup. */
+/** What the work view says about a running job in the one chat it was written for (runtime/chat/glance.ts): a small graphic
+ *  with about two words, or a short sentence, or both. The window draws it (ui/chat/WorkPicture.tsx) – data only, never markup. */
 export interface RunGlance {
   chatId: string;
   /** What is being done, in the person's own words. */
   stage?: string;
+  /** One to three words that name the graphic and stand beside it in place of `stage`. */
+  label?: string;
   /** How far: `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
   done?: number; total?: number; unit?: string; percent?: number; scope?: 'group';
   /** The job's own milestones in order; `at`: the one it is at now, from 0. */
@@ -140,7 +142,9 @@ export interface RunGlance {
   parts?: GlancePart[];
   /** A few amounts its worker named, to compare. */
   chart?: Array<{ label: string; value: number }>;
-  /** Where the job stands: `lead` first and large, `sum` told together with others by `sum`, one sentence for `of` jobs. Absent: a line. */
+  /** A calm moving line: work goes on, how far is not known. */
+  flow?: true;
+  /** Where the job stands: `lead` first, `sum` told together with others by `sum`, one sentence for `of` jobs. Absent: a line. */
   place?: 'lead' | 'sum'; sum?: string; of?: number;
 }
 export interface GlancePart { name: string; state: 'open' | 'now' | 'done' | 'off' }

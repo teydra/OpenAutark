@@ -3,7 +3,7 @@ description: "I open this when I show several computers and phones, synced folde
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # Several devices, and other people
@@ -14,7 +14,7 @@ and others can join with their own view. A device means a computer or a phone.
 ## Show these
 
 - **One company on all their devices.** Chats, tasks and what I know are the same everywhere, and each change arrives
-  on the others. On **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
+  on the others. Devices linked before share one My ID by themselves after the update. On a new one, under **Who uses this device?**, choose **Connect to my other device** on PC or **Connect with My ID**
   on Android. To use a user who is already on the device, select their name.
   Enter the My ID from the other device's profile menu, then enter the two numbers shown on the new device on the
   other one. Pick the company under "On your other devices", then **Add to this device**.

@@ -1,6 +1,6 @@
 // The line in a chat that one of its agents waits because its PC is away, with Start where Autark on that PC can be started from
 // here (23.12.2026, settings/device-start.ts) and the one-click move the person makes
-// (8-L13, CEO 20.12.2026 13:10: agents may move to another PC, but never automatically). Under the work view, beside
+// (8-L13, CEO 20.12.2026 13:10: agents may move to another PC, but never automatically). Above the composer, beside
 // the held step: where the person already looks when an answer does not come. Who counts and the words: pc-off.ts.
 // Owns: where the line stands and its buttons. Never: a move without the person's click, or a move of a company PC's agent.
 

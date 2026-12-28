@@ -16,7 +16,7 @@
 @import "./camera.css"; /* the own camera's picture: turn, mirror, zoom */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
-@import "./work-view.css"; /* 13.11.2026: who works for the chat, above the composer */
+@import "./work-view.css"; /* who works for the chat: the last lines of its messages */
 @import "./composer.css";
 @import "./held-step.css"; /* the held step card above the composer */
 @import "./pc-off.css"; /* an agent's PC is off: the person's one-click move */

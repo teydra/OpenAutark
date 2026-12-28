@@ -53,8 +53,10 @@ final class MoonStep<E extends Exception> {
 
     /** Between two looks at a screen that may still move. */
     static final long EVERY = 250;
-    /** First confirmation of a visible change. Keep the slower poll for an app that has not reacted, or is still busy. */
-    private static final long CONFIRM = 120;
+    /** The second look at a screen that has changed, or that nothing was touched on yet: two alike this far apart stand still. */
+    static final long CONFIRM = 120;
+    /** Between two looks while a touch has shown nothing yet: most apps answer within a tenth of a second. */
+    static final long SOON = 80;
     /** So long a touch may take to show something. */
     static final long REACTS = 1_200;
     /** After this a clock that runs or a picture that turns no longer counts as moving. */
@@ -120,8 +122,9 @@ final class MoonStep<E extends Exception> {
         if (start > LATE) return null;
         MoonScreen.Shot was = hands.read(false);
         while (true) {
-            boolean changed = before != null && was != null && !was.same(before) && !(loads && was.busier(before));
-            hands.sleep(changed && hands.clock() - start < ENOUGH ? CONFIRM : EVERY);
+            boolean busy = loads && before != null && was != null && was.busier(before);
+            boolean waits = before != null && was != null && was.same(before);
+            hands.sleep(was == null || busy || hands.clock() - start >= ENOUGH ? EVERY : waits ? SOON : CONFIRM);
             MoonScreen.Shot is = hands.read(false);
             long waited = hands.clock() - start;
             if (waited >= (is == null ? OPENS : LONGEST) || start + waited > LATE) return is;

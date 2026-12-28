@@ -23,7 +23,7 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 export const BARE = /\b(?:bg|run)_[0-9a-f]{8}\b|\bWait for command\b/i;
 export const SINCE = /since \d{1,2}[:.]\d{2}/;
 /** The words before it say "Waiting" already, so the time stands alone. */
-export const WAITED = /· (?:<1|\d+) min$/;
+export const WAITED = /^(?:<1|\d+) min$/;
 export const WIDE = [1280, 820, 'pc'];
 export const SIZES = [WIDE, [640, 480, '640x480'], [390, 844, 'phone']];
 export const PHONE = SIZES[2];
@@ -93,7 +93,8 @@ function layoutProblems() {
   for (const line of document.querySelectorAll('.work-head, .work-tap, .activity-now, .split-row-head')) {
     if (!shown(line)) continue;
     const box = line.getBoundingClientRect();
-    const kids = [...line.children].filter((kid) => kid.getBoundingClientRect().width > 0);
+    // what is taken out of the row lies over its end on purpose (.work-end: the time and Stop while the row is in hand)
+    const kids = [...line.children].filter((kid) => kid.getBoundingClientRect().width > 0 && getComputedStyle(kid).position !== 'absolute');
     kids.forEach((kid, index) => {
       const r = kid.getBoundingClientRect();
       const name = kid.className || kid.tagName;
@@ -195,13 +196,13 @@ export async function openWaitWindow(t, atEnd) {
   // ---- what a person reads
   const LINE = '.work-tap';
   const waitingLine = async (label) => {
-    await page.locator(`${LINE} .work-say`, { hasText: /^Waiting for/ }).waitFor({ timeout: 25_000 }).catch(() => assert.fail(`${label}: no job that says what it waits for above the composer within 25 s`));
+    await page.locator(`${LINE} .work-say`, { hasText: /^Waiting for/ }).waitFor({ timeout: 25_000 }).catch(() => assert.fail(`${label}: no job that says what it waits for at the end of the chat within 25 s`));
   };
   /** The job of a wait. `words`: the exact step, in its title; `line`: what stands in the view, in plain words; `least`: how much of that a narrow window must still show. */
   const checkLine = (words, least, line = words) => async ([width], where) => {
     await page.locator(`${LINE} .work-say`, { hasText: /^Waiting for/ }).waitFor({ timeout: 5_000 });
     const text = await page.evaluate(seen, '.work-say');
-    const time = await page.evaluate(seen, '.work-view .work-meta');
+    const time = await page.evaluate(seen, '.work-view .work-time');
     const title = await page.locator(LINE).getAttribute('title');
     t.diagnostic(`${where}: "${text}" | "${time}"`);
     if (width === WIDE[0]) {
@@ -213,20 +214,19 @@ export async function openWaitWindow(t, atEnd) {
     expect((title ?? '').includes(words) && /Waiting for (?:<1|\d+) min · working (?:<1|\d+) min in all/.test(title ?? ''), `${where}: the title lacks the words or both times: "${title}"`);
     const all = await page.locator('.work-view').innerText();
     expect(!BARE.test(`${all}\n${title}`), `${where}: a bare id or the old words: "${all}" / "${title}"`);
-    expect(await page.locator(`${LINE} .avatar`).count() === 1 && await page.locator(`${LINE} .avatar.working`).count() === 0, `${where}: a face that waits looks like one that works`);
+    expect(await page.locator(`${LINE} .work-dot.waiting`).count() === 1 && await page.locator(`${LINE} .work-dot:not(.waiting)`).count() === 0, `${where}: a job that waits looks like one that works`);
+    await page.locator(LINE).hover(); // Stop shows while the row is in hand
     const stop = page.locator('.work-view').getByRole('button', { name: /^Stop \S/ });
     expect(await stop.count() === 1 && await stop.isVisible(), `${where}: no Stop with a name in the line`);
     if (await stop.count() !== 1) return;
     // The mark itself, on the element that draws it: on a phone it was hidden together with the word, and the square stood empty.
     const mark = await stop.locator('.icon').evaluate((el) => { const css = getComputedStyle(el); const box = el.getBoundingClientRect(); return { display: css.display, mask: css.maskImage, width: box.width, height: box.height }; }).catch(() => undefined);
     expect(mark && mark.display !== 'none' && mark.width >= 10 && mark.height >= 10 && /stop-circle/.test(mark.mask), `${where}: Stop shows no mark: ${JSON.stringify(mark)}`);
-    if (narrow) { // the mark alone, still easy to hit: 44 px for a finger, 30 px for a mouse (this window has one at 390 px too)
-      const box = await stop.boundingBox();
-      const side = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 44 : 30));
-      expect(box && box.width >= side - 0.5 && box.height >= side - 0.5, `${where}: Stop is smaller than ${side} px: ${JSON.stringify(box)}`);
-      expect(await page.evaluate(seen, '.work-view .stop-run') === '', `${where}: the word Stop takes the room of the words`);
-    }
-    if (width === WIDE[0]) expect(await page.evaluate(seen, '.work-view .stop-run') === 'Stop', `${where}: the word Stop is not visible`);
+    const box = await stop.boundingBox(); // easy to hit: 44 px for a finger, 24 px for a mouse (this window has one at 390 px too)
+    const side = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 44 : 24));
+    expect(box && box.width >= side - 0.5 && box.height >= side - 0.5, `${where}: Stop is smaller than ${side} px: ${JSON.stringify(box)}`);
+    expect(await page.evaluate(seen, '.work-view .stop-run') === 'Stop', `${where}: the word Stop is not visible`);
+    await page.mouse.move(0, 0);
   };
   const checkNow = (words, least) => async ([width], where) => {
     const text = await page.evaluate(seen, '.activity-now .activity-doing');
@@ -246,7 +246,7 @@ export async function openWaitWindow(t, atEnd) {
     for (const end = Date.now() + 15_000; !rows.includes(words) && Date.now() < end; rows = await read()) await pause(300);
     expect(rows.includes(words), `${label}: no step "${words}" in the log: ${JSON.stringify(rows.slice(-6))}`);
   };
-  const barGone = (label, ms) => page.locator('.work-view').waitFor({ state: 'detached', timeout: ms }).catch(() => assert.fail(`${label}: the line above the composer is still there after ${ms / 1000} s`));
+  const barGone = (label, ms) => page.locator('.work-view').waitFor({ state: 'detached', timeout: ms }).catch(() => assert.fail(`${label}: the line at the end of the chat is still there after ${ms / 1000} s`));
 
   return {
     profile, shots, page, rpc, manager, errors, problems, expect, looks, go, openChat, openActivity, newChat, send, results, wakesOf,

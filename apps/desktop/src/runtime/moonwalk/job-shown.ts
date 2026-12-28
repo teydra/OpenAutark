@@ -1,9 +1,8 @@
 // Moonwalk's end of a job: does the page show what the model calls done?
 // Owns: where the shown words stand, and why a press and its answer in one breath are not believed yet. Never: ends a job.
 
-import { isTrouble } from './guard.ts';
-import { inside } from './job-press.ts';
-import type { Read } from './job-press.ts';
+import { inside, isTrouble } from './job-page.ts';
+import type { Read } from './job-page.ts';
 import { quiet } from './job-text.ts';
 import type { MoonPage } from './types.ts';
 import { bare, changes } from './words.ts';
@@ -59,7 +58,7 @@ export interface AfterPress {
 export function notYet({ page, before, now, fresh, changed, dirty, entered, shown, stands, woes }: AfterPress): string | null {
   if (page.ask) return 'the page asks something first';
   if (page.pending) return 'the page is still working on it';
-  if (inside(now) && !inside(before)) return 'a window opened';
+  if (inside(now) && (!inside(before) || now.head !== before.head)) return 'a window opened';
   if (now.login && !before.login) return 'the site asks for a login now, so it may not have taken it';
   const bad = [...fresh.filter(isTrouble), ...now.lines.filter((l) => woes.has(l))];
   if (bad.length) return `the page says "${bad[0].slice(0, 120)}"`;

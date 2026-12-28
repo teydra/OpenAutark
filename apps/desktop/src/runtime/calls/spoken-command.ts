@@ -39,7 +39,7 @@ import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
 import { roomOrder } from './spoken-room.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, bareMoonwalk, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
 
 import type { SpokenInput } from './spoken-input.ts';
 export type { SpokenInput } from './spoken-input.ts';
@@ -82,6 +82,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   if (input.moonwalk !== undefined && !input.closingOnly && mentionsMoonwalk(plain(input.words))) {
     const words = opened(input.words);
     const keep: SpokenJudged = input.final ? { kind: 'request', text: words } : { kind: 'more' };
+    if (bareMoonwalk(words)) return input.moonwalk && input.final && !(input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) ? { kind: 'moonwalk', text: '' } : keep;
     const text = moonwalkJob(words);
     if (!input.moonwalk || !text || text.length > 4000 || input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) return keep;
     // One small question without chats, tasks or possible recipients. No guessed or rewritten job.

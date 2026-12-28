@@ -1,8 +1,10 @@
 // Electron window check of the chat's work view (13.11.2026, ui/chat/WorkView.tsx, runtime/chat/live.ts) with the demo
 // engine in an isolated profile. Two agents of a group chat work on hanging tasks ([[hang:bash]]):
-//   * the view sits right above the composer: one job large, the other as a line – face, name, what it does, time –, the
-//     title names the model · effort of the activity; no run is a row in the history (no .working-message);
-//   * the person's newest message stays right above the bar (the list keeps its end);
+//   * the view is the last thing in the message list, one line for each job – a face, since two agents work, and what it does –,
+//     without a name in sight; the title and a screen reader have it, the title also the model · effort of the activity; no
+//     run is a row in the history (no .working-message);
+//   * the person's newest message stays right above the view (the list keeps its end); further up in the chat the view is out
+//     of sight and nothing moves;
 //   * another chat of the same agent, where nothing comes from, shows no bar;
 //   * the header's live line opens both lines of the bar (their steps) and closes them again; the header and the
 //     composer do not move (20.11.2026: no popover draws the same rows a second time);
@@ -100,36 +102,48 @@ test('work view: who works for the chat, above the composer; nothing in the hist
     assert.ok(title.includes(effortText), `${agent.name}: model · effort on hover (${title})`);
   }
   assert.equal(await page.locator('.working-message, .run-disclosure').count(), 0, 'no run is a row in the history');
-  // Mika's pass 17.11.2026: a long text never squeezes the name down to its first letter ("T." for "Theo").
+  // Mika's pass 17.11.2026: a long text never squeezes out whose job it is.
   await page.evaluate(() => { for (const el of document.querySelectorAll('.work-say')) el.textContent = 'Running cd "./projects/company/workspace/a/very/long/path/that/keeps/going/and/going/and/going/on"'; });
-  assert.equal(await bar.locator('.work-job.lead').count(), 1, 'one job is the large one');
-  assert.equal(await bar.locator('.work-job.line').count(), 1, 'the other is a line');
+  assert.equal(await bar.locator('.work-job.lead').count(), 1, 'one job leads');
+  assert.equal(await bar.locator('.work-job.line').count(), 1, 'the other stands under it');
   const long = await bar.locator('.work-job').evaluateAll((all) => all.map((el) => {
-    const name = document.createRange(); // the name is a line's first word or a lead's second row: on screen and in one piece
-    name.selectNodeContents(el.querySelector('.work-name') ?? el.querySelector('.work-meta'));
-    const box = el.getBoundingClientRect(), rects = [...name.getClientRects()];
-    return { rows: rects.length, inside: rects.every((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1), wide: el.scrollWidth > el.clientWidth + 1, lines: el.querySelector('.work-say').clientHeight };
+    const face = el.querySelector('.work-mark .avatar')?.getBoundingClientRect();
+    return { face: face?.width ?? 0, wide: el.scrollWidth > el.clientWidth + 1, height: el.getBoundingClientRect().height };
   }));
-  assert.ok(long.every((job) => job.rows === 1 && job.inside && !job.wide && job.lines <= 44), `a long text keeps the name and takes two lines at most (${JSON.stringify(long)})`);
+  assert.ok(long.every((job) => job.face >= 15 && !job.wide && job.height <= 32), `a long text keeps the face and its one line (${JSON.stringify(long)})`);
 
-  // The bar sits right above the composer, inside the chat column, without horizontal overflow.
+  // The view is the list's last thing, on the messages' own axis, right above the composer while the list is at its end.
   const boxes = await page.evaluate(() => {
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
-    return { bar: box('.work-view'), composer: box('.composer-area') ?? box('.composer'), scroller: box('.message-scroller') };
+    const last = [...document.querySelectorAll('.message-scroller .message')].at(-1)?.getBoundingClientRect();
+    return { inside: Boolean(document.querySelector('.message-scroller .work-view')), bar: box('.work-view'), composer: box('.composer-area') ?? box('.composer'), last };
   });
-  assert.ok(boxes.bar && boxes.composer && boxes.bar.bottom <= boxes.composer.top + 1 && boxes.composer.top - boxes.bar.bottom < 16, `above the composer: ${JSON.stringify(boxes)}`);
-  assert.ok(boxes.scroller.bottom <= boxes.bar.top + 1, 'the messages end above the bar');
+  assert.ok(boxes.inside && boxes.bar.height <= 64 && boxes.bar.bottom <= boxes.composer.top + 1, `two lines in the list, above the composer: ${JSON.stringify(boxes)}`);
+  assert.ok(!boxes.last || boxes.last.bottom <= boxes.bar.top + 1, 'the messages end above it');
 
-  // The person's newest line stays right above the bar.
-  await rpc.call('messages.send', { conversationId: chat.id, body: 'How far are you?' });
+  // The person's newest line stays right above the view.
+  await rpc.call('messages.send', { conversationId: chat.id, body: `${Array.from({ length: 40 }, (_, at) => `Point ${at + 1} for the launch.`).join('\n\n')}\n\nHow far are you?` });
   await page.locator('.message.human', { hasText: 'How far are you?' }).waitFor({ timeout: 10_000 });
   await page.waitForTimeout(500);
   const gap = await page.evaluate(() => {
     const own = [...document.querySelectorAll('.message.human')].at(-1)?.getBoundingClientRect();
-    const scroller = document.querySelector('.message-scroller')?.getBoundingClientRect();
-    return own && scroller ? scroller.bottom - own.bottom : -1;
+    const view = document.querySelector('.message-scroller .work-view')?.getBoundingClientRect();
+    return own && view ? view.top - own.bottom : -1;
   });
-  assert.ok(gap >= 0 && gap < 120, `the newest message stays at the bottom of the list, right above the bar (${gap}px)`);
+  assert.ok(gap >= 0 && gap < 120, `the newest message stands right above the view (${gap}px)`);
+  // Further up it is out of sight, and what works there moves nothing under the reader's eyes.
+  const place = () => page.evaluate(() => {
+    const list = document.querySelector('.message-scroller');
+    return { top: list.scrollTop, below: document.querySelector('.work-view').getBoundingClientRect().top - list.getBoundingClientRect().bottom };
+  });
+  await page.evaluate(() => { document.querySelector('.message-scroller').scrollTop = 0; });
+  await page.waitForTimeout(300);
+  const up = await place();
+  assert.ok(up.below >= 0, `scrolled up, the view is out of sight (${JSON.stringify(up)})`);
+  await page.waitForTimeout(1_200);
+  assert.equal((await place()).top, up.top, 'the reader stays where they are');
+  await page.evaluate(() => { const list = document.querySelector('.message-scroller'); list.scrollTop = list.scrollHeight; });
+  await page.waitForTimeout(300);
   await shot('work-view-01-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('work-view-02-dark');

@@ -3,11 +3,13 @@ description: "I open this when I link another PC to the company (devices.connect
 ---
 
 <!--
-minApp: 0.3.77-beta.5
+minApp: 0.3.77-beta.6
 -->
 
 # PCs in different networks: the meeting server
-A person's **own** other PC joins with their one My ID: on the new PC they choose **Connect to my other device** on
+PCs and Android phones of one person that already share a company, with nobody else in it, come to one My ID by themselves
+once all are updated: the first PC takes the number, the others get it over the link they have. The first PC has to be on.
+A person's **own** new PC joins with their one My ID: on the new PC they choose **Connect to my other device** on
 **Who uses this device?**, type the nine digits of My ID and choose **Connect**. It shows two numbers. They type them
 on a device they already have, where the profile menu opens with
 **A new PC wants to join** – or, in Trust AI mode, tell me the two numbers they see, and I let it in with
