@@ -47,6 +47,12 @@ public final class BubbleWaitTest {
         check(bubble.contains("EditorInfo.IME_ACTION_SEND") && !bubble.contains("getOffsetForPosition"), "native reply field with Enter to send");
         check(button.contains("words.setHint(openRow == null ? \"Write a task\" : \"Write a message\");"), "the dot's field is for tasks, an open row's for its chat");
 
+        check(button.contains("if (!locked && line != null && waitingNotice(line.getText())) say(null);")
+                && button.contains("HELD.contentEquals(text) || KEPT.contentEquals(text)"),
+                "unlock removes just the two waiting notices, not the row or a newer error");
+        check(method(button, "private void sayFor(").contains("waitingNotice(text) && !locked()")
+                && !button.contains("once the phone is unlocked.\""), "late replies and lingering toasts do not ask for unlock");
+
         System.out.println("BubbleWaitTest: " + assertions + " assertions passed");
     }
 }
