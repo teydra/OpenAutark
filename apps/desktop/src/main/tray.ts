@@ -26,8 +26,8 @@ export interface AppTrayDeps {
   onQuit(): void;
   onStopWork?(): void;
   onResumeWork?(): void;
-  /** Shows (true) or hides (false) the floating bubble. */
   onMoonwalk?(): void;
+  /** Shows (true) or hides (false) the floating bubble. */
   onBubble?(show: boolean): void;
 }
 

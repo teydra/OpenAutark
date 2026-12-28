@@ -92,8 +92,9 @@ export interface BubbleHandleState { moonKeys?: boolean; available: boolean; out
 /** Why the bubble does not come here: another company's Autark has it and did not answer, it did not open, or this disk takes no lock (then the first company alone has it). */
 export type BubbleWhy = 'other' | 'failed' | 'first';
 /** The global shortcut that opens or closes the floating bubble (Electron accelerator syntax; main registers it, the window lists it). */
-export const MOON_KEYS = 'CommandOrControl+Alt+M';
 export const FLOAT_KEYS = 'CommandOrControl+Alt+N';
+/** Control on macOS too: Command+Option+M already minimizes all windows. */
+export const MOON_KEYS = 'Control+Alt+M';
 
 /** The call the page holds, as the floating bubble shows it (owner 19.11.2026): the chat and its title (the agent's name in a 1:1). */
 export interface BubbleCall { conversationId: string; title: string }

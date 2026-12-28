@@ -21,7 +21,7 @@ function WaysIn() {
   const phone = usePhoneAgents();
   const bubble = desktopBubble.value;
   const quick = !!bridge && bubble.moonKeys !== undefined;
-  const keys = os === 'mac' ? '⌘⌥M' : MOON_KEYS.replace('CommandOrControl', 'Ctrl');
+  const keys = os === 'mac' ? '⌃⌥M' : MOON_KEYS.replace('Control', 'Ctrl');
   const [wake, setWake] = useState<boolean>();
   useEffect(() => {
     if (!phone) return;

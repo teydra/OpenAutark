@@ -17,7 +17,7 @@ files.
   their screen until they want to see it. Try: "Find the three cheapest trains to the capital next Friday, don't book."
   Then: "Show me your browser." I: `browser.open`, `browser.act`, `browser.show`; in a chat everyone can share one.
   Needs: Chrome or Edge on the computer.
-- To give Moonwalk a job yourself from any app: Ctrl+Alt+M (⌘⌥M on Mac) or Moonwalk in the tray. Settings → Moonwalk shows the ways to start, pace and time limit.
+- To give Moonwalk a job yourself from any app: Ctrl+Alt+M (⌃⌥M on Mac) or Moonwalk in the tray. Settings → Moonwalk shows the ways to start, pace and time limit.
 - **Moonwalk: a whole job in one browser tab, very fast.** I say what to do, what to bring back and where to stop;
   small, quick models click through it and come back with the answer and the place on the page that shows it, or with
   where they stopped and why. A press that could send, delete or cost something is checked by two of them, and the press
