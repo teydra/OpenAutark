@@ -57,7 +57,7 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
   switch (line.who) {
     case 'person':
       // an app on this PC marked this as the person's voice (the Audio Port's source 'person'): the agent sees that door
-      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}: ${quote(line.text)}${moonOrder(line.text)}`;
+      return `${line.name || view.person}${line.source === 'person' ? ' (through the Audio Port)' : ''}${line.source !== 'person' && (!line.name || line.name === view.person) ? moonOrder(line.text) : ''}: ${quote(line.text)}`;
     case 'caller':
       return `The caller said: ${quote(line.text)}`;
     case 'app':
@@ -93,7 +93,7 @@ export function fitLines(lines: CallDeltaLine[], view: DeltaView, budget: number
 
 function readText(delta: CallDelta): string | undefined {
   if (!delta.voiceRead) return undefined;
-  return `  My voice's read: ${clip(delta.voiceRead.text, 400)} – ${delta.voiceRead.mode === 'now' ? 'now' : 'for my next step'}.${moonOrder(delta.voiceRead.text)}`;
+  return `  My voice's read: ${clip(delta.voiceRead.text, 400)} – ${delta.voiceRead.mode === 'now' ? 'now' : 'for my next step'}.`;
 }
 
 /** The lines block: "New since my last step (…):", the collapsed note, the lines and the voice's read. */

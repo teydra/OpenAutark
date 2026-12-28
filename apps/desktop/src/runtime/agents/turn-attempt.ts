@@ -23,7 +23,10 @@ import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
 import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-CORE)
-import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest } from './turn-types.ts';
+import { hadTo, type AttemptResult, type RoutedTurn, type ToolUse, type TurnPlan, type TurnRequest } from './turn-types.ts';
+import { unseenLines } from '../context/delta.ts';
+import { humanLabel } from '../context/render.ts';
+import { requestedMoonwalk as requestedBy } from '../context/moon-order.ts';
 import { liveRoute, sendsTemperature, turnTemperature } from './live-route.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
@@ -79,7 +82,20 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const callSignal = AbortSignal.any([watch.signal, ended.signal]);
   const guard = accountWatch(services, turn, watch);
   const principal = localAgentTurn(services, plan.agent, request.runId);
+  let choice: { until: number; requested: boolean } | undefined;
+  const requestedMoonwalk = () => {
+    const chat = plan.conversationId;
+    if (!chat || plan.split) return false;
+    const until = Math.max(turn.lastSeq, hadTo(request.control, chat, chat));
+    if (until <= plan.memberCursor) return false;
+    if (choice?.until !== until) {
+      const lines = unseenLines(services, chat, plan.memberCursor, until, plan.came);
+      choice = { until, requested: requestedBy(lines, humanLabel(services)) };
+    }
+    return choice.requested;
+  };
   const toolCtx: Omit<ToolContext, 'services'> = {
+    requestedMoonwalk,
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id,
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
     status: (note) => { watch.activity(); status(note); },
@@ -295,6 +311,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   };
 
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
+    requestedMoonwalk,
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
