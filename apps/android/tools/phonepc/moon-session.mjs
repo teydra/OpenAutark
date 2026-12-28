@@ -155,7 +155,7 @@ async function main() {
   let inPhone; // the methods of the phone's own runtime, with --here
   const keepPhoneLog = async () => {
     writeFileSync(path.join(out, 'phone-link.log'), await look('logcat -d -v time -s AutarkRelay PhonePc autark Autark', 15_000).catch((error) => error.message));
-    writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000));
+    writeFileSync(path.join(out, 'phone-runtime.log'), await look(`cd ${PRIVATE}/home/.autark/logs && cat $(ls runtime.*.log 2>/dev/null | sort -r) runtime.log`, 10_000));
   };
   const line = new PhoneSound();
   cleanup.push(() => line.close());
@@ -215,7 +215,7 @@ async function main() {
     // with --here: what the phone's own runtime told the app about its jobs, read in the app
     const jobs = async () => HERE ? JSON.parse(await phone.tell('moon-jobs')).here : (await pc.call('moonwalk.state')).jobs;
     const onPc = async () => (await pc.call('moonwalk.state')).jobs;
-    const phoneLog = async () => (await look(`cat ${PRIVATE}/logs/runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
+    const phoneLog = async () => (await look(`cd ${PRIVATE}/home/.autark/logs && cat $(ls runtime.*.log 2>/dev/null | sort -r) runtime.log`, 10_000)).split('\n').filter((one) => /moonwalk/i.test(one));
     const presses = async () => ((await look('logcat -d -v brief -s PROBE:I')).match(/shop .+/g) ?? []).map((one) => one.trim()).filter((one) => !['shop create', 'shop touch'].includes(one));
     await shell(`settings put system show_touches 1; am start -W -n ${SHOP}/com.autark.probe.Shop`);
     await until(front, inShop, 'the shop in front');
