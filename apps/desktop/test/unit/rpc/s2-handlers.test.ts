@@ -163,7 +163,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'routing.preview', 'computer.activity', 'computer.agentInput', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
-    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : method === 'spend.list' ? { secure: true, person: 'ceo' } : { secure: true }; // theme.get: also an employee's device
+    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' || method === 'devices.revoke' ? { secure: true, person: 'member', personSecure: true } : PLAIN.has(method) ? {} : method === 'spend.list' ? { secure: true, person: 'ceo', personSecure: true } : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
 });
@@ -189,6 +189,7 @@ test('spend.list: the company money is for the owner and a CEO over a secure tra
   assert.equal(allowedScope(rule, OWNER), true);
   assert.equal(allowedScope(rule, person('ceo')), true);
   assert.equal(allowedScope(rule, person('member')), false);
+  assert.equal(allowedScope(rule, { ...person('ceo'), secure: false } as ClientScope), false);
   assert.equal(allowedScope(rule, FULL_LAN), false);
   assert.equal(allowedScope(rule, PHONE), false);
 });

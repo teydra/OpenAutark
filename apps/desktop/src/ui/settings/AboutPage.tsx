@@ -3,7 +3,7 @@
 // most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore
 // opens it as a new company; in that company the hint says which backup it came from), the chat export, and how long the
 // steps of finished runs are kept (settings lifecycle.retention.traceDays; fewer days ask before they take effect). The owner's phone has the
-// same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
+// same rows (an employee's PC without the steps row); it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
 // install did not land, that line is the hint beside the button. Below it "Beta versions" (lib/beta.ts), the person's one
 // switch for all their companies and devices, where this device takes betas.
 // Owns: these rows. Never: replaces this company's data.
@@ -14,6 +14,7 @@ import type { UpdateState } from '../../shared/model/system.ts';
 import { isBeta } from '../../shared/model/autark-releases.ts';
 import { retentionOf } from '../../shared/model/lifecycle.ts';
 import { showsBetaSwitch } from '../lib/beta.ts';
+import { useMemberPc } from '../lib/devices.ts';
 import { fileSize, time } from '../lib/format.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -169,11 +170,11 @@ function HistoryRow() {
     if (next === days) return;
     if (next === 0 || (days !== 0 && next > days)) { void inline.run(() => keep(next)); return; }
     const title = next === 365 ? 'Delete steps older than 1 year?' : `Delete steps older than ${span(next)}?`;
-    inline.ask({ title, body: 'They are gone for good. Answers, results and costs stay.', yes: 'Delete them', run: () => keep(next) });
+    inline.ask({ title, body: 'From now on they are deleted for good. When Autark’s data grows large, newer steps may go too. Answers, results and costs stay.', yes: 'Delete them', run: () => keep(next) });
   };
   return (
     <Row label="Agents' steps" inline={inline} hint={days === 0 ? 'What finished work did, step by step. All of it is kept.'
-      : 'What finished work did, step by step. Older steps are deleted, sooner when Autark’s data grows large. Answers, results and costs stay.'}>
+      : 'What finished work did. Older steps are deleted, newer ones too when Autark’s data grows large.'}>
       <Select label="Keep agents' steps" value={String(days)} disabled={!canEditOwnerSettings() || inline.busy}
         options={choices.map((value) => ({ value: String(value), label: span(value) }))} onChange={(value) => choose(Number(value))} />
     </Row>
@@ -181,6 +182,7 @@ function HistoryRow() {
 }
 
 export function AboutPage() {
+  const member = useMemberPc();
   const update = updateState.value;
   const updates = bridge?.updates;
   const action = updates ? aboutUpdateAction(update, systemInfo.value?.notice) : null; // F25: every company updates itself; a not-landed install says why
@@ -194,7 +196,7 @@ export function AboutPage() {
       </Row>
       {showsBetaSwitch() && settings.value && <BetaRow />}
       {can('system.root') && <FolderRows />}
-      {can('settings.update') && settings.value && <HistoryRow />}
+      {can('settings.update') && settings.value && !member && <HistoryRow />}
       {can('system.backup') && <BackupRows />}
       {can('chats.export') && <ChatExportRow />}
     </Group>

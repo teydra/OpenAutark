@@ -1,10 +1,12 @@
 // Settings › Models › Spending (28.12.2026): what agents bought – a sum that unfolds into what, who, when, for which task and
-// whether it comes again (spend.list, this PC's journal; the engine gives it to the owner, a secure device and a CEO only) –
+// whether it comes again (spend.list, this PC's journal; the engine gives it to a CEO only) –
 // and the company's limit on a task's AI cost (settings ai.taskSpendUsd; tasks/ownership.ts pauses the task there).
+// On an employee's PC the group is not there.
 // Owns: these rows. Never: books, changes or limits a purchase.
 
 import { useState } from 'preact/hooks';
 import type { SpendList, SpendRecord } from '../../shared/model/security.ts';
+import { useMemberPc } from '../lib/devices.ts';
 import { locale, money } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings } from '../lib/session.ts';
@@ -41,7 +43,7 @@ function Spent({ list }: { list: SpendList }) {
   const any = list.entries.length > 0;
   return (
     <>
-      <Row label="Spent by agents" hint={any ? 'Purchases they noted; AI plan use is not in it' : 'Nothing bought yet'}
+      <Row label="Spent by agents" hint={any ? 'Purchases recorded on this PC' : 'No purchases recorded on this PC'}
         onOpen={any ? () => setOpen(!open) : undefined}>
         {any ? <span class="spend-amount">{list.totals.map((sum) => price(sum.amount, sum.currency)).join(' + ')}<Icon name={open ? 'caret-down' : 'caret-right'} size={14} /></span> : undefined}
       </Row>
@@ -55,7 +57,7 @@ function LimitRow() {
   const limit = settings.value?.ai?.taskSpendUsd ?? 0;
   const values = LIMITS.includes(limit) ? LIMITS : [...LIMITS, limit].sort((a, b) => a - b);
   return (
-    <Row label="Limit per task" hint="When the AI cost of a task (at list price) reaches this, the task pauses and asks you. A reply resumes it.">
+    <Row label="Limit per task" hint="At this AI cost an agent’s task pauses and asks you. Checked after each turn, so it can go over.">
       <Select label="Limit per task" value={String(limit)} disabled={!canEditOwnerSettings()}
         options={values.map((value) => ({ value: String(value), label: value ? money(value, 'USD') : 'No limit' }))}
         onChange={(value) => act(() => updateSettings({ ai: { taskSpendUsd: Number(value) } }), 'Could not save')} />
@@ -64,9 +66,10 @@ function LimitRow() {
 }
 
 export function SpendGroup() {
-  const listed = can('spend.list');
+  const member = useMemberPc();
+  const listed = can('spend.list') && !member;
   const spent = useAsync(async () => (listed ? rpc.call('spend.list') : null), [listed]);
-  const limit = Boolean(settings.value) && can('settings.update');
+  const limit = Boolean(settings.value) && can('settings.update') && !member;
   if (!listed && !limit) return null;
   return (
     <Group title="Spending" id="settings-spending">

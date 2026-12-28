@@ -20,7 +20,7 @@ const MORE = [
   { value: 'none', label: 'Only what needs me', kinds: [] },
   { value: 'done', label: 'Also finished work', kinds: ['done'] },
   { value: 'reply', label: 'Also replies', kinds: ['reply'] },
-  { value: 'both', label: 'Also both', kinds: ['done', 'reply'] },
+  { value: 'both', label: 'Replies and finished work', kinds: ['done', 'reply'] },
 ] as const;
 const NIGHT = { from: '22:00', to: '07:00' };
 
@@ -59,14 +59,14 @@ export function PersonPrefs() {
             onChange={(ringtone) => { tryTone(ringtone); void save({ notifications: { ringtone } }); }} />
         </Row>
       )}
-      <Row label="Notify me about" hint="To-dos and blockers always arrive">
+      <Row label="Notify me about" hint="A chat’s own settings can override this">
         <Select label="Notify me about" disabled={locked} value={more} options={MORE.map(({ value, label }) => ({ value, label }))} onChange={notifyMore} />
       </Row>
-      <Row label="Quiet hours" hint={quietHours ? 'Replies and finished work stay silent; what needs you still arrives' : 'A time without notices for replies and finished work'}>
+      <Row label="Quiet hours" hint={quietHours ? 'Replies and finished work stay silent; to-dos that can wait come later' : 'A time without notices for replies and finished work'}>
         <Toggle label="Quiet hours" disabled={locked} checked={Boolean(quietHours)} onChange={(on) => void save({ notifications: { quietHours: on ? NIGHT : CLEAR } })} />
       </Row>
       {quietHours && (
-        <Row label="From – to">
+        <Row label="From – to" hint={quietHours.from === quietHours.to ? 'Both the same: no quiet time' : undefined}>
           <TextField type="time" label="Quiet from" disabled={locked} value={quietHours.from} onCommit={(time) => quietAt('from', time)} />
           <TextField type="time" label="Quiet to" disabled={locked} value={quietHours.to} onCommit={(time) => quietAt('to', time)} />
         </Row>

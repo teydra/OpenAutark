@@ -102,7 +102,7 @@ test('settings on a phone: purchases and the limit per task, quiet hours, how lo
     await shoot('quiet-off', quiet);
     await quiet.click();
     await view.getByLabel('Quiet from').waitFor();
-    await choose('Notify me about', width === 360 ? 'Also replies' : 'Also both');
+    await choose('Notify me about', width === 360 ? 'Also replies' : 'Replies and finished work');
     await page.waitForTimeout(500);
     assert.deepEqual((await stored()).notifications.quietHours, { from: '22:00', to: '07:00' });
     assert.ok((await stored()).notifications.pushFor.includes('reply'));
@@ -137,6 +137,55 @@ test('settings on a phone: purchases and the limit per task, quiet hours, how lo
       await page.screenshot({ path: path.join(shots, `search-${word.replace(/ /g, '-')}-${width}.png`) });
     }
     await context.close();
+  }
+
+  // The PC's own window: the same places, the note beside two equal times, and the question before steps go.
+  await rpc.call('settings.update', { notifications: { quietHours: { from: '22:00', to: '22:00' } }, lifecycle: { retention: { traceDays: 0 } } });
+  const view = desktop.locator('.settings-view');
+  const row = (label) => view.locator('.set-row', { hasText: label }).first();
+  const onDesktop = async (name, section, label, act) => {
+    await desktop.evaluate((id) => { location.hash = `#/settings/${id}`; }, section);
+    await row(label).waitFor({ timeout: 20_000 });
+    await act?.();
+    await desktop.waitForTimeout(500);
+    await row(label).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    for (const theme of ['light', 'dark']) {
+      await desktop.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await desktop.waitForTimeout(150);
+      await desktop.screenshot({ path: path.join(shots, `pc-${name}-${theme}.png`) });
+    }
+  };
+  await onDesktop('money', 'models', 'Spent by agents', () => row('Spent by agents').click());
+  await onDesktop('quiet', 'general', 'Quiet hours');
+  assert.match(await row('From – to').innerText(), /no quiet time/);
+  await onDesktop('history-asks', 'about', 'Agents\' steps', async () => {
+    await desktop.getByRole('combobox', { name: 'Keep agents\' steps', exact: true }).click();
+    await desktop.getByRole('option', { name: '30 days', exact: true }).click();
+    await view.getByRole('button', { name: 'Delete them' }).waitFor();
+  });
+
+  // On an employee's PC (its devices list says so) the company's money, the limit and the history choice are not there.
+  const member = await browser.newContext({ viewport: { width: 360, height: 760 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const page = await member.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  let marked = 0;
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message !== 'string' || !message.includes('"self":true')) { socket.send(message); return; }
+      marked++;
+      socket.send(message.replaceAll('"self":true', '"self":true,"member":true'));
+    });
+  });
+  await page.goto(`http://localhost:${info.port}/#token=${PERSON}`);
+  await page.waitForSelector('.mobile-shell', { timeout: 30_000 });
+  for (const [name, section, label] of [['member-models', 'models', 'Limit per task'], ['member-about', 'about', 'Agents\' steps']]) {
+    await page.evaluate((id) => { location.hash = `#/settings/${id}`; }, section);
+    await page.locator('.settings-view .set-row').first().waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    assert.ok(marked > 0, 'the devices list was not marked as an employee\'s PC');
+    assert.equal(await page.locator('.settings-view .set-row', { hasText: label }).count(), 0, `${label} shows on an employee's PC`);
+    await page.screenshot({ path: path.join(shots, `${name}-360-light.png`), fullPage: true });
   }
   assert.deepEqual(errors, []);
 });
