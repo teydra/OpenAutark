@@ -140,7 +140,7 @@ test('the API session dies, or says that the credits are gone, in the middle of 
 
 test('paid video is switched off during a look: back to the plan', async () => {
   const { v, looks, callId } = await looking();
-  (v.h.services as unknown as { settings: { get: () => unknown } }).settings.get = () => ({ profile: { name: 'Stan' }, voice: { realtime: 'auto', ...looks.voice, apiVideo: false }, routing: { allowPaidFallback: true } });
+  (v.h.services as unknown as { settings: { get: () => unknown } }).settings.get = () => ({ profile: { name: 'Ada' }, voice: { realtime: 'auto', ...looks.voice, apiVideo: false }, routing: { allowPaidFallback: true } });
   v.h.bus.emit('settings.updated' as never, {} as never);
   assert.equal(asked(v), 2);
   assert.equal((await offer(v, callId)).engine, 'codex-live');

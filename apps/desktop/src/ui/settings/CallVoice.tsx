@@ -14,7 +14,7 @@ type Choice = Option<string> & { engine: VoiceEngineId };
 const PLAN: Choice = { value: 'codex-live', engine: 'codex-live', label: 'ChatGPT plan', hint: 'Uses your ChatGPT plan\'s voice limit' };
 const GPT_LIVE: Choice = { value: 'gpt-live', engine: 'gpt-live', label: 'OpenAI Live · API key', hint: 'Fast and natural; costs money per minute' };
 
-const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Video · OpenAI Live 1.2 · API key', hint: 'Talks on your ChatGPT plan if you have one · $0.07/min while it watches a screen or camera' };
+const VIDEO: Choice = { value: 'gpt-live-video', engine: 'gpt-live', label: 'Video · OpenAI Live 1.2 · API key', hint: 'Talks on your ChatGPT plan, without one for $0.05/min · $0.07/min while it watches a screen or camera' };
 
 /**
  * The call voice: one plain choice, no Auto (the CEO, 17.12.2026) – what calls use now. Offered: the engines this company has a
