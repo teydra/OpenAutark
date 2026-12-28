@@ -1974,6 +1974,15 @@ final class TodoButton {
     /** Whether the button is on the screen now (the app's header icon shows it quietly then). */
     boolean out() { return root != null && !dodging; }
 
+    /** The link in Settings → Moonwalk. Never interrupt a recording or a locked screen. */
+    void openGear() {
+        if (busy || hold.active() || locked()) return;
+        if (!out()) comeOut(-1, -1);
+        if (!out()) return;
+        if (look != Look.PANEL) open();
+        if (look == Look.PANEL && !showingSettings) toggleQuick(true);
+    }
+
     /** The app's pull: the dot comes out with its middle under the finger (screen px; x < 0: at its last place). */
     void comeOut(int x, int y) {
         SharedPreferences.Editor edit = place.edit().putBoolean(HIDDEN, false).putBoolean("tab", false);
@@ -3292,6 +3301,7 @@ final class TodoButton {
     /** A row of the settings did change: it shows so, and the refusal of a tap before it is not left standing under it. */
     private void switched() {
         renderQuick();
+        BubblePull.changed(service); // refresh the link to Hey Autark in Settings
         if (line != null && UNLOCK.contentEquals(line.getText())) say(null);
     }
 

@@ -9,7 +9,7 @@ import { moonWindow } from '../../src/main/moon-window.ts';
 import { MOON_KEYS } from '../../src/shared/api/desktop.ts';
 
 test('the shortcut opens an empty job, shows the step, Stop and the answer, then shows the right tab', { timeout: 90_000 }, async t => {
-  const browser = await chromium.launch({ headless: true, ...(process.env.AUTARK_TEST_CHROMIUM ? { executablePath: process.env.AUTARK_TEST_CHROMIUM } : {}) });
+  const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], ...(process.env.AUTARK_TEST_CHROMIUM ? { executablePath: process.env.AUTARK_TEST_CHROMIUM } : {}) });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 420, height: 196 } });
   page.setDefaultTimeout(8000);
@@ -53,6 +53,7 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
     globalShortcut: { register: (keys, fn) => { assert.equal(keys, MOON_KEYS); press = fn; return true; }, unregister: nothing },
   }, {
     follow: fn => { emit = fn; return nothing; }, log: nothing, show: id => { shown = id; },
+    async hear(wav) { assert.ok(Buffer.from(wav, 'base64').length > 1000); return 'Find my open orders'; },
     rpc: { async call(method, args) {
       calls.push([method, args]);
       if (method === 'moonwalk.start') return change(job);
@@ -67,6 +68,12 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   const field = page.getByRole('textbox');
   await field.waitFor();
   await picture('empty');
+  await page.getByRole('button', { name: 'Dictate' }).click();
+  await page.getByRole('button', { name: 'Finish dictation' }).waitFor();
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Finish dictation' }).click();
+  await page.waitForFunction(() => document.querySelector('#field').value !== '' || !document.querySelector('#error').hidden);
+  assert.equal(await field.inputValue(), job.job, await page.locator('#error').textContent());
   const start = async () => { await field.fill(job.job); await field.press('Enter'); await page.getByText('Reading orders').waitFor(); };
   await start();
   assert.deepEqual(calls.at(-1), ['moonwalk.start', { job: job.job }]);
@@ -82,7 +89,18 @@ test('the shortcut opens an empty job, shows the step, Stop and the answer, then
   await page.getByText(/last press/).waitFor();
   await picture('ready');
   await page.getByText('Show tab').click();
-  await page.waitForTimeout(100);
+  for (let i = 0; !shown && i < 80; i++) await page.waitForTimeout(50);
   assert.equal(shown, 'orders');
+  panel = undefined;
+  change({ ...job, id: 'in-tab' });
+  change({ ...job, id: 'from-phone', tab: undefined });
+  assert.equal(panel, undefined, 'jobs from the tab or the phone have controls there already');
+  moon.spoken(change({ ...job, id: 'spoken', step: 'Reading the page' }));
+  assert.ok(panel, 'an order from Hey Autark opens a window too');
+  await page.getByText('Reading the page').waitFor();
+  panel.destroy();
+  panel = undefined;
+  change({ ...job, id: 'spoken', step: 'Moving on' });
+  assert.equal(panel, undefined, 'a step does not reopen a dismissed window');
   assert.deepEqual(errors, []);
 });

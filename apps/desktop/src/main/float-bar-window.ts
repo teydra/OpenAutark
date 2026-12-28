@@ -260,7 +260,8 @@ export function startFloatBar(
   const { screen } = electron;
   const { BrowserWindow, globalShortcut } = electron;
   let moonKeys: boolean | undefined;
-  const opened = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut }, {
+  const hey = deps.hey && { ...deps.hey, spokenMoon: (state: import('../shared/model/moonwalk.ts').MoonwalkState) => opened.moon?.spoken(state) };
+  const opened: OpenFloatBar = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut }, {
     rpc: deps.rpc,
     shot: async (point) => {
       const near = screen.getDisplayNearestPoint({ x: Math.round(point.x), y: Math.round(point.y) }).id;
@@ -277,7 +278,7 @@ export function startFloatBar(
     home: deps.home,
     closing: deps.closing,
     loaderCss: deps.loaderCss,
-    hey: deps.hey,
+    hey,
     log: deps.log,
   });
   if (deps.followMoon) {

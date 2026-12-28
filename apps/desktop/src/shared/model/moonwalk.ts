@@ -2,7 +2,7 @@
 // what they do at this moment, and how the person's own job ended.
 // Owns: these shapes, the person's settings with their limits, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
-/** settings.json section `moonwalk`: how it works for a person (Settings › Models). Every key is optional. */
+/** settings.json section `moonwalk`: how it works for a person (Settings › Moonwalk). Every key is optional. */
 export interface MoonwalkSettings {
   /** How long one job of the person may take. */
   minutes?: number;

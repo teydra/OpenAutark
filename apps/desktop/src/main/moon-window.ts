@@ -30,10 +30,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   const take = (state: MoonwalkState) => {
     if (disposed || state.at < at) return;
     at = state.at;
-    const before = job;
     job = state.jobs.find(j => !j.agentId);
-    // A new order, including a spoken one, not a step after the person closed the window.
-    if (job && !job.device && !job.end && before?.id !== job.id && !win) open(false);
     draw();
   };
 
@@ -104,6 +101,11 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   try { keyed = electron.globalShortcut.register(MOON_KEYS, () => open()); } catch { deps.log('Moonwalk shortcut not available.'); }
   return {
     keyed, open,
+    // Only the PC wake word needs a new window. A tab or phone already has its own controls.
+    spoken(state: MoonwalkState) {
+      take(state);
+      if (!win && job && !job.device && state.jobs.some(j => j.id === job?.id)) open(false);
+    },
     close() {
       disposed = true;
       off();

@@ -30,7 +30,7 @@ function WaysIn() {
     read();
     window.addEventListener('focus', read);
     return () => { off(); window.removeEventListener('focus', read); };
-  }, [phone, bubbleState.value.out]);
+  }, [!!phone, bubbleState.value]);
   const start = () => {
     if (quick) bridge?.bubbleHandle?.('moonwalk');
     else { navigate({ view: 'tasks' }); openMoonwalk(); }
@@ -55,8 +55,11 @@ function WaysIn() {
         {!settings.value?.voice.hey ? <button type="button" class="button ghost small" onClick={() => jump('general', 'Hey Autark')}>Set up</button>
           : !bubble.out && <button type="button" class="button ghost small" onClick={() => bridge?.bubbleHandle?.('press')}>Show bubble</button>}
       </Row>}
-      {phone && !missing && <Row label="By voice" hint={wake && bubbleState.value.out ? say : (wake === false ? 'Hey Autark is off. ' : '') + 'Open the bubble and tap the gear for Hey Autark.'}>
+      {phone && !missing && <Row label="From any app" hint="Open the bubble, type or dictate a job, then tap the moon beside the microphone.">
         {!bubbleState.value.out && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'bubble.pull' })}>Show bubble</button>}
+      </Row>}
+      {phone && !missing && wake !== undefined && <Row label="By voice" hint={!wake ? 'Hey Autark is off.' : bubbleState.value.out ? say : 'Show the bubble to use Hey Autark.'}>
+        {!wake && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'bubble.gear' })}>Set up</button>}
       </Row>}
     </Group>
   );
@@ -75,7 +78,7 @@ export function MoonwalkSettings() {
         <Select label="Longest Moonwalk job" value={String(minutes)} options={options}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { minutes: Number(value) } }), 'Could not save')} />
       </Row>
-      <Row label="Slow enough to follow" hint="The pointer moves and types at a person's pace, so jobs take longer">
+      <Row label="Slow enough to follow" hint="In the browser only, Moonwalk moves the pointer and types at a person's pace.">
         <Toggle label="Moonwalk slow enough to follow" checked={own?.slow ?? false}
           onChange={(value) => void act(() => updateSettings({ moonwalk: { slow: value } }), 'Could not save')} />
       </Row>

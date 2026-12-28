@@ -45,6 +45,14 @@ public final class BubblePull {
         return todo != null && todo.out();
     }
 
+    /** Settings → Moonwalk links to the existing switches; the page cannot change them. */
+    public static void gear(Activity activity) {
+        UseService service = UseService.current();
+        if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }
+        TodoButton todo = service.todo();
+        if (todo != null) todo.openGear();
+    }
+
     /** The page's pull at (x, y) screen px (x < 0: no place, e.g. a keyboard press – the bubble's last place). Main thread. */
     public static void pull(Activity activity, int x, int y) {
         pulling = false;
