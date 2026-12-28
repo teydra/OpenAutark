@@ -35,6 +35,7 @@ public final class HomeRuleTest {
     }
 
     public static void main(String[] args) throws Exception {
+        check(HomeRule.on(), "the installed app starts with a user");
         check(HomeRule.on(true, true) && !HomeRule.on(true, false) && !HomeRule.on(false, true), "both switches together");
 
         check(HomeRule.opens(0, null, false), "a phone without a company");

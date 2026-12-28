@@ -31,11 +31,13 @@ function home(t: TestContext, { begin, at = root(t) }: { begin?: 'new' | 'connec
 const code = (wanted: string) => (error: unknown) => error instanceof WorkforceError && error.code === wanted;
 
 test('a company says nothing of a user without one, and has no user to create', async (t) => {
+  const was = userHomes.on;
+  t.after(() => { userHomes.on = was; });
+  userHomes.on = false;
   const app = open(t, root(t), { seed: TWO });
   assert.equal('home' in await app.get(), false);
   await assert.rejects(app.call('myId.newUser', { name: 'Ada' }), code('unavailable'));
   userHomes.on = true;
-  t.after(() => { userHomes.on = false; });
   assert.equal('home' in await app.get(), false);
   await assert.rejects(app.call('myId.newUser', { name: 'Ada' }), code('unavailable'));
 });
