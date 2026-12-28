@@ -1,15 +1,10 @@
 // After "Hey Autark": call, join, send, note a task, finish, stop, ask back or keep listening.
 // The phone asks at each pause with the words so far and once more after a long silence (`final`).
-// A small model reads the whole sentence, in any language, with this person's chats and open tasks in front of it
-// (spoken-model.ts). Three things never wait for it, because they are sure as they stand: the stop word, the end word as the
-// last one, and an exact name with nothing but a call around it – each also as a recognizer bends it (spoken-words.ts). Without
-// a model these still work, and all other words are kept as a request.
-// What the reading leads to is decided here, not by the model. What is not sure rings nobody: it is asked back, because the
-// wrong phone would ring. Names that sound alike are asked back however sure the model is: the words come from a recognizer,
-// which writes "Tomas" for Thomas and knows no Maier from Meyer, so names are compared by sound (soundOf). The answer to that
-// question is held to the same: "Anna Meyer" still names both, "the second one" or "the one who does the taxes" names one. And a
-// name in it counts by itself only when nothing else was said: "not Thomas" has his name in it too (review of PR 977, 23.12.2026).
-// "Call whom?" – "tell Clara I am late" is no answer but a new wish, and is read as one: Clara is told, her phone does not ring.
+// Stop, the closing word, a clear call and a full meeting title work without the model.
+// Otherwise spoken-model.ts reads the whole sentence with this person's chats and tasks.
+// This code decides what to do. Ask again for sound-alike names even if the model is sure:
+// "Anna Meyer" still names both, "the second one" can name just one. "Not Thomas" is no pick.
+// A correction replaces the question: "Call whom?" – "tell Clara I am late" sends, not rings.
 // A name that nobody said, or that a "no" stands behind, rings only when the model is very sure of it, or is asked back (unheard). Of an
 // order that was taken back nothing is kept as a dictation, neither its reason: "Call Thomas. It is about the offer. No, wait, Clara."
 // A message goes to somebody by itself only when the words write to them, not when they only say that somebody was or should be called
@@ -42,34 +37,14 @@ import { callsLater, inContext, moreOnCall, newMessage, reported, rungFirst } fr
 import { readOnce, spokenPlaces, TOTAL_MS, type ReadSpoken } from './spoken-model.ts';
 import type { ReadingAsk, SpokenPlace, SpokenReading } from './spoken-reading.ts';
 import { alike, AROUND, ENDS, fromOrder, heardNames, NO, orderIn, refused, saysMore, tellsOn, uncalled, unheard, untaken, unwritten, VERY_SURE } from './spoken-whom.ts';
+import { roomOrder } from './spoken-room.ts';
 import { byPlaceOrNumber, namesIn, shows } from './spoken-names.ts';
-import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
+import { asksToRing, COMMAND_WORDS, ended, FILLER, lastSentence, mentionsMoonwalk, moonwalk, moonwalkJob, nearlyEnded, notes, opened, orderForDraft, pieces, plain, RINGS, ringsMe, saidFirst, saysSo, STOP_WORDS, stops, theyRing, verb, withCall, withoutWakeName } from './spoken-words.ts';
+
+import type { SpokenInput } from './spoken-input.ts';
+export type { SpokenInput } from './spoken-input.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log' | 'tasks' | 'db' | 'clock' | 'settings'>>;
-
-export interface SpokenInput {
-  words: string;
-  /** The person has been quiet for long: no more comes. */
-  final?: boolean;
-  /** The words answer this question back. */
-  asked?: SpokenAsk;
-  /** This phone can send to a chat or a task, and at a time. */
-  places?: boolean;
-  /** A wake client which can override its selected chat for an explicit Tasks order. */
-  tasksDestination?: boolean;
-  /** The phone could not make out its name in the words; they start where the take does. */
-  doubt?: boolean;
-  /** The phone knows its name by the sound, but the words, which start where the take does, hold only what was made of it. */
-  called?: boolean;
-  /** Anybody may have spoken. */
-  locked?: boolean;
-  /** Somebody still speaks: the phone did not wait for a pause to have an order read. */
-  amid?: boolean;
-  /** The person ended a take by tapping the mic, not by calling the phone. */
-  closingOnly?: boolean;
-  /** A draft a send order can take along. A Moonwalk order alone must not send it. */
-  draft?: boolean;
-}
 
 /** Of a longer dictation the model reads its start and its end: who it is for stands in one of them. */
 const START_CHARS = 300;
@@ -103,6 +78,18 @@ function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace | unde
 
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. `closing` reads whether they end in an order, once, however often they are read. */
 export async function spokenCommand(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken, closing?: AskClosing): Promise<SpokenJudged> {
+  // Check the original wake only. A second reading can drop a doubtful name or a question.
+  if (input.moonwalk !== undefined && !input.closingOnly && mentionsMoonwalk(plain(input.words))) {
+    const words = opened(input.words);
+    const keep: SpokenJudged = input.final ? { kind: 'request', text: words } : { kind: 'more' };
+    const text = moonwalkJob(words);
+    if (!input.moonwalk || !text || text.length > 4000 || input.locked || input.doubt || input.called || input.draft || input.amid || input.asked) return keep;
+    // One small question without chats, tasks or possible recipients. No guessed or rewritten job.
+    const read = await model?.({ words, moonwalk: true, final: !!input.final, places: [], now: s.clock?.now() ?? Date.now(), zone: dayZone(s) });
+    if (read?.want !== 'task' || read.sure < 0.9 || read.at !== undefined || read.done === false) return keep;
+    const browser = /\b(?:in (?:the |my )?browser|on (?:my |the )?(?:pc|computer|desktop)|im browser|auf (?:meinem |dem )?(?:pc|computer|rechner))\b/iu.test(text);
+    return { kind: 'moonwalk', text, ...(browser ? { browser: true } : {}) };
+  }
   let end: ReturnType<AskClosing> | undefined; model &&= readOnce(model);
   const all = callTargets(s, chats, running), once: AskClosing | undefined = closing && ((ask) => (end ??= closing(ask)));
   const check = (result: SpokenJudged) => {
@@ -169,6 +156,18 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     return { ...await without(own, reading), meant };
   }
   const among = input.asked && originalChoices(input.asked, all);
+  // A repeated order after “Which meeting?” is still a join, not a vote for
+  // a person in the list. Keep the question's draft and validate its identities first.
+  if ((!input.asked || among) && !tasksAtEnd(words)) {
+    const rooms = roomOrder(sent ?? words, all, running, input.asked?.action === 'join');
+    if (rooms) {
+      if (input.amid) return { kind: 'more' };
+      if (rooms === 'keep') return input.final ? { kind: 'request', text: [unsent, words].filter(Boolean).join(' ') } : { kind: 'more' };
+      if (rooms.length === 1) return act('join', rooms[0], unsent);
+      if (rooms.length || input.final) return ask('join', rooms, unsent);
+      return { kind: 'more' };
+    }
+  }
   const { bare: ordering, only: orderOnly } = orderAlone(sent ?? words, among), over = input.asked && !input.amid && !ordering && tasksAtEnd(words) ? await checkEnd() : undefined; // an order to the tasks is no answer to an open question
   const answer = input.asked && among && !orderOnly && over?.order !== 'task' && await answered(told ? { ...input, words: sent!, final: true } : input, input.asked, among, all, running, read);
   const to = answer && answer.kind === 'send' ? answer.to : undefined;
@@ -409,7 +408,7 @@ async function answered(input: SpokenInput, asked: SpokenAsk, among: CallTarget[
   const { action, text: about = '' } = asked;
   const kindOf = (target: CallTarget) => (action !== 'tell' && among.includes(target) ? action : target.room || running.has(target.id) ? 'join' : 'call');
   const done = (target: CallTarget): SpokenCommand => (action === 'tell' ? { kind: 'send', text: about, to: toOf({ ...target, kind: 'chat' }) } : act(kindOf(target), target, about));
-  const byModel = (command: SpokenCommand): SpokenCommand => (command.kind !== 'stop' && command.kind !== 'more' ? { ...command, byModel: true } : command); // the words may say more than whom: they are kept
+  const byModel = (command: SpokenCommand): SpokenCommand => (command.kind !== 'stop' && command.kind !== 'more' && command.kind !== 'moonwalk' ? { ...command, byModel: true } : command); // the words may say more than whom: they are kept
   const said = plain(input.words);
   const wordsOf = (hits: ReturnType<typeof heardNames>) => hits.flatMap((hit) => said.slice(hit.from, hit.from + hit.count));
   /** Nothing was said but `these` and the words around an answer. A no turns down what was asked, so with one of those it is the model's to read, unless who is meant comes behind it ("The second one. No." rang her) – and so is "call Thomas" where a message was asked about: it would be posted. */

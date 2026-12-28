@@ -1,9 +1,11 @@
 // Tasks → Watches and the task chat's details. Agent tasks are not the person's to-dos, so use the open tasks, not
 // myLists. A watch on a part belongs to that part, not to the whole room. Nothing to watch: no extra heading.
+// showWatches() opens them from anywhere (the line in "Who is working").
 // Owns: disclosure and controls for one watch. Never: draws a hook token from the ledger or changes the task's state.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { isFinished, isPaused, type Task, type TaskWatch, type WatchSource } from '../../shared/model/tasks.ts';
+import { navigate } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { blockedNote, can } from '../lib/session.ts';
 import { agentName } from '../lib/store.ts';
@@ -12,9 +14,21 @@ import { pushToast } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { openTask } from './jump.ts';
 import { act, attempt } from './page-actions.ts';
+import { oneColumn, watchesOpen, watchesWanted } from './page-state.ts';
 
 function watchOf(task: Task) {
   return task.assigneeKind === 'agent' && task.assigneeId && !isFinished(task.status) ? task.ledger.watch : undefined;
+}
+
+const watchTasks = (): Task[] => [...taskViews.value.values()].filter(watchOf);
+/** How many watches run now (reads the signal). */
+export const watchCount = (): number => watchTasks().length;
+/** Opens the Tasks page at its watches, unfolded. */
+export function showWatches(): void {
+  oneColumn.value = 'list';
+  watchesOpen.value = true;
+  watchesWanted.value = true;
+  navigate({ view: 'tasks' });
 }
 
 function sourceName(on: WatchSource) {
@@ -93,12 +107,19 @@ export function WatchDetail({ task, inList }: { task: Task; inList?: boolean }) 
 }
 
 export function TaskWatches() {
-  const [open, setOpen] = useState(false);
+  const open = watchesOpen.value;
+  const wanted = watchesWanted.value;
+  const head = useRef<HTMLButtonElement>(null);
   const [chosen, setChosen] = useState('');
-  const rows = [...taskViews.value.values()].filter(watchOf);
+  useEffect(() => {
+    if (!wanted) return;
+    watchesWanted.value = false;
+    head.current?.scrollIntoView({ block: 'start' });
+  }, [wanted]);
+  const rows = watchTasks();
   if (!rows.length) return null;
   return <>
-    <button type="button" class="tasks-sec toggle task-watches" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" class="tasks-sec toggle task-watches" ref={head} aria-expanded={open} onClick={() => { watchesOpen.value = !open; }}>
       <Icon name={open ? 'caret-down' : 'caret-right'} size={11} />Watches <span class="tabular">{rows.length}</span>
     </button>
     {open && <ul class="todo-rows" aria-label="Watches">{rows.map((task) => {

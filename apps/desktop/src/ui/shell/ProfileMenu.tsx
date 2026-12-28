@@ -14,14 +14,14 @@
 // the same on both (Stanislaus 23.12.2026); on the PC the row's title says the @name too.
 // 20.11.2026 (owner: "ein Drei-Punkte-Menü ... neben der Firma ... dass man da
 // austreten kann ... wie Account-Einstellung"): each company row has its ⋯ (MenuItem.more, its slot always there); it
-// opens that company's menu in the same place, like the "+": the open one's account pages, Export… and (CEO 17.12.2026)
+// opens that company's menu in the same place, like the "+": the open one's name and logo, Export… and (CEO 17.12.2026)
 // one "Delete…" (settings/company-actions.ts). Stanislaus 21.12.2026: it asks one question – only this device
 // (companies.remove: its folder here goes to the recycle bin once it has stopped, other devices keep it) or all my devices
 // (companies.leave: every PC and phone of the person deletes it, one that is off when it next connects). The phone's list
 // has the same ⋯ and question once the app can leave; the app does it ({t:'leave', id, all}). Export… writes it into a picked folder (companies.export:
 // a backup with its secrets readable); "+" › Import a company makes such a folder a new company here (companies.import).
 // Stanislaus 26.12.2026: the phone's ⋯ of the open company offers what the PC's does – name and logo (the only place to
-// change them), its account pages and Export…, which there goes into the PC's Downloads folder. The person's picture, name
+// change them) and Export…, which there goes into the PC's Downloads folder. The person's picture, name
 // and "Join another profile…" are the account view's; their preferences are on Settings' page of the device in use.
 // Owns: the bubble and menu. Never: saves a name or picture itself (settings/own-profile.tsx and CompanyFields.tsx do),
 // opens or switches a company itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
@@ -163,19 +163,16 @@ function removeHere(phone: boolean): RemoveHere | undefined {
   return entry && ((ask) => ask({ ...removeHereQuestion(entry.label, questionFor(entry)), run: () => removeFromHere(entry) }));
 }
 
-/** What a row of a company's ⋯ menu does: its name and logo, an account page of Settings, Export… or Delete…. */
+/** What a row of a company's ⋯ menu does: edit its name and logo, export it or delete it. */
 function companyAction(action: CompanyAction, does: { edit: () => void; export: () => void; remove: () => void }): void {
   if (action === 'edit') does.edit();
-  else if (action === 'profile') go.settings('team');
-  else if (action === 'devices') go.settings('devices');
-  else if (action === 'models') go.settings('models');
   else if (action === 'export') does.export();
-  else does.remove();
+  else if (action === 'delete') does.remove();
 }
 
 /** The phone's ⋯ rows: for the open company what the PC offers (no Export… for one that lives on the phone itself: there is
  *  no PC folder to write to); another can only be deleted from here, once the app can leave (its 'status' says leave:true). */
-function phoneRows(company: PhoneCompany, canEdit = false): CompanyRow[] {
+function phoneRows(company: PhoneCompany, canEdit: boolean): CompanyRow[] {
   const own = company.current && canEditOwnerSettings();
   return companyMenu({ current: company.current }, {
     canEdit: own && canEdit, canExport: own && can('companies.export') && !phonePcOwns(company.id), canDelete: nativeCan('leave'),
@@ -183,7 +180,7 @@ function phoneRows(company: PhoneCompany, canEdit = false): CompanyRow[] {
 }
 
 /** The companies this phone is paired with, each with its ⋯ where it has a row to offer. */
-function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void): MenuItem[] {
+function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void, canEdit: boolean): MenuItem[] {
   return list.map((company) => {
     const label = companyMenuName(company.name);
     return {
@@ -192,7 +189,7 @@ function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void)
       lead: <span class="profile-pair"><Badge name={label} photo={company.logo} square /><Badge name={company.person || '?'} photo={company.avatar} /></span>,
       checked: company.current,
       onSelect: () => { if (!company.current) switchCompany(company.id); },
-      ...(phoneRows(company).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
+      ...(phoneRows(company, canEdit).length ? { more: { label: `More for ${label}`, onSelect: () => more(company) } } : {}),
     };
   });
 }
@@ -264,7 +261,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   // The PC's plus is missing only where the runtime says there is no list (a test profile), not while it is read or a read failed.
   const listed = platform === 'desktop' && (companies.value.length > 0 || !companyList.loaded.value);
   const editor = useCompanyEditor(open || !!acting || !!phoneActing || !!editing);
-  const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing) : companyItems(companies.value, setActing);
+  const here = phone ? phoneItems(phoneCompanies.value, setPhoneActing, !!editor) : companyItems(companies.value, setActing);
   const elsewhere = offered ? <CompanyTiles rows={offerRows.value} close={close} /> : undefined;
   const add = phone ? () => { close(); addCompany(); } : onUsers ?? (listed ? () => { close(); setAdding(true); } : undefined);
   return (

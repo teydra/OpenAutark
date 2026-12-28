@@ -106,3 +106,6 @@
 - `main/quiet-shell.ts` - test-only: opening files/links logs instead of opening windows
 - `main/local-users-window.ts` - the one window that lists the users on this PC: own in-memory session, static page, a command channel only its own top frame may use
 - `main/local-users-controller.ts` - what that window may ask of the runtime: opaque rows per view, one write at a time, never repeated after a lost reply
+- `main/moon-window.ts` - Moonwalk shortcut, tray panel and personal job controls | opens without stealing focus after a voice start; no agent jobs
+- `main/moon-page.ts` - the input, dictation and step display for the PC Moonwalk window | sends actions only to moon-window
+- `main/float-hey.ts` - handles spoken orders from the PC wake word | starts Moonwalk directly for a clear request, keeps doubtful speech in the draft

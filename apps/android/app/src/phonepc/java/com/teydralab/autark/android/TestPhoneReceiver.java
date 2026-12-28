@@ -55,11 +55,27 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "agree": // as UseConsent stores it; any later version of the notice counts too (ConsentRule)
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
+            case "moon-line": said(no, moonLine()); return;
             case "bubble-call": said(no, bubbleCall()); return;
             case "bubble-early": early(no); return;
             case "bubble-end": said(no, bubbleEnd()); return;
             default: said(no, "failed: unknown");
         }
+    }
+
+    /** The visible phone-use pill and the centre of its ✕. Android's screen reader would close the pill. */
+    private static String moonLine() {
+        try {
+            UseService service = UseService.current();
+            Object pill = service == null ? null : own(service, "bubble").get(service);
+            if (pill == null) return "hidden";
+            android.widget.TextView line = (android.widget.TextView) own(pill, "line").get(pill);
+            android.view.View end = (android.view.View) own(pill, "close").get(pill);
+            if (line == null || !line.isShown() || end == null || !end.isShown()) return "hidden";
+            int[] at = new int[2];
+            end.getLocationOnScreen(at);
+            return (at[0] + end.getWidth() / 2) + " " + (at[1] + end.getHeight() / 2) + " " + line.getText();
+        } catch (ReflectiveOperationException error) { return "failed: " + error; }
     }
 
     /** The panel opened and its Call pressed, for the chat the bubble stands for; that chat's id. Without a chat or a bubble yet nothing is pressed. */

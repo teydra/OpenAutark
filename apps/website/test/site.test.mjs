@@ -274,6 +274,13 @@ test('iPhone page: the App Store is the main button, My ID is the way in, iOS 17
   assert.ok(!html.includes('Tailscale'));
 });
 
+test('FAQ: German has its own address, and the answer says what is English and what is not', async () => {
+  const html = (await import('../src/pages/faq.mjs')).default(rel);
+  const answer = html.match(/<div id="german"><p>([^<]+)<\/p>/)?.[1] ?? '';
+  assert.match(answer, /The app itself, with its menus and buttons, is in English\./);
+  assert.match(answer, /can work and answer in German/);
+});
+
 test('download page and FAQ: the iPhone app comes from the App Store, no web app, no Wi-Fi or Tailscale', async () => {
   const html = download(rel);
   assert.ok(html.includes(`href="${stores.apple}"`) && !/Home Screen|web app/.test(html), 'the short iPhone line');

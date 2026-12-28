@@ -352,3 +352,66 @@ test('a line that went out directly is empty and stays empty; its refused rows w
   assert.deepEqual([again.line.text.peek(), await texts(again)], ['', ['Two']]);
   again.crash();
 });
+
+test('three visits, three drafts under a fresh field; delete one and a picture, restart, send just one', async (t) => {
+  const server = pc(), here = side(server);
+  here.online(false);
+  await here.sync.begin();
+  for (const text of ['A', 'B', 'C']) {
+    here.field.text.value = text;
+    if (text === 'A') here.field.files.value = [rec('a'), rec('b')];
+    await here.sync.settle();
+    here.sync.opened();
+    assert.equal(here.field.text.peek(), '');
+    assert.equal(here.row(), text);
+  }
+  const [a, b] = await here.entries();
+  assert.ok(a && b);
+  assert.deepEqual([a.text, b.text], ['A', 'B']);
+  await here.sync.remove(b.id);
+  await here.sync.removeFile(a.id, 'a');
+  await here.sync.settle();
+  here.crash();
+  const next = side(server, here.kv);
+  next.online(false);
+  await next.sync.begin();
+  assert.deepEqual([next.field.text.peek(), next.row(), await texts(next)], ['', 'C', ['A']]);
+  assert.deepEqual((await next.entries())[0]?.attachments.map((file) => file.fileId), ['b']);
+  const calls: string[] = [];
+  t.mock.method(rpc, 'call', async (_: string, params: any) => {
+    calls.push(params.text);
+    return { tasks: [], failed: [] };
+  });
+  next.sync.editAside('C2');
+  await next.sync.sendAside({ files: [] });
+  next.online(true);
+  await typed();
+  assert.deepEqual([calls, await texts(next), next.row()], [['C2'], ['A'], undefined]);
+  next.crash();
+});
+
+test('a legacy joined line is a single draft, never input; X clears both sides even after restart', async () => {
+  const server = pc(), pcPage = side(server);
+  await pcPage.sync.begin();
+  pcPage.type('First idea\nSecond idea\nFirst idea');
+  pcPage.add('a');
+  await typed();
+  const phone = side(server);
+  await phone.sync.begin();
+  assert.equal(phone.field.text.peek(), '');
+  assert.equal(phone.row(), server.line.text);
+  phone.online(false);
+  phone.bubble.listens = true;
+  phone.sync.removeAside();
+  await phone.sync.settle();
+  assert.ok(phone.bubble.dropped.some((what) => what.text && what.files?.includes('a')));
+  phone.crash();
+  const again = side(server, phone.kv);
+  await again.sync.begin();
+  await typed();
+  for (const device of [again, pcPage]) {
+    assert.deepEqual([device.field.text.peek(), device.row(), device.files(), await texts(device)], ['', undefined, [], []]);
+    device.crash();
+  }
+  assert.equal(server.line.text, '');
+});

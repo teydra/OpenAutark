@@ -81,6 +81,11 @@ export class Feed {
     return this.db.all<{ kind: string }>('SELECT DISTINCT kind FROM feed').map((row) => row.kind);
   }
 
+  /** Evidence of a past scan on a PC from before progress was recorded. */
+  fromStart(kind: string, by: string): boolean {
+    return this.db.get('SELECT 1 FROM feed WHERE kind = ? AND (l = 0 OR by <> ?) LIMIT 1', [kind, by]) !== undefined;
+  }
+
   /** The logical time of the next local change. */
   clock(): number {
     return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
@@ -139,9 +144,12 @@ export class Feed {
   }
 
   /** A local change of a thing that is no table row: noted when its hash or removal differs from its line (`own`: with a version of its own count, Kind.since). */
-  touch(kind: string, id: string, change: { gone: boolean; h: string; by: string }, own?: (old: Entry | undefined) => Pick<Version, 'l' | 'at' | 'by'>): boolean {
+  touch(kind: string, id: string, change: { gone: boolean; h: string; by: string; wasHere?: boolean; confirm?: boolean }, own?: (old: Entry | undefined) => Pick<Version, 'l' | 'at' | 'by'>): boolean {
     const old = this.get(kind, id);
-    if (old ? old.h === change.h && old.gone === change.gone : change.gone) return false;
+    if (old && change.confirm) {
+      // A late watcher names a first save. Promote only this PC's own, still matching baseline.
+      if (old.l !== 0 || old.by !== change.by || old.gone || old.h !== change.h) return false;
+    } else if (old ? old.h === change.h && old.gone === change.gone : change.gone && !change.wasHere) return false;
     this.put(kind, id, { l: this.clock(), at: this.now(), ...change, ...own?.(old) });
     return true;
   }

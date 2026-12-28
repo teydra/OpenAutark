@@ -159,8 +159,16 @@ public final class PersonPage {
         shown();
     }
 
+    /** The page that is open has said its first word (NativePort.heard). Until then it may have missed its port, and gets another one. */
+    public void answered() {
+        hears = open;
+        shown();
+    }
+
+    private Open hears;
+
     private void shown() {
-        if (!shows || open == null) return;
+        if (!shows || open == null || hears != open) return;
         shows = false;
         open.send(Json.map("t", "myId.show"));
     }

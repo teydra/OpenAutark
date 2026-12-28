@@ -507,14 +507,14 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
   });
 
   const OWNER = ['devices.elsewhere', 'devices.list', 'devices.revoke', 'files.upload', 'files.uploadChunk', 'profiles.save', 'remote.state', 'settings.update', 'usage.list'];
-  const phoneFixture = ({ devices, methods, plans, name = 'Test Person', list = 3, offers, older }) => {
+  const phoneFixture = ({ devices, methods, plans, name = 'Test Person', list = 3, offers, older, leave = true }) => {
     const { portrait, logo, app, fixture } = window;
     app.session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: methods };
     app.settings.value = { profile: { name, company: 'Harbor Lab' } };
     app.usage.value = plans;
     fixture.devices = devices;
     const me = portrait('#cfe3dc', '#2f5d50', '#5b3a26');
-    window.toPage({ t: 'status', connected: true, leave: true, ...(older ? {} : { offers: true }) });
+    window.toPage({ t: 'status', connected: true, ...(leave ? { leave: true } : {}), ...(older ? {} : { offers: true }) });
     if (offers) window.toPage({ t: 'offers', list: offers.map(({ paint, ...row }) => ({ ...row, ...(paint ? { icon: logo(...paint) } : {}) })) });
     window.toPage({ t: 'companies', list: [
       { id: 'harbor', name: 'Harbor Lab', current: true, person: name, avatar: me, logo: logo('#23303f', '#ffd27a') },
@@ -645,6 +645,13 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
+  const checkCompanyMenu = async (page, labels) => {
+    const menu = page.getByRole('menu', { name: 'Harbor Lab', exact: true });
+    const rows = menu.getByRole('menuitem');
+    assert.equal(await rows.count(), labels.length);
+    for (const label of labels) assert.equal(await rows.getByText(label, { exact: true }).count(), 1, label);
+  };
+
   // The open company's ⋯ is where its name and logo are changed and where it is exported, on the phone as on the PC
   // (Stanislaus 27.12.2026). The picture is taken before the rows are asked for.
   await t.test('the phone: the open company’s ⋯ renames it and changes its logo, and exports it onto the PC', async () => {
@@ -653,6 +660,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await open();
     await button('More for Harbor Lab').click();
     await row(/Delete…/).waitFor({ timeout: 5000 });
+    await row(/Name and logo…/).waitFor({ timeout: 5000 });
+    await checkCompanyMenu(page, ['Name and logo…', 'Export…', 'Delete…']);
     await shoot('phone-company-menu');
     await row(/Name and logo…/).click({ timeout: 5000 });
     const panel = page.getByRole('dialog', { name: 'Company', exact: true });
@@ -677,6 +686,15 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await question.getByRole('button', { name: 'Export', exact: true }).click();
     await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'companies.export'), undefined, { timeout: 5000 });
     assert.deepEqual(await calls('companies.export'), [{ method: 'companies.export', params: {} }], 'the open company, into the PC’s own folder');
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the phone: without export or leave, the owner can still open the edit-only company menu', async () => {
+    const { page, errors, button, open } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans, leave: false });
+    await open();
+    await button('More for Harbor Lab').click({ timeout: 5000 });
+    await page.getByRole('menuitem', { name: /Name and logo…/ }).waitFor({ timeout: 5000 });
+    await checkCompanyMenu(page, ['Name and logo…']);
     assert.deepEqual(errors, [], 'no page errors');
   });
 
@@ -705,6 +723,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     await open();
     await button('More for Harbor Lab').click();
     await page.getByRole('menuitem', { name: /Delete…/ }).waitFor({ timeout: 5000 });
+    await page.getByRole('menuitem', { name: /Name and logo…/ }).waitFor({ timeout: 5000 });
+    await checkCompanyMenu(page, ['Name and logo…', 'Export…', 'Delete…']);
     await shoot('pc-company-menu');
     await page.getByRole('menuitem', { name: /Name and logo…/ }).click({ timeout: 5000 });
     const panel = page.getByRole('dialog', { name: 'Company', exact: true });

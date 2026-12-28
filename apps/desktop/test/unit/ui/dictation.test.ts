@@ -413,6 +413,18 @@ test('the compact file holds the voiced pieces only; a take whose file nobody as
   } finally { page.restore(); }
 });
 
+test('a lost transcription answer while the link still looks open holds the author’s recording instead of racing reconnect', async () => {
+  const t = setup({ transcribeError: new Error('answer lost') });
+  await t.dictation.start(undefined, { author: 'writer', owner: 'chat-1' });
+  t.say(1_500);
+  t.loseConnection();
+  const error = await t.dictation.finish().catch((caught: unknown) => caught);
+  assert.ok(error instanceof TakeNotTranscribed);
+  assert.equal(t.uploads.length, 1, 'no second upload on the failing link');
+  assert.deepEqual(error.kept.map((piece) => piece.held?.key), ['k1']);
+  assert.deepEqual(t.held, [t.uploads[0].name + '|chat-1']);
+});
+
 test('with the link down the pieces are held in the page (for the draft); a discarded take drops them', async () => {
   const t = setup({ offline: true });
   await t.dictation.start(undefined, { owner: 'chat-1' });

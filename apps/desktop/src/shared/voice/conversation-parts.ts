@@ -12,6 +12,7 @@ import { callDevices, callHolder, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { AUDIENCE_CHANGED } from '../model/room-visibility.ts';
 import { samePhone } from '../model/same-phone.ts';
+import { redactText } from '../secrets/redact-text.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** One voice keeps its original target across captures, uploads and reconnects. */
@@ -55,7 +56,7 @@ export interface VoiceSessionsDeps {
   /** The microphone's view (null: no chat talks), why a chat ended, and every talking chat. */
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   /** Read `text` aloud, then call spokenDone(micId). */
-  speak(micId: string, text: string): void;
+  speak(micId: string, text: string, guest?: () => GuestLine | undefined): void;
   /** Stop reading now. */
   silence(): void;
   newId(): string;
@@ -107,7 +108,38 @@ export interface TalkingChat extends VoiceSource {
 }
 
 /** A reply waiting to be read: its chat, its words and the speaker's name when it changed. */
-export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string }
+export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string; guest?: GuestLine }
+
+/** Local proof of the audience, and only the spoken words (never the local speaker or chat prefix). */
+export interface GuestLine { conversationId: string; chatRef: string; roomPublished?: string; callId: string; agentId: string; row: string; text: string }
+
+/** Capture at enqueue. Ordinary replies can be read locally, but are not addressed to the call. */
+export function guestLine(chat: TalkingChat, message: Message, text: string): GuestLine | undefined {
+  const { conversationId, chatRef, roomPublished, callId } = chat;
+  const { call, secrets, level } = message.meta;
+  if (chat.starting || !chatRef || !callId || !message.id || message.conversationId !== conversationId
+    || (message.meta.chatRef !== undefined && message.meta.chatRef !== chatRef)
+    || message.authorKind !== 'agent' || !message.authorId || message.kind !== 'text' || message.state !== 'final'
+    || message.silent !== false || level === 'quiet' || call?.id !== callId || call.participant !== 'agent:' + message.authorId
+    || call.spoken || call.voice || call.relay || secrets?.length || /secret:\/\//i.test(message.body)
+    || redactText(message.body) !== message.body || redactText(text) !== text) return;
+  return { conversationId, chatRef, roomPublished, callId, agentId: message.authorId, row: message.id, text };
+}
+
+/** A later update can withdraw a line from either queue, never turn a local reply into guest speech. */
+export function withdrawn(reading: Reading | null, message: Message): boolean {
+  const line = reading?.guest;
+  if (!reading || !line || line.row !== message.id || line.conversationId !== message.conversationId) return false;
+  const updated = guestLine(reading.chat, message, speakable(message.body));
+  return !updated || line.callId !== updated.callId || line.agentId !== updated.agentId || line.text !== updated.text;
+}
+
+/** The device has its own queue. Check again when this exact reading actually reaches the voice. */
+export function guestAtPlayback(reading: Reading, current: Reading | null, deps: VoiceSessionsDeps): GuestLine | undefined {
+  const { chat, guest } = reading;
+  if (guest && current === reading && chat.callId === guest.callId
+    && !otherReads(chat) && !deps.voicedElsewhere?.(guest.conversationId)) return guest;
+}
 
 /** A reading as it is said: another chat's title and a new speaker's name in front (`chats`: the listening one first). */
 export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): string {

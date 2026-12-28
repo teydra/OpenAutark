@@ -19,7 +19,7 @@ const FRAME = {
   './views.ts': `import { h } from 'preact';
     const TITLES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' }; // the longest real title
     export const phoneView = (at) => ({ key: at.view, pushed: false, title: TITLES[at.view] ?? 'Chats', back: at.view === 'settings' ? 'tasks' : undefined,
-      header: at.view === 'calls' ? () => ({ cells: [{ id: 'own', icon: 'phone', label: 'Own action', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
+      header: at.view === 'calls' && !window.realCells ? () => ({ cells: [{ id: 'own', icon: 'phone', label: 'Own action', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
@@ -57,11 +57,13 @@ test('the phone top row: the plan icon and the Settings gear', { timeout: 300_00
       import { isMobile } from './src/ui/lib/platform.ts';
       import { navigate, route } from './src/ui/lib/router.ts';
       import { closeBackLayer } from './src/ui/lib/back-layers.ts';
+      import { bubbleState } from './src/ui/pwa/bubble-handle.tsx';
       import { rpc } from './src/ui/lib/rpc.ts';
       import { session } from './src/ui/lib/session.ts';
       import { settings, usage } from './src/ui/lib/store.ts';
       rpc.call = async (method) => (method === 'usage.list' ? usage.value : { ok: true });
       rpc.on = () => () => {};
+      window.bubble = () => { bubbleState.value = { available: true, out: false }; }; // what the app says once it has phone use
       window.back = closeBackLayer; // what the phone's Back does first
       window.show = (plans) => {
         session.value = { kind: 'device', secure: true, device: 'ph-1', allowedMethods: ['usage.list'] };
@@ -366,6 +368,38 @@ test('the phone top row: the plan icon and the Settings gear', { timeout: 300_00
       await shoot(`meetings-${width}`);
       await fits(page, width);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'the title is not cut');
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  // The row as it is on a phone with phone use: the bubble's icon in front and six cells behind (28.12.2026: "Meeti…").
+  // The font here is wider than a phone's: a title that does not fit in it needs the room it takes in Roboto, Android's font.
+  const ROBOTO = { chats: 2.6, calls: 4.25 }; // in font sizes
+  for (const width of [412, 384, 360]) {
+    await t.test(`the bubble's icon in front: every title is whole at ${width}px and has one size in every tab`, async () => {
+      const { page, errors, shoot } = await start(PLANS, width);
+      await page.evaluate(() => { window.realCells = true; window.hasPane = true; window.bubble(); });
+      const title = page.locator('.mobile-top .frame-header-text');
+      const sizes = [];
+      for (const view of ['chats', 'calls']) {
+        await page.evaluate((to) => window.go(to), view);
+        await page.waitForFunction((want) => document.querySelector('.mobile-top .frame-header-title')?.textContent === want, NAMES[view]);
+        await page.locator('.mobile-top [data-cell=bubble] button').waitFor();
+        await page.getByRole('button', { name: /^Plans:/ }).waitFor();
+        assert.equal(await page.locator('.mobile-top .frame-header-end > .frame-header-cell').count(), 6);
+        await shoot(`bubble-${view}-${width}`);
+        await fits(page, width);
+        const room = await title.evaluate((one) => {
+          const words = document.createRange();
+          words.selectNodeContents(one);
+          return { words: words.getBoundingClientRect().width, box: one.getBoundingClientRect().width };
+        });
+        t.diagnostic(`${view} at ${width}px: ${JSON.stringify(room)}`);
+        const size = await title.evaluate((one) => parseFloat(getComputedStyle(one).fontSize));
+        assert.ok(room.words <= room.box + 1 || room.box >= size * ROBOTO[view], `${view}: the title has its room: ${JSON.stringify({ ...room, size })}`);
+        sizes.push(size);
+      }
+      assert.equal(sizes[0], sizes[1], 'no title changes its size between tabs');
       assert.deepEqual(errors, []);
     });
   }

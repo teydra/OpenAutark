@@ -22,7 +22,7 @@ import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket' };
 
 /** One engine as Auto would try it: the offer shown, and the account and model it runs on (`models`: all it may try, `model` first – realtime/newest.ts; `last`: a newer one opened, and this is the one to go back to when it stays mute). */
-export interface EngineCandidate { offer: VoiceEngineOffer; account?: Account; model: string; models?: string[]; last?: string }
+export interface EngineCandidate { apiVideo?: true; offer: VoiceEngineOffer; account?: Account; model: string; models?: string[]; last?: string }
 
 export interface ChoiceInput {
   accounts: Account[];
@@ -30,6 +30,7 @@ export interface ChoiceInput {
   realtime: 'auto' | 'off';
   /** settings.voice.engine (the person's one choice; unset: none yet). */
   pick?: VoiceEngineId;
+  apiVideo?: boolean;
   /** The socket engine the Voice use routes to now (setup.ts realtimeChoice – already inside the cost lock), if any. */
   socket?: RealtimeChoice;
   /** The model ids an OpenAI account lists: gpt-live takes the newest GPT-Live among them. */
@@ -108,8 +109,9 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const off = input.realtime !== 'auto' ? REALTIME_OFF_WHY : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && accountUsable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
-  const lives = billable ? modelsToTry(input.listed?.(billable) ?? [], 'openai-live', GPT_LIVE_MODEL) : [GPT_LIVE_MODEL];
-  out.push({ account: billable ?? openai[0], model: lives[0], ...(lives.length > 1 ? { models: lives } : {}), offer: { id: 'gpt-live', model: lives[0], label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', ...priced('gpt-live', lives[0], GPT_LIVE_USD_PER_MIN),
+  const video = input.apiVideo && input.pick === 'gpt-live' && !off && !!billable;
+  const lives = billable && !video ? modelsToTry(input.listed?.(billable) ?? [], 'openai-live', GPT_LIVE_MODEL) : [GPT_LIVE_MODEL];
+  out.push({ ...(video ? { apiVideo: true as const } : {}), account: billable ?? openai[0], model: lives[0], ...(lives.length > 1 ? { models: lives } : {}), offer: { id: 'gpt-live', model: lives[0], label: video ? 'GPT-Live · API key · $0.05 audio / $0.07 video per min' : `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', ...(!video && priced('gpt-live', lives[0], GPT_LIVE_USD_PER_MIN)),
     available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}), ...(off ? { off: true as const } : {}) } });
 
   const socket = input.socket;

@@ -106,6 +106,9 @@ export interface VoiceApi {
   localModels(): LocalSpeechModels;
   /** One short WAV read by this PC's own speech model, never a service; nothing is stored. */
   hearLocal(bytes: Uint8Array): Promise<string>;
+  /** A consenting room speaker's short WAV: included transcription only, never a stored file. */
+  canHearRoom?(): boolean;
+  hearRoom?(bytes: Uint8Array, signal: AbortSignal): Promise<string>;
   pullLocal(id: string): Promise<{ ok: true }>;
 }
 

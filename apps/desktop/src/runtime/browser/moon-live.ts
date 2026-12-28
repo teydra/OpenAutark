@@ -1,7 +1,8 @@
-// The Moonwalk jobs that run on this PC right now, an agent's and the person's, as the person sees them ('moonwalk.state'),
-// and the way to stop each. The person's own job stays with its answer until they close it or start the next one.
-// Owns: that list, its events and the stop signals. Never: runs a job (moon-work.ts), or keeps an agent's order or answer.
+// The Moonwalk jobs that this PC runs right now, in a browser or on a phone, an agent's and the person's, as the person sees
+// them ('moonwalk.state'), and the way to stop each. The person's own job stays with its answer until they close it or start the next one.
+// Owns: that list, its events and the stop signals. Never: runs a job (moonwalk/work.ts), or keeps an agent's order or answer.
 
+import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonwalkEnd, MoonwalkJob, MoonwalkState } from '../../shared/model/moonwalk.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -20,6 +21,8 @@ export interface MoonHandle {
   readonly signal: AbortSignal;
   step(text: string): void;
   tab(id: string): void;
+  /** The name of the phone, once it is known: no job waits for it. */
+  phone(name: string): void;
   /** The job is over. The person's own keeps its end; an agent's leaves the list, the agent tells what came of it. */
   end(end?: MoonwalkEnd): void;
 }
@@ -47,10 +50,11 @@ export class MoonLive {
     return [...this.entries.values()].find(({ job }) => !job.agentId && !job.end)?.job;
   }
 
-  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'step'>): MoonHandle {
+  begin(start: Pick<MoonwalkJob, 'agentId' | 'agent' | 'job' | 'tab' | 'phone' | 'device' | 'run' | 'step'>): MoonHandle {
     if (!start.agentId) this.dropEnded();
     this.count += 1;
-    const id = `moon-${this.count}`;
+    // The phone keeps a tapped ✕ across runtime restarts. Never reuse that job's name.
+    const id = start.device ? randomUUID() : `moon-${this.count}`;
     const entry: Entry = { job: { ...start, id, startedAt: this.deps.now() }, stop: new AbortController() };
     this.entries.set(id, entry);
     this.emitNow();
@@ -66,6 +70,11 @@ export class MoonLive {
       tab: (tab) => {
         if (!running() || entry.job.tab === tab) return;
         entry.job.tab = tab;
+        this.schedule();
+      },
+      phone: (name) => {
+        if (!running() || !name || entry.job.phone === name) return;
+        entry.job.phone = name;
         this.schedule();
       },
       end: (end) => {

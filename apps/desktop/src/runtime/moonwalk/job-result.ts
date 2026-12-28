@@ -60,6 +60,9 @@ export interface MoonResult extends MoonEnd {
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
+/** What a result asks of the agent before its own press. Where the screen comes along with the report, that one is meant. */
+export const FRESH_LOOK = 'Take a fresh snapshot';
+
 const TITLE: Record<MoonEndKind, string> = {
   answer: 'ANSWER (no final action confirmed)', pressed: 'PRESSED ONCE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
 };
@@ -67,17 +70,18 @@ const TITLE: Record<MoonEndKind, string> = {
 /** One piece stays on one line, so no words of a page or of the worker can stand there as a line of the program. */
 const flat = (line: string): string => line.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ');
 
-/** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
-export function report(r: MoonResult): string {
+/** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. `below`: the screen as it is now follows the report. */
+export function report(r: MoonResult, on: 'tab' | 'phone' = 'tab', below = false): string {
+  const page = on === 'tab' ? 'page' : 'phone';
   const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
-    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
+    r.end === 'answer' ? `${TITLE.answer}: check the ${below ? 'screen below' : on} before acting on any claim of success.` : `${TITLE[r.end]}: ${below ? r.answer.replaceAll(FRESH_LOOK, 'Look at the screen below') : r.answer}`,
     claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
     r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
-    r.said?.length ? `The page then said: ${r.said.map(quote).join(' / ')}` : '',
+    r.said?.length ? `The ${page} then said: ${r.said.map(quote).join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
     r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${quote(x.name)} (${x.why})`).join('; ')}` : '',
     r.unused ? `${quote(r.unused)} was not pressed: the job ended before it.` : '',
-    `The tab stands at ${r.url}`,
+    on === 'tab' ? `The tab stands at ${r.url}` : `The phone shows ${(r.title || r.url).replace(/^PAGE /, '')}`,
   ].filter(Boolean).map(flat).join('\n');
 }

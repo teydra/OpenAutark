@@ -4,7 +4,7 @@
 //   * types a job: the strip says what is done right now and for how long, with Stop; with the pane closed the status line
 //     says it; at the end the answer stands there with the words of the page;
 //   * stops a job, and speaks one into the same field;
-//   * sets how long a job may take and its pace under Settings > Models, and both stay after a reload;
+//   * sets how long a job may take and its pace under Settings > Moonwalk, and both stay after a reload;
 //   * does the same on the phone: the owner's paired phone opens the PC's pane, starts a job there and reads the answer.
 // Owns: these checks and their pictures. Never: a real model, account or site, or how well a model works a page (test/e2e/browser-moonwalk*).
 // Run: npm run build && node --test test/ui/moonwalk-people-window.test.mjs   SCREENSHOTS=<dir> keeps the pictures.
@@ -264,7 +264,7 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
 
   // ---- 5. its settings ----
   const openSettings = async () => {
-    await win.evaluate(() => { location.hash = '#/settings/models'; });
+    await win.evaluate(() => { location.hash = '#/settings/moonwalk'; });
     await win.locator('#settings-moonwalk').waitFor();
     await win.locator('#settings-moonwalk').scrollIntoViewIfNeeded();
   };
@@ -325,10 +325,24 @@ test('a person gives Moonwalk a job on the PC and on the phone, sees its step, s
   await until('the answer on the phone', async () => (await phoneEnd.locator('.moon-end-text').textContent().catch(() => '')) === ANSWER, 60_000);
   await fits(phoneMoon, 'an answer on the phone');
   await phoneShot('24-phone-answer');
-  await phone.evaluate(() => { location.hash = '#/settings/models'; });
+  await phone.setViewportSize({ width: 360, height: 800 });
+  await phone.evaluate(() => {
+    // The full Android app identifies itself and sends the state of this phone through its port.
+    Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' AutarkAndroid/1' });
+    const port = new MessageChannel();
+    window.postMessage('autark-port', location.origin, [port.port1]);
+    port.port2.postMessage(JSON.stringify({ t: 'agentsHere', on: true, screen: 'off' }));
+    location.hash = '#/settings/moonwalk';
+  });
   const phoneGroup = phone.locator('#settings-moonwalk');
   await phoneGroup.waitFor();
   await phoneGroup.scrollIntoViewIfNeeded();
+  await phone.getByText('Phone use is off', { exact: true }).waitFor();
   await phoneShot('25-phone-settings');
+  for (const theme of ['light', 'dark']) {
+    await phone.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await phone.waitForTimeout(300);
+    await phone.screenshot({ path: path.join(process.env.MOON_PICTURES || shots, 'settings-360-' + theme + '.png') });
+  }
   assert.deepEqual(errors, [], 'neither the window nor the phone made errors');
 });

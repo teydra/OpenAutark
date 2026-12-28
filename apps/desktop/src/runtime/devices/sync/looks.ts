@@ -36,6 +36,9 @@ export class FileClock {
     if (this.pages.length > 4096) this.pages.splice(0, 2048); // even if the scan never ends; older saves use the baseline
   }
 
+  /** While the first scan is unfinished, its named saves can outlive this process. */
+  get advances(): ReadonlyArray<{ at: number; next: number }> { return this.pages; }
+
   forSave(at?: number): number {
     if (at === undefined) return this.next; // no time on disk for a removal
     return this.pages.findLast((page) => page.at < at)?.next ?? this.next;

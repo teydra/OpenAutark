@@ -27,6 +27,18 @@ final class SpokenRead {
     static Object said(Pc pc, Map<String, Object> params) throws Unknown, InterruptedException {
         try { return pc.ask(params); }
         catch (Unknown older) {
+            if (params.remove("moonwalk") != null) {
+                Object read = said(pc, params);
+                // Older PCs send an implicit Moonwalk note to Tasks. Keep it instead of sending it behind the person's back.
+                if (read instanceof Map) {
+                    Map<?, ?> result = (Map<?, ?>) read;
+                    if ("note".equals(result.get("kind")) && Boolean.TRUE.equals(result.get("tasks"))
+                            && String.valueOf(result.get("text")).matches("(?isu).*\\b(moon|mun|muhn|mond)\\W*(walk|work|wok|werk|wolk)s?\\b.*")) {
+                        return Json.map("kind", "request", "text", params.get("words"), "updateMoonwalk", true);
+                    }
+                }
+                return read;
+            }
             // A PC just before Tasks knows all the other fields, including "amid". Keep their safeguards.
             if (params.remove("tasksDestination") != null) return said(pc, params);
             boolean called = params.remove("called") != null, amid = params.remove("amid") != null;

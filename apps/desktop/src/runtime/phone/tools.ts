@@ -35,6 +35,7 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
+import { moonTool } from './moon-tool.ts';
 import { OWN_APP, SHORTCUTS_SINCE, SHOW_SINCE } from './old-app.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
@@ -44,6 +45,7 @@ import type { ScriptPhone } from './script.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { phoneShortcuts } from './shortcuts.ts';
+import { DUMP_FORMAT } from './uiautomator.ts';
 import { AWAY, AWAY_PAGE, AWAY_UNSURE } from './iphone-entries.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
@@ -149,7 +151,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const prompt = sample?.biometric && !sample.locked ? PROMPT_LINE : undefined;
       const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble)).catch((error) => { if (prompt) return undefined; throw error; });
       if (!tree) return text(`${prompt} Its elements cannot be read.`);
-      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
+      const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : howItIs(sample)}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. ${DUMP_FORMAT}`;
       return text(`${prompt ? `${prompt}\n` : ''}${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
@@ -253,7 +255,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const open = defineTool<{ url?: string; package?: string; app?: string; shortcut?: string; screen?: 'main'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. The app goes by the name under its icon or by its package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link, an installed app or an entry of phone.shortcuts on the phone. For a job in an app use phone.moonwalk with app. Here use the icon name or package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -381,6 +383,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     scriptTool(adb),
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[...connectTools(adb), screenshot, uiTree, act, moonTool(adb), tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, shortcuts.tool, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

@@ -372,9 +372,7 @@ function awaitProbe(): void {
 /** Pull-down (pwa/pull-refresh.ts): the health entry, and everything reloads. */
 export function refresh(): void { health(true); }
 
-function emitLocal(name: string): void {
-  for (const fn of [...listeners.of(name), ...pageListeners.of(name)]) fn(undefined);
-}
+function emitLocal(name: string): void { for (const fn of [...listeners.of(name), ...pageListeners.of(name)]) fn(undefined); }
 
 function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<ResultOf<M>> { return ask(method, params); } // a time limit behind the params (shared/voice/conversation.ts) says nothing here
 function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true): Promise<ResultOf<M>> {
@@ -383,9 +381,10 @@ function ask<M extends MethodName>(method: M, params?: ParamsOf<M>, page?: true)
   const id = nextId++;
   const request: RpcRequest = { id, method, ...(params === undefined ? {} : { params }), ...(page ? { page } : {}) };
   return new Promise<ResultOf<M>>((resolve, reject) => {
-    // Never replay a bound write on a different link: queued requests precede its session.info. Nor a press of My ID on a new port.
+    // Never replay a bound write on a different link: queued requests precede its session.info. Nor speech on a new link or a press of My ID on a new port.
     if ((params && typeof params === 'object' && 'chatRef' in params
       && (!transport || status.value !== 'open' || !sessionConfirmed() || !session.peek()?.chatRefs))
+      || (method === 'calls.roomSpeech' && (params as { action?: string })?.action === 'turn' && (!transport || status.peek() !== 'open'))
       || (desktopPort && liveChoice(method) && (!desktopPort.peek() || !transport || status.peek() !== 'open'))) {
       return reject(new RpcError({ code: 'unavailable', message: NOT_SENT }));
     }

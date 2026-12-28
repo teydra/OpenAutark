@@ -15,6 +15,8 @@ import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/ty
 import { address } from '../moonwalk/words.ts';
 import type { MoonGate } from './moon-gate.ts';
 
+/** How the name of an app travels in the place of an address (runtime/phone/moon-run.ts). */
+export const APP = 'app:';
 /** So long the look that came with settle or go stands for the next one, when nothing was asked of the tab since. */
 const SAME_LOOK_MS = 200;
 const OVER = 'this Moonwalk job is over';
@@ -33,6 +35,8 @@ export interface MoonPageOptions {
   /** Why an address stays closed here, whether it is the start, typed or behind a link. */
   refuse?: (address: string) => string | undefined;
   now?: () => number;
+  /** A phone: what is opened by its name is an app. */
+  apps?: boolean;
 }
 
 export class MoonTabPage implements MoonPage {
@@ -53,7 +57,9 @@ export class MoonTabPage implements MoonPage {
   how: Record<number, string> = {};
   to: Record<number, string> = {};
   enter: Record<number, unknown> = {};
+  floors: Record<number, 'final' | 'money' | null> = {};
   files: Record<string, string> = {};
+  readonly apps: boolean;
 
   private readonly run: MoonRun;
   private readonly options: MoonPageOptions;
@@ -70,6 +76,7 @@ export class MoonTabPage implements MoonPage {
   constructor(run: MoonRun, options: MoonPageOptions = {}) {
     this.run = run;
     this.options = options;
+    this.apps = options.apps === true;
     this.now = options.now ?? (() => performance.now());
   }
 
@@ -81,7 +88,9 @@ export class MoonTabPage implements MoonPage {
       const { signal } = this.options;
       signal?.throwIfAborted();
       signal?.addEventListener('abort', this.stop, { once: true });
-      await this.look();
+      const first = await this.fresh();
+      this.take(first);
+      if (this.apps) this.next = first; // on a phone each look is a way of its own: the loop's first one, right after this, takes it again
     } catch (error) {
       await this.close();
       throw error;
@@ -91,10 +100,18 @@ export class MoonTabPage implements MoonPage {
 
   async look(): Promise<MoonLook> {
     const kept = this.next && this.now() - this.next.at <= SAME_LOOK_MS ? this.next : null;
-    const view = kept ? kept.view : (await this.call({ op: 'look' })).view;
-    this.seenAt = kept ? kept.at : this.now();
-    this.next = null;
+    return this.take(kept ?? await this.fresh());
+  }
+
+  private async fresh(): Promise<{ view: MoonView; at: number }> {
+    const { view } = await this.call({ op: 'look' });
     if (!view) throw new Error('the tab gave no look');
+    return { view, at: this.now() };
+  }
+
+  private take({ view, at }: { view: MoonView; at: number }): MoonLook {
+    this.seenAt = at;
+    this.next = null;
     this.fill(view);
     return { head: view.head, lines: view.lines, url: view.url };
   }
@@ -161,6 +178,7 @@ export class MoonTabPage implements MoonPage {
   private step(command: MoonCommand): MoonStep | string {
     const given = Object.fromEntries(Object.entries(command).filter(([key, value]) => key !== 'submit' && value !== undefined)) as unknown as MoonStep;
     const text = command.text ?? '';
+    if (command.do === 'address' && this.apps) return { ...given, whole: APP + text.trim() };
     if (command.do === 'address') {
       const whole = command.whole ?? address(text, this.raw);
       return whole ? { ...given, whole } : `"${text.trim()}" is no web address`;
@@ -214,6 +232,7 @@ export class MoonTabPage implements MoonPage {
     this.how = by((thing) => thing.how);
     this.to = by((thing) => thing.to);
     this.enter = by((thing) => thing.enter);
+    this.floors = by((thing) => thing.floor ?? null);
     this.focus = view.focus;
     this.raw = view.raw;
     this.url = view.url;

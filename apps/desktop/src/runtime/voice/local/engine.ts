@@ -104,13 +104,15 @@ export class LocalSpeechEngine {
   check(): void { this.addon(); }
 
   /** Text, segments and words of a recording (`language`: one of the model's languages). */
-  async transcribe(model: LocalSpeechModel, audio: MonoAudio, language: string): Promise<LocalHeard> {
+  async transcribe(model: LocalSpeechModel, audio: MonoAudio, language: string, signal?: AbortSignal): Promise<LocalHeard> {
     const samples = audio.sampleRate === RATE ? audio.samples : resample(audio.samples, audio.sampleRate, RATE);
     if (model.purpose !== 'stt') throw new WorkforceError('bad_request', `${model.label} is no speech-to-text model.`);
     if (samples.length < RATE / 10) return { text: '', segments: [], words: [] };
     const parts = await this.utterances(samples, model);
+    signal?.throwIfAborted();
     if (!parts.length) return { text: '', segments: [], words: [] };
     return this.use(model, async (resident) => {
+      signal?.throwIfAborted(); // a queued room turn may have lost consent while the model loaded
       const recognizer = resident.value as SherpaRecognizer;
       const segments: HeardSegment[] = [];
       const words: HeardWord[] = [];
@@ -130,7 +132,7 @@ export class LocalSpeechEngine {
         // Review fix (B-058): a native failure (onnxruntime out of memory, a broken model) is a model that could not
         // hear the take – user-safe and 'unavailable', so the caller falls back – never a raw internal error.
         if (error instanceof WorkforceError) throw error;
-        this.deps.log.warn('local speech model failed to transcribe', { model: model.id, error: String(error) });
+        if (!signal) this.deps.log.warn('local speech model failed to transcribe', { model: model.id, error: String(error) });
         throw new WorkforceError('unavailable', `${model.label} could not transcribe this recording. Try again, or download the model again (${VOICES}).`);
       }
       return { text: segments.map((segment) => segment.text).join(' ').replace(/\s+/g, ' ').trim(), segments, words };

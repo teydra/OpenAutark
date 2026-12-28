@@ -1,4 +1,4 @@
-// Owns: host checks of phone use's pure parts – the flattened screen tree (order, parents, invisible nodes left out, no
+// Owns: host checks of phone use's pure parts – the flattened screen tree (order, parents, invisible nodes left out but not what shows in one, no
 // password text, short class names) and the finger-like swipe (curved, on screen, about the
 // asked duration). Never: an Android device test (UseService itself needs a phone).
 package com.teydralab.autark.android.phoneuse;
@@ -62,6 +62,49 @@ public final class ScreenTreeTest {
         check(!rows.get(3).containsKey("text"));
         equal(true, rows.get(3).get("password"));
         check(visited.get(2) == send);
+
+        // Contacts draws "First name" in a box that calls itself invisible: the box gets no row, the field in it does, one step
+        // under the row above. What is invisible itself stays out, and so does all in a box without an area.
+        int[] line = {63, 464, 477, 548};
+        Fake name = new Fake("android.widget.EditText", null, line, true, true, false, "com.example:id/first", new Fake("android.widget.TextView", "First name", line, true, false, false));
+        Fake form = new Fake("android.widget.ScrollView", null, new int[] {0, 200, 1080, 900}, true, false, false,
+                new Fake("cww", null, line, false, false, false, new Fake("cwx", null, line, false, false, false, name, hidden)),
+                new Fake("cww", null, new int[] {0, 0, 0, 0}, false, false, false, send), send);
+        visited.clear();
+        List<Map<String, Object>> filled = ScreenTree.flatten(form, visited);
+        equal(4, filled.size());
+        equal(4, visited.size());
+        equal("com.example:id/first", filled.get(1).get("id"));
+        equal(0, filled.get(1).get("parent"));
+        equal(1, filled.get(1).get("depth"));
+        equal("First name", filled.get(2).get("text"));
+        equal(1, filled.get(2).get("parent"));
+        equal(2, filled.get(2).get("depth"));
+        equal("Send", filled.get(3).get("text"));
+        equal(0, filled.get(3).get("parent"));
+        check(visited.get(1) == name && visited.get(3) == send);
+        // a page of thousands of invisible boxes is not walked to its end
+        ScreenTree.Node[] many = new ScreenTree.Node[ScreenTree.MAX];
+        for (int i = 0; i < many.length; i++) many[i] = new Fake("cww", null, line, false, false, false, send);
+        int opened = ScreenTree.flatten(new Fake("cwx", null, line, true, false, false, many), null).size();
+        check(opened > 100 && opened < 400);
+
+        // Android may need to ask the app for each child. Once full, not even the next sibling can add a row.
+        int[] requests = {0};
+        Fake wide = new Fake("ListView", null, line, true, false, false) {
+            @Override public int childCount() { return 2 * ScreenTree.MAX; }
+            @Override public ScreenTree.Node child(int index) { requests[0]++; return send; }
+        };
+        visited.clear();
+        equal(ScreenTree.MAX, ScreenTree.flatten(wide, visited).size());
+        equal(ScreenTree.MAX, visited.size());
+        check(visited.get(ScreenTree.MAX - 1) == send);
+        equal(ScreenTree.MAX - 1, requests[0]);
+        requests[0] = 0;
+        Fake deep = wide;
+        for (int i = 0; i < 60; i++) deep = new Fake("FrameLayout", null, line, true, false, false, deep);
+        equal(61, ScreenTree.flatten(deep).size());
+        equal(0, requests[0]);
 
         // With bubble: Autark's overlays first, each under a row that names it; parents stay right for the app after them.
         Fake dot = new Fake("android.widget.FrameLayout", null, new int[] {900, 800, 1020, 920}, true, true, false, "com.example:id/autark_todo");

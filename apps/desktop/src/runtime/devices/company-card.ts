@@ -14,9 +14,13 @@
 // New meeting entry (calls.roomDefaults) travels as one unit, versioned separately like the note. Older cards omit it.
 // The CEO's name and picture go the same way (5.1.58), from the first CEO's own PC only – another CEO's PC would name
 // that one. A member's PC keeps them for its people list (people/company-people.ts), never in its person's profile.
-// Owns: the two methods, and on a seat the company's name, logo, note, entry defaults and the CEO as the company names
-// them. Never: the member's own name, picture, zone or note, a CEO's PC (their settings sync), or bytes that are no
-// picture or not the ones the card names.
+// So does everyone else's picture (5.1.59): every PC of the company names each person with the avatar of their row, and
+// gives a picture's bytes only where the card names that picture. A member's PC keeps each as it keeps the CEO's: with the
+// PC and version that said it, the one before while the new bytes are not here, and it drops one that a card names no more
+// only when that same PC had said it, or the one that had is out of the company.
+// Owns: the two methods, and on a seat the company's name, logo, note, entry defaults, the CEO as the company names them
+// and the colleagues' pictures. Never: the member's own name, picture, zone or note, a CEO's PC (their settings sync), or
+// bytes that are no picture or not the ones the card names.
 
 import { lstat } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
@@ -25,7 +29,7 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Avatar } from '../../shared/model/org.ts';
-import { OWNER_ALIAS } from '../../shared/model/people.ts';
+import { isPersonId, OWNER_ALIAS } from '../../shared/model/people.ts';
 import { COMPANY_NOTE_MAX } from '../../shared/model/settings-scope.ts';
 import { roomDefaults, validRoomDefaults, type RoomDefaults } from '../../shared/model/room-defaults.ts';
 import type { Profile } from '../../shared/model/system.ts';
@@ -34,7 +38,7 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 import { detectMime } from '../files/mime.ts';
 import { OWNER_REF, selfNumbers, userByNumber } from '../numbers/store.ts';
 import { cleanAvatar } from '../org/validate.ts';
-import { companyPeople, keepCeo, keptCeo, type CompanyCeo, type KeptCeo } from '../people/company-people.ts';
+import { companyPeople, keepCeo, keepPerson, keptCeo, keptPeople, type CompanyCeo, type KeptCeo, type KeptPerson } from '../people/company-people.ts';
 import { PeopleRepo } from '../people/repo.ts';
 import { KvRepo } from '../store/kv.ts';
 import { errorText } from './basics.ts';
@@ -52,7 +56,13 @@ const CHANGED = 'company.card.changed';
 /** kv: which PC gave each company setting, its version there, and the joining it belongs to (joinedAt). */
 const TAKEN = 'company.card';
 const NOTE = 'note';
-interface Card { company: string; logo: string | null; note?: string; roomDefaults?: RoomDefaults; ceo?: CompanyCeo }
+interface Card { company: string; logo: string | null; note?: string; roomDefaults?: RoomDefaults; ceo?: CompanyCeo; people?: CardPerson[] }
+/** A person other than the first CEO, by the company's id, and how their row draws them. */
+interface CardPerson { id: string; avatar: Avatar | null }
+/** A picture that still has to come: whose, what is to be kept once it is here, and its file. */
+type Wanted = [person: string, next: Omit<KeptPerson, 'joined'>, sha: string];
+/** The most people one card names: about 300 kB, far below what one message may weigh. */
+const PEOPLE_MAX = 2000;
 /** When a value was last changed, as the change list counts it: its logical time and the clock's; 0 and 0 – never. */
 const ANSWER_MS = 20_000;
 /** How often a card that could not be taken is asked for again while the link stays: about an hour. */
@@ -68,7 +78,7 @@ export interface CardDeps {
 /**
  * What a company's PC says of itself: '' without a name of its own, null without a logo, '' without a note for the whole
  * company. A PC from before the note says nothing of it (undefined): the one here stays. So does the CEO where the card
- * says none: another CEO's PC, or an app before 5.1.58.
+ * says none: another CEO's PC, or an app before 5.1.58. And so do the colleagues' pictures without `people`: before 5.1.59.
  */
 const ENTRY = 'roomDefaults';
 /** The largest logo or picture that travels, and how long one answer may take. */
@@ -82,6 +92,9 @@ function drawable(value: unknown): Avatar | null {
     return avatar.kind !== 'image' || FILE_ID.test(avatar.value) ? avatar : null;
   } catch { return null; }
 }
+
+/** The file of a picture; null for initials, an emoji or none. */
+const pictureOf = (avatar: Avatar | null | undefined): string | null => (avatar?.kind === 'image' ? avatar.value : null);
 
 /** When the CEO's name or picture last changed: by the profile's line or by their row's. */
 function ceoChanged(db: Db): NoteAt {
@@ -121,7 +134,8 @@ export class CompanyCard {
     mesh.register(CHANGED, async (_params, from) => { this.forget(from); this.ask(from); return { ok: true }; }, ['employer']);
     this.offs.push(
       s.bus.on('settings.updated', () => this.tell()),
-      s.bus.on('person.upserted', ({ id }) => { if (id === HUMAN_ID) this.tell(); }), // the CEO's avatar without a photo
+      s.bus.on('person.upserted', () => this.tell()), // someone's picture, the CEO's without a photo
+      s.bus.on('person.removed', () => this.tell()),
       s.bus.on('device.upserted', (device: Device) => {
         if (!device || device.self || device.kind !== 'pc') return;
         if (device.status === 'online') this.askOnce(device.id); else { this.taken.delete(device.id); this.forget(device.id); }
@@ -142,14 +156,21 @@ export class CompanyCard {
 
   // ---------------------------------------------------------------- a PC of the company
 
-  private card(): Card {
+  private card(): Card & { people: CardPerson[] } {
     const { profile, calls } = this.deps.s.settings.get();
     const logo = profile?.logoFileId?.toLowerCase();
     const ceo = this.ceo(profile);
     return {
       company: explicitCompanyName(profile?.company), logo: logo && FILE_ID.test(logo) ? logo : null, note: profile?.companyNote?.trim() ?? '',
-      roomDefaults: roomDefaults(calls?.roomDefaults), ...(ceo ? { ceo } : {}),
+      roomDefaults: roomDefaults(calls?.roomDefaults), ...(ceo ? { ceo } : {}), people: this.people(),
     };
+  }
+
+  /** Everyone but the first CEO (who goes as `ceo`), in an order a new name does not change. */
+  private people(): CardPerson[] {
+    return new PeopleRepo(this.deps.s.db).list().filter((person) => person.id !== HUMAN_ID)
+      .map((person) => ({ id: person.id, avatar: person.status === 'revoked' ? null : drawable(person.avatar) }))
+      .sort((one, other) => (one.id < other.id ? -1 : 1)).slice(0, PEOPLE_MAX);
   }
 
   /** The CEO as this PC names and draws them (ui/lib/self-identity.ts), where this is the first CEO's own PC. */
@@ -171,14 +192,21 @@ export class CompanyCard {
     const { logo, picture, offset } = (params ?? {}) as { logo?: unknown; picture?: unknown; offset?: unknown };
     if (logo === undefined && picture === undefined) {
       const feed = new Feed(s.db, () => 0);
-      const version = (path: string): NoteAt => {
-        const line = feed.get('settings', path);
+      const version = (kind: string, id: string): NoteAt => {
+        const line = feed.get(kind, id);
         return { l: line?.l ?? 0, at: line?.at ?? 0 };
       };
-      return { ...card, noteAt: version('profile.companyNote'), entryAt: version('calls.roomDefaults'), ...(card.ceo ? { ceoAt: ceoChanged(s.db) } : {}) };
+      return {
+        ...card, noteAt: version('settings', 'profile.companyNote'), entryAt: version('settings', 'calls.roomDefaults'), ...(card.ceo ? { ceoAt: ceoChanged(s.db) } : {}),
+        people: card.people.map((person) => ({ ...person, ...version('people', person.id) })),
+      };
     }
-    const named = picture === undefined ? card.logo : card.ceo?.avatar?.kind === 'image' ? card.ceo.avatar.value : null;
-    if (named === null || (picture ?? logo) !== named || !Number.isSafeInteger(offset) || Number(offset) < 0) return undefined;
+    // What the requester names is only compared with what the card names, never made a path of.
+    const names = picture === undefined ? [card.logo] : [card.ceo?.avatar, ...card.people.map((person) => person.avatar)].map(pictureOf);
+    const named = names.find((file) => file !== null && file === (picture ?? logo));
+    if (!named || !Number.isSafeInteger(offset) || Number(offset) < 0) return undefined;
+    const file = s.files.get(named);
+    if (picture !== undefined && (!file?.mime.startsWith('image/') || file.size > PICTURE_MAX)) return undefined;
     await s.files.local(named); // its row may have come over from another PC of the CEO before its bytes
     return blobPiece(s, named, Number(offset));
   }
@@ -200,10 +228,11 @@ export class CompanyCard {
 
   private askOnce(id: string): void { if (!this.taken.has(id) && !this.failed.has(id)) this.ask(id); }
 
-  /** The company's PCs whose card was not taken yet; every one once a PC that gave a setting or the CEO is out of the company. */
+  /** The company's PCs whose card was not taken yet; every one once a PC that gave something is out of the company. */
   private askAll(): void {
     const { db } = this.deps.s;
-    const out = [this.had(NOTE), this.had(ENTRY), keptCeo(db)].some((had) => had !== undefined && !ofCompany(db, had.from));
+    const gave = [this.had(NOTE), this.had(ENTRY), keptCeo(db), ...keptPeople(db).values()].flatMap((had) => (had ? [had.from] : []));
+    const out = [...new Set(gave)].some((pc) => !ofCompany(db, pc));
     for (const { record, link } of links(db)) {
       if (link.kind !== 'employer') continue;
       if (out) this.ask(record.id); else this.askOnce(record.id);
@@ -268,23 +297,62 @@ export class CompanyCard {
     const ceo = card.ceo && !this.outdated(id, before, card.ceoAt) ? { ...card.ceo, name: card.ceo.name || before?.name || '', ...card.ceoAt, from: id } : undefined;
     const picture = ceo?.avatar?.kind === 'image' && !await this.here(ceo.avatar.value) ? ceo.avatar.value : undefined;
     if (ceo) this.showCeo(picture ? { ...ceo, avatar: before?.avatar ?? null } : ceo); // the name does not wait for the pictures
-    let logoFailed: { error: unknown } | undefined; // a logo that does not come holds the CEO's picture back in no way
+    const wanted = card.people ? await this.takePeople(id, card.people) : [];
+    let failed: { error: unknown } | undefined; // a logo or picture that does not come holds the others back in no way
     if (card.company || card.logo) { // no name or logo of its own yet: what is here stays
       if (card.company) this.keep({ company: card.company }); // the name does not wait for the picture
       try {
         if (card.logo && !await this.here(card.logo) && !await this.pull(id, 'logo', card.logo)) return false;
         this.keep({ logoFileId: card.logo });
-      } catch (error) { logoFailed = { error }; }
+      } catch (error) { failed = { error }; }
     }
     if (ceo && picture) {
-      if (!await this.pull(id, 'picture', picture)) return false;
-      this.showCeo(ceo);
+      try {
+        if (!await this.pull(id, 'picture', picture)) return false;
+        this.showCeo(ceo);
+      } catch (error) { failed ??= { error }; }
     }
-    if (logoFailed) throw logoFailed.error;
+    for (const [person, next, sha] of wanted) {
+      try {
+        // Two may have the same picture: it comes once.
+        if (!await this.here(sha) && !await this.pull(id, 'picture', sha)) return false;
+        this.showPeople([[person, next]]);
+      } catch (error) {
+        if (!this.mayTake(id)) return false; // the link ended: not once more for each of the rest
+        failed ??= { error };
+      }
+    }
+    if (failed) throw failed.error;
     return true;
   }
 
-  /** The bytes of the logo or the CEO's picture, piece by piece, into the file store; false: not to be taken any more. */
+  /**
+   * The colleagues the card names: what needs no bytes is kept at once, the others keep the picture they had and are
+   * returned. One it names no more goes, when this PC had said it or the one that had is out of the company.
+   */
+  private async takePeople(id: string, people: Array<CardPerson & NoteAt>): Promise<Wanted[]> {
+    const { db } = this.deps.s;
+    const own = userByNumber(db, selfNumbers(db)?.user ?? 0)?.ref; // the member themself is drawn by their own profile
+    const kept = keptPeople(db);
+    const now: Array<[string, Omit<KeptPerson, 'joined'> | undefined]> = [];
+    const wanted: Wanted[] = [];
+    for (const { id: person, avatar, l, at } of people) {
+      const before = kept.get(person);
+      if (person === own || this.outdated(id, before, { l, at })) continue;
+      const next = { avatar, from: id, l, at };
+      const sha = pictureOf(avatar);
+      if (sha && !await this.here(sha)) {
+        wanted.push([person, next, sha]);
+        now.push([person, { ...next, avatar: before?.avatar ?? null }]);
+      } else now.push([person, next]);
+    }
+    const named = new Set(people.map((person) => person.id));
+    for (const [person, had] of kept) if (!named.has(person) && (had.from === id || !ofCompany(db, had.from))) now.push([person, undefined]);
+    this.showPeople(now);
+    return wanted;
+  }
+
+  /** The bytes of the logo or of someone's picture, piece by piece, into the file store; false: not to be taken any more. */
   private async pull(id: string, what: 'logo' | 'picture', sha: string): Promise<boolean> {
     const { s, mesh } = this.deps;
     const bytes = await pullBytes({ sha, max: PICTURE_MAX, holders: [{ name: id, get: (offset) => mesh.call(id, CARD, { [what]: sha, offset }, undefined, ANSWER_MS) }] });
@@ -302,6 +370,19 @@ export class CompanyCard {
     keepCeo(db, ceo);
     const person = changed ? companyPeople(db).find((one) => one.id === OWNER_ALIAS) : undefined;
     if (person) bus.emit('person.upserted', person);
+  }
+
+  /** Keeps what was said of colleagues (undefined: nothing any more); the open app hears of a picture that changed. */
+  private showPeople(said: Array<[string, Omit<KeptPerson, 'joined'> | undefined]>): void {
+    const { db, bus } = this.deps.s;
+    const kept = keptPeople(db);
+    const changed = new Set<string>();
+    for (const [person, next] of said) {
+      if (JSON.stringify(kept.get(person)?.avatar ?? null) !== JSON.stringify(next?.avatar ?? null)) changed.add(person);
+      keepPerson(db, person, next);
+    }
+    if (!changed.size) return;
+    for (const person of companyPeople(db)) if (changed.has(person.id)) bus.emit('person.upserted', person);
   }
 
   /**
@@ -331,13 +412,20 @@ export class CompanyCard {
   }
 }
 
-function readCard(answer: unknown): Card & { noteAt: NoteAt; entryAt: NoteAt; ceoAt: NoteAt } {
+const time = (value: unknown): number => (Number.isSafeInteger(value) ? Math.max(0, Number(value)) : 0);
+
+/** One entry of `people`; anything that is no person's is left out. */
+function readPerson(value: unknown): Array<CardPerson & NoteAt> {
+  const { id, avatar, l, at } = (value ?? {}) as { id?: unknown; avatar?: unknown; l?: unknown; at?: unknown };
+  return isPersonId(id) ? [{ id: id as string, avatar: drawable(avatar), l: time(l), at: time(at) }] : [];
+}
+
+function readCard(answer: unknown): Omit<Card, 'people'> & { people?: Array<CardPerson & NoteAt>; noteAt: NoteAt; entryAt: NoteAt; ceoAt: NoteAt } {
   type Times = { l?: unknown; at?: unknown } | null;
-  const { company, logo, note, noteAt, roomDefaults: entry, entryAt, ceo, ceoAt } = (answer ?? {}) as {
+  const { company, logo, note, noteAt, roomDefaults: entry, entryAt, ceo, ceoAt, people } = (answer ?? {}) as {
     company?: unknown; logo?: unknown; note?: unknown; noteAt?: Times; roomDefaults?: unknown; entryAt?: Times;
-    ceo?: { name?: unknown; avatar?: unknown } | null; ceoAt?: Times;
+    ceo?: { name?: unknown; avatar?: unknown } | null; ceoAt?: Times; people?: unknown;
   };
-  const time = (value: unknown): number => (Number.isSafeInteger(value) ? Math.max(0, Number(value)) : 0);
   const name = typeof ceo?.name === 'string' ? ceo.name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120) : '';
   const avatar = drawable(ceo?.avatar);
   return {
@@ -346,6 +434,7 @@ function readCard(answer: unknown): Card & { noteAt: NoteAt; entryAt: NoteAt; ce
     ...(validRoomDefaults(entry) && entry.company && entry.restricted ? { roomDefaults: roomDefaults(entry) } : {}),
     ceoAt: { l: time(ceoAt?.l), at: time(ceoAt?.at) },
     ...(ceo && typeof ceo === 'object' ? { ceo: { name, avatar } } : {}), // also without a name: a picture, or none any more
+    ...(Array.isArray(people) ? { people: people.slice(0, PEOPLE_MAX).flatMap(readPerson) } : {}),
     company: typeof company === 'string' ? explicitCompanyName(company).slice(0, 120) : '',
     logo: typeof logo === 'string' && FILE_ID.test(logo) ? logo : null,
     // as the settings take it (settings/validate.ts): one they refuse would be asked for again and again

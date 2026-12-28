@@ -4,15 +4,21 @@
 /** The most the far side should send us (bits per second of Opus mono). */
 export const AUDIO_MAX_BPS = 40_000;
 
-/** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
-export function tunedOpus(sdp: string): string {
-  return sdp.split('\r\nm=').map(tunedSection).join('\r\nm=');
+/** Ask for mono speech with FEC and DTX, except on the second audio line from a tab-capable guest. */
+export function tunedOpus(sdp: string, takesTab = false): string {
+  let audio = 0;
+  return sdp.split('\r\nm=').map((part) => {
+    if (/^(m=)?audio /.test(part)) audio++;
+    return tunedSection(part, takesTab && audio === 2);
+  }).join('\r\nm=');
 }
 
-function tunedSection(sdp: string): string {
+function tunedSection(sdp: string, tab: boolean): string {
   const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp)?.[1];
   if (!pt) return sdp;
   const want: Record<string, string> = { minptime: '10', useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(AUDIO_MAX_BPS) };
+  // Ask for continuous stereo only on the guest's second audio line. Our own agent remains mono.
+  if (tab) Object.assign(want, { usedtx: '0', stereo: '1', maxaveragebitrate: '96000' });
   const lines = sdp.split('\r\n');
   const at = lines.findIndex((line) => line.startsWith(`a=fmtp:${pt} `));
   const have = new Map((at >= 0 ? lines[at].slice(`a=fmtp:${pt} `.length).split(';') : []).filter(Boolean).map((part) => part.trim().split('=') as [string, string]));

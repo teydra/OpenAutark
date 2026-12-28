@@ -1,6 +1,6 @@
 // Owns: the screen as an agent reads it – the accessibility tree flattened in document order into the node rows the PC's
 // phone tools render (apps/desktop/src/runtime/phone/uiautomator.ts PhoneNode: depth, parent, text, desc, id, cls, pkg,
-// bounds, clickable, scrollable, checkable, checked, enabled, focused, selected, password), invisible nodes left out,
+// bounds, clickable, scrollable, checkable, checked, enabled, focused, selected, password), invisible nodes left out but not what shows inside one,
 // at most MAX nodes (a tap is a finger's press, UseService). Pure Java over a
 // small Node view, so it runs in host tests (test/phoneuse/ScreenTreeTest.java). Never: reads a password field's text.
 package com.teydralab.autark.android.phoneuse;
@@ -12,6 +12,7 @@ import java.util.Map;
 
 public final class ScreenTree {
     public static final int MAX = 1500;
+    private static final int HIDDEN = 200;
 
     /** What the tree needs of one accessibility node (UseService wraps AccessibilityNodeInfo). */
     public interface Node {
@@ -47,6 +48,9 @@ public final class ScreenTree {
         if (root != null) walk(root, -1, 0, out, visited);
         return out;
     }
+
+    /** Another window's rows behind those of the ones before it (MoonScreen). */
+    static void add(Node root, List<Map<String, Object>> out, List<Node> visited) { walk(root, -1, 0, out, visited); }
 
     /** phone.ui_tree with bubble: Autark's own overlay windows, then the app under them. Each overlay stands under a row
      *  that says whose elements these are and whether the AI's finger reaches them. They come first: the PC shows only the
@@ -119,9 +123,32 @@ public final class ScreenTree {
     }
 
     private static void walk(Node node, int parent, int depth, List<Map<String, Object>> out, List<Node> visited) {
-        if (out.size() >= MAX || depth > 60) return;
-        if (!node.visible() && parent >= 0) return;
-        int index = out.size();
+        walk(node, parent, depth, 0, new int[] { HIDDEN }, out, visited);
+    }
+
+    /** An invisible node gets no row. Some apps wrap a field they show in a box that calls itself invisible (Contacts: "First name"),
+     *  so what is in it is read all the same and hangs under the row above; `hidden` counts down how many such boxes are opened. */
+    private static void walk(Node node, int parent, int depth, int level, int[] hidden, List<Map<String, Object>> out, List<Node> visited) {
+        if (out.size() >= MAX) return;
+        int above = parent, below = depth;
+        if (parent < 0 || node.visible()) {
+            above = out.size();
+            below = depth + 1;
+            out.add(row(node, parent, depth));
+            if (visited != null) visited.add(node);
+        } else if (!area(node.bounds()) || hidden[0]-- <= 0) return;
+        // child() may cross into the app. Stop before asking for nodes we would immediately discard.
+        if (level >= 60) return;
+        for (int i = 0; out.size() < MAX && i < node.childCount(); i++) {
+            Node child = node.child(i);
+            if (child != null) walk(child, above, below, level + 1, hidden, out, visited);
+        }
+    }
+
+    private static boolean area(int[] b) { return b != null && b.length == 4 && b[2] > b[0] && b[3] > b[1]; }
+
+    /** What one node says of itself. */
+    static Map<String, Object> row(Node node, int parent, int depth) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("depth", depth);
         row.put("parent", parent);
@@ -132,7 +159,7 @@ public final class ScreenTree {
         put(row, "cls", shortClass(node.cls()));
         put(row, "pkg", node.pkg());
         int[] b = node.bounds();
-        if (b != null && b.length == 4 && b[2] > b[0] && b[3] > b[1]) {
+        if (area(b)) {
             List<Object> bounds = new ArrayList<>();
             for (int v : b) bounds.add(v);
             row.put("bounds", bounds);
@@ -144,12 +171,7 @@ public final class ScreenTree {
         flag(row, "focused", node.focused());
         flag(row, "selected", node.selected());
         flag(row, "password", password);
-        out.add(row);
-        if (visited != null) visited.add(node);
-        for (int i = 0; i < node.childCount(); i++) {
-            Node child = node.child(i);
-            if (child != null) walk(child, index, depth + 1, out, visited);
-        }
+        return row;
     }
 
     /** "android.widget.Button" → "Button". */

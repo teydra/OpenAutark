@@ -46,10 +46,10 @@ public final class SpokenTurnTest {
         @Override public void say(String line) { did.add("say " + line); }
         @Override public void instead(String line) { did.add("instead " + line); }
         @Override public void call(String chat, String chatRef, String name, String before) { did.add("call " + chat + (chatRef == null ? "" : " ref:" + chatRef) + (before == null ? "" : " kept:" + before)); }
+        @Override public void moonwalk(String words, boolean browser) { did.add("moon " + browser + " " + words); }
         @Override public void hangUp() { did.add("hangUp"); }
-        BubbleLock.Calls calls = BubbleLock.Calls.UNLOCK; // the owner's choice for calls from the locked phone
-        @Override public BubbleLock.Calls calls() { return calls; }
-        @Override public void askCalls() { did.add("askCalls"); }
+        boolean calls; // whether a call starts from the locked phone (BubbleLock.calls)
+        @Override public boolean calls() { return calls; }
         SpokenTurn.Request sent;
         @Override public void send(SpokenTurn.Request request) {
             sent = request;
@@ -395,6 +395,19 @@ public final class SpokenTurnTest {
     }
 
     public static void main(String[] args) throws Exception {
+        for (boolean browser : new boolean[] { true, false }) {
+            Map<String, Object> job = said("moonwalk", "text", "open prices", "browser", browser);
+            Fake start = new Fake(false, false);
+            start.speak(1600).quiet(1400).told();
+            check(start.answer(job).told().equals("moon " + browser + " open prices | over"), "at the pause, once, without posting");
+            for (Fake unsafe : Arrays.asList(new Fake(false, true), new Fake(false, false).doubted())) {
+                unsafe.speak(1600).quiet(1400).answer(job);
+                check(!unsafe.told().contains("moon "), "no start locked or in doubt");
+            }
+            Fake more = new Fake(false, false);
+            more.speak(1600).quiet(1400).speak(400).answer(job);
+            check(!more.told().contains("moon "), "the person is still speaking");
+        }
         closing();
         spokenTargets();
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom
@@ -631,6 +644,11 @@ public final class SpokenTurnTest {
         check(f.speak(1_600).quiet(1_400).answer(two).told().endsWith("say Anna Meyer oder Anna Maier?"), "unlocked it says the names");
         f = new Fake(false, false);
         check(f.speak(1_600).quiet(1_400).answer(one).told().endsWith("say Shall I join Payroll?"), "and the one it is not sure of, with what a yes does");
+        // "Join Company Room" → "Which meeting?" → "Geh in den Company Room": the reply still answers a meeting question.
+        f = new Fake(false, false);
+        check(f.speak(1_600).quiet(1_400).answer(said("ask", "action", "join", "among", new ArrayList<>())).told().equals("look | say Which meeting?"), "an unresolved meeting rings nobody");
+        check(f.spoken().speak(1_600).quiet(1_400).told().equals("look last join[]"), "an empty choice list still carries the meeting question");
+        check(f.answer(said("join", "conversationId", "7.1.2", "chatRef", "old:1", "name", "Company Room")).told().equals("say Joining Company Room. | call 7.1.2 ref:old:1"), "the clarified room keeps its exact route");
         for (String[] asked : new String[][] { { "join", "Shall I join Thomas?", "Soll ich in Thomas gehen?" }, { "tell", "Shall I tell Thomas?", "Soll ich es Thomas sagen?" }, { "call", "Shall I call Thomas?", "Soll ich Thomas anrufen?" } })
             for (boolean german : new boolean[] { false, true }) check(new Fake(german, false).speak(1_600).quiet(1_400).answer(said("ask", "action", asked[0], "among", Arrays.asList(who("c1", "Thomas")))).told().endsWith("say " + asked[german ? 2 : 1]), asked[german ? 2 : 1]);
         f = new Fake(false, true);
@@ -827,27 +845,21 @@ public final class SpokenTurnTest {
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
     }
 
-    /** A call wanted on the locked phone (26.12.2026): before the owner ever chose, nothing is dialled and he is asked; then as he chose. */
+    /** A call wanted on the locked phone: it starts from there where the setting says so (BubbleLock.calls), else after the unlock. */
     private static void lockedCalls() {
-        for (boolean german : new boolean[] { false, true }) for (Object wanted : new Object[] { thomas(), said("join", "conversationId", "m1", "name", "Monday") }) {
-            Fake f = new Fake(german, true);
-            f.calls = BubbleLock.Calls.ASK;
+        for (Object wanted : new Object[] { thomas(), said("join", "conversationId", "m1", "name", "Monday") }) {
+            Fake f = new Fake(false, true);
+            f.calls = true;
             String told = f.speak(1_600).quiet(1_400).answer(wanted).told();
-            check(told.equals("look | askCalls | say " + (german ? "Nicht angerufen. Entsperr das Handy und wähle, ob Anrufe auch gesperrt gehen sollen."
-                    : "Nothing was dialled. Unlock the phone and choose whether calls work while it is locked.")), "the first one dials nothing and asks: " + told);
-            check(f.spoken().told().equals("over") && f.quiet(60_000).told().isEmpty(), "and nothing comes later either");
+            check(told.startsWith("look | say The call starts. | call "), "it starts, and no name is said aloud: " + told);
         }
-        Fake f = new Fake(false, true);
-        f.calls = BubbleLock.Calls.ALLOW;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say The call starts. | call c1"), "allowed: it starts, and no name is said aloud");
-        f = new Fake(true, true);
-        f.calls = BubbleLock.Calls.ALLOW;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Der Anruf startet. | call c1"), "allowed, in German");
-        f = new Fake(false, true); // denied
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "a no: only after the unlock");
-        f = new Fake(false, false); // unlocked, never chosen: his own call, nothing to ask
-        f.calls = BubbleLock.Calls.ASK;
-        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Calling Thomas. | call c1"), "unlocked no choice is needed");
+        Fake f = new Fake(true, true);
+        f.calls = true;
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Der Anruf startet. | call c1"), "in German");
+        f = new Fake(false, true); // Keep for me
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "only after the unlock");
+        f = new Fake(false, false); // unlocked
+        check(f.speak(1_600).quiet(1_400).answer(thomas()).told().equals("look | say Calling Thomas. | call c1"), "unlocked the setting plays no part");
     }
 
     /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */
@@ -1231,6 +1243,11 @@ public final class SpokenTurnTest {
         check(SpokenRead.said((params) -> { times[0]++; return null; }, question("locked", "places")) == null && times[0] == 1, "asked once, and it stays no answer");
         // and what the turn makes of it
         Fake f = new Fake(false, true);
+        Object legacy = SpokenRead.said((params) -> {
+            if (params.containsKey("moonwalk")) throw new SpokenRead.Unknown();
+            return said("note", "tasks", true, "text", "Moonwalk, open prices");
+        }, question("moonwalk", "tasksDestination"));
+        check(Boolean.TRUE.equals(((Map<?, ?>) legacy).get("updateMoonwalk")), "no implicit task on an older PC");
         Object compatible = SpokenRead.said((params) -> {
             if (params.containsKey("tasksDestination")) throw new SpokenRead.Unknown();
             check(params.containsKey("amid") && params.containsKey("locked") && params.containsKey("places"), "keep the other safeguards");

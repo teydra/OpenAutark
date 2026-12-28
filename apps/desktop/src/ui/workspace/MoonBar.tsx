@@ -2,8 +2,9 @@
 // says who works here, what they do right now and for how long, with Stop. When the person's own job ends, its answer
 // stands there until they clear it or give the next one. It stands on every blank tab of the person's pane, on a page
 // once its button in the address row is pressed (MoonButton), and wherever a job runs. An agent's job shows on the tab it
-// works in. The person's own job shows in one surface only, the one that holds its tab.
-// Owns: the strip, its button and which tab a job is for. Never: the jobs themselves (moonwalk.ts, runtime/browser/moon-*.ts).
+// works in. The person's own job shows in one surface only, the one that holds its tab. The phone's own sheet
+// (MoonSheet.tsx) shows the same line, answer and field.
+// Owns: the strip, its button, which tab a job is for, and those three parts. Never: the jobs themselves (moonwalk.ts, runtime/browser/moon-*.ts).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { GLOBAL_SPACE } from '../../shared/api/workspace-browser.ts';
@@ -18,7 +19,7 @@ import { Icon, IconButton } from '../lib/ui.tsx';
 import { useFieldDictation } from '../tasks/use-dictation.ts';
 import { joinSaid } from '../tasks/when-text.ts';
 import { isAppTab, type TabEntry } from './browser-model.ts';
-import { clearMoonwalk, closeMoon, moonDraft, moonHome, moonJobOf, moonJobOn, moonOpen, moonTabOf, myMoonJob, openMoon, showMoonTab, startMoonwalk, stopMoonwalk, watchMoonwalk } from './moonwalk.ts';
+import { clearMoonwalk, closeMoon, moonDraft, moonHome, moonJobOf, moonJobOn, moonOpen, moonTabOf, myMoonJob, onThisPhone, openMoon, showMoonTab, startMoonwalk, stopMoonwalk, watchMoonwalk } from './moonwalk.ts';
 import { useSpace } from './space.ts';
 
 /** Room for the sentence a job that goes on gets (goOnOrder); the runtime takes 4000. */
@@ -57,7 +58,7 @@ function ShowTab(props: { job: MoonwalkJob; shown: string | undefined }) {
   return <button type="button" class="moon-link" onClick={() => showMoonTab(props.job)}>Show tab</button>;
 }
 
-function MoonLine(props: { job: MoonwalkJob; shown: string | undefined }) {
+export function MoonLine(props: { job: MoonwalkJob; shown?: string | undefined }) {
   const { job } = props;
   const [stopping, setStopping] = useState(false);
   const seconds = useSeconds(job.startedAt);
@@ -77,12 +78,14 @@ function MoonLine(props: { job: MoonwalkJob; shown: string | undefined }) {
   );
 }
 
-function MoonAnswer(props: { job: MoonwalkJob; end: MoonwalkEnd; shown: string | undefined }) {
+export function MoonAnswer(props: { job: MoonwalkJob; end: MoonwalkEnd; shown?: string | undefined }) {
   const { job, end } = props;
   const [busy, setBusy] = useState(false);
+  // Only where the job stood: the same tab, or the phone it worked on, and that one only from itself.
+  const where = job.tab ? { tab: job.tab } : onThisPhone(job) ? { phone: true as const } : undefined;
   const goOn = async () => {
     setBusy(true);
-    await startMoonwalk(goOnOrder(job), job.tab);
+    await startMoonwalk(goOnOrder(job), where);
     setBusy(false);
   };
   return (
@@ -91,7 +94,7 @@ function MoonAnswer(props: { job: MoonwalkJob; end: MoonwalkEnd; shown: string |
         <Icon name={END_ICON[end.kind]} size={16} />
         <span class="moon-end-job" title={orderOf(job)}>{orderOf(job)}</span>
         <ShowTab job={job} shown={props.shown} />
-        {job.tab && (end.kind === 'limit' || end.yours) && <button type="button" class="moon-link" disabled={busy} onClick={() => void goOn()}>Go on</button>}
+        {where && (end.kind === 'limit' || end.yours) && <button type="button" class="moon-link" disabled={busy} onClick={() => void goOn()}>Go on</button>}
         <IconButton icon="x" label="Clear" size="small" onClick={() => { closeMoon(); void clearMoonwalk(); }} />
       </div>
       <div class="moon-end-body">
@@ -108,18 +111,19 @@ function MoonAnswer(props: { job: MoonwalkJob; end: MoonwalkEnd; shown: string |
   );
 }
 
-function MoonField(props: { tab: string | undefined; onClose?: () => void }) {
-  const space = useSpace();
+/** Takes the job. `place` names the surface: its dictation and the request to focus it belong to that one alone. */
+export function MoonField(props: { place: string; placeholder: string; start: (job: string) => Promise<boolean>; onClose?: () => void }) {
+  const { place } = props;
   const text = moonDraft.value;
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const key = `moonwalk:${space}`;
+  const key = `moonwalk:${place}`;
   const mic = useFieldDictation(key, (said) => { moonDraft.value = joinSaid(moonDraft.peek(), said); });
   const asked = moonOpen.value;
   useEffect(() => (field.current ? holdField(key, field.current) : undefined), [key]);
   useLayoutEffect(() => { if (field.current) fitHeight(field.current, 120); }, [text]);
   useLayoutEffect(() => { // with the field itself, so the first key after the press is not lost
-    if (asked?.space !== space || asked.ask === handledAsk) return;
+    if (asked?.space !== place || asked.ask === handledAsk) return;
     handledAsk = asked.ask;
     field.current?.focus({ preventScroll: true });
   }, [asked]);
@@ -131,7 +135,7 @@ function MoonField(props: { tab: string | undefined; onClose?: () => void }) {
       const said = await mic.settle();
       if (said) moonDraft.value = joinSaid(moonDraft.peek(), said);
       const job = moonDraft.peek().trim();
-      if (job && await startMoonwalk(job, props.tab)) moonDraft.value = '';
+      if (job && await props.start(job)) moonDraft.value = '';
     } finally { setBusy(false); }
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -149,7 +153,7 @@ function MoonField(props: { tab: string | undefined; onClose?: () => void }) {
     <form class="moon-field" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <span class="moon-mark" aria-hidden="true"><Icon name="moon" size={16} /></span>
       <textarea ref={field} class="moon-input" rows={1} value={text} maxLength={ORDER_MAX} disabled={busy} aria-label="Job for Moonwalk"
-        placeholder={mic.active ? 'Listening…' : isMobile.value ? 'What should Moonwalk do?' : props.tab ? 'What should Moonwalk do on this page?' : 'What should Moonwalk do on the web?'}
+        placeholder={mic.active ? 'Listening…' : props.placeholder}
         onInput={(event) => { moonDraft.value = (event.currentTarget as HTMLTextAreaElement).value; }} onKeyDown={onKeyDown} />
       <MicCell draftKey={key} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
       <IconButton icon="arrow-up" size="small" label="Start" type="submit" class="task-input-go" busy={busy}
@@ -177,7 +181,10 @@ export function MoonBar(props: { entry: TabEntry | undefined }) {
     <div class="moon-bar" role="region" aria-label="Moonwalk">
       {agents && <MoonLine key={agents.id} job={agents} shown={tab} />}
       {mine && (mine.end ? <MoonAnswer key={mine.id} job={mine} end={mine.end} shown={tab} /> : <MoonLine key={mine.id} job={mine} shown={tab} />)}
-      {field && <MoonField tab={tab} {...(always ? {} : { onClose: closeMoon })} />}
+      {field && (
+        <MoonField place={space} start={(order) => startMoonwalk(order, tab ? { tab } : {})} {...(always ? {} : { onClose: closeMoon })}
+          placeholder={isMobile.value ? 'What should Moonwalk do?' : tab ? 'What should Moonwalk do on this page?' : 'What should Moonwalk do on the web?'} />
+      )}
     </div>
   );
 }

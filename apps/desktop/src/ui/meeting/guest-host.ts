@@ -25,6 +25,7 @@ import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.t
 import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { guestRelays, keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
+import { guestReadingSide } from '../chat/call/guest-reading.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -86,7 +87,7 @@ class GuestCircle {
     const relayed = mediaRelayServers().length > 0;
     const late = !!this.open && relayed && !this.relayed; // it came after they began: they are offered again with it
     this.relayed = relayed;
-    this.open ??= peopleCircle({ ...this.call, person: guestKey, name: (id) => this.names.get(id) ?? '', send: async (to, data) => this.send(to, data), guests: true });
+    this.open ??= peopleCircle({ ...this.call, person: guestKey, name: (id) => this.names.get(id) ?? '', send: async (to, data) => this.send(to, data), side: guestReadingSide(this.call), guests: true });
     this.open.audio.update(me, peers, late);
   }
 

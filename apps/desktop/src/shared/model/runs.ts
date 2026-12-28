@@ -125,8 +125,8 @@ export interface AgentActivity {
 }
 
 /** A running job's short progress line in the one chat it was written for and is shown in (runtime/chat/glance.ts): what it is at,
- *  and how far – `done` of `total` `unit`, or a `percent` its worker named. */
-export interface RunGlance { chatId: string; stage?: string; done?: number; total?: number; unit?: string; percent?: number }
+ *  and how far – `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
+export interface RunGlance { chatId: string; scope?: 'group'; stage?: string; done?: number; total?: number; unit?: string; percent?: number }
 
 /** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */
 export function runsFor(active: readonly AgentActivity[], chatId: string): AgentActivity[] {

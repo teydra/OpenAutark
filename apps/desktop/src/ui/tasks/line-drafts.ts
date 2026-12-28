@@ -92,6 +92,9 @@ export class LineDrafts {
     this.seen = entry;
   }
 
+  /** A failed write can leave an older draft here, even if the PC has the latest one. */
+  get hasCopy(): boolean { return !!this.seen; }
+
   async used(): Promise<Set<string | undefined>> {
     return new Set((await this.list()).flatMap((line) => line.body.attachments.map(source)));
   }

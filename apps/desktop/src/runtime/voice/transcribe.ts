@@ -54,6 +54,7 @@ import { functionStatus } from '../models/functions.ts';
 import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
 import type { LocalSpeechModels } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
+import { canHearRoom, hearRoom } from './hear-room.ts';
 import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.ts';
 import { readsTake, serviceLanguage, type LocalSpeech } from './local/service.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
@@ -413,6 +414,8 @@ export class Transcriber implements VoiceApi, SpeechToText {
     try { return this.deps.systemLocale?.() ?? systemEnvironment().locale; } catch { return undefined; }
   }
 
+  canHearRoom(): boolean { return canHearRoom(this.deps); }
+  hearRoom(bytes: Uint8Array, signal: AbortSignal): Promise<string> { return hearRoom(this.deps, bytes, signal); }
   localModels(): LocalSpeechModels { return this.localSpeech().models(); }
   hearLocal(bytes: Uint8Array): Promise<string> { return this.localSpeech().hearWav(bytes); }
   /**

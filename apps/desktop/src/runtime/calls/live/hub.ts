@@ -23,6 +23,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
+import { focusVideo } from './voice-focus.ts';
+import { stopDirect } from './direct-live.ts';
 import { joinedVoiceSeat } from '../voice/hang-up.ts';
 import { drained } from '../voice/last-words.ts';
 import { agentAdmitted } from '../topics/admission.ts';
@@ -190,9 +192,9 @@ export class CallLive implements CallLiveHub {
   close(callId: string, handOver: boolean): void {
     const entry = this.entries.get(callId);
     if (!entry) return;
-    // The person hung up right after speaking – the voice still gets the transcript of those last
-    // words (LAST_WORDS_MS) and its silent last turn (voice/last-turn.ts); until then the entry stays, so that line and a
-    // last hand-over reach the agents like any other before the end.
+    stopDirect(entry);
+    if (entry.state.voiceFocus?.tile) focusVideo(this, entry);
+    // Keep the entry for LAST_WORDS_MS and the silent last turn, so the final transcript and hand-over still reach the agents.
     const drain = handOver && !entry.closing ? drained(entry.session, this.deps.timers) : undefined;
     if (drain) {
       entry.closing = true;
@@ -215,7 +217,11 @@ export class CallLive implements CallLiveHub {
     const seen = () => JSON.stringify([entry.state.people, entry.state.media.holder]);
     const before = seen();
     this.refresh(entry, record);
-    if (seen() !== before) this.touch(entry, true);
+    if (seen() !== before) {
+      stopDirect(entry);
+      if (entry.state.voiceFocus?.tile) focusVideo(this, entry);
+      else this.touch(entry, true);
+    }
   }
 
   /** The people in the call – one entry per person, each with their own devices – and the call's state from its row. */

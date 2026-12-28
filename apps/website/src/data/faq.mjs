@@ -1,5 +1,6 @@
 // Owns: the questions people (and AI search) ask, `home: true` = the short list of the most asked ones
 // (shown on the home page until 26.11.2026; the short home page links to /faq/ instead).
+// `id` = the answer's own address, /faq/#<id>; a browser opens the closed question it points into.
 // Never: markup; answers are plain text so they work in HTML, JSON-LD and llms.txt alike.
 import { release } from '../config.mjs';
 import { iphoneCodeNote } from './install.mjs';
@@ -33,6 +34,8 @@ export const faq = [
     a: 'Agents do not wait for a prompt. A schedule, a timer, a new task, a message or an event wakes them up. They decide what to do, do it, and can plan their own next step, for example a morning briefing, a follow-up email or a check on a running job. How much they do on a vague request still varies by model and by run.' },
   { q: 'What happens on the first start?',
     a: `${release.renamed ? 'A short start:' : 'The new short start ships with the next release:'} a short tour, connect one AI, type your name and company, choose the mode (Trust AI or Secure), press Start. The manager’s first message then asks a few questions: which language to use, how independently to work, whether to set up this PC itself, what to call the team and how to build it. Answer what matters to you; the rest it decides. Afterwards it points you to the two models it still needs, one for decisions and one for search.` },
+  { id: 'german', q: 'Can I work with Autark in German?',
+    a: 'Yes. The app itself, with its menus and buttons, is in English. Your team of agents can work and answer in German and many other languages: write to them in German, and they answer in German. How well they write a language depends on the AI model you connect.' },
   { q: 'Can the AI change the app itself?',
     a: 'Yes, because the app is a set of open files: settings.json, skills, memory, connectors, theme.css and its prompts. Your agent edits them or calls the running app. It can add an AI provider, restyle the window or add a small script, without a connector being built for it first.' },
   { q: 'Which platforms are supported?',

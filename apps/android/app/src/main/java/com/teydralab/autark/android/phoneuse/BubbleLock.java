@@ -3,17 +3,16 @@
 // off (TodoButton.locked). Stored as "lock_screen" in SharedPreferences "todo_button":
 //   SEND (also until the person chose): what is said, written, recorded or photographed there goes to the agents with
 //     NOTE_TEXT in front, because it may not be the owner; the PC reads the words first, and what it finds strange or risky
-//     waits instead (calls.said `locked` → `hold`; Outbox).
-//   KEEP: all of it waits on the phone and goes out by hand once it is unlocked.
+//     waits instead (calls.said `locked` → `hold`; Outbox). A call or a meeting asked of "Hey Autark" starts from there too.
+//   KEEP: all of it waits on the phone and goes out by hand once it is unlocked; such a call starts once it is unlocked.
 //   OFF: no bubble, and no listening, while locked.
 // Until 23.12.2026 the bubble had "on" and "note", and "Hey Autark" a second switch for the same question (OLD_EAR). Both of the
 // first are SEND now, and an explicit "off" stays OFF. So does the second one's: only a person ever turned it off, and an open
 // microphone against somebody's no is worse than a missing bubble. Choosing in the bubble ends that (BubbleSettings.choose).
+// Until 28.12.2026 calls by voice had a question of their own (OLD_CALLS); a no said there holds in SEND too, until he chooses.
 // In every choice: nothing of an agent shows on a locked phone – no message, no name, no count –, no picture of the gallery,
-// and a call, by tap, starts only once the phone is unlocked (TodoButton.whenOpen): whoever unlocks it is the owner. A call by
-// voice too, unless the owner allowed calls from the locked phone ("lock_calls", Calls). Until that was ever chosen, the first
-// such call dials nothing and asks him, after the unlock, in the settings' dialog (BubbleSettings.askCalls).
-// Both choices change only on an unlocked phone, never by voice.
+// and a call by tap starts only once the phone is unlocked (TodoButton.whenOpen): whoever unlocks it is the owner.
+// The choice changes only on an unlocked phone, never by voice.
 // Pure, so a host test pins it. Never: Android classes, or a note on a line sent while unlocked. Not the AI's own use of a
 // locked phone (Relock) – only the person's bubble.
 package com.teydralab.autark.android.phoneuse;
@@ -24,6 +23,7 @@ final class BubbleLock {
     /** The SharedPreferences key ("todo_button") and its values. */
     static final String KEY = "lock_screen";
     static final String OLD_EAR = "hotword_locked"; // a boolean of earlier apps: "Hey Autark" also while the phone is locked
+    static final String OLD_CALLS = "lock_calls"; // earlier apps' own answer for calls from the locked phone: "allow", else no
     static final String SEND = "send", KEEP = "keep", OFF = "off";
 
     /** What the agent reads in front of words from the locked phone. No word of time stands in it: a task's line is searched for one. */
@@ -40,6 +40,12 @@ final class BubbleLock {
     /** Whether the bubble is on the screen now (and "Hey Autark" listens): always unlocked, while locked not in OFF. */
     static boolean shows(String stored, boolean locked) {
         return !locked || !OFF.equals(mode(stored));
+    }
+
+    /** Whether "Hey Autark" starts a call or joins a meeting from the locked phone: in SEND, unless an earlier app was told no
+     *  (`old`, OLD_CALLS). */
+    static boolean calls(String stored, String old) {
+        return SEND.equals(mode(stored)) && (old == null || "allow".equals(old));
     }
 
     enum Access { CLOSE, UNLOCKED_ONLY, OVER_LOCK }
@@ -84,7 +90,7 @@ final class BubbleLock {
         return out.toString();
     }
 
-    /** The three choices in the order the panel and the settings show them. */
+    /** The three choices in tap order. */
     static final String[] ORDER = { SEND, KEEP, OFF };
 
     /** A choice's words. */
@@ -94,65 +100,11 @@ final class BubbleLock {
         return "Send";
     }
 
-    /** The second half of the same setting (the dialog "When the phone is locked", BubbleSettings): whether "Hey Autark" may
-     *  start a call or join a meeting while the phone is locked. SharedPreferences "todo_button"; nothing stored: not asked yet. */
-    static final String CALLS_KEY = "lock_calls";
-    static final String CALLS_UNLOCK = "unlock", CALLS_ALLOW = "allow";
-
-    /** ASK: nobody chose yet – nothing is dialled, the owner is asked. UNLOCK: the call starts once the phone is unlocked.
-     *  ALLOW: it starts from the locked phone. */
-    enum Calls { ASK, UNLOCK, ALLOW }
-
-    static Calls calls(String stored) {
-        if (stored == null) return Calls.ASK;
-        return CALLS_ALLOW.equals(stored) ? Calls.ALLOW : Calls.UNLOCK;
-    }
-
-    /** The settings' row for it. */
-    static String callsRow(String stored) {
-        Calls calls = calls(stored);
-        return "Locked calls: " + (calls == Calls.ALLOW ? "Allowed" : calls == Calls.UNLOCK ? "Unlock first" : "Not set");
-    }
-
-    /** The dialog's words, in the phone's two languages. `asking`: it opened because a call was wanted on the locked phone. */
-    static String title(boolean asking, boolean german) {
-        if (asking) return german ? "Anrufe bei gesperrtem Handy?" : "Calls while the phone is locked?";
-        return german ? "Wenn das Handy gesperrt ist" : title();
-    }
-
-    static String warning(boolean german) {
-        return german ? "Jemand Fremdes könnte dein Handy nehmen und jemanden anrufen." : "A stranger could pick up your phone and call somebody.";
-    }
-
-    static String callsHeading(boolean german) {
-        return german ? "Anrufe mit „Hey Autark“" : "Calls with “Hey Autark”";
-    }
-
-    static String callsLabel(Calls calls, boolean german) {
-        if (calls == Calls.ALLOW) return german ? "Auch gesperrt anrufen" : "Call while locked";
-        return german ? "Erst entsperren" : "Unlock first";
-    }
-
-    static String sendHeading(boolean german) {
-        return german ? "Was du gesperrt sagst oder schreibst" : "What you say or write while locked";
-    }
-
-    static String sendLabel(String value, boolean german) {
-        if (KEEP.equals(value)) return german ? "Als Entwurf aufheben. Du sendest ihn nach dem Entsperren." : "Keep as a draft. You send it after unlocking.";
-        if (OFF.equals(value)) return german ? "Aus: keine Blase und kein „Hey Autark“" : "Off: no bubble and no “Hey Autark”";
-        return german ? "Sofort senden, mit dem Hinweis, dass du es vielleicht nicht bist. Riskantes wartet." : "Send at once, noted that it may not be you. Risky things wait.";
-    }
-
     /** The gear strip's tap (the settings open in the bubble, no dialog): the next choice in ORDER, the first after the last. */
     static String next(String stored) {
         String now = mode(stored);
         for (int i = 0; i < ORDER.length; i++) if (ORDER[i].equals(now)) return ORDER[(i + 1) % ORDER.length];
         return SEND;
-    }
-
-    /** The settings' title. */
-    static String title() {
-        return "When the phone is locked";
     }
 
     /** The quick area's row: "Lock screen" and the current choice, short enough for the 264 dp panel. */

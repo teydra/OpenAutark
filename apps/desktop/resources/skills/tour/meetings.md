@@ -16,6 +16,11 @@ a written record afterwards. They live on the Meetings page.
 - **A meeting room of their own.** A named room for everyone in the company or only for the people and agents they
   pick, on request with a Meet, Teams or Zoom link. Try: Meetings › "New" beside "Company" or
   "Yours". Sending a link to anyone stays their move.
+- **Who could help with this topic?** In the Company Room, show "Use my words for invitations". Each speaker
+  chooses for themselves. With no Live agent, short microphone clips may go to ChatGPT for transcription.
+  A plan model compares recent words with names and roles. It can suggest the room privately to a colleague
+  or an active agent, never switch on their microphone or skip admission. Try a concrete question from a
+  colleague’s field. Point out "Stop using my words". Muting also stops it. Private rooms do not offer this.
 - **I come into the meeting.** I join, leave or bring a colleague in, and say aloud who comes and why. Try, in a test
   meeting: "Come into the meeting and tell me what's open today." I: `call.invite`, `call.leave`; "step back" keeps me
   listening in the background.
@@ -34,7 +39,8 @@ a written record afterwards. They live on the Meetings page.
 
 - **Guests without Autark** join from a browser through a link, with camera, screen and chat. "Invite guests" makes the
   link; they send it themselves. The door is "Ask to join" (Let in or Decline), "Join directly" or "Off"; an
-  invite-only meeting lets nobody in without asking.
+  invite-only meeting lets nobody in without asking. Without a live voice, the guest’s browser can read my
+  spoken replies in its own voice. Try it with an admitted guest: a quiet note stays silent.
 - **A separate guest chat** beside the team chat, gone when the call ends.
 - **I say something for them** in a running meeting: "Tell them the report is ready." I: `call.say`.
 - **A recording outside a meeting:** I can ask them in the chat to record sound or a camera video, and on a computer
@@ -43,6 +49,9 @@ a written record afterwards. They live on the Meetings page.
 - **"Invite everyone"** in a meeting's settings takes in the whole company, also people who join later; and there is a
   standing **company room** for all.
 - **Their own Teams, Zoom or Meet address** goes under Settings › Meetings, so I can use it.
+- **Sharing tab sound.** Show a guest in desktop Chrome how to tick "Include tab sound" before "Share screen",
+  choose a different browser tab and allow its audio. "Sharing tab sound" confirms it. Muting the microphone
+  leaves the tab audible; "Stop sharing" ends both picture and sound. Each new share starts silent.
 - **Sharing their own screen or camera** with "Share" and "Camera"; "Stop sharing" ends it. On Android the phone's
   screen too.
 - **Several of their devices in one call:** the sound stays on one; "Join" moves it.

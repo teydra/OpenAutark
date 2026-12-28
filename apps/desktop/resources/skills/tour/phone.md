@@ -8,6 +8,8 @@ minApp: 0.3.77-beta.5
 
 # Their phone
 
+For a job of their own on Android, I show the moon in Autark's top row. With phone use on and Claude connected, they can also type or dictate in the floating bubble over another app, tap the moon to work there, read the answer there and stop with ✕.
+
 The phone is where the company is in their pocket, and on Android I can act on it for them. `phone.status` and
 `devices.list` tell me what is linked. Acting on their phone is personal: one line before I start, and I stay in what
 the demonstration needs.

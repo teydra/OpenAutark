@@ -1,7 +1,5 @@
-// The ONE right-click menu of a task (its row, its chat's title and start message, a chip): for the person's own to-do
-// Later ›, Can't do… (asks why in a dialog, 22.12.2026), Send to team, Only me, Stop repeating; for every task the chat it came from, Rename…, Give to… (me,
-// "Team – Autark picks", agents and people), Undo file changes (files/undo.ts), Pause or Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
-// its open parts with it – the confirmation says how many.
+// Controls in a task's chat and on its chips. No recipient picker: Autark assigns the work.
+// Closing a task with parts ends its open parts with it – the confirmation says how many.
 // Owns: which items a task offers and what each sends. Never: draws the menu (lib/context-menu.tsx).
 
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
@@ -11,13 +9,11 @@ import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
-import { people } from '../lib/people.ts';
-import { can, isOwner } from '../lib/session.ts';
-import { agents, settings } from '../lib/store.ts';
+import { can } from '../lib/session.ts';
+import { settings } from '../lib/store.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { recipientGroups } from './center-model.ts';
 import { handBackQuietly } from './BrowserTodo.tsx';
 import { canOpenChat, closeTask, openTaskInChat } from './jump.ts';
 import { act, attempt, decline, later, removeOwn, rename, sendToTeam, setOnlyMe, stopRepeating } from './page-actions.ts';
@@ -26,7 +22,7 @@ import { todoActions } from './todo-actions.ts';
 import { letGoOfTake, markDoneByHand } from './TodoWidget.tsx';
 import { snoozeChoices } from './todo-time.ts';
 import { canPause } from './waiting.ts';
-import { asView, ownerOf } from './work-model.ts';
+import { asView } from './work-model.ts';
 
 const openParts = (task: TaskView): number => (task.steps ?? []).filter((step) => !isFinished(step.status)).length;
 
@@ -60,26 +56,6 @@ async function cantDo(task: TaskView): Promise<void> {
   if (await decline(task, reason)) handBackQuietly(task.id);
 }
 
-const give = (task: TaskView, to: string) => act(() => rpc.call('tasks.give', { id: task.id, to }), 'Could not give it');
-
-/** "Give to…" for every unfinished task: the current owner is left out. */
-function giveTo(task: TaskView): MenuSection[] {
-  if (isFinished(task.status)) return [];
-  const owner = ownerOf(task);
-  const groups = recipientGroups(agents.value, isOwner() ? people.value : []); // F-52: people only in the owner's own session
-  const pick = (list: ReadonlyArray<{ label: string; hint?: string; target: { id: string } }>) => list
-    .filter((recipient) => !('id' in owner && owner.id === recipient.target.id))
-    .map((recipient) => ({ label: recipient.label, hint: recipient.hint, onSelect: () => void give(task, recipient.target.id) }));
-  return [
-    { title: 'Give to…', items: [
-      ...(owner.kind === 'human' ? [] : [{ label: 'Me', onSelect: () => void give(task, 'human') }]),
-      { label: 'Team – Autark picks', onSelect: () => void give(task, 'team') },
-      ...pick(groups.agents),
-    ] },
-    { title: 'People', items: pick(groups.people) },
-  ].filter((section) => section.items.length > 0);
-}
-
 /** Done: an unfinished task with parts, or the person's own one without a tool. */
 function doneOf(task: TaskView): (() => void) | undefined {
   return !isFinished(task.status) && ((task.steps?.length ?? 0) > 0 || (isMine(task) && !task.widget)) ? () => void finishTask(task, 'done') : undefined;
@@ -106,7 +82,7 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   first.push({ label: 'Rename…', onSelect: () => void renameTask(task) });
   first.push({ label: 'Undo file changes', description: 'Files it overwrote, back as before (7 days)', onSelect: () => void rpc.call('tasks.undoFiles', { id: task.id })
     .then((result) => pushToast({ title: result.text, ...(result.ok ? {} : { tone: 'error' as const }) }), (error) => toastError(error, 'Could not undo')) });
-  sections.push({ items: first }, ...giveTo(task));
+  sections.push({ items: first });
   const done = doneOf(task);
   const reopen = (failed: string) => void act(() => rpc.call('tasks.update', { id: task.id, patch: { status: 'open' } }), failed);
   sections.push({ items: [

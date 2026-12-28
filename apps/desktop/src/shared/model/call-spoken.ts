@@ -23,6 +23,7 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * not go by themselves, they wait for the person.
  * `byModel`: the answer to a question back may say more than whom, so the waiting draft keeps its words. */
 export type SpokenCommand =
+  | { kind: 'moonwalk'; text: string; browser?: true }
   | { kind: 'call' | 'join'; conversationId: string; chatRef?: string; name: string; text?: string; byModel?: true }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string; chatRef?: string }[]; text?: string; byModel?: true }
   | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
@@ -48,6 +49,6 @@ declare module '../api/methods.ts' {
      * `amid`: somebody is still speaking, so the words are cut off somewhere, and an order may stand in the middle of them.
      * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat (on wake only with `tasksDestination`). With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`). On a wake turn (`tasksDestination`, unlocked) only "send to Tasks" alone does: a `note` with `text: ''`, `tasks` and `done`. While a question is open its words come in `text`: the phone's draft does not hold them (a PC takes them out again).
      * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; tasksDestination?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; tasksDestination?: boolean; moonwalk?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }
 }

@@ -1,6 +1,7 @@
 // What Moonwalk is doing at this moment, in a few words for whoever watches: "pressing "Search"".
 // Owns: the words of a step while it happens. Never: what was written into a field or a stored value, since everybody who
-// sees the chat or the window reads this line; what was done, for the agent, is told by didOf (job-action.ts).
+// sees the chat or the window reads this line; nor, on a phone, the name of what is tapped; what was done, for the agent, is
+// told by didOf (job-action.ts).
 
 import { siteOf } from './job-text.ts';
 import type { MoonLine } from './words.ts';
@@ -48,5 +49,41 @@ export function stepOf(c: MoonLine, name: string, onto = ''): string {
     case 'back': return 'going back';
     case 'key': return `pressing ${typesText(c.keys) ? 'a key' : c.keys}`;
     default: return 'working on the page';
+  }
+}
+
+// ---- on a phone ----
+
+/** Names that every app gives its own buttons. On a phone the things to tap are mostly people, messages and files, and nothing in a
+ *  reading tells those from a button: so only these names are said, and anything else is "the screen". */
+const OWN_WORDS = new Set([
+  'search', 'next', 'back', 'menu', 'settings', 'ok', 'done', 'cancel', 'close', 'save', 'send', 'new', 'new chat', 'new message', 'compose', 'edit',
+  'more', 'more options', 'home', 'share', 'call', 'add', 'inbox', 'delete', 'reply', 'navigate up',
+  'suche', 'suchen', 'weiter', 'zurück', 'menü', 'einstellungen', 'fertig', 'abbrechen', 'schließen', 'speichern', 'senden', 'neu', 'neuer chat', 'neue nachricht',
+  'schreiben', 'bearbeiten', 'mehr', 'weitere optionen', 'startseite', 'teilen', 'anrufen', 'hinzufügen', 'posteingang', 'löschen', 'antworten', 'nach oben',
+]);
+const own = (name: string): string => (OWN_WORDS.has(name.trim().toLowerCase()) ? `"${name.trim()}"` : '');
+const KINDS: Record<string, string> = { field: 'a field', box: 'a switch', pick: 'a choice' };
+
+export const PHONE_READING = 'reading the screen';
+
+export const phoneCheckingStep = (c: MoonLine, name: string): string =>
+  (c.do === 'address' ? 'checking the app first' : `checking ${own(name) || 'the next tap'} first`);
+
+/** `kind`: what the look calls the thing (types.ts MoonPage.kinds). */
+export function phoneStepOf(c: MoonLine, name: string, kind = ''): string {
+  switch (c.do) {
+    case 'press': return `tapping ${KINDS[kind] ?? (own(name) || 'on the screen')}`;
+    case 'right': return 'long-pressing';
+    case 'type':
+    case 'add':
+    case 'change':
+    case 'write': return 'typing into a field';
+    case 'drag': return 'dragging';
+    case 'scroll': return 'scrolling';
+    case 'address': return 'opening an app';
+    case 'back': return 'going back';
+    case 'key': return `pressing ${typesText(c.keys) ? 'a key' : c.keys}`;
+    default: return 'working on the phone';
   }
 }

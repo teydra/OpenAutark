@@ -14,7 +14,9 @@ import { CALL_VIDEOS_MAX, type LookTile } from '../../../shared/model/call-share
 import { liveInChat, liveStates } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can, sessionConnection } from '../../lib/session.ts';
-import { pictures, showing, shownNow, type Taken } from './call-view.ts';
+import { agentPictures } from './agent-pictures.ts';
+import { canSharePhoneScreen } from './phone-screen.ts';
+import { pictures, toggleShare, showing, shownNow, type Taken } from './call-view.ts';
 import { peopleCalls, peopleVideo, seenPeers, type PersonVideo } from './people-call.ts';
 import { SEEN_LABEL, seenLayout, voiceSize, type SeenTile } from './seen-layout.ts';
 import { lastLook, requested } from './share-link.ts';
@@ -41,7 +43,11 @@ function tell(callId: string, conversationId: string, videos: readonly PersonVid
 }
 
 /** The picture a person sends now, or undefined when none comes. */
-function remote(callId: string, { from, kind }: LookTile): PersonVideo | undefined {
+function remote(callId: string, { from, kind, pictureAgent }: LookTile): PersonVideo | undefined {
+  if (pictureAgent) {
+    const picture = agentPictures.peek().find((one) => one.callId === callId && one.agentId === pictureAgent);
+    return picture && { callId, personId: pictureAgent, kind: 'screen', stream: picture.stream, from: picture.peerId, name: picture.name };
+  }
   const sources = peopleVideo.peek().filter((one) => one.callId === callId && one.from === from && (!kind || one.kind === kind));
   return sources.length === 1 ? sources[0] : undefined;
 }
@@ -140,6 +146,8 @@ function release(): void {
   if (looking) return;
   const seen = new Set(liveStates.peek().filter((state) => state.shares?.some((share) => share.seenBy && share.via)).map((state) => state.callId));
   const needed = new Set(peopleVideo.peek().filter((one) => seen.has(one.callId)).map((one) => one.stream));
+  for (const picture of agentPictures.peek()) if (liveStates.peek().some((state) => state.callId === picture.callId
+    && state.voiceFocus?.tile?.pictureAgent === picture.agentId)) needed.add(picture.stream);
   for (const [stream, video] of readers) if (!needed.has(stream)) { video.srcObject = null; readers.delete(stream); }
 }
 
@@ -156,6 +164,12 @@ export function watchSeen(calls: ReadonlySignal<readonly LiveCall[]>, talking: (
   const offs = [
     effect(tellAll),
     rpc.onOpen(() => { for (const one of told.values()) one.what = ''; untracked(tellAll); }),
+    rpc.on('calls.startPhoneScreen', ({ callId, device, revision }) => {
+      const mine = told.get(callId);
+      const state = liveStates.peek().find((one) => one.callId === callId);
+      if (mine?.device === device && state?.voiceFocus?.revision === revision && state.media.holder.endsWith('/device:' + device)
+          && canSharePhoneScreen() && !requested('screen')) void toggleShare(mine.conversationId, 'screen');
+    }),
     rpc.on('calls.look', (ask) => { if (ask.tiles) void answer(ask, ask.tiles); }),
     effect(() => {
       // The peer notice names people, not sources. A second source must not overwrite the first one's watchers.
@@ -167,7 +181,7 @@ export function watchSeen(calls: ReadonlySignal<readonly LiveCall[]>, talking: (
       }
       if (JSON.stringify([...next]) !== JSON.stringify([...seenPeers.peek()])) seenPeers.value = next;
     }),
-    effect(() => { void liveStates.value; void peopleVideo.value; release(); }),
+    effect(() => { void liveStates.value; void peopleVideo.value; void agentPictures.value; release(); }),
   ];
   return () => { for (const off of offs) off(); told.clear(); };
 }

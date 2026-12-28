@@ -119,6 +119,14 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
   useEffect(() => { if (chat) setSeen(lines.length ? Number(lines[lines.length - 1].key) : 0); }, [chat, lines]);
   const scene = room.scene();
   const sharing = !!screen;
+  const tabSound = useRef<HTMLInputElement>(null);
+  const canShare = !legacy && hasScreen();
+  const share = () => {
+    const include = !sharing && room.canShareTabSound && !!tabSound.current?.checked;
+    // Consent is for one picker only, even when the guest cancels it.
+    if (tabSound.current) tabSound.current.checked = false;
+    void room.toggle('screen', include);
+  };
   const seenBy = room.seenBy();
   const unread = !chat && lines.some((line) => Number(line.key) > seen && !line.own);
   const notice = problem ?? (legacy ? OLD_HOST : people.some((person) => person.agent) ? AI_VOICE_NOTICE : '');
@@ -134,9 +142,15 @@ function Meeting(props: { room: GuestRoom; phone: boolean }): ComponentChild {
         ? h(SharedStage<Icon>, { look, tiles: scene.tiles, screen: scene.stage.self ? h(OwnScreen, { tile: scene.stage }) : h(BigScreen, { tile: scene.stage }) })
         : h(TileGrid<Icon>, { look, phone, tiles: scene.tiles }),
       !legacy && h(Volume, { room }),
+      // Keep the six buttons in one row even in a narrow browser window.
+      room.state.tabSound
+        ? h('span', { class: 'meeting-notice outside', role: 'status', style: { alignSelf: 'center' } }, 'Sharing tab sound')
+        : canShare && !sharing && room.canShareTabSound && h('label', {
+          class: 'meeting-notice outside', style: { alignSelf: 'center', display: 'flex', alignItems: 'center', gap: '6px', minHeight: '28px', cursor: 'pointer' },
+        }, h('input', { type: 'checkbox', ref: tabSound, autoComplete: 'off' }), 'Include tab sound'),
       h('div', { class: 'meeting-controls' },
         !legacy && h(Switches, { room }),
-        !legacy && hasScreen() && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: () => void room.toggle('screen') }),
+        canShare && h(RoundButton<Icon>, { look, icon: 'monitor-arrow-up', label: sharing ? 'Stop sharing' : 'Share screen', word: 'Share', on: sharing, pressed: sharing, onClick: share }),
         h(RoundButton<Icon>, { look, icon: 'chat-circle', label: 'Chat', on: chat, pressed: chat, dot: unread, onClick: () => setChat(!chat) }),
         h(RoundButton<Icon>, { look, icon: 'phone-disconnect', label: 'Leave', tone: 'leave', onClick: () => room.leave() }))),
     chat && h('aside', { class: 'meeting-chat', 'aria-label': 'Chat' },

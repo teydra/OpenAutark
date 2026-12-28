@@ -96,7 +96,9 @@ async function makePc(t: TestContext, net: Network, name: string, n: number): Pr
   numbers.know({ list: 'users', entry: OWNER });
   h.org.add(agent('ag_mara', 'Mara', {}));
   Object.assign(h.services, { numbers, devices: mesh });
-  const sync = startSync({ s: h.services, mesh });
+  const phases: string[] = [];
+  const sync = startSync({ s: h.services, mesh, lap: name => phases.push(name) });
+  assert.deepEqual(phases, ['prepare', 'tables', 'deletions', 'listeners', 'firstLook', 'wakes', 'lists', 'links']);
   t.after(async () => { sync.stop(); mesh.close(); await h.scheduler.stop(); });
   assert.ok(sync.core);
   const pc: Pc = { h, address, identity, id: identity.deviceId, mesh, numbers, timers, core: sync.core };

@@ -826,3 +826,123 @@ test('two people known at this microphone: nobody shares for both, neither from 
   await c.dictate();
   assert.equal(c.lines.length, 1);
 });
+
+const roomAudio = (size = 9600, rate = 16000) => Buffer.from(pcm16Wav([new Uint8Array(size)], rate)).toString('base64');
+
+function ordinary(t: TestContext) {
+  const c = setup(t);
+  const signals: AbortSignal[] = [];
+  const voice = {
+    canHearRoom: () => true,
+    listen: async () => 'Only my microphone',
+    hearRoom(_bytes: Uint8Array, signal: AbortSignal): Promise<string> {
+      signals.push(signal);
+      return voice.listen();
+    },
+  };
+  Object.assign(c.f.extras, { voice: Object.assign(voice, c.f.extras.voice) });
+  const turn = (epoch: number, wav = roomAudio(), client = c.owner) =>
+    client.call<SpeechReply>(c.method, { ...c.base, action: 'turn', epoch, wav });
+  return { ...c, voiceSource: voice, signals, turn };
+}
+
+test('sharing alone: the PC hears once and waits for this page to acknowledge the redacted line', async t => {
+  const c = ordinary(t);
+  Object.assign(c.f.services, { secrets: { redact: () => 'redacted' } });
+  const { turnEpoch: epoch } = await c.join();
+  assert.ok(epoch);
+  assert.deepEqual(await c.turn(epoch, roomAudio(), new TestClient(c.f.server, OWNER)), { active: false });
+  await c.turn(epoch + 1);
+  assert.equal(c.signals.length, 0);
+  assert.deepEqual(await c.turn(epoch), { active: true });
+  await c.turn(epoch);
+  assert.equal(c.signals.length, 1);
+  assert.equal(c.jobs(), 0);
+  const { mark } = await c.here({ mark: 1 });
+  assert.ok(mark);
+  assert.deepEqual(c.texts(), [], 'the guess before the page knew the mark does not count');
+  await c.here({ mark });
+  await c.here({ mark });
+  assert.deepEqual(c.texts(), ['redacted']);
+  await c.stop();
+  assert.ok(c.lines[0]!.signal?.aborted);
+});
+
+test('room turns accept only canonical, bounded, mono 16 kHz PCM16 without extra data', async t => {
+  const c = ordinary(t);
+  const { turnEpoch: epoch } = await c.join();
+  assert.ok(epoch);
+  const forged = Buffer.from(roomAudio(), 'base64');
+  forged[22] = 2;
+  for (const bad of [roomAudio(9598), roomAudio(9601), roomAudio(256002), roomAudio(260000), roomAudio(9600, 48000),
+    forged.toString('base64'), roomAudio() + ' ', roomAudio() + 'AAAA']) await assert.rejects(c.turn(epoch, bad));
+  await assert.rejects(c.turn(0));
+  await assert.rejects(c.owner.call(c.method, { ...c.base, action: 'here', wav: roomAudio() }));
+  assert.equal(c.signals.length, 0);
+  await c.turn(epoch, roomAudio(256000));
+  assert.equal(c.signals.length, 1);
+});
+
+test('Live takes the microphone mid-turn; no second hearing or stale turn on return', async t => {
+  const c = ordinary(t);
+  const { turnEpoch: epoch } = await c.join();
+  assert.ok(epoch);
+  const result = Promise.withResolvers<string>();
+  const started = Promise.withResolvers<void>();
+  c.voiceSource.listen = () => { started.resolve(); return result.promise; };
+  const hearing = c.turn(epoch);
+  await started.promise;
+  await c.turn(epoch, roomAudio(10000));
+  const live = c.voice();
+  assert.equal((await c.here()).turnEpoch, undefined);
+  assert.ok(c.signals[0]!.aborted);
+  await c.turn(epoch);
+  live.closed();
+  const back = await c.here();
+  assert.ok(back.turnEpoch && back.turnEpoch !== epoch);
+  result.resolve('old words');
+  await hearing;
+  await c.turn(epoch);
+  assert.equal(c.signals.length, 1);
+  assert.equal((await c.here()).mark, undefined);
+});
+
+test('pending dictation wins; a late turn and a turn without an included route are ignored', async t => {
+  const c = ordinary(t);
+  const { turnEpoch: epoch } = await c.join();
+  assert.ok(epoch);
+  const id = await c.upload();
+  await c.hear(id);
+  assert.equal((await c.here()).turnEpoch, undefined);
+  await c.final(id);
+  const next = (await c.here()).turnEpoch;
+  assert.ok(next && next !== epoch);
+  await c.turn(epoch);
+  c.f.clock.advance(5000);
+  await c.turn(next);
+  await c.here();
+  await c.turn(next);
+  c.voiceSource.canHearRoom = () => false;
+  assert.equal((await c.here()).turnEpoch, undefined);
+  assert.equal(c.signals.length, 0);
+  assert.deepEqual(c.texts(), [c.answer.text]);
+});
+
+test('stop aborts hearing even when the provider ignores it; no words after consent is renewed', async t => {
+  const c = ordinary(t);
+  const { turnEpoch: epoch } = await c.join();
+  assert.ok(epoch);
+  const result = Promise.withResolvers<string>();
+  const started = Promise.withResolvers<void>();
+  c.voiceSource.listen = () => { started.resolve(); return result.promise; };
+  const hearing = c.turn(epoch);
+  await started.promise;
+  await c.stop();
+  assert.deepEqual(await hearing, { active: false });
+  assert.ok(c.signals[0]!.aborted);
+  assert.notEqual((await c.join()).turnEpoch, epoch);
+  result.resolve('old permission');
+  await c.turn(epoch);
+  assert.equal(c.signals.length, 1);
+  assert.equal((await c.here()).mark, undefined);
+});

@@ -1,5 +1,5 @@
-// "Hey Autark, Moonwalk, …": named first or last, the words go to the tasks by themselves, where an agent
-// gets them; what only speaks of Moonwalk is not sent by itself (runtime/calls/spoken-command.ts, spoken-words.ts moonwalk).
+// "Hey Autark, Moonwalk, …": named first or last, an order starts a job (on legacy clients it goes to Tasks);
+// what only speaks of Moonwalk is not sent by itself (runtime/calls/spoken-command.ts, spoken-words.ts moonwalk).
 // Owns: these assertions only. Never: a real model (the reading is a fake), an agent, a browser or a phone.
 
 import { test } from 'node:test';
@@ -27,9 +27,33 @@ test('Moonwalk said first or last is the way to do it, also as a recognizer bend
     'Open the prices', 'Fix the moon and walk home', 'Take a walk']) assert.equal(moonwalk(words), false, words);
 });
 
+test('only an immediate order from a clear wake can go straight to work', async () => {
+  const direct = { moonwalk: true };
+  for (const [words, text] of [
+    ['Okay, Moon work, öffne die Preise!', 'öffne die Preise!'],
+    ['Munwolk, öffne die Preise', 'öffne die Preise'],
+    ['Mondwerk, zeig mir die Größe', 'zeig mir die Größe'],
+    ['Moonwalk, open the prices.', 'open the prices.'],
+    ['Open the prices with Moonwalk, please.', 'Open the prices'],
+    ['Klick das, Moon walk', 'Klick das'],
+  ] as const) {
+    assert.deepEqual(await read(words, direct), { kind: 'moonwalk', text });
+    for (const flag of ['locked', 'doubt', 'called', 'draft', 'amid']) {
+      assert.notEqual((await read(words, { ...direct, [flag]: true }, { meant: 'yes' })).kind, 'moonwalk', flag);
+    }
+    for (const reading of [{ sure: 0.6 }, { want: 'talk' }, { at: 123 }, { done: false }] as const) {
+      assert.deepEqual(await read(words, direct, reading), { kind: 'request', text: words });
+    }
+  }
+  assert.deepEqual(await read('Moonwork, open the prices in the browser', direct), { kind: 'moonwalk', text: 'open the prices in the browser', browser: true });
+  for (const words of ['Moonwalk', 'I read about Moonwalk', 'Schreib etwas über Moonwalk', 'In the video they say Moonwalk open the prices']) {
+    assert.notEqual((await read(words, direct)).kind, 'moonwalk');
+  }
+});
+
 const suffixes = ['Scroll up, Moonwalk', 'Klick das, Moonwalk', 'Mach das Fenster zu, Moonwalk', 'Turn it on, Moonwalk'];
 
-test('both word orders go to the tasks, from the PC and from the phone', async () => {
+test('both word orders go to Tasks on legacy clients', async () => {
   for (const words of ['Moonwalk, open the page with the prices.', 'Klick auf den blauen Knopf, Moonwalk.', ...suffixes, LONG]) {
     assert.deepEqual(await read(words), { kind: 'note', text: words, tasks: true }, `final: ${words}`);
     assert.deepEqual(await read(words, { final: false }, { done: true }), { kind: 'note', text: words, tasks: true, done: true }, `at a pause: ${words}`);

@@ -110,16 +110,17 @@ test('a task given without a connection stands on the page until the PC has it, 
   const { page, mount, act } = fixture(false, 'Waiting for Office-PC…');
   const { root } = mount();
   const rows = () => root.all('li').filter((li) => li.attributes.class === 'todo-row waiting');
-  const waits = () => rows().map((li) => [(li.all('textarea')[0] as Node & { value: string }).value, li.textContent]);
+  const waits = () => rows().map((li) => [(li.all('textarea')[0] as Node & { value: string }).value,
+    li.textContent, li.all('button').filter(b => b.attributes['aria-label'] === 'Delete unsent task').length]);
   const empty = () => root.all('p').some((p) => p.attributes.class === 'tasks-empty');
   assert.deepEqual([waits(), empty()], [[], true]);
   const file = { fileId: 'picked/a/up_1', name: 'list.pdf' };
   const entry = { at: 1, id: 'up_2', text: 'Sort the seed boxes', attachments: [file], picked: null, dropped: [], sound: { files: [] } };
   act(() => { page.waitingLines.value = [entry, { ...entry, id: 'up_3', text: '' }]; });
   const says = 'Waiting for a connection, then it goes out by itself';
-  assert.deepEqual([waits(), empty()], [[['Sort the seed boxes', `list.pdf${says}SendDelete`], ['', `list.pdf${says}SendDelete`]], false]);
+  assert.deepEqual([waits(), empty()], [[['Sort the seed boxes', `list.pdf${says}Send`, 1], ['', `list.pdf${says}Send`, 1]], false]);
   act(() => { page.waitingLines.value = [{ ...entry, refused: true, attachments: [] }]; });
-  assert.deepEqual(waits(), [['Sort the seed boxes', 'Waiting for you to send itSendDelete']], 'one that only he can send');
+  assert.deepEqual(waits(), [['Sort the seed boxes', 'Waiting for you to send itSend', 1]], 'one that only he can send');
   act(() => { page.waitingLines.value = []; });
   assert.deepEqual([waits(), empty()], [[], true]);
 });

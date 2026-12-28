@@ -70,7 +70,7 @@ test('company selection, My ID and Settings stay in their own places', () => {
   assert.match(source, /<\/?UserBar[\s\S]*\{my\.small\}/, 'My ID under the person’s own name');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
-  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing\) : companyItems\(companies\.value, setActing\);/, 'only where the companies come from differs');
+  assert.match(source, /const here = phone \? phoneItems\(phoneCompanies\.value, setPhoneActing, !!editor\) : companyItems\(companies\.value, setActing\);/, 'the app lists paired companies with editing gated by the editor; the PC lists local companies');
   assert.match(source, /sections=\{\[[^\n]*\.\.\.\(here\.length \|\| elsewhere \? \[\{ items: here, below: elsewhere \}\] : \[\]\)[^\n]*\.\.\.\(isMobile\.value && platform !== 'desktop' \? \[\] : \[settingsSection\(\)\]\)\]\}/,
     'no empty company section; Settings stays last on PC, even in a narrow window');
   assert.match(source, /items: \[\{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \}\]/);

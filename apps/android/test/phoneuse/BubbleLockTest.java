@@ -1,5 +1,5 @@
 // Owns: host checks of the bubble's gear strip (R27, #83: the settings open in the bubble, no dialog): the lock-screen row
-// moves through Off, On and On with a note and back, and the strip's rows are wired in place. Never: a device test.
+// moves through Send, Keep for me and Off and back, and the strip's rows are wired in place. Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
 public final class BubbleLockTest {
@@ -25,7 +25,7 @@ public final class BubbleLockTest {
             check(BubbleLock.mode(BubbleLock.choice(stored, true)).equals(BubbleLock.mode(stored)), "the old On, and nothing stored, say nothing: " + stored);
         }
         String chooser = source("BubbleSettings");
-        check(chooser.contains("place.getBoolean(BubbleLock.OLD_EAR, true)") && chooser.contains("putString(BubbleLock.KEY, value).remove(BubbleLock.OLD_EAR).apply()") && !chooser.contains("ORDER[which]).apply()"), "never touched it is on, and choosing ends it");
+        check(chooser.contains("place.getBoolean(BubbleLock.OLD_EAR, true)") && chooser.contains("putString(BubbleLock.KEY, value).remove(BubbleLock.OLD_EAR).remove(BubbleLock.OLD_CALLS).apply()") && !chooser.contains("ORDER[which]).apply()"), "never touched it is on, and choosing ends it");
         check(BubbleLock.next(null).equals(BubbleLock.KEEP) && BubbleLock.next("note").equals(BubbleLock.KEEP), "Send goes to Keep for me");
         check(BubbleLock.next(BubbleLock.KEEP).equals(BubbleLock.OFF) && BubbleLock.next(BubbleLock.OFF).equals(BubbleLock.SEND), "then Off, then Send again");
         check(BubbleLock.row(null).equals("Lock screen: Send") && BubbleLock.row("keep").equals("Lock screen: Keep for me") && BubbleLock.row("off").equals("Lock screen: Off"), "the row names the choice");
@@ -60,7 +60,7 @@ public final class BubbleLockTest {
         check(strip > 0, "renderSettings exists");
         String settings = button.substring(strip, button.indexOf("\n    }\n", strip));
         check(!settings.contains("BubbleSettings.open"), "the gear strip opens no dialog");
-        check(settings.contains("this::cycleLock"), "the lock row changes in place");
+        check(settings.contains("this::cycleLock") && settings.contains("lockRow.setFilterTouchesWhenObscured(true)") && settings.contains("quick.addView(lockRow)"), "the lock row changes in place on an unobscured tap");
         String cycle = button.substring(button.indexOf("private void cycleLock()"));
         check(settings.contains("this::toggleHotword") && settings.contains("this::togglePhoneAudio"), "the switches of Hey Autark and of phone audio stand beside it");
         // the owner, 24.12.2026: these two switch on the locked phone as well; the choice for the lock screen itself does not
@@ -84,32 +84,28 @@ public final class BubbleLockTest {
         check(button.contains("main.post(() -> { sync(); opened(); });") && button.contains("UnlockThen.GIVE_UP_MS"), "the unlock starts it");
         check(cycle.indexOf("locked()") < cycle.indexOf("BubbleSettings.choose("), "a locked phone changes nothing");
 
-        // calls from the locked phone: never dialled before the owner chose, and only as he chose
-        check(BubbleLock.calls(null) == BubbleLock.Calls.ASK, "never chosen: ask, dial nothing");
-        check(BubbleLock.calls("unlock") == BubbleLock.Calls.UNLOCK && BubbleLock.calls("") == BubbleLock.Calls.UNLOCK && BubbleLock.calls("garbage") == BubbleLock.Calls.UNLOCK, "a no, and anything unknown, waits for the unlock");
-        check(BubbleLock.calls("allow") == BubbleLock.Calls.ALLOW, "only an explicit yes calls from the locked phone");
-        check(BubbleLock.callsRow(null).equals("Locked calls: Not set") && BubbleLock.callsRow("unlock").equals("Locked calls: Unlock first") && BubbleLock.callsRow("allow").equals("Locked calls: Allowed"), "the row names the choice");
-        check(BubbleLock.title(true, false).equals("Calls while the phone is locked?") && BubbleLock.title(true, true).equals("Anrufe bei gesperrtem Handy?") && BubbleLock.title(false, false).equals("When the phone is locked"), "the question in both languages");
-        check(BubbleLock.warning(false).contains("stranger") && BubbleLock.warning(true).contains("Fremdes"), "it warns of a stranger");
-        check(BubbleLock.sendLabel("keep", false).contains("draft") && BubbleLock.sendLabel("keep", true).contains("Entwurf") && BubbleLock.sendLabel("send", false).startsWith("Send at once") && BubbleLock.sendLabel("send", true).startsWith("Sofort"), "draft or at once");
+        // a call by voice from the locked phone follows the same setting: in Send it starts, else after the unlock
+        for (String stored : new String[] { null, "", "on", "note", "send" }) check(BubbleLock.calls(stored, null) && BubbleLock.calls(stored, "allow"), "Send calls: " + stored);
+        for (String old : new String[] { null, "allow", "unlock" }) check(!BubbleLock.calls("keep", old) && !BubbleLock.calls("off", old), "Keep for me and Off never do: " + old);
+        check(!BubbleLock.calls(BubbleLock.choice(null, false), null), "nor after the old switch of Hey Autark said no");
+        // an earlier app asked about calls on their own: a no said there holds until he next chooses
+        check(!BubbleLock.calls(null, "unlock") && !BubbleLock.calls("send", "unlock") && !BubbleLock.calls("send", "garbage"), "an old no waits for the unlock");
+        check(!chooser.contains("extends Activity") && !chooser.contains("Dialog") && !chooser.contains("RadioButton"), "no separate lock settings screen, including from App info");
+        check(cycle.contains("BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));") && cycle.contains("switched();"), "one tap saves and refreshes the same row");
+        check(!button.contains("OLD_CALLS, \"") && !button.contains("Locked calls") && !button.contains("openLockSettings"), "no second row and no dialog for calls");
 
-        // who may choose: the owner, past the phone's own lock, by his own tap
-        check(chooser.contains("return keyguard == null || keyguard.isKeyguardLocked() || (service != null && service.agentHolds());"), "no lock screen, no agent's hold");
-        check(chooser.contains("if (held()) { refuse(german); finish(); return; }") && chooser.contains("if (held() || BubbleTyping.aiTouched(AGENT_TOUCH_MS)) { refuse(german); return; }"), "checked when it opens and again on Save");
-        check(chooser.contains("if (now != BubbleLock.Calls.ASK) calls.check("), "no answer is preselected");
-        check(chooser.split("putString\\(BubbleLock.CALLS_KEY", -1).length == 3 && chooser.indexOf("putString(BubbleLock.CALLS_KEY") > chooser.indexOf("setPositiveButton("), "stored only by Save");
-        check(!button.contains("putString(BubbleLock.CALLS_KEY") && !source("WakeTalk").contains("CALLS_KEY") && !source("SpokenTurn").contains("CALLS_KEY"), "neither the bubble nor the voice stores it");
+        int guard = cycle.indexOf("keyguard == null || service.agentHolds() || BubbleTyping.aiTouched(");
+        check(guard >= 0 && guard < cycle.indexOf("BubbleSettings.choose("), "only the owner's own tap may choose");
+        check(!chooser.contains("putString(BubbleLock.OLD_CALLS") && !button.contains("putString(BubbleLock.OLD_CALLS"), "the old answer is only read, and removed by a choice");
 
         // the call itself
         int voice = button.indexOf("private void callByVoice(");
         String call = button.substring(voice, button.indexOf("\n    }\n", voice));
-        int ask = call.indexOf("if (calls == BubbleLock.Calls.ASK) { endStopWord(); askLockedCalls(); return; }");
-        int allowed = call.indexOf("if (calls == BubbleLock.Calls.ALLOW) { startCall(");
-        check(ask > 0 && ask < allowed && allowed < call.indexOf("whenOpen("), "not chosen: asked; allowed: called; else the unlock first");
-        check(call.indexOf("if (!locked()) {") < ask, "a phone an agent holds open calls nobody");
-        check(button.contains("if (locked()) whenOpen(() -> { collapse(); BubbleSettings.askCalls(service); });"), "he is asked only once the phone is unlocked");
-        check(button.contains("@Override public BubbleLock.Calls calls() { return lockedCalls(); }") && button.contains("@Override public void askCalls() { askLockedCalls(); }"), "the voice asks the bubble for the choice");
-        check(button.contains("private void openLockSettings() {\n        if (locked()) { say(UNLOCK); return; }"), "the row opens the dialog on the unlocked phone only");
+        int atOnce = call.indexOf("if (lockedCalls()) { startCall(");
+        check(atOnce > 0 && atOnce < call.indexOf("whenOpen("), "Send: called; else the unlock first");
+        int agent = call.indexOf("if (!locked()) {");
+        check(agent > 0 && agent < atOnce, "a phone an agent holds open calls nobody");
+        check(button.contains("@Override public boolean calls() { return lockedCalls(); }") && button.contains("return BubbleLock.calls(lockChoiceNow(), place.getString(BubbleLock.OLD_CALLS, null));"), "the voice asks the bubble, which reads the one setting");
         check(button.contains("callInitial = DotCall.initial(locked() ? null : title);") && button.contains("if (!locked()) agentInitial(link, chat);"), "a locked phone shows no name of who is called");
         check(button.contains("String says = BubbleTarget.callSays(state, guarded() ? null : callName);"), "nor in the call's line");
         System.out.println("BubbleLockTest: " + assertions + " assertions passed");

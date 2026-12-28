@@ -4,6 +4,7 @@
 // the standing rules; the voice tools agent_status, bring_in and pass_on.
 // Owns: these assertions only.
 
+import { moonLiveOf } from '../../../src/runtime/browser/moon-live.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
@@ -189,4 +190,23 @@ test('voice tools: agent_status reads the Digest, bring_in puts an agent of the 
   assert.equal(entry.state.agents.find((one) => one.agentId === 'ag_ben')?.role, 'in');
   assert.match(await s.hub.parts!.toolCall(entry, 'bring_in', { agent: 'Zed' }), /Only an agent of this chat/);
   assert.match(await s.hub.parts!.toolCall(entry, 'pass_on', { mode: 'next', note: '' }), /empty/);
+});
+
+test('the voice knows when my Moonwalk is running, even between two ordinary status pushes', () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const session = fakeSession();
+  s.hub.attachVoice('call_1', session, VOICE);
+  const notices = () => session.said.filter((line) => line.startsWith('inform[moonwalk:ag_ava]'));
+  const jobs = moonLiveOf(s.services);
+  const first = jobs.begin({ agentId: 'ag_ava', agent: 'Ava', step: 'private' });
+  assert.match(notices()[0], /Ava.*using Moonwalk now/);
+  assert.match(voiceBrief(s.hub, entry, undefined, s.digest).map((part) => part.text).join(' '), /Ava.*using Moonwalk now/);
+  const second = jobs.begin({ agentId: 'ag_ava', agent: 'Ava', step: 'private' });
+  first.end();
+  assert.equal(notices().length, 1);
+  second.end();
+  assert.match(notices()[1], /Ava.*not using Moonwalk now/);
+  assert.doesNotMatch(notices().join(' '), /private/);
+  s.digest.stop();
 });
