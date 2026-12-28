@@ -1,7 +1,7 @@
 // Devices of this PC's person that they let in themselves on it, by key: their Accept here, or their tap on one that another
 // company of theirs here has proven. A version before 23.12.2026 kept an Accept for the whole account in the same place.
 // Owns: kv 'profile-pc' and 'profile-phone', written at an Accept (accept.ts), read for who may hear of the person's other
-// companies (profile-pc.ts proven) and for who let a device in (company/state.ts listed). Never: decides either.
+// companies (own-pc.ts proven) and for who let a device in (company/state.ts listed). Never: decides either.
 
 import type { Db } from '../db/database.ts';
 import type { DeviceEntry } from '../numbers/types.ts';

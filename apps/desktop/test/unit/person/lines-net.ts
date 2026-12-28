@@ -61,14 +61,13 @@ export function net(): Net {
 }
 
 /** Autark on that PC, as far as the lines are concerned. */
-export function site(t: TestContext, { time, at }: Net, one: Pc): Site {
+export function site(t: TestContext, { time, at }: Net, one: Pc, kinds = new Kinds()): Site {
   one.now = time.now;
   const { store, speaker } = one;
   const seen = { looks: 0, gives: 0, takes: 0, signs: 0, changed: 0, ends: 0, others: 0 };
   const fails: Site['fails'] = {};
   const on: Site['on'] = {};
   const notes = new Notes(store.notes);
-  const kinds = new Kinds();
   const links: Links = new Links({
     store: { look: () => { seen.looks++; return store.look(); } },
     speaker: {

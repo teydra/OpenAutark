@@ -81,8 +81,9 @@ export interface TalkDeps {
 }
 
 /** One device in a refresh. `line`: opened since the ask. `listed`: the last list of it since then is taken. `said`: a
- *  message since then left nothing open between the two lists. */
-interface Asked { at: number; until: number; n: string; line?: Line; listed?: boolean; said?: true; heard?: true }
+ *  message since then left nothing open between the two lists. `older`: an ask that still waited when this one went out; what answers
+ *  this one answers it too. */
+interface Asked { at: number; until: number; n: string; line?: Line; listed?: boolean; said?: true; heard?: true; older?: Asked }
 interface Running { line: Line; done(answer: Answered): void }
 
 const newId = (): string => randomBytes(16).toString('base64url');
@@ -140,7 +141,7 @@ export class Talk implements Further {
       return;
     }
     const handler = this.#deps.kinds.of(kind);
-    if (id === undefined) { if (handler) void run(handler, { from: line.peer, body, ask: false }); return; }
+    if (id === undefined) { if (handler) void run(handler, { from: line.peer, body, ask: false }, () => this.#deps.line(line.peer) === line); return; }
     if (typeof id === 'string' && id.length <= MAX_ID) this.#answer(line, id, handler, body);
   }
 
@@ -153,7 +154,7 @@ export class Talk implements Further {
     if (!handler) { say({ no: 'unknown' }); return; }
     if (work.size >= AT_WORK) { say({ no: 'busy' }); return; }
     this.#work.set(key, work.add(id));
-    void run(handler, { from: key, body, ask: true }).then((given) => {
+    void run(handler, { from: key, body, ask: true }, () => this.#deps.line(key) === line).then((given) => {
       work.delete(id);
       if (!work.size) this.#work.delete(key);
       try { say('no' in given ? given : { b: fits(given.body) }); } catch { say({ no: 'failed' }); } // too large
@@ -175,9 +176,10 @@ export class Talk implements Further {
 
   /**
    * Asks every other device for what it knows, but not `but`, the one on whose account it is asked, and gives who said something and
-   * who did not, after `ms` at the latest. A device that was asked less than HELD_MS ago is not asked again.
+   * who did not, after `ms` at the latest. A device that was asked less than HELD_MS ago is not asked again, except with `anew`: then
+   * each is asked now, and only what it says after that counts.
    */
-  async refresh(ms: number, but?: string): Promise<News> {
+  async refresh(ms: number, but?: string, anew = false): Promise<News> {
     const { clock, timers, line, dial } = this.#deps;
     const others = () => this.#deps.others().filter((key) => key !== but);
     const now = clock.now();
@@ -185,8 +187,8 @@ export class Talk implements Further {
     const missing: string[] = [];
     for (const key of all) {
       const before = this.#asked.get(key);
-      if (before && Math.abs(now - before.at) < HELD_MS) continue;
-      const asked: Asked = { at: now, until: now + ms, n: newId() };
+      if (before && !anew && Math.abs(now - before.at) < HELD_MS) continue;
+      const asked: Asked = { at: now, until: now + ms, n: newId(), ...(before && !before.heard && now < before.until ? { older: before } : {}) };
       this.#asked.set(key, asked);
       const there = line(key);
       try { if (!there?.ping(asked.n)) missing.push(key); } catch { /* the record cannot be read now: that device stays silent */ }
@@ -232,7 +234,8 @@ export class Talk implements Further {
   }
 
   #heard(asked: Asked): void {
-    asked.heard = true;
+    for (let one: Asked | undefined = asked; one; one = one.older) one.heard = true;
+    delete asked.older;
     for (const look of [...this.#waiting]) look();
   }
 
@@ -263,7 +266,10 @@ function said(line: Line, message: object): boolean {
 }
 
 /** Runs a handler after the turn of the line. */
-async function run(handler: Handler, told: Told): Promise<{ body: unknown } | { no: 'failed' }> {
+async function run(handler: Handler, told: Told, current: () => boolean): Promise<{ body: unknown } | { no: 'failed' }> {
   await undefined;
-  try { return { body: await handler(told) }; } catch { return { no: 'failed' }; }
+  try {
+    if (!current()) return { no: 'failed' }; // a replacement line has a different challenge
+    return { body: await handler(told) };
+  } catch { return { no: 'failed' }; }
 }

@@ -32,7 +32,7 @@ export function speakingOf(deps: MyIdDeps, { speaker, notes, joining, gone, note
   const { store, clock, timers, log, card, kinds, relay = {}, near } = deps;
   const ways: Way[] = [];
   const links = new Links({
-    store, speaker, notes, clock, timers, card, ways, noted, ...(kinds ? { kinds } : {}), sign: (data) => fromB64url(speaker.sign(data)),
+    store, speaker, notes, clock, timers, card, ways, noted, ...(deps.warn ? { warn: deps.warn } : {}), ...(kinds ? { kinds } : {}), sign: (data) => fromB64url(speaker.sign(data)),
     changed: () => {
       if (!gone()) { links.tell(); meeting.refresh(); joining.listed(); }
       noted();

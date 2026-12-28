@@ -106,6 +106,15 @@ export class Links {
   /** The fingerprints of those it would open a line with, for whoever asks often: up to SEEN_MS old. */
   known(): string[] { return this.#stopped ? [] : this.#whom().pins.map(({ fp }) => fp); }
 
+  /** Only once both sides spoke of their lists on that very line. */
+  companyNonce(key: string): string | undefined { return this.#lines.get(key)?.line.companyNonce(); }
+
+  /** A request that may have reached one holder must end on that line before trying another. */
+  endAsk(key: string): void {
+    const line = this.#lines.get(key)?.line;
+    if (line && !line.last) line.close();
+  }
+
   online(key: string): boolean { return this.#lines.has(key); }
 
   /** To one device, when it is in and has a line: a message, or an ask that waits `ms` for its answer (talk.ts). */
@@ -113,7 +122,7 @@ export class Links {
   ask(key: string, kind: string, body: unknown, ms: number): Promise<Answered> { return this.#talk.ask(key, kind, body, ms); }
 
   /** Hears from every other device that is in what it knows, and says which ones kept silent for `ms` (talk.ts). */
-  refresh(ms: number, but?: string): Promise<News> { return this.#talk.refresh(ms, but); }
+  refresh(ms: number, but?: string, anew = false): Promise<News> { return this.#talk.refresh(ms, but, anew); }
 
   /** Opens what is missing and ends what has no reason any more. */
   reach(): void {

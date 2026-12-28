@@ -51,6 +51,20 @@ export class MyIdService {
   /** Holds the lock for this device's own request while it is in no My ID that it can speak for. */
   #joiner: Speaker | undefined;
   #joins: Joins | undefined;
+  readonly #loads = new Set<symbol>();
+
+  /** The window that was pressed needs the lines before it can ask. */
+  async forLoad(press: Press): Promise<void> {
+    onlyAPress(press);
+    await this.#next(async () => { if (!this.#speaking) this.#speak(await this.#holder.take({ wait: true })); });
+  }
+  /** Give a tap a short head start over a voluntary change of speaker. Never delay a removal. */
+  holdLoad(): () => void {
+    const id = Symbol();
+    this.#loads.add(id);
+    const timer = this.#deps.timers.set(() => { this.#loads.delete(id); }, 5_000);
+    return () => { this.#loads.delete(id); this.#deps.timers.clear(timer); };
+  }
   /** Who typed digits here last. */
   #types: Press | undefined;
   /** Counts connect, again and cancel: what still waits for its turn is overtaken by the next of them. */
@@ -119,6 +133,12 @@ export class MyIdService {
 
   /** The lines to its others; undefined while another process holds them, or none does (own-devices.ts). */
   get links(): Links | undefined { return this.#speaking?.links; }
+
+  /** For the two halves of a company tie and for the ask to load a company, only here while this process speaks. */
+  sign(data: Uint8Array): string {
+    if (!this.#speaking) throw new Error('This window does not hold My ID.');
+    return this.#speaking.speaker.sign(data);
+  }
   /** Names, and which company of this PC speaks. */
   kept(): Kept { return this.#notes.read(); }
 
@@ -388,7 +408,7 @@ export class MyIdService {
   #watchFor(): void {
     const free = () => { // not while digits stand on this window, or typed ones wait or are tried here: the other process knows of neither
       const { run, entry } = this.#joining;
-      return !run.busy && !entry?.waiting && !entry?.checking;
+      return !this.#loads.size && !run.busy && !entry?.waiting && !entry?.checking;
     };
     this.#handOver.watch(free, () => {
       this.#quiet();

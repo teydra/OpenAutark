@@ -26,6 +26,7 @@ export interface MyIdDeps {
   changed(): void;
   /** Who deals with further kinds of messages from the person's other devices (own-devices.ts). */
   kinds?: Kinds;
+  warn?(from: string, given: unknown): number;
   /** The own network, when this PC may listen there without a question (near.ts). */
   near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop' | 'places'>;
   /** Who has a number on the own network (join/near-ask.ts). */
