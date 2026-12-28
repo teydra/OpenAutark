@@ -1,5 +1,5 @@
 // The status line's Moonwalk line: while the person's own job runs, or has ended and was not read yet, and the surface
-// that holds its strip (workspace/MoonBar.tsx) is closed. It says the step with [Show] and [Stop], then the answer with
+// that holds its strip (workspace/MoonBar.tsx) and the phone's sheet (workspace/MoonSheet.tsx) are closed. It says the step with [Show] and [Stop], then the answer with
 // [Show] and Dismiss. Only for the person's own job: what agents do in a browser is said where they work, never here
 // (17.11.2026: a line about every agent at the PC was only in the way – computer-notice.ts).
 // Owns: this notice (moonNotice is pure) and its registration (shell/StatusLine.tsx registerShellNotices, once per app
@@ -9,7 +9,7 @@ import { GLOBAL_SPACE, chatSpace } from '../../shared/api/workspace-browser.ts';
 import { orderOf, type MoonwalkJob } from '../../shared/model/moonwalk.ts';
 import { isChatAreaOpen } from '../lib/shell-state.ts';
 import { isMobile, preferences, shownConversationId } from '../lib/store.ts';
-import { clearMoonwalk, moonHome, myMoonJob, showMoonTab, stopMoonwalk, watchMoonwalk } from '../workspace/moonwalk.ts';
+import { clearMoonwalk, moonHome, moonSheetOpen, myMoonJob, showMoonTab, stopMoonwalk, watchMoonwalk } from '../workspace/moonwalk.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from './notices.ts';
 
@@ -50,6 +50,6 @@ export function registerMoonNotice(): () => void {
   const seen = seenJobs();
   return registerNotice(() => {
     const job = myMoonJob();
-    return moonNotice(job, seen(job, job !== undefined && surfaceOpen(moonHome(job))), { show: showMoonTab, stop: stopMoonwalk, clear: clearMoonwalk });
+    return moonNotice(job, seen(job, job !== undefined && (moonSheetOpen.value || surfaceOpen(moonHome(job)))), { show: showMoonTab, stop: stopMoonwalk, clear: clearMoonwalk });
   });
 }

@@ -156,6 +156,8 @@ final class UseState {
         return true;
     }
 
+    synchronized Run shownRun() { return presented; }
+
     /** The person's ✕: the current job ends for good (from active or paused). */
     synchronized boolean end() {
         if (mode == Mode.ENDED) return false;

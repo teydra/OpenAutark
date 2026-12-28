@@ -358,6 +358,8 @@ export class RpcServer {
     }
     if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     if (event === 'notify' && client.scope.kind === 'device' && client.scope.deviceId === (data as { notDevice?: string }).notDevice) return;
+    const only = event === 'notify' ? (data as { onlyDevice?: string }).onlyDevice : undefined;
+    if (only && (client.scope.kind !== 'device' || client.scope.deviceId !== only)) return;
     const to = event === 'notify' ? (data as { to?: 'pc' | 'phone' }).to : undefined; // a phone ('device') gets the phones' copy only
     if (to && (to === 'phone') !== (client.scope.kind === 'device')) return;
     const projected = event === 'split.upserted' ? splitForReader({ scope: client.scope, services: this.deps.services() }, data as SplitGroupView) : data;

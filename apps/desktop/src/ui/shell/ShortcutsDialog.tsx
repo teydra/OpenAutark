@@ -17,6 +17,7 @@ function ShortcutList() {
     desktopApp,
     enterSends: enterSendsHere(),
     bubble: desktopBubble.value.available,
+    moonKeys: desktopBubble.value.moonKeys === true,
     global: desktopApp && !desktopBubble.value.wayland,
     stopWork: can('work.stop'),
     browser: Boolean(bridge?.workspaceBrowser),

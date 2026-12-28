@@ -266,6 +266,20 @@ function open(at: Stand, whole: string): Press | null {
  * scrolling, and the front page of a site the JOB names while nothing is open yet. Whatever is not named here is looked at.
  */
 export function weigh(at: Stand, c: MoonLine): Press | null {
+  const press = byName(at, c);
+  return press && lifted(at.page, c, press);
+}
+
+/** The page's own grades only make a press stricter, and never turn into one what is none. A drag counts by both its ends. */
+function lifted({ floors, focus }: MoonPage, c: MoonLine, press: Press): Press {
+  if (!floors || press.floor === 'money') return press;
+  const on = c.do === 'key' ? (readKey(c.keys ?? '').last === 'enter' ? focus : null) : c.do === 'write' ? null : c.n;
+  const own = [on, c.do === 'drag' ? c.to : null].map((m) => (m === null || m === undefined ? null : floors[m] ?? null));
+  const low = own.includes('money') ? 'money' : own.includes('final') ? 'final' : press.floor;
+  return low === press.floor ? press : { ...press, floor: low };
+}
+
+function byName(at: Stand, c: MoonLine): Press | null {
   const { page } = at;
   const n = c.n;
   if (page.ask) {

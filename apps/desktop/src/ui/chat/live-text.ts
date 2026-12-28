@@ -40,7 +40,7 @@ export function doingOf(run: Doing, language?: string): string | undefined {
 }
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** After a name and a colon a step reads on in lower case ("Running npm test" → "running npm test"; "PDF…" stays). */
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */

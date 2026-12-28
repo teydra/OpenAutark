@@ -1,6 +1,6 @@
 // "Hey Autark" on the PC (src/main/float-hey.ts): the listener with the phone's own net and clips – only the words at the
 // start of an utterance act, made-up sounds start nothing, a locked PC hears nothing, and only the order to send to
-// Tasks and "Moonwalk, …" send by voice.
+// Tasks sends by voice. A clear "Moonwalk, …" starts a personal browser job.
 // Owns: these assertions. Never: a microphone, a speech model or a real person.
 
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { doSpoken, heyOnPc, PcEar, type HeyBar } from '../../../src/main/float-hey.ts';
 import { pageCall } from '../../../src/main/float-bar-window.ts';
 import { spokenCommand } from '../../../src/runtime/calls/spoken-command.ts';
+import type { MoonwalkState } from '../../../src/shared/model/moonwalk.ts';
 import { IPC } from '../../../src/shared/api/desktop.ts';
 import type { FloatDeps, FloatView } from '../../../src/main/float-bar-types.ts';
 import type { SpokenAsk, SpokenCommand } from '../../../src/shared/model/call-spoken.ts';
@@ -24,14 +25,14 @@ async function play(ear: PcEar, sound: Int16Array, after = 2): Promise<void> {
 }
 
 function listener(reads: () => string, allowed: () => boolean = () => true) {
-  const heard: number[] = [], said: string[] = [], listens: boolean[] = [];
+  const heard: number[] = [], said: string[] = [], listens: boolean[] = [], clear: boolean[] = [];
   const ear = new PcEar({
     net, allowed, log: () => {},
     hear: async (wav) => { heard.push(wav.length); return reads(); },
-    said: async (words) => { said.push(words); },
+    said: async (words, sure) => { said.push(words); clear.push(sure); },
     listening: (on) => listens.push(on),
   });
-  return { ear, heard, said, listens };
+  return { ear, heard, said, listens, clear };
 }
 
 test('the phone\'s clips: only "Hey Autark" at the start acts', async (t) => {
@@ -62,6 +63,14 @@ test('the name alone and "Hey Alter" never open the PC microphone for a follow-u
   const rig = listener(() => 'Autark, call Peter');
   await play(rig.ear, sound);
   assert.deepEqual([rig.listens, rig.said], [[], ['Call Peter']]);
+});
+
+test('a job needs the greeting at the very start, including Canary’s “K. Otark”', async () => {
+  for (const [prefix, clear] of [['K. Otark', true], ['Hey Autark', true], ['Autark', false], ['She said Hey Autark', false]] as const) {
+    const rig = listener(() => prefix + ', Moonwalk, open the prices.');
+    await play(rig.ear, pcm('vctk-3.wav'));
+    assert.deepEqual(rig.clear, [clear], prefix);
+  }
 });
 
 test('a bare "Hey Autark" waits for the request', async () => {
@@ -130,20 +139,21 @@ function bar(draft = '', sends = true, shows: Partial<FloatView> = {}, shown = t
   return { value, acts, sent, bare, view };
 }
 
-async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
+async function spoken(words: string, command: SpokenCommand, { allowed = true, draft = '', sends = true, asked, shows, shown, ...more }: { clear?: boolean; allowed?: boolean; draft?: string; sends?: boolean; asked?: SpokenAsk; shows?: Partial<FloatView>; shown?: boolean; off?: () => boolean; free?: () => Promise<void>; seen?: boolean; overtaken?: () => boolean } = {}) {
   const rig = bar(draft, sends, shows, shown), called: string[] = [], notes: string[] = [], methods: string[] = [], added: string[] = [], params: Record<string, unknown>[] = [];
-  const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return command; } } as unknown as FloatDeps['rpc'];
+  const opened: MoonwalkState[] = [];
+  const rpc = { call: async (method: string, input: Record<string, unknown>) => { methods.push(method); params.push(input); return method === 'moonwalk.start' ? { at: 1, jobs: [] } : command; } } as unknown as FloatDeps['rpc'];
   const queued: unknown[][] = [];
   const call = pageCall({ load: () => queued.push(['load']) }, { sendWhenLoaded: (...args) => queued.push(args) });
-  const question = await doSpoken(words, { rpc, bar: rig.value, call: (id, ref) => { called.push(id); call(id, ref); }, allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
-  return { called, queued, notes, methods, added, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
+  const question = await doSpoken(words, { clear: true, spokenMoon: (state) => opened.push(state), rpc, bar: rig.value, call: (id, ref) => { called.push(id); call(id, ref); }, allowed: () => allowed, say: (note) => notes.push(note), log: () => {}, redraw: () => {}, add: (text) => added.push(text), ...more, ...(asked ? { asked } : {}) });
+  return { opened, called, queued, notes, methods, added, inputs: params, params: params[0]!, question, acts: rig.acts, sent: rig.sent, bare: rig.bare, text: rig.view.text };
 }
 
 test('what the words do: a call starts, a message is a draft the person sends', async () => {
   const call = await spoken('call Peter', { kind: 'call', conversationId: 'c1', name: 'Peter' });
   assert.deepEqual([call.called, call.acts], [['c1'], []]);
   assert.deepEqual(call.queued, [['load'], [IPC.navigate, { conversationId: 'c1', call: true }]]);
-  assert.deepEqual(call.params, { words: 'call Peter', final: true, places: true, tasksDestination: true, draft: false });
+  assert.deepEqual(call.params, { words: 'call Peter', final: true, places: true, tasksDestination: true, moonwalk: true, draft: false });
   const send = await spoken('tell Peter I am late mission complete', { kind: 'send', text: 'I am late', to: { kind: 'chat', id: 'c1', name: 'Peter' } });
   assert.deepEqual([send.called, send.acts, send.text], [[], ['text', 'open'], 'tell Peter I am late']);
   const note = await spoken('remind me to buy milk', { kind: 'note', text: 'remind me to buy milk' });
@@ -201,9 +211,21 @@ test('a question back or a stop keeps what was said as the draft', async () => {
   assert.deepEqual([stop.text, stop.acts.at(-1)], ['buy milk', 'close']);
 });
 
+test('a direct order starts one personal browser job, unless overtaken or locked', async () => {
+  const words = 'Moonwalk, open the prices', order = { kind: 'moonwalk', text: 'open the prices' } as const;
+  const rig = await spoken(words, order);
+  assert.deepEqual(rig.methods, ['calls.said', 'moonwalk.start']);
+  assert.deepEqual(rig.inputs[1], { job: order.text });
+  assert.deepEqual(rig.opened, [{ at: 1, jobs: [] }]);
+  assert.deepEqual(rig.sent, []);
+  for (const options of [{ clear: false }, { allowed: false }, { overtaken: () => true }]) {
+    assert.deepEqual((await spoken(words, order, options)).methods, ['calls.said']);
+  }
+});
+
 const PANEL: Partial<FloatView> = { look: 'panel' };
 
-test('"Moonwalk, …" goes to the tasks by itself, and never takes an older draft along', async () => {
+test('legacy explicit Tasks orders never take an older draft along', async () => {
   const words = 'Moonwalk, open the page with the prices', order: SpokenCommand = { kind: 'note', text: words, tasks: true };
   const alone = await spoken(words, order);
   assert.deepEqual([alone.sent, alone.text, alone.called], [[words], '', []]);

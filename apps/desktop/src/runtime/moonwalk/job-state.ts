@@ -7,6 +7,7 @@ import { Looks } from './job-looks.ts';
 import type { MoonNote } from './job-looks.ts';
 import { nameOf, nameOnly, weigh } from './job-press.ts';
 import type { Press, Read, Stand } from './job-press.ts';
+import { FRESH_LOOK } from './job-result.ts';
 import type { MoonEnd, MoonLeft, MoonResult } from './job-result.ts';
 import type { Seen } from './job-shown.ts';
 import { signingInStep } from './job-steps.ts';
@@ -37,6 +38,8 @@ export interface MoonJob {
    * other one is prepared and left to the agent. Money is never pressed either way.
    */
   send?: MoonPermit | null;
+  /** What the worker is told about its screen and its commands; without it a web page (rules.ts). */
+  rules?: string;
   /** The agent's stop: nothing is pressed after it, and the result comes at once. */
   signal?: AbortSignal;
   /** What happens, line by line, for a log: names and numbers, never a stored value. */
@@ -57,6 +60,7 @@ export class JobState {
   send: MoonPermit | null;
   /** The button whose permission is spent although its press did not go. */
   unpressed: string | null = null;
+  protected readonly rules: string | undefined;
   protected readonly start: string | null;
   protected readonly words: string[];
   protected readonly limits: { calls: number; dollars: number; seconds: number };
@@ -105,11 +109,14 @@ export class JobState {
   lastOne: MoonLine | null = null;
   protected told = false;
 
-  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, signal, log, onStep }: MoonJob) {
+  constructor({ job, url = null, page, ask, logins = null, files = {}, limits = {}, guesses = 2, send = null, rules, signal, log, onStep }: MoonJob) {
     this.job = job;
     this.page = page;
     this.logins = logins;
-    this.send = send;
+    // On a phone a "no" can follow a touch that had its effect (a person's hand broke it off), and pressOnce (job-once.ts) reads a
+    // "no" as "did not go". So no job there gets a press to give away.
+    this.send = page.apps ? null : send;
+    this.rules = rules;
     this.log = log;
     this.onStep = onStep;
     this.start = url ? web(url) : null;
@@ -293,7 +300,7 @@ export class JobState {
     const { page, at } = this;
     const button = nameOnly(page, n);
     const cost = costOf(button, at.last.lines.map(readable));
-    const says = `I left ${quote(nameOf(page, n))} unpressed. ${cost || 'The page does not say clearly what it costs'}. Take a fresh snapshot before acting.`;
+    const says = `I left ${quote(nameOf(page, n))} unpressed. ${cost || 'The page does not say clearly what it costs'}. ${FRESH_LOOK} before acting.`;
     this.end = { end: 'ready', fixed: true, ref: n, button, cost, answer: says, claim,
       plain: `Everything is ready. Press ${quote(button)} yourself: ${cost || 'the page does not say clearly what it costs'}.` };
   }
@@ -307,7 +314,7 @@ export class JobState {
     await this.fresh();
     this.end = {
       end: 'ready', fixed: true, ...(n === undefined ? {} : { ref: n }), button,
-      answer: `I left ${label} undone: ${why ? `your permission was not used (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. Take a fresh snapshot and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
+      answer: `I left ${label} undone: ${why ? `your permission was not used (${why})` : 'it can\'t be taken back'}, so this step and any that follow are still yours. ${FRESH_LOOK} and check what is filled in before acting.${this.page.ask ? ' If the question is gone, check the outcome before considering another press.' : ''}`,
       plain: `Everything is ready up to ${label}. It can't be taken back, so I left it to you.`,
     };
   }
@@ -319,7 +326,7 @@ export class JobState {
     const action = n === undefined ? 'do' : 'press';
     this.end = {
       end: 'stopped', fixed: true, ...(n === undefined ? {} : { ref: n }),
-      answer: `I did not ${action} ${quote(label)}: ${why}. Take a fresh snapshot before acting.`,
+      answer: `I did not ${action} ${quote(label)}: ${why}. ${FRESH_LOOK} before acting.`,
       plain: `I did not ${action} ${quote(label)}: ${why}.`,
     };
   }

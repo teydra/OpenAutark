@@ -68,7 +68,6 @@ function ModelsPage() {
       {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
       <SpendGroup />
       <CallVoice />
-      <MoonwalkSettings />
       {error && <Group><Row label="Models"><Note tone="error">{error}</Note></Row></Group>}
       {areas.map(({ id, title, Own, ...area }) => (
         <Group key={id} title={title} id={id}>
@@ -98,6 +97,7 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   meetings: MeetingsPage,
   team: TeamSettingsPage,
   models: ModelsPage,
+  moonwalk: MoonwalkSettings,
   skills: SkillsPage,
   secrets: SecretsPage,
   apps: AppsPage,

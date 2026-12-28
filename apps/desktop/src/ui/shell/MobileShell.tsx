@@ -5,12 +5,15 @@
 // person, a to-do's detail, Settings) have Back and no tab bar. The top row (lib/header.tsx, zone 'phone') is drawn by
 // the frame unless the screen is pushed (its body draws its own): Back, the title, and fixed cells – the update item (no room
 // while empty, first so only the title shortens), search (the nav's own, else the palette), feedback (feedback/cell.tsx,
-// a same-size placeholder where not allowed), the plans (PlanRings.tsx; none without a reading), Settings and the profile.
+// a same-size placeholder where not allowed), the moon in the Android app that can work its phone (workspace/MoonSheet.tsx,
+// a dot while the person's own job runs), the plans (PlanRings.tsx; none without a reading), Settings and the profile.
 // Every other cell keeps its box, so nothing moves.
 // The global space's tabs are one pushed full-screen sheet (PhonePane, workspace/phone-pane.ts) with its own row; Back or
 // any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
 // In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
 // layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
+// Moonwalk's sheet closes when another screen opens, only not for the chats: a finished job's notice leads there, and its
+// answer stands in the sheet.
 // A tap on "A new PC wants to join" leaves a pushed screen for the chats, where the profile menu is.
 // Until a phone's person accepted the terms, their card is the whole frame (pwa/phone-terms.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
@@ -35,6 +38,8 @@ import { watchPullRefresh } from '../pwa/pull-refresh.ts';
 import { refresh, rpc } from '../lib/rpc.ts';
 import { setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
+import { MoonSheet } from '../workspace/MoonSheet.tsx';
+import { moonOnPhone, moonSheetOpen, myMoonJob, openMoonSheet } from '../workspace/moonwalk.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
@@ -66,6 +71,12 @@ function browserCell(): HeaderCell {
   };
 }
 
+/** Moonwalk's cell, where it can work this phone's apps: a job of the person's, typed or spoken, and how it stands. */
+function moonCell(): HeaderCell {
+  const job = myMoonJob();
+  return { id: 'moonwalk', icon: 'moon', label: 'Moonwalk', badge: job && !job.end ? 'dot' : undefined, onClick: openMoonSheet };
+}
+
 /** The frame's top row of a phone screen (the body's own row replaces it where views.ts says so). */
 function TopRow(props: { view: PhoneView }) {
   const { view } = props;
@@ -79,7 +90,7 @@ function TopRow(props: { view: PhoneView }) {
   // screen's own cell beside the Browser one (Calls) leaves the plans out
   const crowded = !!nav?.cells?.length && (desktop || !!phonePane());
   const plans = lead || crowded ? [] : planCells();
-  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells after its search
+  const cells = [...(desktop ? [UPDATE] : []), nav?.search ? searchCell(nav.search) : PALETTE, ...(nav?.cells ?? []), ...(desktop || phonePane() ? [browserCell()] : []), ...(moonOnPhone() ? [moonCell()] : []), ...feedbackCells(), ...plans, ...(lead ? [] : [SETTINGS]), PROFILE]; // pushed screens draw their own row (views.ts); a nav's own cells after its search
   return <Header zone="phone" class="mobile-top" lead={lead} title={view.title} search={nav?.search} cells={cells} />;
 }
 
@@ -114,6 +125,7 @@ export function MobileShell() {
   const current = route.value;
   const view = phoneView(current);
   useEffect(() => () => { phonePaneOpen.value = false; }, [current]); // any navigation (a line's Open too) shows its screen
+  useEffect(() => { if (current.view !== 'chats') moonSheetOpen.value = false; }, [current]);
   const main = useRef<HTMLElement>(null);
   useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
@@ -126,6 +138,7 @@ export function MobileShell() {
   useEffect(() => {
     if (!asked) return;
     phonePaneOpen.value = false;
+    moonSheetOpen.value = false;
     if (view.pushed) navigate({ view: 'chats' });
   }, [asked]);
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
@@ -159,6 +172,7 @@ export function MobileShell() {
       )}
       {phonePaneOpen.value && <PhonePane />}
       <PanelHost />
+      <MoonSheet />
     </div>
   );
 }

@@ -17,10 +17,10 @@ const OWNER: ClientScope = { kind: 'owner', person: true };
 const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_bo' };
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
 
-function rig() {
+function rig(more: Record<string, unknown> = {}) {
   const table = new HandlerTable();
   register(table);
-  const services = { bus: { emit() {} }, clock: { now: () => 1000 } } as unknown as RuntimeServices;
+  const services = { bus: { emit() {} }, clock: { now: () => 1000 }, host: { noScreen: false }, ...more } as unknown as RuntimeServices;
   const run = async (method: string, params: unknown, scope: ClientScope = OWNER): Promise<MoonwalkState> => {
     const ctx = { scope, services, extras: {} as never, topics: new Set(), signal: new AbortController().signal, secure: true } as unknown as HandlerContext;
     return await table.get(method)!.handler(params as never, ctx) as MoonwalkState;
@@ -74,5 +74,27 @@ test('a start is checked before anything runs, and one job of theirs runs at a t
   }
   live.begin({ job: 'How many?', step: 'reading b.example' });
   await assert.rejects(run('moonwalk.start', { job: 'Another', tab: 'web-1' }), { code: 'conflict' });
+  await assert.rejects(run('moonwalk.start', { job: 'Another', phone: true }, PHONE), { code: 'conflict' }, 'one job of theirs, wherever it works');
   assert.equal(live.state().jobs.length, 1);
+});
+
+test('a job for the phone works the phone the call comes from, never one that is named or guessed', async () => {
+  const asked: string[] = [];
+  const devices = { list: () => ['dev_phone', 'dev_own'].map((id) => ({ id, name: `Name of ${id}`, kind: 'phone' })) };
+  const phones = (app: string[]) => ({ useOf: (id: string) => { asked.push(id); return 'off'; }, moon: {}, here: () => ({ app, adb: [] }) });
+  const refused = (services: Record<string, unknown>, params: Record<string, unknown>, scope: ClientScope, code: string) =>
+    assert.rejects(rig({ devices, ...services }).run('moonwalk.start', { job: 'Is there a mail?', phone: true, ...params }, scope), { code }, JSON.stringify([params, scope.kind]));
+
+  for (const params of [{ tab: 'web-1' }, { url: 'https://a.example' }, { phone: 'dev_phone' }]) await refused({ phones: phones(['dev_own']) }, params, PHONE, 'bad_request');
+  await refused({ phones: phones(['dev_own']) }, {}, OWNER, 'bad_request'); // the PC's window: no phone is meant
+  assert.deepEqual(asked, []);
+  await refused({ phones: phones(['dev_own']) }, {}, PHONE, 'unavailable'); // phone use is off there
+  assert.deepEqual(asked.splice(0), ['dev_phone']);
+
+  // Autark's Linux lives on the phone itself: the call is the owner's, the phone is the one app beside it
+  const own = { host: { noScreen: true } };
+  await refused({ ...own, phones: phones(['dev_own']) }, {}, OWNER, 'unavailable');
+  assert.deepEqual(asked.splice(0), ['dev_own']);
+  for (const app of [[], ['dev_own', 'dev_phone']]) await refused({ ...own, phones: phones(app) }, {}, OWNER, 'bad_request');
+  assert.deepEqual(asked, []);
 });

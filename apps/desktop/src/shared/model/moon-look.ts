@@ -9,7 +9,13 @@ import type { MoonVeil } from './moon-veil.ts';
 
 declare const URL: { new (input: string): { protocol: string; origin: string; host: string; pathname: string; search: string; hash: string }; canParse(input: string): boolean };
 
-export interface EyesItem { kind: string; name: string; label?: string; about: string; state: string; how?: string; to?: string; enter?: unknown }
+export interface EyesItem {
+  kind: string; name: string; label?: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
+  /** Tells it from its like in its number, and is never shown: "Add" beside Tea keeps its number, "Add" beside Coffee never gets it. */
+  place?: string;
+  /** What a press on it, or Enter in it, does at the least, by the words only its reader knows (runtime/phone/moon-guard.ts). */
+  floor?: 'final' | 'money' | null;
+}
 /** What `__moon.read()` returns. */
 export interface EyesRead {
   binding?: MoonView['binding'];
@@ -91,14 +97,15 @@ export class MoonLooks {
     const safe = (text: string | undefined): string => this.clean(text ?? '', hidden);
     const seen = new Map<string, number>();
     const things = d.items.map((item, i): MoonThing => {
-      const base = `${item.kind}|${item.name}|${item.about}`; // the words as they are: two that differ only in a hidden value stay two
+      const base = `${item.kind}|${item.name}|${item.about}${item.place ? `|${item.place}` : ''}`; // the words as they are: two that differ only in a hidden value stay two
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
       const name = safe(item.name);
       const label = safe(item.label);
       return {
-        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, ...(label ? { label } : {}), what: item.about ? `${name} in "${safe(item.about)}"` : name,
-        how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe),
+        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, ...(label ? { label } : {}),
+        what: item.about ? `${name} in "${safe(item.about)}"` : name,
+        how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe), ...(item.floor ? { floor: item.floor } : {}),
       };
     });
     this.things = new Map(things.map((thing) => [thing.n, thing]));

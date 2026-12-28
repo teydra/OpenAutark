@@ -265,6 +265,9 @@ final class Dictation {
     /** How long the words soFar gave last are by now (main thread): once a doubt is over, the name is gone from them. */
     int given() { return rest(given).length(); }
 
+    /** Only a greeting and name heard together count for a hands-free job, never a model's repair. */
+    boolean clearWake() { return called && confirmed && !doubted && check.clearWake(given); }
+
     /** Whether the words soFar just gave may still begin with what was made of the name, though the take is sure of it (main thread). */
     boolean hidden() { return hidden; }
 

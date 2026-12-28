@@ -100,6 +100,18 @@ test("a notice's `to` splits it: 'pc' reaches the window, 'phone' only the phone
   assert.deepEqual(titles(phone), ['phone', 'undefined']);
 });
 
+test("a notice for one phone alone (`onlyDevice`, their own Moonwalk job there) reaches no other phone and no window", async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const [owner, here, other] = [OWNER, device(true, 'dev_here'), device(true, 'dev_other')].map((scope) => new TestClient(f.server, scope)) as [TestClient, TestClient, TestClient];
+  for (const client of [owner, here, other]) await client.call('events.subscribe', { topics: ['system'] });
+  f.bus.emit('notify', { kind: 'done', title: 'to it', body: '', to: 'phone', onlyDevice: 'dev_here' });
+  f.bus.emit('notify', { kind: 'done', title: 'without to', body: '', onlyDevice: 'dev_here' });
+  await settle();
+  const titles = (client: TestClient) => client.events('notify').map((e) => (e.data as { title: string }).title);
+  assert.deepEqual([titles(owner), titles(here), titles(other)], [[], ['to it', 'without to'], []]);
+});
+
 test('a revoked device loses its live connections at once; other devices and the owner stay', async (t) => {
   const f = setup();
   t.after(f.cleanup);

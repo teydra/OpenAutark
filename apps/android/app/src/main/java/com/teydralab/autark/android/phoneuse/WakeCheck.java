@@ -148,6 +148,12 @@ final class WakeCheck {
         bent = answer.bent;
     }
 
+    /** A job needs the greeting and name first, never a guess or a quote later in the take. */
+    boolean clearWake(String text) {
+        return !strict && !bent && !always && WakeWord.called(text)
+            && text.matches("(?isu)^[\\s\\p{P}]*(hey|hei|hay|hi|hallo|herr)[\\s\\p{P}]+(au|o|ar)th?a(rk|rch)\\b.*");
+    }
+
     /** Whether a text of this take holds the words. */
     boolean says(String text) { return strict ? WakeWord.called(text) : WakeWord.heard(text); }
 

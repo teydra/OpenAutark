@@ -68,6 +68,10 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
       const soon = Math.min(LEAN_MS, by - s.clock.now());
       if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
         const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
+        if (ask.moonwalk) {
+          const answer = await lean({ system, input, schema });
+          return answer && readingOf(answer.text, ask);
+        }
         // All are asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has none, after a long quiet nobody asks whether more comes, and in one piece nothing is taken back.
         const unused = new AbortController();
         const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema, signal: unused.signal }).catch(() => undefined);

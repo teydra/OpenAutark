@@ -752,6 +752,13 @@ final class NativePort {
             case "screen.start": screen.start(text(in, "id")); break;
             case "screen.next": screen.next(text(in, "id")); break;
             case "screen.stop": screen.stop(text(in, "id")); break;
+            case "bubble.gear": BubblePull.gear(activity); break;
+            case "bubble.hey": {
+                if (!com.teydralab.autark.android.phoneuse.Hotword.available(activity)) break;
+                try { send(new JSONObject().put("t", "bubble.hey").put("ready", com.teydralab.autark.android.phoneuse.Hotword.ready(activity))); }
+                catch (JSONException ignored) { /* boolean only */ }
+                break;
+            }
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.park": BubblePull.park(); break;
             case "bubble.back": BubblePull.back(); break;

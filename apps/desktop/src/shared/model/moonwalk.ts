@@ -1,8 +1,8 @@
-// Moonwalk as a person sees it: which jobs run in a browser tab of this PC right now, whose they are, what they do at
-// this moment, and how the person's own job ended.
+// Moonwalk as a person sees it: which jobs run right now in a browser tab of this PC or on a phone it works, whose they are,
+// what they do at this moment, and how the person's own job ended.
 // Owns: these shapes, the person's settings with their limits, and the calls the app makes. Never: what an agent ordered (its job text stays with the agent).
 
-/** settings.json section `moonwalk`: how it works for a person (Settings › Models). Every key is optional. */
+/** settings.json section `moonwalk`: how it works for a person (Settings › Moonwalk). Every key is optional. */
 export interface MoonwalkSettings {
   /** How long one job of the person may take. */
   minutes?: number;
@@ -43,7 +43,7 @@ export interface MoonwalkEnd {
   ms: number;
   /** The models' price, when it is known. */
   dollars?: number;
-  /** The person used the page themselves, so the job let go of it: it can go on from there. */
+  /** The person took the page or the phone themselves, so the job let go of it: it can go on from there. */
   yours?: boolean;
 }
 
@@ -54,8 +54,14 @@ export interface MoonwalkJob {
   agent?: string;
   /** The person's own order. Never an agent's. */
   job?: string;
-  /** The tab of the side panel it works in; without one it is a tab of the agent's own browser. */
+  /** The tab of the side panel it works in; without one, and without `phone`, it is a tab of the agent's own browser. */
   tab?: string;
+  /** The phone it works on, by the name people know it by. Such a job is in no browser. */
+  phone?: string;
+  /** The person's own job on a phone: that phone's id, the only one where it can go on. */
+  device?: string;
+  /** The agent's run that ordered it, so that the chat showing the run shows this job with it. */
+  run?: string;
   /** What it does right now, in a few words. */
   step: string;
   startedAt: number;
@@ -64,7 +70,13 @@ export interface MoonwalkJob {
 
 export interface MoonwalkState { at: number; jobs: MoonwalkJob[] }
 
-const GO_ON = '\n\nGo on from where the page stands now. Part of this may be done already: look first, and do nothing twice.';
+/** An agent's job in its own browser: neither in a tab of the side panel nor on a phone. */
+export const inOwnBrowser = (job: MoonwalkJob, agentId: string): boolean => job.agentId === agentId && !job.tab && !job.phone;
+
+/** The job this run of an agent does on a phone. */
+export const onPhoneFor = (job: MoonwalkJob, runId: string): boolean => !!job.phone && job.run === runId && !job.end;
+
+const GO_ON = '\n\nGo on from where it stands now. Part of this may be done already: look first, and do nothing twice.';
 
 /** The person's own words of a job, without the sentence it got when it went on. */
 export const orderOf = (job: MoonwalkJob): string => (job.job ?? '').split(GO_ON)[0]!;
@@ -77,8 +89,8 @@ export function goOnOrder(job: MoonwalkJob): string {
   return `${orderOf(job)}${GO_ON}`;
 }
 
-/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. */
-export interface MoonwalkStart { job: string; url?: string; tab?: string }
+/** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true }
 
 declare module '../api/methods.ts' {
   interface Methods {

@@ -268,7 +268,7 @@ export function notes(words: string): boolean {
 }
 
 /** "Moonwalk" as recognizers write it, in one word or two ("Moonwork", "Moon walk"). */
-const MOONWALK = /^(moon|mun|muhn|mond)(walk|work|wok|werk)s?$/;
+const MOONWALK = /^(moon|mun|muhn|mond)(walk|work|wok|werk|wolk)s?$/;
 /** Even a doubtful use of the name is not an order to post a draft into the open chat. */
 export const mentionsMoonwalk = (words: readonly string[]): boolean =>
   words.some((word, i) => MOONWALK.test(word) || MOONWALK.test(word + (words[i + 1] ?? '')));
@@ -284,26 +284,40 @@ const ABOUT = new Set(['about', 'uber', 'of', 'von', 'vom', 'for', 'fur', 'to', 
  * klick da hin Moonwalk"), and say what to do. Only a reason: that they are something to do says the reading (spoken-command.ts).
  */
 export function moonwalk(words: string): boolean {
+  return !!moonwalkJob(words);
+}
+
+/** Slice the original, not the normalized words: keep case, accents, prices and punctuation in the job. */
+export function moonwalkJob(words: string): string | undefined {
+  const tokens = [...words.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)];
   const said = plain(words);
+  const original = said.length;
   while (AROUND_MOONWALK.has(said[0])) said.shift();
+  const start = original - said.length;
   while (AROUND_MOONWALK.has(said.at(-1) ?? '')) said.pop();
   const names = (from: number, count: number) => from >= 0 && MOONWALK.test(said.slice(from, from + count).join(''));
   const deed = (rest: readonly string[]) => rest.some((word) => !FILLER.has(word));
   for (const count of [1, 2]) {
-    if (names(0, count) && deed(said.slice(count))) return true;
+    if (names(0, count) && deed(said.slice(count))) {
+      const token = tokens[start + count - 1]!;
+      return opened(words.slice(token.index + token[0].length));
+    }
     const at = said.length - count;
     if (names(at, count)) {
       const before = said.slice(0, at);
       while (AROUND_MOONWALK.has(before.at(-1) ?? '') && !['with', 'mit'].includes(before.at(-1)!)) before.pop();
       const last = before.at(-1) ?? '';
       // "Look up Moonwalk" names the topic, "scroll up, Moonwalk" the tool. Likewise "zu" in "mach es zu".
-      if (last === 'up' && before.at(-2) === 'look') return false;
-      if (last === 'zu' && !before.some((word) => /^(mach|mache|machst|machen|klapp|klappe)$/.test(word))) return false;
-      if (last === 'on' && !before.some((word) => /^(turn|switch)$/.test(word))) return false;
-      if (!ABOUT.has(last) && deed(before)) return true;
+      if (last === 'up' && before.at(-2) === 'look') return;
+      if (last === 'zu' && !before.some((word) => /^(mach|mache|machst|machen|klapp|klappe)$/.test(word))) return;
+      if (last === 'on' && !before.some((word) => /^(turn|switch)$/.test(word))) return;
+      if (!ABOUT.has(last) && deed(before)) {
+        const tool = start + at - Number(['with', 'mit', 'use', 'nutze', 'benutze'].includes(said[at - 1] ?? ''));
+        return words.slice(0, tokens[tool]!.index).replace(/[\s.,;:!?…–-]+$/u, '');
+      }
     }
   }
-  return false;
+  return undefined;
 }
 
 /** The words cut at every mark a recognizer wrote, each piece as it stands: joined, they are the words again. */

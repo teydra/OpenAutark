@@ -1,5 +1,6 @@
 /* Moonwalk's strip under the page (ui/workspace/MoonBar.tsx): the field for a job, the line of the one that runs, and
-   how the person's own job ended. It takes its height from the page above it, so nothing lies over the page.
+   how the person's own job ended. It takes its height from the page above it, so nothing lies over the page. The phone's
+   sheet (MoonSheet.tsx) shows the same parts with more room.
    Owns: these looks. Never: the page above it or its address row. */
 .moon-bar {
   display: flex; flex: none; flex-direction: column; gap: 6px; box-sizing: border-box; min-width: 0; padding: 8px;
@@ -40,6 +41,13 @@
 .moon-end-did > summary { cursor: pointer; }
 .moon-end-did > ol { margin: 4px 0 0; padding-left: 20px; }
 .moon-end-did li { overflow-wrap: anywhere; }
+
+.moon-sheet-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; outline: none; }
+.moon-about { margin: 0; color: var(--secondary); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; }
+.moon-order { margin: 0; color: var(--text); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.moon-sheet .moon-line { padding-left: 2px; white-space: normal; }
+.moon-sheet .moon-step { overflow-wrap: anywhere; line-height: 1.35; }
+.moon-sheet .moon-end-body { max-height: min(55vh, 560px); }
 
 .mobile-shell .moon-bar { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 .mobile-shell .moon-input { font-size: calc(16px * var(--ui-text, 1)); line-height: 22px; } /* 16 px: no iOS zoom on focus */
