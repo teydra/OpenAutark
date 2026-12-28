@@ -4,6 +4,7 @@
 // slid, so the PC may try once more), changed (anything else is different: it has to decide anew), off, over
 // (with what lies there), locked, words, text, enter, end – or person: Android broke the touch off, it may have had an effect.
 // Pure Java over Hands, which MoonHands is on the phone (test/phoneuse/MoonStepTest.java).
+// An app opens the same way: one request opens it and brings its first screen.
 // Never: decides what may be pressed (the PC's guard does), touches a second time by itself, writes into a password field.
 package com.teydralab.autark.android.phoneuse;
 
@@ -36,6 +37,8 @@ final class MoonStep<E extends Exception> {
         /** The real words in a field, never its hint. `clear`: it may empty the field to tell the two apart. */
         String held(MoonScreen.Node field, boolean clear);
         boolean write(MoonScreen.Node field, String text);
+        /** Brings an app to the front, by the name under its icon; false: it stood there already. Fails when it does not come. */
+        boolean open(String app) throws E;
         /** Milliseconds since the step began. */
         long clock();
         void sleep(long ms);
@@ -72,20 +75,31 @@ final class MoonStep<E extends Exception> {
     static <E extends Exception> Answer run(Map<String, Object> args, MoonScreen.Shot last, Hands<E> hands) throws E {
         MoonStep<E> step = new MoonStep<>(args, last, hands);
         String act = Json.str(args, "act");
-        return act == null ? step.look() : step.touch(act);
+        return act == null ? step.look() : "open".equals(act) ? step.open() : step.touch(act);
     }
 
     private Answer look() throws E {
         boolean still = Boolean.TRUE.equals(args.get("still"));
-        MoonScreen.Shot shot = still ? settled(null) : hands.read(false);
-        if (shot == null && !still && last != null) shot = settled(null); // in the middle of a job the next window is on its way
+        MoonScreen.Shot shot = still ? settled(null, false) : hands.read(false);
+        if (shot == null && !still && last != null) shot = settled(null, false); // in the middle of a job the next window is on its way
         if (shot == null) throw hands.none();
         return new Answer(Json.map("changed", last == null || !shot.same(last), "screen", shot.reply()), shot);
     }
 
+    /** The person's pause and a prompt of Android stop it before anything opens. Its window may come up a moment after the app says so:
+     *  until then the screen before it is no answer. */
+    private Answer open() throws E {
+        hands.ready();
+        MoonScreen.Shot before = hands.read(false);
+        boolean came = hands.open(Json.str(args, "app"));
+        MoonScreen.Shot shot = settled(came ? before : null, false);
+        if (shot == null) throw hands.none();
+        return new Answer(Json.map("done", true, "changed", true, "screen", shot.reply()), shot);
+    }
+
     private Answer touch(String act) throws E {
         boolean done = act(act);
-        MoonScreen.Shot after = settled(done ? now : null);
+        MoonScreen.Shot after = settled(done ? now : null, true);
         Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("done", done);
         if (!done) reply.put("why", why);
@@ -98,8 +112,8 @@ final class MoonStep<E extends Exception> {
     }
 
     /** The screen once it stands still: two looks alike. `before`: the one the touch was made on – while nothing is different
-     *  from it, or something loads that did not load there, it waits longer. */
-    private MoonScreen.Shot settled(MoonScreen.Shot before) throws E {
+     *  from it, or something loads that did not load there (`loads`), it waits longer. */
+    private MoonScreen.Shot settled(MoonScreen.Shot before, boolean loads) throws E {
         long start = hands.clock();
         if (start > LATE) return null;
         MoonScreen.Shot was = hands.read(false);
@@ -109,7 +123,7 @@ final class MoonStep<E extends Exception> {
             long waited = hands.clock() - start;
             if (waited >= (is == null ? OPENS : LONGEST) || start + waited > LATE) return is;
             boolean stands = is != null && was != null && (is.same(was) || waited >= ENOUGH && is.nearly(was));
-            boolean expected = before != null && is != null && (waited < REACTS && is.same(before) || is.busier(before));
+            boolean expected = before != null && is != null && (waited < REACTS && is.same(before) || loads && is.busier(before));
             if (stands && !expected) return is;
             was = is;
         }

@@ -21,7 +21,7 @@ public final class MoonStepTest {
         Runnable onTouch = () -> { }, onReady = () -> { };
         int window = 7, ids, reads, keyboard;
         long clock;
-        boolean locked, guarded, paused, broke, none, deaf, noAction, focuses = true;
+        boolean locked, guarded, paused, broke, none, deaf, noAction, missing, focuses = true;
         MoonFake popup;
         String pkg = "com.mail";
         MoonScreen.Shot last;
@@ -63,6 +63,13 @@ public final class MoonStepTest {
             if (!deaf) ((MoonFake) field).text = text;
             return true;
         }
+        @Override public boolean open(String app) throws IOException {
+            if (app == null || missing) throw new IOException("no app called " + app);
+            boolean came = !pkg.equals(app);
+            did.add("open " + app);
+            if (came) onTouch.run();
+            return came;
+        }
         @Override public long clock() { return clock; }
         @Override public void sleep(long ms) { pass(ms); }
 
@@ -92,6 +99,7 @@ public final class MoonStepTest {
         writing();
         entering();
         scrolling();
+        opening();
         waiting();
         System.out.println(assertions + " Moonwalk step assertions passed.");
     }
@@ -329,6 +337,47 @@ public final class MoonStepTest {
         equal(true, phone.after(() -> { }, "act", "scroll", "row", 1).get("done"));
         equal(List.of("swipe 500,800 500,400"), phone.did);
         refused("gone", phone, () -> phone.show(send()), "act", "scroll", "row", 1);
+    }
+
+    /** One request opens an app and brings its first screen, and the next step can touch what that one showed. */
+    private static void opening() throws IOException {
+        MoonFake cart = MoonFake.button("Cart", 100, 100, 300, 200);
+        Phone phone = new Phone(send());
+        // it says it came up while the screen before it still stands there for a moment
+        phone.onTouch = () -> phone.at.put(phone.clock + 600, () -> { phone.pkg = "com.shop"; phone.show(cart); });
+        Map<String, Object> opened = phone.step("act", "open", "app", "com.shop");
+        equal(List.of("open com.shop"), phone.did);
+        equal(true, opened.get("done"));
+        check(Json.write(opened.get("screen")).contains("Cart") && !Json.write(opened.get("screen")).contains("Send"));
+        check(phone.clock < 1_300);
+        phone.onTouch = () -> { };
+        equal(true, phone.step(TAP).get("done"));
+
+        // it stood there already: nothing new is waited for
+        phone.step("act", "open", "app", "com.shop");
+        check(phone.clock < 400);
+
+        // a page with a wheel that goes on turning is shown once it stands
+        Phone turns = new Phone(send());
+        turns.onTouch = () -> { turns.pkg = "com.shop"; turns.show(cart, new MoonFake("ProgressBar", null, 0, 0, 100, 100)); };
+        check(Json.write(turns.step("act", "open", "app", "com.shop").get("screen")).contains("Cart"));
+        check(turns.clock < 700);
+
+        // an app that is just starting has no window for a while
+        Phone starts = new Phone(send());
+        starts.onTouch = () -> { starts.none = true; starts.pkg = "com.shop"; starts.at.put(starts.clock + 2_000, () -> { starts.none = false; starts.show(cart); }); };
+        check(Json.write(starts.step("act", "open", "app", "com.shop").get("screen")).contains("Cart"));
+
+        // paused, unknown, or a window nobody can read: it says so, and a paused phone opens nothing
+        Phone paused = new Phone(send());
+        paused.paused = true;
+        try { paused.step("act", "open", "app", "com.shop"); check(false); } catch (IOException stop) { equal("paused", stop.getMessage()); equal(List.of(), paused.did); }
+        Phone missing = new Phone(send());
+        missing.missing = true;
+        try { missing.step("act", "open", "app", "com.shop"); check(false); } catch (IOException none) { equal("no app called com.shop", none.getMessage()); }
+        Phone game = new Phone(send());
+        game.onTouch = () -> { game.none = true; game.pkg = "com.game"; };
+        try { game.step("act", "open", "app", "com.game"); check(false); } catch (IOException none) { equal("no window", none.getMessage()); }
     }
 
     private static void waiting() throws IOException {

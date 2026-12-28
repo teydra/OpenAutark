@@ -1393,7 +1393,7 @@ public final class UseService extends AccessibilityService {
         return "android".equals(pkg) ? null : pkg;
     }
 
-    private Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
+    Map<String, Object> open(String url, String pkg, String app, Object shortcut) throws UseError {
         Intent intent;
         Shortcuts.Entry entry = shortcut == null ? null : Shortcuts.find(this, shortcut);
         if (entry != null) {
@@ -1464,11 +1464,9 @@ public final class UseService extends AccessibilityService {
         long until = SystemClock.elapsedRealtime() + OPEN_WAIT_MS;
         for (int tick = 1; SystemClock.elapsedRealtime() < until; tick++) {
             if (pkg.equals(cameUp)) return;
-            if (tick % 5 == 0) { // every half second: an app already in front brings no new window
-                if (authenticationPrompt()) return;
-                AccessibilityNodeInfo front = front();
-                if (front != null && pkg.contentEquals(front.getPackageName() == null ? "" : front.getPackageName())) return;
-            }
+            if (tick % 5 == 0 && authenticationPrompt()) return;
+            AccessibilityNodeInfo front = front(); // an app already in front brings no new window
+            if (front != null && pkg.equals(str(front.getPackageName()))) return;
             try { Thread.sleep(100); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
         }
