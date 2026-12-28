@@ -654,6 +654,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (home == null) return;
         Start.select(this, slot, new LoadedCompanies());
         home.selected();
+        OfferCode.again(this);
     }
 
     private void openHome(String code) {
