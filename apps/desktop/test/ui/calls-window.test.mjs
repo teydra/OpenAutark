@@ -74,7 +74,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
   const allChats = await rpc.call('chats.list', { includeHidden: true });
   assert.equal(allChats.some((chat) => chat.settings.room), false, 'no meeting comes by itself: only a company\'s setup makes one (company-room-window.test.mjs)');
-  // nothing in the Meetings list yet: New call stands beside Create meeting and opens the call sheet
+  // nothing in the Meetings list yet: New call stands below the two empty groups and opens the call sheet
   await page.evaluate(() => { location.hash = '#/calls'; });
   const emptyActions = page.locator('.calls-page .meeting-actions');
   await emptyActions.waitFor({ timeout: 15_000 });
@@ -232,15 +232,24 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await entry(other).getAttribute('class').then((name) => name.includes('bar')), true);
   assert.equal(await callsTab.locator('.tab-badge').count(), 0, 'showing the page clears the count');
   await shot('phone-calls-page');
-  // no plus in the header: Create meeting and New call stand side by side in the page
+  // no plus in the header: New call stands in the page, below both groups of meetings
   const newCallButton = page.locator('.meeting-actions').getByRole('button', { name: 'New call' });
-  const actionsSideBySide = async (where) => {
+  const newCallBelowMeetings = async (where) => {
     assert.equal(await page.locator('[data-cell="new-call"]').count(), 0, `${where}: no plus in the header`);
-    const create = await page.locator('.meeting-actions').getByRole('button', { name: 'Create meeting' }).boundingBox();
-    const call = await newCallButton.boundingBox();
-    assert.ok(Math.abs(create.y - call.y) < 1 && call.x > create.x + create.width, `${where}: side by side`);
+    const groups = await page.locator('.meeting-group').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().bottom));
+    const call = await newCallButton.evaluate((one) => one.getBoundingClientRect().top);
+    // also in the PC's narrow column: a card's buttons share one row, and nothing is wider than the list
+    const loose = await page.locator('.calls-scroll').evaluate((list) => {
+      const rows = [...list.querySelectorAll('.meeting-card-actions')].filter((row) => { const middles = [...row.children].map((one) => one.getBoundingClientRect()).map((box) => box.top + box.height / 2); return Math.max(...middles) - Math.min(...middles) > 4; });
+      const edge = list.getBoundingClientRect().right;
+      const wide = [...list.querySelectorAll('.meetings button')].filter((one) => one.getBoundingClientRect().right > edge + 0.5);
+      return [...rows, ...wide].map((one) => one.textContent).concat(list.scrollWidth > list.clientWidth ? ['sideways scroll'] : []);
+    });
+    assert.deepEqual(loose, [], `${where}: nothing stacks or sticks out`);
+    assert.equal(groups.length, 2, `${where}: Company and Yours`);
+    assert.ok(groups.every((bottom) => bottom <= call), `${where}: below both groups`);
   };
-  await actionsSideBySide('phone');
+  await newCallBelowMeetings('phone');
   await newCallButton.click();
   await main.waitFor({ timeout: 10_000 });
   assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet on the phone');
@@ -280,7 +289,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await page.locator(`[data-message-id="${callItem.id}"]`).waitFor({ timeout: 10_000 });
   await shot('pc-calls-open-chat');
   // New call: the call sheet for the whole company
-  await actionsSideBySide('PC');
+  await newCallBelowMeetings('PC');
   await newCallButton.click();
   await main.waitFor({ timeout: 10_000 });
   assert.equal(await mainText(), 'Call everyone', 'New call opens the sheet on Whole system');
@@ -445,7 +454,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await size(...PHONE);
   await go('#/calls', '.calls-page .meeting-card');
   for (const end = Date.now() + 10_000; Date.now() < end && (await page.locator('.calls-page .meeting-card').count()) < 13; ) await page.waitForTimeout(200);
-  await actionsSideBySide('phone, long list');
+  await newCallBelowMeetings('phone, long list');
   await newCallButton.scrollIntoViewIfNeeded();
   await shot('phone-calls-long-list');
   await newCallButton.click();

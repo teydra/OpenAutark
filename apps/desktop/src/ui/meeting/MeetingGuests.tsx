@@ -24,27 +24,39 @@ async function copyLink(link: string): Promise<void> {
   try { await navigator.clipboard.writeText(link); pushToast({ title: 'Link copied' }, 3000); } catch { pushToast({ title: 'Not copied. Press Copy link again.' }); }
 }
 
-/** A meeting's link on its card, copied with one press. Its own link (Google Meet, Teams, Zoom) is always there; Autark's
- *  guest link is made by the first press, not by looking at the page: it makes this window findable at the meeting server. */
-export function MeetingLink(props: { chat: ConversationSummary }) {
+const guestLinkOf = (chat: ConversationSummary): boolean => !chat.settings.outsideLink && canInvite() && guestAccess(chat.id) !== 'off';
+const CopyLink = (props: { chat: ConversationSummary; busy?: boolean; copy: () => Promise<void> }) => (
+  <button type="button" class="meeting-invite" aria-label={`Copy the link to ${meetingName(props.chat)}`} disabled={props.busy} onClick={() => void props.copy()}>Copy link</button>
+);
+
+/** Beside Invite and Join on the card: Autark's guest link, copied with one press. The first press makes it, not looking at
+ *  the page: it makes this window findable at the meeting server. A meeting with its own link has Copy link in that link's row. */
+export function CopyGuestLink(props: { chat: ConversationSummary }) {
   const { chat } = props;
-  const own = chat.settings.outsideLink;
-  if (!own && (!canInvite() || guestAccess(chat.id) === 'off')) return null;
-  const room = guestRoom(chat.id);
+  if (!guestLinkOf(chat)) return null;
   const copy = async (): Promise<void> => {
-    if (own) return copyLink(own);
     await startGuests(chat.id);
     const made = guestRoom(chat.id).link;
     if (made) await copyLink(made);
   };
-  const note = own ? '' : room.link ? 'Works while Autark is open here, until you leave the meeting.' : room.status;
+  return <CopyLink chat={chat} busy={guestRoom(chat.id).busy} copy={copy} />;
+}
+
+/** The link in a row of its own at the card's end: a meeting's own one (Google Meet, Teams, Zoom) always, the guest link once it is made. */
+export function MeetingLink(props: { chat: ConversationSummary }) {
+  const { chat } = props;
+  const own = chat.settings.outsideLink;
+  const room = guestRoom(chat.id);
+  const shown = own ?? (guestLinkOf(chat) ? room.link || (room.busy ? 'Making the link…' : '') : '');
+  const note = own || !guestLinkOf(chat) ? '' : room.link ? 'Works while Autark is open here, until you leave the meeting.' : room.status;
+  if (!shown && !note) return null;
   return (
     <span class="meeting-link">
       <span class="meeting-link-words">
-        <span class="meeting-link-url">{own ?? (room.link || (room.busy ? 'Making the link…' : 'Link for guests'))}</span>
+        {shown && <span class="meeting-link-url">{shown}</span>}
         {note && <small role="status">{note}</small>}
       </span>
-      <button type="button" class="meeting-invite" aria-label={`Copy the link to ${meetingName(chat)}`} disabled={!own && room.busy} onClick={() => void copy()}>Copy link</button>
+      {own && <CopyLink chat={chat} copy={() => copyLink(own)} />}
     </span>
   );
 }

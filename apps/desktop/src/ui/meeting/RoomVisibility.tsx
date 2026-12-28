@@ -1,4 +1,5 @@
-// Meeting settings: review the wider audience and confirm explicitly. A change during review needs another look.
+// Meeting settings: "Move to company" shows the wider audience first and moves on a second tap. A change during review needs another look.
+// Where the meeting has to stay private, a new company meeting with its name is offered; no history goes along.
 // Owns: this one row for the creator. Never: decides that history is safe, or writes ordinary chat settings.
 
 import { useState } from 'preact/hooks';
@@ -6,9 +7,16 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { isRestricted } from '../../shared/model/meeting.ts';
 import type { RoomVisibilityPreview } from '../../shared/model/room-visibility.ts';
 import { rpc } from '../lib/rpc.ts';
+import { navigate } from '../lib/router.ts';
 import { can, session } from '../lib/session.ts';
 import { conversationMap } from '../lib/store.ts';
 import { ActionButton, Group, Row } from '../settings/controls.tsx';
+import { newMeeting } from './NewMeeting.tsx';
+
+/** Closes these settings and opens the form on the Meetings page. */
+function NewInstead({ title }: { title: string }) {
+  return <ActionButton label="New company meeting" onClick={() => { navigate({ view: 'calls' }, { replace: true }); newMeeting.value = { access: 'company', title }; }} />;
+}
 
 export function RoomVisibility({ conversationId }: { conversationId: string }) {
   const chat = conversationMap.value.get(conversationId);
@@ -16,12 +24,12 @@ export function RoomVisibility({ conversationId }: { conversationId: string }) {
     || chat.settings.source || chat.settings.direct || !isRestricted(chat.settings) || chat.createdBy !== HUMAN_ID || !can('chats.roomVisibility')
     || !chat.members.some(m => m.memberId === HUMAN_ID && m.role === 'owner' && m.leftAt === undefined)) return null;
   const row = chat.lastSeq > 0
-    ? <Row label="Visible to" hint="Invited members only. This meeting has history, so it stays private." />
-    : <Review key={chat.chatRef} id={chat.id} chatRef={chat.chatRef} />;
+    ? <Row label="Visible to" hint="Only invited people and agents. This meeting has history, so it stays private." stack><NewInstead title={chat.title} /></Row>
+    : <Review key={chat.chatRef} id={chat.id} chatRef={chat.chatRef} title={chat.title} />;
   return session.value.kind === 'person' ? <Group title="Meeting access">{row}</Group> : row;
 }
 
-function Review({ id, chatRef }: { id: string; chatRef: string }) {
+function Review({ id, chatRef, title }: { id: string; chatRef: string; title: string }) {
   const [preview, show] = useState<RoomVisibilityPreview>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
@@ -41,11 +49,12 @@ function Review({ id, chatRef }: { id: string; chatRef: string }) {
   const hint = preview
     ? 'Everyone in the company will see “' + preview.title + '”, its time, members and all future messages. '
       + (preview.entry === 'ask' ? 'Joining still requires approval.' : 'People can join directly.') + ' You cannot undo this.'
-    : error || 'Only invited members can see this meeting.';
+    : error || 'Only invited people and agents.';
   return (
     <Row label="Visible to" hint={hint} stack>
       {preview && <ActionButton label="Cancel" disabled={busy} onClick={() => show(undefined)} />}
-      <ActionButton label={preview ? 'Share with the whole company' : 'Review company sharing'} busy={busy} onClick={() => void change()} />
+      {error && !preview && <NewInstead title={title} />}
+      <ActionButton label={preview ? 'Move for everyone' : 'Move to company'} busy={busy} onClick={() => void change()} />
     </Row>
   );
 }

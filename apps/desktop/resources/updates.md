@@ -6,6 +6,9 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.2
+- The Meetings page has two groups: Company, which everyone can join, and Yours, which only invited people and agents see. Each has its own “New” in place of “Create meeting”, with running meetings first, then planned ones; “New call” stays below both. A meeting's card now has “Copy link” for guests beside “Invite” and “Join”. In a private meeting's settings, “Move to company” shows who will see it before anything changes. A meeting with history, or one another PC may already hold, stays private; there “New company meeting” starts a new one with the same name. Nothing to repair.
+
 ## 0.3.77-beta.1
 - In Meetings the plus in the header is gone. “New call” now stands in the page, below the meetings with “Create meeting”. Nothing to repair.
 
