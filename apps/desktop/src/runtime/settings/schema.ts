@@ -22,6 +22,7 @@ import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts'
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
+import { MOONWALK_SECTION } from './moonwalk-keys.ts';
 import { MODEL_NOTES_MAX, MODEL_NOTE_CHARS } from '../routing/uses-settings.ts';
 
 export type Plain = Record<string, unknown>;
@@ -238,6 +239,7 @@ export const SECTIONS: readonly SectionDef[] = [
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, the Audio Port (call-keys.ts)
+  MOONWALK_SECTION,
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },

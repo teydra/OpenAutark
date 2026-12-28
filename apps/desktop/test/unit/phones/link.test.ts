@@ -67,9 +67,11 @@ test('phone use: the driver\'s request is a call to the phone, its answer the bu
   const desk = await pc();
   t.after(() => desk.stop());
   let on = true;
+  let ended = false;
   const phone = await link(desk, await pairedPhone(desk), {
     'phoneUse.request': (params) => {
       const step = params as { id: string; op: string; args: { x?: number } };
+      if (ended) throw Object.assign(new Error('The person ended this with a tap.'), { code: 'ended' });
       if (!on) throw Object.assign(new Error('Phone use is off on this phone.'), { code: 'off' });
       return { tapped: step.args.x, op: step.op };
     },
@@ -85,6 +87,10 @@ test('phone use: the driver\'s request is a call to the phone, its answer the bu
   desk.bus.emit('phoneUse.request', { deviceId: 'dev_other', id: 'pu_3', op: 'tap', args: {} });
   await settle();
   assert.equal(desk.events.filter((event) => event.event === 'phoneUse.reply').length, 2, 'a request for a phone not linked here is not answered here');
+  ended = true; // the phone's own word for the person's ✕ reaches the driver as it is: a whole job ends by it
+  desk.bus.emit('phoneUse.request', { deviceId: PHONE_ID, id: 'pu_4', op: 'moon', args: {} });
+  await until(() => desk.events.filter((event) => event.event === 'phoneUse.reply').length === 3, 'the end');
+  assert.deepEqual(desk.events.filter((event) => event.event === 'phoneUse.reply')[2].data, { deviceId: PHONE_ID, id: 'pu_4', error: { code: 'ended', message: 'The person ended this with a tap.' } });
 });
 
 test('devices.call reaches the linked phone; the beat comes while nothing else goes; a reconnect ends the old link\'s calls and serves again', async (t) => {
@@ -256,6 +262,26 @@ test('a PC that is out of the company itself closes its phones\' links without a
   assert.deepEqual(heard, ['closed']);
   assert.equal(desk.links.may(PHONE_ID), false);
   await assert.rejects(link(desk, handset), 'and no new one');
+});
+
+test('a phone that is held here loses its link without a word and gets one again once it is let go', async (t) => {
+  let numbers: FakeNumbers | undefined;
+  let held = false;
+  const desk = await pc({ numbers: () => numbers });
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  numbers = Object.assign(new FakeNumbers(desk.db), { held: (device: { key?: string }) => held && device.key === b64url(handset.publicKey) });
+  const heard = lastWords(await link(desk, handset, {}, { inOrder: true }));
+  assert.ok(desk.links.may(PHONE_ID));
+  held = true;
+  desk.links.rescope();
+  await until(() => heard.includes('closed'), 'its channel ends');
+  assert.deepEqual(heard, ['closed'], 'no word that it was removed: its app would drop the company');
+  assert.equal(desk.links.may(PHONE_ID), false);
+  await assert.rejects(link(desk, handset), 'and no new one while it is held');
+  held = false;
+  assert.ok(desk.links.may(PHONE_ID));
+  await link(desk, handset);
 });
 
 test('a phone whose person has no access any more hears {t:\'removed\'} too', async (t) => {

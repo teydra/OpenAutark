@@ -52,7 +52,7 @@ let round = 0;
 let opening: string | undefined;
 
 /** During a refresh two calls can briefly have the same address. Neither one can inherit a stream. */
-function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'callId' | 'seat'> | undefined {
+function runningCall(conversationId: string): Pick<Binding, 'callId' | 'seat'> | undefined {
   const local = liveStates.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
   const calls = liveCalls.value.filter((one) => one.conversationId === conversationId && one.state === 'running');
   if (calls.length > 1 || local.length > 1) return undefined;
@@ -60,7 +60,7 @@ function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'ca
     const callId = local[0].callId;
     return calls.some((one) => one.others || one.callId !== callId) ? undefined : { callId };
   }
-  if (!camera || !calls[0]?.others) return undefined;
+  if (!calls[0]?.others) return undefined;
   const seat = memberSeat(conversationId, calls[0].callId);
   return seat ? { callId: seat.callId, seat } : undefined;
 }
@@ -69,7 +69,7 @@ function runningCall(conversationId: string, camera: boolean): Pick<Binding, 'ca
 export function shareState(binding: Binding): 'gone' | 'paused' | 'ready' {
   const { conversationId, callId, author, scope, chatRef } = binding;
   const who = session.value;
-  const call = runningCall(conversationId, !!binding.seat);
+  const call = runningCall(conversationId);
   if (!who?.chatRefs || !callId || !author || !scope || !chatRef || pickedScope() !== scope
     || chatTarget(conversationId)?.chatRef !== chatRef || recordKey(conversationId) !== author
     || call?.callId !== callId || call.seat !== binding.seat) return 'gone';
@@ -112,7 +112,7 @@ export async function flipCamera(conversationId: string): Promise<void> {
 }
 
 async function startShare(conversationId: string, kind: CallShareKind): Promise<void> {
-  const call = runningCall(conversationId, kind === 'camera'), chatRef = chatTarget(conversationId)?.chatRef;
+  const call = runningCall(conversationId), chatRef = chatTarget(conversationId)?.chatRef;
   const binding = { conversationId, ...(call ?? { callId: '' }), chatRef: chatRef ?? '', author: recordKey(conversationId), scope: pickedScope() };
   if (shareState(binding) !== 'ready') {
     toastError(new Error('Waiting for this call to reconnect.'), kind === 'camera' ? 'Camera not shared' : 'Screen not shared');

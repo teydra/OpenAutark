@@ -25,6 +25,7 @@ import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PA
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
 import { validateSecurity } from './security-keys.ts';
 import { validateCalls } from './call-keys.ts';
+import { validateMoonwalk } from './moonwalk-keys.ts';
 
 type Plain = Record<string, unknown>;
 
@@ -215,6 +216,7 @@ export function validateSettings(s: Settings): void {
     if (problem) bad('meetings.addresses', problem);
   }
   if (s.calls !== undefined) validateCalls(s.calls, bad); // Calls rebuilt 07.12.2026 (call-keys.ts)
+  if (s.moonwalk !== undefined) validateMoonwalk(s.moonwalk, bad);
   if (s.lifecycle !== undefined) validateLifecycle(s.lifecycle); // LIFECYCLE: retention days
   if (s.day !== undefined) validateDay(s.day);
   if (s.plugins !== undefined) validatePlugins(s.plugins);

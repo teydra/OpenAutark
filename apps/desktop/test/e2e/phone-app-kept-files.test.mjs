@@ -83,7 +83,8 @@ class Pc {
   change(k, id, s) {
     const l = this.rows.length + 1;
     this.rows.push({ k, id, l, at: Date.now(), by: 'dev_pc', s });
-    for (const ws of this.sockets) ws.send(JSON.stringify({ id: `pc-${l}`, method: 'feed.changed' }));
+    // Link calls have numeric ids. Keep the PC’s apart from the page’s positive ones.
+    for (const ws of this.sockets) ws.send(JSON.stringify({ id: -l, method: 'feed.changed' }));
   }
 
   serve(ws) {
@@ -93,7 +94,7 @@ class Pc {
       if (!server) { void ws.close(); return; }
       const frame = JSON.parse(String(raw));
       if (frame.protocol) { server.send(raw); ws.send(JSON.stringify({ standIn: 'up' })); return; }
-      if (typeof frame.id === 'string' && frame.id.startsWith('pc-')) return; // the page's answer to feed.changed
+      if (frame.id < 0) return; // the page's answer to feed.changed
       if (frame.method?.startsWith('files.')) this.asked.push(`${frame.method} ${frame.params?.id}`);
       if (frame.method !== 'feed.pull') { server.send(raw); return; }
       const after = frame.params?.epoch === 'pc' ? frame.params.after ?? 0 : 0;
@@ -189,14 +190,14 @@ test('phone app: pictures and voice messages of a chat are there after a start w
     const line = await owner.call('messages.send', { conversationId: chat.id, body, attachments: [attachment(file)], ...(spoken ? { speech: { source: 'endpoint', recording: file.id } } : {}) });
     assert.equal(line.meta.dictation?.fileId, spoken ? file.id : undefined);
     pc.change('messages', line.id, {
-      id: line.id, conversation_id: chat.id, author_id: line.authorId, author_kind: line.authorKind, kind: line.kind, body: line.body, reply_to: null, run_id: null, task_id: null,
+      id: line.id, conversation_id: chat.id, chat_ref: chat.chatRef, author_id: line.authorId, author_kind: line.authorKind, kind: line.kind, body: line.body, reply_to: null, run_id: null, task_id: null,
       attachments: JSON.stringify(line.attachments), mentions: '[]', priority: 'normal', state: line.state, silent: 0, meta: JSON.stringify(line.meta), created_at: line.createdAt, edited_at: null,
     });
     return line;
   };
-  const now = Date.now();
+  const now = chat.createdAt;
   pc.change('conversations', chat.id, {
-    id: chat.id, title: 'Garden plan', title_named: 1, space_id: null, created_by: 'human', pinned: 0, settings: '{}', created_at: now, updated_at: now, archived_at: null,
+    id: chat.id, chat_ref: chat.chatRef, title: 'Garden plan', title_named: 1, space_id: null, created_by: 'human', pinned: 0, settings: '{}', created_at: now, updated_at: now, archived_at: null,
     members: [{ member_id: 'human', kind: 'human', role: 'owner', read_id: null, joined_at: now, left_at: null }],
   });
 
@@ -208,7 +209,8 @@ test('phone app: pictures and voice messages of a chat are there after a start w
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => { if (/\/files\//.test(request.url())) overHttp.push(request.url()); });
-    await page.goto(`http://localhost:${runtime.port}/`);
+    // Start on the list, not the default Tasks tab. The chat stays closed until openChat.
+    await page.goto(`http://localhost:${runtime.port}/#/chats`);
     await page.locator('.tab-bar').waitFor({ timeout: 60_000 });
     return page;
   };

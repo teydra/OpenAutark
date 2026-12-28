@@ -18,7 +18,7 @@ import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts'
 import { forgetWord, heardFrom } from '../../../src/runtime/remote/plan-offers.ts';
 import { createLocalUser, usersApart } from '../../../src/runtime/root/local-users.ts';
 import { bind, LEGACY } from '../../../src/runtime/root/person.ts';
-import { keepHand } from '../../../src/runtime/remote/profile-pc.ts';
+import { keepHand } from '../../../src/runtime/remote/by-hand.ts';
 import { link, Net, relink, settle } from '../devices/sync-net.ts';
 import { calm, claudeLogin, EMAIL, HOUR, plansPc, soon, T1 } from './plans-rig.ts';
 import { row } from './harness.ts';

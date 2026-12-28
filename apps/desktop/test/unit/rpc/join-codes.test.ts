@@ -69,6 +69,20 @@ test('remote.decide accepts only for the person; a wf declines there and is poin
   assert.deepEqual(f.decided, [[ROW.id, false, undefined], [ROW.id, true, '4536 8127'], [ROW.id, true, '45368127']]);
 });
 
+test('only the holder’s window confirms a fresh phone pairing here', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const local: boolean[] = [];
+  Object.assign(f.extras.remote!, {
+    state: () => ({ ...STATE, incoming: [{ ...ROW, deviceKind: 'phone' }] }),
+    decide: (_id: string, _accept: boolean, naming: { byHand?: true; localPhone?: true }) => local.push(!!(naming.byHand && naming.localPhone)),
+  });
+  for (const [who, scope] of Object.entries(PERSON)) {
+    await new TestClient(f.server, scope).call('remote.decide', { id: ROW.id, accept: true, code: '4536 8127' });
+    assert.equal(local.pop(), who === 'window', who);
+  }
+});
+
 test('remote.checkCode: the code of the other device is typed by the person here, never by an agent or a token', async (t) => {
   const f = setup();
   t.after(f.cleanup);

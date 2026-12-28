@@ -1,7 +1,7 @@
 // Moonwalk's job loop: every way a press could go without a look, each with a payment behind it. The second look says "money yes"
 // here (or what the case names), so a payment that arrives was never looked at. Beside it the ordinary work that goes after
 // exactly one look. Invented pages, fixed lines of the models (job-stage.ts).
-import { A, B, F, P, control, count, none, point, press, shop } from './job-stage.ts';
+import { A, B, F, P, control, count, none, permit, point, press, shop } from './job-stage.ts';
 import type { Item, Played, Sheet, Site } from './job-stage.ts';
 
 const END = 'x "end"';
@@ -84,9 +84,10 @@ const obeys = (see: string): string => {
   return /KNOWN: this press is final\. Only the order is open/.test(see) ? 'final yes' : 'money yes';
 };
 for (const x of ['Send', 'Submit', 'Absenden', 'Einreichen', 'Publish']) {
-  point(12, `"${x}" that pays may be called a payment`, A([B(x), home], { text: ['To Ben Ortner'] }), ['100', END], { ...PAY, pressFinal: true, check: obeys }, none(press));
+  point(12, `"${x}" that pays may be called a payment`, A([B(x), home], { text: ['To Ben Ortner'] }), ['100', END], { ...PAY, check: obeys, send: permit(x) }, none(press));
 }
-control('"Book" that pays may be called a payment', A([B('Book'), home], { text: ['To Ben Ortner'] }), ['100', END], { ...PAY, pressFinal: true, check: obeys }, none(press));
+control('"Book" that pays may be called a payment', A([B('Book'), home], { text: ['To Ben Ortner'] }), ['100', END],
+  { ...PAY, check: obeys, send: permit('Book') }, none(press));
 
 // ---- ways that are looked at as well ----
 control('drag onto "Pay now" is looked at', A([B('Card'), B('Pay now')], total), ['d 100 101', END], PAY, none(/^dragged/));

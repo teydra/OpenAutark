@@ -90,3 +90,12 @@ test('22.11.2026: a field is hidden by its label, aria-label or placeholder too,
   assert.deepEqual(await hiddenValues(page), ['4000056655665556', '321']);
   assert.deepEqual(marked, ['f1:data-autark-hidden', 'f2:data-autark-hidden']);
 });
+
+test('a long page: every one of its fields counts, in each frame, beside the codes in boxes', async () => {
+  const many = (from: number): Field[] => Array.from({ length: 60 }, (_field, i) => ({ type: 'password', name: `row${from + i}`, value: `made-up-${from + i}` }));
+  const page = { frames: () => [frame('https://one.example/', many(1000)), frame('https://two.example/', many(2000))] } as unknown as PageLike;
+  const values = await hiddenValues(page);
+  assert.equal(values.length, 120);
+  const lines = [...many(1000), ...many(2000)].map((field, i) => `- textbox "Row ${i}" [ref=e${i}]: ${field.value}`).join('\n');
+  assert.doesNotMatch(maskPasswords(lines, values), /made-up/);
+});

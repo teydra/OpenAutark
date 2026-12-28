@@ -22,6 +22,7 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  localPhone?: true; // a person typed the phone's code in the holder's own window, never sent between PCs
   byHand?: true; // this PC's person themselves, here (rpc/own-word.ts); never sent between PCs
   byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
 }
@@ -35,7 +36,7 @@ export interface Meaning { kind: JoinKind; user?: number }
  * pressed Accept on this device itself or on a phone it has proven (rpc/own-word.ts), or tapped the device here where another
  * company of theirs has proven it (service.ts linkPc, linkPhone) – no other device, no agent and no join code did.
  */
-export interface Accepted { room?: number; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
+export interface Accepted { room?: number; localPhone?: true; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
 
 /** One request in memory on the accepting side (requests.ts). */
 export interface PairRequest {

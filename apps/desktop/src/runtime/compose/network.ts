@@ -192,6 +192,7 @@ export async function createNetwork(options: NetworkOptions): Promise<Network> {
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key, word) => (word?.own ? devices.ownRemovals : devices.company).remove(key),
       removeSelf: () => devices.company.removeSelf(),
+      keep: (deviceId) => devices.company.keep(deviceId),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),

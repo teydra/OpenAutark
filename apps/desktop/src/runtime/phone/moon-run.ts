@@ -47,6 +47,8 @@ export interface MoonPhoneSide {
 const CHANGED = 'the screen changed: look again before continuing';
 const NO_MORE = 'there is nothing more to scroll';
 const SECRET = 'a secret field, only the person fills it: stop with x and say so';
+/** The loop never sends one here (moonwalk/job-state.ts): a touch that was broken off comes back as a "no" too, and may have had its effect. */
+const NO_PERMIT = 'a phone takes no permission for a final press: that one is the agent\'s, with phone.act';
 /** In a field of one line a break is Enter, and nobody weighed that. */
 const ONE_LINE = 'takes one line: write it without a line break';
 const WHY_LENGTH = 300;
@@ -181,6 +183,7 @@ export class MoonPhone {
   private node(n: number | undefined): MoonNode | undefined { return n !== undefined && this.looks.thing(n) ? this.now?.screen.nodes[this.row(n)] : undefined; }
 
   private async act(step: MoonStep, seen: number): Promise<string | null> {
+    if (step.permit) return NO_PERMIT;
     const { now } = this;
     if (seen !== this.looks.id || !now) return CHANGED;
     if (step.do === 'address') return this.open(step.whole ?? '');

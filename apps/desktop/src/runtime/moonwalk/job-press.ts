@@ -4,10 +4,13 @@
 // Owns: the way from a command to { floor, press }. Never: the word lists and the ruling (guard.ts), asks a model, or presses.
 
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { quote } from '../../shared/model/moon-look.ts';
+import { bareName } from '../../shared/model/moon-permit.ts';
 import type { PressShown } from './check.ts';
 import { amountsIn, floor, floorOf, gate, isBin, isDoing, isNotice } from './guard.ts';
 import type { Floor, Gate } from './guard.ts';
 import { flat, isFront, readable, siteOf } from './job-text.ts';
+import { typesText } from './job-steps.ts';
 import type { MoonLook, MoonPage } from './types.ts';
 import type { MoonLine } from './words.ts';
 
@@ -34,6 +37,8 @@ export interface Press {
   floor: Floor;
   press: PressShown;
   name: string;
+  /** What a reader hears the button called, where that is less than its name. The looks judge the whole name, the permission may say either. */
+  label?: string;
   at: number | undefined;
   /** Page and destination, for comparison only. Never sent to a model or written into a note. */
   where: string;
@@ -51,6 +56,8 @@ const APPLIES = /^(?:apply|go|ok|submit|run|execute|start|übernehmen|anwenden|a
 /** The name with the place it stands in. */
 export const nameOf = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.what[n] ?? String(n));
 export const nameOnly = (page: MoonPage, n: number | null | undefined): string => (n === null || n === undefined ? '' : page.names[n] ?? '');
+/** Is a button with this name and this label the one the agent named? */
+export const goesBy = (button: string, name: string, label?: string): boolean => [name, label].some((one) => !!one && bareName(one) === bareName(button));
 /** A window lies in front of the page. */
 export const inside = (look: MoonLook): boolean => WINDOW.test(look.head);
 /** The page without what is asked of it. */
@@ -179,6 +186,7 @@ function button(at: Stand, m: number, by = ''): Press | null {
     const url = new URL(to);
     press.press.address = url.pathname + [...url.searchParams.keys()].map((k, i) => `${i ? '&' : '?'}${k}`).join('');
   }
+  if (page.labels?.[m]) press.label = page.labels[m];
   return press;
 }
 
@@ -202,12 +210,15 @@ function enter(at: Stand, m: number): Press | null {
       ? page.order.slice(page.order.indexOf(m)).find((k) => page.how[k] === e.how && nameOnly(page, k) === e.name) : undefined;
     if (own !== undefined) return button(at, own);
     const g = gate({ name: e.name, how: e.how, window: inside(last), near: around(last).join('\n'), paid });
-    return through(at, g, m, e.name || (e.how ? 'Enter' : ''), `${FORMS[e.how] ?? 'button'}, pressed by Enter in the field "${field}"`);
+    const press = through(at, g, m, e.name || (e.how ? 'Enter' : ''), `${FORMS[e.how] ?? 'button'}, pressed by Enter in the field ${quote(field)}`);
+    const label = page.order.filter((k) => page.kinds[k] === '' && nameOnly(page, k) === e.name).map((k) => page.labels?.[k]).find(Boolean);
+    if (press && label) press.label = label;
+    return press;
   }
   const floors = e.names.map((x): Floor => (isBin(x) ? null : floor(x, { paid })));
   const low = floors.includes('money') ? 'money' : floors.find(Boolean) ?? null;
-  const beside = e.names.map((x) => `"${x || '(no name)'}"`).join(' ');
-  return known(at, low, m, beside ? `Enter, beside the buttons ${beside}` : 'Enter', `key, pressed in the field "${field}"`);
+  const beside = e.names.map((x) => quote(x || '(no name)')).join(' ');
+  return known(at, low, m, beside ? `Enter, beside the buttons ${beside}` : 'Enter', `key, pressed in the field ${quote(field)}`);
 }
 
 /** A key goes where the hand is now. */
@@ -222,11 +233,11 @@ function key(at: Stand, keys: string): Press | null {
   if (k === 'enter') {
     if (m !== undefined && writing) return enter(at, m);
     if (m !== undefined && /^(?:open|item)?$/.test(kind ?? '-')) return button(at, m, ', pressed by its key');
-    return known(at, null, m, 'Enter', kind === 'choice' ? `key, it takes the marked entry of the list "${place}"` : 'key');
+    return known(at, null, m, 'Enter', kind === 'choice' ? `key, it takes the marked entry of the list ${quote(place)}` : 'key');
   }
   if (k === 'space' && m !== undefined && kind !== undefined && !/^(?:field|choice)$/.test(kind)) return button(at, m, ', pressed by its key');
   if (k === 'esc' && inside(last)) return known(at, null, m, 'Escape, it closes the window', 'key');
-  if (/^(?:choice|pick)$/.test(kind ?? '') && moves) return known(at, null, m, `the key ${keys}`, `key, it takes another entry of "${place}"`);
+  if (/^(?:choice|pick)$/.test(kind ?? '') && moves) return known(at, null, m, `the key ${keys}`, `key, it takes another entry of ${quote(place)}`);
   // In a field it writes, corrects or moves; every other key, and every key elsewhere, may be one the page listens to.
   const writes = held & 7 ? !(held & 1) && (moves || /^(?:[acvxzy]|backspace|delete)$/.test(k))
     : moves || /^(?:tab|esc|space|backspace|delete|insert)$/.test(k) || [...k].length === 1;
@@ -281,11 +292,11 @@ function byName(at: Stand, c: MoonLine): Press | null {
   if (c.do === 'drag') {
     const to = nameOnly(page, c.to);
     const low = isBin(to) ? 'final' : floor(to, { soft: true, paid: paidHere(at) });
-    return known(at, low, n, `drop "${nameOf(page, n)}" ${c.side ?? 'on'} "${nameOf(page, c.to)}"`, 'drag and drop', c.to);
+    return known(at, low, n, `drop ${quote(nameOf(page, n))} ${c.side ?? 'on'} ${quote(nameOf(page, c.to))}`, 'drag and drop', c.to);
   }
   if (c.do === 'address') return c.whole ? open(at, c.whole) : null;
-  if (kind === 'choice' && c.text !== undefined && /^(?:type|change|add)$/.test(c.do)) return known(at, null, n, c.text, `entry of the list "${place}"`);
-  if (c.do === 'upload') return known(at, null, n, `put in the file ${c.text ?? ''}`, `place for a file "${place}"`);
+  if (kind === 'choice' && c.text !== undefined && /^(?:type|change|add)$/.test(c.do)) return known(at, null, n, c.text, `entry of the list ${quote(place)}`);
+  if (c.do === 'upload') return known(at, null, n, `put in the file ${c.text ?? ''}`, `place for a file ${quote(place)}`);
   if (c.enter && n !== undefined) return enter(at, n);
   if (c.do === 'write') {
     const m = page.focus ?? undefined;
@@ -297,7 +308,17 @@ function byName(at: Stand, c: MoonLine): Press | null {
   if (/^(?:type|add|change|secret|hover|scroll|lines)$/.test(c.do)) return null;
   if (n === undefined) return known(at, null, undefined, c.do, 'button');
   if (c.do === 'path') {
-    return kind === 'drawing field' ? known(at, null, n, `draw in "${nameOf(page, n)}"`, 'stroke in a drawing') : button(at, n, ', pressed by a stroke over it');
+    return kind === 'drawing field' ? known(at, null, n, `draw in ${quote(nameOf(page, n))}`, 'stroke in a drawing') : button(at, n, ', pressed by a stroke over it');
   }
   return button(at, n, c.do === 'right' ? ', pressed with the right mouse button' : '');
+}
+
+/**
+ * The press by a name everybody may read. An entry of a list, a file and typed keys carry what goes in as their name, so
+ * there it is the name of the place. Enter in a field is named by the button it presses.
+ */
+export function shownOf(page: MoonPage, c: MoonLine, press: Press): string {
+  const entry = c.n !== undefined && page.kinds[c.n] === 'choice' && /^(?:type|change|add)$/.test(c.do);
+  const typed = /^(?:upload|write)$/.test(c.do) || (c.do === 'key' && typesText(c.keys));
+  return entry || typed ? nameOnly(page, press.at) : press.name;
 }

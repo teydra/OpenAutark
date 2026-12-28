@@ -241,3 +241,15 @@ test('folders that are not companies of the person here are refused before anyth
   }
   assert.deepEqual(phones(a1, b1), [['Pixel'], ['Pixel']]);
 });
+
+test('a phone on hold waits here even when another company of the same person speaks for it', async () => {
+  const { a1, phone, id } = await inBoth('else-held');
+  const pub = Phone.pub(phone.keys.get(a1.company.keys.pub()!)!);
+  assert.equal(stands(a1, phone), 'tap');
+  a1.numbers.hold!(new Map([[pub, { ref: id }]]));
+  assert.equal(stands(a1, phone), undefined);
+  assert.equal(a1.remote.standing(OWNER, { kind: 'phone', name: phone.name, mark: phone.mark }, { vouched: true }), undefined);
+  await assert.rejects(a1.remote.linkPhone({ kind: 'phone', name: phone.name, id, pub, addresses: [] }, { person: OWNER }), /cannot link/);
+  a1.numbers.hold!(new Map());
+  assert.equal(stands(a1, phone), 'tap');
+});

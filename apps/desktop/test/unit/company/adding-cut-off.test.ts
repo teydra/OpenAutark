@@ -21,6 +21,7 @@ import { loadRows, stopLoad } from '../../../src/runtime/remote/load-rows.ts';
 import { FOLLOW_FILE, claimByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { memoryDb, silentLog } from '../devices/fakes.ts';
 import { FIRST, hasMark, loopback, twoPcs, type Pc } from './account-rig.ts';
+import { settle, stopAll } from './rig.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-cut-off-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -249,6 +250,8 @@ test('the tidying asks for another look while a folder is busy, taken or still f
 });
 
 test('the next look comes after twice the time, up to ten minutes, and ends when nothing is left to look at or the company stops', async (t) => {
+  stopAll(); // the companies of the tests before: a call of theirs has a long timer too, and only the looks count here
+  await settle();
   const due: Array<{ ms: number; run: () => void }> = [];
   const real = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms = 0) => {

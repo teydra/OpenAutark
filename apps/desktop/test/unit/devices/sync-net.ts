@@ -51,7 +51,10 @@ export class FakeNumbers implements Numbers {
   users() { return [...this.userList.values()]; }
   user(n: number) { return this.userList.get(n); }
   userOf(ref: string) { return this.users().find((user) => user.ref === ref); }
-  devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || device.removedAt === undefined); }
+  devices(options: { withRemoved?: boolean } = {}) { return [...this.deviceList.values()].filter((device) => options.withRemoved || (device.removedAt === undefined && !this.held(device))); }
+  private holds: ReadonlyMap<string, { ref?: string }> = new Map();
+  hold(devices: ReadonlyMap<string, { ref?: string }>) { this.holds = devices; }
+  held(device: Pick<DeviceEntry, 'key'>) { return this.holds.has(device.key); }
   device(n: number) { return this.deviceList.get(n); }
   /** One that came back under its key speaks for it, not its removed entry. */
   deviceByKey(key: string) { const all = [...this.deviceList.values()].filter((device) => device.key === key); return all.find((device) => device.removedAt === undefined) ?? all[0]; }
@@ -76,7 +79,7 @@ export class FakeNumbers implements Numbers {
     this.deviceList.set(n, { ...device, security, ...(at !== undefined ? { securityAt: at } : {}) });
     this.bus.emit('numbers.changed', { list: 'devices', n });
   }
-  put(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void {
+  put(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): undefined {
     if (input.list === 'users') this.userList.set(input.entry.n, input.entry); else this.deviceList.set(input.entry.n, input.entry);
     this.bus.emit('numbers.changed', { list: input.list, n: input.entry.n });
   }

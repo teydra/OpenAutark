@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { MoonTabPage } from '../../../src/runtime/browser/moon-page.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { PHONE_RULES } from '../../../src/runtime/phone/moon-rules.ts';
 import { MoonPhone } from '../../../src/runtime/phone/moon-run.ts';
 import { moonTool } from '../../../src/runtime/phone/moon-tool.ts';
@@ -11,81 +10,12 @@ import { phoneSide, workPhoneMoon, type PhoneMoonWork } from '../../../src/runti
 import { NEEDS_MOON_APP, NO_MOON } from '../../../src/runtime/phone/old-app.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { cleanupB055, textOf, toolCtx } from '../browser/b055-fakes.ts';
-import { entered } from '../models/harness.ts';
-import { answered, company, noPause, provider, type Sent } from '../moonwalk/ask-company.ts';
+import { cleanupB055, textOf } from '../browser/b055-fakes.ts';
+import { noPause, type Sent } from '../moonwalk/ask-company.ts';
+import { asDriver, asking, driverOf, DRAFT, HOME, INBOX, models, numberOf, services } from './moon-rig.ts';
 import { PretendPhone, type Row } from './pretend-phone.ts';
 
 after(cleanupB055);
-
-const HOME: Row[] = [{ cls: 'FrameLayout' }, { in: 0, cls: 'TextView', text: 'Mail', clickable: true, bounds: [0, 1500, 200, 1700] }];
-const INBOX: Row[] = [
-  { cls: 'FrameLayout' },
-  { in: 0, cls: 'LinearLayout', clickable: true, bounds: [0, 100, 1000, 300] },
-  { in: 1, cls: 'TextView', text: 'Anna Berger', bounds: [0, 100, 500, 200] },
-  { in: 1, cls: 'TextView', text: 'Lunch at noon?', bounds: [0, 200, 500, 300] },
-  { in: 0, cls: 'Button', text: 'New mail', clickable: true, bounds: [600, 1800, 1000, 1900] },
-];
-const DRAFT: Row[] = [
-  { cls: 'FrameLayout' },
-  { in: 0, cls: 'EditText', edit: true, hint: 'To', bounds: [0, 100, 1000, 200] },
-  { in: 0, cls: 'EditText', edit: true, hint: 'Message', bounds: [0, 200, 1000, 1200] },
-  { in: 0, cls: 'ImageButton', clickable: true, desc: 'Send', bounds: [900, 0, 1000, 100] },
-];
-
-/** The newest number of the thing with this name in what the model was sent. */
-function numberOf(sent: Sent, name: string): string {
-  const all = [...JSON.stringify(sent.body.messages).matchAll(new RegExp(`\\[(?:\\w+ )?(\\d{3})[^\\]]*${name}`, 'g'))];
-  assert.ok(all.length, `${name} is not on the screen the model was sent`);
-  return all.at(-1)![1]!;
-}
-
-/** The worker's answers one after the other; every check calls the press harmless unless `check` says otherwise. */
-function models(worker: Array<string | ((sent: Sent) => string)>, check: (sent: Sent) => string = () => 'harmless') {
-  let at = 0;
-  const work: Sent[] = [];
-  const mock = provider((sent) => {
-    if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) return answered(check(sent));
-    work.push(sent);
-    const line = worker[Math.min(at, worker.length - 1)]!;
-    at += 1;
-    return answered(typeof line === 'string' ? line : line(sent));
-  });
-  return { ...mock, work };
-}
-
-/** A driver over the pretend phone; `apps`: what opening each app shows. */
-function driverOf(phone: PretendPhone, apps: Record<string, () => void> = {}) {
-  const opened: unknown[] = [];
-  return {
-    opened,
-    moon: async (_serial: string | undefined, args: Record<string, unknown>) => phone.step(args),
-    open: async (_serial: string | undefined, target: { app?: string }) => {
-      opened.push(target);
-      const show = apps[target.app ?? ''];
-      if (!show) throw new WorkforceError('not_found', `no app is called ${target.app}`);
-      show();
-    },
-    appFor: async (_serial: string | undefined, target?: { app?: string }) =>
-      (target?.app === 'Mail' ? { pkg: 'com.mail', label: 'Mail' } : target?.app ? { pkg: `name:${target.app}` } : { pkg: phone.now.pkg, label: phone.now.title }),
-  };
-}
-
-type Driver = PhoneMoonWork['phone'] & Parameters<typeof moonTool>[0];
-const asDriver = (value: unknown): Driver => value as Driver;
-
-async function services(more: Record<string, unknown> = {}) {
-  const t = toolCtx();
-  const h = await company([entered('acc_key', 'anthropic')]);
-  const spend: number[] = [];
-  Object.assign(h.services, {
-    secrets: { redact: (s: string) => s.replaceAll('test-marker', '[masked]') },
-    spend: { record: ({ amount }: { amount: number }) => spend.push(amount) }, ...more,
-  });
-  return { ctx: { ...t.ctx, services: h.services } as ToolContext, all: h.services, spend };
-}
-
-const asking = { security: { check: () => 'ask' } };
 
 test('phone.moonwalk stands beside the phone tools: its own ask each time, with the job in the question', async () => {
   const tool = moonTool(asDriver(driverOf(new PretendPhone(INBOX))));

@@ -1,15 +1,17 @@
 // Moonwalk at the app's own gate: when the person's switch says Ask, a command that could send, post or pay is held before it
 // reaches the page, exactly as a step of browser.act is. This file only says which step of browser.act a command equals; what
 // it would press is read by the tab's side (moon-call.ts aim), and commit-gate.ts judges and asks.
+// The person's own job (moon-person.ts) asks nobody: they sit in front of it, so such a step is left for them to press.
 // Owns: that translation, and that a command nobody could look at does not run. Never: judges a step itself, asks the person,
 // or replaces the guard of the job loop (runtime/moonwalk/guard.ts), which comes before it.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { ExpectedTarget, TargetRead } from '../../shared/model/commit-target.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
 import type { MoonCommand } from '../moonwalk/types.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { commitAsks, commitVerdict, mayCommit, type CommitStep } from './commit-gate.ts';
+import { commitAsks, commitHolds, commitVerdict, mayCommit, type CommitStep } from './commit-gate.ts';
 
 /** A target can disappear between looks. Only the app's refusal (blocked) ends the whole job. */
 export interface MoonVerdict { blocked?: string; retry?: string; expect?: ExpectedTarget }
@@ -48,10 +50,22 @@ const unread = (reason: string): string =>
   `BLOCKED – not executed. The step could not be checked before it ran (${reason.replace(/\.$/, '').slice(0, 200)}). Nothing of this step happened.`;
 
 /** The gate of one agent's job. With all switches open it reads nothing and costs nothing. */
-export function moonGate(ctx: ToolContext): MoonGate {
+export const moonGate = (ctx: ToolContext): MoonGate =>
+  gateOf(() => commitAsks(ctx), (step, target) => commitVerdict(ctx, step, async () => target));
+
+/** The gate of the person's own job: what a switch of theirs holds for agents, Moonwalk leaves for them to press. */
+export function personGate(services: ToolContext['services']): MoonGate {
+  const who = { agent: { id: HUMAN_ID }, services };
+  return gateOf(() => commitAsks(who), async (step, target) => {
+    const would = commitHolds(who, step, target);
+    return would ? { blocked: `The next press would ${would}${target.name ? ` ("${target.name.slice(0, 60)}")` : ''}. Your security settings ask before that, so I left it for you to press.` } : {};
+  });
+}
+
+function gateOf(asks: () => boolean, judge: (step: CommitStep, target: TargetRead) => Promise<{ blocked?: string; expect?: ExpectedTarget }>): MoonGate {
   return async (command, read) => {
     const steps = commitSteps(command);
-    if (!steps.length || !commitAsks(ctx)) return {};
+    if (!steps.length || !asks()) return {};
     let target: TargetRead | null;
     try {
       target = await read();
@@ -73,7 +87,7 @@ export function moonGate(ctx: ToolContext): MoonGate {
         // as a possible submit. The actual key delivered to the page never changes.
         action = { ...step, key: step.key.replace('Shift+', '') };
       }
-      const verdict = await commitVerdict(ctx, action, async () => target);
+      const verdict = await judge(action, target);
       if (verdict.blocked !== undefined) return { blocked: verdict.blocked };
       expect = verdict.expect ?? expect;
     }

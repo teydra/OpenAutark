@@ -10,7 +10,7 @@ import type { MoonVeil } from './moon-veil.ts';
 declare const URL: { new (input: string): { protocol: string; origin: string; host: string; pathname: string; search: string; hash: string }; canParse(input: string): boolean };
 
 export interface EyesItem {
-  kind: string; name: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
+  kind: string; name: string; label?: string; about: string; state: string; how?: string; to?: string; enter?: unknown;
   /** Tells it from its like in its number, and is never shown: "Add" beside Tea keeps its number, "Add" beside Coffee never gets it. */
   place?: string;
   /** What a press on it, or Enter in it, does at the least, by the words only its reader knows (runtime/phone/moon-guard.ts). */
@@ -53,15 +53,19 @@ function dialogRead(dialog: PageDialog, url: string): EyesRead {
 /** What a page function answers when a thing can't be used as asked. */
 export interface Refusal { gone?: boolean; changed?: boolean; many?: string[]; wrong?: string; off?: boolean; over?: string; all?: string[]; missing?: boolean }
 
+/** Words of a page or of a model, in marks they cannot end themselves: nothing in them reads as a sentence of the program. */
+export const quote = (words = ''): string => `"${words.replace(/["“”„‟＂]/g, '\'').replace(/\s+/g, ' ').trim()}"`;
+
 export function whyNot(p: Refusal, n: number, name: string): string | null {
+  const thing = `${n} ${quote(name)}`;
   if (p.gone) return `${n} is not on the page any more`;
-  if (p.changed) return `${n} "${name}" is not on the page any more, something else stands in its place`;
-  if (p.many) return `${n} "${name}" has several entries with these words: ${p.many.join(' / ')}`;
-  if (p.wrong) return `${n} "${name}" does not take this, it goes in like ${p.wrong}`;
-  if (p.off) return `${n} "${name}" can't be used now`;
-  if (p.over !== undefined) return `"${p.over}" lies over ${n} "${name}"`;
-  if (p.all) return `${n} "${name}" has no entry with these words, it has: ${p.all.join(' / ')}`;
-  if (p.missing) return `${n} "${name}" has nothing with these words`;
+  if (p.changed) return `${thing} is not on the page any more, something else stands in its place`;
+  if (p.many) return `${thing} has several entries with these words: ${p.many.join(' / ')}`;
+  if (p.wrong) return `${thing} does not take this, it goes in like ${p.wrong}`;
+  if (p.off) return `${thing} can't be used now`;
+  if (p.over !== undefined) return `${quote(p.over)} lies over ${thing}`;
+  if (p.all) return `${thing} has no entry with these words, it has: ${p.all.join(' / ')}`;
+  if (p.missing) return `${thing} has nothing with these words`;
   return null;
 }
 
@@ -97,8 +101,10 @@ export class MoonLooks {
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
       const name = safe(item.name);
+      const label = safe(item.label);
       return {
-        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, what: item.about ? `${name} in "${safe(item.about)}"` : name,
+        n: this.number(`${base}|${nth}`), i, kind: item.kind, state: safe(item.state), name, ...(label ? { label } : {}),
+        what: item.about ? `${name} in "${safe(item.about)}"` : name,
         how: safe(item.how), to: safe(item.to), enter: deep(item.enter ?? null, safe), ...(item.floor ? { floor: item.floor } : {}),
       };
     });

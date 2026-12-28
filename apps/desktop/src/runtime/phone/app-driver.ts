@@ -394,7 +394,7 @@ export class AppPhones implements PhoneDriver {
       const message = obsolete ? 'This version of Autark cannot use shared files on this phone.' : reply.error.code === 'off'
         ? (!said || said.startsWith('Phone use is off') ? PHONE_USE_OFF : said.slice(0, 300))
         : String(reply.error.message ?? 'The phone refused this step.').slice(0, 300);
-      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : {}));
+      this.steps.refuse(reply.id, new WorkforceError(code as ErrorCode, message, reply.error.code === 'off' ? { details: { filesOff: true } } : reply.error.code === 'ended' ? { details: { ended: true } } : {}));
       return;
     }
     const { deviceId, job } = asked;

@@ -15,6 +15,7 @@ import type { Settings, UpdateState } from '../model/system.ts';
 import type { KnowledgeItem } from '../model/knowledge.ts';
 import type { MediaInfo } from '../model/media.ts';
 import type { ComputerActivityState } from '../model/computer.ts';
+import type { MoonwalkState } from '../model/moonwalk.ts';
 import type { WorkStopState } from '../model/work-stop.ts';
 import type { BrowserFrame, BrowserViewState } from '../model/browser.ts';
 import type { PointerState } from '../model/pointers.ts'; // B-055
@@ -146,6 +147,8 @@ export interface EventMap {
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;
+  /** The Moonwalk jobs at work on this PC with their step, and how the person's own ended (at most four per second; topic: system). */
+  'moonwalk.state': MoonwalkState;
   /** 21.10. 17:09: the person's emergency stop of all agent work on this PC and its Resume (topic: system). */
   'work.state': WorkStopState;
   /** MP8: live view of an agent's browser – its state, and frames (at most 2 per second, only while watched; topic browser:<agentId>, owner). */
