@@ -91,10 +91,15 @@ Cloudflare (Render) also set `RELAY_IP_HEADER=cf-connecting-ip`: there `X-Forwar
 Cloudflare address, not the PC's.
 
 **Inside another server.** With `createRelay({ noServer: true, ... })`, pass WebSocket upgrades
-to `relay.handleUpgrade(request, socket, head)`. Update the separate TeleCoding `/autark` copy
-(`apps/relay/src/autark/`) together with clients: copy the service modules including `intro.ts`,
-remove obsolete forwarding modules and TURN options, and pass `numbersFromEnv(process.env, log)`
-as `numbers` where enabled. Updating this folder alone does not change a running host.
+to `relay.handleUpgrade(request, socket, head)`; `numbersFromEnv(process.env, log)` as `numbers`
+turns numbers on. Updating this folder alone does not change a running host.
+
+**While old apps are in use.** Apps before 0.3.77-beta.6 need the tunnels this server no longer has.
+`createBoth` (`src/both.ts`, same options) serves both on one address: a hello with `directOnly` goes
+to the server described here, every other to the one from before (`src/legacy/`, its limits in
+`src/legacy/limits.ts`). A new and an old app do not see each other. The TeleCoding `/autark` copy
+(`apps/relay/src/autark/`) runs this one: copy all of `src/` but `main.ts` there before apps that
+need it go out. Once no old app is in use, delete `src/legacy/`, `test/legacy/` and `src/both.ts`.
 
 ## Limits (environment, defaults)
 

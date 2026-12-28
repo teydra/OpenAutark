@@ -42,6 +42,8 @@ export interface Relay {
   stats(): { connections: number; devices: number; introductions: number; directOnly: boolean; numbersOn: boolean };
   /** Mounted (noServer): takes one WebSocket upgrade from the host server. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** Takes over an open socket that answered `challenge` with `hello` elsewhere (legacy/relay.ts); `ip` as seen there. */
+  adopt(ws: WebSocket, ip: string, challenge: string, hello: Buffer): void;
   close(): Promise<void>;
 }
 
@@ -531,15 +533,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
   const wss = new Server({ ...(server ? { server } : { noServer: true }), maxPayload: MAX_REGISTRATION_BYTES, perMessageDeflate: false });
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, request));
 
-  wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
+  function connect(ws: WebSocket, ip: string, challenge: string): Conn | undefined {
     // First, before any early return: a socket without an 'error' listener that sends a bad frame while it closes
     // ('busy') would end the whole process – and with it a host program this server is mounted in.
     ws.on('error', () => undefined);
-    const ip = clientIp(request);
     const source = sourceOf(ip);
-    if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return; }
+    if (conns.size >= limits.maxConnections || (perIp.get(source) ?? 0) >= limits.maxPerIp) { ws.close(1013, 'busy'); return undefined; }
     const conn: Conn = {
-      ws, directOnly: false, source, wide: wideOf(ip), ip, port: 0, challenge: newChallenge(), peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
+      ws, directOnly: false, source, wide: wideOf(ip), ip, port: 0, challenge, peers: new Set(), findable: false, ids: new Set(), codes: [], removed: new Set(), seen: new Set(), listing: Symbol(), pending: new Set(), found: new Map(), alive: true,
       control: new Bucket(limits.controlPerSecond, limits.controlPerSecond * 3, now),
     };
     conns.add(conn);
@@ -550,8 +551,16 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     ws.on('pong', () => { conn.alive = true; });
     ws.on('close', () => drop(conn));
     ws.on('error', () => drop(conn));
-    send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
+    return conn;
+  }
+  wss.on('connection', (ws: WebSocket, request: IncomingMessage) => {
+    const conn = connect(ws, clientIp(request), newChallenge());
+    if (conn) send(conn, { t: 'challenge', v: PROTOCOL, n: conn.challenge, max: PROTOCOL_V2, ...(numbers ? { numbers: 1, companyNumbers: 1 } : {}) }); // P5: a client of protocol 2 may say v 2
   });
+  const adopt = (ws: WebSocket, ip: string, challenge: string, hello: Buffer) => {
+    const conn = connect(ws, ip, challenge);
+    if (conn) control(conn, hello);
+  };
 
   // Keepalive: one ping per interval; a connection that did not answer the last one is ended. A registered device also gets
   // the beat, which it echoes (a client from before only answers the ping – that keeps it here as before).
@@ -579,14 +588,14 @@ export async function createRelay(options: RelayOptions = {}): Promise<Relay> {
     server.close(() => done());
     server.closeAllConnections?.();
   });
-  if (!server) return { port: 0, stats, handleUpgrade, close };
+  if (!server) return { port: 0, stats, handleUpgrade, adopt, close };
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(options.port ?? 0, options.host ?? '0.0.0.0', () => {
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : 0;
       log('meeting server listening', { port });
-      resolve({ port, stats, handleUpgrade, close });
+      resolve({ port, stats, handleUpgrade, adopt, close });
     });
   });
 }
