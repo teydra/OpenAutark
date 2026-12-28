@@ -36,8 +36,6 @@ export function moonwalkLimits(settings: MoonwalkSettings | undefined): { calls:
 export type MoonwalkEndKind =
   /** It brought something back. */
   | 'answer'
-  /** All is prepared; one press that costs money or can't be taken back is the person's. */
-  | 'ready'
   /** The person stopped it, or it handed the job back with its reason. */
   | 'stopped'
   /** Its steps, its time or its money ran out. */
@@ -50,6 +48,8 @@ export interface MoonwalkEnd {
   text: string;
   /** The words on the page that show the answer. */
   quote?: string;
+  /** It ended because nobody answered this question of its own. */
+  asked?: string;
   /** What it did, in order. */
   did: string[];
   /** Where the tab stands now. */
@@ -80,8 +80,8 @@ export interface MoonwalkJob {
   run?: string;
   /** What it does right now, in a few words. */
   step: string;
-  /** It holds before something that can't be taken back and goes on at `until`, unless the person stops it. */
-  review?: { text: string; until: number };
+  /** It asks the person this and waits. Their next words ('moonwalk.say') are the answer. */
+  ask?: { text: string };
   /** It takes words the person adds while it runs ('moonwalk.say'). */
   hears?: true;
   startedAt: number;
@@ -118,6 +118,10 @@ export function sessionOrder(earlier: readonly string[], job: string): string {
   return before.length ? `${job.trim()}${EARLIER}\n${before.map((text) => `- ${text}`).join('\n')}` : job.trim();
 }
 
+/** The same order once more, with the answer that came as the job gave up waiting for it: "the second one" needs its question. */
+export const answerOrder = (order: string, asked: string, words: string): string =>
+  `${order}\n\nYou stopped to ask me this: "${asked.replace(/\s+/g, ' ').trim()}"\nMy answer: ${words}${GO_ON}`;
+
 /**
  * The order for going on with a job that ended half way. It holds the person's own words and a fixed sentence only: what
  * the job did names buttons in the page's words, and those must never read like something the person ordered.
@@ -128,7 +132,8 @@ export function goOnOrder(job: MoonwalkJob): string {
 
 /** `tab`: the tab the person looks at; without it (or with `url`) the job opens one of its own beside theirs. `phone`: it works the apps of the phone this call comes from, in no tab. */
 /** `pc`: true works in the PC's programs, false in the browser; without it the words of the job decide (computer/moon-place.ts). */
-export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean }
+/** `earlier`, with `phone`: the bubble's open session starts it and shows the answer itself. What the person ordered there before, [] for the first job. */
+export interface MoonwalkStart { job: string; url?: string; tab?: string; phone?: true; pc?: boolean; earlier?: string[] }
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -137,8 +142,6 @@ declare module '../api/methods.ts' {
     'moonwalk.start': { params: MoonwalkStart; result: MoonwalkState };
     /** Ends one job, an agent's too; without an id all of them. */
     'moonwalk.stop': { params: { id?: string }; result: MoonwalkState };
-    /** The person looked at what it is about to send or delete: no need to wait any longer. */
-    'moonwalk.go': { params: { id: string }; result: MoonwalkState };
     /** Words the person adds to a running job that `hears`. */
     'moonwalk.say': { params: { id: string; text: string }; result: MoonwalkState };
     /** The person has read how their job ended. */

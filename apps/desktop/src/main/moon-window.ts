@@ -1,19 +1,23 @@
 // Moonwalk's panel on the PC: a small window at the top of the screen, opened by its shortcut, the tray or "Hey Autark".
-// The person speaks or types, watches the steps, stops, and reads the answers of one session in it. Lives with the company
+// It listens at once: the work starts while the person still speaks, and the answers stand in it. Lives with the company
 // that holds the bubble, even with its dot hidden.
-// Owns: a private audio-only session, the panel's place and the person's session (their orders with the answers).
+// Owns: a private audio-only session, the panel's place, and when it opens and listens. What is said goes to moon-talk.ts.
 // Never: reads agent orders or works a page or a program.
 import type { BrowserWindow, Session } from 'electron';
 import { MOON_KEYS } from '../shared/api/desktop.ts';
-import { orderOf, sessionOrder, type MoonwalkEndKind, type MoonwalkJob, type MoonwalkSettings, type MoonwalkState } from '../shared/model/moonwalk.ts';
+import type { MoonwalkSettings, MoonwalkState } from '../shared/model/moonwalk.ts';
 import type { FloatRpc } from './float-bar-types.ts';
 import type { FloatElectron } from './float-bar-window.ts';
 import { moonPage } from './moon-page.ts';
+import { moonTalk } from './moon-talk.ts';
 
 export interface MoonWindowDeps {
   rpc: FloatRpc;
   follow(take: (state: MoonwalkState) => void): () => void;
-  hear(wav: string): Promise<string>;
+  /** `before`: what was said just before it. `live`: the sentence is still being spoken. */
+  hear(wav: string, take: { before: string; live: boolean }): Promise<string>;
+  /** Its microphone opened or closed. */
+  listening?(on: boolean): void;
   show(tab: string): void;
   settings?(): MoonwalkSettings | undefined;
   /** Opens Settings › Moonwalk in the app. */
@@ -25,15 +29,9 @@ const URL = 'wf-file://moon/';
 const WIDTH = 440;
 const HEIGHT = { min: 132, max: 460 };
 const TOP = 12;
-/** After so long without a job the next words begin a new session. */
-const SESSION_MS = 15 * 60_000;
-const MAX_TURNS = 12;
-
 type Electron = Pick<FloatElectron, 'BrowserWindow' | 'screen' | 'globalShortcut'> & { session: { fromPartition(name: string, options: { cache: boolean }): Session } };
 type Area = { x: number; y: number; width: number; height: number };
 type Side = NonNullable<MoonwalkSettings['panel']>;
-interface Turn { id: string; order: string; text: string; kind: MoonwalkEndKind }
-
 /** Where the panel stands at the top of this screen. */
 export function panelAt(area: Area, width: number, side: Side): { x: number; y: number } {
   const room = area.width - width;
@@ -49,39 +47,31 @@ export function sideOf(area: Area, bounds: { x: number; width: number }): Side {
 export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
   let win: BrowserWindow | undefined;
   let session: Session | undefined;
-  let job: MoonwalkJob | undefined;
-  let turns: Turn[] = [];
-  let lastAt = 0;
   let side: Side | undefined;
   let height = HEIGHT.min;
-  let at = -1;
   let disposed = false;
-  const started = new Set<string>(); // jobs that began here: their answer opens the panel again
-  const running = (): boolean => !!job && !job.end;
+  let listening = false; // the page's microphone is open
+  let toListen = false; // the page still loads
 
+  const run = (code: string) => { if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(code, true).catch(() => {}); };
   const draw = () => {
-    if (win && !win.isDestroyed()) void win.webContents.executeJavaScript(`window.paint?.(${JSON.stringify({ job: job ?? null, order: job ? orderOf(job) : '', turns })})`).catch(() => {});
+    const { job, ...view } = talk.view();
+    run(`window.paint?.(${JSON.stringify({ job: job ?? null, ...view, starting: talk.running() && (!job || !!job.end) })})`);
   };
-  const take = (state: MoonwalkState) => {
-    if (disposed || state.at < at) return;
-    at = state.at;
-    job = state.jobs.find(j => !j.agentId);
-    if (job?.end && !turns.some(turn => turn.id === job!.id)) {
-      if (Date.now() - lastAt > SESSION_MS) turns = [];
-      lastAt = Date.now();
-      turns = [...turns, { id: job.id, order: orderOf(job), text: job.end.text, kind: job.end.kind }].slice(-MAX_TURNS);
-      if (started.delete(job.id) && !win && job.end.kind !== 'stopped') open(false); // closed meanwhile, but the answer was asked for
-    }
-    draw();
-  };
-
-  async function start(order: string): Promise<void> {
-    if (Date.now() - lastAt > SESSION_MS) turns = [];
-    const state = await deps.rpc.call('moonwalk.start', { job: sessionOrder(turns.map(turn => turn.order), order) });
-    const mine = state.jobs.find(j => !j.agentId);
-    if (mine) started.add(mine.id);
-    take(state);
-  }
+  const heard = (on: boolean) => { if (on !== listening) { listening = on; deps.listening?.(on); } };
+  const listen = () => { if (win?.webContents.isLoading()) toListen = true; else run('window.listen(true)'); };
+  const talk = moonTalk({
+    start: job => deps.rpc.call('moonwalk.start', { job }),
+    say: (id, text) => deps.rpc.call('moonwalk.say', { id, text }),
+    stop: id => deps.rpc.call('moonwalk.stop', { id }),
+    changed: draw,
+    // closed meanwhile, but the answer was asked for
+    ended: (turn, mine) => { if (mine && !win && turn.kind !== 'stopped') open({ focus: false, listen: false }); },
+    over: () => win?.destroy(),
+    later: (then, ms) => { setTimeout(then, ms).unref?.(); },
+    now: Date.now,
+  });
+  const take = (state: MoonwalkState) => { if (!disposed) talk.state(state); };
 
   async function act(request: Request) {
     if (request.method !== 'POST' || request.url !== URL + 'act') return new Response(null, { status: 404 });
@@ -89,21 +79,17 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       const text = await request.text();
       if (text.length > 8_000_000) throw Error('That recording was too long.');
       const action = JSON.parse(text);
-      const here = !!job && action.id === job.id;
+      const job = talk.view().job;
       if (action.act === 'close') win?.destroy();
       else if (action.act === 'size' && typeof action.height === 'number') resize(action.height);
       else if (action.act === 'setup') deps.setup?.();
-      else if (action.act === 'fresh' && !running()) { turns = []; draw(); }
-      else if (action.act === 'show' && here && job!.tab) { deps.show(job!.tab); win?.destroy(); }
-      else if (action.act === 'stop' && here && running()) take(await deps.rpc.call('moonwalk.stop', { id: job!.id }));
-      else if (action.act === 'go' && here && job!.review) take(await deps.rpc.call('moonwalk.go', { id: job!.id }));
-      else if (action.act === 'start' && typeof action.order === 'string' && action.order.trim()) {
-        if (running() && job!.hears) take(await deps.rpc.call('moonwalk.say', { id: job!.id, text: action.order.trim() }));
-        else await start(action.order.trim());
-      } else if (action.act === 'hear' && typeof action.wav === 'string') {
-        const words = await deps.hear(action.wav);
-        if (!words) throw Error('Nothing heard. Try again or type your job.');
-        return Response.json({ words });
+      else if (action.act === 'fresh') talk.fresh();
+      else if (action.act === 'stop') talk.stop();
+      else if (action.act === 'listen') heard(action.on === true && !!win);
+      else if (action.act === 'words' && typeof action.text === 'string') talk.words(action.text);
+      else if (action.act === 'show' && job?.tab && action.id === job.id) { deps.show(job.tab); win?.destroy(); }
+      else if (action.act === 'hear' && typeof action.wav === 'string') {
+        return Response.json({ words: await deps.hear(action.wav, { before: String(action.before ?? ''), live: action.live === true }) });
       } else throw Error('This job has changed.');
       return Response.json({});
     } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Try again.' }); }
@@ -147,7 +133,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     void deps.rpc.call('settings.update', { moonwalk: { panel: next } }).then(() => { side = undefined; }, () => deps.log('Moonwalk panel place not saved.'));
   }
 
-  function open(focus = true) {
+  function open({ focus = true, listen: hears = true } = {}) {
     if (disposed) return;
     if (!win) {
       const area = areaOf(electron.screen.getCursorScreenPoint());
@@ -159,7 +145,7 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
         webPreferences: { session: session ??= prepare(), sandbox: true, contextIsolation: true, nodeIntegration: false,
           devTools: false, navigateOnDragDrop: false, webviewTag: false },
       });
-      panel.on('closed', () => { if (win === panel) win = undefined; });
+      panel.on('closed', () => { if (win === panel) { win = undefined; toListen = false; heard(false); } });
       panel.on('moved', () => dropped(panel));
       panel.setContentProtection(true);
       panel.setAlwaysOnTop(true, 'pop-up-menu');
@@ -167,18 +153,20 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
       panel.webContents.on('will-navigate', event => event.preventDefault());
       panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       panel.webContents.on('render-process-gone', () => panel.destroy());
-      panel.webContents.on('did-finish-load', draw);
+      panel.webContents.on('did-finish-load', () => { draw(); if (toListen) { toListen = false; run('window.listen(true)'); } });
+      toListen = hears;
       void panel.loadURL(URL).catch(() => { if (!panel.isDestroyed()) panel.destroy(); });
-    }
+    } else if (hears) listen();
     if (focus) {
       win.show(); win.focus();
       void deps.rpc.call('moonwalk.state').then(take, () => deps.log('Moonwalk state not available.'));
     } else win.showInactive();
   }
 
-  /** The shortcut opens the panel; while its job runs in sight, the same keys stop it from any program. */
+  /** The shortcut opens the panel and it listens; pressed again, the same keys stop its job from any program, or put the panel away. */
   function pressed(): void {
-    if (win && running()) void deps.rpc.call('moonwalk.stop', { id: job!.id }).then(take, () => deps.log('Moonwalk not stopped.'));
+    if (win && talk.running()) { run('window.halt()'); talk.stop(); }
+    else if (win && listening) win.destroy();
     else open();
   }
 
@@ -191,11 +179,13 @@ export function moonWindow(electron: Electron, deps: MoonWindowDeps) {
     bounds: () => win && !win.isDestroyed() ? win.getBounds() : undefined,
     // Only the PC wake word needs a new window. A tab or phone already has its own controls.
     spoken(state: MoonwalkState) {
-      take(state);
-      if (!job || job.device || !state.jobs.some(j => j.id === job?.id)) return;
-      if (!job.end) started.add(job.id);
-      if (!win) open(false);
+      if (disposed) return;
+      talk.state(state, true);
+      const job = talk.view().job;
+      if (job && state.jobs.some(one => one.id === job.id)) open({ focus: false });
     },
+    /** Its microphone is open: nothing else on this PC listens then. */
+    hearing: () => listening,
     close() {
       disposed = true;
       off();

@@ -20,11 +20,13 @@ import type { ComputerService } from './service.ts';
 
 export type PcMoonComputer = PcHands & Pick<ComputerService, 'launch'>;
 
-export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'send' | 'startApp'> {
+export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'url' | 'startApp'> {
   computer: PcMoonComputer;
   caller: ComputerCaller;
   /** The program to begin in, by its name or words of an open window's title. Without it: the window in front. */
   app?: string;
+  /** The window to begin in when no program is named. */
+  window?: number;
   motion?: MotionStyle;
   pointer?: 'own' | 'mine';
   /** The person gave this job themselves (moon-side.ts). */
@@ -36,6 +38,8 @@ export interface PcMoonWork extends Omit<MoonWork, 'page' | 'rules' | 'cut' | 'u
 export interface PcMoonWorked extends MoonWorked {
   /** What stands in the window after the job. Null when nobody may read it or it was stopped. */
   screen: string | null;
+  /** The window it ended in. */
+  window?: number;
 }
 
 const CUT = { answer: 'An interrupted step may have taken effect. Look at the program before trying again.', plain: 'The last step may still have reached the program.' };
@@ -54,14 +58,14 @@ function written({ nodes, title, width, height }: MoonScreen & { title?: string 
 
 /** Resolves when the job ended; rejects when it could not begin or the signal stopped it before its first look. */
 export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, options: MoonLineOptions = {}): Promise<PcMoonWorked> {
-  const { computer, caller, app, motion, pointer, asked, live, onStep, ...rest } = work;
+  const { computer, caller, app, window, motion, pointer, asked, live, onStep, ...rest } = work;
   const { signal } = work;
   moonActive(signal);
   moonWords(services, work.job, app ?? '');
   moonSeats(services);
   const marks = live && moonMarksOf(services);
   const side = new MoonPcSide({
-    computer, caller, signal, launch: (name, stop) => computer.launch(name, stop), motion, pointer, asked,
+    computer, caller, signal, window, launch: (name, stop) => computer.launch(name, stop), motion, pointer, asked,
     // One mark at a time, around what the next step touches. A mark that can't be drawn never holds the step.
     ...(marks ? { mark: (box) => { try { marks.clear({ job: live.id }); marks.draw({ job: live.id, kind: 'circle', box }); } catch { /* only a mark */ } } } : {}),
   });
@@ -70,14 +74,17 @@ export async function workPcMoon(services: RuntimeServices, work: PcMoonWork, op
   try {
     const page = new MoonTabPage(hand.run, { apps: true, pc: true, signal });
     const worked = await workJob(services, {
-      // No permission for a final press: a program's "no" can follow a press that had its effect (moonwalk/job-state.ts).
-      ...rest, url: undefined, send: undefined, page, rules: PC_RULES, cut: CUT,
-      ...(app ? { startApp: async () => { await hand.start(app); named(); } } : {}),
+      ...rest, url: undefined, page, rules: PC_RULES, cut: CUT,
+      ...(app ? { startApp: async () => {
+        // An agent hears that its program is missing. A person's job goes on from what is in front, like one that names none.
+        await hand.start(app).catch((error: unknown) => { if (!asked || signal.aborted) throw error; });
+        named();
+      } } : {}),
       onStep: (said) => { named(); onStep?.(said); },
     }, options);
     // After a stop the person has the PC in hand: what stood there before says nothing any more.
     const left = signal.aborted ? null : hand.left;
-    return { ...worked, screen: left && written(left) };
+    return { ...worked, screen: left && written(left), window: side.place?.hwnd };
   } catch (error) {
     moonActive(signal);
     throw error;

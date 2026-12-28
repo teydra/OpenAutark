@@ -12,6 +12,10 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 export const MOON_STEP_EVERY_MS = 250;
 export const MOON_STOPPED = 'The person stopped this job.';
 
+/** A whole part of the person's speech that is only this ends the job. */
+const STOP_WORD = /^(?:stop+|halt|stop it|hör auf|aufhören|abbrechen|cancel)$/i;
+const bare = (text: string): string => text.replace(/[.,!?…]/g, '').trim();
+
 export interface MoonLiveDeps { now: () => number; emit: (state: MoonwalkState) => void; timers?: Timers }
 
 /** What one running job does with its place in the list. */
@@ -25,17 +29,20 @@ export interface MoonHandle {
   phone(name: string): void;
   /** The program it works in now. */
   program(name: string): void;
-  /** Shows what comes next and holds: comes back after `ms` or once the person says go, throws at their Stop. */
-  review(text: string, ms: number): Promise<void>;
-  /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`. */
-  listen(take?: (text: string) => void): void;
+  /** The job asks the person this and waits for their words; null once it goes on. */
+  ask(text: string | null): void;
+  /** From now on the person can add words while the job runs; each reaches `take`. Without it they are kept for the next `take`,
+   *  behind `left`: what the last one took and did not work on. */
+  listen(take?: (text: string) => void, left?: readonly string[]): void;
+  /** The kept words, once the job itself is over. None: from here on it takes no more, so nobody is told theirs arrived. */
+  late(): string;
   /** The person's order as it stands now, when it came in parts. */
   order(job: string): void;
   /** The job is over. The person's own keeps its end; an agent's leaves the list, the agent tells what came of it. */
   end(end?: MoonwalkEnd): void;
 }
 
-interface Entry { job: MoonwalkJob; stop: AbortController; go?: () => void; take?: (text: string) => void; kept?: string[] }
+interface Entry { job: MoonwalkJob; stop: AbortController; take?: (text: string) => void; kept?: string[] }
 
 export class MoonLive {
   private readonly entries = new Map<string, Entry>();
@@ -90,16 +97,26 @@ export class MoonLive {
         entry.job.program = name;
         this.schedule();
       },
-      review: (text, ms) => this.review(entry, running, text, ms),
-      listen: (take) => {
+      ask: (text) => {
+        if (!running() || (entry.job.ask?.text ?? null) === text) return;
+        if (text === null) delete entry.job.ask;
+        else entry.job.ask = { text };
+        this.emitNow();
+      },
+      listen: (take, left = []) => {
         if (!running()) return;
-        const kept = entry.kept ?? [];
+        const kept = [...left, ...entry.kept ?? []];
         entry.take = take ?? ((text) => { kept.push(text); });
         entry.kept = take ? undefined : kept;
         if (take) for (const text of kept) take(text);
         if (entry.job.hears) return;
         entry.job.hears = true;
         this.schedule();
+      },
+      late: () => {
+        const words = entry.kept?.splice(0).join('\n') ?? '';
+        if (!words) { entry.take = undefined; entry.kept = undefined; }
+        return words;
       },
       order: (job) => {
         if (!running() || entry.job.job === job) return;
@@ -108,7 +125,7 @@ export class MoonLive {
       },
       end: (end) => {
         if (!running()) return;
-        delete entry.job.review;
+        delete entry.job.ask;
         delete entry.job.hears;
         if (end && !entry.job.agentId) entry.job.end = end;
         else this.entries.delete(id);
@@ -124,36 +141,14 @@ export class MoonLive {
     return running.length > 0;
   }
 
-  /** The person says go: the job `id` holds no longer. */
-  go(id: string): void { this.entries.get(id)?.go?.(); }
-
   /** Words the person adds to the job `id`. Whether it took them. */
   say(id: string, text: string): boolean {
     const entry = this.entries.get(id);
-    if (!entry?.take || entry.job.end) return false;
+    if (!entry || entry.job.end) return false;
+    if (STOP_WORD.test(bare(text))) return this.stop(id);
+    if (!entry.take) return false;
     entry.take(text);
     return true;
-  }
-
-  private review(entry: Entry, running: () => boolean, text: string, ms: number): Promise<void> {
-    const { signal } = entry.stop;
-    if (signal.aborted) return Promise.reject(signal.reason);
-    if (!running()) return Promise.resolve();
-    entry.job.review = { text, until: this.deps.now() + ms };
-    this.emitNow();
-    return new Promise((done, fail) => {
-      const over = (): void => {
-        this.timers.clear(timer);
-        signal.removeEventListener('abort', stopped);
-        entry.go = undefined;
-        if (entry.job.review) { delete entry.job.review; this.emitNow(); }
-      };
-      const go = (): void => { over(); done(); };
-      const stopped = (): void => { over(); fail(signal.reason); };
-      const timer = this.timers.set(go, ms);
-      entry.go = go;
-      signal.addEventListener('abort', stopped, { once: true });
-    });
   }
 
   /** The person has read how their job ended. */

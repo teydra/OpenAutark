@@ -15,6 +15,8 @@
 // When the PC says the AI's run is over (finished),
 // Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
 // task_wz8y4krs), touches passing through it; then it goes – a new step in between brings the active look back.
+// While the person's own Moonwalk session is open (Session) it stays as a small talk: the session's line in the pill, their words
+// under it, and what they write goes to the session.
 // Never: stays after ✕ (it closes at once and says nothing), says done for another job or while asking, hides while
 // paused, asking or typed into, lets the AI's own touch send, or treats the AI's text as anything but text.
 package com.teydralab.autark.android.phoneuse;
@@ -56,6 +58,16 @@ final class UseBubble {
         void wrote(UseState.Run holder, String words);
         /** The bubble came, grew, shrank or went (main thread): the resting dot steps out of its way (TodoPlace.clearOf). */
         void moved();
+    }
+
+    /** The person's own open Moonwalk session (MoonSession): while it is there the bubble stays, shows their words and its line, and
+     *  what they write goes to it. Main thread. */
+    interface Session {
+        String line();
+        /** What they said or wrote this turn. */
+        String heard();
+        void wrote(String words);
+        void close();
     }
 
     private enum Look { ACTIVE, HELD, DONE }
@@ -133,6 +145,12 @@ final class UseBubble {
     private final EndSignal endSignal = new EndSignal();
     /** The link to the PC whose AI uses the phone is gone (main thread). */
     private boolean lost;
+    private static final String MOONWALK = "Moonwalk";
+    /** So much of a long order is shown, its end. */
+    private static final int HEARD_CHARS = 220;
+    private Session session;
+    /** The open field writes to the session, not to an agent's run. */
+    private boolean toSession;
 
     UseBubble(UseService service, Person person) {
         this.service = service;
@@ -178,7 +196,80 @@ final class UseBubble {
     /** Paused by the person's Pause: stays until Continue, ✓ or ✕. */
     void held() { main.post(() -> { setAside(false); show(Look.HELD); main.removeCallbacks(hide); }); }
 
-    void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }
+    void close() { main.post(() -> { main.removeCallbacks(hide); if (session != null) rest(); else remove(); }); }
+
+    /** The person's Moonwalk session opens, or ends with null: its job, its words and its bubble go together then. */
+    void session(Session next) {
+        main.post(() -> {
+            if (next != null) {
+                session = next;
+                setAside(false);
+                if (view == null || look == Look.DONE) { by = null; holder = null; said = null; }
+                show(look == Look.HELD ? Look.HELD : Look.ACTIVE);
+                if (holder == null) main.removeCallbacks(hide);
+                return;
+            }
+            if (session == null) return;
+            boolean mine = holder != null && MOONWALK.equals(by);
+            session = null;
+            if (toSession) { toSession = false; stack.clear(); draft = ""; caret = 0; BubbleTyping.end(host); }
+            if (mine) person.end();
+            else if (question == null && holder == null) remove();
+            else { render(); rearm(); }
+        });
+    }
+
+    /** Its words or its line changed. */
+    void sessionChanged() { main.post(() -> { if (session != null) { ensure(); render(); } }); }
+
+    /** The bubble is the session's now: no agent of the company has the phone or asks. */
+    private boolean talking() {
+        return session != null && question == null && !stack.typing() && look != Look.DONE && (by == null || MOONWALK.equals(by));
+    }
+
+    /** The run is over, the session is not: the bubble goes on listening. */
+    private void rest() {
+        setAside(false);
+        main.removeCallbacks(hide);
+        main.removeCallbacks(gone);
+        by = null;
+        holder = null;
+        said = null;
+        lost = false;
+        if (!stack.typing()) stack.clear();
+        if (look == Look.DONE) leaveDone(Look.ACTIVE);
+        look = Look.ACTIVE;
+        ensure();
+        render();
+    }
+
+    private void renderSession() {
+        header.setVisibility(View.VISIBLE);
+        mark.setVisibility(View.VISIBLE);
+        plain(line);
+        line.setMaxLines(10); // the answer stands here
+        String button = look == Look.HELD ? "Continue" : holder != null ? "Pause" : null;
+        line.setText(look == Look.HELD ? "Paused · the phone is yours" : lost && holder != null ? EndSignal.lost(by) : session.line());
+        primary.setVisibility(button == null ? View.GONE : View.VISIBLE);
+        primary.setText(button);
+        close.setVisibility(View.VISIBLE);
+        close.setContentDescription("End");
+        String heard = session.heard();
+        if (heard.length() > HEARD_CHARS) heard = "… " + heard.substring(heard.length() - HEARD_CHARS).trim();
+        if (!heard.isEmpty()) below.addView(mine(heard), under());
+        below.setVisibility(heard.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** What the person said or wrote: a bubble of its own at the right edge, like the AI's big buttons. */
+    private TextView mine(String words) {
+        int dp4 = Math.round(4 * density);
+        TextView mine = text(12, false);
+        mine.setText(words);
+        mine.setPadding(dp4 * 3, dp4 * 2, dp4 * 3, dp4 * 2);
+        mine.setBackground(pillBackground());
+        mine.setOnClickListener((tap) -> startTyping());
+        return mine;
+    }
 
     /** A short lease: the next read renews it, and cancel, disconnect or a stalled read cannot hide the bubble indefinitely. */
     void stepAside(boolean hideNow) {
@@ -226,12 +317,13 @@ final class UseBubble {
         }
         EndSignal.Outcome outcome = endSignal.ending(question != null, view != null, confirmed);
         if (outcome == EndSignal.Outcome.IGNORE) return;
+        if (session != null) { rest(); return; }
         setAside(false);
         said = null;
         stack.clear();
         main.removeCallbacks(hide);
-        // The person's own Moonwalk job: its answer comes as a notification at this very place.
-        if (outcome == EndSignal.Outcome.GONE || "Moonwalk".equals(by)) { remove(); return; }
+        // The person's own Moonwalk job without a session here: its answer comes as a notification at this very place.
+        if (outcome == EndSignal.Outcome.GONE || MOONWALK.equals(by)) { remove(); return; }
         look = Look.DONE;
         render();
         touchable(false);
@@ -265,7 +357,7 @@ final class UseBubble {
             answer = null;
             stack.answered(false); // a question answered by writing already stands as plain words
             if (endSignal.questionClosed()) { end(true); return; }
-            if (!keep && !shownBeforeQuestion && stack.empty()) { remove(); return; }
+            if (!keep && !shownBeforeQuestion && stack.empty() && session == null) { remove(); return; }
             render();
             if (look == Look.ACTIVE) { main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }
         });
@@ -346,6 +438,7 @@ final class UseBubble {
         if (afterReply != null) afterReply.removeAllViews();
         // While the typing activity opens, keep status and question controls current without a field.
         boolean opening = stack.typing() && editor == null;
+        if (talking()) { renderSession(); return; }
         if (look != Look.DONE && !stack.empty() && !opening) { renderChat(); return; }
         header.setVisibility(View.VISIBLE);
         mark.setVisibility(View.VISIBLE);
@@ -405,14 +498,8 @@ final class UseBubble {
                 target = afterReply;
                 continue;
             }
-            if (one.mine) { // their sent line: a bubble of its own at the right edge, like the AI's big buttons
-                int dp4 = Math.round(4 * density);
-                TextView mine = text(12, false);
-                mine.setText(one.text);
-                mine.setPadding(dp4 * 3, dp4 * 2, dp4 * 3, dp4 * 2);
-                mine.setBackground(pillBackground());
-                mine.setOnClickListener((tap) -> startTyping());
-                target.addView(mine, under());
+            if (one.mine) {
+                target.addView(mine(one.text), under());
                 continue;
             }
             LinearLayout bubble = pill();
@@ -456,12 +543,14 @@ final class UseBubble {
 
     /** The person tapped a bubble: the field comes, and the keyboard with it. */
     private void startTyping() {
-        if (view == null || look == Look.DONE || holder == null || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
+        boolean moon = talking();
+        if (view == null || look == Look.DONE || holder == null && !moon || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
+        toSession = moon;
         to = holder;
-        toName = by;
+        toName = moon ? MOONWALK : by;
         setAside(false);
         capture.changed();
-        stack.type(question != null ? question : said, question != null);
+        stack.type(question != null ? question : moon ? session.line() : said, question != null);
         BubbleTyping.begin(service, host);
     }
 
@@ -534,6 +623,18 @@ final class UseBubble {
         if (!person.mayWrite()) { BubbleTyping.end(host); return; }
         String words = editor.getText().toString().trim();
         if (!stack.typing() || words.isEmpty() || BubbleTyping.aiTouch()) return;
+        if (toSession) {
+            Boolean ended = endLater;
+            stack.clear();
+            draft = "";
+            caret = 0;
+            endLater = null;
+            BubbleTyping.end(host);
+            if (ended != null) end(ended);
+            render();
+            if (session != null) session.wrote(words);
+            return;
+        }
         stack.sent(words);
         if (question != null) stack.answered(true);
         draft = "";
@@ -619,6 +720,7 @@ final class UseBubble {
 
     private void tapClose() {
         if (pillAsks()) { reply(SayChoices.NO); return; }
+        if (talking()) { session.close(); return; }
         person.end();
     }
 

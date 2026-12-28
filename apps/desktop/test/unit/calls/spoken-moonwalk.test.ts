@@ -46,7 +46,13 @@ test('only an immediate order from a clear wake can go straight to work', async 
     }
   }
   assert.deepEqual(await read('Moonwork, open the prices in the browser', direct), { kind: 'moonwalk', text: 'open the prices in the browser', browser: true });
-  for (const words of ['Moonwalk', 'I read about Moonwalk', 'Schreib etwas über Moonwalk', 'In the video they say Moonwalk open the prices']) {
+  // the name alone opens the session, which hears the job itself; nothing is asked of the model for it
+  for (const words of ['Moonwalk', 'Moon walk, please.', 'Hey Autark, Moonwork!', 'Start Moonwalk']) {
+    assert.deepEqual(await read(words, direct, { want: 'talk' }), { kind: 'moonwalk', text: '' }, words);
+    for (const flag of ['locked', 'doubt', 'called', 'draft', 'amid']) assert.notEqual((await read(words, { ...direct, [flag]: true }, { meant: 'yes' })).kind, 'moonwalk', flag);
+    assert.notEqual((await read(words, { ...direct, final: false })).kind, 'moonwalk', 'he may still go on');
+  }
+  for (const words of ['I read about Moonwalk', 'Schreib etwas über Moonwalk', 'In the video they say Moonwalk open the prices']) {
     assert.notEqual((await read(words, direct)).kind, 'moonwalk');
   }
 });

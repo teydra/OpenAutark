@@ -80,6 +80,7 @@ public final class UseLink {
     private static volatile Runnable linkChanged;
     private static volatile Runnable reachChanged;
     private static volatile java.util.function.Consumer<Map<String, Object>> draftEar;
+    private static volatile java.util.function.Consumer<Map<String, Object>> moonEar;
 
     private final Context context;
     private final String origin;
@@ -141,6 +142,9 @@ public final class UseLink {
 
     /** `listener` hears (any thread) when the unsent line on the linked company's PC changed: {store, rev, save}. */
     static void onDraft(java.util.function.Consumer<Map<String, Object>> listener) { draftEar = listener; }
+
+    /** `listener` hears (any thread) what the linked company's Moonwalk jobs do now (moonwalk.state): the open session in the bubble. */
+    static void onMoon(java.util.function.Consumer<Map<String, Object>> listener) { moonEar = listener; }
 
     private static void tellLinked() {
         Runnable listener = linkChanged;
@@ -390,6 +394,10 @@ public final class UseLink {
             java.util.function.Consumer<Map<String, Object>> draft = draftEar;
             if (draft != null && linked == this) draft.accept(data);
             return;
+        }
+        if ("moonwalk.state".equals(event)) {
+            java.util.function.Consumer<Map<String, Object>> moon = moonEar;
+            if (moon != null && linked == this) moon.accept(data);
         }
         Events ear = events;
         if (ear != null) ear.event(event, data);

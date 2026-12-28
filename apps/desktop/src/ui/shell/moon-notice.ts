@@ -23,8 +23,7 @@ export function moonNotice(job: MoonwalkJob | undefined, seen: boolean, steps: M
   const show = { label: 'Show', run: () => steps.show(job) };
   const base = { id: MOON_NOTICE_ID, priority: NOTICE_PRIORITY.computer, detail: orderOf(job) };
   if (!job.end) return { ...base, tone: 'info', text: `Moonwalk · ${job.step}`, actions: [show, { label: 'Stop', run: () => steps.stop(job.id) }] };
-  const waits = job.end.kind === 'ready' || job.end.kind === 'failed'; // the person's press is missing, or nothing came of it
-  return { ...base, tone: waits ? 'warn' : 'info', text: `Moonwalk · ${job.end.text}`, actions: [show], onDismiss: () => { steps.clear(); } };
+  return { ...base, tone: job.end.kind === 'failed' ? 'warn' : 'info', text: `Moonwalk · ${job.end.text}`, actions: [show], onDismiss: () => { steps.clear(); } };
 }
 
 /** The surface with this space's strip is on screen. */

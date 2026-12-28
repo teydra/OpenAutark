@@ -46,7 +46,7 @@ async function nameOf(driver: Driver, serial: string | undefined, ctx: ToolConte
 export function moonTool(driver: Driver, options: MoonLineOptions = {}): ToolDef {
   return defineTool<Job>({
     name: 'phone.moonwalk',
-    description: 'For several taps, or whenever asked to use Moonwalk, I give it the whole job on a linked phone’s main screen. It reads, taps, types and scrolls, starting in app or the app in front. Say the goal and where to stop. Needs the Autark app; model calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action. Leave sending, deleting, ordering, calling and paying for review.',
+    description: 'For several taps, or whenever asked to use Moonwalk, I give it the whole job on a linked phone’s main screen. It reads, taps, types and scrolls, starting in app or the app in front. Say the goal and where to stop. What the job orders it does to the end, also sending, calling, deleting or paying; before such a step the job does not order it stops and brings me the question. Needs the Autark app; model calls may cost money. Returns steps, quotes and an answer or where it stopped, not proof of a final action.',
     category: 'device', localAgentOnly: true, remote: true, onPhone: true,
     // No job kind: a job types too, so where the person is asked, each job is its own question, held to one app.
     needs: { gate: 'phone' }, waitsOn: 'phone',
@@ -79,13 +79,13 @@ export function moonTool(driver: Driver, options: MoonLineOptions = {}): ToolDef
           signal: AbortSignal.any([ctx.signal, live.signal]), payer: ctx.agent.id, ref: ctx.runId,
           onStep: (step) => { ctx.status(step); live.step(step); if (step !== said) { said = step; ctx.doing?.(step); } },
         }, options);
-        const { end, ms, calls, checks } = result;
+        const { end, ms, calls } = result;
         // Whoever goes on after a job looks at the phone first: this look comes along. A job that only read is told by its answer.
         const below = screen && (result.did.length || end !== 'answer') ? `THE SCREEN NOW, as phone.ui_tree writes it: ${screen}` : '';
         const timing = `The phone · ${ms} ms · $${dollars} in priced calls (${basis})`;
         return {
           ...text([timing, UNTRUSTED, moonSafe(ctx.services, [report(result, 'phone', !!below), below].filter(Boolean).join('\n'))].join('\n')),
-          structured: { end, ms, dollars, calls, checks, finalAction: 'unconfirmed' },
+          structured: { end, ms, dollars, calls, finalAction: 'unconfirmed' },
           // No receipt comes from an app. An answer never becomes one in the journal.
           effect: { status: 'unknown' },
         };

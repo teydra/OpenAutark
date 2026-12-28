@@ -2,7 +2,7 @@
 // nothing with it. The line, the calls between companies, the accounts, databases and login files are real; no CLI, no real login.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
@@ -86,7 +86,7 @@ async function join(old: Company, fresh: Company): Promise<void> {
   for (const one of [old, fresh]) await until('the line stands', () => one.s.ownDevices!.devices().some((device) => device.online), 40_000);
 }
 
-test('a plan is offered on another PC without a common company; after a separate sign-in, Remove takes it from both', { skip, timeout: 180_000 }, async (t) => {
+test('a plan is offered on another PC without a common company; Use brings its login, and Remove takes it from both', { skip, timeout: 180_000 }, async (t) => {
   const server = await meetingServer(t, { limits: LIMITS });
   const [desk, bag] = [between(), between()];
   const office = company(t, root(t), desk, { server });
@@ -99,19 +99,21 @@ test('a plan is offered on another PC without a common company; after a separate
 
   // Its second company, which does not hold the line, asks the usual question.
   const [offer, ...more] = await second.offers();
-  assert.deepEqual([offer?.provider, offer?.device, offer?.email, offer?.providerSignIn, more], ['claude', 'Tower', EMAIL, true, []]);
+  assert.deepEqual([offer?.provider, offer?.device, offer?.email, offer?.providerSignIn, more], ['claude', 'Tower', EMAIL, undefined, []]);
   assert.deepEqual([first.accounts.repo.list(), second.accounts.repo.list()], [[], []], 'offered, not taken');
   assert.deepEqual(office.accounts.repo.list().map(({ id }) => id), ['plan-1']);
 
-  // The person signs in with the provider on the laptop, for this company only.
-  second.signsIn('plan-2', 'laptop');
+  // Use brings the login itself, for this company and this person only.
+  await second.service.useFound(offer!.key);
   assert.deepEqual(first.accounts.repo.list(), []);
-  assert.equal(second.accounts.repo.get('plan-2')?.email, EMAIL);
+  const [taken, ...others] = second.accounts.repo.list();
+  assert.deepEqual([taken?.email, taken?.thisPcOnly, others], [EMAIL, true, []]);
+  assert.equal(readFileSync(second.login(taken!.id), 'utf8'), readFileSync(office.login('plan-1'), 'utf8'));
 
   // Removed in the company without the line: the one with it tells the office.
-  const [there, here] = [office.login('plan-1'), second.login('plan-2')];
+  const [there, here] = [office.login('plan-1'), second.login(taken!.id)];
   assert.ok(existsSync(there) && existsSync(here));
-  await second.service.remove('plan-2', { everywhere: true });
+  await second.service.remove(taken!.id, { everywhere: true });
   await until('the office has it no more', () => !office.accounts.repo.get('plan-1') && !existsSync(there), 40_000);
   assert.equal(existsSync(here), false);
   assert.deepEqual([second.accounts.repo.list(), await second.offers(), await office.offers()], [[], [], []], 'and it is not offered again');
