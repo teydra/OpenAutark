@@ -16,16 +16,20 @@
 // into the new folder, and only that mark makes a folder without a company one in creation – never a removed company's id
 // made again by whatever wrote there.
 // 22.12.2026: the only company may go too; a new empty one in a folder of its own then takes its place (newCompanyFolder).
+// 28.12.2026 (behind lastCompany, shared/model/my-id.ts): whoever's last company goes stays the same person. The removal
+// mark is the one decision and says for whom; settleRemovals does what follows from it, as often as it is asked, and before
+// a plain start picks a folder and before a marked folder goes to the bin it has to have been done.
 // Owns: the folder rule, the flags, making a company folder, starting a company, the stop and the wake of the others.
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
-import { bindingIn, homeIn, pendingHome, userOfFolder } from '../host/home-folder.ts';
-import { homeOf } from '../host/user-home.ts';
+import { bindingIn, homeIn, onlyMeant, pendingHome, userOfFolder } from '../host/home-folder.ts';
+import { again, homeOf } from '../host/user-home.ts';
+import { personId } from '../shared/home-user.ts';
 import { staysHome, userHomes } from '../shared/model/my-id.ts';
 import { loadingOf } from '../host/company-loading.ts';
-import { startupOwnership } from '../host/company-ownership.ts';
-import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
+import { companyOwnership, startupOwnership } from '../host/company-ownership.ts';
+import { CREATING_FILE, holdsCompany, holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
 import { appStart } from '../host/linux-screen.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -34,7 +38,7 @@ import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { isCompanyId, isCompanyStart, isReservedFolder, nextCompanyId, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyStart } from '../shared/model/companies.ts';
-import { firstHome, lastPerson } from './first-home.ts';
+import { countRemoval, firstHome, lastPerson, makeHome } from './first-home.ts';
 import { startAfterQuit } from './app-relaunch.ts';
 import { BACKGROUND_FLAG, REST_ONLY_FLAG, readRunState } from './launcher.ts';
 
@@ -130,11 +134,65 @@ export function isReady(companies: Places, id: string | null): boolean {
 export function foldersOf(companies: Places, user: string): { ready: Array<string | null>; homes: Array<string | null> } {
   const theirs = folderIds(companies).filter((id) => {
     try {
-      const bound = bindingIn(place(companies, id));
-      return bound?.user === user && !bound.reserved;
+      const dir = place(companies, id);
+      return bindingIn(dir)?.user === user && !onlyMeant(dir);
     } catch { return false; }
   });
   return { ready: theirs.filter((id) => isReady(companies, id)), homes: theirs.filter((id) => homeIn(place(companies, id))) };
+}
+
+/** More than ready: a company is there. A folder only meant for one, by its binding or its creation mark, is no place to go to. */
+export function isCompanyToOpen(companies: Places, id: string | null): boolean {
+  const dir = place(companies, id);
+  try { return isReady(companies, id) && !onlyMeant(dir) && holdsCompany(readdirSync(dir), Infinity); } catch { return false; }
+}
+
+/** What a removal mark says; undefined: it is there and says nothing (cut off while it was written, or not to be read).
+ * Throws when it has just gone, with its folder. */
+function markIn(dir: string): { at?: unknown; stop?: unknown; stays?: unknown } | undefined {
+  try { return Object(JSON.parse(again(() => readFileSync(path.join(dir, REMOVED_FILE), 'utf8')))); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
+/** Whose company the marked folder `dir` was: the mark names whoever stays (company-remove.ts), else its binding does. */
+export function removedPerson(dir: string): { user: string; storeId: string } | undefined {
+  const user = markIn(dir)?.stays;
+  let bound: ReturnType<typeof bindingIn>;
+  try { bound = again(() => bindingIn(dir)); } catch { /* no guess */ }
+  return personId(user) && bound?.user !== user ? { user, storeId: user } : bound && { user: bound.user, storeId: bound.storeId };
+}
+
+/** The removals nobody has looked after yet, oldest first. A stop is decided by its company, which cannot look for homes; an
+ * ordinary mark that names nobody left somebody with another company. */
+function unsettled(companies: Places): Array<{ key: string; at: number; person: { user: string; storeId: string } }> {
+  const { counted } = lastPerson(companies.dir);
+  return [null, ...folders(companies.dir).filter(isCompanyId)].flatMap((id) => {
+    const dir = place(companies, id);
+    if (!isRemoved(dir)) return [];
+    const mark = markIn(dir);
+    const key = [id ?? 'first', mark?.at, mark?.stop].join(':');
+    const person = !mark || mark.stop !== undefined || mark.stays !== undefined ? removedPerson(dir) : undefined;
+    return person && !counted.includes(key) ? [{ key, at: Number(mark?.at) || 0, person }] : [];
+  }).sort((a, b) => a.at - b.at);
+}
+
+/** What follows from the removals here: whoever has no company left has a home, and the note says who was last. Each counts
+ * once. The caller holds the lock of all companies. */
+export function settleRemovals(companies: Places): void {
+  for (const { key, person } of unsettled(companies)) {
+    const { ready, homes } = foldersOf(companies, person.user);
+    if (!ready.length && !homes.length) makeHome(companies.dir, person);
+    countRemoval(companies.dir, key, ready.length ? undefined : person.user);
+  }
+}
+
+/** The same for who does not hold the lock; it throws while another one does. */
+export function settleAlone(companies: Places): void {
+  if (!staysHome() || !unsettled(companies).length) return;
+  using held = companyOwnership(companies.dir, 'exclusive'); void held;
+  settleRemovals(companies);
 }
 
 /** Ready in the caller's order, then the user's home, then a loading folder so a plain start still shows a window. */
@@ -171,16 +229,31 @@ export function startingCompany(flag: string | null, companies: Places, restOnly
   const home = !removed && homeIn(first);
   if (wake) return removed || home ? undefined : null; // never redirect an automatic wake
   if (!removed && !home && !loadingOf(first)) return null;
-  const next = toOpen(companies, ourFolders(companies, first));
-  const last = staysHome() ? lastPerson(companies.dir) : undefined;
-  if (last === undefined || (next !== undefined && isReady(companies, next))) return next ?? null;
+  const ours = ourFolders(companies, first);
+  const next = toOpen(companies, ours);
+  const last = staysHome() ? lastPerson(companies.dir).user : undefined;
+  if (last === undefined) return next ?? null;
   const theirs = foldersOf(companies, last); // no company to open: whoever took their last one off this PC is back in their own place
-  return [...theirs.ready, ...theirs.homes, next ?? null][0]!;
+  return [...ours.filter((id) => isCompanyToOpen(companies, id)), ...theirs.ready, ...theirs.homes, next ?? null][0]!;
 }
 
 /** Complete the choice before Electron takes the lock: a removed first folder must not itself open again. */
 export function launchCompany(flag: string | null, companies: Places, flags: { restOnly?: boolean; launcher: boolean; signIn: boolean }): string | null | undefined {
+  let unsure: unknown;
+  if (flag === null && !flags.restOnly && !flags.launcher && !flags.signIn) {
+    for (let left = 20; ; left -= 1) { // others hold the lock only for moments
+      try { settleAlone(companies); break; } catch (error) {
+        if (left <= 1) { unsure = error; break; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      }
+    }
+  }
   const picked = startingCompany(flag, companies, flags.restOnly, flags.launcher || flags.signIn);
+  // Somebody's last company went and their home is not certain: say so, rather than open another person's place or make a new one.
+  if (unsure && (picked === undefined || !isReady(companies, picked))) {
+    if ((unsure as WorkforceError).code !== 'conflict') throw unsure;
+    throw new WorkforceError('unavailable', 'Autark is busy with another company. Please try again in a moment.');
+  }
   if (picked !== null || !isRemoved(companies.first)) return picked;
   if (flags.launcher || flags.restOnly) return;
   return userHomes.on ? firstHome(companies) : newCompanyFolder(companies.dir);

@@ -24,16 +24,20 @@
 // decides its own removal together with that (host/stop-mark.ts). What it could not tell yet is written down beside the
 // companies before its folder goes to the bin.
 // 28.12.2026 (behind lastCompany, shared/model/my-id.ts): whoever's last company goes stays the same person. Under one lock of
-// all companies it is looked at whose folder it is and what else that very id has here; with no company left their home is
-// made and noted (first-home.ts), and only then the mark is written. So a cut leaves the company or the home, never neither.
+// all companies it is looked at whether this is still the folder that was meant, whose it is and what else that very id has
+// here; with no company left their home is made, and then the mark appears in one step, naming them. The mark is the decision,
+// also a stop's, which the company takes by itself: what follows from it (companies.ts settleRemovals) is done here, at the
+// next plain start or before the bin, whichever comes first. So a cut leaves the company or the home, never neither.
 
-import { commitStop, ownsStop } from '../host/company-loading.ts';
+import { commitStop } from '../host/company-loading.ts';
 import { bindingIn, homeIn, removedUser } from '../host/home-folder.ts';
 import { companyOwnership } from '../host/company-ownership.ts';
 import { withdrawBeforeBin } from '../host/leave-withdrawal.ts';
-import { handOver, LEAVING_DIR, stopDecided, stopWaits } from '../host/stop-mark.ts';
+import { persistChanges } from '../host/replacement-durability.ts';
+import { again } from '../host/user-home.ts';
+import { handOver, LEAVING_DIR, stopWaits } from '../host/stop-mark.ts';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
@@ -42,8 +46,8 @@ import { FIRST_FOLDER, folderOf, isCompanyId, LOCAL_PROFILE_FILE, REMOVED_FILE }
 import { LOCAL_USERS_ON } from '../shared/model/local-user-picker.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { staysHome } from '../shared/model/my-id.ts';
-import { companyArgs, folders, foldersOf, isReady, isRemoved, newCompanyFolder, ourFolders, runtimeOf, toOpen } from './companies.ts';
-import { makeHome, noteLastPerson, writeWhole } from './first-home.ts';
+import { companyArgs, folders, foldersOf, isCompanyToOpen, isRemoved, newCompanyFolder, ourFolders, removedPerson, runtimeOf, settleAlone, settleRemovals, toOpen } from './companies.ts';
+import { makeHome, stamp as folderStamp } from './first-home.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
 
 type Companies = { first: string; dir: string };
@@ -98,25 +102,76 @@ async function alone<T>(deps: RemoveDeps, decide: () => T): Promise<T> {
   return decide();
 }
 
-/** Before the company `id` counts as gone: the home its person stays in, made and noted. Undefined: they have a company left.
+/** Before the company `id` is marked: who stays without one, their home made. Undefined: they have a company left.
  * Only the very same id is the same person. Who cannot be told from the folder is asked, in a home of nobody yet. */
-function keepPerson(companies: Companies, id: string | null): { home: string | null } | undefined {
+function keepPerson(companies: Companies, id: string | null): string | undefined {
   const dir = folderFor(companies, id);
   let person: { user: string; storeId: string } | undefined;
-  try { person = bindingIn(dir); } catch { /* unreadable: no guess */ }
-  let home: string | null;
+  try { person = again(() => bindingIn(dir)); } catch { /* unreadable: no guess */ }
   if (person) {
     const theirs = foldersOf(companies, person.user);
     if (theirs.ready.some((other) => other !== id)) return;
-    home = theirs.homes.length ? theirs.homes[0]! : makeHome(companies.dir, person);
-  } else {
-    if (!isDir(dir) || isRemoved(dir) || ourFolders(companies, dir).some((other) => other !== id && isReady(companies, other))) return;
-    const user = randomUUID();
-    person = { user, storeId: user };
-    home = makeHome(companies.dir, person);
+    if (!theirs.homes.length) makeHome(companies.dir, person);
+    return person.user;
   }
-  noteLastPerson(companies.dir, person.user);
-  return { home };
+  if (ourFolders(companies, dir).some((other) => other !== id && isCompanyToOpen(companies, other))) return;
+  const user = randomUUID();
+  makeHome(companies.dir, { user, storeId: user });
+  return user;
+}
+
+const gone = () => new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+/** `moves`: `born` may be no creation time; `binding` then tells more. */
+interface Generation { at: string; born: bigint; moves: boolean; binding?: string }
+/** Which folder it is, not just its name, which a new company can get again. Undefined: there is none. */
+function generation(dir: string): Generation | undefined {
+  try {
+    const { dev, ino, birthtimeNs: born, ctimeNs } = lstatSync(dir, { bigint: true });
+    const found = { at: `${dev}:${ino}`, born, moves: born === ctimeNs };
+    try { return found.moves ? { ...found, binding: folderStamp(path.join(dir, LOCAL_PROFILE_FILE)) } : found; } catch { return found; }
+  } catch { return undefined; }
+}
+/** Some systems keep no creation time: Node then gives the last change, which our own file in the folder moves. The
+ * binding, which a new company writes anew, tells the two apart there. */
+function isStill(dir: string, meant: Generation | undefined): boolean {
+  const now = generation(dir);
+  return !!now && !!meant && now.at === meant.at
+    && (now.born === meant.born || (now.moves && meant.moves && now.binding === meant.binding));
+}
+
+/** Before it is linked as the mark. The sweep takes one that a cut left behind: the mark must be a file with one name. */
+const REMOVING = '.removing-';
+
+/** The mark, whole and in one step, in the very folder that was meant: linking a file that lies in it finds no other one. A
+ * mark that is there already, such as a stop's with what it still owes, stays as it is. Throws only while there is none. */
+function publishMark(dir: string, meant: Generation, text: string): void {
+  const file = path.join(dir, REMOVED_FILE);
+  const temp = path.join(dir, REMOVING + randomUUID());
+  const whole = { flag: 'wx', mode: 0o600, flush: true };
+  try {
+    writeFileSync(temp, text, whole);
+    if (!isStill(dir, meant) || homeIn(dir)) throw gone();
+    try { linkSync(temp, file); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
+      if (!existsSync(file)) writeFileSync(file, text, whole); // a drive without hard links
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gone();
+    if (!isStill(dir, meant) || !isRemoved(dir)) throw error;
+  } finally { try { rmSync(temp, { force: true }); } catch { /* the sweep takes it */ } }
+  try { persistChanges([], [dir]); } catch { /* it is decided: from now on every app here reads it */ }
+}
+
+/** Where the window of the removed company `dir` goes, looked up only now: a company of the very same person, else one of
+ * the same local user (ourFolders), a running one first; else that person's home. Undefined: a plain start has to find out. */
+function whereNext(companies: Companies, dir: string): string | null | undefined {
+  try {
+    const person = removedPerson(dir);
+    const theirs = person ? foldersOf(companies, person.user) : { ready: [], homes: [] };
+    const runs = (id: string | null) => runtimeOf(folderFor(companies, id)) !== null;
+    const runningFirst = (ids: Array<string | null>) => [...ids.filter(runs), ...ids.filter((id) => !runs(id))];
+    return [...runningFirst(theirs.ready), ...runningFirst(ourFolders(companies, dir)).filter((id) => isCompanyToOpen(companies, id)), ...theirs.homes][0];
+  } catch { return undefined; }
 }
 
 /** Host op company.remove: marks the company, then it ends (this one: after the answer) and the sweep moves its folder. */
@@ -127,44 +182,41 @@ export async function removeCompany(args: HostOps['company.remove']['args'], dep
   const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
   const dir = folderFor(deps.companies, id);
   const self = id === deps.current;
-  if (!self && (!isDir(dir) || isRemoved(dir))) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
+  const meant = generation(dir);
+  if (!self && (!isDir(dir) || isRemoved(dir))) throw gone();
   const left = ourFolders(deps.companies, dir).filter((other) => other !== id);
   if (homeIn(dir)) throw new WorkforceError('bad_request', 'This is not a company yet.');
-  const mark = () => `${JSON.stringify({ at: deps.now(), ...(id === null ? removedUser(dir) : {}), ...(name ? { name } : {}) })}\n`;
+  const mark = (user?: string) => `${JSON.stringify({ at: deps.now(), ...(id === null ? removedUser(dir) : {}), ...(name ? { name } : {}), ...(user ? { stays: user } : {}) })}\n`;
   const stays = staysHome();
-  const keep = () => keepPerson(deps.companies, id);
-  let kept: ReturnType<typeof keepPerson>;
-  if (stays && isRemoved(dir)) { // its runtime or another window has decided: nothing can hold the removal up any more
-    try { kept = await alone(deps, keep); } catch { /* the next one opens as ever */ }
-  } else if (stays && 'stop' in raw) {
-    if (stopDecided(dir, raw.stop) || ownsStop(dir, raw.stop)) kept = await alone(deps, keep); // before its company is asked: that one may decide at once
-  } else if (stays) {
-    kept = await alone(deps, () => {
-      if (!isDir(dir) || isRemoved(dir)) {
-        if (self) return keep(); // another window was faster: this one still goes, and opens what was kept
-        throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
-      }
-      const home = keep();
-      writeWhole(path.join(dir, REMOVED_FILE), mark());
-      return home;
-    });
-  }
   if ('stop' in raw) {
     if (!self && typeof raw.stop === 'string' && runtimeOf(dir)) await deps.call(dir, id, raw.stop);
-    const goes = !self && (!isDir(dir) || isRemoved(dir)); // it decided by itself, and another sweep may have been faster
+    const goes = (!self || stays) && (!isDir(dir) || isRemoved(dir)); // it decided by itself, and another sweep may have been faster
     if (!goes && !commitStop(dir, raw.stop)) {
       if (stopWaits(dir, raw.stop)) throw new WorkforceError('unavailable', 'This company is busy. Please try again in a moment.');
       throw new WorkforceError('conflict', 'This company is no longer being added.');
     }
+  } else if (stays) {
+    if (!isRemoved(dir)) await alone(deps, () => {
+      if (!meant || !isStill(dir, meant) || isRemoved(dir)) {
+        if (self) return; // another window was faster: this one still goes
+        throw gone();
+      }
+      if (homeIn(dir)) throw new WorkforceError('bad_request', 'This is not a company yet.');
+      publishMark(dir, meant, mark(keepPerson(deps.companies, id)));
+    });
   } else if (!isRemoved(dir)) writeFileSync(path.join(dir, REMOVED_FILE), mark());
+  if (stays) { // it is decided: nothing holds it up any more, and what fails here the next start or the sweep does
+    try { await alone(deps, () => settleRemovals(deps.companies)); } catch { /* as above */ }
+  }
   if (self) {
     const visible = deps.visible();
-    const last = stays ? !left.some((other) => isReady(deps.companies, other)) : !left.length;
+    const ours = stays && isStill(dir, meant) ? whereNext(deps.companies, dir) : undefined;
+    const last = stays ? ours === undefined || !isCompanyToOpen(deps.companies, ours) : !left.length;
     if (visible || last) {
-      const running = left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
       try {
-        const picked = kept && last ? kept.home : toOpen(deps.companies, [...running, ...left]);
-        const next = picked !== undefined ? picked : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
+        const running = stays ? [] : left.filter((other) => runtimeOf(folderFor(deps.companies, other)) !== null);
+        const picked = stays ? ours : toOpen(deps.companies, [...running, ...left]);
+        const next = picked !== undefined || stays ? picked : inItsPlace(deps.companies.dir, dir, deps.usersOn ?? LOCAL_USERS_ON); // the first company's id is null: no ?? here
         deps.spawn([...companyArgs(next), ...(visible ? [] : [BACKGROUND_FLAG])]);
       } catch { /* the person opens it from the tray; this one still goes */ }
     }
@@ -290,6 +342,12 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
     await sleep(poll);
   }
   await sleep(deps.graceMs ?? 3_000); // its app closes after its runtime
+  for (;;) { // whose company it was is only in this folder: first that person has their place, then it goes
+    try { settleAlone(deps.companies); break; } catch (error) {
+      if (Date.now() >= until) return fail(`Your place without ${name} is not ready yet, so its folder stays here. Autark tries again at the next start.`, `its person is not looked after: ${(error as Error)?.message ?? 'error'}`);
+      await sleep(poll);
+    }
+  }
   const leaving = path.join(deps.companies.dir, LEAVING_DIR);
   // A sibling inspecting this very fence may briefly have a reader. Retry ownership too,
   // and retain it from the final handoff until the folder has actually moved.
@@ -300,6 +358,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
       if (!isRemoved(dir) || markOf(dir, id).at !== at) { lease.close(); return !existsSync(dir); }
       if (lease.files.includes('workforce.db')) withdrawBeforeBin(dir, leaving);
       handOver(dir, leaving);
+      for (const entry of readdirSync(dir)) if (entry.startsWith(REMOVING)) rmSync(path.join(dir, entry), { force: true });
       break;
     } catch (error) {
       lease?.close();

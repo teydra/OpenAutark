@@ -31,7 +31,7 @@ export const MY_ID_QR_ON: boolean = true;
 export const userHomes = { on: homeOn() };
 
 /** Whoever takes their last company off this PC stays, in a home with their own id (main/company-remove.ts). */
-const STAY_ON: boolean = false;
+const STAY_ON: boolean = true;
 /** Counts only while userHomes.on does: ask staysHome(). */
 export const lastCompany = { on: STAY_ON };
 export const staysHome = (): boolean => userHomes.on && lastCompany.on;
