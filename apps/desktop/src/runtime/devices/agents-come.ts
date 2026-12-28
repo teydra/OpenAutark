@@ -2,18 +2,27 @@
 // can be off for days. A Manager made here meanwhile would be younger than the join, so he would stay as the company's
 // second one. While the company has another PC, its agents are on their way: they come from there. The person sees which PCs
 // that are and can start without them (onboarding/service.ts startWithout): the company can then have two Managers.
-// Owns: that answer, read from the device rows, which the join writes in its own transaction (numbers/lists.ts), and the note
-// that the person waits no longer. Never: makes, retires or fetches an agent (org/service.ts, sync/apply.ts, sync/pull.ts).
+// Owns: that answer, the note a join leaves in its own transaction (company/joined.ts), and the note that the person waits no
+// longer. Never: makes, retires or fetches an agent (org/service.ts, sync/apply.ts, sync/pull.ts).
 import { userHomes } from '../../shared/model/my-id.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
 import { DevicesRepo } from './repo.ts';
 
+const JOINED = { ns: 'company.state', key: 'joinedHere' } as const;
 const WITHOUT = { ns: 'company.state', key: 'startedWithout' } as const;
 
-/** No other PC let this one in: the company began here. */
+/**
+ * This PC takes the lists of a company. The device rows alone cannot say it: a PC that was removed and is let in again under
+ * the number it had can stand there without who added it, like the one that founded the company.
+ */
+export function noteJoinedHere(db: Db, now: number): void {
+  if (userHomes.on) new KvRepo(db).set(JOINED.ns, JOINED.key, true, now);
+}
+
+/** No other PC let this one in: the company began here. A join from before the note is known by its device row. */
 export function foundedHere(db: Db): boolean {
-  return !db.get('SELECT 1 FROM devices WHERE self = 1 AND added_by IS NOT NULL');
+  return !new KvRepo(db).has(JOINED.ns, JOINED.key) && !db.get('SELECT 1 FROM devices WHERE self = 1 AND added_by IS NOT NULL');
 }
 
 /**

@@ -23,7 +23,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
-import { createCompanyRoom } from '../chat/company-room.ts';
+import { createCompanyRoom, hadCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { withoutOthers } from '../chat/own-pair.ts';
 import { agentsCome, agentsFrom, foundedHere, startWithoutThem } from '../devices/agents-come.ts';
@@ -88,11 +88,13 @@ export class Onboarding {
 
 /**
  * The settings file says "done" and the company it stands for is missing: the rows of that Start were taken back. Makes them
- * now, all or none, and says whether it did. Only for a company this PC founded: another one's come from its PCs.
+ * now, all or none, and says whether it did. Only for a company this PC founded: another one's come from its PCs. A folder
+ * from before homes has its Manager and his empty chat before any Start: there the first words and the meeting are missing.
  */
 export function resumeStart(s: RuntimeServices): boolean {
   if (!userHomes.on || s.host.noScreen || s.settings.get().onboarding.step !== 'done' || askedStart(s) === 'join') return false;
-  if (!foundedHere(s.db) || s.org.list({ includeArchived: true }).length) return false;
+  if (!foundedHere(s.db)) return false;
+  if (s.org.list({ includeArchived: true }).length && !(managerAgent(s.org.list()) && untouched(s))) return false;
   try {
     const { managerId, conversationId } = s.db.tx(() => {
       const chat = firstChat(s);
@@ -105,6 +107,11 @@ export function resumeStart(s: RuntimeServices): boolean {
     s.log.warn('could not finish the first run', { error: String(error) });
     return false;
   }
+}
+
+/** Nobody has written a word and there never was a meeting: no Start was ever kept. */
+function untouched(s: RuntimeServices): boolean {
+  return !hadCompanyRoom(s) && !s.db.get('SELECT 1 FROM messages LIMIT 1');
 }
 
 /** The Manager, his first chat and its two opening lines; what is there already stays as it is. */

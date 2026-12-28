@@ -3,7 +3,7 @@
 // Owns: that answer, from rows alone. Never: a link, a real profile or a real company.
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { agentsCome, agentsFrom, startWithoutThem } from '../../../src/runtime/devices/agents-come.ts';
+import { agentsCome, agentsFrom, foundedHere, noteJoinedHere, startWithoutThem } from '../../../src/runtime/devices/agents-come.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { POSITION_NS } from '../../../src/runtime/devices/sync/position.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -26,6 +26,23 @@ test('a PC that founded its company waits for nobody, whoever joined it since', 
   const { db, other } = pcs(t, false);
   other('dev_a');
   assert.equal(agentsCome(db), false);
+});
+
+test('let in again under its old number, a PC has nobody who added it: the note of the join says that it waits', (t) => {
+  const { db, other } = pcs(t, false);
+  other('dev_a');
+  assert.equal(foundedHere(db), true);
+  noteJoinedHere(db, 1);
+  assert.equal(foundedHere(db), false);
+  assert.deepEqual(agentsFrom(db), ['dev_a']);
+});
+
+test('without homes a join notes nothing new', (t) => {
+  const { db } = pcs(t, false);
+  userHomes.on = false;
+  noteJoinedHere(db, 1);
+  userHomes.on = true;
+  assert.equal(foundedHere(db), true);
 });
 
 test('without homes nobody waits, also after a join', (t) => {

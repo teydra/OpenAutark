@@ -10,8 +10,13 @@ import type { RuntimeServices } from '../contracts.ts';
 
 export const COMPANY_ROOM_ID = 'ch_default_company_room';
 
-/** At the end of a company's first setup; nothing when it is here already or was deleted. */
+/** It is here, or was and is deleted. */
+export function hadCompanyRoom(s: Pick<RuntimeServices, 'db' | 'chats'>): boolean {
+  return Boolean(s.chats.get(COMPANY_ROOM_ID) || s.db.get("SELECT 1 FROM feed WHERE kind = 'conversations' AND id = ?", [COMPANY_ROOM_ID]));
+}
+
+/** At the end of a company's first setup; nothing when it had one. */
 export function createCompanyRoom(s: Pick<RuntimeServices, 'db' | 'chats'>): void {
-  if (s.chats.get(COMPANY_ROOM_ID) || s.db.get("SELECT 1 FROM feed WHERE kind = 'conversations' AND id = ?", [COMPANY_ROOM_ID])) return;
+  if (hadCompanyRoom(s)) return;
   s.chats.create({ id: COMPANY_ROOM_ID, title: 'Company room', agentIds: [], createdBy: SYSTEM_ID, settings: { room: true, everyone: true } });
 }
