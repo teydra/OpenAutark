@@ -1,7 +1,7 @@
 // Look through what has no table, once on startup and again on a link-up.
 // Owns: how a scan or listener gives a local change its version. Never: scheduling the two parts (looks.ts) or sending lines (pull.ts).
 
-import { errorText } from '../basics.ts';
+import { errorText, givingWay } from '../basics.ts';
 import { hashState } from './apply.ts';
 import { selfId } from './home.ts';
 import type { Entry } from './feed.ts';
@@ -21,9 +21,11 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
   if (stopped()) return undefined;
   // What a kind that was looked at before finds new is a change of its own; at its very first look everything is at 0.
   const known = new Set(sync.feed.names());
+  const paged: Kind[] = [];
   const slow: Kind[] = [];
   for (const kind of sync.kinds.values()) {
     if (TABLE.has(kind.name)) continue;
+    if (kind.missingPages) { paged.push(kind); continue; }
     if (kind.async || kind.refresh) { slow.push(kind); continue; }
     try {
       for (const key of sync.feed.unlisted(kind)) noteFirst(kind, key, kind.read(key) as State | undefined);
@@ -32,6 +34,24 @@ export async function lookThrough(sync: DeviceSync, looks: Looks, stopped: () =>
     }
   }
   await through(slow.filter((kind) => !kind.late), known, false);
+  // Only PC peers need the folder index. Leave writes synchronous: while we yield,
+  // the store already notes a changed row in its transaction. Never replace that line.
+  const pause = givingWay();
+  for (const kind of paged) {
+    if (stopped()) return;
+    looks.at(kind.name, false);
+    try {
+      for (const page of kind.missingPages!()) {
+        for (const key of page) {
+          if (!sync.feed.get(kind.name, key)) noteFirst(kind, key, kind.read(key) as State | undefined);
+          await pause();
+          if (stopped()) return;
+        }
+        await pause();
+        if (stopped()) return;
+      }
+    } catch (error) { notNoted(kind, error); }
+  }
   // Changes the scan uncovers predate the lines we now let through. A setting arriving while we
   // look must not give an offline edit or deletion a later logical time than the other PC's edit.
   const clock: Clock = { next: sync.feed.clock() };

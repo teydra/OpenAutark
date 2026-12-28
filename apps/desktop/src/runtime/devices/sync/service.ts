@@ -6,6 +6,7 @@
 // firstPulled says when a PC that was off has what the person's other PCs changed meanwhile (accounts/monitor.ts waits for it).
 // Owns: this wiring and that wait. Never: decides who may have what (access.ts) or logs content.
 
+import type { Lap } from '../../system/laps.ts';
 import { followPerson } from './plan-person.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
@@ -47,6 +48,8 @@ export interface SyncInput {
   mesh: { register(method: string, handler: PeerHandler, kinds?: readonly LinkKind[], options?: MethodOptions): void; agreeFirst(agree: (from: string) => Promise<void>): void };
   /** The data folder watcher's tap, when it has one (live file changes; else the owners' events and each link-up's look). */
   tap?: WatcherTap;
+  /** Synchronous startup only, never the background scans. */
+  lap?: Lap;
 }
 
 export interface Sync { stop(): void; core?: DeviceSync }
@@ -66,7 +69,7 @@ export function firstPulled(s: Pick<RuntimeServices, 'db'>, core: Pick<DeviceSyn
 }
 
 /** The change list and its peer methods; undefined while the numbers island is not wired. */
-export function startCore(s: RuntimeServices, register: SyncInput['mesh']['register'], tap?: WatcherTap): { core: DeviceSync; wakes: WakeHandOver; stop(): void } | undefined {
+export function startCore(s: RuntimeServices, register: SyncInput['mesh']['register'], tap?: WatcherTap, lap?: Lap): { core: DeviceSync; wakes: WakeHandOver; stop(): void } | undefined {
   const numbers = s.numbers;
   if (!numbers) { s.log.warn('sync waits: the numbers island is not wired'); return undefined; }
   const core = new DeviceSync(s, numbers, syncKinds(s, numbers, { files: { tap } }));
@@ -87,9 +90,11 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
   register('sync.file', (params, from) => withFileTransfer(s, () => servePiece(s, params, from)), CEO_LINKS); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
   if (s.paths) register(FOLDER_METHOD, (params, from) => serveFolders(core, params, from), ['ceo']);
   register(PLUGINS_METHOD, (params, from) => servePlugins(core, params, from), EVERY_LINK);
-  const offs = [plans.stop, core.attach(), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); })];
+  lap?.('prepare');
+  const offs = [plans.stop, core.attach(lap), wakes.attach(), core.onPulled((peer) => { wakes.resume(peer); if (s.paths) void pulledFolders(core, peer); void pulledPlugins(core, peer); })];
   running.set(s, core);
   offs.push(startLane(core));
+  lap?.('wakes');
   offs.push(tellRemovals(s, numbers, core));
   offs.push(followLists(s, numbers, core));
   offs.push(sayRowsOnce(core));
@@ -100,12 +105,13 @@ export function startCore(s: RuntimeServices, register: SyncInput['mesh']['regis
     if (device?.removedAt === undefined) return;
     for (const record of new DevicesRepo(s.db).list({ includeRevoked: true })) if (record.publicKey === device.key) core.offline(record.id);
   }));
+  lap?.('lists');
   return { core, wakes, stop: () => { for (const off of offs) off(); running.delete(s); core.stop(); } };
 }
 
 export function startSync(input: SyncInput): Sync {
   const { s, mesh } = input;
-  const sync = startCore(s, mesh.register.bind(mesh), input.tap);
+  const sync = startCore(s, mesh.register.bind(mesh), input.tap, input.lap);
   const core = sync?.core;
   if (core) mesh.agreeFirst((from) => core.agree(from));
   const paths = new RemotePaths(s, core ? { item: (id) => core.itemOf('files', id), take: (item, from) => { const peer = core.peer(from); return peer ? core.apply([item], peer, false) : undefined; } } : undefined, PATH_OPS);
@@ -142,6 +148,7 @@ export function startSync(input: SyncInput): Sync {
     core?.online(device.id);
     measure(device.id);
   });
+  input.lap?.('links');
   return { core, stop: () => { offLink(); off(); online.clear(); unwatch?.(); sync?.stop(); bindLiveSync(s, undefined); } };
 }
 

@@ -151,7 +151,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // listeners come first, so what the reconciliation changes (a run's row stopped or removed) travels like any change;
   // the link-ups follow the mesh below.
   const watcher = s.rootWatcher;
-  const sync = startSync({ s, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
+  const syncSteps = laps();
+  const sync = startSync({ s, lap: syncSteps.lap, mesh: core.mesh, tap: watcher ? (listener) => watcher.tap(listener) : undefined });
   links.lap('sync');
   const loading = afterLoading(s, sync.core);
   if (loading.waiting) loading.run(() => network.devices?.loaded?.());
@@ -316,7 +317,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-080: turns start only now, right before 'ready' – the host's boot watchdog (main/runtime-host.ts) never cuts one it
   // started during the slower start steps above (the peer listener took up to 11 s); start() pumps every due agent.
   loading.run(() => { core.dispatcher.start(); core.scheduler.arm(); }); // 12.1.3: the turns the last stop cut are taken up, so work-state.json is written from what is open now
-  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, reconcileMs });
+  log.info('runtime ready', { port, ms: Date.now() - startedAt, coreMs, linksMs: Object.values(links.ms).reduce((sum, ms) => sum + ms, 0), links: links.ms, syncSteps: syncSteps.ms, reconcileMs });
   void finishPreUpdateCopy(s.db, (copy) => { giveCopyTask(s, copy); }, () => { endCopyTasks(s); }); // 25.12.2026 (3.1.8): the pre-update copy of a large database, now that the window has its app
   // B-080 wave 3: PowerShell 7 for the engines' shells where none is found (accounts/install.ts ensurePwsh) – in the
   // background, nothing waits for it; the engines started from now on find it on their PATH (engines/wf-shim.ts).
