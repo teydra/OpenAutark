@@ -4,7 +4,7 @@
 // Owns: this form. Never: changes a meeting that is there (MeetingSettings.tsx).
 
 import { signal } from '@preact/signals';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { OUTSIDE_LINK_HELP, outsideLinkOf } from '../../shared/model/meeting-addresses.ts';
 import type { MeetingAccess } from '../../shared/model/meeting.ts';
 import { Panel, PanelActions } from '../lib/panel.tsx';
@@ -14,7 +14,7 @@ import { agents, upsertChat } from '../lib/store.ts';
 import { DEFAULT_MINUTES, lengthOptions, whenFromInput } from './meeting-time.ts';
 import { openMeeting } from './open-meeting.ts';
 
-/** The open form's first answers: who the meeting is for, and a name it takes over. False while closed. */
+/** What the form was opened with: who the meeting is for, and a name it takes over. Set again while it is open, the form follows. False while closed. */
 export const newMeeting = signal<false | { access: MeetingAccess; title?: string }>(false);
 
 const WHO: ReadonlyArray<{ value: MeetingAccess; label: string; hint: string }> = [
@@ -23,9 +23,14 @@ const WHO: ReadonlyArray<{ value: MeetingAccess; label: string; hint: string }> 
 ];
 
 export function NewMeeting() {
-  const [given] = useState(() => newMeeting.peek() || undefined);
+  const given = newMeeting.value || undefined;
   const [title, setTitle] = useState(given?.title ?? '');
   const [access, setAccess] = useState<MeetingAccess>(given?.access ?? 'company');
+  useEffect(() => { // on a PC the list stays beside the open form: another New there changes who it is for, and what is typed stays
+    if (!given) return;
+    setAccess(given.access);
+    if (given.title) setTitle(given.title);
+  }, [given]);
   const [picked, setPicked] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
   const [badLink, setBadLink] = useState(false);
