@@ -10,6 +10,7 @@
 // company's people or a new person (JoinAs, remote.joinAs); the accepting side only accepts or declines.
 // Owns: these rows and hooks. Never: shows keys, accepts a device, or names a device "the PC".
 
+import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import { codeText, type RemoteOutgoing, type RemoteSelf } from '../../shared/model/remote.ts';
@@ -45,6 +46,9 @@ export function JoinCode(props: { outgoing?: RemoteOutgoing; code?: string }) {
   return props.outgoing ? <JoinRunning out={props.outgoing} /> : <EnterCode given={props.code} />;
 }
 
+/** A typed code still looks for its company: remote.state says nothing of it yet, and the person may have gone Back meanwhile. */
+export const joinStarts = signal(false);
+
 /** The given code went out by itself; from then on the person presses Join. */
 let sentGiven = false;
 
@@ -57,7 +61,8 @@ function EnterCode({ given }: { given?: string }) {
   const says = problem ?? enterCodeHint(inMenu);
   const join = () => code.code && void form.submit(async () => {
     const name = profileName();
-    await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); // remote.updated brings the request
+    joinStarts.value = true;
+    try { await rpc.call('remote.connect', { code: code.code!, ...(name ? { name } : {}) }); } finally { joinStarts.value = false; } // remote.updated brings the request
     setTyped('');
   });
   useEffect(() => { if (given) setTyped(typedCode(given)); }, [given]);

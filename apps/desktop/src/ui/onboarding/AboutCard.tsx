@@ -35,7 +35,7 @@
 // draws the tour.
 
 import { useDevices } from '../lib/devices.ts';
-import { rpc } from '../lib/rpc.ts';
+import { rpc, RpcError } from '../lib/rpc.ts';
 import { uploadFile } from '../lib/files.ts';
 import { CLEAR } from '../settings/controls.tsx';
 import { companyList } from '../settings/settings-lists.ts';
@@ -135,7 +135,7 @@ export function AboutCard() {
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun(); // the last card: the Manager's chat opens
       delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
-    } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
+    } catch (failure) { toastError(failure, 'Could not start'); setError(home && failure instanceof RpcError && failure.code === 'conflict' ? failure.message : 'Could not start – try again.'); } finally { setBusy(null); }
   };
   const back = async () => {
     setBusy('back');

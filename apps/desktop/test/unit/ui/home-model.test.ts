@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { companyWaits, connectLine, homeStage, isHome, isUnknown, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
+import { connectLine, homeStage, isHome, isUnknown, joinHolds, NAME_MAX, typedName } from '../../../src/ui/onboarding/home-model.ts';
 import type { MyId } from '../../../src/shared/model/my-id.ts';
 
 const state = (part: Partial<MyId>): MyId => ({ is: 'none', devices: [], ...part }) as unknown as MyId;
@@ -53,11 +53,21 @@ test('a name is saved without spaces around it and never empty or too long', () 
   assert.equal(typedName('x'.repeat(200))?.length, NAME_MAX);
 });
 
-test('an open request to join a company holds the folder; an ended one does not', () => {
-  assert.equal(companyWaits({ status: 'waiting' }), true);
-  assert.equal(companyWaits({ status: 'accepted' }), true);
-  assert.equal(companyWaits({ status: 'declined' }), false);
-  assert.equal(companyWaits(null), false);
-  assert.equal(connectLine({ status: 'waiting' }), 'Waiting for the company');
-  assert.equal(connectLine(undefined), 'Enter its Company ID');
+test('a request to join a company holds the folder from the first look until it ended', () => {
+  assert.equal(joinHolds(undefined, true), 'starts', 'the company is still looked for: nothing to cancel yet');
+  assert.equal(joinHolds({ status: 'declined' }, true), 'starts', 'the outcome of the request before it');
+  assert.equal(joinHolds({ status: 'waiting' }, true), 'open');
+  assert.equal(joinHolds({ status: 'waiting' }, false), 'open');
+  assert.equal(joinHolds({ status: 'confirm' }, false), 'open', 'an agent asked, and the person has not said yes yet');
+  assert.equal(joinHolds({ status: 'accepted' }, false), 'joins');
+  for (const status of ['declined', 'expired', 'failed'] as const) assert.equal(joinHolds({ status }, false), undefined, status);
+  assert.equal(joinHolds(null, false), undefined);
+});
+
+test('the connect row says how the request stands', () => {
+  assert.equal(connectLine(undefined, false), 'Enter its Company ID');
+  assert.equal(connectLine(undefined, true), 'Looking for the company');
+  assert.equal(connectLine({ status: 'waiting' }, false), 'Waiting for the company');
+  assert.equal(connectLine({ status: 'confirm' }, false), 'Waiting for your yes');
+  assert.equal(connectLine({ status: 'accepted' }, false), 'Joining the company');
 });

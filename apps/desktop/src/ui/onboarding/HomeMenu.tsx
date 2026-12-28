@@ -1,7 +1,8 @@
 // The menu of a user without a company: the profile menu's own content, standing open in the middle of the window. On top the
 // bar with picture, name and gear, under it My ID; below them a device that asks to join, the companies that lie on the user's other
 // devices, and the ways to a first company. It cannot be closed: there is nothing behind it.
-// One folder becomes one company. So while a request to join one is open, "New company" says so in its place.
+// One folder becomes one company. So while a request to join one runs, "New company" says so in its place, and it is not
+// offered before this device has said whether one runs.
 // Owns: this menu. Never: what its views do (shell/my-id/menu.tsx, AccountView.tsx) or how a company is made (first-run.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -15,7 +16,7 @@ import { Button, Icon, MenuRows } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
 import { loadNews } from '../settings/company-load.ts';
 import { offerRows, offersFailed, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
-import { useConnectState } from '../settings/connect-rows.tsx';
+import { joinStarts, useConnectState } from '../settings/connect-rows.tsx';
 import { companyList } from '../settings/settings-lists.ts';
 import { AccountView } from '../shell/AccountView.tsx';
 import { CompanyTiles } from '../shell/CompanyTiles.tsx';
@@ -23,7 +24,7 @@ import { OwnFace } from '../shell/LocalProfile.tsx';
 import { useMyIdMenu } from '../shell/my-id/menu.tsx';
 import { BarLine, companyItems, importCompany, openCompany, settingsSection, UserBar } from '../shell/ProfileMenu.tsx';
 import { goStep } from './first-run.ts';
-import { companyWaits, connectLine } from './home-model.ts';
+import { connectLine, HOLDS_LINE, joinHolds } from './home-model.ts';
 
 const nothing = (): void => undefined; // the menu stays open
 
@@ -34,7 +35,9 @@ export function HomeMenu(props: { onConnect: () => void }) {
   const [busy, setBusy] = useState(false);
   const { remote } = useConnectState();
   const outgoing = remote.data?.outgoing;
-  const waits = companyWaits(outgoing);
+  const starts = joinStarts.value;
+  const holds = joinHolds(outgoing, starts);
+  const known = remote.data !== undefined || !can('remote.state');
   const all = companyList.items.value;
   const me = all.find((entry) => entry.current)?.profile?.id;
   const my = useMyIdMenu({
@@ -48,11 +51,13 @@ export function HomeMenu(props: { onConnect: () => void }) {
   useOffers(offered);
   const added = [...offerSteps.value.values()].filter(({ at }) => at === 'in').length;
   useEffect(() => { if (added) companyList.reload(); }, [added]);
-  useEffect(() => { my.begin(); requestAnimationFrame(() => first.current?.focus({ preventScroll: true })); }, []);
-  useEffect(() => { if (!waits) setPressed(false); }, [waits]);
+  useEffect(() => { my.begin(); }, []);
+  // The button takes the focus once it can be pressed, unless the person is somewhere else by then.
+  useEffect(() => { if (known) requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) first.current?.focus({ preventScroll: true }); }); }, [known]);
+  useEffect(() => { if (!holds) setPressed(false); }, [holds]);
 
   const start = () => {
-    if (waits) { setPressed(true); return; }
+    if (holds) { setPressed(true); return; }
     setBusy(true);
     goStep('ai').catch((error) => toastError(error, 'Could not continue')).finally(() => setBusy(false));
   };
@@ -71,11 +76,13 @@ export function HomeMenu(props: { onConnect: () => void }) {
     { items: mine, ...(tiles ? { below: tiles } : none ? { above: <p class="home-none">No company yet</p> } : {}) },
     ...my.sections,
     {
-      above: pressed && waits
-        ? <div class="home-stop" role="alert"><span>You asked to join a company. Cancel that first.</span><Button class="small" variant="secondary" busy={busy} onClick={cancel}>Cancel</Button></div>
-        : <button ref={first} type="button" role="menuitem" class="button primary home-new" disabled={busy} onClick={start}><Icon name="plus" size={18} />New company</button>,
+      above: !known && remote.error
+        ? <div class="home-stop" role="alert"><span>Autark could not check whether this device is joining a company.</span><Button class="small" variant="secondary" busy={remote.loading} onClick={() => void remote.reload()}>Try again</Button></div>
+        : holds && (pressed || holds === 'joins')
+        ? <div class="home-stop" role="alert"><span>{HOLDS_LINE[holds]}</span>{holds === 'open' && <Button class="small" variant="secondary" busy={busy} onClick={cancel}>Cancel</Button>}</div>
+        : <button ref={first} type="button" role="menuitem" class="button primary home-new" disabled={busy || !known} onClick={start}><Icon name="plus" size={18} />New company</button>,
       items: [
-        ...(can('remote.connect') ? [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: connectLine(outgoing), onSelect: props.onConnect }] : []),
+        ...(can('remote.connect') ? [{ label: 'Connect to an existing company', icon: 'plugs' as const, description: connectLine(outgoing, starts), onSelect: props.onConnect }] : []),
         { label: 'Import a company', icon: 'download-simple' as const, description: 'An Autark export, as a new company', onSelect: () => { void importCompany(); } },
       ],
     },

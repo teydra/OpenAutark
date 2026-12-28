@@ -253,6 +253,29 @@ test('a request by Company ID is accepted in a home: the folder is that company,
   assert.deepEqual(ids(runtime).filter((id) => !theirs.has(id)), []);
 });
 
+test('while a home asks to join a company, Start makes no other: not while that one is looked for, and not until the request is cancelled', { timeout: 120_000 }, async (t) => {
+  const other = await otherCompany(t);
+  const here = pc(t);
+  anyPort(here.first);
+  const runtime = await here.start('lan');
+  patch(runtime, { profile: { company: 'Studio', name: 'Momo' } });
+  const { remote } = runtime.network.extras;
+  const start = async () => handlers.get('onboarding.start')!.handler({} as never, { scope: owner, services: runtime.services, extras: { ...runtime.network.extras, onboarding: new Onboarding({ services: () => runtime.services }) } } as never);
+  const refused = { code: 'conflict', message: 'This device is joining a company. Cancel that first.' };
+  const asked = remote.connect({ code: other.id, name: 'Momo' });
+  assert.equal(remote.state().outgoing, undefined, 'the company is still looked for');
+  await assert.rejects(start, refused);
+  await asked;
+  await assert.rejects(start, refused);
+  assert.ok(homeIn(here.first));
+  assert.equal(agents(runtime), 0);
+  remote.cancel();
+  await until('the end of the request', () => !remote.joining());
+  await start();
+  assert.equal(homeIn(here.first), undefined);
+  assert.equal(agents(runtime), 1);
+});
+
 test('the app ends between the accepted join and the end of the first run: the next start finishes it, without a Manager of its own', { timeout: 120_000 }, async (t) => {
   const other = await otherCompany(t);
   other.runtime.services.db.run('DELETE FROM agents', []); // none can come over the link: one that is here was made here

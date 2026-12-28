@@ -149,6 +149,8 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
+  /** This device's own request to join a company is open, or still looks for it. */
+  joining(): boolean;
   /** A phone of this account, vouched for by a sibling company here; `later`: the person tapped it there, without an Accept. */
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */

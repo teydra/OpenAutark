@@ -10,6 +10,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { beginDictation } from '../../calls/topics/speech.ts';
+import { inHome } from '../../onboarding/user-home.ts';
 import { claimByHand } from '../../remote/profile-pc.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
@@ -42,6 +43,8 @@ export function register(table: HandlerTable): void {
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
+    // one folder becomes one company: a home that asks to join one makes no other meanwhile
+    if (inHome(ctx.services.db) && ctx.extras.remote.joining()) throw new WorkforceError('conflict', 'This device is joining a company. Cancel that first.');
     if (ctx.services.host.app?.companies) {
       const { name, company } = ctx.services.settings.get().profile;
       if (!name.trim() || !company.trim()) throw new WorkforceError('bad_request', 'Enter your name and company name.');

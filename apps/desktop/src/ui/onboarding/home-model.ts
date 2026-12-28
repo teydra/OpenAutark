@@ -32,10 +32,32 @@ export const NAME_MAX = 80;
 /** What is saved: the name without spaces around it; nothing while there is none. */
 export const typedName = (value: string): string | undefined => value.trim().slice(0, NAME_MAX).trim() || undefined;
 
-/** A request to join a company runs: this folder may become that company, so no other is begun in it. */
-export const companyWaits = (outgoing: Pick<RemoteOutgoing, 'status'> | null | undefined): boolean => outgoing?.status === 'waiting' || outgoing?.status === 'accepted';
+type Asked = Pick<RemoteOutgoing, 'status'> | null | undefined;
+/**
+ * A request to join a company holds this folder: it may become that company, so no other is begun in it. 'starts': it still
+ * looks for the company, and there is nothing to cancel yet. 'open': it can be cancelled. 'joins': that company said yes.
+ */
+export type JoinHolds = 'starts' | 'open' | 'joins';
 
-/** The connect row's words: what it opens, or that the other company has not answered yet. */
-export function connectLine(outgoing: Pick<RemoteOutgoing, 'status'> | null | undefined): string {
-  return companyWaits(outgoing) ? 'Waiting for the company' : 'Enter its Company ID';
+export function joinHolds(outgoing: Asked, starts: boolean): JoinHolds | undefined {
+  if (outgoing?.status === 'accepted') return 'joins';
+  if (outgoing?.status === 'waiting' || outgoing?.status === 'confirm') return 'open';
+  return starts ? 'starts' : undefined;
+}
+
+/** What stands in the place of "New company" then. */
+export const HOLDS_LINE: Record<JoinHolds, string> = {
+  starts: 'Autark is still looking for the company you want to join.',
+  open: 'You asked to join a company. Cancel that first.',
+  joins: 'This device is joining the company. It opens in a moment.',
+};
+
+/** The connect row's words: what it opens, or how the request stands. */
+export function connectLine(outgoing: Asked, starts: boolean): string {
+  switch (joinHolds(outgoing, starts)) {
+    case 'starts': return 'Looking for the company';
+    case 'open': return outgoing?.status === 'confirm' ? 'Waiting for your yes' : 'Waiting for the company';
+    case 'joins': return 'Joining the company';
+    default: return 'Enter its Company ID';
+  }
 }
