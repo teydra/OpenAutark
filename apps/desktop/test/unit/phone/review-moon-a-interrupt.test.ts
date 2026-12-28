@@ -77,4 +77,3 @@ test('dialog opens during reading',async()=>{
   assert.match(await page.do({do:'press',n})??'',/changed/);
   assert.deepEqual(phone.did,[]);
 });
-
