@@ -23,7 +23,7 @@ import { isCeo, mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { privateKept, writeChat } from './chat-ref.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
-import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
+import { forgetOldLines, messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { keepTheirs } from '../../tasks/changes.ts';
 import { keepHandled } from '../../tasks/timers.ts';
@@ -384,7 +384,7 @@ const messages: Table = {
     const msgs = new MessageRepo(s.db);
     const message = msgs.get(id);
     msgs.delete(id);
-    if (!message) return;
+    if (!message) return queueReclaim(s.files, forgetOldLines(s.db, { message: id })); // it went here as an old one
     queueReclaim(s.files, messageFileIds(message)); // as on the PC that deleted it: what nothing else here uses goes
     s.bus.emit('message.removed', { id, conversationId: message.conversationId });
     chatChanged(s, message.conversationId);

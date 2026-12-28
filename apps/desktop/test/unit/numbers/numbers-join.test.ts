@@ -68,7 +68,7 @@ test("join: what this PC knows of a message it removed as old moves with its ids
   const chat = numbers.next(), gone = numbers.next();
   db.run(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES (?, 'Mine', 'human', ?, ?)`, [chat, T, T]);
   db.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at) VALUES (?, ?, 1, 'human', 'human', 'old', ?)`, [gone, chat, T]);
-  db.tx(() => { db.run('DELETE FROM messages WHERE id = ?', [gone]); feed.keptOld('messages', [gone]); });
+  db.tx(() => feed.keptOld('messages', [gone], () => db.run('DELETE FROM messages WHERE id = ?', [gone])));
   assert.equal(gone, '1.1.2');
 
   numbers.join(company3(device(3, NEW_PC, 'key_new', 'pc', 1, 1)), { user: 1, device: 3 });
