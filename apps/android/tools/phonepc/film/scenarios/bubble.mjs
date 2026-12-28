@@ -17,18 +17,22 @@ export default async function ({ phone, fact, shell, sleep, film, sheet, findNod
   const mark = () => findNode(isMark, 'the mark of the open panel', 20_000);
   const tap = (node) => shell(`input tap ${node.x} ${node.y}`);
   const at = (node) => `${node.x},${node.y} (${node.right - node.left}x${node.bottom - node.top})`;
-  /** The dot dragged so that its middle comes to x,y. */
+  /** The dot dragged so that its middle comes to x,y. A slow emulator drops the last moves of a swipe, so again until it is there. */
   const move = async (x, y) => {
-    const from = await dot();
-    if (Math.hypot(from.x - x, from.y - y) < 12) return from;
-    await shell(`input swipe ${from.x} ${from.y} ${Math.round(x)} ${Math.round(y)} 800`);
-    await sleep(2000);
-    return dot();
+    let from = await dot();
+    for (let go = 0; go < 5 && Math.hypot(from.x - x, from.y - y) > 16; go++) {
+      await shell(`input swipe ${from.x} ${from.y} ${Math.round(x)} ${Math.round(y)} 1500`);
+      await sleep(2500);
+      from = await dot();
+    }
+    return from;
   };
-  const type = async (words) => { for (const part of words) { await shell(`input text '${part.replaceAll(' ', '%s')}'`); await sleep(400); } };
+  // a few words at a time: a long line lost characters on the slow emulator
+  const type = async (words) => { for (const part of words.join('').match(/(\S+\s*){1,3}/g)) { await shell(`input text '${part.replaceAll(' ', '%s')}'`); await sleep(500); } };
+  /** A plain app under the bubble, the same for both paces. */
+  const settings = async () => { await shell('am start -W -a android.settings.SETTINGS'); await sleep(4000); };
 
-  await shell('am start -a android.settings.SETTINGS');
-  await sleep(5000);
+  await settings();
   const places = [
     ['1-right', width - 34, height / 3],
     ['2-middle', width / 2, height / 2],
@@ -39,6 +43,7 @@ export default async function ({ phone, fact, shell, sleep, film, sheet, findNod
   await tap(await dot()); await sleep(5000); await phone.picture('first-opening'); await tap(await mark()); await sleep(3000);
 
   for (const [pace, scale] of [['normal', 1], ['slow', config.slow]]) {
+    await settings();
     await speed(scale);
     const after = scale === 1 ? 2500 : 1500 + 600 * scale;
     for (const [place, x, y] of places) {

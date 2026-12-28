@@ -58,7 +58,7 @@ async function film(name, action, after = 2000) {
 async function sheet(file, name, { box, crop } = {}) {
   const times = String((await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', file], { maxBuffer: 16 << 20 })).stdout).split('\n').map(parseFloat).filter(Number.isFinite);
   if (!times.length) { fact(`${name}: the film holds no frame`); return; }
-  const every = Math.ceil(times.length / 48), shown = Math.ceil(times.length / every), columns = 6;
+  const every = Math.ceil(times.length / 48), shown = Math.ceil(times.length / every), columns = crop ? 6 : 8;
   const [width, height] = await screenSize();
   const top = crop ? Math.max(0, Math.floor(crop[0] / 2) * 2) : 0, bottom = crop ? Math.min(height, Math.ceil(crop[1] / 2) * 2) : height;
   const filters = [
