@@ -6,12 +6,15 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
-## 0.3.77-beta.3
+## 0.3.77-beta.4
+- In Meeting settings, the start time now has its own row so you can read the minutes beside the calendar button. Nothing to repair.
 - In a meeting you can keep your camera on while you share your screen. Turn either off without interrupting the other or your microphone. Older apps show the screen only while both are on. Update all participants’ apps to see both. Nothing to repair.
 - If you join a meeting on a linked PC before the host, Camera and Share wait for the connection. You no longer have to tap twice. Nothing to repair.
 - Invited people get one silent “Meeting started · Join” notice when a meeting starts. Tapping it opens the meeting; the microphone stays off until you join. Update all linked PCs and phones. Nothing to repair.
 - Agents in a meeting can now look at the screen or camera of someone on another linked PC, also when nobody is at the PC holding the meeting. That person sees that the agent looked. Update all linked PCs. Nothing to repair.
 - On a PC, selecting “New” or the same meeting’s settings again brings that form back to the front without losing what you typed. Nothing to repair.
+
+## 0.3.77-beta.3
 - The Meetings page has two groups: Company, which everyone in the company can see, and Yours, for invited people and agents. Use “New” beside either group instead of the plus in the header. Each group shows running meetings first, then planned ones. “New call” is below both groups. A meeting's card has “Copy link” for guests beside “Invite” and “Join”. In a private meeting's settings, “Move to company” shows who will see it before anything changes. Check Entry before confirming: the move uses the current company default unless someone chose Entry for that meeting. A meeting with history, or one another PC may already hold, stays private. There, “New company meeting” starts a new one with the same name. Nothing to repair.
 - In Meeting access, choose “Ask to join” (the default for private meetings) or “Join directly” (the company default). Approval never opens a microphone: tap Join yourself. Topic matching is on in Company Room and off in other company meetings until you enable it. With each speaker’s permission, AI can privately suggest the meeting to people and agents who can already see it. Update all linked PCs and phones.
 - In a meeting with Live 1.2, you can ask one agent to leave without ending the call for everyone. Nothing to repair.
