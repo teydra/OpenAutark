@@ -173,6 +173,12 @@ async function main() {
   }, true);
 
   await step('the person gives a job in Autark, stops it in the shop, then gets an answer there', async () => {
+    // The first return after screen use is on asks about the battery. Do that before the film and decline with Back:
+    // behind Android's question the sheet still answered DevTools, but the next touch waited 120 s for a frame.
+    await phone.home();
+    await phone.launch();
+    await phone.battery();
+    await phone.attach();
     const order = 'In Probe shop add one Tea and tell me what is in the basket.';
     const pill = (pattern) => until(() => phone.tell('moon-line'), (line) => pattern.test(line), String(pattern), 12_000);
     const field = '.moon-sheet .moon-input';
@@ -186,7 +192,7 @@ async function main() {
     await phone.page.go('#/chats');
     await until(() => phone.page.find('button', 'Moonwalk'), (at) => at?.hit, 'the moon in the app');
     const movie = '/sdcard/moon-person.mp4';
-    const film = adb('shell', 'screenrecord', '--size', '540x960', '--bit-rate', '2000000', '--time-limit', '55', movie).catch((error) => log(error.message));
+    const film = adb('shell', 'screenrecord', '--size', '540x960', '--bit-rate', '2000000', '--time-limit', '90', movie).catch((error) => log(error.message));
     try {
       for (const stop of [true, false]) {
         let resume;
@@ -199,6 +205,7 @@ async function main() {
         playing = { job, asked: [] };
         if (stop) await phone.tap('button', 'Moonwalk');
         await phone.write(field, order);
+        await sleep(600); // the field already holds the words; give the emulator a frame to show them in the picture
         await phone.picture(stop ? 'person-order' : 'person-again');
         await phone.touch(() => phone.page.spot('.moon-sheet .moon-field button[type=submit]'), 'Start Moonwalk');
         await until(() => playing.asked.filter((a) => a.who === 'worker').length, (n) => n >= 2, 'Moonwalk to reach the shop', 30_000);
@@ -223,6 +230,8 @@ async function main() {
           await phone.picture('person-answer');
           await sleep(1800);
         }
+        const adds = (await look('logcat -d -v brief -s PROBE:I')).match(/shop add .+/g) ?? [];
+        need(adds.join(', ') === (stop ? '' : 'shop add Tea'), `after ${stop ? 'Stop' : 'the answer'} the shop recorded: ${adds.join(', ') || 'no additions'}`);
       }
     } finally {
       playing = undefined;
