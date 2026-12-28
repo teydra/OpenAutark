@@ -143,7 +143,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     const at = document.activeElement;
     if (at?.closest('.popover')) return;
     if (at && at !== document.body) return;
-    (top === 'qr' || left === 'qr' ? qr.current ?? props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
+    (((top === 'qr' || left === 'qr') && qr.current) || props.gear.current?.querySelector('button'))?.focus({ preventScroll: true });
   }, [top, props.open, step]);
 
   const speaker: Speaker | undefined = state?.elsewhere && {

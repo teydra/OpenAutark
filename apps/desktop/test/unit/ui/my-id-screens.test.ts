@@ -169,7 +169,8 @@ test('digits of every script are 0 to 9, and what a copy brings along is gone', 
 
 test('one door: beside door.ts no My ID screen reaches a runtime or the app by itself', () => {
   const folder = path.resolve(import.meta.dirname, '../../../src/ui/shell/my-id');
-  const files = readdirSync(folder).filter((file) => file !== 'door.ts');
+  // company-code.tsx shows the open company's own code (remote.qr), which is no part of the one My ID.
+  const files = readdirSync(folder).filter((file) => file !== 'door.ts' && file !== 'company-code.tsx');
   assert.ok(files.length >= 9, 'the folder was found');
   for (const file of files) assert.doesNotMatch(readFileSync(path.join(folder, file), 'utf8'), /lib\/rpc\.ts|native-port\.ts/, file);
 });

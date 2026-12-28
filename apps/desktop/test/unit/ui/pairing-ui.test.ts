@@ -50,7 +50,7 @@ test('Team "+" and a person\'s "Add a device": one small window (AddPanel) built
   assert.match(view, /<AddPanel kind="device" onClose=\{\(\) => setOpen\(false\)\} \/>/);
   const panel = code('settings/AddPanel.tsx');
   assert.match(panel, /<Panel open onClose=\{props\.onClose\} title=\{person \? 'Add a person' : 'Add a device'\}/, 'the one fixed area, not a dialog');
-  assert.match(panel, /request\.kind === \(kind === 'person' \? 'company' : 'personal'\)/, 'a new person sees the Company ID requests, a device the My ID ones');
+  assert.match(panel, /request\.kind === \(person \? 'company' : 'personal'\)/, 'a new person sees the Company ID requests, a device the My ID ones');
   assert.match(panel, /<IncomingRow key=\{request\.id \+ ':' \+ \(request\.left \?\? 3\)\} request=\{request\} \/>/, 'accepted right there, by the same row Devices uses');
   assert.doesNotMatch(panel, /remote\.decide|remote\.qr|rpc\.call/, 'no pairing code of its own');
   assert.match(code('settings/connect-rows.tsx'), /props\.only !== 'my'/);
