@@ -102,6 +102,8 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     return null;
   }
   if (!isFinal(press.floor, said)) return { once: null };
+  // A switch the lists know nothing against and the job orders can be switched back.
+  if (page.apps && !press.floor && c.do === 'press' && c.n !== undefined && /^(?:box|pick)$/.test(page.kinds[c.n] ?? '')) return { once: null };
   if (walk.pressFinal) return { once: now };
   walk.held += 1;
   await walk.leave(c, press);

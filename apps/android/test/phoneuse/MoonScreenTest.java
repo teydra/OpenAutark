@@ -265,6 +265,15 @@ public final class MoonScreenTest {
         eight.text = "09:00";
         check(!both.thing(2, shot(alarms), 2) && !both.slid(2, shot(alarms)));
 
+        // a list of times moved up by one line, or two of its lines changed places: the button at the same place is another one's
+        String[] free = { "09:00", "09:10", "09:20", "09:30" };
+        check(!touched("Buchen", free, "09:10", "09:20", "09:30", "09:40") && !touched("Buchen", free, "09:10", "09:00", "09:20", "09:30"));
+        check(!touched("Buchen", new String[] { "09:00 Uhr", "09:15 Uhr", "09:30 Uhr" }, "09:15 Uhr", "09:30 Uhr", "09:45 Uhr"));
+        check(!touched("Erinnern", new String[] { "Bus 25, 14:02", "Bus 25, 14:12" }, "Bus 25, 14:12", "Bus 25, 14:22"));
+        check(!touched("Aktivieren", new String[] { "10 %", "15 %", "20 %" }, "15 %", "20 %", "25 %"));
+        // nothing moved, and the one download that runs on
+        check(touched("Buchen", free, free) && touched("Abbrechen", new String[] { "film.mp4, 41 %" }, "film.mp4, 42 %"));
+
         // the page slid: the same line, 50 lower
         MoonFake[] page = lines("Tea", "Coffee");
         MoonScreen.Shot was = shot(page).kept();
@@ -277,6 +286,23 @@ public final class MoonScreenTest {
         // two that nothing tells apart: nobody can say which of them moved
         MoonFake[] same = { MoonFake.button("Add", 0, 200, 300, 300), MoonFake.button("Add", 600, 900, 900, 1000) };
         check(!shot(same).slid(1, shot(same)));
+    }
+
+    /** Would the button behind one of these lines still be touched when the page reads like this now? */
+    private static boolean touched(String button, String[] was, String... now) {
+        MoonScreen.Shot before = shot(table(button, was)).kept();
+        for (int i = 0; i < was.length; i++) if (before.thing(2 * i + 2, shot(table(button, now)), 2 * i + 2)) return true;
+        return false;
+    }
+
+    /** Lines of words, the same button behind each. */
+    private static MoonFake[] table(String button, String... lines) {
+        MoonFake[] out = new MoonFake[lines.length * 2];
+        for (int i = 0; i < lines.length; i++) {
+            out[2 * i] = words(lines[i], 0, 200 + i * 100, 700, 300 + i * 100);
+            out[2 * i + 1] = MoonFake.button(button, 800, 200 + i * 100, 1000, 300 + i * 100);
+        }
+        return out;
     }
 
     private static void dialogs() {

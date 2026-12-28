@@ -159,8 +159,14 @@ class Reader {
 
   private id(i: number): string { return said(idWords(this.nodes[i]?.id)); }
 
+  /** The words inside a field that are not what was typed: many apps draw its label there. */
+  private within(i: number): string[] {
+    const typed = this.nodes[i]?.text;
+    return (this.inside[i] ?? []).flatMap((child) => (this.kinds[child] ? [] : this.words(child))).filter((text) => text !== typed && /\p{L}/u.test(text));
+  }
+
   /** All that names a field. */
-  private labels(i: number): string[] { return [this.nodes[i]?.hint ?? '', this.nodes[i]?.desc ?? '', this.before(i)].filter(Boolean); }
+  private labels(i: number): string[] { return [this.nodes[i]?.hint ?? '', this.nodes[i]?.desc ?? '', ...this.within(i), this.before(i)].filter(Boolean); }
 
   /** Is this field for a message? */
   private writes(i: number): boolean { return [...this.labels(i), this.id(i)].some(isMessage); }
@@ -185,7 +191,7 @@ class Reader {
     const box = this.nodes[this.switches.get(i) ?? i] ?? node;
     const off = node.enabled === false ? ' (off)' : '';
     if (kind === 'field') {
-      const name = both(node.hint, node.desc) || this.before(i) || this.id(i);
+      const name = both(node.hint, node.desc) || this.within(i)[0] || this.before(i) || this.id(i);
       const value = held(clip(node.text ?? '', VALUE_MAX));
       const state = this.secrets.has(i) ? ((node.password ? node.filled : value) ? 'filled, hidden' : 'empty, secret') : value ? `"${value}"` : 'empty';
       return { kind: 'field', name: clip(name, NAME_MAX), about: '', state: state + off };
@@ -201,7 +207,8 @@ class Reader {
   /** What a press on it does at the least, by all that the screen says about it (moon-guard.ts). */
   private least(i: number, how: string): Floor {
     const press = this.kinds[i] === 'press';
-    const is: PhoneThing['is'] = !press && !TICKS.test(this.nodes[this.switches.get(i) ?? i]?.cls ?? '') ? 'switch' : how === 'tick' ? 'tick' : how === 'row' ? 'row' : 'button';
+    const is: PhoneThing['is'] = !press && !TICKS.test(this.nodes[this.switches.get(i) ?? i]?.cls ?? '') ? 'switch'
+      : how === 'tick' ? (press ? 'tab' : 'tick') : how === 'row' && !/Button$/.test(this.nodes[i]?.cls ?? '') ? 'row' : 'button';
     const own = this.texts(i);
     // a switch or a box often stands beside its words
     const texts = [...(own.length || press ? own : [this.before(i)]), ...(is === 'switch' ? this.around(i).line.map(({ text }) => text) : [])];
@@ -259,7 +266,7 @@ class Reader {
     const rows = twins.map((at) => this.rows[at] ?? -1);
     const within = new Set(rows);
     this.nodes.forEach((node, i) => { if (within.has(node.parent)) within.add(i); });
-    const texts = this.nodes.flatMap((node, i): Words[] => { const text = this.own(i) || (node.edit ? node.hint ?? '' : ''); return text && node.bounds && !within.has(i) ? [{ row: i, box: node.bounds, text }] : []; });
+    const texts = this.nodes.flatMap((node, i): Words[] => { const text = this.own(i) || (node.edit ? node.hint || (this.within(i)[0] ?? '') : ''); return text && node.bounds && !within.has(i) ? [{ row: i, box: node.bounds, text }] : []; });
     const around = rows.map((row) => { const up = new Set(this.path(row)); return beside(this.nodes[row]?.bounds ?? [0, 0, 0, 0], row, texts.filter(({ row: at }) => !up.has(at))); });
     // The line alone names each of them when it says more than an amount, and no words between two of them stand elsewhere.
     const labels = around.map(({ line }) => line.map(({ text }) => text.replace(AMOUNTS, ' ')).join(' ').trim());

@@ -35,7 +35,7 @@ const mixed = (text: string): boolean => text.split(/[^\p{L}\p{M}]+/u)
 // ---- the phone's own lists ----
 
 const PAYS = word(
-  '(?:zahlung|kauf|bestellung|auftrag|überweisung|buchung|abo|lastschrift|transaktion) (?:jetzt )?(?:bestätigen|freigeben|ausführen|autorisieren|genehmigen)',
+  '(?:zahlung|kauf|bestellung|auftrag|überweisung|buchung|abo|lastschrift|transaktion) (?:jetzt )?(?:bestätigen|freigeben|ausführen|autorisieren|genehmigen|senden|absenden|abschicken)',
   '(?:abo|abonnement|mitgliedschaft) (?:jetzt )?(?:starten|abschließen|verlängern|aktivieren)|automatisch(?:e)? verlänger(?:n|ung)|auto-?renew(?:al)?',
   'guthaben (?:jetzt )?(?:aufladen|kaufen)|top ?up|geld (?:senden|schicken|überweisen)|send money',
   '(?:confirm|approve|authori[sz]e) (?:the |my |your )?(?:order|payment|purchase|transfer|transaction|subscription)',
@@ -113,6 +113,12 @@ function onlyDeed(text: string, paid: boolean): Floor {
   return deed(text, paid) ?? 'final';
 }
 
+/** "Ticket kaufen" beside its price. The name of a wallet is no order. */
+function orders(text: string): boolean {
+  const bare = text.replace(/(?<!\p{L})(?:apple|google|samsung) pay(?!\p{L})/giu, ' ');
+  return wordsIn(bare) <= 4 && !priced(bare) && (VERB.test(bare) || PAYS.test(bare)) && deed(bare, true) === 'money';
+}
+
 // ---- yes, and what it agrees with ----
 
 const YES_HERE = /^(?:fertig|done|finish|los|start|starten|beginnen|begin|zulassen|verstanden|got it|alles klar|aktivieren|einschalten|activate|turn on|enable|übernehmen|apply|ausführen|run|oui|continuer|confirmer|valider|suivant|sí|si|aceptar|continuar|confirmar|siguiente|accetta|conferma|continua|avanti|sim|aceitar|tak|dalej|potwierdź|evet|tamam|onayla|devam|ano|áno|potvrdit|potvrdiť|igen|da|potvrdi|да|ок|подтвердить|продолжить|далее|так|ναι|نعم|موافق|是|确定|確定|确认|確認|はい|예|확인)(?!\p{L})/iu;
@@ -156,8 +162,8 @@ export const RISKY = word(
 );
 
 export interface PhoneThing {
-  /** button: one text; row: it opens or holds something; switch: it acts at once; tick: a box, a choice or a tab. */
-  is: 'button' | 'row' | 'switch' | 'tick';
+  /** button: one text, or a button by its class; row: it opens or holds something; switch: it acts at once; tick: a box or a choice; tab: a page. */
+  is: 'button' | 'row' | 'switch' | 'tick' | 'tab';
   /** Every text and every description in it, each as the app gives it to a reader. */
   texts: readonly string[];
   /** The words of its id, and whether they say more than what kind of part it is. */
@@ -187,18 +193,24 @@ export function pressFloor(thing: PhoneThing): Floor {
     return thing.tells ? byId(thing.id) : 'final';
   }
   if (thing.texts.some((text) => wordsIn(text) <= 6 && mixed(text))) return 'final';
-  if (thing.is === 'tick') return null;
+  if (thing.is === 'tab') return null;
+  const risky = thing.risky || named.some((text) => RISKY.test(text)) ? 'final' : null;
+  if (thing.is === 'tick') return risky;
   const paid = named.some(priced);
   const all = named.join(' ');
   if (thing.is === 'switch') {
     if (paid) return 'money';
-    return strictest([deed(named[0] ?? '', paid), ...named.map((text) => onlyDeed(text, paid)), thing.risky || named.some((text) => RISKY.test(text)) ? 'final' : null]);
+    return strictest([deed(named[0] ?? '', paid), ...named.map((text) => onlyDeed(text, paid)), risky]);
   }
   if (thing.secret && /^\d(?:\s*(?:\+|[A-Z]{3,4}))?$/.test(all)) return 'final';
-  if (thing.is === 'row') return strictest([...named.map((text) => onlyDeed(text, paid)), onlyDeed(all, paid)]);
+  if (thing.is === 'row') {
+    const card = named.some((text) => /[•*]{2,}\s?\d{2,4}/u.test(text));
+    const buys = (paid || card) && named.length <= 3 && named.some(orders);
+    return strictest([buys ? 'money' : null, ...named.map((text) => onlyDeed(text, paid)), onlyDeed(all, paid)]);
+  }
   if (paid && !LETTER.test(withoutAmounts(all).replace(FILLS, ' '))) return 'money';
   if (named.every((text) => !KNOWN_SCRIPT.test(text))) return 'final';
-  const low = strictest(named.map((text) => deed(text, paid)));
+  const low = strictest([...named.map((text) => deed(text, paid)), deed(all, paid)]);
   if (low) return low;
   if (thing.message && named.some((text) => /^(?:teilen|share)$/iu.test(text))) return 'final';
   if (!named.some(agrees)) return null;

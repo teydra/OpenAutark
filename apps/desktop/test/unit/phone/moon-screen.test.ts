@@ -65,6 +65,16 @@ test('a field tells its hint as name, an empty one is empty, a secret one never 
   assert.equal(readScreen(at).read.focus, 1);
 });
 
+test('a field whose label is drawn inside it is called by it, and a secret one is known by it', () => {
+  const inner = (text: string, more: Row = {}, at = 0): Row[] => [
+    { in: 0, cls: 'EditText', edit: true, bounds: [0, at, 1000, at + 100], ...more }, { in: 1, cls: 'TextView', text, bounds: [20, at, 400, at + 30] },
+  ];
+  assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('Company')])), ['<field Company empty>']);
+  assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('Phone (Mobile)', { text: '+1' })])), ['<field Phone (Mobile) "+1">']);
+  assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('CVV', { text: '123' })])), ['<field CVV filled, hidden>']);
+  // the words typed into it are its value, not its name
+  assert.deepEqual(shown(screen([{ cls: 'FrameLayout' }, ...inner('Anna', { text: 'Anna' })])), ['<field "Anna">']);
+});
 test('Enter: a search says so, another field names the buttons beside it, alone nobody can tell', () => {
   const enter = (rows: Row[]): unknown => readScreen(screen(rows)).read.items.find((item) => item.kind === 'field')?.enter;
   assert.deepEqual(enter([{ cls: 'EditText', edit: true, id: 'com.x:id/search_src_text', bounds: [0, 0, 900, 100] }]), { name: 'search src text', how: 'search' });

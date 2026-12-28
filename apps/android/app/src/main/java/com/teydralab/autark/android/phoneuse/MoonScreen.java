@@ -198,15 +198,15 @@ final class MoonScreen {
         boolean thing(int row, Shot now, int at) {
             if (!mark(rows, row).equals(mark(now.rows, at))) return false;
             String was = around(row), is = now.around(at);
-            // a clock that runs beside it is no other place, as long as nothing else like it stands beside such a one
-            return was.equals(is) || steady(was).equals(steady(is)) && alike(row, steady(was)) == 1 && now.alike(at, steady(is)) == 1;
+            // a clock that runs beside it is no other place, as long as it is the only one of its kind: a list of times moves on by a line
+            return was.equals(is) || steady(was).equals(steady(is)) && alike(row, null) == 1 && now.alike(at, null) == 1;
         }
 
-        /** So many things like this one have these words around them. */
+        /** So many things like this one have these words around them, or stand here at all (null). */
         private int alike(int row, String around) {
             String like = like(row);
             int out = 0;
-            for (int i = 0; i < rows.size(); i++) if (like.equals(like(i)) && around.equals(steady(around(i)))) out++;
+            for (int i = 0; i < rows.size(); i++) if (like.equals(like(i)) && (around == null || around.equals(steady(around(i))))) out++;
             return out;
         }
 
