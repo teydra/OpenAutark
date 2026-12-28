@@ -127,7 +127,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const scan = async (force = false) => {
     try {
       setReport(await rpc.call('accounts.detect', force ? { force: true } : undefined));
-      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted (a plan login is only offered: `found`)
+      accounts.value = await rpc.call('accounts.list'); // the local servers the scan adopted and the user's plans a new company starts with (another plan login is only offered: `found`)
       void loadModels(force);
     } catch { /* the rows still show; the tiles say what is missing */ } finally { setScanned(true); }
   };

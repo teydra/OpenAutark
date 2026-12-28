@@ -10,6 +10,8 @@
 // 22.12.2026 (2.1.164): the logins the person's other PCs offer this company stand there too (remote/plan-offers.ts). "Use" of
 // one is done by the PC that holds it; its row and login arrive like any plan of the company, and this waits for the row.
 // On My ID alone (remote/own-plans.ts) only the name comes; Use starts an ordinary sign-in in ModelSetup instead.
+// 28.12.2026: in a company whose first run is open, the logins its user runs in their other companies on this PC come without
+// that click (bring, user-plans.ts): they said it there, and a new company without plans made them sign in to each one again.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
 import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type NotMyPc, type ProviderId } from '../../shared/model/providers.ts';
@@ -58,6 +60,8 @@ export interface AdoptionDeps {
   demo?: boolean;
   /** The person's other PCs in this company, once the devices are there (remote/plan-offers.ts). */
   otherPcs?(): OtherPcs | undefined;
+  /** The homes (homeKey, defaultKey) of the plans a new company starts with (user-plans.ts); may throw while another company cannot be read. */
+  bring?(): ReadonlySet<string>;
   /** How long "Use" waits for the row of a plan another PC made (tests shorten it). */
   arriveMs?: number;
 }
@@ -122,7 +126,26 @@ export class Adoption {
    */
   async detect(force: boolean): Promise<DetectionReport> {
     const [report] = await Promise.all([this.scan(force), this.deps.demo ? undefined : this.deps.otherPcs?.()?.refresh()]);
+    this.bring(report);
     return this.view(report);
+  }
+
+  /** A new company starts with its user's plans: what "Use" does, for each login they run in another company here. One that fails stays an offer. */
+  private bring(report: DetectionReport): void {
+    const failed = (error: unknown): void => this.deps.log?.warn('a plan of the user was not brought', { error: String(error) });
+    try {
+      const homes = this.deps.bring?.();
+      if (!homes?.size) return;
+      for (const { offer, homes: at } of this.here(report)) {
+        const home = offer.declined ? undefined : at.find((key) => homes.has(key)); // the very home they use, not another copy of that login
+        if (home === undefined) continue;
+        const login = this.deps.shared().find((shared) => homeKey(shared.home) === home);
+        try {
+          if (login) this.takeShared(login);
+          else if (home === defaultKey(offer.provider)) this.takeDefault(offer.provider);
+        } catch (error) { failed(error); }
+      }
+    } catch (error) { failed(error); }
   }
 
   /** This PC's own offers, for the person's other PCs in this company: never one it only heard of, or whose login is no file here and so cannot travel. */
@@ -146,7 +169,7 @@ export class Adoption {
 
   /**
    * Creates 'detected' accounts for running local servers (idempotent), except dismissed ones – a plan login is only offered
-   * (`offers`), the person's word makes it an account. One check each (the monitor's queue): a detected login whose
+   * (`offers`), the person's word makes it an account (in a new company the one they gave in another: `bring`). One check each (the monitor's queue): a detected login whose
    * sign-in changed outside Workforce (signed out → needs_login), an 'error' account whose CLI is
    * installed again and an environment key that is set again; a key that is gone is 'needs_login'.
    */
