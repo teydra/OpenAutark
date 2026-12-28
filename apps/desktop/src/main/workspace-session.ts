@@ -3,15 +3,18 @@
 // and anything a frame of another site asks for are refused. Downloads go to <workspace>/downloads/personal
 // (main/workspace-downloads.ts) without a dialog – also those of pages an agent opened; the tab shows its last one
 // and 'reveal' shows it in its folder.
+// A passkey sign-in that fits several accounts is the one question (workspace-passkeys.ts).
 // 17.11.2026: the session speaks as plain Chrome (chromeUserAgent) – hCaptcha and others stall on Electron's tokens.
 // Owns: the session's user agent, permission and download handlers and the last download per tab. Never: imports electron's
-// values (the browser hands in `reveal`), reads page content or opens a downloaded file.
+// values (the browser hands in `reveal` and `ask`), reads page content or opens a downloaded file.
 
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DownloadItem, Event, Session, WebContents } from 'electron';
 import type { TabDownload } from '../shared/api/workspace-browser.ts';
 import { uniqueDownload } from './workspace-downloads.ts';
+import type { BoxSpec } from './box-in-window.ts';
+import { answerPasskeyAccounts } from './workspace-passkeys.ts';
 
 /** What a page's own site may use. */
 const ALLOWED: ReadonlySet<string> = new Set(['media', 'display-capture', 'notifications', 'fullscreen', 'clipboard-sanitized-write']);
@@ -56,14 +59,15 @@ export class WorkspaceSession {
   private readonly tabs: SessionTabs;
   private readonly show: (file: string) => void;
 
-  /** `reveal`: shows a file in its folder (electron's shell.showItemInFolder). */
-  constructor(session: Session, tabs: SessionTabs, options: { downloadsDir?: string; reveal(file: string): void }) {
+  /** `reveal`: shows a file in its folder (electron's shell.showItemInFolder); `ask`: shows a box, the index of its button. */
+  constructor(session: Session, tabs: SessionTabs, options: { downloadsDir?: string; reveal(file: string): void; ask(box: BoxSpec): Promise<number> }) {
     this.tabs = tabs;
     this.show = options.reveal;
     if (typeof session.getUserAgent === 'function' && typeof session.setUserAgent === 'function') session.setUserAgent(chromeUserAgent(session.getUserAgent()));
     session.setPermissionRequestHandler((contents, permission, callback, details) => callback(siteMay(permission, details.requestingUrl, contents.getURL())));
     session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => siteMay(permission, requestingOrigin, details.embeddingOrigin ?? contents?.getURL()));
     session.setDevicePermissionHandler(() => false);
+    answerPasskeyAccounts(session, options.ask);
     session.on('will-download', (event, item, contents) => this.download(event, item, contents, options.downloadsDir));
   }
 

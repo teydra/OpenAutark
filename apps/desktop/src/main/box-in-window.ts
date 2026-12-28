@@ -5,7 +5,7 @@
 // for a box that can show while the app is up (test/unit/main/box-in-window.test.ts guards all of src/main; only the
 // Windows-only broker-consent.ts keeps its native box). The Electron window itself: box-window.ts.
 
-/** One box: what Electron's message box takes, as plain text. The button at `defaultId` is on the right; Escape picks `cancelId`. */
+/** One box: what Electron's message box takes, as plain text. The button at `defaultId` is on the right and Enter picks it (-1: none); Escape picks `cancelId`. */
 export interface BoxSpec {
   message: string;
   detail: string;
@@ -14,6 +14,8 @@ export interface BoxSpec {
   cancelId: number;
   /** Buttons that stay out of the page (their index answers as cancelId). */
   hide?: readonly number[];
+  /** A choice between equals (accounts): the buttons one under the other. With defaultId -1 none is put forward. */
+  stacked?: true;
 }
 
 /** One OK button: a notice. */
@@ -33,6 +35,7 @@ export function boxPage(message: string, detail: string, actions = ''): string {
     + ':root{color-scheme:light dark}body{font:13px -apple-system,system-ui,sans-serif;margin:0;padding:20px 24px;line-height:1.4;background:Canvas;color:CanvasText;overflow-wrap:anywhere}'
     + 'h1{font-size:15px;margin:0 0 6px}p{margin:0 0 10px}.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}'
     + 'button{font:inherit;padding:4px 14px;border-radius:6px}button.main{background:#0a64d8;color:#fff;border:1px solid #0a64d8}'
+    + '.stacked{flex-direction:column}.stacked button{padding:7px 14px;text-align:left}'
     + `</style></head><body><h1>${escapeHtml(message)}</h1>${paragraphs}${actions}</body></html>`;
 }
 
@@ -43,14 +46,15 @@ export function specPage(box: BoxSpec): string {
   const button = (index: number) =>
     `<button${index === box.defaultId ? ' class="main" autofocus' : ''} onclick="location.href='${PICK_URL}${index}'">${escapeHtml(box.buttons[index]!)}</button>`;
   return boxPage(box.message, box.detail,
-    `<div class="buttons">${shown.map(button).join('')}</div>`
+    `<div class="buttons${box.stacked ? ' stacked' : ''}">${shown.map(button).join('')}</div>`
     + `<script>addEventListener('keydown',e=>{if(e.key==='Escape')location.href='${PICK_URL}${box.cancelId}'})</script>`);
 }
 
-/** A window height for the box's text (content size; the window never scrolls). */
+/** A window height for the box's text and stacked buttons (content size; only a long list of those scrolls). */
 export function boxHeight(box: BoxSpec): number {
   const lines = box.detail.split('\n\n').reduce((sum, paragraph) => sum + Math.ceil(paragraph.length / 62), 0);
-  return Math.min(520, 120 + 19 * lines + 10 * box.detail.split('\n\n').length);
+  const list = box.stacked ? 42 * (box.buttons.length - 1) : 0;
+  return Math.min(520, 120 + 19 * lines + 10 * box.detail.split('\n\n').length + list);
 }
 
 /** The part of an Electron BrowserWindow the page needs (tests pass a fake). */

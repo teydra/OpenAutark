@@ -20,7 +20,7 @@ test('the workspace session sets it once at start', () => {
     getUserAgent: () => ELECTRON, setUserAgent: (agent: string) => { set = agent; },
     setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, setDevicePermissionHandler() {}, on() {},
   };
-  new WorkspaceSession(session as never, { tabOf: () => undefined, changed() {} }, { reveal() {} });
+  new WorkspaceSession(session as never, { tabOf: () => undefined, changed() {} }, { reveal() {}, ask: async () => 0 });
   assert.doesNotMatch(set, /Electron|autark/i);
   assert.match(set, /Chrome\/157/);
 });
