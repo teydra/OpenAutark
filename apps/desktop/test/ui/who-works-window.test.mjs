@@ -261,10 +261,15 @@ test('Who is working: one place on the phone', { timeout: 420_000 }, async (t) =
   });
 
   await t.test('letters twice as large: names whole in height, the step still has room', async () => {
-    const { page, errors, shoot, entry, view } = await start(BUSY);
+    const runs = RUNS.map((one) => one.runId === 'p-3' ? { ...one, waiting: true } : one);
+    const { page, errors, shoot, entry, view } = await start({ ...BUSY, runs });
     await page.evaluate(() => document.documentElement.style.setProperty('--ui-text', '2'));
     await entry.tap();
     await view.waitFor();
+    const counts = block(view, 'Dev').locator('.who-fold .who-doing');
+    assert.equal(await counts.textContent(), '2 parts working · 1 waiting');
+    assert.ok(await counts.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), 'the whole part count fits');
+    await counts.scrollIntoViewIfNeeded();
     await shoot('large-letters-360');
     const bad = await view.evaluate((one) => [
       ...[...one.querySelectorAll('.who-name')].filter((el) => parseFloat(getComputedStyle(el).lineHeight) < parseFloat(getComputedStyle(el).fontSize)),

@@ -48,6 +48,7 @@ import { ROW_ROOM } from '../workspace/strip-slots.ts';
 import { RegionDialog } from '../workspace/RegionDialog.tsx'; // once for both surfaces (its ask is one signal)
 import { startFeedback } from '../feedback/feedback.ts';
 import { FeedbackPanel } from '../feedback/FeedbackPanel.tsx';
+import { JobFeed } from '../team/JobFeed.tsx';
 import { WhoWorksPanel } from '../team/WhoWorks.tsx';
 import { ColumnResize } from './ColumnResize.tsx';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
@@ -101,6 +102,7 @@ function Overlays() {
       <SignInSheet />
       <RegionDialog />
       <FeedbackPanel />
+      <JobFeed />
       <WhoWorksPanel />
       {!iosStoreTextOnly() && <><CallLayer /><IncomingCall /></>}
     </>

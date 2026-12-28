@@ -41,6 +41,7 @@ button.who-line:hover { background: var(--hover); }
 .who-now > .icon { flex: none; color: var(--muted); }
 .who-now > .who-bell { color: var(--warn); }
 .who-doing { flex: 1 1 7em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-fold .who-doing, .who-job .who-doing { white-space: normal; overflow-wrap: anywhere; } /* counts and job details, not the changing step */
 .who-since, .who-where { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .who-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-why { overflow-wrap: anywhere; }
@@ -57,4 +58,25 @@ button.who-line:hover { background: var(--hover); }
   .who-name { min-height: 28px; }
   .who-row > .stop-run { width: 44px; height: 44px; margin-right: -10px; }
   .who-under > .stop-run { min-height: 44px; }
+}
+
+/* The same output under a live job and under its result in Settings › Devices. */
+.who-fold[aria-expanded=true]:has(+ .who-under > .job-detail) .who-title { white-space: normal; overflow-wrap: anywhere; }
+.job-detail, .machine-jobs { min-width: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.job-detail pre { margin: 6px 0; padding: 8px; max-height: min(30vh, 220px); overflow: auto; border-radius: var(--r-sm); background: var(--hover); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-detail .link, .machine-jobs .link { display: flex; align-items: center; gap: 4px; min-height: 34px; text-align: left; }
+/* Keep the machine, its menu and its results together, even in a narrow Settings column. */
+#settings-cloud .device-row:has(+ .machine-jobs) { border-bottom: 0; padding-bottom: 0; }
+#settings-cloud .device-row:has(> .set-row-control > .device-more:only-child) { flex-wrap: nowrap; }
+#settings-cloud .set-row-control:has(> .device-more:only-child) { flex: none; }
+.machine-jobs { padding: 0 0 8px 16px; border-bottom: 1px solid var(--line); }
+.machine-jobs .job-detail { border-left: 2px solid var(--line); padding: 2px 0 4px 12px; }
+.job-detail .link { text-decoration: underline; text-underline-offset: 3px; }
+.machine-jobs > .link { display: inline-flex; margin-right: 16px; }
+.job-result { width: 100%; padding: 8px 0; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.job-result span { display: block; color: var(--secondary); font-weight: 400; }
+.job-result:hover, .machine-jobs .link:hover { background: var(--hover); border-radius: var(--r-sm); }
+.job-result[aria-expanded=true] { font-weight: 600; }
+@media (pointer: coarse) {
+  .job-detail .link, .machine-jobs .link { min-height: 44px; }
 }

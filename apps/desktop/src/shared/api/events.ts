@@ -68,6 +68,8 @@ export interface EventMap {
   'apps.changed': { id: string };
   /** 2.1.107: a cloud machine's record or one of its jobs changed – read them with cloud.list (topic 'system'; an id only). */
   'cloud.changed': { id: string };
+  /** A command changed state. No job data here: the person's view reads jobs.list over a secure link. */
+  'jobs.changed': Record<string, never>;
   /** A skill was saved or deleted (skills are plain SKILL.md folders); topic 'system' (owner). */
   'skills.changed': { name?: string };
   // org
