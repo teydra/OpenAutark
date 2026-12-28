@@ -55,7 +55,7 @@ const copilotMissing = (where: string) => `Install Copilot CLI on ${where}, then
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
  * until Use or sign-in. Not here keeps it out of this company. A declined one can still be used under My plans.
  */
-function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; add: (provider: 'claude' | 'codex') => void; onChanged: () => void }) {
+function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; where: string; add: (provider: 'claude' | 'codex') => void; onChanged: () => void }) {
   const { found } = props;
   const [pending, run] = useBusy();
   const { provider } = found;
@@ -65,7 +65,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; add: (provid
   if (found.providerSignIn && !signIn) return null;
   const busy = pending || Boolean(signIn && planTileBusy(planFlow.value, provider));
   const choice = canShare(provider);
-  const text = foundText(found, props.cli, choice);
+  const text = foundText(found, props.cli, choice, props.where);
   const name = PROVIDER_NAMES[provider] ?? provider;
   const use = (everyone = false) => void run(async () => {
     await rpc.call('accounts.useFound', { key: found.key, ...(everyone ? { everyone } : {}) });
@@ -206,7 +206,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const status = flow.view?.text ?? note ?? '';
 
   const found = report?.found ?? [];
-  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} add={add} onChanged={() => void scan()} />;
+  const foundRow = (entry: FoundLogin) => <FoundRow key={entry.key} found={entry} cli={cliOf(entry.provider)} where={place.where} add={add} onChanged={() => void scan()} />;
   // My plans: each plan login with its linked keys, a found login the person said no to (it can still be used later),
   // and the scan's exceptions – a login the person removed (Add again) or a sign-in it could not tell (Check again)
   // 8-L7: the plans that run now stand first – their provider before the others, the running login first within it

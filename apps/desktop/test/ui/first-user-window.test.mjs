@@ -221,7 +221,7 @@ test('the first start asks for the user, then shows the menu without a company',
     await alone('the menu');
     // "No company yet" only once the look on the person's other devices has ended, which takes 6 seconds.
     for (const words of ['Alex Berger', 'No company yet']) await page.locator('.home-menu').getByText(words, { exact: true }).waitFor({ timeout: 15_000 });
-    for (const label of [/New company/, /Connect to an existing company/, /Import a company/, /Settings/]) assert.equal(await item(label).count(), 1, `${label} stands there once`);
+    for (const label of [/New company/, /Connect to an existing company/, /Settings/]) assert.equal(await item(label).count(), 1, `${label} stands there once`);
     assert.equal(await page.locator('.home-menu').evaluate((one) => getComputedStyle(one).overflowX), 'clip', 'the line under the user bar ends at the menu’s edge');
     await shoot('3-menu');
     await page.keyboard.press('Escape');

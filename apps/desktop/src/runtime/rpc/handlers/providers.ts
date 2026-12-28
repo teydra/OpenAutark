@@ -7,8 +7,7 @@
 // (global), which the phone mirrors and works in, so the provider's callback lands on this PC. Catalog refreshes stay
 // owner-only; phones with 'chat' read usage and models; 'manage' sets policies and previews routing – except the global cost mode and default model
 // (Settings.routing.costMode and the Work use routing.work), which only the owner sets.
-// accounts.useReset (a Codex reset, after the person confirmed) and accounts.test (an API endpoint's or a
-// local server's models before adding it; the key is used for that call only) are owner only.
+// accounts.useReset (a Codex reset, after the person confirmed) and accounts.test (an API endpoint's or a local server's models before adding it; key for that call only) are owner only.
 // accounts.add and accounts.test take `apiKey` typed or as a handle secret://<id> of the catalog (accounts/connect.ts).
 // models.uses (read-only, like accounts.*: the owner and the owner's phone with 'settings' on a secure transport): what
 // each model use resolves to right now (models/uses.ts).
@@ -27,9 +26,8 @@
 // never becomes that yes, in Trust AI neither.
 // 22.12.2026 (3.1.44): `credits: true` takes a key out of the lock on paid use (accounts/paid-lock.ts). While paid use is off that is the
 // person's alone, in Trust AI mode too; the refusal names the switch and what an agent can prepare. Taking the mark off, and paid use on: as before.
-// Never: business logic, and never echoes or logs API keys –
-// `accounts.add` hands the key straight to the account service, which stores it encrypted (an
-// environment key arrives as its variable's name only).
+// Never: business logic, and never echoes or logs API keys – `accounts.add` hands the key straight to the account service, which stores it encrypted
+// (an environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { keyWaits } from '../../../shared/model/charge.ts';

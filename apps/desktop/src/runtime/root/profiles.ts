@@ -10,11 +10,10 @@ import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
 import { readHome, writeHome } from '../../host/user-home.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
-import { isPairText } from '../../shared/company/index.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
-import { checkProfile as check, createLocalUser, linkReservation, oneLocalUser, profileCard as profile, registerLink, severalUsers, usersApart, withLocalUser } from './local-users.ts';
+import { checkProfile as check, createLocalUser, linkReservation, oneLocalUser, openLocalUser, profileCard as profile, registerLink, severalUsers, usersApart, withLocalUser } from './local-users.ts';
 import { bind, bindingFile, bound, LEGACY, nameOf, owners, profileFile, readJson, startPerson, used, type App, type Bound } from './person.ts';
 import { renameRetrying, writeAtomic } from './text-doc.ts';
 
@@ -180,6 +179,8 @@ export function createForProfile(app: App, entries: CompanyEntry[], input: Profi
   const start = { company, start: input.start, code: input.code };
   const own = input.own ? ownUser(app) : undefined;
   if (own) return ready(publish(dir, own, start));
+  // a user without a company yet: no entry to take them from, their registration is
+  if (input.profileId && !input.own && usersApart.on && !entries.some(({ profile }) => profile?.id === input.profileId)) return reserveLocalCompany(app, input.profileId, start);
   if (input.profileId && !(input.own && severalUsers(app) && !oneLocalUser(app, LEGACY, input.profileId))) {
     return createForPicked(app, chosen(app, entries, input.profileId), start);
   }
@@ -290,17 +291,6 @@ function ready({ id, handed }: Published): string {
   return id;
 }
 
-/** A new company in a selected user's local home. No creation by name, implicit owner or Connect here. */
-export function createForLocalUser(app: App, input: { profileId: string; company: string }): string {
-  if (!input || typeof input.profileId !== 'string' || !input.profileId || typeof input.company !== 'string'
-    || Object.keys(input).some((key) => key !== 'profileId' && key !== 'company')) {
-    throw new WorkforceError('bad_request', 'Choose a profile and name the new company.');
-  }
-  const { profileId, company: name } = input;
-  const { company } = destination(app, { company: name });
-  return reserveLocalCompany(app, profileId, { company });
-}
-
 /** A company this user asked for from a phone (remote/asked-company.ts). `found` is asked where one runtime at a time makes a
  * company, so the same ask never makes two; `note` writes into the folder before anybody can see it. */
 export function createAsked(app: App, { person, company: name, found, note }: { person: string; company: string; found(): string | undefined; note(stage: string): void }): string {
@@ -308,18 +298,8 @@ export function createAsked(app: App, { person, company: name, found, note }: { 
   return withLocalUser(app, person, (owner) => found() ?? publish(dir, owner, { company, reserve: note }).id);
 }
 
-/** The same temporary handoff as ordinary Connect. The chosen profile owns the local folder,
- * not membership: the new window must still ask and be accepted. */
-export function joinForLocalUser(app: App, input: { profileId: string; start: 'join'; code: string }): string {
-  if (!input || typeof input.profileId !== 'string' || !input.profileId || input.start !== 'join'
-    || !isPairText(input.code)
-    || Object.keys(input).some((key) => key !== 'profileId' && key !== 'start' && key !== 'code')) {
-    throw new WorkforceError('bad_request', 'Choose a profile and enter a code.');
-  }
-  return reserveLocalCompany(app, input.profileId, { start: 'join', code: input.code });
-}
-
-function reserveLocalCompany(app: App, profileId: string, start: Start): string {
+/** A new folder of a listed user: a company, a join, or their home (`start`). Never by a name or for an implicit owner. */
+export function reserveLocalCompany(app: App, profileId: string, start: Start): string {
   let handed = true;
   const id = withLocalUser(app, profileId, (person) => {
     const made = publish(app.companies!.dir, person, start);
@@ -329,15 +309,23 @@ function reserveLocalCompany(app: App, profileId: string, start: Start): string 
   return ready({ id, handed });
 }
 
+/** The folder a listed user's window opens in: their home, else a company of theirs, else a home made now. */
+export function homeFor(app: App, profileId: string): string | null {
+  const { companies } = openLocalUser(app, profileId);
+  const ready = companies.filter((entry) => !entry.loading);
+  const entry = ready.find(({ home }) => home) ?? ready[0];
+  return entry ? entry.id : reserveLocalCompany(app, profileId, { reserve: (stage) => writeHome(stage, { user: profileId }) });
+}
+
 /** Publish a new, empty home with a fresh draft reservation. Neither the active profile nor a name is a fallback. */
-export function linkHome(app: App, setup: boolean): string {
+export function linkHome(app: App, begin: 'new' | 'connect', setup = false): string {
   if (!app.companies || !usersApart.on) throw new WorkforceError('unavailable', NO_RECORD);
   const { dir } = app.companies;
   if (!hasOwners(dir)) owners(app, () => {});
   return owners(app, () => {
     const user = registerLink(app);
     return publish(dir, { id: user, storeId: user }, {
-      reserve: stage => writeHome(stage, { user, begin: 'connect', ...(setup ? { setup: true } : {}) }),
+      reserve: stage => writeHome(stage, { user, begin, ...(setup && begin === 'connect' ? { setup: true } : {}) }),
     }).id;
   });
 }

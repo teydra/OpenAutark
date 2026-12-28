@@ -119,9 +119,10 @@ the workspace of every company but the first is `<data>/workspace`, and `AUTARK_
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
 `folderOf`), so two companies of the same name are told apart. The profile menu (`ui/shell/ProfileMenu.tsx`, desktop)
-lists the companies (the label from the profile's company or name, under it only the person's name; two of the same name
-get no folder or number, their logos tell them apart); its plus offers "New company", "Connect to an existing company" and
-"Import a company"; `companies.open` (host op `company.open`) starts the target
+lists this PC's users, each with their companies under their name (`user-groups.ts`; the label from the profile's company or
+name; two of the same name get no folder or number, their logos tell them apart), also a user without a company; its plus
+(`AddMenu.tsx`) offers "New company" (the form asks for whom), "New user", "Connect my other device" (My ID), "Connect to an
+existing company" and "Import a company"; a user's own window opens through `profiles.open`, `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
 first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
 `ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
@@ -3624,7 +3625,7 @@ area). On the phone, files open with the system app.
   helper the line shows the run's step as before. Another PC's runs get none from here.
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
   the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`, one menu for PC and phone: the user bar with
-  picture, name and gear, the plus for another company, the companies, Settings – §3; the gear shows `AccountView.tsx` in
+  picture, name and gear, the plus for anything new, the users with their companies, Settings – §3; the gear shows `AccountView.tsx` in
   their place: change picture and name, the own devices), plan quotas, update. Command palette: Ctrl/Cmd+K.
 * **Team** (`ui/team`): the Team page's second line per agent is its role and "· N reports" (`model.ts`
   `structureLine`; the sidebar and the phone's Team tab keep the live line); people who never joined sit in the
