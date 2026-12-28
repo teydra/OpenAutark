@@ -1,4 +1,4 @@
-// "What should turn your speech into text?" – shows where a tap on the mic finds nothing that hears (settings/hear-choice.ts): one press
+// "Turn speech into text" – shows where a tap on the mic finds nothing that hears (settings/hear-choice.ts): one press
 // downloads the speech model that fits this PC and starts the dictation from here, one lets Claude Code listen (settings/claude-yes.ts), one
 // opens the settings. Where what was chosen did not hear, it says why. It closes with its chat.
 // Owns: this panel's words and buttons. Never: when it is asked, the download itself or the microphone.
@@ -29,7 +29,7 @@ export function HearChoice() {
   const { busy, error } = hearPull.value;
   const download = downloadChoice(localModels.value, blockedNote('voice.pullLocal'), busy, hearPulling(speechPulls.value));
   return (
-    <Dialog open onClose={closeHearAsk} title="What should turn your speech into text?">
+    <Dialog open onClose={closeHearAsk} title="Turn speech into text">
       <p class="dialog-text">{ready ? ask.moon ? 'Ready. Moonwalk can hear you now.' : 'Ready. You can dictate now.' : ask.why ?? 'Nothing is set up for it yet.'}</p>
       <div class="first-run-choices">
         {ready

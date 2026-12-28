@@ -51,6 +51,7 @@
 /* B-085 the choice card (onboarding/ChoiceCard.tsx): two big buttons, the first with the strong border; "Watch how it works" sits in
    the action row as the quiet link (.first-run-link) */
 .first-run-choices { display: flex; flex-direction: column; gap: 12px; }
+.dialog-text + .first-run-choices { margin-top: 14px; }
 .first-run-choice {
   display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 76px; padding: 14px 16px; border: 1px solid var(--line);
   border-radius: var(--r-md); background: var(--surface); color: var(--text); text-align: left; cursor: pointer;
