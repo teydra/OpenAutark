@@ -46,6 +46,14 @@ export function removedChatMark(wire: Wire, feed: Feed): string {
   return line && removedChat(line) ? line.h : '';
 }
 
+/** What tells one task or chat from another under its number. */
+type Thing = Pick<Wire, 'chatRef' | 'chatCreatedAt' | 'roomTaskAt'>;
+
+/** A reference derived at an upgrade can differ from PC to PC for one chat, which then began at the same time; two minted
+ * when a chat was made never name the same one. */
+const sameChat = (a: Thing, b: Thing): boolean => (Boolean(a.chatRef) && a.chatRef === b.chatRef)
+  || (Number.isSafeInteger(a.chatCreatedAt) && a.chatCreatedAt === b.chatCreatedAt && !(a.chatRef?.startsWith('c_') && b.chatRef?.startsWith('c_')));
+
 /** kv sync.room: only while the room is here without its task. Its immutable reference, not the
  * number, carries the task's beginning across pages and restarts. Feed.watch also keeps it on
  * deleting a task first and transfers it to the removal mark when the room goes. */
@@ -81,7 +89,7 @@ export function laterOne(db: Db, { k, id, s: row, roomTaskAt }: Wire, line: Entr
   if ((k !== 'tasks' && k !== 'conversations') || !row || !line.gone || !isStamp(id)) return false;
   const named = removedChat(line);
   if (named && k === 'tasks' && named.roomTaskAt === row.created_at) return false;
-  if (named && k !== 'tasks' && (row.chat_ref ? named.chatRef === row.chat_ref : named.chatCreatedAt === row.created_at)) return false;
+  if (named && k !== 'tasks' && sameChat(named, { chatRef: typeof row.chat_ref === 'string' ? row.chat_ref : undefined, chatCreatedAt: Number(row.created_at) })) return false;
   if (named && k !== 'tasks' && Number.isSafeInteger(roomTaskAt) && named.roomTaskAt === roomTaskAt) return false;
   // Another CEO's PC does not say when a room's task began, and the room itself can be opened long after that: with the
   // task unknown here too, only the versions decide.
