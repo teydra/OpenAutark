@@ -129,7 +129,7 @@ export class OwnEvents {
     const code = isOwnCode(scope);
     const reader = agentId ?? (code ? '' : undefined); // whom a private phone call is kept from
     if (reader !== undefined && this.ofCall(reader, topic, event, data)) return true;
-    if (reader !== undefined && event === 'moonwalk.state') return true; // the person's own order and its answer, as with the call of that name
+    if (reader !== undefined && (event === 'moonwalk.state' || event === 'moonwalk.marks')) return true; // the person's own order and its answer, as with the call of that name
     // A notice carries a line's words: an agent hears none of a restricted meeting it is no member of.
     if (!inChat && !TELLS.has(event) && !((agentId || code) && event === 'notify')) return false;
     if (!agentId && !showsPerson(scope)) return false;

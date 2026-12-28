@@ -1,12 +1,12 @@
 // The person's own Moonwalk job on the phone in their hand: they say in Autark's app what to do, Autark steps aside, and
 // Moonwalk works the phone's apps while the bubble shows its step. ✕ there or Stop in Autark ends it, Pause gives the phone back.
 // What is wrong before it runs (no words, no account, phone use off) goes to the caller while Autark is still in front.
-// Owns: that start, and how the answer reaches the phone: the bubble's last line and one notice.
+// Owns: that start, and how the answer reaches the phone: one notice. The bubble leaves for it, both stand at the top of the screen.
 // Never: works the screen itself (moon-work.ts), or takes another phone than the one that asked.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { moonwalkLimits, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
+import { moonwalkLimits, withInstructions, type MoonwalkEnd, type MoonwalkEndKind } from '../../shared/model/moonwalk.ts';
 import { moonLiveOf, type MoonHandle } from '../browser/moon-live.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { MoonLineOptions } from '../moonwalk/ask.ts';
@@ -76,9 +76,8 @@ async function onPhone(services: RuntimeServices, screen: Screen, job: string, i
   if (OWN_APP.test(readScreen(first?.screen)?.pkg ?? '')) await phone.key(id, 'home', step);
   const yours = (): string | undefined => (hand.paused && !signal.aborted ? YOURS : undefined);
   const worked = await workPhoneMoon(services, {
-    job, phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
-    limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step,
-    last: (done) => endOf(services, done, yours()).text,
+    job: withInstructions(job, services.settings.get().moonwalk), phone, serial: id, step, signal, payer: HUMAN_ID, ref: `moonwalk:${live.id}`,
+    limits: moonwalkLimits(services.settings.get().moonwalk), onStep: live.step, last: () => '',
   }, options);
   return endOf(services, worked, yours());
 }

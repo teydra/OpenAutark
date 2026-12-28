@@ -7,6 +7,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { moonLiveOf } from '../../browser/moon-live.ts';
 import { startPersonMoon } from '../../browser/moon-person.ts';
+import { moonMarksOf } from '../../moonwalk/marks.ts';
 import { startPhoneMoon } from '../../phone/moon-person.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { input, onlyKeys, optBool, optId, optText, text } from '../params.ts';
@@ -63,6 +64,50 @@ export function register(table: HandlerTable): void {
     const live = moonLiveOf(ctx.services);
     live.stop(optId(o, 'id'));
     return live.state();
+  });
+
+  table.add('moonwalk.go', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'The person looked at what a Moonwalk job is about to send or delete: it goes on at once.',
+    properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false,
+  } }, (params, ctx) => {
+    personsTabs(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id']);
+    const live = moonLiveOf(ctx.services);
+    live.go(text(o, 'id', { max: 128 }));
+    return live.state();
+  });
+
+  table.add('moonwalk.say', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'Words the person adds to a running Moonwalk job that takes them (`hears`).',
+    properties: { id: { type: 'string', maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: 4000 } }, required: ['id', 'text'], additionalProperties: false,
+  } }, (params, ctx) => {
+    personsTabs(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id', 'text']);
+    const live = moonLiveOf(ctx.services);
+    if (!live.say(text(o, 'id', { max: 128 }), text(o, 'text', { max: 4000, multiline: true }))) throw new WorkforceError('conflict', 'This job is over or takes no more words.');
+    return live.state();
+  });
+
+  table.add('moonwalk.marks', { agent: 'person', secure: true, params: {
+    ...NONE, description: 'What Moonwalk writes and draws over this PC\'s screen right now.',
+  } }, (_params, ctx) => {
+    personsTabs(ctx);
+    return moonMarksOf(ctx.services).state();
+  });
+
+  table.add('moonwalk.unmark', { agent: 'person', secure: true, params: {
+    type: 'object', description: 'Takes one text, circle or arrow of Moonwalk off this PC\'s screen; without an id all of them.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 } }, additionalProperties: false,
+  } }, (params, ctx) => {
+    personsTabs(ctx);
+    const o = input(params ?? {});
+    onlyKeys(o, ['id']);
+    const id = optId(o, 'id');
+    const marks = moonMarksOf(ctx.services);
+    marks.clear(id ? { id } : {});
+    return marks.state();
   });
 
   table.add('moonwalk.clear', { agent: 'person', secure: true, params: {

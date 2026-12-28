@@ -76,7 +76,7 @@ async function rig({ worker = ['u "Mail"', ANSWER], refuses, use = 'on', commOnl
   };
 }
 
-test('Autark steps aside, Moonwalk works the phone, and the answer stands in the list, the bubble and one notice of this phone', async () => {
+test('Autark steps aside, Moonwalk works the phone, and the answer stands in the list and one notice of this phone', async () => {
   const r = await rig({ worker: ['u "Mail"', ANSWER] });
   const done = r.start(`  ${JOB} `);
   const [running] = r.live.state().jobs;
@@ -87,7 +87,7 @@ test('Autark steps aside, Moonwalk works the phone, and the answer stands in the
   assert.deepEqual(r.driver.opened, ['Mail']);
   const end = r.end()!;
   assert.deepEqual([end.kind, end.text, end.quote, end.yours], ['answer', 'Yes, Anna asks about lunch. [masked]', '[Anna Berger] | Lunch at noon?', undefined]);
-  assert.equal(r.lines.at(-1), 'Moonwalk: Yes, Anna asks about lunch. [masked]');
+  assert.ok(!r.lines.some((line) => /Anna|is using this phone/.test(line)), 'the bubble leaves for the notice: both stand at the top of the screen');
   assert.deepEqual(r.notices(), [{
     kind: 'done', title: 'Moonwalk is done', body: 'Yes, Anna asks about lunch. [masked]', route: '#/chats', tag: 'moonwalk', to: 'phone', onlyDevice: MINE.id,
   }]);
