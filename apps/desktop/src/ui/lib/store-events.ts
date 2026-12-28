@@ -5,7 +5,7 @@
 // Owns: event → signal mapping, the chat list's `chat:<id>` topics, the one start notice (RC1), when a toast is
 // seen already (its chat or the Tasks page open), the For-you clock's timing (F04); the calendar's events are applied
 // by lib/day-store.ts (wireDay, called here). Who works arrives through lib/follow-work.ts, from an older PC via agent.activity –
-// each running run with its chats and step – into `activity`, the one source for the live bar, the chat list, Team, tasks and the work stop
+// each running run with its chats and step – into `activity`, the one source for the work view, the chat list, Team, tasks and the work stop
 // (F10: with the runs of the person's other PCs, each with its deviceId); never with a chat's summary. F25: a start notice
 // saying an update did not install stays until Dismiss or until its PC says something else (showStart).
 // phone-local 02.12.2026: inside a phone app (lib/local-store.ts) a chat, a line, a task and an agent are its local store's – their

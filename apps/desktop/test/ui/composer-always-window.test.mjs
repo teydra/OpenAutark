@@ -1,6 +1,6 @@
 // Electron window check (25.11.2026, owner 24.11. #228: "die Eingabezeile ist nicht richtig immer da, wenn die Agenten
 // arbeiten") with the demo engine in an isolated profile. Three agents work on hanging tasks ([[hang:bash]]):
-//   * in the chat, with the live bar's lines open, at 1280×820, 900×560 and 640×480 the composer's field is on screen
+//   * in the chat, with the work view's jobs open, at 1280×820, 900×560 and 640×480 the composer's field is on screen
 //     (inside the window), enabled and writable; a line sent then is delivered (it stands in the list);
 //   * in the task's chat (04.12.2026: the normal chat – its composer), the same at 900×560 and 640×480;
 //   * no renderer errors.
@@ -64,7 +64,7 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
   await rpc.call('tasks.create', { conversationId: chat.id, title: 'Draft the post [[hang:bash]]', to: quill.id });
   await rpc.call('tasks.create', { conversationId: chat.id, title: 'Research the market [[hang:bash]]', to: sage.id });
   await working;
-  await page.waitForFunction(() => document.querySelectorAll('.live-bar .live-bar-line').length === 3, undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => document.querySelectorAll('.work-view .work-tap').length === 3, undefined, { timeout: 20_000 });
 
   /** The field of the visible composer: inside the window, enabled, and the Send button can take a line. */
   const onScreen = async (where) => {
@@ -79,14 +79,14 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
     assert.equal(state.disabled, false, `${where}: the field is writable`);
   };
 
-  // --- the chat: live bar closed and open, three window sizes
+  // --- the chat: work view closed and open, three window sizes
   for (const [w, h] of [[1280, 820], [900, 560], [640, 480]]) {
     await size(w, h);
     await page.waitForTimeout(300);
     await onScreen(`chat ${w}×${h}`);
-    if (!(await page.locator('.live-bar-more').count())) await page.locator('.chat-header .chat-live').click();
-    await page.waitForFunction(() => document.querySelectorAll('.live-bar .live-bar-more').length === 3, undefined, { timeout: 10_000 });
-    await onScreen(`chat ${w}×${h}, live bar open`);
+    if (!(await page.locator('.work-more').count())) await page.locator('.chat-header .chat-live').click();
+    await page.waitForFunction(() => document.querySelectorAll('.work-view .work-more').length === 3, undefined, { timeout: 10_000 });
+    await onScreen(`chat ${w}×${h}, work view open`);
     await shot(`composer-always-chat-${w}`);
   }
   await size(900, 560);
@@ -100,7 +100,7 @@ test('the composer stays on screen, enabled and sending while agents work (chat 
   await onScreen('chat after a send');
 
   // --- the task's chat (04.12.2026: a task opens as the normal chat – the same composer)
-  await page.locator('.live-bar .live-bar-task', { hasText: task.title }).first().click();
+  await page.locator('.work-view .work-way.task', { hasText: task.title }).first().click();
   await page.locator('.main-slot .chat-view .chat-title', { hasText: task.title }).waitFor({ timeout: 15_000 });
   for (const [w, h] of [[900, 560], [640, 480]]) {
     await size(w, h);

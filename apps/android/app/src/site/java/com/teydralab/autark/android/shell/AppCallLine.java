@@ -190,8 +190,8 @@ public final class AppCallLine {
         return policy.getMethod(up ? "createAudioTrackSource" : "createAudioRecordSink", mix).invoke(made, built);
     }
 
-    // app_process starts with no Application: stand in as the shell package, under the shell's own user id.
-    private static Context shellContext() throws Exception {
+    // app_process starts with no Application: stand in as the shell package, under the shell's own user id (also for SimCallLine).
+    static Context shellContext() throws Exception {
         Class<?> threads = Class.forName("android.app.ActivityThread");
         Object thread;
         try {

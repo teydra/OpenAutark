@@ -103,8 +103,11 @@ export function foldStands(rows: readonly ChatJob[], folded: readonly ChatJob[],
   return rows.length > 0 || folded.some((job) => job.state === 'paused' && now - (job.task?.waitingOn?.since ?? 0) < PAUSED_SHOWN_MS);
 }
 
-/** The fold's line: "3 more: 2 waiting, 1 paused"; alone, without the "more" ('' when nothing folds). */
+/** The fold's line: one job by its name ("Also paused: Order the banners"), several counted ("3 more: 2 waiting, 1 paused"); alone, without
+ *  the "also" and the "more" ('' when nothing folds). */
 export function foldText(folded: readonly ChatJob[], alone = false): string {
+  const title = folded.length === 1 ? folded[0].task?.title : undefined;
+  if (title) return alone ? `${folded[0].state[0].toUpperCase()}${folded[0].state.slice(1)}: ${title}` : `Also ${folded[0].state}: ${title}`;
   const parts = (['waiting', 'paused', 'open'] as const)
     .map((state) => ({ state, count: folded.filter((job) => job.state === state).length }))
     .filter((part) => part.count > 0)

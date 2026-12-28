@@ -1,6 +1,6 @@
 // Feedback 16.11.2026 (F20, owner; Mika's UX pass): one agent's own Stop – icon and the word, so it reads without
 // hover and on touch. While runs.cancel goes out and until the run's row goes it says "Stopping…"; a failure says
-// why in a toast and offers Stop again. Used at the end of each line of the chat's live bar (F21, LiveBar.tsx – a run
+// why in a toast and offers Stop again. Used at each job of the chat's work view (F21, WorkRow.tsx – a run
 // on another of the person's PCs too: runs.cancel forwards it) and on an agent's Work card (team/WorkNow.tsx).
 // 20.11.2026 (2F66178A): in a chat's line it names that line's agent and chat too, so the runtime stops what the line
 // shows even when its run id is a moment behind (rpc/handlers/org.ts stopShown). A Stop that went through while its line

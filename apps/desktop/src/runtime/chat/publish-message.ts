@@ -1,6 +1,6 @@
 // A run's answer reaching the chat (B-047 D4), split from chat/service.ts (B-050, to make room there): posted at the
 // end of the chat as a plain message carrying its runId (13.11.2026: a run is no row in the history – who works shows in
-// the chat's live bar, chat/live.ts). `state` 'failed' or 'stopped' marks a run that ended so (its error in meta.error).
+// the chat's work view, chat/live.ts). `state` 'failed' or 'stopped' marks a run that ended so (its error in meta.error).
 // A quiet answer stays quiet unless it @mentions the person (the owner or a person of the organisation, a bridged
 // contact) – a colleague it mentions is still reached (chat/delivery.ts). B-050 K4: an answer the agent marked
 // [[important]] (agents/publishing.ts) carries priority 'important' – delivery's brake still applies to it. A quiet answer

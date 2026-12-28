@@ -3,6 +3,7 @@
 // open: a call whose end never comes is closed after 6 hours.
 // An answered call of a meeting with the owner's chosen agent can have that AI talk on it (ai-on-call.ts says so in the meeting; talk.ts carries the sound).
 // On an app the person switched on for an agent, that AI answers: first its voice and the line, then the phone's Answer button.
+// An ordinary phone call is answered and held by its helper on the phone: until that lets go, no notice of the phone's ends it.
 // Owns: the open calls (kv 'appcalls.open', one row per phone and key; no caller in it) and their lines. Never: carries a call's sound, or acts on a call without the person's tap or the agent they chose.
 
 import { randomBytes } from 'node:crypto';
@@ -20,7 +21,7 @@ import { AiOnCall, APP_CALL_OPEN_MS, OPEN_CALLS_NS as NS, sayLine, NOT_ANSWERING
 import { announceCall, withdrawCall } from './notice.ts';
 import { HEARD_CALL_NS } from '../../knowledge/acl.ts';
 import { callHelper } from './helper.ts';
-import { appSound, callerMode, DIALERS, listCallers, sawApp, sawInstalled } from './rules.ts';
+import { appSound, callerMode, DIALERS, listCallers, ordinary, ruledBy, sawApp, sawInstalled } from './rules.ts';
 import type { AppCallTalk } from './talk.ts';
 
 export { APP_CALL_OPEN_MS };
@@ -56,6 +57,9 @@ export class AppCallMeetings {
       if (!open.can?.includes('hangup')) return false;
       await this.ask(id, open, 'hangup');
       return true;
+    }, (id) => {
+      const open = new KvRepo(s.db).get<OpenCall>(NS, id);
+      if (open?.ended) this.close(id, open, 'Call ended.');
     });
     // a restart or a hard end may have left a meeting saying the AI is on: set right soon, not with the next expiry
     this.recovered = !new KvRepo(s.db).list<OpenCall>(NS).length;
@@ -69,6 +73,11 @@ export class AppCallMeetings {
     this.expire();
     const kv = new KvRepo(this.s.db);
     const id = `${deviceId}/${report.key}`;
+    const held = ordinary(report.app) ? this.held(deviceId) : undefined;
+    if (held && (held.key !== id || held.value.call !== report.call || report.state === 'ended')) {
+      if (held.key === id && report.state === 'ended') kv.set(NS, id, { ...held.value, ended: true }, this.s.clock.now());
+      return { shown: true, meetingId: held.value.meetingId };
+    }
     let open = kv.get<OpenCall>(NS, id);
     if (open && open.personId !== personId) { // the phone changed hands
       this.close(id, open, 'Call ended.');
@@ -94,32 +103,42 @@ export class AppCallMeetings {
     if (open) {
       if (!standing(this.s, open.meetingId)) return { shown: false }; // the person removed it: never a second one
       if (report.state === 'active' && open.state === 'ringing') {
-        this.cancelRing(open);
-        kv.set(NS, id, { ...open, state: 'active', can: undefined }, this.s.clock.now());
-        this.showCan(open, []);
-        sayLine(this.s, open.meetingId, `Call answered on ${open.phone}.`);
+        this.isOn(id, open);
         const pressed = this.pressed.get(open.meetingId);
-        if (!pressed && open.helper?.alone) this.ai.takeBack({ ...open, state: 'active' }); // the owner was faster than their AI
+        if (!pressed && open.helper?.alone && !held) this.ai.takeBack({ ...open, state: 'active' }); // the owner was faster than their AI
         this.answered(id);
         this.learn(id);
         pressed?.();
       } else if (report.state === open.state && !open.can?.length) this.learn(id); // the phone says it again: buttons came
       return { shown: true, meetingId: open.meetingId };
     }
-    const helper = callHelper(this.s, personId, report.app);
-    let rule = sawApp(this.s, personId, report.app, report.label, helper);
+    const app = ruledBy(this.s, personId, report.app);
+    const helper = callHelper(this.s, personId, app);
+    let rule = sawApp(this.s, personId, app, report.label, helper);
     // Its agent is not there now: the call rings for the person.
     if (rule.mode === 'agent' && rule.agentId && !helper) rule = { ...rule, mode: rule.company ? 'company' : 'private' };
     if (rule.mode === 'off' || (rule.mode === 'agent' && !helper)) return { shown: false };
     if (report.state !== 'ringing' && !report.incoming) return { shown: false }; // the person's own outgoing call
     // A meeting name of the person's own hides the caller; named callers still need it to tell which word holds.
     if (report.caller === undefined && (!rule.title || listCallers(this.s, personId).length)) return { shown: false, wantsCaller: true };
-    const mode = callerMode(this.s, personId, report.app, rule.mode, report.caller, helper);
+    const mode = callerMode(this.s, personId, app, rule.mode, report.caller, helper);
     if (mode === 'off') return { shown: false };
     const asCaller = mode === rule.mode ? undefined : report.caller?.trim();
     const meetingId = this.start(personId, deviceId, id, report, { ...rule, mode }, mode === 'agent' && report.state === 'ringing' ? helper : undefined, asCaller);
     this.learn(id);
     return { shown: true, meetingId };
+  }
+
+  /** The ordinary call of this phone that the AI answered and is still on. */
+  private held(deviceId: string): { key: string; value: OpenCall } | undefined {
+    return new KvRepo(this.s.db).list<OpenCall>(NS).find(({ key, value }) => key.startsWith(`${deviceId}/`) && this.ai.holds(value));
+  }
+
+  private isOn(id: string, open: OpenCall): void {
+    this.cancelRing(open);
+    new KvRepo(this.s.db).set(NS, id, { ...open, state: 'active', can: undefined }, this.s.clock.now());
+    this.showCan(open, []);
+    sayLine(this.s, open.meetingId, `Call answered on ${open.phone}.`);
   }
 
   /** The person's tap in the meeting: the phone does it with the call's own notification, and reports what became of the call. */
@@ -141,12 +160,13 @@ export class AppCallMeetings {
     const kv = new KvRepo(this.s.db);
     for (const { key, value } of kv.list<OpenCall>(NS)) {
       if (value.personId !== personId || !value.helper || this.ai.allowed(key, value, value.helper.agentId)) continue;
-      this.ai.silence(value, value.state === 'ringing' ? NOT_ANSWERING : STOPPED);
+      this.ai.silence(value, value.state === 'ringing' ? NOT_ANSWERING : STOPPED, true); // their own word: the call is theirs
       this.ai.show(value, undefined);
       kv.set(NS, key, { ...value, helper: undefined }, this.s.clock.now());
       this.cancelRing(value);
       // Out of the meeting too, an archived one as well: a withdrawn agent reads no later line of this call.
       if (!value.helper.company && this.s.chats.get(value.meetingId)) this.s.chats.setMembers(value.meetingId, { remove: [value.helper.agentId] }, value.personId);
+      if (value.ended) this.close(key, value, 'Call ended.');
     }
   }
 
@@ -223,8 +243,9 @@ export class AppCallMeetings {
   /** The agent answers this ringing call, once: what is missing is said, and the call goes on ringing for the person. */
   private takeCall(id: string, open: OpenCall, helper: CallHelper): void {
     const label = this.s.chats.get(open.meetingId)?.settings.source?.label ?? 'this app';
-    const button = open.can?.includes('answer');
-    const heard = appSound(this.s, open.personId, helper.app) !== false;
+    const sim = ordinary(helper.app); // needs no button of the phone's
+    const button = sim || open.can?.includes('answer');
+    const heard = sim || appSound(this.s, open.personId, helper.app) !== false;
     const mine: OpenCall = { ...open, helper: { ...helper, notified: true, ...(button && heard ? { alone: true as const } : {}) } };
     new KvRepo(this.s.db).set(NS, id, mine, this.s.clock.now());
     if (!button || !heard) {
@@ -232,14 +253,28 @@ export class AppCallMeetings {
         : `Your AI does not answer this call: no sound of ${label} reaches Autark on this phone.`);
       return;
     }
-    void this.ai.letTalk(id, mine, () => this.pressAnswer(id, mine))
+    void this.ai.letTalk(id, mine, (go) => (sim ? this.answerSim(id, mine, go) : this.pressAnswer(id, mine)))
       .catch((error: unknown) => this.s.log.warn('the AI did not answer the call', { error: String(error) }));
+  }
+
+  /** The call as it is now, if the AI may still answer it. */
+  private ringing(id: string, asked: OpenCall): OpenCall | undefined {
+    const open = new KvRepo(this.s.db).get<OpenCall>(NS, id);
+    return open?.meetingId === asked.meetingId && open.state === 'ringing' && this.ai.may(id, open) ? open : undefined;
+  }
+
+  /** The helper answers and says when the caller is on: the phone's own report may come before that or after. */
+  private async answerSim(id: string, asked: OpenCall, go: () => Promise<void>): Promise<void> {
+    if (!this.ringing(id, asked)) throw new Error('it no longer rings');
+    await go();
+    const open = this.ringing(id, asked);
+    if (open) this.isOn(id, open);
   }
 
   /** Resolves when the phone reports the call as on. */
   private pressAnswer(id: string, asked: OpenCall): Promise<void> {
-    const open = new KvRepo(this.s.db).get<OpenCall>(NS, id);
-    if (open?.meetingId !== asked.meetingId || open.state !== 'ringing' || !this.ai.may(id, open)) return Promise.reject(new Error('it no longer rings'));
+    const open = this.ringing(id, asked);
+    if (!open) return Promise.reject(new Error('it no longer rings'));
     return new Promise<void>((resolve, reject) => {
       const done = (failed?: Error) => {
         this.timers.clear(timer);
@@ -274,7 +309,7 @@ export class AppCallMeetings {
   /** The call was picked up: the owner may tap now, and the agent that heard of the ring looks again. */
   private answered(id: string): void {
     const open = new KvRepo(this.s.db).get<OpenCall>(NS, id);
-    if (!open || !this.ai.talkable(id, open)) return;
+    if (!open || !this.ai.talkable(id, open) || this.ai.holds(open)) return;
     this.ai.show(open, 'ready');
     // also where the phone's answer to 'can' is still out, so the ring woke nobody
     const helper = open.helper!;
@@ -290,7 +325,9 @@ export class AppCallMeetings {
   here(deviceId: string, keys: readonly string[]): void {
     const shown = new Set(keys.map((key) => `${deviceId}/${key}`));
     for (const { key, value } of new KvRepo(this.s.db).list<OpenCall>(NS)) {
-      if (key.startsWith(`${deviceId}/`) && !shown.has(key)) this.close(key, value, 'Call ended.');
+      if (!key.startsWith(`${deviceId}/`) || shown.has(key)) continue;
+      if (this.ai.holds(value)) new KvRepo(this.s.db).set(NS, key, { ...value, ended: true }, this.s.clock.now());
+      else this.close(key, value, 'Call ended.');
     }
   }
 
@@ -318,7 +355,7 @@ export class AppCallMeetings {
     const ringing = report.state === 'ringing';
     const startedAt = s.clock.now();
     if (agentId && !company) new KvRepo(s.db).set(HEARD_CALL_NS, agentId, startedAt, startedAt);
-    new KvRepo(s.db).set(NS, id, { call: report.call, personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt, ...(agentId ? { helper: { agentId, app: report.app, ...(asCaller ? { as: asCaller } : {}), ...(company ? { company: true as const } : {}), ...(rule.agentId ? { answers: true as const } : {}) } } : {}) } satisfies OpenCall, startedAt);
+    new KvRepo(s.db).set(NS, id, { call: report.call, personId, meetingId: meeting.id, phone, state: ringing ? 'ringing' : 'active', startedAt, ...(agentId ? { helper: { agentId, app: rule.app, ...(asCaller ? { as: asCaller } : {}), ...(company ? { company: true as const } : {}), ...(rule.agentId ? { answers: true as const } : {}) } } : {}) } satisfies OpenCall, startedAt);
     sayLine(this.s, meeting.id, `${ringing ? 'Ringing' : 'Call in progress'} on ${phone}. The sound of this call stays on that phone${agentId ? ' unless your AI talks on it' : ''}.`);
     if (ringing) announceCall(s, personId, deviceId, rule.mode === 'agent'
       ? { id: meeting.id, title: 'Incoming call', body: 'The sound stays on your phone.' }

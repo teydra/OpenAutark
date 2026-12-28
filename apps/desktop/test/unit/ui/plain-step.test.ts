@@ -1,4 +1,4 @@
-// The live bar's line without a helper (28.12.2026): the kind of work in plain words, never a tool, file, path or command.
+// The work view's line without a helper (28.12.2026): the kind of work in plain words, never a tool, file, path or command.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

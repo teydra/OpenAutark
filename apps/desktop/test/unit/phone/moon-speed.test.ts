@@ -36,4 +36,9 @@ test('an app and the plan worker start together, but the worker hears nothing un
   assert.equal(cli.turns[0]?.session?.ref, 'warm1');
   assert.deepEqual(cli.ended, ['warm1']);
   assert.deepEqual(phone.asked, ['open']);
+  const steps = h.infos.filter(({ message }) => message === 'moonwalk step').map(({ data }) => data);
+  assert.equal(steps.length, 1, 'one line per answer');
+  const { on, ...numbers } = steps[0]!;
+  assert.equal(on, 'phone');
+  assert.ok(Object.values(numbers).every((value) => typeof value === 'number'), 'times and counts, never a word of the screen');
 });

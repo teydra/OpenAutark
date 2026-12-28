@@ -229,7 +229,7 @@
    "test/ui/side-driver-window.test.mjs": 12,
    "test/ui/company-room-window.test.mjs": 11,
    "test/ui/large-media-window.test.mjs": 11,
-   "test/ui/live-bar-window.test.mjs": 11,
+   "test/ui/work-view-window.test.mjs": 11,
    "test/ui/live-jobs-window.test.mjs": 75,
    "test/ui/team-profile-window.test.mjs": 11,
    "test/ui/composer-no-stop-window.test.mjs": 11,

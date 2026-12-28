@@ -1,11 +1,11 @@
 // b1 G3 (person: "dass du 19 Minuten den gleichen Kommand läuft" · "Oder ist es nur die Zeit, wie lange er arbeitet
-// insgesamt?"): the live bar says which time it shows – the whole run, and a step that runs long; a part's page says
+// insgesamt?"): a job's title says which time it shows – the whole run, and a step that runs long; a part's page says
 // when the part started and since when its current step runs; the runtime keeps when a step became the run's step.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runTimes, sinceText, timePieces } from '../../../src/ui/chat/live-text.ts';
+import { jobTime, runTimes, sinceText } from '../../../src/ui/chat/live-text.ts';
 import { readFileSync } from 'node:fs';
 import type { SplitView } from '../../../src/shared/model/splits.ts';
 import { laneRows, newestRows } from '../../../src/ui/splits/split-lanes.ts';
@@ -50,13 +50,11 @@ test('2.1.189: a step that waits says so with its own time, from its first secon
   assert.equal(partReason({ error: 'Its model was away.' }, clock), 'Its model was away.');
 });
 
-test('2.1.189: the time in pieces – what counts now, and what a narrow chat hides: the total, and a "waiting" the words say already', () => {
-  const pieces = (run: Parameters<typeof runTimes>[0], at: number, line: string) => timePieces(runTimes(run, at).text, line);
+test('the one time beside a job: how long it works; while it waits how long that is, and "waiting" only where the words do not say it', () => {
   const waits = { startedAt: T0, stepSince: T0 + 23 * MIN, waiting: true as const };
-  assert.deepEqual(pieces(waits, T0 + 40 * MIN, 'Waiting for the checks of the login fix'), { said: 'waiting ', now: '17 min', total: ' · 40 min total' });
-  assert.deepEqual(pieces(waits, T0 + 40 * MIN, '#2 Press · Waiting for tests'), { said: '', now: 'waiting 17 min', total: ' · 40 min total' }, "a part's title may leave no room for the word");
-  assert.deepEqual(pieces({ startedAt: T0, stepSince: T0 + 31 * MIN }, T0 + 40 * MIN, 'Waiting times.xlsx'), { said: '', now: 'this step 9 min', total: ' · 40 min total' });
-  assert.deepEqual(pieces({ startedAt: T0 }, T0 + 12 * MIN, 'Reading a file'), { said: '', now: '12 min total', total: '' }, 'a total alone stays at every width');
+  assert.equal(jobTime(waits, 'Waiting for the checks of the login fix', T0 + 40 * MIN), '17 min');
+  assert.equal(jobTime(waits, 'Prices page', T0 + 40 * MIN), 'waiting 17 min');
+  assert.equal(jobTime({ startedAt: T0, stepSince: T0 + 31 * MIN }, 'Waiting times.xlsx', T0 + 40 * MIN), '40 min', 'at work: the whole time, the step stands in the title');
 });
 
 const readUi = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');

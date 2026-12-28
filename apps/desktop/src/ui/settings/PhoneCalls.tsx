@@ -63,7 +63,7 @@ function AppRow({ rule, helpers, name, save }: {
   const set = (next: string, shared: boolean) => save(() => rpc.call('appCalls.set', {
     app, ...(next === 'off' ? { mode: 'off' } : next === 'me' ? { mode: shared ? 'company' : 'private' } : { mode: 'agent', agentId: next, company: shared }),
   }));
-  const hint = rule.phone ? 'Ordinary phone calls: an agent cannot talk on them.' : !agentId || mode !== 'agent' ? undefined
+  const hint = rule.phone ? 'Android’s own call service: an agent cannot answer here.' : !agentId || mode !== 'agent' ? undefined
     : !name(agentId) ? 'This agent is not available now: the calls ring for you.' : rule.unheard ? UNHEARD : ANSWERS;
   return (
     <Row label={label} hint={hint}>

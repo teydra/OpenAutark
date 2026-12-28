@@ -90,9 +90,9 @@ export interface AgentActivity {
   startedAt: number;
   /** What it does now: the agent's own sentence or its current step ("Reading invoices.pdf"); absent: none yet. */
   step?: string;
-  /** `step` in the person's own words, without a file, command or tool ("Looking through files", text/plain-step.ts): the live bar's line while no helper wrote one. */
+  /** `step` in the person's own words, without a file, command or tool ("Looking through files", text/plain-step.ts): the work view's line while no helper wrote one. */
   plain?: string;
-  /** b1 G3 (20.12.2026): when `step` became its step – the live bar says how long this one step runs beside the whole run. */
+  /** b1 G3 (20.12.2026): when `step` became its step – the work view says how long this one step runs beside the whole run. */
   stepSince?: number;
   /** 2.1.189: its `step` is a wait – for tests, for checks on GitHub, for memory; the step's own words say for what. */
   waiting?: true;
@@ -118,7 +118,7 @@ export interface AgentActivity {
   toolCalls?: number;
   /** F10 (16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts) – only in what windows and phones hear; absent: on this PC. */
   deviceId?: string;
-  /** 22.11.2026: the run is a context fold (none starts since 29.11.2026) – the live bar says so instead of its step. */
+  /** 22.11.2026: the run is a context fold (none starts since 29.11.2026) – the work view says so instead of its step. */
   fold?: true;
   /** 11.12.2026: its `step` is the model's own reasoning headline (in whatever language it thought in) – a person who does not read English sees "Thinking" instead (ui/chat/live-text.ts THINKING_TEXT). */
   thinking?: true;
@@ -126,9 +126,24 @@ export interface AgentActivity {
   glances?: RunGlance[];
 }
 
-/** A running job's short progress line in the one chat it was written for and is shown in (runtime/chat/glance.ts): what it is at,
- *  and how far – `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
-export interface RunGlance { chatId: string; scope?: 'group'; stage?: string; done?: number; total?: number; unit?: string; percent?: number }
+/** What the work view says about a running job in the one chat it was written for (runtime/chat/glance.ts): a sentence, and at most
+ *  one picture, drawn by the window (ui/chat/WorkPicture.tsx) – data only, never markup. */
+export interface RunGlance {
+  chatId: string;
+  /** What is being done, in the person's own words. */
+  stage?: string;
+  /** How far: `done` of `total` `unit`, or a `percent` its worker named. `scope: group` counts the whole split group, not this part. */
+  done?: number; total?: number; unit?: string; percent?: number; scope?: 'group';
+  /** The job's own milestones in order; `at`: the one it is at now, from 0. */
+  steps?: { names: string[]; at: number };
+  /** Its split parts side by side, as this PC knows them. */
+  parts?: GlancePart[];
+  /** A few amounts its worker named, to compare. */
+  chart?: Array<{ label: string; value: number }>;
+  /** Where the job stands: `lead` first and large, `sum` told together with others by `sum`, one sentence for `of` jobs. Absent: a line. */
+  place?: 'lead' | 'sum'; sum?: string; of?: number;
+}
+export interface GlancePart { name: string; state: 'open' | 'now' | 'done' | 'off' }
 
 /** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */
 export function runsFor(active: readonly AgentActivity[], chatId: string): AgentActivity[] {

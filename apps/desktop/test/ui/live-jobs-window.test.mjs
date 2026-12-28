@@ -1,10 +1,10 @@
-// Electron window check of the jobs above a chat's text field (27.12.2026: ui/chat/jobs.ts, LiveBar.tsx, LiveBarJobs.tsx,
-// glance.ts) with the demo engine in an isolated profile. One agent has six jobs from one chat – its own turn, three parts, two
+// Electron window check of the jobs above a chat's text field (27.12.2026: ui/chat/jobs.ts, work-view.ts, WorkView.tsx,
+// WorkRow.tsx, glance.ts) with the demo engine in an isolated profile. One agent has six jobs from one chat – its own turn, three parts, two
 // tasks that wait for their turn – and asks the person one question; a task from another chat runs on beside them:
-//   * every running job is a line of its own, the waiting ones fold under one quiet line, the other chat's task is nowhere;
-//   * the question stands first, in the attention colour with a bell; its tap shows that message; answered, it is gone;
+//   * one running job stands large, two as lines, the last sentence tells the rest and opens them all; the other chat's task is nowhere;
+//   * the question stands first, the only one with a colour and with "Answer"; its tap shows that message; answered, it is gone;
 //   * Stop on one part ends that part alone; Pause and Resume of one task leave the others as they are;
-//   * while somebody looks, the helper's line says how far the work is, with a meter, and the step stays in the title;
+//   * while somebody looks, the helper's sentence says how far the work is, with a long bar, and the step stays in the title;
 //   * light, dark and phone width; no sideways scrolling, no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -26,7 +26,7 @@ const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules',
 const tool = (name, args) => `[[tool:${name} ${JSON.stringify(args).split('[[').join('\\u005b\\u005b').split(']]').join('\\u005d\\u005d')}]]`;
 /** What the demo helper answers about the chat's first job. It stands first in the message: the helper reads only a line's beginning. */
 const STAGE = 'Checking that the booking page works with keyboard navigation';
-const GLANCE = `[[structured:${JSON.stringify({ jobs: [{ job: 'J1', show: 'count', stage: STAGE, done: 0, total: 3, unit: 'pages' }], next: 2 })}]]`;
+const GLANCE = `[[structured:${JSON.stringify({ jobs: [{ job: 'J1', show: 'count', place: 'lead', stage: STAGE, done: 0, total: 3, unit: 'pages' }] })}]]`;
 /** A run gets no progress line before this age (runtime/chat/glance.ts FIRST_MS). */
 const FIRST_MS = 45_000;
 
@@ -36,7 +36,7 @@ async function until(what, check, ms = 60_000) {
   throw new Error(`waited ${ms / 1000} s for ${what}`);
 }
 
-test('six jobs of one agent: each its own line and its own Stop or Pause; only the question stands out', { timeout: 300_000 }, async (t) => {
+test('six jobs of one agent: each its own entry and its own Stop or Pause; only the question stands out', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-live-jobs-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -73,7 +73,7 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   const other = await rpc.call('chats.create', { title: 'Something private', agentIds: [manager.id] });
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('.composer').waitFor({ timeout: 15_000 });
-  assert.equal(await page.locator('.live-bar').count(), 0, 'nothing to do: no bar, and no line that says so');
+  assert.equal(await page.locator('.work-view').count(), 0, 'nothing to do: no bar, and no line that says so');
 
   // ---- one message starts it: a question to the person, three parts and a turn that goes on; two more tasks wait for their turn
   const contact = 'Contact page and booking confirmation for visiting customers';
@@ -84,8 +84,8 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
     tool('tasks.save', { title: 'Which logo goes on the new website?', for: 'person', notes: 'Two logos are ready. I build the header with the one you pick.\n\nThe bread sign is known in town since 1987.', ask: { type: 'choice', options: [{ label: 'Bread sign', value: 'bread' }, { label: 'Wheat ear', value: 'wheat' }] } }),
     tool('agents.split', { goal: 'Build the bakery website', wait: true, parts: parts.map((title) => ({ title, brief: `Build the ${title} [[hang:bash]]` })) }), // wait: her own turn stays at work beside its parts
   ].join(' ') });
-  const bar = page.locator('.live-bar');
-  const working = () => bar.locator('.live-bar-line[data-run-id]').count();
+  const bar = page.locator('.work-view');
+  const working = () => bar.locator('.work-tap[data-run-id]').count();
   await until('her turn and its three parts, each a line', async () => (await working()) === 4).catch(async (error) => {
     await shot('00-start');
     const active = await rpc.call('agents.activity');
@@ -97,29 +97,36 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   await until('the other chat\'s task to run', async () => (await rpc.call('agents.activity')).some((run) => run.taskId === secret.id));
 
   // ---- each job its line; the question first, the waiting ones folded, nothing of the other chat
-  const fold = bar.locator('.live-bar-fold');
+  const fold = bar.locator('.work-rest');
   await fold.waitFor({ timeout: 15_000 });
-  const rows = () => bar.locator('.live-bar-row').evaluateAll((all) => all.map((row) => ({ needs: row.classList.contains('needs'), text: row.innerText.replace(/\s+/g, ' ').trim(), stop: Boolean(row.querySelector('.stop-run')) })));
-  const first = await rows();
-  assert.equal(first.length, 5, `the question and four running jobs: ${JSON.stringify(first)}`);
-  assert.deepEqual(first.map((row) => row.needs), [true, false, false, false, false], 'only the question stands out, and first');
+  const rows = () => bar.locator('.work-job').evaluateAll((all) => all.map((row) => ({ place: ['need', 'lead', 'line'].find((name) => row.classList.contains(name)), text: row.innerText.replace(/\s+/g, ' ').trim(), stop: Boolean(row.querySelector('.stop-run')) })));
+  const short = await rows();
+  assert.deepEqual(short.map((row) => row.place), ['need', 'lead', 'line', 'line'], `the question first, one job large, two as lines: ${JSON.stringify(short)}`);
+  assert.match((await fold.innerText()).replace(/\s+/g, ' ').trim(), /^1 more: Lena · 2 open$/);
+  await shot('01-short');
+  await fold.click();
+  await until('all jobs, opened by the last sentence', async () => (await rows()).length === 7);
+  assert.match(await fold.innerText(), /Show less/);
+  const every = await rows();
+  const first = every.slice(0, 5);
+  assert.deepEqual(first.map((row) => row.place), ['need', 'lead', 'line', 'line', 'line'], 'only the question stands out, and first');
+  assert.ok(every.slice(5).some((row) => row.text.includes('Design the flyer')) && every.slice(5).some((row) => row.text.includes('Write the menu card')), 'the two that are open stand last, by their names');
   assert.match(first[0].text, /Which logo goes on the new website\?/);
   assert.ok(first.slice(1).every((row) => row.stop), 'every running job has its own Stop');
-  for (const title of parts) assert.equal(first.filter((row) => row.text.includes(title)).length, 1, `${title}: one line`);
-  assert.match((await fold.innerText()).trim(), /^2 more: 2 open$/);
+  for (const title of parts) assert.equal(first.filter((row) => row.text.includes(title)).length, 1, `${title}: one entry`);
   assert.doesNotMatch(await bar.innerText(), /Unrelated|nothing needed/i);
   const colours = await page.evaluate(() => {
-    const probe = document.createElement('i'); probe.style.color = 'var(--warn)'; document.body.append(probe);
-    const warn = getComputedStyle(probe).color; probe.remove();
-    return { warn, bell: getComputedStyle(document.querySelector('.live-bar-mark.needs')).color, dots: document.querySelectorAll('.live-bar-row:not(.needs) .live-bar-mark.needs').length };
+    const fill = (el) => getComputedStyle(el).backgroundColor;
+    return { need: fill(document.querySelector('.work-job.need')), others: [...document.querySelectorAll('.work-job:not(.need)')].map(fill), chips: [...document.querySelectorAll('.work-chip')].map((el) => el.textContent.trim()) };
   });
-  assert.equal(colours.bell, colours.warn, 'the bell wears the attention colour');
-  assert.equal(colours.dots, 0);
+  assert.notEqual(colours.need, 'rgba(0, 0, 0, 0)', 'the question has a colour');
+  assert.ok(colours.others.every((fill) => fill === 'rgba(0, 0, 0, 0)'), `no other job has one: ${JSON.stringify(colours)}`);
+  assert.deepEqual(colours.chips, ['Answer'], 'one visible way to the answer');
   await shot('01-light');
 
   // ---- its tap leads to the question itself
   const question = (await rpc.call('tasks.list', { includeSteps: true })).find((entry) => entry.title === 'Which logo goes on the new website?');
-  await bar.locator('.live-bar-row.needs .live-bar-line').click();
+  await bar.locator('.work-job.need .work-tap').click();
   await page.waitForFunction((id) => location.hash === '#/tasks/' + id, question.id, { timeout: 10_000 });
   await page.getByText('Bread sign', { exact: true }).first().waitFor({ timeout: 10_000 });
   await shot('01-question');
@@ -127,9 +134,9 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   await page.waitForFunction((id) => location.hash.includes(id), chat.id, { timeout: 10_000 });
   await fold.waitFor({ timeout: 15_000 });
 
-  const line = (title) => bar.locator('.live-bar-row', { hasText: title });
+  const line = (title) => bar.locator('.work-job', { hasText: title });
   // ---- Pause of one waiting task: only that one, and Resume in the same place
-  await fold.click();
+  await line('Design the flyer').hover(); // with a mouse the action stands where the time was
   const hold = line('Design the flyer').locator('.stop-run.hold');
   assert.match(await hold.innerText(), /Pause/);
   await hold.click();
@@ -137,7 +144,7 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   const task = async (id) => (await rpc.call('tasks.list', { includeSteps: true })).find((entry) => entry.id === id);
   assert.equal((await task(flyer.id)).waitingOn?.on, 'paused');
   assert.equal((await task(menu.id)).status, 'open', 'her other task is as it was');
-  assert.match((await fold.innerText()).trim(), /1 paused/);
+  assert.match(await line('Design the flyer').innerText(), /paused/i);
   assert.equal(await working(), 4);
   await shot('02-unfolded');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -146,17 +153,17 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   await line('Design the flyer').locator('.stop-run.hold').click();
   await line('Design the flyer').locator('.stop-run.hold', { hasText: 'Pause' }).waitFor({ timeout: 10_000 });
 
-  // ---- while somebody looks: how far the work is, with a meter; the step is in the title
+  // ---- while somebody looks: how far the work is, with a long bar; the step is in the title
   await sleep(Math.max(0, began + FIRST_MS + 4_000 - Date.now()));
-  await until('the progress line', async () => { await rpc.call('chats.look', { id: chat.id }); return bar.locator('.live-bar-meter').count(); }, 40_000).catch(async (err) => {
+  await until('the progress line', async () => { await rpc.call('chats.look', { id: chat.id }); return bar.locator('.work-picture.bar').count(); }, 40_000).catch(async (err) => {
     await shot('04-missing');
     throw new Error(err.message + ': ' + JSON.stringify(await rpc.call('agents.activity')));
   });
-  const told = bar.locator('.live-bar-row', { has: page.locator('.live-bar-meter') });
-  assert.equal((await told.locator('.live-bar-text').innerText()).trim(), STAGE);
-  assert.equal((await told.locator('.live-bar-amount').innerText()).trim(), '0 of 3 pages');
-  assert.equal(await told.locator('.live-bar-meter i').count(), 3, 'a piece each');
-  assert.ok(((await told.locator('.live-bar-line').getAttribute('title')) ?? '').split('\n').length >= 3, 'its step and what it runs on stay in the title');
+  const told = bar.locator('.work-head', { has: page.locator('.work-picture.bar') });
+  assert.equal((await told.locator('.work-say').innerText()).trim(), STAGE);
+  assert.equal((await told.locator('.work-picture .work-amount').innerText()).trim(), '0 of 3 pages');
+  assert.match((await told.locator('.work-picture').getAttribute('aria-label')) ?? '', /0 of 3 pages/, 'the bar says it to a screen reader too');
+  assert.ok(((await told.locator('.work-tap').getAttribute('title')) ?? '').split('\n').length >= 3, 'its step and what it runs on stay in the title');
   await shot('04-progress');
 
   // ---- phone width: on screen, nothing scrolls sideways, every control in reach
@@ -164,42 +171,24 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
   await page.waitForTimeout(800);
   await bar.waitFor();
   const phone = await page.evaluate(() => {
-    const box = document.querySelector('.live-bar').getBoundingClientRect();
-    const out = [...document.querySelectorAll('.live-bar-row, .live-bar .stop-run, .live-bar-fold')].filter((el) => { const r = el.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < 0; }).length;
+    const box = document.querySelector('.work-view').getBoundingClientRect();
+    const out = [...document.querySelectorAll('.work-head, .work-view .stop-run, .work-picture, .work-rest')].filter((el) => { const r = el.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < 0; }).length;
     return { left: box.left, right: box.right, bottom: box.bottom, width: innerWidth, height: innerHeight, out, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   });
   assert.ok(phone.left >= 0 && phone.right <= phone.width + 0.5 && phone.bottom <= phone.height && phone.out === 0 && phone.page <= 1, JSON.stringify(phone));
-  const narrowProgress = await told.evaluate((row) => {
-    const amount = row.querySelector('.live-bar-amount');
-    const stage = row.querySelector('.live-bar-text');
-    const label = row.querySelector('.live-bar-identity');
-    const progress = row.querySelector('.live-bar-progress');
-    const meter = row.querySelector('.live-bar-meter').getBoundingClientRect();
-    const bounds = progress.getBoundingClientRect();
-    const fits = (el) => {
-      const text = document.createRange();
-      text.selectNodeContents(el);
-      return [...text.getClientRects()].every((rect) => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
-        && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1);
-    };
+  const narrow = await told.evaluate((job) => {
+    const amount = job.querySelector('.work-amount'), track = job.querySelector('.work-track').getBoundingClientRect();
+    const say = job.querySelector('.work-say'), words = job.querySelector('.work-words').getBoundingClientRect();
     return {
-      fullCount: fits(amount),
-      fullStage: fits(stage),
-      besideDot: bounds.left >= label.getBoundingClientRect().right - 1,
-      countBelow: amount.getBoundingClientRect().top >= stage.getBoundingClientRect().bottom - 1,
-      meterBesideCount: meter.width > 0 && meter.left >= amount.getBoundingClientRect().right && meter.right <= bounds.right + 1,
+      fullCount: amount.scrollWidth <= amount.clientWidth, twoLines: say.clientHeight > 0 && say.clientHeight <= 44,
+      barUnderWords: track.top >= words.bottom - 1, longBar: track.width >= 100, barBesideCount: track.right <= amount.getBoundingClientRect().left,
     };
   });
-  assert.deepEqual(narrowProgress, { fullCount: true, fullStage: true, besideDot: true, countBelow: true, meterBesideCount: true });
-  const titleFits = await line(contact).evaluate((row) => {
-    const title = row.querySelector('.live-bar-job') ?? row.querySelector('.live-bar-text');
-    const body = row.querySelector('.live-bar-line');
-    const time = row.querySelector('.live-bar-time');
-    const stop = row.querySelector('.stop-run');
-    const end = (el) => el.getBoundingClientRect().right;
-    return title.scrollWidth > title.clientWidth && end(title) <= end(body)
-      && end(body) < stop.getBoundingClientRect().left && getComputedStyle(time).display === 'none'
-      && body.title.includes('in all');
+  assert.deepEqual(narrow, { fullCount: true, twoLines: true, barUnderWords: true, longBar: true, barBesideCount: true });
+  const titleFits = await line(contact).evaluate((job) => {
+    const words = job.querySelector('.work-words'), stop = job.querySelector('.stop-run'), time = job.querySelector('.work-time');
+    return words.getBoundingClientRect().right <= stop.getBoundingClientRect().left + 0.5 && words.clientHeight <= 44
+      && (!time || getComputedStyle(time).display === 'none') && job.querySelector('.work-tap').title.includes('in all');
   });
   assert.ok(titleFits, 'a long part name uses the space freed by the clock without covering Stop; time stays in the title');
   await shot('05-phone');
@@ -210,9 +199,9 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
 
   // ---- Stop on one part ends that part; the others and the agent's own turn work on
   // setSize returns before Shell replaces MobileShell. A press on the outgoing button can lose focus before Enter.
-  await page.locator('.shell .live-bar-row', { hasText: 'Prices page' }).locator('.stop-run').press('Enter');
+  await page.locator('.shell .work-job', { hasText: 'Prices page' }).locator('.stop-run').press('Enter');
   await line('Prices page').waitFor({ state: 'detached', timeout: 20_000 });
-  await page.waitForFunction(() => document.activeElement?.matches('.live-bar-line, .live-bar-fold'));
+  await page.waitForFunction(() => document.activeElement?.matches('.work-tap, .work-rest'));
   const [group] = await rpc.call('splits.list', { agentId: lena.id });
   assert.deepEqual([...group.splits].sort((a, b) => a.idx - b.idx).map((part) => [part.title, part.status === 'running']), [['Home page', true], ['Prices page', false], [contact, true]]);
   // A stopped part can wake the parent's waiting split call. The demo parent then returns normally.
@@ -222,7 +211,7 @@ test('six jobs of one agent: each its own line and its own Stop or Pause; only t
 
   // ---- answered: the emphasis is gone, the work stays
   await rpc.call('tasks.finish', { id: question.id, answer: { choice: 'bread' } });
-  await bar.locator('.live-bar-row.needs').waitFor({ state: 'detached', timeout: 15_000 });
+  await bar.locator('.work-job.need').waitFor({ state: 'detached', timeout: 15_000 });
   assert.ok(await working() >= 1, 'her work goes on');
   await shot('07-answered');
 

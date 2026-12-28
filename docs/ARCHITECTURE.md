@@ -551,7 +551,7 @@ watcher's ring and morning-pass timers §4.3).
   (`ui/chat/message-rows.ts burstView`, `MessageItem.tsx` StatusGroup): one burst has one shape for one line and many –
   earlier lines fold into one "N earlier updates" row in their place, an opened line stays open and nothing above it moves
   when the next arrives; a line that carries files stays a bubble. A silent line does not move its chat in the list
-  (`chat/service.ts nextSeq(…, { quiet })`; the sync intake passes `{ quiet: message.silent }`). The live bar shows the
+  (`chat/service.ts nextSeq(…, { quiet })`; the sync intake passes `{ quiet: message.silent }`). The work view shows the
   agent's own sentence – the first sentence of its newest commentary note 'Update' (`chat/live.ts stepOf`), which stays the
   step until its next one – instead of its newest tool label.
 * **Who is working: the running runs, one source** (`agents/dispatch-runs.ts` + `dispatch-live.ts`, `chat/live.ts`,
@@ -578,7 +578,7 @@ watcher's ring and morning-pass timers §4.3).
   a client that never asked (an older app, `wf events`) keeps getting the whole list. No chat summary carries it
   (`ConversationSummary` has no `live` or `working`). The UI derives every "working" from that one list
   (`ui/lib/working.ts` `runsIn(chatId)`, `workingIn`, `isWorking(agentId)`, `ownRun`) and says what a run does with one
-  formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, live bar, members, Team,
+  formatter (`chat/live-text.ts doingText`) – chat header, chat list row and its avatar ring, work view, members, Team,
   the Work page and a task bubble alike. `runs`/`run_items` stay this PC's journal (Team › Runs). A running split group
   shows as its parts' runs (`AgentActivity.split`); the header line folds a group into one entry ("2 of 5 parts working").
 * **Loop guard** (`chat/loop-guard.ts`, B-080 `chat/delivery-route.ts`): agent-to-agent rate, ping-pong and circular discussions without a
@@ -903,7 +903,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `target`). Enter → `tasks.addLine` (§4.3); the new rows read "<assistant> is sorting…" while it runs.
 * **The detail** (04.12.2026: a task opens as the normal chat – `#/tasks/<id>` shows `ChatView` for the task's room in
   the main zone, a pushed screen on the phone, through `TaskChat` and `openTask(id)` in `ui/tasks/jump.ts`; the chat's own
-  header, message list, ask strip, live bar, composer and details panel). The start message (`TaskStart`) is drawn from
+  header, message list, ask strip, work view, composer and details panel). The start message (`TaskStart`) is drawn from
   the task's row, never stored a second time: the creator's avatar and name, the title, the notes as Markdown, "Done when",
   the task's files, and for the person's own open to-do its tool (`TodoWidget`: the ask widget, a mini-app, the recorder –
   its big teleprompter only while recording); none when an ask's own line stands in the room. Title and menu are the
@@ -1449,7 +1449,7 @@ switch line, that is the state before 17.11.
   `failed` / `held by request`, and the wait in ms – its why stays on the run's route, so the log carries no chat content. Its use
   is booked on the agent it worked for.
 * **Where a switch shows**: the subconscious's choice, the router's rules and the return after a request leave no chat line – the
-  live bar's title shows model · effort · temperature and the run's route (the agent's log) says why. A quiet line
+  work view's title shows model · effort · temperature and the run's route (the agent's log) says why. A quiet line
   "<Agent> → <model> · <effort>[ · temperature T] – <why>" (`agents/route-line.ts`, wording in `switch-line.ts`; the agent reads
   it in its delta) marks only a switch someone asked for: the agent's own request (`models.set` or its task's – a route by request
   without "my subconscious" in its reason), its own temperature, or a start model set since the chat's last turn began
@@ -3592,37 +3592,43 @@ area). On the phone, files open with the system app.
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
   – or the resting line), then Call and "Chat tabs" (the chat's area, §10). Chat details: members, notes,
-  schedules, message search. The live bar has one line per job of this chat (`chat/jobs.ts`; below) with its own Stop in a
-  fixed slot (`chat/LiveBar.tsx`; a split part's Stop ends that part alone; a normal run on another own PC stops there; split controls stay on their host, §8); the header has no Stop.
-  The header's live line opens and closes every line of the live bar; the bar's ▾ box (`chat/LiveBarMore.tsx`) holds the
-  run's task link and, on a split part's line, its group's rows (the separate working popover is gone, Quests-Runde
-  20.11.2026).
+  schedules, message search. The work view above the composer has one entry per job of this chat
+  (`chat/WorkView.tsx`; below) with its own Stop (a split part's Stop ends that part alone; a normal run on another own PC stops
+  there; split controls stay on their host, §8); the header has no Stop. The header's live line opens and closes the jobs there; an
+  open job (`chat/WorkMore.tsx`) shows its last steps, its ways (task, Watch live, menu) and, for a split part, its group's rows.
   **Chat list** (`chat/ChatList.tsx`, `list-order.ts` `nestChats`): the person's 1:1s with agents nest under the 1:1 of
   their top-most manager in the list (one level; an explicit `parentId` wins; a person ends the chain), parents open by
   default.
-* **Live work in a chat** (`lib/working.ts`, `chat/live-text.ts`, `chat/LiveBar.tsx`, `chat/LiveBarMore.tsx`,
+* **Live work in a chat** (`lib/working.ts`, `chat/live-text.ts`, `chat/WorkView.tsx`, `chat/WorkMore.tsx`,
   `team/run-items.tsx`): the header line (three lengths: `liveStatus`, `liveShort`, `liveNames`), the chat list row and
-  its avatar ring, the live bar and the members' rings render only from the chat's running runs (`runsIn(chatId)` – the
+  its avatar ring, the work view and the members' rings render only from the chat's running runs (`runsIn(chatId)` – the
   one list of §4.2), and what a run does reads the same everywhere (`doingText`: its step, else its note, a fold's
-  "Folding its context", else "Working") – in every window, on linked PCs and on the phone. A line's ▾ box shows the
+  "Folding its context", else "Working") – in every window, on linked PCs and on the phone. An open job shows the
   run's journal where this connection may read it (its home PC; live while the run runs). The chat does not poll runs;
   split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
   most every 2 s, `useRunItems`).
-* **A chat's jobs** (27.12.2026; `chat/jobs.ts`, `chat/LiveBarJobs.tsx`): a job is a running run of the chat or an
+* **A chat's jobs** (27.12.2026; `chat/jobs.ts`): a job is a running run of the chat or an
   unfinished task that came from it (its `origin`); a run and its task, and a to-do of the person and the work that asks for
-  it, are one job. So several things one agent does here are several lines, and work from another chat is none. What needs
-  the person stands first in the attention colour with a bell, also while nothing runs; its tap goes to the held step, the
-  question's line, or the task. It is derived from the task, so an answer takes it away. Waiting, paused and open jobs fold under one
-  line. `tasks.pause` stops one task's turn and starts no new part of it (parts at work finish); Resume is `tasks.update` with
+  it, are one job. So several things one agent does here are several entries, and work from another chat is none. What needs
+  the person stands first, the only one with a colour, also while nothing runs; its tap goes to the held step, the
+  question's line, or the task. It is derived from the task, so an answer takes it away.
+* **The work view** (28.12.2026; `chat/work-view.ts` arranges, `WorkView.tsx`, `WorkRow.tsx`, `WorkPicture.tsx` draw): needs, then one
+  job large with its picture (the lead keeps its place while it is there), then up to three lines, two on a phone, then one sentence
+  for the rest that opens them all. One quiet job is one calm line. A tap opens a job in place. The view grows upwards, so the
+  composer stays where it is, and its height glides unless the person wants no motion.
+  `tasks.pause` stops one task's turn and starts no new part of it (parts at work finish); Resume is `tasks.update` with
   status 'open'. `splits.note` writes to one part.
 * **Progress lines** (27.12.2026; `chat/glance.ts` here and in the runtime): while somebody at their device has the chat
   before them, the page says so every 30 s (`chats.look`). Only then, only when a worker or a part said something new and the
   pause is over (2 to 10 min, the helper's choice), one question to the small helper (low effort, never an account billed per use)
   covers up to ten jobs of the chat, with shorter notes for larger groups: the chat's last lines and what the workers and their parts said between steps, no tool calls and
-  no other chats. It may give a job a few words, a count or a percentage, or leave the line alone. The runtime shows a number only
-  when a worker wrote it or this PC counted it, drops words that speak to the person or hold a link, and uses no work that
-  somebody in the chat may not read. A line lives in memory (`AgentActivity.glances`), goes only to that chat and expires; without a
-  helper the line shows the run's step as before. Another PC's runs get none from here.
+  no other chats. It answers in fixed fields: per job a sentence, its place (large, a
+  line, or summed up), and one of the app's own pictures – a long bar for a count or a percentage, 2 to 6 named steps, the parts of a
+  split, a small chart of values –, and one sentence for the jobs it sums up. The app draws every shape and every word as text: no
+  markup from a model, because the chat it read can hold text from outside. The runtime shows a number only
+  when a worker wrote it or this PC counted it, takes names of steps and values only from what the job said, drops words that speak to the
+  person or hold a link, and uses no work that somebody in the chat may not read. A line lives in memory (`AgentActivity.glances`), goes only to that chat and expires; without a
+  helper the view stands with the job's name and its step in plain words. Another PC's runs get none from here.
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
   the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`, one menu for PC and phone: the user bar with
   picture, name and gear, the plus for anything new, the users with their companies, Settings – §3; the gear shows `AccountView.tsx` in
@@ -3755,7 +3761,7 @@ guarded, undid or duplicated is gone, and where a settings screen went, the AI d
   (`PaintEditor.tsx`) – the snapshot overlay (§9); a seeded HUMAN.md for each hire – an agent's
   text is `SYSTEM.md` alone (§5); `giveFullAccess` (`setPcAccess`); the separate secrets append of `knowledge.find` (`findSecrets` – kind
   `secret`, §5.2); the activity log on the agent's profile (its Work page, §4.1); the chat header's second Stop (the
-  live bar's per agent, §11); the "Updates install from the first company" rule (§3).
+  work view's per agent, §11); the "Updates install from the first company" rule (§3).
 * **Removed in the KI-Runde (B-092, 17./18.11.2026)**: the weighing of warm rebuilds for savings (`pays`, `shrinks`,
   `CACHED_PRICE_RATIO`, `overrated`, `leanRows`, `RebuildNeed.marked`, the "does not pay yet" note) and the rebuild or
   renewal for a changed prompt key (`renewSession`'s 'mode' and 'prompt' reasons) – the fold and the start record (§5.1);
@@ -3881,7 +3887,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
 | Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`) |
-| Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
+| Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `WorkView.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
 | Fold, boundary, session start (B-092) | `runtime/context/ledger/fold.ts` (the agent's own `context.fold` / `context.list`, `## My context`, a part's copy), `agents/compaction-policy.ts` (`CACHE_COLD_MS`, `RUN_CEILING`), `agents/boundary.ts`, `agents/rebuild.ts`, `agents/session-key.ts` (what starts a session fresh), `agents/stable-delta.ts` (start record, changed standard texts), `agents/volatile-delta.ts` (was / now), `agents/turn-cost.ts`, `routing/kind.ts`, `splits/wait.ts`, `phone/linked.ts`, `calls/{voice-row,voice-text,no-lane}.ts`, `engines/claude/kept.ts` |
