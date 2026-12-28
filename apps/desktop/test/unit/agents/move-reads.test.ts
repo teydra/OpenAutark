@@ -8,6 +8,8 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { marksHere, readPages, readsOut, takeReads } from '../../../src/runtime/agents/move-reads.ts';
 import { serveHandover } from '../../../src/runtime/agents/move.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { removeOldLines } from '../../../src/runtime/chat/old-lines.ts';
 import { saveRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { Ask } from '../../../src/runtime/devices/sync/serve.ts';
@@ -259,6 +261,23 @@ test('old messages that went on the old PC are not new here; one it names as unr
   assert.deepEqual(unread(a, chat), ['New.']);
   take([at('Long ago, unread.').id]);
   assert.deepEqual(unread(a, chat), ['Long ago, unread.', 'New.']);
+});
+
+test('old messages that the old PC removed by itself do not come back as new on the next one, which still has them', async (t) => {
+  const { two, a, b, chat, says } = await daily(t);
+  a.w.chats.update(chat, { settings: { keep: 'week' } }, HUMAN_ID);
+  const days = Array.from({ length: 20 }, (_, day) => `Day ${day + 1}.`);
+  for (const body of days) { a.w.clock.advance(86_400_000); await says(a, body); }
+  await says(a, 'Not read yet.', quiet);
+  await removeOldLines(a.w.services);
+  const has = (pc: TwoPc) => pc.w.chats.messages(chat, { limit: 100 }).some((line) => line.body === days[0]);
+  assert.deepEqual([has(a), has(b)], [false, true], 'the rig: gone on the old PC alone');
+  two.clear();
+  two.move(b);
+  await two.settle();
+  assert.deepEqual(unread(b, chat), ['Not read yet.']);
+  await says(b, 'Are you there?');
+  assert.deepEqual([days.filter((body) => two.heard(body).length), two.heard('Not read yet.')], [[], ['b main input']]);
 });
 
 test("an employee's PC hears only of the chats its person is in, and of their lines since the person joined", async (t) => {

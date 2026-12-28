@@ -178,7 +178,8 @@ export function readsOut(s: RuntimeServices, agentId: string, person?: string, t
     room = Math.max(0, room - unread.length);
     const read = chat.read.slice(0, Math.min(room, READ));
     room -= read.length;
-    const [since, gone] = [chat.read[read.length]?.at, kv.get<number>(OLD_GONE, chat.id)];
+    const ref = convs.get(chat.id)?.chatRef;
+    const [since, gone] = [chat.read[read.length]?.at, ref ? kv.get<number>(OLD_GONE, ref) : undefined];
     return {
       id: chat.id, unread: unread.map((line) => line.id), read: read.map((line) => line.id),
       ...(unread.length < chat.unread.length ? { more: true } : {}),

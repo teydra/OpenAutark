@@ -111,6 +111,22 @@ test('before all that the place has room to name: the main part is told of it to
   assert.ok(a.w.turns[0]!.input.includes(LOST));
 });
 
+test('older than what the other PC removed: one the part has read stays its own, only one nobody read is told to the main part', async (t) => {
+  const two = twoPcs(t, done, false);
+  const { a } = two;
+  const [chat, aside] = ['Daily', 'Aside'].map((title) => a.w.chats.create({ agentIds: [TOM], createdBy: 'human', title }).id) as [string, string];
+  await two.settle();
+  const lost = a.w.says(chat, LOST, { silent: true });
+  const had = a.w.says(chat, OTHER, { silent: true });
+  const gone = had.createdAt + 1;
+  const place = { splitId: 'spl_x', conversationId: chat, since: 0, rests: true, notes: [], main: [], owed: [], read: [had.id], open: [], gone };
+  takeReads(a.w.services, TOM, [{ id: chat, read: [], unread: [lost.id, had.id], gone }], { late: false, there: 'dev_b', placed: new Map([[chat, place]]) });
+  two.clear();
+  a.w.says(aside, 'Something else.');
+  await two.settle();
+  assert.deepEqual([LOST, OTHER].map((words) => a.w.turns[0]!.input.includes(words)), [true, false]);
+});
+
 test('one that had rung wakes the main part, not the part', async (t) => {
   const world = await guessed(t, false);
   const { two, a, b, chat } = world;
