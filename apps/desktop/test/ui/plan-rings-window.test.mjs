@@ -18,7 +18,7 @@ const FRAME = {
   './views.ts': `import { h } from 'preact';
     const TITLES = { chats: 'Chats', calls: 'Meetings', settings: 'Settings' }; // the longest real title
     export const phoneView = (at) => ({ key: at.view, pushed: false, title: TITLES[at.view] ?? 'Chats', back: at.view === 'settings' ? 'tasks' : undefined,
-      header: at.view === 'calls' ? () => ({ cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
+      header: at.view === 'calls' ? () => ({ cells: [{ id: 'own', icon: 'phone', label: 'Own action', onClick() {} }] }) : undefined, body: h('p', {}, at.view) });`,
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
@@ -236,12 +236,12 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     });
   }
 
-  // the phone without its PC's tabs: the Meetings row has its own New call cell and the plans, the longest title there is
+  // the phone without its PC's tabs: the longest title there is, with a screen's own cell and the plans
   for (const width of [390, 360, 320]) {
     await t.test(`meetings without a PC: the title is whole at ${width}px`, async () => {
       const { page, errors, shoot } = await start(PLANS, width);
       await page.evaluate(() => window.go('calls'));
-      await page.getByRole('button', { name: 'New call' }).waitFor();
+      await page.getByRole('button', { name: 'Own action' }).waitFor();
       await shoot(`meetings-${width}`);
       await fits(page, width);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), 'the title is not cut');

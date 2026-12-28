@@ -6,6 +6,11 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it). A beta version (X.Y.Z-beta.N) has its own section; the official
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
+## 0.3.77-beta.3
+- The Meetings page has two groups: Company, which everyone in the company can see, and Yours, for invited people and agents. Use “New” beside either group instead of the plus in the header. Each group shows running meetings first, then planned ones. “New call” is below both groups. A meeting's card has “Copy link” for guests beside “Invite” and “Join”. In a private meeting's settings, “Move to company” shows who will see it before anything changes. A meeting with history, or one another PC may already hold, stays private. There, “New company meeting” starts a new one with the same name. Nothing to repair.
+- In Meeting access, choose “Ask to join” (the default for private meetings) or “Join directly” (the company default). Approval never opens a microphone: tap Join yourself. Topic matching is on in Company Room and off in other company meetings until you enable it. With each speaker’s permission, AI can privately suggest the meeting to people and agents who can already see it. Update all linked PCs and phones.
+- In a meeting with Live 1.2, you can ask one agent to leave without ending the call for everyone. Nothing to repair.
+
 ## 0.3.77-beta.2
 - Hey Autark: when it asks “Send it to Thomas?” and you answer with a new message, the new message counts. Before, the old draft could go out in its place. If it is not clear which message you mean or who should get it, nothing is sent and it asks again. What you want to say on a call also stays as a draft when the recognizer writes “sagt” or a pause. A locked phone no longer says “Sent.” while a message still waits in the bubble. Update both the phone and the PC. Not tried on a real phone yet.
 - Removing someone from an invite-only meeting while it runs now takes them out of the call at once. Update all linked PCs. Nothing to repair.

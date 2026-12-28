@@ -1,4 +1,4 @@
-// "Create meeting" (calls/CallsPage.tsx): the meeting's name, who it is for – everyone in the company, or only the people
+// "Create meeting" (calls/CallsPage.tsx, for the group whose New was tapped; RoomVisibility.tsx, with the name filled in): the meeting's name, who it is for – everyone in the company, or only the people
 // and agents ticked here –, when it has one its start and length, and, when it is held elsewhere, its own Google Meet,
 // Teams or Zoom link (CEO wish C35); then the new meeting's screen opens. Everything else is set inside the meeting.
 // Owns: this form. Never: changes a meeting that is there (MeetingSettings.tsx).
@@ -14,8 +14,8 @@ import { agents, upsertChat } from '../lib/store.ts';
 import { DEFAULT_MINUTES, lengthOptions, whenFromInput } from './meeting-time.ts';
 import { openMeeting } from './open-meeting.ts';
 
-/** Whether the form is open. */
-export const newMeeting = signal(false);
+/** The open form's first answers: who the meeting is for, and a name it takes over. False while closed. */
+export const newMeeting = signal<false | { access: MeetingAccess; title?: string }>(false);
 
 const WHO: ReadonlyArray<{ value: MeetingAccess; label: string; hint: string }> = [
   { value: 'company', label: 'Everyone in the company', hint: 'Any colleague or agent can join' },
@@ -23,8 +23,9 @@ const WHO: ReadonlyArray<{ value: MeetingAccess; label: string; hint: string }> 
 ];
 
 export function NewMeeting() {
-  const [title, setTitle] = useState('');
-  const [access, setAccess] = useState<MeetingAccess>('company');
+  const [given] = useState(() => newMeeting.peek() || undefined);
+  const [title, setTitle] = useState(given?.title ?? '');
+  const [access, setAccess] = useState<MeetingAccess>(given?.access ?? 'company');
   const [picked, setPicked] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
   const [badLink, setBadLink] = useState(false);
