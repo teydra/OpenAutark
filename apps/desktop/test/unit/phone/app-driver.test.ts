@@ -57,6 +57,21 @@ test('the person keeps the stop button between model calls, without taking it fr
   assert.equal(requests.at(-1)?.op, 'done');
 });
 
+test('the last line of a personal job ends its hold on a phone that locked while it worked', async () => {
+  const { phones, requests, reply, timers } = rig(500);
+  const id = 'dev_phone0000001';
+  const job = 'moonwalk:held';
+  const release = phones.holdMoon(id, job);
+  const step = phones.moon(id, {}, { job });
+  reply(id, requests[0].id, { result: { relock: true } });
+  await step;
+  release();
+  timers.fire(500);
+  assert.deepEqual(requests.at(-1)?.args, { over: true });
+  timers.fire(20_000);
+  assert.deepEqual(requests.map((one) => one.op), ['moon', 'done']);
+});
+
 test('a reconnect during a model call cannot resume the old job on a changed phone', async () => {
   const { bus, phones, requests } = rig();
   const deviceId = 'dev_phone0000001';
