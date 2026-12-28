@@ -54,12 +54,14 @@ import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { SignInSheet } from '../settings/SignInSheet.tsx'; // 2.1.110: once for the app, so it stands wherever the person comes back from the browser
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { firstRunActive } from '../onboarding/first-run.ts';
+import { inHome, useHome } from '../onboarding/home.ts';
+import { isHome } from '../onboarding/home-model.ts';
 import { readTerms, TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 
 function useGlobalHotkeys(): void {
   useEffect(() => {
     const off = [
-      hotkey('mod+k', () => { paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
+      hotkey('mod+k', () => { if (!inHome()) paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
       hotkey('mod+,', toggleSettings, { label: 'Open or close Settings' }),
       hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
     ];
@@ -105,15 +107,16 @@ function Overlays() {
   );
 }
 
-function DesktopShell() {
+/** `bare`: the user has no company yet – no rail, chats or pane; only the settings have their list beside them. */
+function DesktopShell({ bare }: { bare: boolean }) {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && !firstRunActive() && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
+  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value) && (bare ? route.value.view === 'settings' : !firstRunActive()) && !termsAsked.value; // 3.1.184: a meeting takes the whole width; CEO 17.12.2026 (#281): no chats or Manager beside the setup
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));
   const width = live.value ?? stored;
   const paneWidth = paneLive.value ?? Math.max(280, Math.min(800, prefs.workspaceWidth || 400));
-  const showPane = prefs.workspaceOpen && !termsAsked.value;
+  const showPane = prefs.workspaceOpen && !termsAsked.value && !bare;
   const rowRoom = useRef<HTMLDivElement>(null); // the strip's tab room in the title row (shell.css .pane-row-room)
   const stripInRow = useSignal(false);
   useLayoutEffect(() => {
@@ -131,9 +134,9 @@ function DesktopShell() {
   return (
     <div class="app">
       <div class="shell">
-        <Rail />
+        {!bare && <Rail />}
         <div
-          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane || panelOpen.value ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
+          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane || (panelOpen.value && !bare) ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
           style={{ '--sidebar-width': `${width}px`, '--pane-width': `${paneWidth}px` }}
         >
           {sidebarShown && <Sidebar view={side} width={width} onLiveWidth={(value) => { live.value = value; }} />}
@@ -149,9 +152,7 @@ function DesktopShell() {
               <WorkspacePane space={GLOBAL_SPACE} />
             </aside>
           )}
-          <PanelHost />
-          <WorkspaceCell />
-          <FeedbackCell />
+          {!bare && <><PanelHost /><WorkspaceCell /><FeedbackCell /></>}
           <div class="pane-row-room" ref={rowRoom} aria-hidden="true" />
         </div>
       </div>
@@ -165,11 +166,13 @@ export function Shell() {
   useCaptionLayout(isMobile.value);
   useEffect(() => registerShellNotices(), []);
   useEffect(() => watchConnection(rpc.status), []); // the connection line comes after a short grace (connection-line.ts)
+  const stage = useHome();
+  const home = isHome(stage) || (stage === 'waiting' && firstRunActive()); // not known yet: the rail does not flash up
   const ready = loaded.value || Boolean(loadError.value);
   useEffect(() => (ready ? watchWorkspaceAttention() : undefined), [ready]); // both layouts: the phone's ways in land in the open chat's area, else in its global sheet
   useEffect(() => { if (ready) readTerms(); }, [ready]);
   // 19.11.2026 (D1): the frame is there from the first paint – before any data, with the PC away – never a lone word.
-  if (isMobile.value && !(termsAsked.value && platform === 'desktop')) { // a narrow PC window asks for the terms beside its rail
+  if (isMobile.value && !home && !(termsAsked.value && platform === 'desktop')) { // a narrow PC window asks for the terms beside its rail
     return (
       <>
         <MobileShell />
@@ -177,5 +180,5 @@ export function Shell() {
       </>
     );
   }
-  return <DesktopShell />;
+  return <DesktopShell bare={home} />;
 }

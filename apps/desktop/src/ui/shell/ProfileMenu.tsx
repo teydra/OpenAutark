@@ -60,13 +60,13 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { useMyIdMenu } from './my-id/menu.tsx';
 
 /** The PC's way into Settings, under the companies. The phone's is the gear in its top row, beside its plans (MobileShell.tsx). */
-const settingsSection = (): MenuSection => ({ items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }] });
+export const settingsSection = (): MenuSection => ({ items: [{ label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() }] });
 
 /** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
 const companies = companyList.items;
 const loadCompanies = companyList.reload;
 
-function openCompany(params: { id: string | null }): void {
+export function openCompany(params: { id: string | null }): void {
   rpc.call('companies.open', params).catch((error: unknown) => toastError(error, 'Could not open the company'));
 }
 
@@ -77,7 +77,7 @@ const addItems = (form: (mode: 'new' | 'join') => void): MenuItem[] => [
 ];
 
 /** The companies (the current one ticked; each with its logo – two of the same name look apart), each with its ⋯; none where there is no list (a test profile, the PWA). */
-function companyItems(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuItem[] {
+export function companyItems(list: CompanyEntry[], more?: (company: CompanyEntry) => void): MenuItem[] {
   return list.map((company) => {
     const account = company.profile;
     const line = account?.name || companyDetail(company);
@@ -88,13 +88,13 @@ function companyItems(list: CompanyEntry[], more: (company: CompanyEntry) => voi
       lead: <span class="profile-pair"><Badge name={company.label} photo={company.logo} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
-      more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) },
+      ...(more ? { more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) } } : {}),
     };
   });
 }
 
 /** "+" › Import a company: a picked export (or backup folder) becomes a new company here; its window opens. */
-async function importCompany(): Promise<void> {
+export async function importCompany(): Promise<void> {
   const pick = bridge?.files.pickFolder;
   const path = pick && await act(() => pick('restore'), 'Could not choose a folder');
   if (path) await act(() => rpc.call('companies.import', { path }), 'Could not import the company');
@@ -196,7 +196,7 @@ function phoneItems(list: PhoneCompany[], more: (company: PhoneCompany) => void)
 
 /** The line under the user bar. With `onAdd` it dips in a soft curve around a small plus and runs out to the side
  *  (Stanislaus's drawing, 23.12.2026); the first row below ends before it. One stroke, so the curve has no seam. */
-function BarLine(props: { onAdd?: () => void }) {
+export function BarLine(props: { onAdd?: () => void }) {
   return (
     <div class={`profile-line${props.onAdd ? ' dips' : ''}`}>
       <svg width="64" height="50" aria-hidden="true"><path d={props.onAdd ? 'M-2000 .5H0a12 12 0 0 1 12 12v19a18 18 0 0 0 18 18H64' : 'M-2000 .5H64'} /></svg>
@@ -207,7 +207,7 @@ function BarLine(props: { onAdd?: () => void }) {
 
 /** The user bar, the same on the PC and the phone and in every view: picture, name with the number of My ID (`line`), its QR
  *  code (`qr`), gear. In the account view the picture and the name are there to change; `title` takes the place of all but the picture. */
-function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren; qr?: ComponentChildren }) {
+export function UserBar(props: { face: ComponentChildren; name: string; account: boolean; gear: RefObject<HTMLSpanElement>; onProfile: () => void; onGear: () => void; title?: string; line?: ComponentChildren; qr?: ComponentChildren }) {
   if (props.title) return <div class="profile-head-row"><div class="profile-own">{props.face}<span class="profile-own-text"><span class="profile-name my-id-title" role="heading" aria-level={2}>{props.title}</span></span></div></div>;
   return (
     <div class="profile-head-row">

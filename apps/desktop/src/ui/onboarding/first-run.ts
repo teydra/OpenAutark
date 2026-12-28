@@ -13,7 +13,9 @@ import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { conversations, settings, updateSettings, upsertChat } from '../lib/store.ts';
+import { loadMyId } from '../shell/my-id/state.ts';
 import { firstRunShown, TOUR_STEP } from './first-run-model.ts';
+import { inHome } from './home.ts';
 
 /** CEO 17.12.2026 (#281): this window's company was started with "New company" – setup has no choice card to go back to. */
 export const newCompany = signal(false);
@@ -23,8 +25,9 @@ export function firstRunActive(): boolean {
   return firstRunShown(settings.value, can('onboarding.start'), false);
 }
 
-/** The layer's first card is on screen, or the Connect card it opens: whose company this will be is not known yet (terms-asked.ts). */
-export const choosing = computed(() => firstRunActive() && settings.value?.onboarding.step === TOUR_STEP && route.value.view === 'tasks');
+/** The layer's first card is on screen, or the Connect card it opens: whose company this will be is not known yet (terms-asked.ts).
+ *  Not where a user is asked for first: another device of the user brings no answer along, so the terms come before the question. */
+export const choosing = computed(() => firstRunActive() && settings.value?.onboarding.step === TOUR_STEP && route.value.view === 'tasks' && !inHome());
 
 /** Another card (with whatever else that card decided in the same write). */
 export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise<void> {
@@ -33,7 +36,9 @@ export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise
 
 /** The cards are through: the Manager's first chat opens; the runtime posts the app's start text there as the person's line. */
 export async function finishFirstRun(): Promise<void> {
-  await openFirstChat((await rpc.call('onboarding.start')).conversationId);
+  const { conversationId } = await rpc.call('onboarding.start');
+  void loadMyId(); // the user has a company now
+  await openFirstChat(conversationId);
 }
 
 /** This PC no longer waits for the agents of the company's other PCs (waiting-notice.ts): its own Manager's first chat opens. */

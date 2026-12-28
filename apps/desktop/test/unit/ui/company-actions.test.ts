@@ -58,7 +58,7 @@ test('the line under the name', () => {
 test('the profile menu: a ⋯ on every company row; Export…, Import and one question before Delete; no companies group in Settings', () => {
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.equal(existsSync(path.join(UI, 'settings', 'CompaniesGroup.tsx')), false, 'one place for companies: the profile menu');
-  assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
+  assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
   assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder, canEdit: !!editor \}\)/);
@@ -137,7 +137,7 @@ test('nothing shifts: the ⋯ slot is always kept; the dots show on hover or key
   const popover = read('lib', 'popover.tsx');
   assert.match(popover, /<div class="menu-row" key=\{key\}>/);
   assert.match(popover, /class="icon-button small menu-more" aria-label=\{more\.label\}/);
-  assert.match(popover, /onClick=\{\(\) => \{ props\.onClose\(\); more\.onSelect\(\); \}\}/);
+  assert.match(popover, /onClick=\{\(\) => \{ props\.onClose\?\.\(\); more\.onSelect\(\); \}\}/);
   const css = read('styles', 'overlays.css');
   assert.match(css, /\.menu \.menu-row > \.menu-item \{ padding-right: 40px; \}/, 'the slot is reserved on every such row');
   assert.match(css, /\.menu-row > \.menu-more \{ position: absolute;[^}]*opacity: 0;/);

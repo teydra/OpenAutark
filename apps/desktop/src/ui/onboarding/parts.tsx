@@ -17,6 +17,16 @@ export function Card(props: { id: string; title: string; children: ComponentChil
   );
 }
 
+/** One of a card's ways on: a title and what it means. */
+export function Choice(props: { title: string; text: string; primary?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" class={`first-run-choice${props.primary ? ' primary' : ''}`} disabled={props.disabled} onClick={props.onClick}>
+      <span class="first-run-choice-title">{props.title}</span>
+      <span class="first-run-choice-text">{props.text}</span>
+    </button>
+  );
+}
+
 /** One line, always there: a note, an error (tone 'error') or nothing; the full text is the tooltip. */
 export function StatusLine(props: { text?: string; tone?: 'error' | 'ok' }) {
   return (
