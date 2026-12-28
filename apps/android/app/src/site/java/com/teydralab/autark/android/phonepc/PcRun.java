@@ -55,8 +55,9 @@ final class PcRun {
         void joined();
         /** The answer to phone(), the runtime's whole line: this phone's place in the company, with the company's private key. */
         void grant(String line);
-        /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended. */
-        void peer(int port);
+        /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended.
+         *  `fp`: the runtime's own fingerprint, empty from one that does not say it yet. */
+        void peer(int port, String fp);
         /** When the runtime's next work is due, in milliseconds since 1970; 0: none is. At each change. What it said last holds after it ended, too. */
         void due(long at);
         /** A plan's program in there: how it stands now. */
@@ -133,7 +134,7 @@ final class PcRun {
     private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
     /** Known by how they begin: a grant holds names a person wrote and most words of the patterns above. */
     private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":", DUE = "{\"due\":", NETS = "{\"nets\":";
-    private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*\\}");
+    private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*(?:,\\s*\"fp\":\\s*\"([^\"\\\\]{1,200})\"\\s*)?\\}");
     private static final Pattern TIME = Pattern.compile("\\{\"due\":\\s*(\\d{1,15})\\s*\\}");
 
     private final Machine machine;
@@ -149,6 +150,7 @@ final class PcRun {
     private boolean online = true;
     private boolean settingUp, working, awake; // run()'s thread only
     private int peer, hangs; // run()'s thread only
+    private String fp = ""; // as `peer`: whose port it is
     private long alive, limit; // the last sign of life, and how long until the next one; no limit: nobody waits for one
     private boolean hung;
     /** One list after another, so the last one the runtime hears is the last one read; `ended` is touched only under it. */
@@ -316,7 +318,9 @@ final class PcRun {
         if (line.startsWith(GRANT)) { watcher.grant(line); return null; }
         if (line.startsWith(PEER)) {
             Matcher port = PORT.matcher(line);
-            peer(port.matches() ? Integer.parseInt(port.group(1)) : 0);
+            boolean open = port.matches();
+            if (open) fp = port.group(2) == null ? "" : port.group(2);
+            peer(open ? Integer.parseInt(port.group(1)) : 0);
             return null;
         }
         if (line.startsWith(DUE)) {
@@ -442,7 +446,7 @@ final class PcRun {
     private void peer(int port) {
         if (peer == port) return;
         peer = port;
-        watcher.peer(port);
+        watcher.peer(port, fp);
     }
 
     private void say(Status next) { synchronized (this) { status = next; } watcher.changed(next); }

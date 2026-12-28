@@ -161,6 +161,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/HeldAudio.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/LaterTake.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MoonWay.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleDraft.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DraftMerge.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DraftSync.java') +
@@ -211,7 +212,7 @@ foreach ($test in 'ConnectionAddressTest', 'LastTapTest', 'RelayCryptoTest', 're
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.HeyHintTest', 'phoneuse.SoonMeetingsTest', 'phoneuse.RelockRuleTest', 'phoneuse.LockedTouchTest', 'phoneuse.CoverTouchTest', 'InstallHintTest', 'WebViewAgeTest', 'WaitingLinkTest', 'LateLinkTest', 'RemovedMarkTest', 'OfferAsksTest', 'HomeRuleTest', 'phonepc.NetListTest', 'phonepc.PcRunTest', 'phonepc.BackRuleTest', 'phonepc.LeftoversTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'shell.ShellWordsTest', 'shell.ShellTwoStepsTest', 'shell.ShellPortsTest', 'shell.ShellRuleTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'code.CodeRulesTest', 'code.CodeAttemptTest', 'code.CodeWordsTest', 'CallWatchRuleTest', 'phoneuse.MoonScreenTest', 'phoneuse.MoonStepTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.MoonWayTest', 'phoneuse.HeyHintTest', 'phoneuse.SoonMeetingsTest', 'phoneuse.RelockRuleTest', 'phoneuse.LockedTouchTest', 'phoneuse.CoverTouchTest', 'InstallHintTest', 'WebViewAgeTest', 'WaitingLinkTest', 'LateLinkTest', 'RemovedMarkTest', 'OfferAsksTest', 'HomeRuleTest', 'phonepc.NetListTest', 'phonepc.PcRunTest', 'phonepc.BackRuleTest', 'phonepc.LeftoversTest', 'phonepc.WorkFoldersTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'shell.ShellWordsTest', 'shell.ShellTwoStepsTest', 'shell.ShellPortsTest', 'shell.ShellRuleTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'code.CodeRulesTest', 'code.CodeAttemptTest', 'code.CodeWordsTest', 'CallWatchRuleTest', 'phoneuse.MoonScreenTest', 'phoneuse.MoonStepTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }

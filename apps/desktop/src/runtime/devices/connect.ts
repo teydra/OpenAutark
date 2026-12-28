@@ -111,6 +111,8 @@ export interface DevicesInput {
    * the port it asked for there, open for seconds (`door`).
    */
   peerMode?: PeerMode | 'self';
+  /** False: this device takes no join request and shows no code, whatever the settings say (a phone that joined its person's company). */
+  findable?: false;
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -180,7 +182,7 @@ export async function createDevices(input: DevicesInput): Promise<Devices> {
 
   const selfOnly = input.peerMode === 'self';
   const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
-  const findable = () => !removedHere(s.db) && findableNow(s, peerMode()) && !loadingOf(s.host.app.dataDir);
+  const findable = () => input.findable !== false && !removedHere(s.db) && findableNow(s, peerMode()) && !loadingOf(s.host.app.dataDir);
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
   let peer: PeerServer | undefined;

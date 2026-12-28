@@ -449,8 +449,9 @@ public final class PcRunTest {
         phone.runtime.says("{\"peer\":40200}");
         phone.runtime.says("{\"peer\":null}");
         same(0, phone.peers.poll(5, TimeUnit.SECONDS), "said once, and when it is gone");
-        phone.runtime.says("{\"peer\":40201}");
+        phone.runtime.says("{\"peer\":40201,\"fp\":\"FP\"}");
         same(40201, phone.peers.poll(5, TimeUnit.SECONDS), "another one");
+        same("FP", phone.peerOf, "and whose key must answer there");
         phone.runtime.ends(137);
         same(0, phone.peers.poll(5, TimeUnit.SECONDS), "a runtime that ended is nowhere");
         same("AGAIN KILLED", phone.said(1), "no word of the grant changed the switch");
@@ -726,7 +727,8 @@ public final class PcRunTest {
         @Override public void joined() { joined = true; }
         @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void grant(String line) { grants.add(line); }
-        @Override public void peer(int port) { peers.add(port); }
+        volatile String peerOf;
+        @Override public void peer(int port, String fp) { peers.add(port); peerOf = fp; }
         @Override public void due(long at) { dues.add(at); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }

@@ -449,14 +449,15 @@ public final class UseService extends AccessibilityService {
         synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
         Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
         if (button == null || !holds || holder.job == null) { lost.run(); return; }
-        button.line(holder.job, words, () -> {
+        Runnable taken = () -> {
             boolean answers;
             synchronized (state) {
                 answers = open != null && asking == open && holder.equals(openRun);
                 if (!answers) state.wrote(holder);
             }
             if (answers) open.accept(null);
-        }, lost);
+        };
+        button.line(holder, words, taken, lost);
     }
 
     interface Step { Object run() throws UseError; }

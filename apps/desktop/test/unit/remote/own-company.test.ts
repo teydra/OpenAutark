@@ -83,9 +83,9 @@ test('a phone alone: the company at the first start, its phone linked, the same 
 
   checkOwnFolder(dir); // an empty folder is free
   running = await start(dir, key);
-  const said: { peer: number | null }[] = [];
-  const quiet = tellPeerPort(running.peer, (message) => { said.push(message); });
-  assert.deepEqual(said, [{ peer: null }], 'said at once, while it is still closed');
+  const said: { peer: number | null; fp: string }[] = [];
+  const quiet = tellPeerPort(running.peer, 'FP', (message) => { said.push(message); });
+  assert.deepEqual(said, [{ peer: null, fp: 'FP' }], 'said at once, while it is still closed');
   // What makes this hard: before its first run is through a company has no key, and no phone can be linked.
   assert.equal(running.remote.ids().companyId ?? null, null);
   assert.deepEqual(await linkOwnPhone(running.remote, phone, () => undefined), { grant: null, why: 'This company cannot link the phone.' });
@@ -252,9 +252,9 @@ test('the port is said once per change', () => {
   let off = 0;
   const said: unknown[] = [];
   const peer = { state: () => ({ status: 'closed' }), onChange: (listener: typeof hear) => { hear = listener; return () => { off++; }; } } as unknown as Parameters<typeof tellPeerPort>[0];
-  const end = tellPeerPort(peer, (message) => { said.push(message); });
+  const end = tellPeerPort(peer, 'FP', (message) => { said.push(message); });
   for (const state of [{ status: 'open', port: 5 }, { status: 'open', port: 5 }, { status: 'open', port: 6 }, { status: 'error' }, { status: 'off' }]) hear(state);
-  assert.deepEqual(said, [{ peer: null }, { peer: 5 }, { peer: 6 }, { peer: null }]);
+  assert.deepEqual(said, [null, 5, 6, null].map((port) => ({ peer: port, fp: 'FP' })));
   end();
   assert.equal(off, 1);
 });

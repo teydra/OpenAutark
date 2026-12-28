@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
     workspaceDir: workspace ? path.resolve(workspace) : undefined,
     fakeEngine: fake, port: arg('port') ? Number(arg('port')) : undefined,
-    peer: peer as PeerMode | undefined, consoleLog: process.argv.includes('--log'),
+    peer: peer as PeerMode | undefined, ...(attended && !own ? { findable: false as const } : {}), consoleLog: process.argv.includes('--log'),
     ...(relay !== undefined ? { relay } : {}),
   });
   if (!attended) process.stdout.write(`${JSON.stringify({ port: runtime.port, token: personToken })}\n`);
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   catch (error) { log(`[own] the key file could not be deleted, the next start tries again: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`); }
   say({ ready: true, port: runtime.port });
   say({ company });
-  const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, say) : undefined;
+  const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, self.fingerprint, say) : undefined;
   const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
   void programs?.tell();
   const looks = setInterval(() => void programs?.tell(), PROGRAMS_EVERY_MS); // a newer release is offered on the phone's page

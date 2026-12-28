@@ -89,7 +89,8 @@ the company's keys and the agents' files off the phone. "Licences" in the same m
 Settings page ──remote.invite──▶ the person's PC (the one the phone is connected to)
      │  one-time code, 30 minutes, only for this company
      ▼  the app's own message port (NativePort 'phonePc')
-PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended   (joins, then answers over the peer link like any PC)
+PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cli --attended --peer self   (joins, then answers over the peer link like any PC)
+                                 ◀── {"peer": port on 127.0.0.1, "fp": its device key's fingerprint}   (relay/OnThisPhone.beside)
 ```
 
 - `PhonePc` routes each company to its `HostedPc`, which holds its switch. `PhonePcService` manages their notices, wake locks and network,
@@ -112,8 +113,10 @@ Secure mode nobody else may (`remote.invite`: no agent). The switch opens nothin
   was used it is gone, and the person taps once more.
 - **An employee's phone** joins as that member's device and gets what a member's PC gets: the member's own things, no stored secrets of
   the company. The CEO's phone PC is a PC of the CEO and gets what those get, stored model keys among them.
-- **No port that stays open.** The runtime runs with `--peer off`: it calls out to the company's PCs, listens only on the phone itself, and
-  nobody can join the company through it.
+- **No port to the outside.** The runtime runs with `--peer self`: it calls out to the company's PCs, and its one listener is on 127.0.0.1
+  only. Nobody can find it or join the company through it, and it is told to no other device (`findable: false` in `cli.ts`). Another app on the phone
+  can reach the port and gets nothing: both ends prove their pinned device key first, the runtime talks only to devices of the company,
+  and the app only to the runtime whose fingerprint came over its own stdout.
 - **The phone's networks.** Android hides them from the Linux, so the app tells them: `{"nets":[{"name","kind","addresses","gateway"}]}`
   right after the key, with `{"reconnect":true}` when the network, its name servers or an IPv4 address changed, alone when only an IPv6
   address did or when the last network ended, and as the answer to the runtime's `{"nets":true}` – Android reports no hotspot, so what
@@ -146,6 +149,22 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
+
+**Moonwalk runs in the phone.** A Moonwalk job from the bubble runs in the runtime inside the phone when that is on and has a plan or key
+that can do the work: the engine there, the model's calls straight from the phone to its provider, the presses through the app's hands
+over 127.0.0.1. No PC and no server in between, and no sign-in is moved for it (28.12.2026).
+
+- **Who chooses.** The app, by itself (`phoneuse/MoonWay`, `UseLink.routed`): the phone first; when it says no before the job began (no
+  account that can work, phone use not ready) the PC the app is linked to, as before. When the answer to a start was lost it is not
+  started again, because it may have begun. When neither can, the bubble says in one sentence what to turn on.
+- **A running job stays where it began**, also when the page moves to another PC: its state with the question it asks (`ask`), and the person's
+  answers, go and stop (`moonwalk.state`, `say`, `go`, `stop`) take the way of its id. What it does in the PC's browser stays the PC's.
+- **The way.** While the page rides a channel to a PC, `PhoneConnection.openBeside` holds a second, direct one to the runtime inside the phone.
+  The page never gets its frames. In a company that lives only on the phone the page's own channel is that way already.
+- **One at a screen.** While one runtime's Moonwalk job works, steps that come from the other are refused; after a minute without a sign of
+  life they are not.
+- **Warm.** Under proot a program's start costs more than a question. So `moonwalk.warm` starts the plan's program when the moon is opened
+  (`runtime/phone/moon-ahead.ts`); the job takes it over, and nobody's is closed after two minutes. A key needs no program.
 
 **A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
 Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.

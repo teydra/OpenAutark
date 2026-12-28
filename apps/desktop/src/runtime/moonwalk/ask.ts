@@ -18,7 +18,7 @@ import { turnError, type FetchFn } from '../engines/http/common.ts';
 import type { TokenUsage } from '../models/pricing.ts';
 import { sendByKey, type MoonTry, type MoonUsed } from './ask-key.ts';
 import { lineReader } from './ask-lines.ts';
-import { planLine } from './ask-plan.ts';
+import { planLine, type PlanLine } from './ask-plan.ts';
 import { pickSeat, type MoonSeat } from './ask-seats.ts';
 import type { MoonAsk, MoonBill, MoonQuestion, MoonRole } from './types.ts';
 
@@ -38,6 +38,8 @@ export interface MoonLine {
 export interface MoonLineOptions {
   /** Once for each time a model was asked and used something, as the helper calls report it (decision/engine-runner.ts). */
   onUsage?: (used: { account: Account; route: RouteDecision; usage: TokenUsage }) => void;
+  /** A plan's line that was opened ahead (phone/moon-ahead.ts); the job closes it like its own. */
+  plan?: PlanLine;
   /** Tests: the request itself, and the wait between two tries. */
   fetch?: FetchFn;
   pause?: (ms: number) => Promise<void>;
@@ -47,7 +49,7 @@ export interface MoonLineOptions {
 interface Tried { text: string; given: boolean; late: boolean; stop: MoonTry['stop']; error?: WorkforceErrorData }
 
 export function openMoonLine(s: RuntimeServices, options: MoonLineOptions = {}): MoonLine {
-  const plan = planLine(s);
+  const plan = options.plan ?? planLine(s);
   const last = new Map<MoonRole, MoonSeat>();
   const pause = options.pause ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms); }));
 
