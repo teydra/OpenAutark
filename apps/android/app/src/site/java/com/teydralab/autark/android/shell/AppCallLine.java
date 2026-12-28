@@ -28,8 +28,7 @@ import java.util.List;
 // While attached the app hears stdin, and silence whenever stdin has nothing, never the phone's microphone; its call sound
 // leaves no speaker. stdout runs without a break, silence included. End of stdin detaches and exits 0. A computer that hangs
 // or a link that dies closes nothing, so stdin must never stay empty for 5 s (the computer sends at least a sample a second):
-// else it detaches and exits non-zero. A killed process is detached by Android itself. Known limit: a microphone the app
-// opened while this was attached stays deaf after the detach, until the app opens it again. Android 13+ (12 refuses the
+// else it detaches and exits non-zero. A killed process is detached by Android itself. Android 13+ (12 refuses the
 // policy to the shell). Started as the shell user (adb shell -T):
 //   CLASSPATH=<apk> app_process / com.teydralab.autark.android.shell.AppCallLine <package>
 // Never: runs inside the app, stores or logs sound, or attaches to a system, shell or Autark package.
