@@ -200,6 +200,8 @@ async function main() {
       const workers = asked.filter((each) => each.who === 'worker');
       const steps = workers.slice(1).map((each, index) => each.at - workers[index].gone); // from an answer to the next screen in the worker's hands
       fact(`Moonwalk, ${name}: ${await right(name, wrote)}; the agent reads: ${clip(said.replace(/\s+/g, ' '), 600)}`);
+      const [called, back] = calls[`moon-${name}`]; // the same clock as for the tools of before: the app's start is in it
+      fact(`Moonwalk, ${name}: ${back - called} ms from the agent's call to its answer, the app's start in it`);
       fact(`Moonwalk, ${name}: ${/(\d+) ms/.exec(said)?.[1]} ms with models that answer at once, ${workers.length} screens read, ${asked.length - workers.length} checks, ${asked.reduce((sum, each) => sum + each.read, 0)} characters for the small models, ${said.length} for the agent; from an answer to the next screen ${steps.join(', ')} ms`);
       need(job.says.test(said), `the agent should have read ${job.says}`);
       need(!job.refused || workers.some((each) => /NOT DONE/.test(each.shown)), 'the press on a screen that had changed was not refused');
