@@ -19,17 +19,18 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callSignal, callState, isNobodysLeg, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
 import { pictureAgent, pictureLegs } from '../../shared/model/picture-leg.ts';
-import type { Message } from '../../shared/model/chat.ts';
+import type { ConversationSettings, Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
+import type { OwnDeps } from '../chat/own-pair.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { EVERY_LINK } from '../devices/mesh-methods.ts';
 import { ceoReads } from '../devices/sync/co-ceo.ts';
-import { links, onEmployeePc, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
+import { isSeat, links, onEmployeePc, ownRow, rowPerson, syncedFrom } from '../devices/sync/home.ts';
 import { deviceRow } from '../numbers/store.ts';
 import { membership } from '../people/access.ts';
 import { invited } from '../chat/own-pair.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isMeeting, isRestricted } from '../../shared/model/meeting.ts';
+import { inMeeting, isMeeting, isRestricted } from '../../shared/model/meeting.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { ownerHere, ownLeg } from './live/call-people.ts';
@@ -49,25 +50,49 @@ export function otherPerson(s: Pick<RuntimeServices, 'db'>, pc: string): boolean
 }
 
 /**
+ * Whether the person `ref` has a row in a restricted meeting. On a member's seat (`seat`) `human` is the member, so the
+ * company's CEO has to be in by their own row ('owner' there).
+ */
+function invitedByRow(s: Pick<RuntimeServices, 'chats'>, conversationId: string, settings: ConversationSettings, ref: string, seat: boolean): boolean {
+  const rows = quiet(() => s.chats.members(conversationId), []).filter((member) => member.leftAt === undefined);
+  if (!seat) return inMeeting(ref, settings, rows);
+  const them = ref !== HUMAN_ID ? ref : OWNER_ALIAS, owner = settings.ownOf ?? OWNER_ALIAS;
+  return rows.some((member) => (member.memberId === OWNER_ALIAS ? owner : member.memberId) === them);
+}
+
+/** A restricted meeting this PC's person lost, or that was archived: nothing is sent or taken for it any more. */
+function lost(s: RuntimeServices, conversationId: string): boolean {
+  const chat = quiet(() => s.chats.get(conversationId), undefined);
+  return !!chat && isRestricted(chat.settings) && (chat.archivedAt !== undefined || !invited(s, chat.settings, s.chats.members(conversationId)));
+}
+
+/** The picture of an agent who is no longer in a restricted meeting, though the call's row still names it. */
+function goneAgent(s: RuntimeServices, conversationId: string, agent: string | undefined): boolean {
+  const chat = agent ? quiet(() => s.chats.get(conversationId), undefined) : undefined;
+  return !!chat && isRestricted(chat.settings) && !s.chats.members(conversationId).some((member) => member.memberId === agent && member.leftAt === undefined);
+}
+
+/**
  * Whether the person of the PC `pc` may take part in a call of this chat: always this PC's own; a member of the company in their
  * chats and in a room (it adds them, calls-chat.ts personMayJoin); another CEO in the chats they read (co-ceo.ts) and in a room.
  * An invite-only meeting: invited people only, on their own PCs as on every other.
  */
-export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'>, conversationId: string, pc: string | undefined): boolean {
+export function takesPart(s: Pick<RuntimeServices, 'db' | 'chats'> & OwnDeps & Partial<Pick<RuntimeServices, 'people'>>, conversationId: string, pc: string | undefined): boolean {
   if (!pc || pc === thisPc(s)) return true;
   const link = quiet(() => links(s.db).find(({ record }) => record.id === pc)?.link, undefined);
+  if (link?.kind === 'employee' && s.people && s.people.get(link.personId)?.status !== 'active') return false;
   if (link?.kind === 'employee') return quiet(() => membership(s.db, link.personId, conversationId), undefined) !== undefined || personMayJoin(s, conversationId, link.personId) === undefined;
   const chat = quiet(() => s.chats.get(conversationId), undefined);
   const restricted = !!chat && isRestricted(chat.settings);
-  if (link?.kind === 'employer') {
-    if (!restricted) return true;
-    // This PC is a member's seat: `human` here is the member, so the company's CEO has to be in by their own row.
-    const ref = rowPerson(s.db, pc);
-    const them = ref && ref !== HUMAN_ID ? ref : OWNER_ALIAS;
-    return quiet(() => s.chats.members(conversationId), []).some((member) => member.memberId === them && member.leftAt === undefined);
+  // A colleague's or a removed PC has no link: only its own person's invitation counts, not ownRow's one-CEO answer.
+  if (restricted && !link) {
+    const person = rowPerson(s.db, pc);
+    return person !== undefined && !pcLeft(s, pc) && invitedByRow(s, conversationId, chat.settings, person, isSeat(s.db));
   }
-  if (ownRow(s.db, pc)) return !restricted || invited(s, chat.settings, quiet(() => s.chats.members(conversationId), []));  const person = rowPerson(s.db, pc);
-  return person !== undefined && (isRoom(s, conversationId) || ceoReads(s.db, person, conversationId));
+  if (link?.kind === 'employer') return !restricted || invitedByRow(s, conversationId, chat.settings, rowPerson(s.db, pc) ?? HUMAN_ID, true);
+  if (ownRow(s.db, pc)) return !restricted || invited(s, chat.settings, quiet(() => s.chats.members(conversationId), []));
+  const person = rowPerson(s.db, pc);
+  return person !== undefined && (isRoom(s, conversationId) || ceoReads(s, person, conversationId));
 }
 
 /**
@@ -147,14 +172,24 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
   const record = runningHere(s, conversationId, callId);
   if (!record || !callMember(record, me) || !liveHere(log, conversationId, callId, me)) return { me, audio: false, epoch: 0, peers: [] }; // no row, no sound: the device keeps its mic and playback off
+  // A membership change can reach us before the running call's row changes. Do not reconnect
+  // a former invitee's devices from that row, or keep playing on a device that lost the meeting.
+  const chat = quiet(() => s.chats.get(conversationId), undefined);
+  const restricted = !!chat && isRestricted(chat.settings);
+  if (lost(s, conversationId) || goneAgent(s, conversationId, pictureAgent({ participant: `device:${deviceKey}` }))) return { me, audio: false, epoch: 0, peers: [] };
+  const allowed = new Map<string, boolean>();
   const sound = new Set([...audioLegs(record), ...pictureLegs(record).map(callHolder)]); // what a picture plays is always heard
   const heard = { me, audio: sound.has(me), epoch: audioEpoch(record) };
-  const room = meets(s, conversationId);
+  const room = !!chat && isMeeting(chat.settings);
   const owner = ownerHere(s);
   const peers = new Map<string, CallPeer>();
   for (const device of [...callDevices(record), ...pictureLegs(record)]) {
     const id = callHolder(device), agent = pictureAgent(device);
-    if (id === me || !linked(s, room, deviceKey, device) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
+    if (id === me || !linked(s, room, deviceKey, device) || goneAgent(s, conversationId, agent) || (device.pc === pc && !liveHere(log, conversationId, callId, id))) continue;
+    if (restricted && device.pc && device.pc !== pc) {
+      if (!allowed.has(device.pc)) allowed.set(device.pc, takesPart(s, conversationId, device.pc));
+      if (!allowed.get(device.pc)) continue;
+    }
     peers.set(id, { id, name: device.person || device.name, ...(ownLeg(device, owner) ? { own: true as const } : {}), audio: sound.has(id), ...(agent ? { agent } : {}) });
   }
   return { ...heard, peers: [...peers.values()] };
@@ -233,7 +268,10 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   }
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
   if (!data || typeof o.from !== 'string' || typeof o.to !== 'string' || !o.from.startsWith(`${from}/`)) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
-  const pictures = [o.from, o.to].filter((id) => pictureAgent({ participant: id.slice(id.indexOf('/') + 1) })).length;
+  const chatId = o.conversationId;
+  const agents = [o.from, o.to].map((id) => pictureAgent({ participant: id.slice(id.indexOf('/') + 1) }));
+  if (lost(s, chatId) || agents.some((agent) => goneAgent(s, chatId, agent))) throw new WorkforceError('forbidden', 'This meeting is closed to one of the two.');
+  const pictures = agents.filter(Boolean).length;
   if (pictures || meets(s, o.conversationId)) {
     const devices = [...callDevices(record), ...pictureLegs(record)].filter(roomLeg);
     if (!pc || pictures > 1 || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to) || !liveHere(log, o.conversationId, o.callId, o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running call.');

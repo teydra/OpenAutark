@@ -1,8 +1,8 @@
 // An agent's activity log, read from the run journal: its latest turns with every item (`splits`: its splits' runs too –
 // the agents.log tool; the agent's page shows them under the parent's "Split" line instead), as one page (shared/api/methods-log.ts AgentLogPage). Nothing is written for it: every turn is journaled anyway
-// (runs/journal.ts), so the log is there for everyone who looks – the person on the agent's page (agents.log RPC, rpc/handlers/org.ts) and any
+// (runs/journal.ts), so the log is there for everyone who looks – the person on the agent's page (agents.log RPC, rpc/handlers/runs.ts) and any
 // agent (the agents.log tool). A page holds whole turns, as many as fit about MAX_ITEMS items (at least one).
-// `hides`: turns in these chats are left out and the page fills up with older ones (another CEO's own chat, rpc/actor.ts).
+// `hides`: turns in these chats or from other private places are left out and the page fills up with older ones (another CEO's own chat, rpc/actor.ts).
 // Owns: the paging. Never: writes, decides who may see what (the callers do), or reshapes items.
 
 import type { Db } from '../db/database.ts';
@@ -16,7 +16,7 @@ const MAX_ITEMS = 400;
 const FURTHER = 200;
 
 interface LogOptions {
-  before?: number; maxRuns?: number; maxItems?: number; splits?: boolean; hides?: (conversationId: string | undefined) => boolean;
+  before?: number; maxRuns?: number; maxItems?: number; splits?: boolean; hides?: (conversationId: string | undefined, run: Run) => boolean;
 }
 
 /** The latest `count` turns (or some more), newest first; those `hides` leaves out do not count. */
@@ -26,7 +26,7 @@ export function latestTurns(db: Db, agentId: string, count: number, options: Pic
   const listed: Run[] = [];
   for (let before = options.before, size = count; ; size = FURTHER) {
     const page = runs.listByAgent(agentId, size, { topLevel: options.splits !== true, ...(before === undefined ? {} : { before }) });
-    listed.push(...(hides ? page.filter((run) => !hides(run.conversationId)) : page));
+    listed.push(...(hides ? page.filter((run) => !hides(run.conversationId, run)) : page));
     if (!hides || listed.length >= count || page.length < size) return listed;
     before = page[page.length - 1].startedAt;
   }

@@ -53,6 +53,9 @@ export function isCompanyId(value: unknown): value is string {
 /** The first company's folder as lists and agents name it (its data folder is the app's own and has no company id). */
 export const FIRST_FOLDER = 'first';
 
+/** What a caller hears about a company that is not theirs to reach: the same as for one that does not exist. */
+export const NO_COMPANY = 'There is no such company on this PC (companies.list).';
+
 /** A company's folder as lists and agents name it: its id, or 'first' for the first one. */
 export const folderOf = (entry: { id: string | null }): string => entry.id ?? FIRST_FOLDER;
 
@@ -92,6 +95,8 @@ export interface LocalProfile {
 }
 
 export interface CompanyEntry {
+  /** A company from another PC: not yet open, counted or offered. */
+  loading?: 'asking' | 'filling' | 'busy';
   /** Only the local desktop receives personal profiles. */
   profile?: LocalProfile;
   /** Beside `profile`, where this PC tells its users apart: that profile is a user added here, so another person than everybody
@@ -275,7 +280,7 @@ export interface CompanyToolCall {
   proof?: string;
 }
 
-/** Pick a profile before opening either a named company or the join screen (`code`: the other side's, handed to its Connect card).
+/** Pick a profile before opening either a named company or the join screen (`code`: the other side's or its QR's link, handed to its Connect card).
  * `own`: for the user of the company this is asked in, never a new one – a profileId or name then only says how they are known. */
 export type ProfileCompanyInput = ({ company: string; start?: never; code?: never } | { start: 'join'; company?: never; code?: string })
   & { profileId?: string; name?: string; photo?: string; own?: boolean };
@@ -308,13 +313,15 @@ declare module '../api/methods.ts' {
     'localUsers.open': { params: { profileId: string; id: string | null }; result: { ok: true; id: string | null } };
     'localUsers.start': { params: LocalUserStart; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
+    /** Stop an unfinished add here, never a finished company. */
+    'myId.stopLoad': { params: { id: string; key: string; operation: string }; result: { ok: true } };
     /**
      * 23.12.2026: the companies the person has on their other devices and not on this PC (the profile menu's tiles).
      * Nothing of a company but its name and picture is here before the tap (runtime/remote/company-offers.ts).
      */
     'companies.offers': { params: void; result: { offers: Offer[] } };
     /** "Add to this device": the company is on this PC then, in the background; `ask`: it was taken out on another device, so it asks there with this code (remote.connect). */
-    'companies.addHere': { params: { key: string }; result: { ok: true; id: string } | { ask: true; code: string } };
+    'companies.addHere': { params: { key: string }; result: { ok: true; id: string; loading?: true } | { ask: true; code: string } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
      * sign-in goes, and its folder moves to the recycle bin (the first one's: its data, not the app's own profile; its
@@ -322,7 +329,7 @@ declare module '../api/methods.ts' {
      * and this one quits; after the only one a new, empty one does. 20.11.2026: a running company leaves first – its live
      * linked PCs drop this PC (device.bye 'left', runtime/devices/away.ts).
      */
-    'companies.remove': { params: { id: string | null }; result: { ok: true } };
+    'companies.remove': { params: { id: string | null; stop?: string }; result: { ok: true } }; // stop: from main, for an add that is stopped (host/stop-mark.ts)
     /**
      * 21.12.2026: the person leaves a company on all their devices – id as in companies.remove; one that does not run is
      * started for it. A member leaves it (their access ends); the owner takes it off every device of theirs and the members
@@ -335,7 +342,7 @@ declare module '../api/methods.ts' {
      * `dir`: a backup (system.backup) plus secrets.csv with the secrets' values readable (secrets.export), so another
      * Autark opens it with companies.import. `dir` is absolute and outside the company's data folder.
      */
-    'companies.export': { params: { id?: string | null; dir: string }; result: { path: string; bytes: number; secrets: number } };
+    'companies.export': { params: { id?: string | null; dir?: string }; result: { path: string; bytes: number; secrets: number } };
     /** 16.11.2026: makes an export (or any backup folder) a new company on this PC; its window opens and its first start puts the data in. */
     'companies.import': { params: { path: string }; result: { ok: true; id: string } };
     /**

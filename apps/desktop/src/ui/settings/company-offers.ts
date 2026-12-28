@@ -10,6 +10,7 @@
 
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
+import type { Offer } from '../../shared/model/remote.ts';
 import { knownUser } from '../../shared/model/companies.ts';
 import { deviceList } from '../lib/devices.ts';
 import { platform } from '../lib/platform.ts';
@@ -20,8 +21,8 @@ import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
 /** One company to add; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this device earlier, `adding`: this PC has been adding it for so many ms. */
-export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
-/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked; `digits`: what the other device shows beside its Accept), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
+export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number; load?: Offer['load'] }
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting until its code is typed on the other device (the phone app asked and shows the code itself; `digits`: the one of an app that does not), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
 export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking'; digits?: string } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
@@ -110,7 +111,7 @@ export function takeAdded(msg: Record<string, unknown>): void {
   const on = text(msg.on, 80);
   if (msg.ok === true) step(key, { at: 'in', id: text(msg.id, 64) });
   else if (msg.asking === true) {
-    const digits = text(msg.digits, 8); // an older app says none
+    const digits = text(msg.digits, 8); // only the app of 0.3.76-beta.8 says them
     step(key, { at: 'asking', ...(/^\d{4}$/.test(digits) ? { digits } : {}) });
   }
   else if (msg.off === true && on) {
@@ -121,14 +122,34 @@ export function takeAdded(msg: Record<string, unknown>): void {
 }
 
 let turn = 0;
+let looking = false;
 /** Looks again. The app answers with a message; on a PC the last look counts, so one that began before an add never brings the row back. */
-export async function lookForOffers(): Promise<void> {
+export async function lookForOffers(periodic = false): Promise<void> {
   if (phone()) { sendNative({ t: 'offers' }); return; }
+  // The timer can be faster than a silent PC's timeout. Only a real change supersedes a pending read.
+  if (periodic && looking) return;
+  looking = true;
   const mine = ++turn;
   try {
     const { offers } = await rpc.call('companies.offers');
-    if (mine === turn) takeOffers(offers);
+    if (mine !== turn) return;
+    const before = offerRows.peek() ?? [];
+    const through = before.filter((row) => row.load && !offers.some((offered) => offered.key === row.key));
+    if (through.length) {
+      // Gone from the list can mean stopped, too. Never offer Open without a finished company.
+      const { companies } = await rpc.call('companies.list');
+      if (mine !== turn) return;
+      for (const { key, load } of through) {
+        if (load && companies.some((entry) => entry.id === load.id && !entry.loading)) step(key, { at: 'in', id: load.id });
+      }
+      offerRows.value = before.map((row) => through.includes(row) ? { ...row, load: undefined, adding: undefined } : row);
+    }
+    takeOffers(offers.map((offer) => {
+      const was = offer.load && !offer.on && before.find((row) => row.key === offer.key);
+      return was ? { ...offer, name: was.name, icon: was.icon } : offer;
+    }));
   } catch (error) { if (mine === turn) offersFailed.value = errorText(error); }
+  finally { if (mine === turn) looking = false; }
 }
 
 /** While they are shown it looks again this often: nothing tells this device what changes on another one. */
@@ -145,10 +166,10 @@ export function useOffers(shown: boolean): void {
     return leaveOffers;
   }, [shown]);
   useEffect(() => { if (shown) void lookForOffers(); }, [shown, online]);
-  const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined) ?? false);
+  const adding = shown && (offerRows.value?.some((row) => row.adding !== undefined || !!row.load) ?? false);
   useEffect(() => {
     if (!shown) return undefined;
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void lookForOffers(); }, adding ? ADDING_LOOK_MS : LOOK_MS);
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void lookForOffers(true); }, adding ? ADDING_LOOK_MS : LOOK_MS);
     return () => clearInterval(timer);
   }, [shown, adding]);
 }
@@ -182,13 +203,13 @@ async function askToJoin(code: string): Promise<void> {
 }
 
 /** Whether "Add to this device" stands beside a company: not while its device is offline, an Accept is awaited or it is in. */
-export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean => !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
+export const canAdd = (row: OfferRow, now: OfferStep | undefined): boolean => (!row.load || (row.load.stage === 'asking' && !row.load.retryHint)) && !isAdding(row, now) && !row.off && now?.at !== 'asking' && now?.at !== 'in';
 
 /** "Add to this device". */
 export async function addOffer(row: OfferRow): Promise<void> {
   const { key } = row;
   const now = offerSteps.peek().get(key);
-  if (now?.at === 'asking' || isAdding(row, now) || addingOne()) return;
+  if (!canAdd(row, now) || addingOne()) return;
   begin(key);
   if (phone()) {
     if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
@@ -197,9 +218,21 @@ export async function addOffer(row: OfferRow): Promise<void> {
   try {
     const answer = await rpc.call('companies.addHere', { key });
     if ('ask' in answer) await askToJoin(answer.code);
-    step(key, 'ask' in answer ? { at: 'window' } : { at: 'in', id: answer.id });
+    if ('ok' in answer && answer.loading) {
+      offerRows.value = offerRows.peek()?.map((shown) => shown.key !== key ? shown : { ...shown, load: { id: answer.id, stage: 'filling' } });
+      step(key, undefined);
+    } else step(key, 'ask' in answer ? { at: 'window' } : { at: 'in', id: answer.id });
   } catch (error) { step(key, { at: 'failed', text: errorText(error) }); }
   void lookForOffers();
+}
+
+/** Only desktop offers have a local load. The other window may have finished it since it was shown. */
+export async function stopOffer({ key, load }: OfferRow): Promise<void> {
+  if (phone() || !load?.operation) return;
+  try {
+    await rpc.call('myId.stopLoad', { id: load.id, key, operation: load.operation });
+    step(key, undefined);
+  } finally { void lookForOffers(); }
 }
 
 /** "Open" beside a company that is in now. */
@@ -210,15 +243,25 @@ export async function openAdded(id: string): Promise<void> {
 
 /** The line in the strip of a company's tile. */
 export function offerLine(row: OfferRow, now: OfferStep | undefined): string {
+  if (row.load && now?.at !== 'in') {
+    if (row.load.stage === 'busy') return 'This company is busy. Please try again in a moment.';
+    if (row.load.stage === 'asking' && !isAdding(row, now)) {
+      if (row.load.retryHint) return row.load.retryHint;
+      if (row.off) return row.on ? `Turn on ${row.on} and try again.` : 'Turn on your other device and try again';
+      return now?.at === 'failed' ? now.text : 'Adding this company stopped. You can try again.';
+    }
+    if (row.off && row.on) return `Loading waits. Turn on ${row.on} and it goes on by itself.`;
+    return row.on ? `${row.name} is coming from ${row.on}. You can go on working.` : `${row.name} is still loading. You can go on working.`;
+  }
   if (isAdding(row, now)) {
     if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return 'Adding it to this device…';
     return phone() ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
   }
-  if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.${now.digits ? ` It shows the same code: ${now.digits}` : ''}`;
+  if (now?.at === 'asking') return `Type ${now.digits ?? 'the code this phone shows'} on one of your devices that is in ${row.name}.`;
   if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return 'Added to this device';
   if (row.off) return `Offline now. Turn on ${row.on} to add ${row.name}.`;
   if (now?.at === 'failed') return now.text;
-  if (row.ask) return `This device was removed from ${row.name}. Adding it again needs Accept on a device that is in it.`;
+  if (row.ask) return `This device was removed from ${row.name}. Adding it again shows a code: type it on a device that is in the company.`;
   return row.on ? `On ${row.on}` : row.again ? 'You deleted it from this device' : '';
 }

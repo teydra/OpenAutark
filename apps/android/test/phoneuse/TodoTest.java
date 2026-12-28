@@ -692,7 +692,7 @@ public final class TodoTest {
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(button.contains("kept.commitPick(currentText()") && button.contains("outbox.pick(one.file)")
                 && button.contains("shared.picks(outbox, company(), openRow, locked())")
-                && button.contains("!item.fits(to == null ? \"\" : to.id, to != null && to.task, locked(), lockSession)"));
+                && button.contains("!item.fits(to, locked(), lockSession)"));
         check(button.contains("if (!visiblePick(item)) continue;") && button.contains("busy || !visiblePick(item)")
                 && button.contains("shared.park(item);") && button.contains("target.resume()")
                 && button.contains("enter(row, place);") && button.contains("rowChoice != choice"));
@@ -779,7 +779,8 @@ public final class TodoTest {
                 map("seq", 14.0, "priority", "important", "authorKind", "agent", "kind", "status", "state", "final", "body", "Status"),
                 map("seq", 15.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "streaming", "body", "schreibt"),
                 map("seq", 16.0, "priority", "normal", "authorKind", "agent", "kind", "text", "state", "final", "body", "normal"),
-                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"));
+                map("seq", 17.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", true, "body", "leise"),
+                map("seq", 18.0, "priority", "important", "authorKind", "agent", "kind", "text", "state", "final", "silent", false, "meta", map("finished", true), "body", "✅ Erledigt"));
         check("Neuer: [Bericht](https://x.y) ist da".equals(BubbleQuick.newest(messages)) && BubbleQuick.newest(Arrays.asList(messages.get(5))) == null && BubbleQuick.newest(null) == null);
         // one line: no Markdown, no code blocks, no line breaks, cut at LINE_MAX
         check("Neuer: Bericht ist da".equals(BubbleQuick.line(BubbleQuick.newest(messages))));

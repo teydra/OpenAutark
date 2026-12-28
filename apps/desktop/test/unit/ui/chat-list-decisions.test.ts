@@ -12,5 +12,6 @@ test('the sidebar shows "Decisions for you" with the For-you count and opens the
   assert.match(row, /if \(!count\) return null/, 'no row while nothing waits');
   assert.match(row, /Decisions for you/);
   assert.match(row, /navigate\(\{ view: 'tasks' \}\)/, 'opens the Tasks page');
-  assert.match(list, /<div class="chat-list">\s*\{!q && <Decisions \/>\}/, 'first in the list, not while searching');
+  // New chat and New agent are controls with a fixed place: a row that comes and goes above them would move them.
+  assert.match(list, /<div class="chat-list">\s*<CreateButtons \/>\s*\{!q && <Decisions \/>\}\s*<div class="chat-rows"/, 'first row of the list, under the two fixed buttons, not while searching');
 });

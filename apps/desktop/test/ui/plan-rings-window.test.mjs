@@ -22,7 +22,7 @@ const FRAME = {
   './Rail.tsx': `export const destinations = new Proxy({}, { get: () => ({ icon: 'chat-circle', views: [], open() {} }) }); export const navBadge = () => 0;`,
   './StatusLine.tsx': 'export const StatusLine = () => null;',
   './UpdateButton.tsx': 'export const UpdateButton = () => null;',
-  '../feedback/cell.tsx': `export const feedbackCell = () => ({ id: 'feedback', icon: 'megaphone', label: 'Feedback', onClick() {} });`,
+  '../feedback/cell.tsx': `export const feedbackCells = () => [{ id: 'feedback', icon: 'megaphone', label: 'Feedback', onClick() {} }];`,
   '../workspace/attention.ts': 'export const workspaceAttention = { value: false };',
   '../workspace/phone-swipe.ts': 'export const chatSwipe = () => undefined; export const watchChatSwipe = () => undefined;',
   '../workspace/phone-tabs.ts': 'export const phonePane = () => window.hasPane === true;',
@@ -120,6 +120,46 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
     const sorted = boxes.sort((a, b) => a.left - b.left);
     assert.ok(sorted.every((box, i) => i === 0 || box.left >= sorted[i - 1].right - 0.5), `no overlap at ${width}px: ${JSON.stringify(sorted)}`);
   };
+
+  // Invisible hit areas do not appear in bounding boxes. Probe both sides of each seam with rings and with Back.
+  for (const width of [320, 360, 411]) {
+    await t.test(`the phone's Profile tap area and its neighbours at ${width}px`, async () => {
+      const { page, errors } = await start(PLANS, width);
+      await page.getByRole('button', { name: /^Plans:/ }).waitFor();
+      for (const view of ['chats', 'settings']) {
+        if (view === 'settings') {
+          await page.getByRole('button', { name: 'Settings' }).tap();
+          await page.locator('.mobile-top .frame-header-lead button').waitFor();
+        }
+        await fits(page, width);
+        const misses = await page.locator('.mobile-top').evaluate((row) => {
+          const wrong = [];
+          for (const button of row.querySelectorAll('.frame-header-cell > button')) {
+            const cell = button.parentElement;
+            const { left, right, top, height } = cell.getBoundingClientRect();
+            const y = top + height / 2;
+            const profile = button.matches('.profile-button');
+            if (profile) {
+              const pic = button.firstElementChild.getBoundingClientRect();
+              if (pic.width !== 30 || pic.height !== 30 || Math.abs(pic.left + 15 - (left + right) / 2) > 0.5 || Math.abs(pic.top + 15 - y) > 0.5) wrong.push('picture');
+            }
+            for (const x of [left + 1, (profile ? left + 44 : right) - 1]) {
+              for (const at of [y - 21, y, y + 21]) {
+                if (!button.contains(document.elementFromPoint(x, at))) wrong.push([cell.dataset.cell, x, at]);
+              }
+            }
+          }
+          return wrong;
+        });
+        assert.deepEqual(misses, [], view);
+      }
+      const profile = page.getByRole('button', { name: 'Profile menu' });
+      const box = await profile.boundingBox();
+      await page.touchscreen.tap(box.x + 42, box.y + box.height / 2); // outside the visible button, inside the last cell's extra room
+      await page.locator('.mobile-top .profile-button[aria-expanded=true]').waitFor({ timeout: 5000 });
+      assert.deepEqual(errors, []);
+    });
+  }
 
   for (const width of [360, 320]) {
     await t.test(`the row fits ${width}px, the list opens and closes`, async () => {
@@ -225,6 +265,12 @@ test('the phone top row: plan rings and the Settings gear', { timeout: 300_000 }
       await fits(page, 400 - 138);
       assert.ok(await page.locator('.mobile-top .frame-header-text').evaluate((one) => one.scrollWidth <= one.clientWidth + 1), `${view}: the title is not cut`);
       assert.equal(await page.getByRole('button', { name: /^Plans:/ }).count(), 0);
+      // the 32 px button holds its 30 px picture in its middle (27.12.2026: it sat 4 px low and right)
+      const off = await page.locator('.mobile-top .profile-button').evaluate((button) => {
+        const [a, b] = [button, button.firstElementChild].map((one) => one.getBoundingClientRect());
+        return [b.left + b.width / 2 - a.left - a.width / 2, b.top + b.height / 2 - a.top - a.height / 2];
+      });
+      assert.ok(off.every((by) => Math.abs(by) <= 0.5), `the picture is off by ${off} px`);
       assert.equal(await page.getByRole('button', { name: 'Settings', exact: true }).count(), 0); // in the account menu there
       assert.deepEqual(errors, []);
     });

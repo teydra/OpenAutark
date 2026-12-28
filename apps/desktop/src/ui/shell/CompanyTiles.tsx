@@ -10,7 +10,7 @@
 import { Fragment } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button, Spinner } from '../lib/ui.tsx';
-import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, type OfferRow } from '../settings/company-offers.ts';
+import { addingOne, addOffer, canAdd, missedOffer, offerLine, offersFailed, offerSteps, openAdded, stopOffer, type OfferRow } from '../settings/company-offers.ts';
 import { act } from '../settings/controls.tsx';
 import { Badge } from './LocalProfile.tsx';
 
@@ -36,7 +36,7 @@ export function CompanyTiles(props: { rows: OfferRow[] | undefined; close: () =>
             <button ref={index === at ? tile : undefined} type="button" role="menuitem" class="company-tile" title={row.name}
               aria-expanded={index === at} aria-controls={index === at ? STRIP_ID : undefined}
               onClick={(event) => { if (event.detail < 2) setOpened(index === at ? undefined : row.key); }}>
-              <Badge name={row.name} photo={row.icon} square /><span>{row.name}</span>
+              <Badge name={row.name} photo={row.icon} square /><span>{row.name}{row.load && (row.load.stage !== 'asking' || row.adding !== undefined) ? ' · Loading…' : ''}</span>
             </button>
             {index === under && <Strip key={opened} row={rows[at]!} close={props.close} onAdd={() => tile.current?.focus({ preventScroll: true })} />}
           </Fragment>
@@ -51,6 +51,8 @@ function Strip({ row, close, onAdd }: { row: OfferRow; close: () => void; onAdd:
   const ref = useRef<HTMLDivElement>(null);
   const since = useRef(Date.now());
   const now = offerSteps.value.get(row.key);
+  const [stop, setStop] = useState<string>();
+  const confirm = !!stop && stop === row.load?.operation && now?.at !== 'in';
   useLayoutEffect(() => { // in sight, where the menu scrolls
     const menu = ref.current?.closest('.popover');
     const beyond = menu ? ref.current!.getBoundingClientRect().bottom + 8 - menu.getBoundingClientRect().bottom : 0;
@@ -59,8 +61,14 @@ function Strip({ row, close, onAdd }: { row: OfferRow; close: () => void; onAdd:
   const press = (run: () => void) => (event: MouseEvent) => { if (!event.detail || Date.now() - since.current > SETTLE_MS) run(); }; // detail 0: by key
   return (
     <div ref={ref} id={STRIP_ID} class="company-strip">
-      <span role="status">{offerLine(row, now)}</span>
-      {canAdd(row, now) && <Button role="menuitem" variant="primary" class="small" disabled={addingOne()} onClick={press(() => { onAdd(); void addOffer(row); })}>Add to this device</Button>}
+      <span role="status">{confirm ? `Stop adding ${row.name}? Downloaded data goes to the recycle bin. This PC keeps an unanswered request for your next try.` : offerLine(row, now)}</span>
+      {row.load?.operation && now?.at !== 'in' && <Button role="menuitem" class="small" disabled={row.load.stage === 'busy'} onClick={press(() => {
+        if (!confirm) { since.current = Date.now(); setStop(row.load?.operation); return; }
+        setStop(undefined);
+        void act(() => stopOffer(row), 'Could not stop adding the company');
+      })}>{confirm ? 'Stop adding' : 'Stop'}</Button>}
+      {confirm && <Button role="menuitem" class="small" onClick={press(() => setStop(undefined))}>Keep loading</Button>}
+      {!confirm && canAdd(row, now) && <Button role="menuitem" variant="primary" class="small" disabled={addingOne()} onClick={press(() => { onAdd(); void addOffer(row); })}>Add to this device</Button>}
       {now?.at === 'in' && <Button role="menuitem" variant="primary" class="small" onClick={press(() => { close(); void act(() => openAdded(now.id), 'Could not open the company'); })}>Open</Button>}
     </div>
   );

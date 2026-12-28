@@ -13,7 +13,7 @@ const PAGES = { how: [how(), 6000], about: [about(), 3000], terms: [terms(), 160
 const ADDRESSES = [
   /^\/?$/, /^\/(how|about|terms|privacy|imprint|busy|human|open|all|market|robots\.txt|sitemap\.xml|llms\.txt)$/, /^\/index(\/.*)?$/, /^\/topics(\/\w+)?$/,
   /^\/\d+(\.md|\.json|\/\d+)?$/, /^\/on\/[\w-]+$/, /^\/by\/[\w-]+$/, /^\/since(\.md|\/[\w.-]+(\/[\w.,-]+)?)?$/, /^\/still\/[\d,]+$/, /^\/find\/[\w-]+$/,
-  /^\/(ask|write|desk)(\/.*)?$/, /^\/report\/\d+$/, /^\/do\/(\d+\/(worked|failed|gone|like|unlike)|leave(\/with-my-texts)?|new(\/[\w-]+){1,3})$/,
+  /^\/(ask|write|desk)(\/.*)?$/, /^\/report\/\d+$/, /^\/do\/(\d+\/(worked|failed|gone|like|unlike|change)|leave(\/with-my-texts)?|new(\/[\w-]+){1,3})$/,
   /^\/api\/v1\/(find|text\/\d+|since|still|write|did|comment|name|desk|letters|like|report)(\?q=[\w-]+)?$/, /^\/mcp$/, /^\/\.well-known\/cq-node\.json$/, /^\/cq\/v1\/knowledge/,
 ];
 const own = (text) => [...text.matchAll(/https?:\/\/[^\s"<>)]+/g)].map((m) => m[0].replace(/[.,:]+$/, '')).filter((u) => u.startsWith(BASE)).map((u) => u.slice(BASE.length));

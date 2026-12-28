@@ -10,8 +10,9 @@ import { harness } from '../chat/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
-import { CHANGED_METHOD, DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
-import { LISTS_METHOD, receiveLists, takeLists } from '../../../src/runtime/devices/sync/lists.ts';
+import { CHANGED_METHOD, DeviceSync, PAGE, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
+import type { Ask } from '../../../src/runtime/devices/sync/serve.ts';
+import { LISTS_METHOD, receiveLists, renumber, takeLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { SKEW_MS } from '../../../src/runtime/company/heard.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
@@ -22,7 +23,7 @@ type Device = ReturnType<typeof device>;
 const devices = new Map<string, Device>();
 
 /** A device with the real numbers island, stamps as ids on; `later`: its clock (and so its numbers' addedAt) runs behind; `own`: it says so of itself too. */
-function device(id: string, later = 0, own = false) {
+function device(id: string, later = 0, own = false, pageSize = PAGE) {
   const h = harness();
   h.clock.advance(later);
   const repo = new DevicesRepo(h.db);
@@ -38,7 +39,7 @@ function device(id: string, later = 0, own = false) {
       return JSON.parse(JSON.stringify(await handler(JSON.parse(JSON.stringify(params ?? null)), id) ?? null));
     },
   } as unknown as DeviceService;
-  const core = new DeviceSync(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { pokeMs: 0 });
+  const core = new DeviceSync(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { pokeMs: 0, pageSize });
   handlers.set(LISTS_METHOD, async (params, from) => receiveLists(core, params, from));
   handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));
   handlers.set(CHANGED_METHOD, async (_params, from) => { void core.pull(from); return { ok: true }; });
@@ -77,6 +78,47 @@ test('two devices that both started as number 1 never merge two different things
   assert.equal(a.core.feed.get('conversations', movedId)?.l, b.core.feed.get('conversations', movedId)?.l, 'A holds the same version');
 });
 
+test('only the sender moves after a first chat page: the receiver takes the new lists before the renamed message', async () => {
+  const b = device('dev_reader');
+  const a = device('dev_writer', 0, false, 2);
+  for (const id of ['dev_two', 'dev_three', a.id]) b.repo.upsert(record(id, { pairedAt: b.h.clock.now() }));
+  const lists = { users: b.numbers.users(), devices: b.numbers.devices() };
+  renumber(a.core, a.numbers.join(lists, { user: 1, device: 4 }), true);
+  const chat = a.h.chats.create({ id: '1.1.100', agentIds: [], createdBy: 'human', title: 'From device one' });
+  const line = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'once' });
+  const stamp = a.numbers.next();
+  assert.match(stamp, /^1\.4\./);
+  for (const table of ['feed', 'messages']) a.h.db.run(`UPDATE ${table} SET id = ? WHERE id = ?`, [stamp, line.id]);
+  const renamed = stamp.replace('1.4.', '1.5.');
+
+  // On the next request B has written the message but has no ordinary position yet. A alone learns of an earlier PC 4.
+  let moved = false, listed = false;
+  const pull = a.handlers.get(PULL_METHOD)!;
+  a.handlers.set(PULL_METHOD, async (params, from) => {
+    const ask = params as Ask;
+    if (!moved && ask.chats && ask.epoch === '' && b.core.feed.get('messages', stamp)) {
+      const earlier = { ...a.numbers.device(4)!, ref: 'dev_earlier', key: 'key_dev_earlier', addedAt: 1000 };
+      renumber(a.core, a.numbers.take({ users: lists.users, devices: [...lists.devices.filter((d) => d.n !== 4), earlier] }));
+      moved = true;
+    }
+    return pull(params, from);
+  });
+  const exchange = a.handlers.get(LISTS_METHOD)!;
+  a.handlers.set(LISTS_METHOD, async (params, from) => {
+    if (moved && !b.core.feed.get('messages', renamed)) listed = true;
+    return exchange(params, from);
+  });
+
+  assert.equal(await b.core.pull(a.id), true);
+  await settle();
+  assert.ok(moved, 'B had the original message from a chats page');
+  assert.equal(a.numbers.self()?.device, 5);
+  assert.ok(listed, 'B asked A for the new numbers before taking the renamed message');
+  assert.equal(b.numbers.device(5)?.ref, a.id);
+  assert.deepEqual(b.h.chats.messages(chat.id).map((m) => [m.id, m.body]), [[renamed, 'once']]);
+  assert.ok(!a.core.busy && !b.core.busy, 'both pulls settled');
+});
+
 test('two PCs whose clocks are far apart give the same numbers, and the one that is behind keeps no device dated ahead', async () => {
   const a = device('dev_a', 600_000, true);
   const b = device('dev_b', 60_000, true); // nine minutes behind A
@@ -91,6 +133,18 @@ test('two PCs whose clocks are far apart give the same numbers, and the one that
   assert.deepEqual(numbersOn(a), numbersOn(b));
   for (const pc of [a, b]) assert.deepEqual(pc.h.db.all<{ title: string }>('SELECT title FROM conversations ORDER BY title').map((row) => row.title), ['Made on A', 'Made on B'], pc.id);
   assert.ok(b.numbers.devices().every((one) => one.addedAt <= b.h.clock.now() + SKEW_MS));
+});
+
+test('a device dated ahead is stored in time by the lists alone, before any line of the sync', async () => {
+  const a = device('dev_a', 600_000, true);
+  const b = device('dev_b', 60_000, true); // nine minutes behind A
+  a.repo.upsert(record('dev_b', { pairedAt: a.h.clock.now() }));
+  b.repo.upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: b.h.clock.now() }));
+  a.numbers.put({ list: 'devices', entry: { n: 7, user: 1, kind: 'phone', name: 'Phone', key: 'phone-key', commOnly: false, addedAt: a.h.clock.now(), ref: 'dev_phone' } });
+  await takeLists(b.core, 'dev_a');
+  const phone = b.numbers.devices().find((one) => one.ref === 'dev_phone');
+  assert.ok(phone, 'the phone came with the lists');
+  assert.ok(phone.addedAt <= b.h.clock.now() + SKEW_MS, `${phone.addedAt - b.h.clock.now()} ms ahead`);
 });
 
 test('a PC\'s word on whose a device is counts only when it says what was decided and its own list says that it is a CEO\'s', async () => {

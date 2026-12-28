@@ -202,6 +202,31 @@ test('20.11.2026: a Stop from a bar a moment behind stops the run of that agent 
   assert.equal(await liveB.cancelOn('pc_a', 'run_tom'), false, 'a PC that does not answer stops nothing');
 });
 
+test('a late Stop ends the same job or nothing – never another job of that agent in the chat', async () => {
+  const { a, liveB } = setup();
+  const cancelled: string[] = [];
+  const running = new Set(['run_flyer', 'run_page2']);
+  const liveA = new LiveSync(a.h.services, chatLiveOf(a.h.bus)!, async (runId) => { cancelled.push(runId); return running.has(runId) ? 'stopped' : 'ended'; }, 0);
+  a.handlers.set(CANCEL_METHOD, (params, from) => liveA.cancel(params, from));
+  const chat = a.h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const [page, flyer] = ['Page', 'Flyer'].map((title) => a.h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' }).id);
+  a.h.db.run('INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, status) VALUES (?, ?, ?, ?, ?, ?)', ['run_page1', 'ag_tom', chat.id, page!, 'task', 'done']);
+  await settle();
+  const press = (runId: string) => liveB.cancelOn('pc_a', runId, { agentId: 'ag_tom', chatId: chat.id });
+  a.h.bus.emit('agent.activity', { active: [tom(chat.id, { runId: 'run_flyer', taskId: flyer! })] });
+  await settle();
+  assert.equal(await press('run_missing'), false, 'no guess even with just one unrelated task');
+  assert.deepEqual(cancelled.splice(0), ['run_missing']);
+  assert.equal(await press('run_page1'), true, 'the page\'s run is over and nothing of it runs');
+  assert.deepEqual(cancelled.splice(0), ['run_page1'], 'the flyer goes on');
+  a.h.bus.emit('agent.activity', { active: [tom(chat.id, { runId: 'run_flyer', taskId: flyer! }), tom(chat.id, { runId: 'run_page2', taskId: page! })] });
+  await settle();
+  assert.equal(await press('run_page1'), true);
+  assert.deepEqual(cancelled.splice(0), ['run_page1', 'run_page2'], 'the page\'s next run stops');
+  assert.equal(await press('run_unknown'), false, 'a run this PC does not know, and two jobs: no guess');
+  assert.deepEqual(cancelled.splice(0), ['run_unknown']);
+});
+
 test('only a CEO link sends live work or a Stop', async () => {
   const { a, liveA, net } = setup();
   const employee = makePc(net, 'pc_emp');

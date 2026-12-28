@@ -15,6 +15,7 @@ import { ringsOf } from '../../calls/wiring.ts';
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { clip, defineTool, internal, iso } from './util.ts';
+import { isPrivatePhoneCall } from '../../../shared/text/chat-names.ts';
 
 const WHY_MAX = 200;
 const SAY_MAX = 600;
@@ -64,6 +65,7 @@ const callPerson = defineTool<{ why?: string; say?: string; to?: string | number
       const target = args.room;
       const chat = ctx.services.chats.get(target);
       if (!chat) return failure('Room not found.');
+      if (isPrivatePhoneCall(chat.settings)) return failure("This is a private phone call's meeting: no call is opened or joined in it.");
       // a group is its members' (a room adds me when I join – mayJoin); an outsider learns nothing of its call
       if (!chat.settings.room && !ctx.services.chats.members(target).some((m) => m.memberId === ctx.agent.id && m.leftAt === undefined)) return failure('I am not a member of this room.');
       const rings = ringsOf(ctx.services);

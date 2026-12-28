@@ -5,7 +5,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { isHomeHost } from '../../shared/home-address.ts';
-import type { Device, DeviceCaps } from '../../shared/model/devices.ts';
+import type { Device, DeviceCaps, DeviceHold } from '../../shared/model/devices.ts';
 import { ageText } from '../knowledge/age.ts';
 import { REFUSED_CLOSE, connectSecure, type SecureChannel, type SocketLike } from './channel.ts';
 import { RefusedError, type Signer } from '../../shared/link/index.ts';
@@ -20,8 +20,6 @@ export const STAGGER_MS = 250;
 
 /** The meeting server's ways to a linked PC (devices/rendezvous/service.ts; the mesh dials them). */
 export interface MeshMeeting {
-  /** The addresses the server saw that PC on (dialed together with the stored ones). */
-  addresses(device: DeviceRecord): string[];
   /** 18.11.2026: a WebRTC data channel straight to that PC, agreed on through the server (rendezvous/pc-rtc.ts);
    * undefined when there is no try now (off, failed lately, not there). */
   rtc?(device: DeviceRecord): Promise<SocketLike> | undefined;
@@ -40,8 +38,14 @@ export interface MeshCompany {
   refusal?(key: string, app?: string): object | undefined;
   /** Another device refused this one and said this (unchecked); true: it was believed. */
   refused?(said: unknown): Promise<boolean>;
+  /** A legacy add with peer addresses, still waiting for its own signed row. */
+  awaitingRow?(): boolean;
   /** This device was removed from the company: it links with no PC. */
   removed?(): boolean;
+  /** The PC with this key is held here: no link with it, until it is let go (company/held-links.ts). */
+  held?(key: string): boolean;
+  /** What a person reads of a device that is held here (company/held-view.ts); undefined: it is not. */
+  hold?(key: string): DeviceHold | undefined;
 }
 
 /** "last seen 5 min ago" for the not-reachable message (agents and the status line read it). */
@@ -108,14 +112,14 @@ function whyOf(error: unknown): string {
 }
 
 /**
- * Direct first: every address that PC told and the meeting server saw (one after the other in quick steps, firstOpen), then
+ * Direct first: every address that PC told, in its pairing or over a link (one after the other in quick steps, firstOpen), then
  * WebRTC agreed on through the meeting server, then – with `tunnel` – the tunnel through it. B-087: never this PC's `own`
  * addresses – the same adapter address on both PCs (VirtualBox, a hotspot) or the router's mapped address would reach this
  * PC itself first, and the real socket would close as the loser.
  */
 export function waysTo(record: DeviceRecord, own: readonly string[], dial: (address: string, to: string) => Promise<SocketLike>, meeting: MeshMeeting | undefined, tunnel: boolean): Ways {
   const mine = new Set(own.filter(validAddress).map(originOf));
-  const direct = [...new Set([...record.addresses, ...(meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !mine.has(originOf(address)));
+  const direct = [...new Set(record.addresses)].filter((address) => validAddress(address) && !mine.has(originOf(address)));
   const routes: Ways['routes'] = [], lost: string[] = [];
   let way: Via = 'direct', dialed = false, opened: string | undefined; // opened: the kind whose socket runs the handshake now
   const trying = async (kind: string, open: () => Promise<SocketLike>): Promise<SocketLike> => {

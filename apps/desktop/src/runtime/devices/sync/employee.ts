@@ -16,12 +16,12 @@
 // The marks stay when the person becomes a CEO of that company; only fromEmployer then answers no (its agents work for them).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
-import { HUMAN_ID } from '../../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { authorFrom, isPluginAuthor, pluginOf, pluginOwner } from '../../../shared/model/external-contacts.ts';
 import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { Db } from '../../db/database.ts';
+import { json, type Db } from '../../db/database.ts';
 import { memberHere } from '../../numbers/entries.ts';
 import { deviceRow, selfNumbers, userByNumber } from '../../numbers/store.ts';
 import { membership } from '../../people/access.ts';
@@ -33,6 +33,14 @@ import type { Wire } from './tables.ts';
 
 /** A row as it travels (a unit of kinds/rows.ts). */
 interface Unit { t: string; id: string; row?: Wire; gone?: true }
+
+const WITHDRAWN = '{"meeting":"restricted"}';
+
+/** A former member's archived shell, also as passed on to another PC of theirs. */
+export function withdrawnMeeting(row: Wire): boolean {
+  return row.settings === WITHDRAWN && row.created_by === SYSTEM_ID && row.title === '' && typeof row.archived_at === 'number'
+    && Array.isArray(row.members) && row.members.some((m: Wire) => m.member_id === HUMAN_ID && m.left_at === row.archived_at);
+}
 
 const ORIGIN = 'sync.origin';
 /** The person's own to-dos that went to their company once (task key → that PC). */
@@ -73,6 +81,20 @@ export function asPerson<T extends Unit>(item: T, personId: string, toPerson: bo
   const row: Wire = { ...item.row };
   for (const column of IDS[item.t] ?? []) if (column in row) row[column] = map(row[column]);
   if (item.t === 'conversations') {
+    // A former invitee needs their leaving row, not any later title, time, guests or members.
+    // Archive a bare meeting instead of deleting the chat: it can be offered again under the same id.
+    if (toPerson && Array.isArray(row.members)) {
+      const left = (row.members as Wire[]).find((m) => m.member_id === personId && typeof m.left_at === 'number');
+      if (left && typeof row.settings === 'string' && json<{ meeting?: string }>(row.settings, {})?.meeting === 'restricted') {
+        return { ...item, row: {
+          id: item.id, title: '', title_named: 0, space_id: null, created_by: SYSTEM_ID, pinned: 0,
+          settings: WITHDRAWN, created_at: left.joined_at, updated_at: left.left_at, archived_at: left.left_at,
+          members: [{ member_id: HUMAN_ID, kind: 'human', role: 'member', joined_at: left.joined_at, left_at: left.left_at }],
+          // The same reference: their window can remove it, and a draft stays for the next invitation.
+          ...(typeof row.chat_ref === 'string' ? { chat_ref: row.chat_ref } : {}),
+        } };
+      }
+    }
     // The owner's read cursor (B-078) is for my own devices only.
     if (Array.isArray(row.members)) row.members = (row.members as Wire[]).map(({ read_id: _read, ...member }) => ({ ...member, member_id: map(member.member_id) }));
     row.settings = mapJson(row.settings, (settings) => {
@@ -183,6 +205,13 @@ function ledHere(db: Db, origin: string): boolean {
   if (!self || !userByNumber(db, self.user) || memberHere(db)) return false;
   const row = deviceRow(db, 'id', origin);
   return row?.n !== undefined && !row.employer;
+}
+
+/** The company PC that sent this meeting to its member, even if the link has since closed. As for an agent,
+ * a promotion to CEO makes the former employer's meeting local; the mark stays in case they become a member again. */
+export function meetingFromEmployer(db: Db, conversationId: string): string | undefined {
+  const pc = cameFrom(db, `conversations/${conversationId}`);
+  return pc && !ownRoom(db, conversationId) && !ledHere(db, pc) ? pc : undefined;
 }
 
 /**

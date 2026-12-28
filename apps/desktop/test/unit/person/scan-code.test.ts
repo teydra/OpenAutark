@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readScan, SCAN_START, scanText, type ScanCode } from '../../../src/shared/person/index.ts';
-import { codeDigits, readCode, typedCode } from '../../../src/ui/settings/connect-text.ts';
+import { readPairCode } from '../../../src/shared/company/codes.ts';
+import { readCode, typedCode } from '../../../src/ui/settings/connect-text.ts';
 
 const code: ScanCode = {
   number: '012345679',
@@ -54,7 +55,7 @@ test('the field for a company\'s code and installed apps do not take it for one'
     const value = crypto.getRandomValues(new Uint8Array(16));
     const text = scanText({ ...code, value });
     assert.deepEqual(readCode(i % 2 ? text : ` ${text}\n`), { problem: 'This code belongs to a My ID.' });
-    assert.notEqual(codeDigits(text).length, 9);
+    assert.throws(() => readPairCode(text), /9-digit/, 'the reader of typed codes, links and invitations');
     assert.equal(typedCode(text), text);
     // As installed phones read it: a pair link they know, or nine digits after the last "#" once spaces and dashes are gone.
     assert.ok(!/\/pair\/?#/.test(text));

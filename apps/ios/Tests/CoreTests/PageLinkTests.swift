@@ -10,6 +10,37 @@ import XCTest
 @testable import AutarkCore
 
 final class PageLinkTests: XCTestCase {
+    /// A line that takes several calls (QuickSend) stays with the device its first call went to.
+    func testAPinnedCallerStaysOnItsDevice() throws {
+        let a = try makeLinkRig()
+        let b = try makeLinkRig()
+        let active = Locked<PeerChannel?>(nil)
+        let link = PageLink(channels: { active.value })
+        let use = UseLink(link: link, model: "Phone", screen: (1, 1))
+        let none = use.pinned()
+        active.value = a.channel
+        func asks(_ rig: LinkRig, _ methods: Locked<[String]>) {
+            rig.pc.onMessage = { frame in
+                if let method = frame["method"] as? String { methods.with { $0.append(method) } }
+                rig.pc.send(["id": frame["id"] ?? 0, "result": "answer"])
+            }
+        }
+        let onA = Locked([String]())
+        let onB = Locked([String]())
+        asks(a, onA)
+        asks(b, onB)
+        let caller = use.pinned()
+        active.value = b.channel
+        XCTAssertThrowsError(try none.request("a.zero", [:], timeoutMs: 200), "there was no device when it was pinned") { XCTAssertEqual(($0 as? AutarkError)?.code, "unavailable") }
+        XCTAssertThrowsError(try caller.request("a.one", [:], timeoutMs: 200), "the answer of this device is not read by this link")
+        eventually(1, "the call is on the first device") { onA.value.contains("a.one") }
+        XCTAssertThrowsError(try use.request("b.one", [:], timeoutMs: 200))
+        eventually(1, "a caller that is not pinned follows the link") { onB.value.contains("b.one") }
+        a.channel.close()
+        XCTAssertThrowsError(try caller.request("a.two", [:], timeoutMs: 200)) { XCTAssertEqual(($0 as? AutarkError)?.message, UseLink.unlinked) }
+        XCTAssertFalse(onB.value.contains("a.one") || onB.value.contains("a.two") || onB.value.contains("a.zero"))
+    }
+
     func testAReplyForAClosedChannelIsNotSentOnItsReplacement() throws {
         let older = try makeLinkRig()
         let newer = try makeLinkRig()

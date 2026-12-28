@@ -1,15 +1,24 @@
-// Incoming phone and app calls in Meetings: the report a linked phone sends and the person's switch per app. The sound of
+// Incoming phone and app calls in Meetings: the report a linked phone sends, the person's switch per app and what can be done
+// with such a call from its meeting. The sound of
 // such a call stays on the phone – Android gives an app no access to it, so nothing here carries audio.
 // Owns: these shapes and their limits. Never: behaviour.
 
-export const APP_CALL_MODES = ['off', 'private', 'company'] as const;
+export const APP_CALL_MODES = ['off', 'private', 'company', 'agent'] as const;
 export type AppCallMode = (typeof APP_CALL_MODES)[number];
 
 export const APP_CALL_STATES = ['ringing', 'active', 'ended'] as const;
 export type AppCallState = (typeof APP_CALL_STATES)[number];
 
+/** What the person can do with a call from its meeting; which of them the phone can say per call (Android's call-style notices). */
+export const APP_CALL_ACTIONS = ['answer', 'decline', 'hangup'] as const;
+export type AppCallAction = (typeof APP_CALL_ACTIONS)[number];
+
 /** Lengths in characters; `apps`: how many apps are remembered per person. */
 export const APP_CALL_MAX = { key: 200, call: 64, app: 200, label: 80, caller: 120, title: 120, apps: 50 } as const;
+
+/** How a call's id begins when the phone app can answer about its buttons (PhoneStep 'call'). An older app knows no such step,
+ *  and asking it would look to it like an agent's step, so it is never asked. */
+export const APP_CALL_ACTS = 'b-';
 
 export interface AppCallReport {
   /** The call notification's key: stable for one call, but an app may use it again for the next. */
@@ -31,6 +40,8 @@ export interface AppCallRule {
   app: string;
   label: string;
   mode: AppCallMode;
+  /** Seen on the phone, never configured. Old Off entries without this flag stay Off. */
+  discovered?: true;
   /** The person's own meeting name; with it no caller name or number is stored or shown. */
   title?: string;
 }
@@ -39,4 +50,4 @@ export interface AppCallRule {
 export interface AppCallResult { shown: boolean; meetingId?: string; wantsCaller?: true }
 
 /** Where a meeting's call comes from (ConversationSettings.source). */
-export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other'; label?: string }
+export interface AppCallSource { kind: 'phone' | 'whatsapp' | 'discord' | 'other' | 'forwarded'; label?: string; can?: AppCallAction[] }

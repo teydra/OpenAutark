@@ -20,6 +20,7 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
+import { loadingOf } from '../host/company-loading.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { CREATING_FILE, holdsCompanyAt } from '../host/company-folder.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
@@ -89,6 +90,17 @@ export function remainingCompanies(companies: { first: string; dir: string }): A
   return [...(isRemoved(companies.first) ? [] : [null]), ...ids];
 }
 
+/** More than one company here: then every one names itself (desktop.ts). One that is still being added does not count. */
+export function severalCompanies(companies: { first: string; dir: string }): boolean {
+  return remainingCompanies(companies).filter((id) => !loadingOf(id === null ? companies.first : path.join(companies.dir, id))).length > 1;
+}
+
+/** The first ready company in the caller's order. If all are loading, a plain start still shows a window. */
+export function toOpen(companies: { first: string; dir: string }, ids: Array<string | null>): string | null | undefined {
+  for (const id of ids) if (!loadingOf(id === null ? companies.first : path.join(companies.dir, id))) return id;
+  return ids[0];
+}
+
 /**
  * The company this start opens (16.11.2026): the flagged one, else the first. A removed first company hands a plain start
  * to the next one left; undefined – a flagged company that is gone or being removed (its own start at sign-in, say), or
@@ -96,8 +108,8 @@ export function remainingCompanies(companies: { first: string; dir: string }): A
  */
 export function startingCompany(flag: string | null, companies: { first: string; dir: string }, restOnly = false): string | null | undefined {
   if (flag !== null) return isCompanyId(flag) && isCompany(path.join(companies.dir, flag)) ? flag : undefined;
-  if (!isRemoved(companies.first)) return null;
-  return restOnly ? undefined : remainingCompanies(companies)[0] ?? null; // never redirect an automatic wake
+  if (!isRemoved(companies.first) && (restOnly || !loadingOf(companies.first))) return null;
+  return restOnly ? undefined : toOpen(companies, remainingCompanies(companies)) ?? null; // never redirect an automatic wake
 }
 
 /** What starts this app again: the AppImage itself on Linux (execPath lies in this process's own mount, which ends with
@@ -165,8 +177,9 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
   } else if (id !== null && !isCompany(path.join(deps.dir, id))) {
     throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   }
+  if (id !== null && raw.background !== true && loadingOf(path.join(deps.dir, id))) throw new WorkforceError('unavailable', 'This company is still loading.');
   if (id === deps.current) {
-    deps.show();
+    if (raw.background !== true) deps.show();
     return { ok: true, id };
   }
   // 07.12.2026: this window stays open – the other company's window opens beside it (or comes to the front when it runs)
@@ -232,7 +245,7 @@ export function runtimeOf(dir: string): { port: number; token: string } | null {
  * its own removal, which ends it (company-remove.ts); true when it answered with a result. Never throws.
  */
 export function callCompany(dir: string, method: 'work.stop'): Promise<boolean>;
-export function callCompany(dir: string, method: 'companies.remove', params: { id: string | null }): Promise<boolean>;
+export function callCompany(dir: string, method: 'companies.remove', params: { id: string | null; stop?: string }): Promise<boolean>;
 export function callCompany(dir: string, method: string, params?: object): Promise<boolean> {
   const target = runtimeOf(dir);
   if (!target) return Promise.resolve(false);

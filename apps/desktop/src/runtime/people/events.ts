@@ -24,7 +24,8 @@ import type { Person } from '../../shared/model/people.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
+import { heardPrivateCall } from '../knowledge/acl.ts';
+import { roomForPerson, chatAccess, chatIdsOf, companyChat, isCeo, maySeeSpace, personUnreadCounts, readsTask, visibleAgents } from './access.ts';
 import { personSettings, viewAgent, viewMessage, viewPerson, viewSummary, viewTaskFor } from './perspective.ts';
 import { sharedPane } from './rpc-pane.ts';
 import type { PaneTabs } from '../../shared/api/methods-tabs.ts';
@@ -153,7 +154,8 @@ export function personRemoval(s: Services, scope: PersonScope, topic: Topic, eve
   if (typeof id !== 'string') return undefined;
   const was = s.db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ? AND left_at IS NOT NULL', [id, scope.personId]);
   if (!was) return undefined;
-  return { event: 'conversation.removed', data: { id } };
+  const { chatRef } = data as ConversationSummary;
+  return { event: 'conversation.removed', data: { id, ...(chatRef ? { chatRef } : {}) } };
 }
 
 /** The payload a person's device receives for an event it may see. */
@@ -168,7 +170,7 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
       const summary = data as ConversationSummary;
       const reads = chatAccess(s.db, self, summary);
       const from = reads?.from ?? 0;
-      return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, nameOf);
+      return viewSummary(self, roomForPerson(s.db, self, summary), { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from }, nameOf);
     }
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it
@@ -199,8 +201,12 @@ export function personActivity(s: Services, self: string, active: readonly Agent
   const theirs = (chat: string | null | undefined): chat is string => Boolean(chat) && (chats.has(chat!) || (ceo && companyChat(s.db, chat!)));
   return active.filter((entry) => sees(s.org?.get(entry.agentId))).flatMap((entry) => {
     const visible = [...new Set([...(entry.chats ?? []), activityChat(s, entry)])].filter(theirs);
-    if (visible.length) return [{ ...entry, chats: visible, ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
-    return entry.split ? [] : [{ agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt }];
+    const bare = { agentId: entry.agentId, runId: entry.runId, note: '', startedAt: entry.startedAt };
+    // An agent that heard a private call may name it in any step: it only works, also in their chats.
+    if (heardPrivateCall(s.db, entry.agentId)) return entry.split ? [] : [{ ...bare, ...(visible.length ? { chats: visible } : {}), ...(entry.conversationId && visible.includes(entry.conversationId) ? { conversationId: entry.conversationId } : {}) }];
+    const glances = entry.glances?.filter((glance) => visible.includes(glance.chatId)); // a progress line was written from the lines of its own chat
+    if (visible.length) return [{ ...entry, chats: visible, ...(entry.glances ? { glances } : {}), ...(entry.conversationId && !visible.includes(entry.conversationId) ? { conversationId: undefined } : {}) }];
+    return entry.split ? [] : [bare];
   });
 }
 

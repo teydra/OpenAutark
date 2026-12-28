@@ -105,6 +105,34 @@ public final class FrameVectorsTest {
         // the page answers the PC's sync.have: on the channel it came on
         link.fromPage(Json.map("id", 7, "result", Json.map("seen", Json.map(), "all", Json.map())));
         check(pipe.frames.size() == sentBefore + 3, "the page's answer went out");
+        deadline(channel[0], pipe);
+    }
+
+    /** Stop waiting with a live channel, both before and after the writer runs. */
+    private static void deadline(PeerChannel channel, ScriptPipe pipe) {
+        for (boolean written : new boolean[] { false, true }) {
+            List<Runnable> writes = new ArrayList<>();
+            PageLink link = new PageLink(() -> channel, writes::add);
+            int before = pipe.frames.size();
+            Runnable[] stop = new Runnable[1];
+            link.pinned().call("messages.send", Json.map(), new PageLink.TimedAnswer() {
+                @Override public void pending(Runnable cancel) { stop[0] = cancel; }
+                @Override public void result(Object result) { throw new AssertionError("late result"); }
+                @Override public void error(String message, String code) { throw new AssertionError("late error"); }
+            });
+            if (written) writes.remove(0).run();
+            boolean[] quiet = new boolean[1];
+            link.whenQuiet(channel, () -> quiet[0] = true);
+            if (written) {
+                writes.remove(0).run();
+                check(!quiet[0], "waiting for a reply keeps the old channel busy");
+            }
+            stop[0].run();
+            while (!writes.isEmpty()) writes.remove(0).run();
+            check(quiet[0], "the abandoned call releases the old channel");
+            check(pipe.frames.size() == before + (written ? 1 : 0), "no late write after cancellation");
+            link.fromPc(channel, Json.map("id", -1, "result", Json.map()));
+        }
     }
 
     private static void topics() {

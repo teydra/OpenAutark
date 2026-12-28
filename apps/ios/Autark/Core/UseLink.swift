@@ -12,7 +12,17 @@ import Foundation
 
 /// One request to a device of the company with this phone's rights, waited for on the caller's (non-main) thread.
 public protocol RpcCaller: AnyObject {
+    /// Opaque tag of this phone's pairing, fixed for the lifetime of the link. Never sent to a PC.
+    var chatCompany: String? { get }
     func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any?
+    /// The same calls, all to the one device the link is on now: what one answer said holds for the next call, and once that device is
+    /// out of reach every further call fails instead of going to another one.
+    func pinned() -> RpcCaller
+}
+
+public extension RpcCaller {
+    var chatCompany: String? { nil }
+    func pinned() -> RpcCaller { self }
 }
 
 public final class UseLink: RpcCaller {
@@ -30,6 +40,7 @@ public final class UseLink: RpcCaller {
     /// The company's PCs as attach's answer lists them (the caller pins and stores them).
     public var onPcs: ([Pc]) -> Void = { _ in }
 
+    public let chatCompany: String?
     private let link: PageLink
     private let model: String
     private let screen: (width: Int, height: Int)
@@ -37,10 +48,16 @@ public final class UseLink: RpcCaller {
     private let condition = NSCondition()
     private var stopped = false
     private var answered = false
+    /// attach's questions are counted; the newest one whose answer was taken. An older one's answer that comes after it names the PCs of
+    /// before. Look and onPcs are one step under this lock; nothing else waits for it.
+    private let listing = NSLock()
+    private var asked = 0
+    private var taken = 0
     /// The device's waiting calls of each phoneUse.request id.
     private var waiting = [String: [PageLink.Reply]]()
 
-    public init(link: PageLink, model: String, screen: (width: Int, height: Int)) {
+    public init(link: PageLink, model: String, screen: (width: Int, height: Int), chatCompany: String? = nil) {
+        self.chatCompany = chatCompany
         self.link = link
         self.model = String(model.prefix(60))
         self.screen = screen
@@ -75,26 +92,44 @@ public final class UseLink: RpcCaller {
     }
 
     /// One request; `done` hears its result or error once (on the link's thread, or the caller's when nothing went out).
-    public func call(_ method: String, _ params: JSONObject, _ done: @escaping (Result<Any?, AutarkError>) -> Void) {
+    public func call(_ method: String, _ params: JSONObject, _ done: @escaping (Result<Any?, AutarkError>) -> Void) { call(method, params, on: nil, done) }
+
+    private func call(_ method: String, _ params: JSONObject, on channel: PeerChannel?, _ done: @escaping (Result<Any?, AutarkError>) -> Void) {
         if condition.guarded({ stopped }) { done(.failure(AutarkError(UseLink.unlinked))); return }
-        link.appCall(method, params) { result in
+        link.appCall(method, params, on: channel) { result in
             switch result {
             case .success(let value): done(.success(value))
-            case .failure(let refusal): done(.failure(AutarkError(refusal.message)))
+            case .failure(let refusal): done(.failure(AutarkError(refusal.message, code: refusal.code)))
             }
         }
     }
 
     /// call(), waited for at most `timeoutMs` on this (non-main) thread: the result, or AutarkError (the device's message, or "timeout").
-    public func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
+    public func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? { try request(method, params, on: nil, timeoutMs: timeoutMs) }
+
+    private func request(_ method: String, _ params: JSONObject, on channel: PeerChannel?, timeoutMs: Int) throws -> Any? {
         let answer = Future<Any?>()
-        call(method, params) { result in
+        call(method, params, on: channel) { result in
             switch result {
             case .success(let value): answer.complete(value)
             case .failure(let error): answer.fail(error)
             }
         }
         return try answer.get(timeout: Double(timeoutMs) / 1000)
+    }
+
+    public func pinned() -> RpcCaller { OneDevice(self, link.current) }
+
+    /// This link's calls on one channel only (pinned); without one, or once it closed, each fails and nothing goes out.
+    private final class OneDevice: RpcCaller {
+        private let link: UseLink
+        var chatCompany: String? { link.chatCompany }
+        private let channel: PeerChannel?
+        init(_ link: UseLink, _ channel: PeerChannel?) { self.link = link; self.channel = channel }
+        func request(_ method: String, _ params: JSONObject, timeoutMs: Int) throws -> Any? {
+            guard let channel = channel else { throw AutarkError(UseLink.unlinked, code: "unavailable") }
+            return try link.request(method, params, on: channel, timeoutMs: timeoutMs)
+        }
     }
 
     /// A call whose answer nobody waits for (phoneUse.control); false without a link.
@@ -134,12 +169,19 @@ public final class UseLink: RpcCaller {
         if condition.guarded({ stopped }) || !link.linked { return }
         link.appCall("events.subscribe", ["topics": ["system"] as [Any]], nil)
         let params: JSONObject = ["model": model, "ready": false, "screen": ["width": screen.width, "height": screen.height] as JSONObject]
+        let number = listing.guarded { () -> Int in asked += 1; return asked }
         link.appCall("phoneUse.attach", params) { [weak self] result in
             guard let self = self, case .success(let value) = result else { return } // the next link attaches again
             if self.condition.guarded({ self.stopped }) { return }
             // the company's PCs first: whoever waits for the link (waitLinked) finds them pinned already
             let pcs = Paired.pcsOf((value as? JSONObject)?["pcs"])
-            if !pcs.isEmpty { self.onPcs(pcs) }
+            let newest = self.listing.guarded { () -> Bool in
+                if number < self.taken { return false }
+                self.taken = number
+                if !pcs.isEmpty { self.onPcs(pcs) }
+                return true
+            }
+            if !newest { return } // the newer answer said the rest too
             self.condition.lock()
             let live = !self.stopped
             if live { self.answered = true; self.condition.broadcast() }

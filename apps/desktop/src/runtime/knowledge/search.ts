@@ -67,6 +67,7 @@ export class Searcher {
   private readonly noteTerms = new Map<string, { mtime: number; terms: Set<string> }>();
   /** Per agent: the skills its route reached at its last search – what a hint reads, so a hint never rechecks skill files. */
   private readonly routedSkills = new Map<string, SkillInfo[]>();
+  private readonly lessonLeads = new Map<string, Array<{ id: string; when: string }>>();
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
   private readonly runs: SavedRuns;
@@ -138,8 +139,11 @@ export class Searcher {
       return new Set(asked.filter((word) => own.terms.has(word)));
     };
     // The routed list the last search loaded: asking the skill service again could recheck every SKILL.md file on disk.
-    const skills = (this.routedSkills.get(by.agentId) ?? []).filter((info) => !info.always)
+    // A method can be more specific than the skill. Match its positive scope only, never the exception or example.
+    const lessons = (this.lessonLeads.get(by.agentId) ?? []).map(({ id, when }) => ({ id, rel: '', held: words(when) }));
+    const parents = (this.routedSkills.get(by.agentId) ?? []).filter((info) => !info.always)
       .map((info) => ({ id: `skill:${info.name}`, rel: '', held: words(info.name.replace(/-/g, ' '), info.description) }));
+    const skills = [...lessons, ...parents];
     const folder = `chats/${by.conversationId}/`;
     const now = this.clock.now();
     const reach = reaches(this.db, by.agentId, teammates(this.db, by.agentId));
@@ -333,6 +337,7 @@ export class Searcher {
     if (!skills) return;
     const found = skillDocs(skills, agentId, this.skillPages);
     this.routedSkills.set(agentId, found.routed);
+    this.lessonLeads.set(agentId, found.lessons);
     docs.push(...found.docs);
     for (const [id, hit] of found.mine) mine.set(id, hit);
   }

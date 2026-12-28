@@ -8,11 +8,13 @@ import { PAYMENT_FRAME, SECRET_FIELD } from '../../shared/secrets/hidden-fields.
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import { hostOf, orLate, type PageLike } from './page.ts';
 
+/** Fields read per frame: more than a long page of accounts or settings has, so only a runaway page is cut. */
+const MOST_FIELDS = 2_000;
 /** Evaluated in the page (a string: the runtime has no DOM types): the values of its password fields. */
-const PASSWORD_VALUES = "Array.from(document.querySelectorAll('input[type=password]'), (input) => input.value).filter(Boolean).slice(0, 20)";
+const PASSWORD_VALUES = `Array.from(document.querySelectorAll('input[type=password]'), (input) => input.value).filter(Boolean).slice(0, ${MOST_FIELDS})`;
 export const PASSWORD_MASK = '•••• (password field)';
 
-/** The page's password field values (main frame, at most 20, read within 1.5 s; [] when the page cannot say). Never logged. */
+/** The page's password field values (main frame, read within 1.5 s; [] when the page cannot say). Never logged. */
 export async function passwordValues(page: PageLike): Promise<string[]> {
   if (!page.evaluate) return [];
   try {
@@ -89,11 +91,13 @@ ${SECRET_FIELD}
     if (typeof item.setAttribute === 'function') item.setAttribute('${HIDDEN_MARK}', '');
   }
   return [
-    ...single.map((field) => String(field.value || '')).filter(Boolean).slice(0, 20),
-    ...groups.map((group) => ({ group: boxValues(group) })),
-    ...drawn.map(([field]) => ({ shown: String(field.value) })),
-    ...loose.map((run) => ({ loose: boxValues(run), sure: sure(run) })),
-  ].slice(0, 80);
+    ...single.map((field) => String(field.value || '')).filter(Boolean).slice(0, ${MOST_FIELDS}),
+    ...[
+      ...groups.map((group) => ({ group: boxValues(group) })),
+      ...drawn.map(([field]) => ({ shown: String(field.value) })),
+      ...loose.map((run) => ({ loose: boxValues(run), sure: sure(run) })),
+    ].slice(0, 80),
+  ];
 })()`;
 
 /** What a page hides, read from all its frames just now. In memory only, never logged. */
@@ -107,7 +111,7 @@ export interface PageSecrets {
 }
 
 /**
- * The page's hidden fields in all its frames (see above; at most 40 values; a frame that does not answer within 1.5 s gives
+ * The page's hidden fields in all its frames (see above; a frame that does not answer within 1.5 s gives
  * none, the others still count). `known`: codes a `secret://` step typed in this session (HiddenFields.known) – boxes that
  * hold one, or a part of one, are hidden although nothing on the page names them.
  */
@@ -138,7 +142,7 @@ export async function pageSecrets(page: PageLike, known: readonly string[] = [])
     if (typeof shown === 'string' && shown) out.shown.push(shown);
   }
   // a grouped card number shows grouped or not, depending on the field
-  out.values = [...new Set(out.values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
+  out.values = [...new Set(out.values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))];
   return out;
 }
 

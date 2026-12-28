@@ -138,6 +138,8 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
   const stage = page.locator('.meeting-notice.outside');
   await allWays('first meeting');
   assert.equal(await stage.count(), 0, 'nothing to say once it is in');
+  const openIt = page.locator('.meeting-notice.outside + .meeting-outside');
+  assert.equal(await openIt.count(), 0, 'no link to open while the call is in there');
   await writeFile(path.join(shots, 'bridge-outside-sees.png'), await pictureOutside(app));
   await page.screenshot({ path: path.join(shots, 'bridge-inside.png') });
 
@@ -171,7 +173,12 @@ test('a call with a Google Meet link: both sides hear each other, the names are 
     await until(`${code} is on the stage`, () => stage.allInnerTexts(), (all) => all.length === 1 && says.test(all[0]));
     await until(`${code}: no window stays`, () => meetings(app), (open) => open.length === 0);
   }
+  assert.equal((await openIt.textContent()).trim(), 'Open in Google Meet', 'turned away: the person opens the same link themselves');
   await page.screenshot({ path: path.join(shots, 'bridge-refused.png') });
+  await rpc.call('chats.update', { id: chat.id, settings: { outsideLink: 'https://zoom.us/j/81234567890' } });
+  await until('Zoom is for people only', () => stage.allInnerTexts(), (all) => all.length === 1 && all[0].includes('Zoom blocks automated guests'));
+  assert.equal((await openIt.textContent()).trim(), 'Open in Zoom');
+  await page.screenshot({ path: path.join(shots, 'bridge-zoom.png') });
   await link('end-defg-hij');
   await entered('end-defg-hij');
   await until('the stage is free again', () => stage.count(), (count) => count === 0);

@@ -4,7 +4,7 @@
 // Never: lets the runtime import `electron` – everything Electron-specific comes through here.
 
 import type { AppInfo, DecodedAudio, HostOps, ImageRegion, Keyframes, NormalizedImage, PowerEvent } from '../shared/api/host-bridge.ts';
-import type { VideoPreview } from '../shared/model/video-preview.ts';
+import type { PreviewRequest, VideoPreview } from '../shared/model/video-preview.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../shared/model/side-browser.ts'; // B-055
 import type { CompanyStart } from '../shared/model/companies.ts'; // B-078
 
@@ -13,17 +13,19 @@ export interface HostMedia {
   /**
    * Up to KEYFRAME_LIMITS.frames keyframes of a stored video (blob id): the opening shot, the
    * biggest scene changes, then even coverage; JPEG ≤ 768 px (R41: or ≤ `edge`, KEYFRAME_LIMITS.minEdge…edge) with timestamps, in time order.
-   * Rejects with a user-safe WorkforceError (format not supported, no picture, timeout, busy).
+   * With `startMs` and `endMs` (both or none) `frames` pictures spread evenly over that part instead.
+   * Rejects with a user-safe WorkforceError (format not supported, no picture, a part past the end, timeout, busy).
    */
-  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number }): Promise<Keyframes>;
+  keyframes(input: { fileId: string; mime?: string; frames: number; edge?: number; adaptive?: boolean; startMs?: number; endMs?: number }): Promise<Keyframes>;
   /**
    * B-058 G6: any recording or video the window can decode (blob id) as 16 kHz mono PCM16, from `startMs`
    * for at most `maxMs` (AUDIO_DECODE_LIMITS; a long MP3/OGG/WebM is read only up to the span, MP4/M4A/MOV
    * whole up to 30 min; no span may end after minute 30 of a longer file – the decode holds all the sound from
-   * the start). Missing on hosts without app windows; callers go through runtime/media/hear-any.ts.
+   * the start). With `clip: true` the host first cuts just 0.1–30 s from a video at any offset.
+   * Missing on hosts without app windows.
    * Rejects with a user-safe WorkforceError (no sound track, format not supported, too long, timeout, busy).
    */
-  audio?(input: { fileId: string; mime?: string; startMs?: number; maxMs?: number }): Promise<DecodedAudio>;
+  audio?(input: HostOps['media.audio']['args']): Promise<DecodedAudio>;
   /**
    * B-058 G10: a stored image (JPEG, PNG, WebP, GIF, BMP, AVIF, ICO, SVG; EXIF rotation applied) as JPEG/PNG
    * ≤ maxPx on its longest edge (IMAGE_LIMITS; never scaled up, except SVG), optionally a region (fractions
@@ -36,7 +38,7 @@ export interface HostMedia {
    * (shared/model/video-preview.ts) – written by main's hidden preview window to a temp file of main's own; the caller stores it and removes the
    * file. Missing on hosts without app windows. Rejects with a user-safe WorkforceError (not supported, too long, no encoder, timeout, busy).
    */
-  preview?(input: { fileId: string; mime?: string }): Promise<VideoPreview>;
+  preview?(input: PreviewRequest): Promise<VideoPreview>;
 }
 
 export interface HostCapture {
@@ -126,7 +128,7 @@ export interface Host {
   /** B-072: opens a company on this PC (main/companies.ts): its window opens beside this one – `background`: tray and runtime, no window. Missing headless. */
   openCompany?(input: { id?: string | null; create?: boolean; start?: CompanyStart; background?: boolean }): Promise<{ ok: true; id: string | null }>;
   /** 16.11.2026: takes a company off this PC (main/company-remove.ts): it stops and its folder goes to the recycle bin. Missing headless. */
-  removeCompany?(input: { id: string | null; name?: string }): Promise<{ ok: true }>;
+  removeCompany?(input: { id: string | null; name?: string; stop?: string }): Promise<{ ok: true }>;
   /**
    * App version and whether running packaged; `companies` (B-072): where the companies on this PC live; `start` (B-078): this
    * company's `--start=` flag; `pid` (B-080): the app's own process – an install ends it (system/install-record.ts).

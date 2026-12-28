@@ -114,6 +114,8 @@ export interface ChatService {
   list(options?: { includeHidden?: boolean; search?: string; forMember?: string; threads?: boolean }): ConversationSummary[];
   get(id: string): Conversation | undefined;
   summary(id: string): ConversationSummary;
+  /** Already read conversations, in the same order, sharing the list lookups. */
+  summaries(conversations: Conversation[]): ConversationSummary[];
   members(id: string): Member[];
   /** `settings` (C2): applied at creation, so a hidden or system chat never shows in the main list first. `id` (runtime only): a task's thread is made with its task's id (tasks/thread.ts). */
   create(input: { id?: string; title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'
@@ -155,7 +157,7 @@ export interface ChatService {
   markRead(conversationId: string, memberId: string, seq: number, device?: string): void;
   search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
-  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
+  saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[], chatRef?: string): void;
   // --- additions (A2)
   /** The agent that answers un-addressed messages and picks owners for team tasks. */
   lead(conversationId: string): string | undefined;
@@ -175,7 +177,7 @@ export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
   get(id: string): TaskView | undefined;
   /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
-  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string; askedFor?: string; askDetail?: string }): TaskView;
+  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string; askedFor?: string; askedRun?: string; askDetail?: string }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" is stored at once and the watcher places it (row first, owner after – tasks/give.ts). */
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
   /** A 'team' row once placed: waits for the watcher's placing here and returns the task; `route` goes to its new agent owner. */

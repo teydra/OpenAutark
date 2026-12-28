@@ -12,10 +12,11 @@ import { CompanyState } from '../../../src/runtime/company/state.ts';
 import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { register } from '../../../src/runtime/rpc/handlers/remote.ts';
+import { codeLink } from '../../../src/shared/company/index.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { ManualClock, fakeHost, memoryDb, silentLog } from '../devices/fakes.ts';
-import { World, settle } from './rig.ts';
+import { acceptOn, World, settle } from './rig.ts';
 
 /** The longer deadlines after a first timeout (keys.ts LOAD_RETRY_MS). */
 const LOAD_RETRY_MS = [60_000, 180_000];
@@ -174,9 +175,10 @@ test('5.1.7 remote.qr: loads the stored key again when the keychain answers afte
 
   const handlers = new Map<string, (params: unknown, ctx: unknown) => Promise<unknown>>();
   register({ add: (name: string, _meta: unknown, fn: (params: unknown, ctx: unknown) => Promise<unknown>) => { handlers.set(name, fn); } } as never);
-  const answer = await handlers.get('remote.qr')!({}, { extras: { remote: again.remote, pwa: { qr: async (text: string) => `qr:${text}` } } }) as { companyId?: { code: string; qrDataUrl: string } };
+  const answer = await handlers.get('remote.qr')!({}, { extras: { remote: again.remote, company: again.company, pwa: { qr: async (text: string) => `qr:${text}` } } }) as { companyId?: { code: string; url: string; qrDataUrl: string } };
   assert.equal(answer.companyId?.code, before, 'the QR shows the Company ID that was stored');
-  assert.ok(answer.companyId?.qrDataUrl.startsWith('qr:'));
+  assert.equal(answer.companyId?.url, codeLink(before, again.company.keys.pub()), 'its link names the company\'s key');
+  assert.equal(answer.companyId?.qrDataUrl, `qr:${answer.companyId?.url}`);
   assert.equal(again.company.keys.has(), true);
 });
 
@@ -197,7 +199,7 @@ test('5.1.7 pairing: a search for the Company ID loads the stored key again on a
   await world.ask(b, before, 'Bea');
   const row = a.remote.state().incoming[0];
   assert.ok(row, 'the request shows on the device that had to load its key again');
-  a.remote.decide(row.id, true);
+  acceptOn(a, row.id);
   await settle(20);
   assert.equal(b.remote.state().outgoing?.status, 'accepted');
   assert.equal(b.company.ids().companyId, before, 'the new device holds the stored company key');

@@ -12,6 +12,8 @@ import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
 import { quotaLabel } from '../lib/limits.ts';
 import { PLAN_LABELS, type PlanProvider } from '../onboarding/plan-setup.ts';
 
+// Kept in step with the agent launch flags by claude-secure.test.ts.
+export const CLAUDE_HOOKS_NOTICE = 'Your Claude Code hooks (like PreToolUse and Stop) do not run for Autark agents.';
 
 export type ProviderGroup = 'plans' | 'api' | 'local';
 

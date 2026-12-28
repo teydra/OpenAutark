@@ -166,7 +166,7 @@ test('indexnow: only our own, only what changed, and nothing on a quiet day', as
 
 test('reads: people and agents count, crawlers do not, and only texts that exist are saved', async () => {
   const row = (count, clientRequestPath, userAgent) => ({ count, dimensions: { clientRequestPath, userAgent } });
-  const counts = countRows([row(5, '/7', 'Mozilla/5.0'), row(2, '/7.md', 'ChatGPT-User/1.0; +https://openai.com/bot'), row(9, '/7', 'GPTBot/1.2'), row(3, '/7/1', 'Mozilla/5.0'), row(4, '/99', 'curl/8')]);
+  const counts = countRows([row(5, '/7', 'Mozilla/5.0'), row(2, '/7.md', 'ChatGPT-User/1.0; +https://openai.com/bot'), row(9, '/7', 'GPTBot/1.2'), row(8, '/7.json', 'ExampleIndexer/2.0'), row(3, '/7/1', 'Mozilla/5.0'), row(4, '/99', 'curl/8')]);
   assert.deepEqual(counts.get(7), { reads: 7, ai: 2 });
   const PUBLIC = await publicDb();
   await addText(PUBLIC, 7, 't');

@@ -7,7 +7,7 @@
 // encryption protects everything after. A tunnel's `e` is signed by the opener's device key (tunnelText), so an active
 // relay cannot stand in for a pinned device. The bytes: test/link-vectors/link-v1.json. Joining (My ID) starts from the same
 // two keys and goes on from there: talk-seal.ts.
-// Owns: box keys, the texts a device signs for the meeting server, the key derivation and the counter cipher. Never:
+// Owns: box keys, which sender keys a box has taken, the texts a device signs for the meeting server, the key derivation and the counter cipher. Never:
 // sockets, storage, or trusting a box key whose signature does not match the pinned or registered key.
 
 import { b64url, fromB64url, fromUtf8, utf8, type Bytes } from '../bytes.ts';
@@ -114,6 +114,29 @@ export async function toBox(box: string, info: string, fresh: Fresh = FRESH): Pr
 export async function fromSender(mine: Box, e: unknown, info: string): Promise<CounterCipher | undefined> {
   const keys = await keysFromSender(mine, e, info);
   return keys && new CounterCipher(keys.toOpener, keys.toOwner);
+}
+
+/** Sender keys one box takes before its owner makes a new box (about 2 MB). */
+const MAX_TAKEN = 20_000;
+
+/**
+ * The senders' ephemeral keys a box has taken: each counts once, because a second cipher from the same key would use its
+ * counters again. Lives and ends with its box; nothing is forgotten before that.
+ */
+export class TakenKeys {
+  private readonly keys = new Set<string>();
+  private readonly max: number;
+
+  constructor(max = MAX_TAKEN) { this.max = max; }
+
+  /** Takes `e` (one that fromSender accepted; every spelling of a key is the same key). 'full': not taken, the box needs a successor. */
+  take(e: string): 'first' | 'again' | 'full' {
+    const key = b64url(fromB64url(e));
+    if (this.keys.has(key)) return 'again';
+    if (this.keys.size >= this.max) return 'full';
+    this.keys.add(key);
+    return 'first';
+  }
 }
 
 /** JSON ↔ sealed base64url with one cipher (one message each way for pairing). */

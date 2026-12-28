@@ -3,19 +3,18 @@
 // notes, skills, secrets, chats and saved runs (search.ts); a note's id is its path ('/' written ':').
 // Owns: reading and writing notes. Never: a list of memory in a prompt, a second copy of a note in the database, a model call.
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Clock, KnowledgeService, Logger, RuntimeServices } from '../contracts.ts';
-import type { RootEvent, RootWatcher } from '../root/watcher.ts';
 import type { OwnWrites } from '../root/text-doc.ts';
 import type { Db } from '../db/database.ts';
 import type { KnowledgeItem, KnowledgeListFilter, RecallPiece, SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
 import type { MemoryFile, MemoryWriteInput, MemoryWriteResult } from '../../shared/model/memory.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { agentReach } from './acl.ts';
-import { forgetBlobsBelow, noteBlobs, scanChanged } from './memory-blobs.ts';
+import { BlobRecord, type MemoryWatcher } from './blob-record.ts';
 import {
   MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, holdsAt, itemOfEntry, memoryId, sameEntry, scopeOfPath, unpinnedPath, withPinned, type MemoryEntry,
 } from './memory-tree.ts';
@@ -56,7 +55,8 @@ export class KnowledgeStore implements KnowledgeService {
   private rootDir?: string;
   private readonly searcher: Searcher;
   private readonly services?: () => RuntimeServices;
-  private unwatch?: () => void;
+  /** Which stored files the notes name (blob-record.ts). */
+  private readonly blobs: BlobRecord;
   private tagger?: Tagger;
   private facts?: PeopleFacts;
   private readonly personMemory?: () => string | undefined;
@@ -72,6 +72,7 @@ export class KnowledgeStore implements KnowledgeService {
     this.services = options.services;
     this.tree = new MemoryTree(() => (this.rootDir ??= this.defaultRoot()), options.writes);
     this.searcher = new Searcher({ db: this.db, clock: this.clock, tree: this.tree, services: options.services });
+    this.blobs = new BlobRecord({ db: this.db, clock: this.clock, log: this.log, root: () => this.tree.root, entry: MEMORY_ENTRY });
   }
 
   /** The tree's folder. */
@@ -80,16 +81,25 @@ export class KnowledgeStore implements KnowledgeService {
   }
 
   /** Keeps the record of the stored files that notes name in step with direct edits (also those made while the app was closed)
-   *  and starts tagging chats. */
-  startMemory(watcher?: Pick<RootWatcher, 'register'>): Promise<void> {
-    this.unwatch ??= watcher?.register(MEMORY_ENTRY, (event) => this.outsideChange(event));
+   *  and starts tagging chats. Resolves when that record has caught up. */
+  startMemory(watcher?: MemoryWatcher): Promise<void> {
     if (this.services && this.bus && !this.tagger) { this.tagger = new Tagger(this.services); this.tagger.start(); } // chat lines and runtime get tags (tagger.ts)
     if (this.services && this.bus && !this.facts) { this.facts = new PeopleFacts(this.services); this.facts.start(); } // people facts as they come (people-facts.ts)
     this.withPersonMemory((pc) => {
       const { brought, kept } = syncPersonMemory(this.tree.root, pc);
       if (brought || kept) this.log?.info('memory.person_notes', { brought, kept });
     });
-    return scanChanged(this.db, this.tree.root, this.clock.now());
+    return this.blobs.start(watcher);
+  }
+
+  /** Whether the record holds every stored file that a note names now. Holds for this step only: whoever deletes one asks in the same step. */
+  notesKnown(): boolean {
+    return this.blobs.known();
+  }
+
+  /** Resolves when the notes being read for that record are read. */
+  notesSettled(): Promise<void> {
+    return this.blobs.settled();
   }
 
   /** Runs `step` with this PC's person-notes folder, if there is one; a failure there never fails the memory itself. */
@@ -103,8 +113,7 @@ export class KnowledgeStore implements KnowledgeService {
   }
 
   stopMemory(): void {
-    this.unwatch?.();
-    this.unwatch = undefined;
+    this.blobs.stop();
     this.tagger?.stop();
     this.tagger = undefined;
     this.facts?.stop();
@@ -173,7 +182,7 @@ export class KnowledgeStore implements KnowledgeService {
     };
     if (old && sameEntry(old, next)) return { path: rel, outcome: 'unchanged' };
     this.tree.write(rel, next);
-    this.noteBlobs(rel);
+    this.blobs.wrote(rel);
     this.bus?.emit('knowledge.upserted', itemOfEntry({ ...next, path: rel }));
     this.withPersonMemory((pc) => keepPersonNote(this.tree.root, pc, rel));
     return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
@@ -186,7 +195,7 @@ export class KnowledgeStore implements KnowledgeService {
       return { removed: false };
     }
     this.tree.remove(rel);
-    this.noteBlobs(rel);
+    this.blobs.wrote(rel);
     this.bus?.emit('knowledge.removed', { ids: [memoryId(rel)] });
     this.withPersonMemory((pc) => forgetPersonNote(pc, rel));
     return { removed: true };
@@ -199,7 +208,7 @@ export class KnowledgeStore implements KnowledgeService {
   }
 
   /** Current notes of a place, newest file first: the walk's one order, so the pages add up. */
-  async list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]> {
+  async list(filter: KnowledgeListFilter & { kinds?: readonly string[]; hides?: (rel: string) => boolean }): Promise<KnowledgeItem[]> {
     const limit = Math.min(filter.limit ?? 50, 500);
     const offset = filter.offset ?? 0;
     const scopeId = filter.scope && filter.scopeId ? normalScopeId(filter.scope, filter.scopeId) ?? filter.scopeId : filter.scopeId;
@@ -211,6 +220,7 @@ export class KnowledgeStore implements KnowledgeService {
     const out: KnowledgeItem[] = [];
     for (const { rel } of await this.tree.filesAsync([folder])) {
       if (out.length >= offset + limit) break;
+      if (filter.hides?.(rel)) continue; // before the page is counted
       const entry = await this.tree.readAsync(rel);
       const item = entry && itemOfEntry(entry);
       if (item && fits(item)) out.push(item);
@@ -238,8 +248,8 @@ export class KnowledgeStore implements KnowledgeService {
     this.tree.move(rel, target);
     // A topic folder has no pinned/ of its own: the note keeps its folder's name, so a write there finds it again.
     if (pinned && withPinned(target, false) !== rel) this.tree.write(target, { ...old, extra: { ...old.extra, folder: path.posix.dirname(rel) } });
-    this.noteBlobs(rel);
-    this.noteBlobs(target);
+    this.blobs.wrote(rel);
+    this.blobs.wrote(target);
     this.bus?.emit('knowledge.removed', { ids: [memoryId(rel)] });
     const item = itemOfEntry({ ...old, path: target });
     this.bus?.emit('knowledge.upserted', item);
@@ -262,24 +272,5 @@ export class KnowledgeStore implements KnowledgeService {
     const scratch = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-')); // a database without a folder (tests)
     process.once('exit', () => { try { rmSync(scratch, { recursive: true, force: true }); } catch { /* the system's temp folder */ } });
     return scratch;
-  }
-
-  /** Never stops a memory write. */
-  private noteBlobs(rel: string): void {
-    try {
-      noteBlobs(this.db, rel, this.tree.exists(rel) ? this.tree.raw(rel) : undefined, this.clock.now());
-    } catch (error) {
-      this.log?.warn('memory: the stored files of a note were not recorded', { file: rel, error: String(error) });
-    }
-  }
-
-  /** The watcher reports a change in the tree ('' = the tree itself). */
-  private outsideChange(event: RootEvent): void {
-    if (!event.parts || event.parts.some((part) => part.startsWith('.'))) return;
-    const rel = event.parts.join('/');
-    if (/\.md$/i.test(rel)) this.noteBlobs(rel);
-    else if (rel && !existsSync(this.tree.abs(rel))) {
-      try { forgetBlobsBelow(this.db, rel); } catch { /* the next start looks again */ } // a folder went
-    }
   }
 }

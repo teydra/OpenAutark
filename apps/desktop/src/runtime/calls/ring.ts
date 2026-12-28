@@ -7,7 +7,7 @@
 // or reachable – a stopped PC's row would stay "running"). A removed PC loses both calls and rings, even on a late sync.
 // The device that accepts takes the row; then answered() posts the agent's opening line. A ring nobody takes is missed after
 // RING_MS: its writer writes the end. Any device may decline (last writer wins). Wherever the ring ends, each PC that saw it
-// sends the 'notify' once more with until 0 (past on any clock), so the app phone's notice stops. The PC holding the row
+// sends the 'notify' once more to the same devices with until 0 (past on any clock), so the app phone's notice stops. The PC holding the row
 // closes the phones' ring notices and, for a decline or a missed ring, wakes the agent once with a first-person note.
 // An employee's seat rings only when explicitly targeted; a call another person's PC holds is listed with `others`.
 
@@ -35,7 +35,6 @@ import { otherPerson, pcLeft, sendRingReply } from './call-peer.ts';
 import { ownerPersonId, quiet, thisPc, unanswered, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { flat, isVoiceScript } from './voice-text.ts';
-
 export { RING_MS };
 
 /** Call rows newer than this are read again at start (a ring or call that still runs). */
@@ -80,6 +79,8 @@ export const declinedNote = (about: string, device?: string) => `Declined: the p
 /** What an agent hears when the person is already in a call: `private` – a call nobody can knock on; `knocked` – it knocked, they let it in or not. */
 export const busyNote = (how: 'private' | 'knocked') => how === 'private' ? 'Busy: they are in a private call right now. I write in the chat instead, or call again later.' : 'Busy: they are in a call right now. I knocked there; they let me in or not, and I write in the chat meanwhile.';
 
+const rowDevices = (ring: CallRing): RingDevice[] | undefined => ring.devices?.map((device) => ({ device, name: device, alert: ring.alert ?? 'sound' }));
+
 export class Rings {
   private readonly deps: RingsDeps;
   private readonly entries = new Map<string, Entry>(); // ringing and running calls by id
@@ -102,6 +103,7 @@ export class Rings {
       bus.on('device.upserted', (device) => changed(device?.id)),
       bus.on('numbers.changed', ({ list }) => { if (list === 'devices' && this.entries.size) changed(); }),
       bus.on('calls.state', () => this.emit()), // roster changes use the same live-list publisher
+      bus.on('conversation.upserted', ({ id }) => { if ([...this.entries.values()].some((entry) => entry.conversationId === id)) { this.shown = ''; this.emit(); } }), // who is told may differ now (rpc/ring-device.ts)
     ];
     this.seed();
   }
@@ -348,13 +350,18 @@ export class Rings {
     this.entries.delete(callId);
   }
 
-  /** Every device hears that the ring is over: the app phone's notice stops. 0 is past on every clock: a phone whose clock is behind stops too. */
+  /** A phone may have learned of the ring only through calls.live, so the end names its targets too. 0 is past on every clock. */
   private silence(conversationId: string, record: CallRecord): void {
-    const ring = record.ring!;
-    quiet(() => this.s.bus.emit('notify', { kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false, call: { id: record.id, until: 0 } }), undefined);
+    quiet(() => {
+      const ring = record.ring!, devices = rowDevices(ring);
+      this.s.bus.emit('notify', {
+        kind: 'call', title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
+        call: { id: record.id, until: 0, ...(devices ? { devices } : {}) },
+      });
+    }, undefined);
   }
 
-  /** Once per ring: every device hears that the ring is over (the app phone's notice); on the PC holding the row the phones' ring notices close and a decline or a missed ring wakes the agent. */
+  /** Once per ring: the devices it rang hear that the ring is over (the app phone's notice); on the PC holding the row the phones' ring notices close and a decline or a missed ring wakes the agent. */
   private ended(message: Pick<Message, 'conversationId'>, record: CallRecord, state: string, pc: string | undefined, now: number): void {
     const ring = record.ring!;
     const at = ring.answeredAt ?? ring.declined?.at ?? record.endedAt ?? ring.until;
@@ -397,7 +404,7 @@ export class Rings {
   }
 
   private phoneRing(callId: string, ring: CallRing): PhoneRing {
-    const devices = this.alerts.get(callId) ?? ring.devices?.map((device) => ({ device, name: device, alert: ring.alert ?? 'sound' }));
+    const devices = this.alerts.get(callId) ?? rowDevices(ring);
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
     const { name = 'Agent', role, avatar } = quiet(() => this.s.org.get(ring.by), undefined) ?? {};
     return {

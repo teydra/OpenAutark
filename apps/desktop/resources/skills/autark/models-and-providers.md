@@ -157,10 +157,14 @@ routing.image  routing.video  routing.music  routing.sound
   to clients"}`, one line of up to 200 characters, 50 models at most (in `settings.update`, `null` as the text takes one out). Every agent reads it in its model table and in
   `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.
 
-What a model takes: text and images are the usual, so the model table and `models.list` name only what differs. "hears audio" – a
-recording reaches this model as sound, by the way its turn runs; "hears audio on API key" – only over that route. "text only" – it
-sees no images. Without a word it reads a recording as its words. No model gets a video whole here: `media.view` gives its frames and
-words, `media.listen` lets a hearing model listen for me.
+What a model takes: "takes in" in the model table and `models.list` says what reaches the model itself beside text, by the way its
+turn runs here, not what its maker's API could take. "sound" – it hears a recording a person sends (a voice message, an attached sound
+file), with tone, noise and music; without that word it reads only the words made from it. "pictures; sound on API key" – it hears only
+over that route. "text only" – it sees no images. "not known" (left out in `models.list`) – nobody has said yet whether it sees images.
+For a video, `media.view` gives frames, saved words and sound tags. To check timing, I pass `start` and `end` in seconds (up to 60 s
+apart). A model with pictures and sound gets that part’s frames and audio together. For any recording or video, `media.listen`
+asks a listening model about the sound, or returns local tags and words if none can listen. Both tools take a stored file id
+or a path on this PC, so I can check my render without posting it. A pay-per-use listener needs the stored id.
 
 How I think about the pick:
 

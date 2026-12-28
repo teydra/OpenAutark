@@ -35,6 +35,7 @@ import { TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { NAMED_TEXT } from '../../routing/router.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
+import { isCallChat } from '../../agents/chat-line.ts';
 
 export const SPLIT_TOOL = 'agents.split';
 const UNAVAILABLE = 'Splitting is not available here. I do the parts myself, one after another.';
@@ -65,12 +66,11 @@ const PART_SCHEMA = {
 };
 
 const DESCRIPTION = 'Splits my work into parts of me that run side by side and come back into me. '
-  + 'One can also live on in a task or chat for days and answer there (agents.split_tell: stay). '
-  + 'A part starts fresh and knows only its brief, so the brief carries my understanding: the goal and its reason, what is settled, an example, how the part checks its own result. '
-  + 'Every piece that can move without the others is its own part: twelve pieces are twelve parts, not three with four each. '
+  + 'Every piece that can move without the others is its own part: twelve pieces are twelve parts, not three with four each; what would need my back and forth stays with me. '
+  + 'A part starts fresh and knows only its brief. '
   + 'The parts start when my turn ends, so I end it. Each comes back on its own when done: it wakes me or is there at my next step, and I hand on at once what it opens up. '
-  + 'A note from one wakes me. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call; up to ${PARTS_AT_ONCE} of mine run at a time across my groups – more wait for a free place, and a worktree part also while the disk is short of room.`;
+  + 'A note from one wakes me. One can also live on in a task or chat for days and answer there (agents.split_tell: stay). '
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts per call, ${PARTS_AT_ONCE} of mine at a time across my groups – more wait for a free place, a worktree part also while the disk is short of room.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {
@@ -133,6 +133,9 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     if (!splits) return failure(UNAVAILABLE);
     // A part's new parts join its group and report to its origin like it does (nextText), so only my main turn waits –
     // a part holding its lane for parts that need a lane of the same few would wait for nothing.
+    // part.chat is a free label: only a chat that exists can be a call's.
+    const forCall = (chat = ''): boolean => ctx.services.chats.get(chat) !== undefined && isCallChat(ctx.services, ctx.agent.id, chat);
+    if (args.parts.some((part) => forCall(part.chat?.trim()))) return failure('No part works for a private phone call\'s chat: what is said there stays with its own turns. Nothing was split.');
     const waits = args.wait === true && !ctx.split && splits.waitFor !== undefined;
     let group: SplitGroupView;
     try {

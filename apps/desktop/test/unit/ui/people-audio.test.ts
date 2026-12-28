@@ -8,8 +8,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CallSignal } from '../../../src/shared/model/call.ts';
-import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
+import { signal } from '@preact/signals';
+import type { CallPeer, CallSignal, LiveCall } from '../../../src/shared/model/call.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { peopleCalls, peopleUnlinked, watchPeopleAudio } from '../../../src/ui/chat/call/people-call.ts';
+import { ChosenMicrophone } from '../../../src/ui/chat/call/chosen-microphone.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { session } from '../../../src/ui/lib/session.ts';
+import { conversations } from '../../../src/ui/lib/store.ts';
 import { CONNECT_MS, LOST_MS, PeopleAudio, RETRIES } from '../../../src/ui/chat/call/people-audio.ts';
 import { ARRIVED_MS } from '../../../src/ui/chat/call/people-channel.ts';
 import { AUDIO_MAX_BPS, tunedOpus } from '../../../src/ui/chat/call/people-sdp.ts';
@@ -279,6 +285,70 @@ test('peopleCalls: every running call this window talks in, in any chat; its key
   const talking = (id: string) => id !== 'ch_2';
   assert.deepEqual(peopleCalls(calls, talking), [{ callId: 'call_1', conversationId: 'ch_1', key: 'pc_a/device:pc Dominik and Momo' }]);
   assert.notEqual(peopleCalls([{ ...calls[0], device: 'Dominik' }], talking)[0].key, peopleCalls(calls, talking)[0].key);
+});
+
+test('a live restricted call follows invitations without a device change; late answers and a stale call cannot reopen it', async (t) => {
+  const previous = { chats: conversations.peek(), session: session.peek(), rtc: Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection') };
+  const links: FakePeer[] = [];
+  const asks: Array<(peers: CallPeer[]) => void> = [];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(ChosenMicrophone.prototype, 'open', async () => { throw new Error('no microphone'); });
+  t.mock.method(rpc, 'call', async (method: string) => {
+    if (method === 'calls.peers') return new Promise((resolve) => asks.push((peers) => resolve({ me: A, peers })));
+    if (method === 'calls.signal') return { sent: true };
+    return {};
+  });
+  Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class extends FakePeer {
+    constructor() { super(); links.push(this); }
+  } });
+  const calls = signal<LiveCall[]>([{ callId: 'live', conversationId: 'room', rowId: 'm', state: 'running' }]);
+  const chat = (ids: string[]) => ({
+    id: 'room', settings: { meeting: 'restricted' }, members: ids.map((memberId) => ({ memberId })),
+  } as ConversationSummary);
+  const answer = async (round: number, peers: CallPeer[]) => {
+    asks[round]!(peers);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  const b = { id: B, name: 'Bea' }, c = { id: 'pc_c/device:pc', name: 'Cal' };
+  let stop: (() => void) | undefined;
+  t.after(() => {
+    stop?.();
+    conversations.value = previous.chats;
+    session.value = previous.session;
+    if (previous.rtc) Object.defineProperty(globalThis, 'RTCPeerConnection', previous.rtc);
+    else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
+  });
+  session.value = { kind: 'owner', secure: true, allowedMethods: [] };
+  conversations.value = [chat(['per_coCEO', 'per_b', 'per_c'])]; // no human row: the runtime admits this CEO by id
+  stop = watchPeopleAudio(calls, () => true);
+  await answer(0, [b, c]);
+  assert.equal(links.length, 2);
+  conversations.value = [chat(['per_c', 'per_b', 'per_coCEO'])];
+  assert.equal(asks.length, 1, 'reordering is not an invitation change');
+  conversations.value = [chat(['per_coCEO', 'per_c'])];
+  await answer(1, [c]);
+  assert.deepEqual(links.map((link) => link.closed), [true, false]);
+  assert.deepEqual([...peopleUnlinked.peek().keys()], ['leg:Cal']);
+  conversations.value = [chat(['per_coCEO', 'per_c', 'per_b'])];
+  conversations.value = [chat(['per_coCEO', 'per_c'])];
+  await answer(2, [b, c]);
+  assert.equal(links.length, 2, 'the obsolete list is ignored even before the latest reply');
+  conversations.value = [];
+  assert.equal(links[1]!.closed, true);
+  assert.equal(peopleUnlinked.peek().size, 0);
+  calls.value = [{ ...calls.value[0]!, device: 'still live' }];
+  await answer(3, [c]);
+  assert.equal(asks.length, 4);
+  assert.equal(links.length, 2);
+  conversations.value = [chat(['per_coCEO', 'per_c'])];
+  await answer(4, [c]);
+  conversations.value = [{ ...chat(['per_coCEO', 'per_c']), archivedAt: 1 }];
+  assert.equal(links[2]!.closed, true);
+  session.value = { kind: 'person', secure: true, allowedMethods: ['calls.peers'] };
+  conversations.value = [chat(['human', 'per_c'])];
+  await answer(5, [c]);
+  conversations.value = [chat(['per_c'])];
+  assert.equal(links[3]!.closed, true, 'a person session lost its own projected row');
 });
 
 test('mute is said to each peer once its channel is open, and theirs is told; an app that never says it counts as not muted', async () => {

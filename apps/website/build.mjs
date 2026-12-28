@@ -46,7 +46,7 @@ if (existsSync(join(root, 'public'))) await cp(join(root, 'public'), siteDir, { 
 for (const module of [
   'shared/brand/loader', 'shared/bytes', 'shared/home-address', 'shared/ids', 'shared/flow/again', 'shared/model/call', 'shared/model/media-relay', 'shared/model/picture-leg', 'shared/model/relay', 'shared/model/remote', 'shared/text/avatar-looks', 'shared/voice/capture',
   'shared/link/crypto', 'shared/link/number', 'shared/link/seal', 'shared/link/tunnel', 'ui/lib/pcm', 'ui/calls/digest-line',
-  'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
+  'ui/chat/call/people-audio', 'ui/chat/call/people-channel', 'ui/chat/call/people-large', 'ui/chat/call/people-media', 'ui/chat/call/people-sdp', 'ui/chat/call/speaking', 'ui/chat/call/levels',
   'ui/meeting/guest-code', 'ui/meeting/guest-endpoint', 'ui/meeting/guest-link', 'ui/meeting/guest-room', 'ui/meeting/guest-page', 'ui/meeting/meeting-model', 'ui/meeting/stage',
 ]) {
   const source = await readFile(join(root, '../desktop/src', module + '.ts'), 'utf8');
@@ -157,7 +157,9 @@ Key facts:
 - [All capabilities](${site.url}/product/): every feature with its honest status.
 - [How it works](${site.url}/how-it-works/): the short start, the organisation, wake-ups, engines, open files, browser, memory, data.
 - [Access and data](${site.url}/access/): Trust AI and Secure mode, what each enforces and what Secure does not cover, the first questions, secrets by ID, data and backups, install steps for Windows (signed), macOS (notarized) and Linux, what is not proven yet.
-- [Compare](${site.url}/compare/): ${site.name} vs. chat apps, automation tools, agent frameworks and similar agent products.
+${PLUGINS_OPEN ? `- [Plugins](${site.url}/plugins/): what a plugin is, having an agent build one, installing one from the store, what it can access, how far to trust it, sharing one.
+- [Build a plugin](${site.url}/plugins/build/): for authors: every system a plugin can reach, with the calls and events for it.
+` : ''}- [Compare](${site.url}/compare/): ${site.name} vs. chat apps, automation tools, agent frameworks and similar agent products.
 - [FAQ](${site.url}/faq/): ${faq.length} answered questions.
 - [Download](${site.url}/download/): every platform, PC first, then phone; requirements, checksums, permanent links.
 ${platforms.map((p) => `- [${site.name} for ${p.os}](${site.url}/download/${p.id}/): ${p.detail}; ${p.file ? 'the download and the install steps' : 'how to add it and join with a code'}.`).join('\n')}

@@ -43,6 +43,7 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
+import { privateCallRefusal } from './private-call.ts';
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
@@ -50,6 +51,7 @@ import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeIt
 import type { OfferEngine } from './core-sets.ts';
 import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
+import { workChat } from './builtin/util.ts';
 import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
@@ -310,6 +312,8 @@ export class Registry implements ToolRegistry {
     refusal = 'forbidden'; // from here a refusal is a gate's
     const unwelcome = guest && guestGate(ctx); // point 24: what a guest passes first (tools/guest.ts)
     if (unwelcome) return refuse(unwelcome);
+    const kept = privateCallRefusal(ctx, tool.name, placedIn.target !== undefined || target !== undefined, isRecord(input) ? input : {});
+    if (kept) { report(false); return refuse(kept); }
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
@@ -389,7 +393,7 @@ export class Registry implements ToolRegistry {
       // A throw after an external call started may still have had an effect: never retry blindly.
       output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
-    const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
+    const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name, workChat(ctx));
     const finalOutput: ToolOutput = notes.length ? { ...shown, content: [...notes.map((line) => ({ type: 'text' as const, text: line })), ...shown.content] } : shown; // the facts at their source: first lines of what the model reads and the journal keeps
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');

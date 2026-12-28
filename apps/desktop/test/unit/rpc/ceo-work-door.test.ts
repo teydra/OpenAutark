@@ -1,6 +1,7 @@
 // Two CEOs of one company, at the door of one PC: what a window or a phone of one of them sees of an agent's work in the
 // other's own chat. The agent's page shows that it works, and nothing of what: no run, no step, no part and no text of its
 // request. Named by its id the first CEO may read a run or its parts, as the chat itself; for a later CEO they do not exist.
+// Only that chat's CEO stops work for it alone and hears why an agent rang there, unless the ring named a device here.
 // Owns: the runs, log, parts, context and running work of an agent as answers (rpc/handlers/org.ts, splits.ts,
 // context/context-ask.ts) and as events (rpc/own-events.ts), through the real server; the 1:1 a phone step names (phone/step.ts).
 // Never: the chat itself (ceo-chats-door.test.ts), buttons in it (ceo-buttons-door.test.ts), or a real agent.
@@ -45,8 +46,99 @@ function runsOn(at: At, conversationId: string) {
 /** The three turns' names that stand in `answer`. */
 const names = (answer: unknown) => ['run_mine', 'run_theirs', 'run_free'].filter((id) => JSON.stringify(answer).includes(id));
 
+/** A part for each turn and the Stops the service received. */
+function partsOf(at: At, room?: string) {
+  const group = (id: string, conversationId?: string) => ({
+    id, agentId: OTTO, parentRunId: `run_${id}`, ...(conversationId ? { conversationId } : {}), thread: 'main', goal: 'Goal', ultra: false,
+    status: 'running', parts: 1, createdAt: 1, splits: [{ id: `${id}_part`, groupId: id, agentId: OTTO, idx: 1, of: 1, title: 'Part' }],
+  }) as unknown as SplitGroupView;
+  const groups = [group('mine', at.mine.id), group('theirs', at.theirs.id), group('free'), ...(room ? [group('room', room)] : [])];
+  const stopped: object[] = [];
+  at.services.splits = {
+    list: (q: Parameters<SplitService['list']>[0]) => groups.filter((g) => (!q.agentId || g.agentId === q.agentId) && (!q.groupId || g.id === q.groupId)
+      && (!q.parentRunId || g.parentRunId === q.parentRunId) && (!q.conversationId || g.conversationId === q.conversationId)),
+    get: (id: string) => { const found = groups.find((g) => g.splits[0].id === id); return found && { split: found.splits[0], group: found }; },
+    stop: (target: object) => { stopped.push(target); return 1; },
+  } as unknown as SplitService;
+  return stopped;
+}
+
 for (const user of [1, 2] as const) {
   const other = user === 1 ? undefined : 'not_found';
+  const refused = user === 1 ? 'forbidden' : 'not_found';
+
+  test(`CEO ${user}: a Stop by run id acts only on work the caller may stop`, async (t) => {
+    const at = pc(t, user);
+    works(at);
+    const group = at.chats.create({ agentIds: [OTTO, MARA], createdBy: 'human' });
+    at.services.runs.start({ id: 'run_group', agentId: OTTO, trigger: 'message', conversationId: group.id });
+    for (const client of [at.window, at.phone]) {
+      const stop = (runId: string) => code(client, 'runs.cancel', { runId });
+      assert.equal(await stop('run_theirs'), refused);
+      assert.equal(at.services.runs.get('run_theirs')?.status, 'running');
+      for (const id of ['run_mine', 'run_group', 'run_free']) assert.equal(await stop(id), undefined, id);
+      assert.deepEqual(at.dispatcher.interrupts.splice(0).map((i) => i.conversationId), [at.mine.id, group.id, undefined]);
+    }
+  });
+
+  test(`CEO ${user}: the bar's chat and the live turn both count, even before the run is written`, async (t) => {
+    const at = pc(t, user);
+    const set = (conversationId: string) => {
+      at.dispatcher.active = [{ agentId: OTTO, runId: 'run_new', note: '', startedAt: 1, conversationId }];
+      at.bus.emit('agent.activity', { active: at.dispatcher.active });
+    };
+    const stop = (runId: string, chatId?: string) => code(at.window, 'runs.cancel', { runId, agentId: OTTO, chatId });
+    set(at.theirs.id);
+    assert.equal(await stop('run_new'), refused);
+    assert.equal(await stop('run_new', at.mine.id), refused);
+    assert.equal(await stop('run_old', at.theirs.id), refused);
+    assert.equal(at.dispatcher.interrupts.length, 0);
+    at.dispatcher.active[0].chats = [at.theirs.id, at.mine.id];
+    assert.equal(await stop('run_new'), undefined);
+    set(at.mine.id);
+    assert.equal(await stop('run_new'), undefined);
+    assert.equal(await stop('run_old', at.mine.id), undefined);
+    assert.deepEqual(at.dispatcher.interrupts.map((i) => i.conversationId), [at.theirs.id, at.mine.id, at.mine.id]);
+  });
+
+  test(`CEO ${user}: a turn that took a line from my chat too can be stopped there`, async (t) => {
+    const at = pc(t, user);
+    works(at);
+    at.dispatcher.active = [{ agentId: OTTO, runId: 'run_theirs', conversationId: at.theirs.id, note: '', startedAt: 1 }];
+    at.bus.emit('agent.activity', { active: at.dispatcher.active });
+    const stop = () => code(at.phone, 'runs.cancel', { runId: 'run_theirs', agentId: OTTO, chatId: at.mine.id });
+    assert.equal(await stop(), refused);
+    at.services.runs.item('run_theirs', { kind: 'note', data: { steered: { conversationId: at.mine.id } } });
+    assert.equal(await stop(), undefined);
+    assert.deepEqual(at.dispatcher.interrupts, [{ agentId: OTTO, conversationId: at.theirs.id }]);
+  });
+
+  test(`CEO ${user}: the end of a ring reaches my own chat, the company and a device named by the ring`, async (t) => {
+    const at = pc(t, user);
+    const group = at.chats.create({ agentIds: [OTTO, MARA], createdBy: 'human' });
+    for (const client of [at.window, at.phone]) await client.call('events.subscribe', { topics: ['system'] });
+    const end = (conversationId: string, id: string) => at.bus.emit('notify', {
+      kind: 'call', title: 'Otto calls', body: id, conversationId, toast: false, call: { id, until: 0 },
+    });
+    at.bus.emit('notify', { kind: 'reply', title: 'Otto', body: 'line', conversationId: at.theirs.id });
+    at.bus.emit('notify', { kind: 'info', title: '', body: '', conversationId: at.theirs.id, clear: true, to: 'phone' });
+    end(at.theirs.id, 'theirs');
+    end(at.mine.id, 'mine');
+    end(group.id, 'group');
+    at.bus.emit('notify', {
+      kind: 'call', title: 'Otto calls', body: 'ring', conversationId: at.theirs.id,
+      call: { id: 'named', until: 100, devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] },
+    });
+    at.bus.emit('notify', {
+      kind: 'call', title: 'Otto calls', body: 'targeted end', conversationId: at.theirs.id, toast: false,
+      call: { id: 'named', until: 0, devices: [{ device: 'dev_phone', name: 'Phone', alert: 'sound' }] },
+    });
+    end(at.theirs.id, 'named'); // an untargeted notice never borrows targets from an earlier one
+    await settle();
+    const bodies = (client: TestClient) => client.events('notify').map((event) => (event.data as { body: string }).body);
+    assert.deepEqual(bodies(at.window), [...(user === 1 ? ['line'] : []), 'mine', 'group']);
+    assert.deepEqual(bodies(at.phone), [...(user === 1 ? ['line', ''] : []), 'mine', 'group', 'ring', 'targeted end']);
+  });
 
   test(`CEO ${user}: an agent's runs and log leave out its turns in the other CEO's chat`, async (t) => {
     const at = pc(t, user);
@@ -61,16 +153,7 @@ for (const user of [1, 2] as const) {
 
   test(`CEO ${user}: the parts of a turn in the other CEO's chat are in no list of the agent's`, async (t) => {
     const at = pc(t, user);
-    const group = (id: string, conversationId?: string) => ({
-      id, agentId: OTTO, parentRunId: `run_${id}`, ...(conversationId ? { conversationId } : {}), thread: 'main', goal: 'Goal', ultra: false,
-      status: 'running', parts: 1, createdAt: 1, splits: [{ id: `${id}_part`, groupId: id, agentId: OTTO, idx: 1, of: 1, title: 'Part' }],
-    }) as unknown as SplitGroupView;
-    const groups = [group('mine', at.mine.id), group('theirs', at.theirs.id), group('free')];
-    at.services.splits = {
-      list: (q: Parameters<SplitService['list']>[0]) => groups.filter((g) => (!q.agentId || g.agentId === q.agentId) && (!q.groupId || g.id === q.groupId)
-        && (!q.parentRunId || g.parentRunId === q.parentRunId) && (!q.conversationId || g.conversationId === q.conversationId)),
-      get: (id: string) => { const found = groups.find((g) => g.splits[0].id === id); return found && { split: found.splits[0], group: found }; },
-    } as unknown as SplitService;
+    partsOf(at);
     const list = async (client: TestClient, params: object) => (await client.call<SplitGroupView[]>('splits.list', params)).map((g) => g.id);
     for (const client of [at.window, at.phone]) {
       assert.deepEqual([await list(client, { agentId: OTTO }), await list(client, {})], [['mine', 'free'], ['mine', 'free']]);
@@ -82,6 +165,26 @@ for (const user of [1, 2] as const) {
       assert.deepEqual(parts, [undefined, other, undefined]);
     }
     assert.deepEqual(await list(session(at), { agentId: OTTO }), ['mine', 'theirs', 'free']);
+  });
+
+  test(`CEO ${user}: a part, its group and its run stop by the chat they were made in`, async (t) => {
+    const at = pc(t, user);
+    const room = at.chats.create({ agentIds: [OTTO, MARA], createdBy: 'human' });
+    const stopped = partsOf(at, room.id);
+    for (const id of ['mine', 'theirs', 'room', 'free']) {
+      const expected = id === 'theirs' ? refused : undefined;
+      const splitId = `${id}_part`;
+      if (id === 'theirs') {
+        for (const client of [at.window, at.phone]) assert.equal(await code(client, 'splits.note', { id: splitId, text: 'Change it' }), refused);
+      }
+      assert.equal(await code(at.phone, 'splits.stop', { id: splitId }), expected);
+      assert.equal(await code(at.window, 'splits.stop', { groupId: id }), expected);
+      const runId = `run_${splitId}`;
+      at.services.runs.start({ id: runId, agentId: OTTO, trigger: 'event', splitId });
+      assert.equal(await code(at.window, 'runs.cancel', { runId }), expected);
+    }
+    assert.deepEqual(stopped, ['mine', 'room', 'free'].flatMap((groupId) => [{ splitId: `${groupId}_part` }, { groupId }]));
+    assert.equal(at.dispatcher.interrupts.length, 3);
   });
 
   test(`CEO ${user}: a part's own run counts to the chat its split was made in`, async (t) => {

@@ -15,6 +15,7 @@ public final class FullAccess {
 
     public static boolean available(Context context) { return false; }
     public static void open(Activity activity, String device) { }
+    public static long used() { return 0; }
     /** The PC hears that this app has no such way. */
     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) { reply.result(Json.map("state", "none")); }
     public static void end(String device) { }

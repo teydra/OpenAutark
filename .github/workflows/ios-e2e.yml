@@ -6,6 +6,8 @@
 # uploads no artifact and prints none of its files – the log shows fixed AUTARK-E2E-STATUS markers, test names and exit codes
 # (Konrad #403). The Simulator is a pre-test, not a proof on a device.
 #   job `pc`  (ubuntu, 1x minutes): installs, builds and starts the PC, sends "Hallo" into its chat and waits for the fake engine's answer.
+#   Its Swift core test joins the PC with a Company ID and checks who the PC let in. Then another test phone joins by My ID and
+#   exchanges messages with the meeting server off, both in the open app and after a fresh start.
 #   job `app` (macOS, 10x minutes): the same PC, plus the unsigned Simulator build of apps/ios and the UI test E2E/AutarkE2EUITests.swift,
 #   which pairs, waits for the page's chat, types "Hallo" into it, sends and waits for the Echo answer on screen (red if it cannot see them).
 #   Only after both Linux jobs (`pc` and `syntax`) are green.
@@ -69,24 +71,34 @@ jobs:
           # The repo and its run logs are public (Konrad 03.12.2026, #403): this workflow uploads no artifact and prints none of
           # the run's files – the log carries fixed status markers and exit codes only.
           if grep -q 'Echo: .*Hallo' "$OUT/pc.log"; then echo "AUTARK-E2E-STATUS echo-answer ok"; else echo "AUTARK-E2E-STATUS echo-answer missing"; exit 1; fi
-      - name: The iPhone app's own core joins the Android phone's company, writes, and finds it again after its runtime started anew
-        if: env.AUTARK_E2E_HOME == 'phone'
+      - name: The iPhone core joins the PC as a new person and reconnects by Wi-Fi as its owner, or rejoins the Android phone after a restart
         run: |
           OUT="$RUNNER_TEMP/pc-out"
-          swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART swift:6.4.3-noble swift "$@"; }
+          swift() { docker run --rm --network host -v "$GITHUB_WORKSPACE/apps/ios:/ios" -v "$OUT:$OUT" -w /ios -e AUTARK_REAL_RELAY -e AUTARK_REAL_CODE -e AUTARK_REAL_LOG -e AUTARK_REAL_RESTART -e AUTARK_REAL_SERVER_OFF swift:6.4.3-noble swift "$@"; }
           # Print only source locations from the build and fixed markers from the test, never error text, codes or IDs.
           swift build --build-tests > "$RUNNER_TEMP/core-build.log" 2>&1 || { grep -oE '^/ios/[A-Za-z0-9_+/-]+[.]swift:[0-9]+:[0-9]+: error:' "$RUNNER_TEMP/core-build.log" | head -20 || true; echo "AUTARK-E2E-STATUS core build failed"; exit 1; }
           pc() { node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))[process.argv[2]]" "$OUT/pc.json" "$1"; }
-          AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_CODE=$(pc code); AUTARK_REAL_LOG="$OUT/pc.log"; AUTARK_REAL_RESTART="$OUT/restart"
-          export AUTARK_REAL_RELAY AUTARK_REAL_CODE AUTARK_REAL_LOG AUTARK_REAL_RESTART
-          STATUS=0
-          swift test --skip-build --filter RealPcInteropTests > "$RUNNER_TEMP/core.log" 2>&1 || STATUS=$?
-          grep -oE '^AUTARK-INTEROP reached [a-z-]+' "$RUNNER_TEMP/core.log" | sed 's/^AUTARK-INTEROP/AUTARK-E2E-STATUS core/' || true
-          grep -oE 'RealPcInteropTests[.]swift:[0-9]+: error' "$RUNNER_TEMP/core.log" | sort -u || true # which check, not what it saw
-          grep -oE '"event":"(home-away|home-back|phone-way|phone-listed|poll-error)"(,"now":"[a-z]+","direct":(true|false),"relay":(true|false),"afterRestart":(true|false))?' "$OUT/pc.log" | uniq || true
-          echo "AUTARK-E2E-STATUS core exit $STATUS"
-          grep -q '^AUTARK-INTEROP reached linked-again-after-restart' "$RUNNER_TEMP/core.log" && exit "$STATUS"
-          exit 1
+          AUTARK_REAL_RELAY=$(pc relay); AUTARK_REAL_LOG="$OUT/pc.log"
+          export AUTARK_REAL_RELAY AUTARK_REAL_CODE AUTARK_REAL_LOG
+          check_core() {
+            STATUS=0
+            swift test --skip-build --filter RealPcInteropTests > "$RUNNER_TEMP/core.log" 2>&1 || STATUS=$?
+            grep -oE '^AUTARK-INTEROP reached [a-z-]+' "$RUNNER_TEMP/core.log" | sed 's/^AUTARK-INTEROP/AUTARK-E2E-STATUS core/' || true
+            grep -oE 'RealPcInteropTests[.]swift:[0-9]+: error' "$RUNNER_TEMP/core.log" | sort -u || true # which check, not what it saw
+            grep -oE '"event":"(home-away|home-back|server-off|phone-way|phone-listed|poll-error)"(,"now":"[a-z]+","direct":(true|false),"relay":(true|false),"afterRestart":(true|false))?' "$OUT/pc.log" | uniq || true
+            echo "AUTARK-E2E-STATUS core exit $STATUS"
+            grep -qx "AUTARK-INTEROP reached $1" "$RUNNER_TEMP/core.log" || exit 1
+            if [ "$STATUS" != 0 ]; then exit "$STATUS"; fi
+          }
+          if [ "$AUTARK_E2E_HOME" = phone ]; then
+            AUTARK_REAL_CODE=$(pc code); export AUTARK_REAL_RESTART="$OUT/restart"
+            check_core linked-again-after-restart
+          else
+            AUTARK_REAL_CODE=$(pc companyId)
+            check_core named-member
+            AUTARK_REAL_CODE=$(pc code); export AUTARK_REAL_SERVER_OFF="$OUT/server-off"
+            check_core server-off-fresh-start
+          fi
       - name: Stop the PC
         if: always()
         run: |

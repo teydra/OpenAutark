@@ -29,7 +29,7 @@ export function PersonMemberRow(props: { chat: ConversationSummary; member: Memb
   const { chat, member } = props;
   const person = peopleMap.value.get(member.memberId);
   const name = personLabel(member.memberId);
-  const openPage = () => openMemberProfile(chat, member);
+  const openPage = () => openMemberProfile(member);
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const items: MenuItem[] = [{

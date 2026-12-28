@@ -14,7 +14,7 @@
 
 import { MEDIA_ONLY_PROVIDERS, type Account, type EngineId, type ProviderId } from '../../shared/model/providers.ts';
 import { compareAccounts, isHealthy } from '../../shared/model/account-order.ts';
-import { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
+import { hasPools, windowApplies, windowPool, windowScope } from '../../shared/model/plan-quota.ts';
 
 export { applicableWindows, blockedUntil, headroom, inOverage, isCooling, isHealthy, weeklyReset } from '../../shared/model/account-order.ts';
 
@@ -41,12 +41,15 @@ export function engineFor(provider: ProviderId): EngineId | undefined {
 
 /**
  * The limit a turn on `model` just hit is the model's own (its window, e.g. weekly-opus, is used
- * up and no account-wide one is): only that model waits; the account keeps serving others.
+ * up and no account-wide one is): only that model waits; the account keeps serving others. On a plan with two pools
+ * a plain daily quota still holds the whole account.
  */
 export function modelOnlyLimit(account: Account, now: number, model: string): boolean {
   const usedUp = (account.limits?.windows ?? []).filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined && window.resetsAt > now);
-  return usedUp.some((window) => windowScope(window.name) !== undefined && windowApplies(window.name, model))
-    && !usedUp.some((window) => windowScope(window.name) === undefined);
+  const pools = hasPools(account.limits);
+  const accountWide = (name: string) => !windowScope(name) && !(pools && windowPool(name));
+  return usedUp.some((window) => !accountWide(window.name) && windowApplies(window.name, model, account.limits))
+    && !usedUp.some((window) => accountWide(window.name));
 }
 
 export function selectCandidates(accounts: Account[], engine: EngineId, now: number, model?: string): Account[] {

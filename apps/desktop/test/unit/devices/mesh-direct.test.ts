@@ -50,8 +50,8 @@ function recordingLog(): { log: Logger; lines: Line[]; of(text: string, about: N
 function tunnelBetween(home: Node, away: Node): SocketLike[] {
   const opened: SocketLike[] = [];
   const to = (other: Node) => async () => { const mine = tunnelTo(other); opened.push(mine); return mine; };
-  home.mesh.setMeeting({ addresses: () => [], tunnel: to(away) });
-  away.mesh.setMeeting({ addresses: () => [], tunnel: to(home) });
+  home.mesh.setMeeting({ tunnel: to(away) });
+  away.mesh.setMeeting({ tunnel: to(home) });
   return opened;
 }
 
@@ -230,7 +230,7 @@ test('16.1.4: a try that fails changes nothing, tells nobody and comes back afte
   assert.deepEqual(away.timers.delays, [1_000, 5_000, 5_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000, 300_000]);
   assert.equal(linkOf(away, home).peer, peer);
   assert.equal(peer.channel.closed, false);
-  assert.equal(away.events.length, told, 'no window hears of it');
+  assert.deepEqual(away.events.slice(told), [], 'no window hears of it'); // the event itself, so a red run names it
   const tries = record.of('peer direct try', home);
   assert.equal(tries.length, 11);
   assert.deepEqual([tries[0]!.level, tries[0]!.fields.result, tries[0]!.fields.tried], ['info', 'not linked', 'home: failed, webrtc: not now']);
@@ -249,7 +249,7 @@ test('16.1.4: the log names each reason a try failed for once, not at every try,
   home.down = true;
   assert.deepEqual(await tries(2), [['info', 'home: failed, webrtc: not now'], ['debug', 'home: failed, webrtc: not now']]);
   let turn = 0;
-  away.mesh.setMeeting({ addresses: () => [], tunnel: () => undefined, rtc: () => (turn++ % 2 === 0 ? Promise.reject(new Error('no direct path (timeout)')) : undefined) }); // after a failure WebRTC rests, so the two answers alternate for hours
+  away.mesh.setMeeting({ tunnel: () => undefined, rtc: () => (turn++ % 2 === 0 ? Promise.reject(new Error('no direct path (timeout)')) : undefined) }); // after a failure WebRTC rests, so the two answers alternate for hours
   assert.deepEqual(await tries(4), [
     ['info', 'home: failed, webrtc: timeout'], ['debug', 'home: failed, webrtc: not now'],
     ['debug', 'home: failed, webrtc: timeout'], ['debug', 'home: failed, webrtc: not now'],
@@ -269,7 +269,7 @@ test('16.1.4: new addresses from the other PC start the tries over, and one of t
   for (let i = 0; i < 10; i++) { away.clock.advance(away.timers.delays.at(-1)!); away.timers.fire(); await settle(); }
   away.clock.advance(60_000);
   const fresh: unknown[] = [];
-  away.mesh.setMeeting({ addresses: () => [], tunnel: () => undefined, fresh: (device) => { fresh.push(device?.id); } });
+  away.mesh.setMeeting({ tunnel: () => undefined, fresh: (device) => { fresh.push(device?.id); } });
   home.down = false;
   nodes.set('http://10.0.0.9:47811', home);
   home.mesh.updateSelf({ addresses: ['http://10.0.0.9:47811'] });
@@ -288,7 +288,7 @@ test('16.1.4: a changed network (reconnect: also resume, unlock, "online") start
   away.clock.advance(60_000);
   const { peer } = linkOf(away, home), { delays } = away.timers, tries = () => record.of('peer direct try', home).length;
   let fresh = 0;
-  away.mesh.setMeeting({ addresses: () => [], tunnel: () => undefined, fresh: (device) => { assert.equal(device, undefined); fresh++; } });
+  away.mesh.setMeeting({ tunnel: () => undefined, fresh: (device) => { assert.equal(device, undefined); fresh++; } });
   away.mesh.reconnect();
   assert.deepEqual([away.timers.count(), fresh], [1, 1]);
   assert.ok(delays.at(-1)! <= 2_000, 'the next try comes at once');
@@ -594,7 +594,7 @@ test('16.1.4: each straight way that failed is named by its kind and a reason, n
     'https://desk.example.org': new Error('something about desk.example.org'),
   };
   const row = { addresses: Object.keys(errors), fingerprint: 'fp' } as unknown as DeviceRecord;
-  const ways = waysTo(row, [], (address) => Promise.reject(errors[address]!), { addresses: () => [], tunnel: () => undefined, rtc: () => Promise.reject(new Error('no direct path (timeout)')) }, false);
+  const ways = waysTo(row, [], (address) => Promise.reject(errors[address]!), { tunnel: () => undefined, rtc: () => Promise.reject(new Error('no direct path (timeout)')) }, false);
   assert.equal(ways.dialed(), false);
   for (const open of ways.routes) await assert.rejects(open());
   assert.equal(ways.dialed(), true);

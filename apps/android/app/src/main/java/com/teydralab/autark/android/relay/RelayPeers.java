@@ -118,6 +118,7 @@ final class RelayPeers {
         if (usedKeys.size() >= USED_KEYS) usedKeys.clear();
         usedKeys.add(e);
         Tunnel tunnel = tunnels.open((int) tid, from, java.util.Arrays.copyOfRange(okm, 32, 64), java.util.Arrays.copyOfRange(okm, 0, 32), false);
+        if (tunnel == null) return false; // the link ended meanwhile
         inbound.add(tunnel);
         person.incoming(tunnel);
         return true;

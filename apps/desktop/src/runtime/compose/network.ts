@@ -78,7 +78,7 @@ export interface Network {
   /** Dedicated listener linked PCs reach this PC on (started by main.ts, closed on shutdown). */
   peer: PeerServer;
   /** The device connections (meeting server, connect requests, LAN answers): stopped before the peer listener. */
-  devices?: { stop(): void };
+  devices?: { stop(): void; loaded?(): void };
   /** The updater's restart pause (system.prepareRestart): closed first at shutdown, so its timer never starts agent work again. */
   restartPause?: RestartPause;
   /** The regular cleaning of this PC (compose/pc-cleanup.ts), in the installed app. */
@@ -98,7 +98,7 @@ export function navGuardOf(services: () => Pick<RuntimeServices, 'security'>): N
   };
 }
 
-export function createNetwork(options: NetworkOptions): Network {
+export async function createNetwork(options: NetworkOptions): Promise<Network> {
   const { core } = options;
   const s: RuntimeServices = core.services;
   const services = () => s;
@@ -119,7 +119,7 @@ export function createNetwork(options: NetworkOptions): Network {
   registerSideView(core.mesh, services); // B-076: this PC's side-browser tabs for the owner's other PCs (mesh side.*)
   registerBrowserView(core.mesh, services); // 21.11.2026: this PC's agents' own browsers for the owner's other PCs (mesh browser.*)
   registerPane(core.mesh, services); // 21.11.2026: the pane between people – put, remove, share, relay (runtime/pane)
-  const devices = createDevices({
+  const devices = await createDevices({
     s, identity: core.identity, mesh: core.mesh, computer, browser,
     adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer, relay: options.relay,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
@@ -188,15 +188,17 @@ export function createNetwork(options: NetworkOptions): Network {
     offers: devices.offers,
     elsewhere: devices.elsewhere,
     company: { // identity-sync P5: removals everywhere, communication only
+      keys: devices.company.keys,
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key, word) => (word?.own ? devices.ownRemovals : devices.company).remove(key),
       removeSelf: () => devices.company.removeSelf(),
+      keep: (deviceId) => devices.company.keep(deviceId),
       setCommOnly: (deviceId, on) => devices.company.setCommOnly(deviceId, on),
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
       marked: (key, mark, was) => devices.marks.sibling(key, mark, was),
-      leaveAlone: () => devices.leaving.alone(),
+      leaveAlone: (stop) => devices.leaving.alone(stop),
       phoneGone: async (key, gone) => (await devices.company.takeGone([gone], key)) > 0,
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
@@ -221,7 +223,7 @@ export function createNetwork(options: NetworkOptions): Network {
   return Object.assign(network, {
     rpc, http, pwa: devices.pwa, computer, browser, portability, extras, pluginCode,
     peer: devices.peer,
-    devices: { stop: devices.stop },
+    devices: { stop: devices.stop, loaded: () => devices.remote.refresh() },
     restartPause, cleanup,
     /** What this PC offers linked PCs (computer use, browser); phones are probed on request only. */
     announceCaps: devices.announceCaps,

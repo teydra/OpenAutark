@@ -31,6 +31,11 @@ final class BubbleQuick {
         final long at;
         final String preview;
         Chat(String id, String title, int important, long at, String preview) {
+            this(id, title, important, at, preview, "");
+        }
+        final String chatRef;
+        Chat(String id, String title, int important, long at, String preview, String chatRef) {
+            this.chatRef = chatRef;
             this.id = id;
             this.title = title;
             this.important = important;
@@ -59,7 +64,7 @@ final class BubbleQuick {
                 Object text = ((Map<?, ?>) last).get("text");
                 preview = text instanceof String ? (String) text : null;
             }
-            found.add(new Chat((String) id, title instanceof String ? ((String) title).trim() : "", important, at, preview));
+            found.add(new Chat((String) id, title instanceof String ? ((String) title).trim() : "", important, at, preview, BubbleNow.reference(chat)));
         }
         found.sort((a, b) -> Long.compare(b.at, a.at));
         return found.size() > MAX ? new ArrayList<>(found.subList(0, MAX)) : found;
@@ -76,7 +81,7 @@ final class BubbleQuick {
         return count;
     }
 
-    /** messages.list's answer: the words of the newest important message someone else wrote (no silent, status or streaming line), or null. */
+    /** messages.list's answer: the words of the newest important message someone else wrote (no silent, status, streaming or finished line), or null. */
     static String newest(Object messages) {
         if (!(messages instanceof List)) return null;
         Map<?, ?> best = null;
@@ -85,6 +90,8 @@ final class BubbleQuick {
             Map<?, ?> message = (Map<?, ?>) entry;
             if (!"important".equals(message.get("priority")) || Boolean.TRUE.equals(message.get("silent"))) continue;
             if ("status".equals(message.get("kind")) || "human".equals(message.get("authorKind")) || "streaming".equals(message.get("state"))) continue;
+            Object meta = message.get("meta"); // marked finished: nothing in it is left for the person, and importantUnread does not count it
+            if (meta instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) meta).get("finished"))) continue;
             if (best == null || number(message.get("seq")) > number(best.get("seq"))) best = message;
         }
         if (best == null) return null;

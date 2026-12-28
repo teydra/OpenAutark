@@ -54,9 +54,12 @@ function checkStore(folder, url, open) {
   const base = new URL(url + '/').pathname;
   const dir = join(dist, ...base.split('/').filter(Boolean));
   const read = (file) => readFileSync(join(dir, file), 'utf8');
-  assert.equal(existsSync(join(dir, 'plugins/index.html')), open);
   assert.equal(read('index.html').includes('href="' + base + 'plugins/"'), open, 'footer');
-  assert.equal(read('sitemap.xml').includes('<loc>' + url + '/plugins/</loc>'), open, 'sitemap');
+  for (const slug of ['plugins', 'plugins/build']) { // the store's page and the guide for authors
+    assert.equal(existsSync(join(dir, slug, 'index.html')), open, slug);
+    assert.equal(read('sitemap.xml').includes('<loc>' + url + '/' + slug + '/</loc>'), open, 'sitemap: ' + slug);
+    assert.equal(read('llms.txt').includes('(' + url + '/' + slug + '/)'), open, 'llms.txt: ' + slug);
+  }
   if (!open) for (const file of readdirSync(dist, { recursive: true }).map(String)) {
     if (/\.(html|xml|txt|json)$/.test(file)) assert.doesNotMatch(readFileSync(join(dist, file), 'utf8'), /\/plugins\/|teydra\/autark-plugins/, file);
   }
@@ -135,7 +138,28 @@ test('home: hero with one auto download button, three steps, footer – no platf
 test('/pair/ stays out of search, keeps the typed ID and offers the Android app with the Android page as fallback', async () => {
   const html = (await import('../src/pages/pair.mjs')).default(rel);
   assert.ok(html.includes('noindex') && html.includes('data-pair-id') && html.includes('data-pair-copy'));
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  assert.ok(js.includes("link.slice(link.lastIndexOf('#') + 1)"), 'the code shown stands behind the last # of the link');
+  assert.ok(js.includes('${location.pathname}#${link') && !js.includes('?id='), 'the app gets the whole link');
   assert.ok(html.includes('data-package="com.teydralab.autark.android"') && html.includes(`data-fallback="${site.url}/download/android/"`));
+});
+
+test('/pair/ Copy: the nine digits, which every app\'s code field takes, also from a link with the company\'s key', async () => {
+  const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
+  const from = js.indexOf("const pairId = $('[data-pair-id]');");
+  const block = js.slice(from, js.indexOf('/* ── hero: the company at work', from));
+  const digits = '811926419', key = 'A'.repeat(43);
+  for (const os of ['iphone', 'android', 'mac', 'windows']) for (const hash of [`#${digits}`, `#${key}#${digits}`, `#${key}%23${digits}`]) {
+    const part = () => ({ hidden: true, textContent: '', dataset: { package: 'p', fallback: 'f' }, classList: { add() {} }, addEventListener(_, press) { this.press = press; } });
+    const parts = Object.fromEntries(['[data-pair-id]', '[data-pair-copy]', '[data-pair-ios]', '[data-pair-open]', 'span'].map((name) => [name, part()]));
+    const copied = [];
+    new Function('$', 'location', 'navigator', 'os', block)((name) => parts[name], { hash, host: 'openautark.com', origin: 'https://openautark.com', pathname: '/pair/' }, { clipboard: { writeText: async (text) => { copied.push(text); } } }, os);
+    assert.equal(parts['[data-pair-id]'].textContent, digits);
+    await parts['[data-pair-copy]'].press();
+    assert.deepEqual(copied, [digits], `${os} ${hash}`);
+    assert.equal(parts.span.textContent, 'Copied');
+    if (os === 'android') assert.ok(parts['[data-pair-open]'].href.includes(`/pair/${decodeURIComponent(hash)}#Intent;`), 'opening hands the whole link on');
+  }
 });
 
 test('Android main button is Lite, the whole version is separate, Samsung’s Auto Blocker is named (the rest: android.test.mjs)', () => {
@@ -250,7 +274,7 @@ test('the guest page is whole: every module, style and icon it names is there, a
   walk(join(meet, 'ui/meeting/guest-page.js'));
   assert.ok(seen.size > 20, 'walked ' + seen.size);
   const code = readFileSync(join(meet, 'ui/meeting/guest-page.js'), 'utf8') + readFileSync(join(meet, 'ui/meeting/stage.js'), 'utf8');
-  for (const icon of ['microphone', 'microphone-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
+  for (const icon of ['microphone', 'microphone-slash', 'speaker-high', 'speaker-slash', 'video-camera', 'video-camera-slash', 'monitor-arrow-up', 'chat-circle', 'phone-disconnect', 'info', 'x']) {
     assert.ok(code.includes("'" + icon + "'") && existsSync(join(meet, 'icons', icon + '.svg')), icon);
   }
   assert.doesNotMatch(readFileSync(join(meet, 'app.css'), 'utf8'), /@import|url\((?!["']?(?:data:|#))/, 'the style loads nothing');
@@ -283,7 +307,7 @@ test('after a version switch the built site names the previous release only in i
     const zipOwn = release.fallback.macZip.version !== current.version; // and for the Mac ZIP behind the update path
     if (dmgOwn && /^(download\/mac\/|download\/index|privacy\/)/.test(f.replaceAll('\\', '/'))) continue;
     if (androidOwn && /^(download\/android\/|download\/index)/.test(f.replaceAll('\\', '/'))) continue;
-    if (androidOwn) t = t.replace(/"android":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
+    if (androidOwn) t = t.replace(/"android(Full)?":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"android": \{\s*"version": "[^"]+"/, '').replace(/"full": \{\s*"version": "[^"]+"/, '').replace(/Android app [\d.]+ \(/, 'Android app (');
     if (zipOwn) t = t.replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '').replace(/ZIP button downloads version [\d.]+ \(/, 'ZIP button downloads (').replace(/"macZip": \{\s*"version": "[^"]+"/, '');
     if (dmgOwn) t = t.replaceAll('macOS stays at ' + release.fallback.mac.version, '').replaceAll('macOS ' + release.fallback.mac.version, '').replaceAll(release.files.macDmg, '').replace(/"mac":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"macos": \{\s*"version": "[^"]+"/, '').replace(/DMG \(version [\d.]+/, '').replace(/"macZip":\{"version":"[^"]+","date":"[^"]+","sizeMb":\d+\}/g, '').replace(/"zip": \{\s*"version": "[^"]+"/, '').replace(/ZIP \(version [\d.]+/, '');
     // The privacy notice names the previous desktop version on purpose: it still attaches a log excerpt until updated.

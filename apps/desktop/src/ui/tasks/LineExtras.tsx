@@ -40,7 +40,7 @@ export function LinePlus(props: { line: Line; mic: FieldDictation; onBusy: (delt
   const pickLineFiles = async () => {
     const owner = activeLineSync();
     if (!bridge) { void pickFiles({ multiple: true }).then((list) => { if (owner === activeLineSync()) addLineFiles(line, list); }); return; }
-    props.onBusy(1); // the desktop's native picker copies by path (up to 4 GB)
+    props.onBusy(1); // the desktop's native picker copies by path
     try {
       const refs = await bridge.files.pick('files');
       if (owner === activeLineSync() && refs.length) line.files.value = [...line.files.peek(), ...refs.map(toAttachment)];

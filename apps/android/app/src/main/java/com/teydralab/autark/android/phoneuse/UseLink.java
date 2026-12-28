@@ -53,7 +53,7 @@ public final class UseLink {
     public interface Pcs { void changed(List<PhoneConnection.Pc> pcs); }
 
     /** The answer to one call(): exactly one of the two, on a thread of the link (or the caller's when nothing went out). */
-    public interface Answer {
+    public interface Answer extends PageLink.Answer {
         void result(Object result);
         void error(String message);
         /** The PC's error with its code (null: none given); by default only the message counts. */
@@ -193,19 +193,44 @@ public final class UseLink {
         if (!steps.post(() -> call(method, params, answer))) answer.error(UNLINKED);
     }
 
+    /** A notice reply or outbox round uses one channel, including the check for an older PC. */
+    public Pinned pinned() { return new Pinned(); }
+
+    public final class Pinned implements PageLink.Pinned {
+        private final PageLink.Pinned channel = link.pinned();
+        private Pinned() {}
+
+        @Override public void call(String method, Map<String, Object> params, PageLink.Answer answer) {
+            if (stopped) { answer.error(UNLINKED, "unavailable"); return; }
+            channel.call(method, params, answer);
+        }
+
+        Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
+            return UseLink.this.request(this, method, params, ms);
+        }
+    }
+
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
     Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
+        return request(null, method, params, ms);
+    }
+
+    private Object request(Pinned pinned, String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
         java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicReference<String> code = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        call(method, params, new Answer() {
+        Answer answer = new Answer() {
             @Override public void result(Object value) { result.set(value); done.countDown(); }
             @Override public void error(String message) { error(message, null); }
             @Override public void error(String message, String why) { code.set(why); error.set(message); done.countDown(); }
-        });
+        };
+        if (pinned == null) call(method, params, answer);
+        else pinned.call(method, params, answer);
         if (!done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS)) throw new Refused(null, true);
-        if (error.get() != null) throw new Refused(error.get(), false, code.get());
+        // A broken link is not a PC refusing this address. Keep the entry for another round
+        // (also when only the acknowledgement was lost), rather than looking for a move on a dead link.
+        if (error.get() != null) throw new Refused(error.get(), false, pinned != null && UNLINKED.equals(error.get()) ? null : code.get());
         return result.get();
     }
 
@@ -350,6 +375,7 @@ public final class UseLink {
             reply.result(Json.map("relock", service != null && service.alive(job)));
             return;
         }
+        if ("call".equals(op)) { CallWatch.request(context, request, reply); return; } // the person's own tap in Meetings, no agent's step
         if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         if ("shell".equals(op)) { FullAccess.request(context, deviceId, request, reply); return; }

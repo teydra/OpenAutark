@@ -6,7 +6,7 @@
 import XCTest
 
 final class AutarkE2EUITests: XCTestCase {
-    private var out = ""   // the PC's folder: pc.json, pc.log
+    private var out = ""   // the PC's folder: pc.json, pc.log, typed-code
     private var shots = "" // where the screenshots go
     private var app: XCUIApplication!
     // MARK: the test
@@ -17,7 +17,7 @@ final class AutarkE2EUITests: XCTestCase {
         try readConfig()
         let pc = try readPcJson()
         let relay = try XCTUnwrap(pc["relay"] as? String, "pc.json has no relay")
-        let code = try XCTUnwrap(pc["code"] as? String, "pc.json has no code (the person's My ID)")
+        let link = try XCTUnwrap(pc["link"] as? String, "pc.json has no link (the QR code of the person's My ID)")
         let chatId = try XCTUnwrap(pc["chatId"] as? String, "pc.json has no chatId")
         let expectedStore = pc["store"] as? Bool == true
         #if APP_STORE
@@ -25,11 +25,12 @@ final class AutarkE2EUITests: XCTestCase {
         #else
         XCTAssertFalse(expectedStore, "the Store run did not compile the test target with APP_STORE")
         #endif
-        print("AUTARK-E2E PC ready (relay, code and chat read; values not printed)")
+        print("AUTARK-E2E PC ready (relay, link and chat read; values not printed)")
         let statusFile = shots + "/app-status.json"
         try? FileManager.default.removeItem(atPath: statusFile)
         try? FileManager.default.removeItem(atPath: statusFile + ".go")
         try? FileManager.default.removeItem(atPath: statusFile + ".send")
+        try? FileManager.default.removeItem(atPath: statusFile + ".chat")
         let devicesMarker = statusFile + ".devices"
         try? FileManager.default.removeItem(atPath: devicesMarker)
 
@@ -39,7 +40,7 @@ final class AutarkE2EUITests: XCTestCase {
         }
 
         app = XCUIApplication()
-        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", code, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
+        app.launchArguments = ["-AutarkRelay", relay, "-AutarkConnect", link, "-AutarkChat", chatId, "-AutarkE2EStatus", statusFile,
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
@@ -49,14 +50,13 @@ final class AutarkE2EUITests: XCTestCase {
         shot("00-ai-consent.png")
         agree.tap()
 
-        // 1. pairing: the phone shows the 4-digit code, the PC logged the same one
+        // 1. pairing: the phone shows the 4-digit code; the person types it on the PC (the harness reads it from `typed-code` beside its log)
         let pairCode = app.staticTexts["pair-code"]
         guard require(wait(60) { pairCode.exists && self.digits(pairCode.label).count == 4 }, "the wait screen never showed a 4-digit code") else { return }
         let shown = digits(pairCode.label)
         guard require(wait(60) { self.log().contains("\"event\":\"request\"") }, "no connect request reached the PC") else { return }
-        let requested = logEvents("request").last?["code"] as? String
-        XCTAssertTrue(requested == shown, "the phone and PC must show the same confirmation code")
-        // The confirmation code is validated above but never captured in the public artifact.
+        try Data(shown.utf8).write(to: URL(fileURLWithPath: out + "/typed-code"), options: .atomic)
+        // The PC takes only the right code; the harness deletes the file, and the code is never captured in the public artifact.
 
         // 2. The PC accepts, and the native app displays the correct phone UI route and composer.
         guard require(wait(90) { !self.logEvents("phone-listed").isEmpty }, "the PC never listed the phone") else { return }
@@ -165,6 +165,28 @@ final class AutarkE2EUITests: XCTestCase {
             print("AUTARK-E2E verified the second message after the Android phone's runtime started again: \(statusText())")
         }
 
+        // 5c. The same network without the meeting server: it goes away for good, the PC stays. The open app keeps its PC, and a cold start
+        //     finds it again; each time a message goes both ways, which nothing but the direct way can carry now.
+        if pc["home"] as? String == "pc", !expectedStore {
+            try Data().write(to: URL(fileURLWithPath: out + "/server-off"), options: .atomic)
+            guard require(wait(30) { !self.logEvents("server-off").isEmpty }, "the meeting server did not go away") else { return }
+            guard require(try sendAndSee("Direkt", statusFile), "no message both ways in the open app without the meeting server: \(statusText())") else { return }
+            shot("07-ohne-server.png")
+            print("AUTARK-E2E verified a message both ways without the meeting server, in the open app")
+            let pid = try XCTUnwrap(status()?["pid"] as? Int)
+            app.terminate()
+            for file in [statusFile, statusFile + ".go", statusFile + ".send"] { try? FileManager.default.removeItem(atPath: file) }
+            try Data().write(to: URL(fileURLWithPath: statusFile + ".chat"), options: .atomic) // the driver opens the chat on the start page
+            app.launch()
+            guard require(wait(60) {
+                guard let state = self.status(), let fresh = state["pid"] as? Int else { return false }
+                return fresh != pid && state["atChat"] as? Bool == true && state["composer"] as? Bool == true
+            }, "the chat did not open after a cold start without the meeting server: \(statusText())") else { return }
+            guard require(try sendAndSee("Kaltstart", statusFile), "no message both ways after a cold start without the meeting server: \(statusText())") else { return }
+            shot("08-ohne-server-kaltstart.png")
+            print("AUTARK-E2E verified a message both ways without the meeting server, after a cold start")
+            try FileManager.default.removeItem(atPath: statusFile + ".chat") // step 6 looks at the start page
+        }
         // 6. The PC is gone (it and the meeting server stop), the app is quit and started cold: its own interface comes up at once,
         //    without any PC, and shows its connection state itself – no native screen, no "Try again".
         let firstPid = status()?["pid"] as? Int ?? 0
@@ -197,6 +219,27 @@ final class AutarkE2EUITests: XCTestCase {
     }
 
     // MARK: helpers
+
+    /// Writes `word` into the chat, sends it and waits until the PC has it and its Echo, and both stand in the chat on the phone.
+    @MainActor private func sendAndSee(_ word: String, _ statusFile: String) throws -> Bool {
+        for file in [statusFile + ".go", statusFile + ".send"] { try? FileManager.default.removeItem(atPath: file) }
+        try Data(word.utf8).write(to: URL(fileURLWithPath: statusFile + ".go"), options: .atomic)
+        guard wait(30, {
+            guard let state = self.status() else { return false }
+            return state["word"] as? String == word && state["sendReady"] as? Bool == true
+        }) else { return false }
+        try Data().write(to: URL(fileURLWithPath: statusFile + ".send"), options: .atomic)
+        guard wait(45, {
+            let messages = self.logEvents("message")
+            return messages.contains { $0["author"] as? String == "human" && $0["body"] as? String == word }
+                && messages.contains { $0["author"] as? String == "agent" && $0["state"] as? String == "final" && ($0["body"] as? String ?? "").hasSuffix(word) }
+        }) else { return false }
+        return wait(45) {
+            guard let state = self.status() else { return false }
+            return state["word"] as? String == word && state["sent"] as? Bool == true
+                && state["halloVisible"] as? Bool == true && state["echoVisible"] as? Bool == true
+        }
+    }
 
     /// A finding that ends the test: recorded as a failure, the caller returns.
     @MainActor private func require(_ ok: Bool, _ message: String) -> Bool {

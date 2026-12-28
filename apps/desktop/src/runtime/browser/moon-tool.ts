@@ -9,6 +9,7 @@ import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
 import { openMoonLine, type MoonLineOptions } from '../moonwalk/ask.ts';
 import { pickSeat } from '../moonwalk/ask-seats.ts';
+import { MoonRefused } from '../moonwalk/job-refused.ts';
 import { moonwalk } from '../moonwalk/job.ts';
 import { report } from '../moonwalk/job-result.ts';
 import { gotchaAction } from '../tools/builtin/gotcha.ts';
@@ -175,6 +176,8 @@ export function moonTool(browser: BrowserService, places: Places, options: MoonL
         };
       } catch (error) {
         active(ctx); // a stop during begin or the first look, before the loop can report it
+        // A question can arrive between starting the job and its first look, before the loop can report the stop.
+        if (error instanceof MoonRefused) throw new WorkforceError('conflict', error.message);
         throw error;
       } finally {
         line.close();

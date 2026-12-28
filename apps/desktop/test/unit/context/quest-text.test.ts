@@ -9,10 +9,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { myQuestsSection, personLineOf, personLinesOf, questSnapshot, relatedSection, reminderSnapshot } from '../../../src/runtime/context/quest-text.ts';
+import { currentWorkSection, myQuestsSection, personLineOf, personLinesOf, questSnapshot, relatedSection, reminderSnapshot } from '../../../src/runtime/context/quest-text.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const HOUR = 3_600_000;
+
+test('only the current bubble order names the Moonwalk tool, without changing the words of the task', () => {
+  const h = setup();
+  const work = (source: string, title: string, notes = '', createdBy = HUMAN_ID as string) => {
+    const task = h.tasks.create({ title, notes, origin: { source, label: source }, createdBy, assigneeKind: 'agent', assigneeId: 'ag_ida' });
+    const text = currentWorkSection(h.s, task.id, 'ag_ida', 'UTC');
+    assert.equal(h.tasks.get(task.id)?.title, title);
+    return text.includes('browser.moonwalk');
+  };
+  assert.ok(work('phone', 'Moonwork, open the prices'));
+  assert.ok(work('float', 'Click the button, Moonwalk'));
+  assert.ok(work('float', 'Scroll up, Moonwalk'));
+  assert.ok(work('phone', 'Klick das, Moonwalk'));
+  assert.ok(work('phone', 'Mach das Fenster zu, Moonwalk'));
+  assert.ok(!work('phone', 'Look up Moonwalk'));
+  assert.ok(work('phone', 'Find this…', 'Find this ' + 'on the page '.repeat(12) + 'with Moonwalk'));
+  assert.ok(!work('float', 'Write about Moonwalk'));
+  assert.ok(!work('phone', 'Google Moonwalk'));
+  assert.ok(!work('float', 'Explain Moonwalk'));
+  assert.ok(work('phone', 'Google the prices, Moonwalk'));
+  assert.ok(!work('phone', 'Open the prices'));
+  assert.ok(!work('intake', 'Moonwalk, open the prices'));
+  assert.ok(!work('float', 'Moonwalk, open the prices', '', 'ag_felix'));
+});
 
 function setup() {
   const h = harness(); // clock: Sat 17 Oct 2026 09:00 UTC

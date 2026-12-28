@@ -1,6 +1,7 @@
 // What a company on this PC offers in the profile menu's ⋯ beside it (20.11.2026 – owner: "ein Drei-Punkte-Menü ... neben
 // der Firma ... wie Account-Einstellung"): the line under its name and the menu's rows – for the company open here its
-// account pages (Company, Devices, Models & sign-ins: Settings pages that exist), then Export… and, for any (CEO
+// name and logo (27.12.2026: also on the phone), its account pages (Company, Devices, Models & sign-ins: Settings pages
+// that exist), then Export… and, for any (CEO
 // 17.12.2026: no Leave or Delete by role), one "Delete…". Stanislaus 21. and 23.12.2026: it asks one question – "Delete from
 // this device" (the others keep it and take this one off their list; runtime/devices/gone.ts) or "Remove <person> from
 // <company>" (the person leaves: every PC and phone of theirs deletes it, one that is off when it next connects; runtime/
@@ -19,21 +20,24 @@ export function companyLine(entry: CompanyEntry): string {
 }
 
 /** One row of a company's ⋯ menu; `action` names what the caller does with it. */
-export type CompanyAction = 'profile' | 'devices' | 'models' | 'export' | 'delete';
+export type CompanyAction = 'edit' | 'profile' | 'devices' | 'models' | 'export' | 'delete';
 export interface CompanyRow { action: CompanyAction; label: string; description?: string; disabled?: boolean; danger?: boolean }
 
 /**
- * A company's ⋯ menu: the open one's account pages first (its Settings live in this window), Export… where a folder can be
- * picked (another company exports itself while it runs), then "Delete…", also for the only company on this PC.
+ * A company's ⋯ menu, the same on the PC and the phone: the open one's name and logo and its account pages first (its
+ * Settings live in this window), Export… where it can be done (another company exports itself while it runs), then
+ * "Delete…", also for the only company on this device. `canEdit`: the right to the company's name and logo;
+ * `canDelete`: false in a phone app that cannot leave yet.
  */
-export function companyMenu(entry: CompanyEntry, options: { canExport: boolean }): CompanyRow[] {
+export function companyMenu(entry: Pick<CompanyEntry, 'current' | 'running'>, options: { canExport: boolean; canEdit?: boolean; canDelete?: boolean }): CompanyRow[] {
   const rows: CompanyRow[] = entry.current ? [
-    { action: 'profile', label: 'Company', description: 'Company name and settings' },
+    ...(options.canEdit ? [{ action: 'edit' as const, label: 'Name and logo…', description: 'Rename it or change its picture' }] : []),
+    { action: 'profile', label: 'Company', description: 'The company\'s settings' },
     { action: 'devices', label: 'Devices', description: 'This device, linked PCs and phones' },
     { action: 'models', label: 'Models & sign-ins', description: 'The plans and keys the agents use' },
   ] : [];
   if (options.canExport) rows.push({ action: 'export', label: 'Export…', description: 'A copy to open in Autark elsewhere', disabled: !entry.current && entry.running === false });
-  rows.push({ action: 'delete', label: 'Delete…', description: 'From this device or all your devices', danger: true });
+  if (options.canDelete !== false) rows.push({ action: 'delete', label: 'Delete…', description: 'From this device or all your devices', danger: true });
   return rows;
 }
 

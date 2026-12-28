@@ -5,86 +5,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { removalText, rowText, type Removal, type RowBody, type SignedRow } from '../../../src/shared/company/index.ts';
-import { addedInTime, HeardList, noteBrought } from '../../../src/runtime/company/heard.ts';
+import { addedInTime, broughtOf, HeardList, noteBrought } from '../../../src/runtime/company/heard.ts';
 import { SKEW_MS } from '../../../src/runtime/company/leave.ts';
-import { liveDevice } from '../../../src/runtime/company/rules.ts';
-import type { StateMessage } from '../../../src/runtime/company/state.ts';
-import { admitByRow } from '../../../src/runtime/company/trust.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { silentLog } from '../devices/fakes.ts';
-import { World, settle, type Dev } from './rig.ts';
-
-const HOUR = 3_600_000;
-
-/** A company of one person, all of whose PCs list each other. */
-async function companyOf(...names: string[]): Promise<Dev[]> {
-  const world = new World({ realNumbers: true });
-  const devs: Dev[] = [];
-  for (const [i, name] of ['Alpha', ...names].entries()) {
-    const dev = await world.add(name, `http://10.0.0.${i + 1}:47812`, i ? { setUp: false } : {});
-    await settle();
-    if (i) {
-      const [holder] = devs;
-      await world.ask(dev, holder.company.ids().myId!);
-      await holder.remote.decide((holder.remote.state().incoming.find((entry) => !entry.via) ?? holder.remote.state().incoming[0]).id, true);
-      for (let n = 0; n < 100 && dev.remote.state().outgoing?.status !== 'accepted'; n++) await settle(20);
-    }
-    devs.push(dev);
-  }
-  await settle(20);
-  for (const dev of devs) for (const other of devs) if (dev !== other) dev.numbers.take({ users: other.numbers.users(), devices: other.numbers.devices() });
-  for (const dev of devs) for (const other of devs) assert.ok(live(dev, keyOf(other)), `${dev.name} lists ${other.name}`);
-  later(HOUR, ...devs);
-  return devs;
-}
-
-const keyOf = (dev: Dev): string => dev.company.selfKey;
-const live = (on: Dev, key: string): boolean => liveDevice(on.numbers, key) !== undefined;
-const later = (ms: number, ...devs: Dev[]): void => { for (const dev of devs) dev.clock.advance(ms); };
-/** The signed word of `by` that the device with key `key` is out since `at`; nothing is applied or sent. */
-const saysOut = (by: Dev, key: string, at = by.clock.now()): Removal => by.company.confirmed({ key, at, by: '', sig: '' });
-const hears = (on: Dev, removal: Removal): Promise<boolean> => on.company.state.takeRemoval(on.numbers, removal);
-const says = (from: string, to: Dev, message: StateMessage) => to.company.state.receive(JSON.parse(JSON.stringify(message)), from);
-/** What `from` tells `to` at a link-up about removals. */
-const tells = (from: Dev, to: Dev) => says(keyOf(from), to, from.company.state.message(undefined, (removal) => from.company.passedOn(removal)));
-const toldOn = (from: Dev, key: string): boolean => from.company.state.said().some((one) => one.key === key);
-
-/** A device outside the rig, with a key of its own to sign with. */
-class Fresh {
-  private readonly pair = generateKeyPairSync('ed25519');
-  readonly key = this.pair.publicKey.export({ format: 'jwk' }).x!;
-  readonly ref: string;
-  constructor(ref: string) { this.ref = ref; }
-
-  saysOut(key: string, at: number): Removal {
-    const body = { key, at, by: this.key };
-    return { ...body, sig: this.signs(removalText(body)) };
-  }
-
-  /** The row about this device that `by` signs for the person of `person`. */
-  row(by: Dev | Fresh, person: Dev, kind: 'pc' | 'phone' = 'pc'): SignedRow {
-    const me = person.numbers.user(person.numbers.self()!.user)!;
-    const body: RowBody = {
-      device: { n: 40, user: me.n, kind, name: 'Fresh', key: this.key, ref: this.ref, addedAt: person.clock.now() },
-      user: { n: me.n, kind: 'human', name: me.name, role: me.role === 'ceo' ? 'ceo' : 'member', ref: me.ref, addedAt: me.addedAt ?? 0 },
-    };
-    return by instanceof Fresh ? { ...body, by: by.key, sig: by.signs(rowText(body, by.key)) } : by.company.sign(body);
-  }
-
-  signs(text: string): string { return sign(null, Buffer.from(text, 'utf8'), this.pair.privateKey as KeyObject).toString('base64url'); }
-}
-
-/** `on` meets the device that shows `row`. */
-async function meets(on: Dev, row: SignedRow): Promise<void> {
-  const { key, ref, kind } = row.device;
-  assert.equal(await admitByRow({ db: on.db, numbers: on.numbers, log: silentLog, clock: on.clock }, [row], key, ref, kind === 'phone' ? 'phone' : 'pc'), true, `${on.name} lets it in`);
-}
+import { companyOf, Fresh, hears, HOUR, how, keyOf, later, live, meets, says, saysOut, tells, toldOn } from './outsiders.ts';
+import type { Dev } from './rig.ts';
 
 // ------------------------------------------------------------------ whose word the removal is
 
-test('honest: a new PC and a phone the old PC let in stay on PCs that were off, whoever tells them that the old one is out', async () => {
+test('honest: the new PC stays and the phone returns when the PC that had it before the removal speaks', async () => {
   const [a, old, c, d] = await companyOf('Old', 'Gamma', 'Delta');
   const [pc, phone] = [new Fresh('dev_newpc000001'), new Fresh('dev_newphone001')];
   const rows = [pc.row(old, old), phone.row(old, old, 'phone')];
@@ -98,11 +27,14 @@ test('honest: a new PC and a phone the old PC let in stay on PCs that were off, 
   for (const on of [c, d]) for (const row of rows) await meets(on, row); // the old PC has not heard it, and brings both
   later(HOUR, a, old, c, d);
   await says(pc.key, c, { removed: [word], words: [{ key: word.key, at: word.at, heard: word.at }], listed: { [pc.key]: 0, [phone.key]: 0 } });
-  assert.deepEqual(all(c), [true, true, false], 'told by the new PC');
+  const states = (on: Dev) => [pc.key, phone.key, keyOf(old)].map((key) => how(on, key));
+  assert.deepEqual(states(c), ['in', 'held', 'out'], 'the new PC lists the phone without saying since when');
   later(HOUR, a, old, c, d);
   await tells(c, d);
-  assert.deepEqual(all(d), [true, true, false], 'told by a PC that heard it from the new one');
+  assert.deepEqual(states(d), ['in', 'held', 'out'], 'the account from Gamma cannot settle the phone either');
   await tells(a, d);
+  assert.deepEqual(all(d), [true, true, false], 'Alpha had the phone before the removal');
+  await tells(a, c);
   await tells(d, a);
   for (const on of [a, c, d]) assert.deepEqual(all(on), [true, true, false], `${on.name} at the end`);
 });
@@ -122,6 +54,11 @@ for (const [when, shift] of [['before', -HOUR / 2], ['at the time of', 0], ['aft
     later(HOUR, a, b, c);
     await tells(a, c);
     assert.deepEqual([live(c, evil.key), live(c, keyOf(b)), live(c, keyOf(a))], [false, false, true]);
+    if (shift < 0) {
+      const note = new HeardList(c.db, c.numbers).note(keyOf(b));
+      assert.equal(note?.told?.by, keyOf(a), 'Gamma keeps the independent word');
+      assert.equal(note?.first, undefined, 'not dated by a word that no longer stands');
+    }
     await tells(c, a);
     assert.deepEqual([a, c].map((on) => [live(on, evil.key), live(on, keyOf(b)), live(on, keyOf(a)), live(on, keyOf(c))]), [[false, false, true, true], [false, false, true, true]]);
     assert.equal(toldOn(c, keyOf(b)), true, 'and Beta\'s removal is told on');
@@ -218,7 +155,7 @@ test('what a PC brought in that is out already goes too, once it is told that th
 
 // ------------------------------------------------------------------ who stands for a device
 
-test('honest: a device another PC let in too stays, though this one had it from the PC that is out; and it stays on the next', async () => {
+test('honest: a device another PC let in too returns on each PC that hears it from that PC itself', async () => {
   const [a, b, c, d] = await companyOf('Beta', 'Gamma', 'Delta');
   const good = new Fresh('dev_good0000003');
   await hears(a, saysOut(a, keyOf(b)));
@@ -227,7 +164,11 @@ test('honest: a device another PC let in too stays, though this one had it from 
   await meets(c, good.row(b, d));
   later(HOUR, a, b, c, d);
   await tells(a, c);
-  assert.equal(live(c, good.key), true, 'Alpha has it from Delta');
+  assert.equal(how(c, good.key), 'held', 'Alpha only has the row from Delta');
+  await meets(d, good.row(d, d));
+  d.company.letIn(good.key);
+  await tells(d, c);
+  assert.equal(live(c, good.key), true, 'Delta itself says it let the device in');
   const next = await companyOf('Beta', 'Gamma', 'Delta');
   const [a2, b2, c2, d2] = next;
   const kept = new Fresh('dev_good0000004');
@@ -240,6 +181,8 @@ test('honest: a device another PC let in too stays, though this one had it from 
   await tells(a2, c2);
   later(HOUR, ...next);
   await tells(c2, d2);
+  assert.deepEqual([c2, d2].map((on) => how(on, kept.key)), ['in', 'held'], 'Gamma cannot settle it for Delta');
+  await tells(a2, d2);
   assert.deepEqual([c2, d2].map((on) => live(on, kept.key)), [true, true]);
 });
 
@@ -289,8 +232,8 @@ test('where a device taken out strikes back first, the word of a third PC still 
 });
 
 for (const [when, early] of [['now', false], ['before it came', true]] as const) for (const passed of [false, true]) {
-  const how = `${passed ? 'the word of the one taken out' : 'its own word'} dated ${when}`;
-  test(`where a device it brought in strikes back for it, by ${how}, the word of a third PC still takes both out`, async () => {
+  const description = `${passed ? 'the word of the one taken out' : 'its own word'} dated ${when}`;
+  test(`where a device it brought in strikes back for it, by ${description}, the word of a third PC still takes both out`, async () => {
     const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
     const [a, b, c, d, e] = devs;
     const word = saysOut(a, keyOf(b));
@@ -311,8 +254,10 @@ for (const [when, early] of [['now', false], ['before it came', true]] as const)
     assert.deepEqual([keyOf(b), evil.key].map((key) => live(c, key)), [false, false]);
     assert.equal(toldOn(c, keyOf(a)), false, 'and Gamma does not tell on what it said');
     later(HOUR, ...devs);
+    assert.equal(how(e, evil.key), undefined, 'Epsilon heard whose word it was, not the device row');
     await tells(d, e);
     assert.equal(live(e, keyOf(b)), false, 'Epsilon takes it from Delta too');
+    assert.equal(toldOn(e, keyOf(a)), false, 'Epsilon can decide without a row for the signer');
     for (let round = 0; round < 2; round++) for (const one of [c, d, e]) for (const other of [c, d, e]) if (one !== other) await tells(one, other);
     assert.deepEqual([c, d, e].map((on) => live(on, keyOf(b))), [false, false, false]);
     assert.deepEqual([live(d, keyOf(a)), toldOn(c, keyOf(a)), toldOn(e, keyOf(a))], [true, false, false], 'Alpha stays where the real word was known');
@@ -320,33 +265,80 @@ for (const [when, early] of [['now', false], ['before it came', true]] as const)
 }
 
 const TELLERS = ['a PC that is out', 'a device it brought in', 'a device it brought in, like an app from before,', 'a device of its that another PC let in'] as const;
-for (const [had, noted] of [['for long', false], ['from the lists', true]] as const) for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const teller of TELLERS) {
-  if (teller === TELLERS[3] && noted && early) continue;
+const KNOWN = ['for long', 'from the lists', 'from the lists of that very one'] as const;
+for (const had of KNOWN) for (const [when, early] of [['now', false], ['long ago', true]] as const) for (const teller of TELLERS) {
+  // Where a device came from is the word of the one it came from: one that nobody has out may say it.
+  if (had === KNOWN[2] && (!early || teller === TELLERS[3])) continue;
   test(`${teller} cannot say that the one that took it out, known here ${had}, came with the one it takes out itself, dated ${when}`, async () => {
     const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
     const [a, b, c, d, e] = devs;
+    if (early && had !== KNOWN[0]) await tells(e, c); // Epsilon already lists Delta before either word.
     const long = c.clock.now();
     later(HOUR, ...devs);
-    if (noted) noteBrought(c.db, c.numbers, keyOf(d), [keyOf(e)], c.clock.now());
+    const evil = new Fresh('dev_evil0000006');
+    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
+    if (had !== KNOWN[0]) noteBrought(c.db, c.numbers, keyOf(d), [had === KNOWN[1] ? keyOf(e) : from], c.clock.now());
     later(HOUR, ...devs);
     const word = saysOut(d, keyOf(b));
     for (const on of [a, d]) await hears(on, word);
-    const evil = new Fresh('dev_evil0000006');
     later(HOUR, ...devs);
     if (teller !== TELLERS[0]) await meets(c, evil.row(teller === TELLERS[3] ? e : b, b));
-    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
+    if (teller === TELLERS[3]) {
+      await meets(e, evil.row(e, b));
+      e.company.letIn(evil.key);
+      await tells(e, c); // the signed row alone does not say that Epsilon let it in
+    }
     later(HOUR, ...devs);
     const back = saysOut(b, keyOf(a), early ? long : b.clock.now());
     later(HOUR, ...devs);
     await says(keyOf(b), c, { removed: [back], words: [{ key: back.key, at: back.at, heard: back.at }], listed: {} });
     const words = teller === TELLERS[2] ? {} : { words: [{ key: word.key, at: word.at, heard: c.clock.now() }] };
     await says(from, c, { removed: [word], ...words, listed: { [keyOf(d)]: { by: [keyOf(a)], at: c.clock.now() } } });
-    assert.deepEqual([live(c, keyOf(b)), live(c, keyOf(d))], [false, true]);
-    // One that goes with Beta by this word does not count as having told it: that takes a PC that stays.
-    if (teller !== TELLERS[1]) assert.equal(toldOn(c, keyOf(a)), false, 'the word of Beta against Alpha is not told on');
+    const pair = () => [how(c, keyOf(b)), how(c, keyOf(d))];
+    if (early && (teller === TELLERS[1] || teller === TELLERS[2])) {
+      assert.equal(how(c, from), 'held', 'the teller came after the first removal');
+      assert.equal(toldOn(c, from), false, 'held, not removed');
+      assert.deepEqual(pair(), ['in', 'in'], 'the held teller has no say');
+    } else {
+      assert.deepEqual(pair(), ['out', 'in']);
+      // One that goes with Beta by this word does not count as having told it: that takes a PC that stays.
+      if (teller !== TELLERS[1]) assert.equal(toldOn(c, keyOf(a)), false, 'the word of Beta against Alpha is not told on');
+    }
     later(HOUR, ...devs);
-    for (const [one, other] of [[d, c], [c, e], [d, e]] as const) await tells(one, other);
+    await tells(d, c);
+    assert.deepEqual(pair(), ['out', 'in'], 'Delta speaks for itself');
+    if (had === KNOWN[2]) assert.equal(new HeardList(c.db, c.numbers).note(keyOf(b))?.brought, undefined, 'the device that goes adds no origins to this removal');
+    assert.equal(toldOn(c, keyOf(a)), false, 'Gamma no longer tells what Beta said');
+    await tells(c, e);
+    await tells(d, e);
     assert.deepEqual([toldOn(c, keyOf(a)), live(e, keyOf(a)), live(e, keyOf(b))], [false, true, false]);
+  });
+}
+
+for (const teller of [TELLERS[0], TELLERS[1]]) {
+  test(`${teller} said long before that the one that takes it out came with the one it takes out itself: that does not count either`, async () => {
+    const devs = await companyOf('Beta', 'Gamma', 'Delta', 'Epsilon');
+    const [a, b, c, d, e] = devs;
+    const long = c.clock.now();
+    later(HOUR, ...devs);
+    const word = saysOut(d, keyOf(b)); // signed first, but nobody else hears it yet
+    later(HOUR, ...devs);
+    const evil = new Fresh('dev_evil0000013');
+    const from = teller === TELLERS[0] ? keyOf(b) : evil.key;
+    if (from === evil.key) await meets(c, evil.row(b, b));
+    noteBrought(c.db, c.numbers, keyOf(d), [from], c.clock.now());
+    later(HOUR, ...devs);
+    await says(from, c, { removed: [], listed: { [keyOf(d)]: { by: [keyOf(a)], at: c.clock.now() } } });
+    assert.deepEqual((broughtOf(c.db)[keyOf(d)].told as { by: string[] } | undefined)?.by, [keyOf(a)], 'Gamma has it in its notes');
+    later(HOUR, ...devs);
+    const back = saysOut(b, keyOf(a), long);
+    await says(keyOf(b), c, { removed: [back], words: [{ key: back.key, at: back.at, heard: back.at }], listed: {} });
+    assert.equal(live(c, keyOf(a)), false, 'Gamma believes Beta still');
+    later(HOUR, ...devs);
+    await hears(e, word);
+    later(HOUR, ...devs);
+    await tells(e, c);
+    assert.deepEqual([live(c, keyOf(b)), toldOn(c, keyOf(b)), toldOn(c, keyOf(a))], [false, true, false], 'Beta is out, and its word against Alpha is not told on');
   });
 }
 

@@ -39,7 +39,8 @@ export function placeOut(db: Db, stay: Stay): StayWire {
   const lines = (after: number, upTo: number) => db.all<{ id: string }>(
     `SELECT id FROM messages WHERE conversation_id = ? AND author_id <> ? AND kind <> 'status' AND state <> 'streaming' AND seq > ? AND seq <= ?
      ORDER BY seq DESC LIMIT ?`, [conversationId, agentId, after, upTo, LINES]).map((line) => line.id);
-  const gone = new KvRepo(db).get<number>(OLD_GONE, conversationId);
+  const ref = db.get<{ chat_ref: string }>('SELECT chat_ref FROM conversations WHERE id = ?', [conversationId])?.chat_ref;
+  const gone = ref ? new KvRepo(db).get<number>(OLD_GONE, ref) : undefined;
   return {
     splitId, conversationId, since, rests, notes: notes.slice(-NOTES),
     ...(taskId ? { taskId } : {}), ...(owner ? { owner } : {}), ...(goesOn ? { goesOn } : {}), ...(restedAt !== undefined ? { restedAt } : {}), ...(called !== undefined ? { called } : {}),
@@ -77,6 +78,19 @@ const firstOf = (db: Db, conversationId: string, list: string[]): number => (lis
   'SELECT min(seq) AS seq FROM messages WHERE conversation_id = ? AND id IN (SELECT value FROM json_each(?))', [conversationId, JSON.stringify(list)])?.seq ?? 0));
 
 /**
+ * Whose a line is here that the main part has not read, by the same rules as placeHere: `owed` – the main part's, its mark waits
+ * for it; `part` – the part's, read by it or not; `passed` – this place counts it as answered. The other PC was only guessing
+ * what had been read there (move-reads.ts `unsure`), or the line stands here before all it had room to name: nobody gets it
+ * unless a note says so.
+ */
+export function whoseUnread(db: Db, { conversationId, main, owed, read, open, gone = 0 }: StayWire): (line: { id: string; seq: number; createdAt: number }) => 'owed' | 'part' | 'passed' {
+  const [mains, owes, reads, opens] = [main, owed, read, open].map((list) => new Set(list)) as [Set<string>, Set<string>, Set<string>, Set<string>];
+  const first = firstOf(db, conversationId, main);
+  return ({ id, seq, createdAt }) => (owes.has(id) ? 'owed' : mains.has(id) ? 'passed' : reads.has(id) ? 'part'
+    : seq < first || (createdAt < gone && !opens.has(id)) ? 'passed' : 'part');
+}
+
+/**
  * The place as it stands here; it wins over an older one of this part or in this chat. `late`: the agent has worked here
  * since it came (its hand-over was owed), so what its main part has read here meanwhile is answered too.
  */
@@ -108,6 +122,7 @@ export function placeHere(s: RuntimeServices, agentId: string, wire: StayWire, l
     else if (owe || opens.has(id)) rung = seq;
   }
   keepStay(s, { ...place, agentId, from, seen, rung: Math.max(seen, rung), ...(came.length ? { came } : {}) });
-  // Its read mark does not travel; left behind `from`, the main part would have a turn beside the part's for lines answered long ago.
+  // Its read mark came just before (agents/move-reads.ts), but not from an older release, nor late; left behind `from`, the
+  // main part would have a turn beside the part's for lines answered long ago.
   if (mark !== undefined) s.chats.markRead(conversationId, agentId, unread ? unread - 1 : from);
 }

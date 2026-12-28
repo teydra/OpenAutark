@@ -7,9 +7,10 @@
 //   has new) – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
 //   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there – and
-//   which of the person's lines are finished (context/orders.ts). What of it names lines of a chat (where a part stays, the
-//   finished lines) means nothing before those lines are here, so the new PC first takes what the old one has new. Without them
-//   it takes only the notes and the hand-over stays owed: the old PC keeps its rows, so it can answer again.
+//   which of the person's lines are finished (context/orders.ts) and which lines it had read (move-reads.ts). What of it names
+//   lines of a chat (where a part stays, the finished and the read lines) means nothing before those lines are here, so the
+//   new PC first takes what the old one has new. Without them it takes only the notes and the hand-over stays owed: the old
+//   PC keeps its rows, so it can answer again.
 //   Part 2: its browser sign-ins and home-project changes still waiting here go to its homes (devices/sync/kinds/homes.ts
 //   homesNow); 18.12.2026: its homes stay as set – a PC left out of them is not added back.
 // - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
@@ -44,7 +45,9 @@ import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
 import { splitsOf, stopForMove, takeSplits, type SplitsWire } from '../splits/handover.ts';
+import { placesIn } from '../splits/stay-move.ts';
 import { settledOut, takeSettled, type SettledWire } from '../context/orders.ts';
+import { arrivedAt, dropMarks, isMovedReadNote, leavingMarks, marksHere, readPages, readsOut, takeReads, type ReadsWire } from './move-reads.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {
@@ -155,6 +158,7 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
     try {
       stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
       new KvRepo(s.db).delete(OWED_NS, agentId);
+      try { leavingMarks(s, agentId); } catch (error) { s.log.warn('read marks not kept on departure', { agentId, error: String(error) }); }
       const [stopped] = await Promise.all([
         s.dispatcher.leave ? within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false,
         s.splits?.committed ? within(s.splits.committed(agentId), LEAVE_WAIT_MS, undefined) : undefined, // the result of a part that just ended travels too
@@ -188,15 +192,30 @@ async function askHandover(s: RuntimeServices, agentId: string, from: string): P
     if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
     const notes = notesIn(answer);
     if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
-    const { ok, splits, orders } = (answer ?? {}) as { ok?: unknown; splits?: unknown; orders?: unknown };
+    const { ok, splits, orders, reads } = (answer ?? {}) as { ok?: unknown; splits?: unknown; orders?: unknown; reads?: unknown };
     if (ok !== true) return false;
+    // A long tail can hide the only request, or an order already answered during a partition. Fetch the
+    // remaining ids before changing any marks. If one page fails, leave the hand-over owed as for an incomplete pull.
+    const until = s.clock.now() + LINES_MS;
+    const pages = await readPages(reads, async (page) => {
+      const ms = until - s.clock.now();
+      if (ms <= 0 || homeElsewhere(s, agentId)) return undefined;
+      const next = await within(s.devices.call(from, HANDOVER_METHOD, { agentId, page }, undefined, ms), ms, undefined);
+      const reply = next as { ok?: unknown; reads?: unknown } | undefined;
+      return reply?.ok === true ? reply.reads : undefined;
+    }, isArriving(s, agentId) ? undefined : arrivedAt(s.db, agentId));
+    if (!pages) return false;
     if (pull && !await within(pull(from), LINES_MS, false)) {
       s.log.info('the lines of the PC it came from are not all here, its hand-over is asked for again after them', { agentId, from });
       return false;
     }
     if (homeElsewhere(s, agentId)) return false; // it left again meanwhile: its parts must not start here
+    const late = !isArriving(s, agentId);
+    const places = [...placesIn((splits as { stays?: unknown } | null | undefined)?.stays)?.values() ?? []];
+    // before the parts: the place of one that stays moves the mark on from here
+    takeReads(s, agentId, reads, { late, pages, there: pcName(s, from), placed: new Map(places.map((place) => [place.conversationId, place])) });
     takeSettled(s, agentId, orders); // before the parts: one that starts is shown the open lines
-    takeSplits(s, agentId, from, splits, !isArriving(s, agentId));
+    takeSplits(s, agentId, from, splits, late);
     new KvRepo(s.db).delete(OWED_NS, agentId);
     return true;
   } finally {
@@ -226,7 +245,10 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     // Konrad 24.11.2026: a company agent may move between the company's PC and an employee's PC; its work there stays there.
     const asks = ceo || kind === 'employer';
     const reachable = asks && s.devices.online(from);
-    if (asks) new KvRepo(s.db).set(OWED_NS, agentId, from, s.clock.now());
+    if (asks) {
+      new KvRepo(s.db).set(OWED_NS, agentId, from, s.clock.now());
+      marksHere(s, agentId, from);
+    } else dropMarks(s.db, agentId); // nothing will come: its marks here are all there is
     const since = `Since ${clockText(s.clock.now(), profileZone(s))} I run on ${pcName(s, selfId(s.db))}, moved from ${pcName(s, from)}`;
     const line = (came: boolean) => (came ? `${since}; my chats, tasks and memory are here.`
       : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : `${since}; ${pcName(s, from)} cannot be reached now – what I did there arrives once it is back.`);
@@ -265,7 +287,7 @@ const wentTo = (s: RuntimeServices, agentId: string, to: string | undefined): bo
  * the agent runs on now gets them; any other hears no, and asks again while it is owed one. So does one that no longer
  * listens (too late, given up or gone): nothing leaves this PC then.
  */
-export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire; orders?: SettledWire }> {
+export async function serveHandover(s: RuntimeServices, params: unknown, from?: string, signal?: AbortSignal): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire; orders?: SettledWire; reads?: ReadsWire[] }> {
   const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
   if (typeof agentId !== 'string' || !s.org.get(agentId)) return { ok: false };
   // Konrad 26.11.2026: an employee's PC asks only for an agent this company moved there
@@ -278,13 +300,19 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
   if (!await within(left(), SERVE_MS, false) || signal?.aborted || (from && !s.devices.online(from))) return { ok: false };
   if (!homeElsewhere(s, agentId)) return { ok: true }; // it runs here after all: its notes stay
   if (!wentTo(s, agentId, from)) return { ok: false };
+  const link = from ? linkOf(new DevicesRepo(s.db).get(from)) : undefined;
+  const person = link?.kind === 'employee' ? link.personId : undefined;
+  const page = (params as { page?: unknown }).page;
+  const reads = readsOut(s, agentId, person, undefined, page);
+  if (page !== undefined) return { ok: true, reads }; // continuations consume no notes
   const kv = new KvRepo(s.db);
   const line = waitingLine(kv, agentId); // this PC's own move line is about this PC: it stays out
   kv.delete(NOTE_NS, agentId);
-  const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => note !== line).slice(-NOTES);
+  const notes = takeRepairNotes(s, agentId, MAIN_THREAD)
+    .filter((note) => note !== line && (person === undefined || !isMovedReadNote(note))).slice(-NOTES);
   const splits = splitsOf(s, agentId);
   const orders = settledOut(s, agentId);
-  return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}), ...(orders ? { orders } : {}) };
+  return { ok: true, reads, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}), ...(orders ? { orders } : {}) };
 }
 
 /**

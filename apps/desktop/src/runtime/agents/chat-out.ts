@@ -3,9 +3,9 @@
 // texts – mid-turn (a text stream or a commentary segment) or the final text – is posted into each chat it names, the moment
 // its closing tag arrives. Level: none = a normal message (unread, in-app), `push` = priority 'important' (a notification
 // on phone and PC; in a chat with other agents it reaches every agent's running turn – chat/delivery-route.ts), `quiet` =
-// silent (history only, no unread, wakes nobody) – one that @mentions a person is a normal line (chat/service.ts
-// quietUnlessPerson). @Name in the text reaches exactly that member (chat/mentions.ts,
-// chat/delivery.ts). Ask blocks and ```app todo blocks in a posted text become to-dos as before (tasks.ingestBlocks).
+// silent (no unread, wakes nobody; the chat list shows its first sentence, the chat folds the rest) – one that @mentions a
+// person is a normal line (chat/service.ts quietUnlessPerson). One that starts with `:finished:` gets the finished mark
+// (chat-line.ts postLine). @Name reaches exactly that member (chat/mentions.ts). Ask and ```app todo blocks become to-dos (tasks.ingestBlocks).
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).
@@ -50,7 +50,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { imitatedCall } from '../engines/call-rules.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { chatBlocks, closesTag, type ChatBlock } from './chat-blocks.ts';
-import { lineTarget, postLine } from './chat-line.ts';
+import { lineTarget, postLine, refuseOutsideCall } from './chat-line.ts';
 import { handWords, handedNote, otherPartIn, staysNote } from './chat-out-stay.ts';
 import type { InlineSeen } from './chat-quoted.ts';
 import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
@@ -331,6 +331,7 @@ export class ChatOutbox {
           continue;
         }
         chatId = where.conversationId;
+        refuseOutsideCall(this.services, this.agentId, this.runId, chatId); // before any hold: a held block goes on to that chat's part or wake
         if (notMineText(block.body) && groupNotAsked(this.services, this.agentId, where.conversationId)) { this.delivered.add(target); this.record(notMineNote(to), 'chat block not posted'); continue; } // audit 20.12.2026
         // 06.12.2026: the pre-send look – once per chat and run. In a chat where another part of me stays, what is new there is that part's.
         const part = this.asked.has(chatId) ? undefined : otherPartIn(this.services, this.agentId, chatId, this.splitId);

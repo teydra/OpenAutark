@@ -8,10 +8,10 @@ export const END_WORD = 'mission complete';
 
 /** Where words go that are no call: a chat (an agent, a group) or an open task. `people`: somebody else than the person and
  * their agents is in it, so a locked phone, which anyone may be talking to, does not send there (another CEO: tasks/thread.ts othersRead). */
-export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; people?: true }
+export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; chatRef?: string; taskCreatedAt?: number; people?: true }
 /** A question back: which of these to call, join or tell (none: nobody was named). `text`: the words it is about, which the
- * phone gives back with the answer. */
-export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; text?: string }
+ * phone gives back with the answer. `chatRefs` and `names`: identities and exact labels offered, one per entry of `among`, in the same order. */
+export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; chatRefs?: string[]; names?: string[]; text?: string }
 /** `more`: nothing sure yet, go on listening; `request`: the person is quiet and it is no call – for the agents, once the
  * person says so; `send`: the end word was said; `note`: something to note, to do or to pass on that needs no end word, sent like
  * `send` once the person stays quiet. `to` and `at` (epoch ms, a reminder's moment) come only to a phone that said `places`;
@@ -20,11 +20,12 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * `done` on a `note` or `more`: whether the person has said all of it; absent when nobody could say. A longer request stays `more` until the
  * end word, and with `done: true` it brings what a `send` would, so the phone can let it go after a short quiet.
  * `hold` comes on what could go out (`send`, `note`, a `more` that is done), and only to a phone that said `locked`: these words do
- * not go by themselves, they wait for the person. */
+ * not go by themselves, they wait for the person.
+ * `byModel`: the answer to a question back may say more than whom, so the waiting draft keeps its words. */
 export type SpokenCommand =
-  | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
-  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string }
-  | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true }
+  | { kind: 'call' | 'join'; conversationId: string; chatRef?: string; name: string; text?: string; byModel?: true }
+  | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string; chatRef?: string }[]; text?: string; byModel?: true }
+  | { kind: 'send' | 'note' | 'request'; text: string; tasks?: true; to?: SpokenTo; at?: number; done?: boolean; hold?: true; byModel?: true }
   | { kind: 'stop'; text?: string }
   | { kind: 'more'; done?: false }
   | { kind: 'more'; done: true; text: string; to?: SpokenTo; at?: number; hold?: true };
@@ -45,7 +46,7 @@ declare module '../api/methods.ts' {
      * `called`: it knows its name by the sound, but `words`, which start where the take does, hold only what a recognizer made of it, or have lost it.
      * `locked`: the phone was locked, so anybody may have spoken.
      * `amid`: somebody is still speaking, so the words are cut off somewhere, and an order may stand in the middle of them.
-     * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat (on wake only with `tasksDestination`). With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`). On a wake turn (`tasksDestination`, unlocked) only "send to Tasks" alone does: a `note` with `text: ''`, `tasks` and `done`.
+     * `closingOnly`: deliberate mic dictation. Only a confirmed closing order can act (`closing: true`); `tasks: true` overrides the chosen chat (on wake only with `tasksDestination`). With `draft` the phone has a visible draft, and a send order alone can send that (`text: ''`). On a wake turn (`tasksDestination`, unlocked) only "send to Tasks" alone does: a `note` with `text: ''`, `tasks` and `done`. While a question is open its words come in `text`: the phone's draft does not hold them (a PC takes them out again).
      * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
     'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; tasksDestination?: boolean; unsure?: boolean; doubt?: boolean; called?: boolean; locked?: boolean; amid?: boolean; closingOnly?: boolean; draft?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }

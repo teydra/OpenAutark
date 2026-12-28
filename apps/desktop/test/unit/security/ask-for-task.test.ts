@@ -136,6 +136,8 @@ test('a to-do a split part or another turn of the same agent added meanwhile is 
   const gates = ['run_chat', 'run_part', 'run_other'].map((runId, i) => h.sec.gate(req({ chatId: chat, runId, fingerprint: `fp_${i}`, summary: `Run: ls ${i}` })));
   const named = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedFor]));
   assert.deepEqual(named, { 'Run: ls 0': mine.id, 'Run: ls 1': part.id, 'Run: ls 2': undefined });
+  const held = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedRun]));
+  assert.deepEqual(held, { 'Run: ls 0': 'run_chat', 'Run: ls 1': 'run_part', 'Run: ls 2': 'run_other' }, 'each ask names the run whose step is held');
   for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
   await Promise.all(gates);
 });

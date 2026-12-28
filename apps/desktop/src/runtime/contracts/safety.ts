@@ -31,9 +31,10 @@ export interface SecretService {
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
    * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one. `synced`: the device sync
    * brings the value from the CEO's other PC, so no account here takes it for a swapped key (3.1.44).
+   * `beforeWrite`: a standalone chat capture rechecks its destination after encryption, just before writing.
    * `app`: the app itself stores a key it holds for an agent (kind 'app-key') – ownKey and the device sync; without it such an entry takes no value.
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly?: true; synced?: boolean; app?: true }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly?: true; synced?: boolean; app?: true; beforeWrite?: () => void }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
@@ -119,13 +120,23 @@ export interface McpHub {
 }
 
 export interface FileStore {
-  put(data: Uint8Array, name: string, mime?: string): Promise<FileRef>;
-  /** Hold a derived blob while in use. Only newly created, unshared bytes may be reclaimed afterwards. */
-  putTemporary?(data: Uint8Array, name: string, mime: string, holdMs: number): Promise<{ ref: FileRef; release(): void }>;
+  /** The optional working chat on put/putPath is for the Media hook, not the blob itself. */
+  put(data: Uint8Array, name: string, mime?: string, conversationId?: string): Promise<FileRef>;
+  /**
+   * Holds bytes, or a copy of the file at a path, while in use; the copy goes `holdMs` after release(), or with
+   * release(false) `holdMs` after it came. Only what this call brought in may go: bytes stored before stay untouched, and so
+   * do bytes stored normally meanwhile. With `work` the media library hears of the copy, like after a put with that chat.
+   */
+  putTemporary?(source: Uint8Array | string, name: string, mime: string, holdMs: number, work?: { conversationId?: string }): Promise<{ ref: FileRef; release(restart?: boolean): void }>;
+  /** The full text of a tool's answer (journal row `itemId`): no media row, and it goes again (files/output-cleanup.ts). */
+  putOutput?(data: Uint8Array, name: string, itemId?: string): Promise<FileRef>;
+  /** Keep an output before handing its path to a reader. Required in a store that can retire outputs. */
+  shareOutput?(id: string): void;
   /** Bytes another PC sent for one use: release() takes them away again unless they were or are stored here anyway; their row stays. */
   borrow?(data: Uint8Array, name: string, mime: string): Promise<{ ref: FileRef; release(): Promise<void> }>;
   /** `mime` (addition R3): the client's type hint, used like put()'s when sniffing finds nothing. */
-  putPath(path: string, mime?: string): Promise<FileRef>;
+  // Only for a caller-owned temp file: take lets the store move it instead of making a second copy.
+  putPath(path: string, mime?: string, conversationId?: string, options?: { take?: boolean }): Promise<FileRef>;
   get(id: string): FileRef | undefined;
   path(id: string): string; // absolute path of the blob
   /** B-080: path(id) with the bytes here – fetched from another of the person's PCs first when only the row came over. */
@@ -176,6 +187,8 @@ export type NotificationChannel = (input: NotificationInput & { id: string; sile
 /** How a notice travels, for a caller that knows more than its kind says (a request to join, devices/join-notices.ts).
  *  Never part of the notice itself, so no receiver sees it. */
 export interface NoticeWay {
+  /** This PC alone (window and local OS notice); takes precedence over now and push. */
+  pcOnly?: boolean;
   /** The phones hear it at once, also while the person is at this PC: it can only be answered for a few minutes. */
   now?: boolean;
   /** Web push: 'all' (default) also to the phones of my other PCs, 'own' only to this PC's, 'none' because another PC pushes it. */

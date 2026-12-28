@@ -4,6 +4,7 @@
 
 import '../../../shared/api/methods-receipts.ts'; // the method shapes (module augmentation)
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { askHad } from '../../devices/sync/had-ask.ts';
 import { running } from '../../devices/sync/pull.ts';
 import { lineReceipts, MAX_LINES } from '../../devices/sync/receipts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -14,7 +15,7 @@ import type { HandlerTable } from '../table.ts';
 export function register(table: HandlerTable): void {
   table.add('sync.receipts', { agent: 'open', params: {
     type: 'object',
-    description: 'Per line of a chat: the other devices that hold it, the chat\'s members whose device holds it and the agents here that had it in a model call.',
+    description: 'Per line of a chat: the other devices that hold it, the chat\'s members whose device holds it and the agents that had it in a model call.',
     properties: {
       conversationId: { type: 'string', maxLength: 128 },
       ids: { type: 'array', items: { type: 'string' }, maxItems: MAX_LINES },
@@ -25,7 +26,9 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const conversationId = id(o, 'conversationId');
     if (!actorOf(ctx).access(conversationId)) return {};
-    return lineReceipts(ctx.services, conversationId, ids(o, 'ids', MAX_LINES));
+    const receipts = lineReceipts(ctx.services, conversationId, ids(o, 'ids', MAX_LINES));
+    askHad(ctx.services, conversationId, receipts); // what the PCs of the chat's other agents know comes after this answer, with the next 'sync.seen'
+    return receipts;
   });
 
   table.add('feed.pull', { agent: 'open', person: 'member', params: {

@@ -9,12 +9,13 @@ import { servesUse } from '../../shared/model/models-uses.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import { hasPools, POOLS, windowApplies } from '../../shared/model/plan-quota.ts';
 import { isDecisionModel, usesLine } from '../context/setup-facts.ts';
 import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy, excludes } from './policies.ts';
-import { inputsLegend, inputsTag } from '../models/hears.ts';
+import { INPUTS_LEGEND, takesIn } from '../models/hears.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
 import { personNote } from './uses-settings.ts';
 import { effortRange, priceText, scoresLegend, scoresText, sourceOf, temperatureTag } from './model-facts.ts';
@@ -53,7 +54,7 @@ export function modelList(input: ModelListInput): string {
   return [
     'Models that run now, best first:',
     'API $in/$out per 1M tokens · smarts = our estimate 0…100',
-    ...[inputsLegend((input.includeUnavailable ? models : ready.map(({ model }) => model)).map(inputsTag)), scoresLegend(models)].filter(Boolean),
+    ...[INPUTS_LEGEND, scoresLegend(models)].filter(Boolean),
     ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
@@ -64,12 +65,12 @@ export function modelList(input: ModelListInput): string {
 }
 
 function lineOf(model: ModelInfo, notes: Record<string, string> | undefined, account?: Account): string {
-  const own = personNote(notes, model);
+  const own = personNote(notes, model), inputs = takesIn(model);
   const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
     model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, scoresText(model),
-    own ? `the person's own: ${own}` : model.note, temperatureTag(model), inputsTag(model),
+    own ? `the person's own: ${own}` : model.note, temperatureTag(model), inputs && `takes in: ${inputs}`,
   ].filter(Boolean).join(' · ')}`;
 }
 
@@ -81,11 +82,17 @@ function accountLines(s: RuntimeServices, chosen: string | undefined): string[] 
   const now = s.clock.now();
   const zone = profileZone(s);
   return ['Accounts, in the order a turn takes them:', ...accounts.sort((a, b) => compareAccounts(a, b, now)).map((account) => {
-    const hold = holdOf(account, now);
-    const left = headroom(account, now);
-    const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000);
+    const quota = (model?: string): string => {
+      const hold = holdOf(account, now, model);
+      const left = headroom(account, now, model);
+      const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000 && (!model || windowApplies(window.name, model, account.limits)));
+      return [left !== undefined ? `${Math.round(left)}% left` : undefined, week ? `week resets ${stampText(week.resetsAt!, zone, now)}` : undefined,
+        hold ? `held until ${stampText(hold.until, zone, now)}` : undefined].filter(Boolean).join(' · ');
+    };
+    // two pools are two quotas, never one figure (1.9.5)
+    const quotas = hasPools(account.limits) ? POOLS.map(([name, model]) => `${name}: ${quota(model) || 'unknown'}`) : [quota()].filter(Boolean);
     const charge = accountCharge(account);
-    return `- ${account.id} · ${account.label || account.provider} · ${charge === 'paid' ? 'billed per use' : account.credits ? 'API credit' : charge}${left !== undefined ? ` · ${Math.round(left)}% left` : ''}${week ? ` · week resets ${stampText(week.resetsAt!, zone, now)}` : ''}${hold ? ` · held until ${stampText(hold.until, zone, now)}` : ''}${account.state === 'ok' || account.state === 'unknown' ? '' : ` · ${account.state}`}${account.id === chosen ? ' · the one I chose' : ''}`;
+    return `- ${account.id} · ${account.label || account.provider} · ${charge === 'paid' ? 'billed per use' : account.credits ? 'API credit' : charge}${quotas.map((part) => ` · ${part}`).join('')}${account.state === 'ok' || account.state === 'unknown' ? '' : ` · ${account.state}`}${account.id === chosen ? ' · the one I chose' : ''}`;
   })];
 }
 

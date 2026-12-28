@@ -11,6 +11,7 @@ import type { EventName } from '../../../../shared/api/events.ts';
 import { compared, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
 import { chatDeleted } from '../deleted-chats.ts';
 import { selfId } from '../home.ts';
+import { memoryBlobIds } from '../../../knowledge/memory-blobs.ts';
 import { ConversationRepo } from '../../../chat/conversation-repo.ts';
 import type { Kind, State } from './kind.ts';
 
@@ -27,10 +28,8 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   chat_notes: [['notes.updated', false, 'conversationId']],
 };
 
-/** A stored file's id (a sha256) in a row's text. */
-const FILE_ID = /\b[a-f0-9]{64}\b/g;
 /** The stored files a value names (their rows go first). */
-export const filesIn = (value: unknown): string[] => [...new Set(JSON.stringify(value ?? null).match(FILE_ID) ?? [])];
+export const filesIn = (value: unknown): string[] => memoryBlobIds(JSON.stringify(value ?? null));
 
 function rowKind(s: RuntimeServices, table: Table): Kind {
   const key = table.key ?? 'id';
@@ -40,7 +39,7 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     compared: (state) => compared(table, state as Row),
     has: (id) => Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${key} = ?`, [id])),
     keys: () => [], // the change list's triggers note every row (feed.ts)
-    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
+    write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, marks: ctx.marks, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
     skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
     stands: (id, state, gone, me) => table.stands?.(id, state as Row | null, gone, s.db, me),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
@@ -65,12 +64,17 @@ function readOnIn(s: RuntimeServices, pair: readonly unknown[]): { read_on?: str
   return device && typeof from === 'string' && typeof to === 'string' ? { read_on: [device, from, to] } : {};
 }
 
-/** 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …]. */
+/**
+ * 'reads': the owner's read marks of a chat (tables.ts conversations `merged`): [[member, last read message id, …where (readOnOut)], …].
+ * The furthest counts, whichever change is the newer one: a PC that was away can hold a newer mark on an earlier line. An
+ * older one goes only as far as it can know the lines here (read-marks.ts).
+ */
 function readsKind(s: RuntimeServices): Kind {
   const chats = TABLE.get('conversations')!;
   const merged = chats.merged!;
   return {
     name: 'reads',
+    joins: true,
     read: (id) => {
       const row = readRow(s, chats, id, selfId(s.db));
       const part = row ? (merged.part(row) as string[][]).map((pair) => [...pair, ...readOnOut(s, id, pair[0])]) : [];
@@ -82,7 +86,7 @@ function readsKind(s: RuntimeServices): Kind {
       if (!s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])) throw new Error('its chat is not here');
       const reads = Array.isArray(state.reads) ? (state.reads as unknown[]) : [];
       const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1], ...readOnIn(s, pair) }] : []));
-      merged.take({ id, members }, { s: ctx.s, first: ctx.first }); // the furthest wins; one naming a message not here yet waits for it
+      return merged.take({ id, members }, { s: ctx.s, first: ctx.first, at: ctx.at, older: ctx.older }) ? 'kept' : undefined; // one naming a message not here yet waits for it
     },
     skips: (id, _ctx, state) => state !== null && chatDeleted(s.db, id),
     drop: () => {},

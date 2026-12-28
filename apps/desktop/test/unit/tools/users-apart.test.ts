@@ -296,14 +296,18 @@ test('a company whose record cannot be read is on its own until it can; a regist
   assert.deepEqual([of(studio), of(garden), of(works)], [['Blue Studio'], ['Blue Garden'], ['Green Works']], 'two unreadable records do not make one user');
 });
 
-test('no record at all makes an older company; something else in the place of the record or the folder is on its own', BOUNDED, async (t) => {
+test('no record at all makes an older company; one that cannot be read, or something else in the place of the record or the folder, is on its own', BOUNDED, async (t) => {
   const { studio, works, garden, companies } = await twoUsers(t);
   const of = (at: Company) => companiesOfUser(at.app).map((entry) => entry.label);
   rmSync(bindingFile(studio.dataDir));
   rmSync(bindingFile(garden.dataDir));
   assert.deepEqual([of(studio), of(garden), of(works)], [BLUES, BLUES, ['Green Works']]);
-  writeFileSync(path.join(companies.dir, '.profiles', 'owners.db'), 'no database');
-  assert.deepEqual([of(studio), of(garden), of(works)], [BLUES, BLUES, ['Green Works']], 'also while this PC\'s record of its older companies cannot be read');
+  // The PC's record may name an added user for either; while it cannot be read, nobody knows.
+  const record = path.join(companies.dir, '.profiles', 'owners.db');
+  writeFileSync(record, 'no database');
+  assert.deepEqual([of(studio), of(garden), of(works)], [['Blue Studio'], ['Blue Garden'], ['Green Works']], 'each on its own until the PC\'s record can be read');
+  rmSync(record);
+  assert.deepEqual([of(studio), of(garden), of(works)], [BLUES, BLUES, ['Green Works']]);
 
   mkdirSync(bindingFile(garden.dataDir));
   assert.deepEqual([of(studio), of(garden)], [['Blue Studio'], ['Blue Garden']]);

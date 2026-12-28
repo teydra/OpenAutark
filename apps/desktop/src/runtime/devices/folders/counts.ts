@@ -1,7 +1,8 @@
 // How the synced folders stand, for whoever looks (Settings › Devices, the folders tools): the files each member holds, how many
 // it waits for, and the paths that wait for a decision. Tens of thousands may wait at once, and an open page asks again and again;
 // counted in one go for every question, that kept a whole company from answering (6.1.42). So:
-// - a folder is counted a stretch at a time, and everything else has its turn in between.
+// - a folder is counted a stretch at a time, and everything else has its turn in between. The time for that runs on from folder to
+//   folder: many small ones, one after another, would otherwise hold the app together, none of them long enough to give way.
 // - who asks while a folder is counted gets that count. A count of many stretches stays the answer for REST times as long as it
 //   took, two minutes at most, so an open page costs a small share of the time (a third where one count takes a minute); a small
 //   folder is counted anew for everyone who asks.
@@ -45,6 +46,8 @@ export class Counts {
   private readonly walks = new Map<string, Promise<Count>>();
   /** When something was last decided in a folder. */
   private readonly decided = new Map<string, number>();
+  /** One for all folders (see above). */
+  private readonly giveWay = givingWay();
 
   constructor(store: FolderStore) { this.store = store; }
 
@@ -80,7 +83,6 @@ export class Counts {
 
   private async count(folder: string, members: readonly string[]): Promise<{ count: Count; stretches: number }> {
     const count: Count = { files: new Map(), waiting: new Map(), conflicts: [], conflictCount: 0 };
-    const giveWay = givingWay();
     let stretches = 0;
     for (const { open, files } of this.store.standing(folder, members)) {
       stretches++;
@@ -94,7 +96,7 @@ export class Counts {
         const sha = versions[0]?.sha ?? '';
         for (const member of members) if ((rows.get(member)?.sha ?? '') !== sha) add(count.waiting, member, 1);
       }
-      await giveWay();
+      await this.giveWay();
     }
     return { count, stretches };
   }

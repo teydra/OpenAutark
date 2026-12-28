@@ -1,6 +1,7 @@
 // Owns: the one way a release becomes public. Stanislaus (owner, 17.12.2026 #271 and 20.12.2026): no release goes out without
 // his word – 0.3.67, 0.3.69 and 0.3.70 went out without it. Since 22.12.2026 (task 2.1.108) his word covers betas in advance:
-// "Ja, Betas selbst veröffentlichen, auch 0.3.76. Versionen für alle nur mit meinem Wort". So an unpublished draft goes public
+// "Ja, Betas selbst veröffentlichen, auch 0.3.76. Versionen für alle nur mit meinem Wort". On 27.12.2026
+// (1.1.2 #1043) he gave Manager the approval of official versions too. So an unpublished draft goes public
 // only inside the workflow .github/workflows/publish-release.yml on main: an official version (--latest) in the job that waits
 // on the GitHub environment `release`, and only after the reviewer named in RELEASE_APPROVERS approved exactly this run there;
 // a beta (vX.Y.Z-beta.N, --prerelease) without his review, with every other gate the same.
@@ -10,8 +11,8 @@
 // Talks to the GitHub REST API itself with GITHUB_TOKEN (or GH_TOKEN), never printed.
 // Never: creates, retags or deletes a release, uploads assets, approves a deployment, or publishes a release that is not an
 // unpublished draft of the tag. The RELEASE_LOCK on main and "the tag's commit is on main" come from require-main-ancestor.mjs.
-// Limit (.github/release-ci/README.md): agents work with the same GitHub account as the reviewer; GitHub cannot tell his
-// click from an API call with that token. The hard two-person stop needs a separate agent account without admin rights.
+// Limit (.github/release-ci/README.md): agents work with the same GitHub account as the reviewer; GitHub cannot tell
+// who of them approved. The hard two-person stop needs a separate agent account without admin rights.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,7 @@ import { RELEASE_TAG, requireMainAncestor } from './require-main-ancestor.mjs';
 export const REPOSITORY = 'teydra/OpenAutark';
 export const WORKFLOW = '.github/workflows/publish-release.yml';
 export const ENVIRONMENT = 'release';
-/** GitHub logins whose approval in the environment counts: Stanislaus's own account. */
+/** GitHub logins whose approval in the environment counts: Stanislaus's account, which Manager uses for it. */
 export const RELEASE_APPROVERS = ['teydra'];
 /** Of a tag that fits RELEASE_TAG: a beta, the only kind that needs no approval of its run (Stanislaus, 22.12.2026, task 2.1.108). */
 export const isBeta = (tag) => tag.includes('-beta.');

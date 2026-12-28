@@ -41,6 +41,8 @@
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.PhoneRoutes;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -52,9 +54,9 @@ final class SpokenTurn {
     /** What the turn has the phone do (main thread). */
     interface Phone {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none.
-         *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
+         *  `action`, `among`, `chatRefs`, `names` (all in the order offered) and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
          *  line they came after, when the PC has to say first whether they are for Autark at all (else its answer is "other"), or null. */
-        void look(boolean last, String action, List<String> among, String about, String after);
+        void look(boolean last, String action, List<String> among, List<String> chatRefs, List<String> names, String about, String after);
         /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
         void fresh();
         /** No PC is in reach now: nobody reads the words. */
@@ -67,7 +69,7 @@ final class SpokenTurn {
         void instead(String line);
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
          *  was dictated ahead of it and stays in the bubble's line, or null. */
-        void call(String chat, String name, String before);
+        void call(String chat, String chatRef, String name, String before);
         /** Asked for a call on the locked phone: whether the owner allowed that (BubbleLock.Calls). */
         default BubbleLock.Calls calls() { return BubbleLock.Calls.UNLOCK; }
         /** He was never asked: nothing is dialled; once the phone is unlocked he is (BubbleSettings.askCalls). */
@@ -114,6 +116,7 @@ final class SpokenTurn {
          *  If only the draft changed, the words still go to the original destination, on their own. */
         Request apart(BubbleNow.Row before, BubbleNow.Row now, boolean sameLink, boolean mayUseField) {
             if (!sameLink || !placed() && before != now) return new Request(text, placed() ? to : before, at, true, tasks);
+            if (to != null && to.needsRoom()) return this; // open its room on the send worker
             if (mayUseField) return null;
             return placed() ? this : new Request(text, before, 0, false);
         }
@@ -122,11 +125,11 @@ final class SpokenTurn {
     /** At the second tap on the panel mic only. A PC that ignored closingOnly could have read a command
      *  anywhere in the dictation. Accept only a marked reply that leaves the dictated prefix intact. */
     static final class Closing {
-        final String text, chat, name;
+        final String text, chat, chatRef, name;
         final boolean tasks;
 
-        private Closing(String text, String chat, String name, boolean tasks) {
-            this.text = text; this.chat = chat; this.name = name; this.tasks = tasks;
+        private Closing(String text, String chat, String chatRef, String name, boolean tasks) {
+            this.text = text; this.chat = chat; this.chatRef = chatRef; this.name = name; this.tasks = tasks;
         }
 
         /** A new task has its own words. Only a send order on its own moves an existing chat draft to Tasks. */
@@ -144,14 +147,15 @@ final class SpokenTurn {
             if (!said.startsWith(text) || said.length() == text.length() || !text.equals(text.trim())) return null;
             Object kind = read.get("kind");
             if ("send".equals(kind)) {
-                if (text.isEmpty() && !draft || read.containsKey("conversationId") || read.containsKey("name")) return null;
+                if (text.isEmpty() && !draft || read.containsKey("conversationId") || read.containsKey("chatRef") || read.containsKey("name")) return null;
                 boolean tasks = Boolean.TRUE.equals(read.get("tasks"));
                 if (!tasks && read.containsKey("tasks")) return null;
-                return new Closing(text, null, null, tasks);
+                return new Closing(text, null, null, null, tasks);
             }
             if (text.isEmpty() || read.containsKey("tasks") || !"call".equals(kind) && !"join".equals(kind)) return null;
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
-            return chat == null || chat.trim().isEmpty() || name == null || name.trim().isEmpty() ? null : new Closing(text, chat, name, false);
+            String ref = chatRef(read);
+            return PhoneRoutes.spoken(chat, ref) == null || name == null || name.trim().isEmpty() ? null : new Closing(text, chat, ref, name, false);
         }
     }
 
@@ -235,7 +239,7 @@ final class SpokenTurn {
     private long empty; // … up to here: what was heard later may hold one, also while the PC still reads it
     private int asks;
     private String action;
-    private List<String> among = Collections.emptyList();
+    private List<String> among = Collections.emptyList(), chatRefs = Collections.emptyList(), names = Collections.emptyList();
     private String about = ""; // the words the question back is about, or that a stop left over: they wait in the bubble's line
     private boolean missed; // it said once that it did not understand
     private String after; // that line, until the PC said that what came after it is for Autark
@@ -421,7 +425,7 @@ final class SpokenTurn {
         looked = now;
         noted = null;
         last = end;
-        phone.look(end, action, among, about, after);
+        phone.look(end, action, among, chatRefs, names, about, after);
     }
 
     /** The number of the look that was just asked for: its answer brings it back. */
@@ -466,7 +470,7 @@ final class SpokenTurn {
         boolean only = first;
         first = false;
         if (phase == Phase.LISTENING && (spokeAt > looked || cut) && !end) { // the sentence was not finished: the next pause looks again
-            String heard = open() && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
+            String heard = open() && (kind.equals("call") || kind.equals("join")) ? PhoneRoutes.spoken(string(read.get("conversationId")), chatRef(read)) : null;
             if (heard == null) return;
             if (now - spokeAt >= STILL_MS || !heard.equals(before)) { // … or for an order AGAIN_MS of talk do: does it still stand with what was said since?
                 if (had != null && !heard.equals(had)) swaps++;
@@ -492,6 +496,12 @@ final class SpokenTurn {
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
             if (chat == null) { miss(); return; }
+            String ref = chatRef(read);
+            if (PhoneRoutes.spoken(chat, ref) == null) {
+                if (!text.isEmpty()) about = text;
+                leave(line("Nothing was dialled. I couldn't confirm the chat.", "Nicht angerufen. Ich konnte den Chat nicht bestätigen."));
+                return;
+            }
             boolean join = kind.equals("join");
             BubbleLock.Calls calls = locked ? phone.calls() : BubbleLock.Calls.ALLOW;
             if (calls == BubbleLock.Calls.ASK) { // the first call wanted on the locked phone: nothing is dialled, the owner is asked
@@ -507,7 +517,7 @@ final class SpokenTurn {
             else if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
             else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
             else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
-            phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
+            phone.call(chat, ref, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
         } else if ((!text.isEmpty() || takesDraft(read, kind)) && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
         } else if (!last && kind.equals("note") && keeps()) {
@@ -569,7 +579,10 @@ final class SpokenTurn {
         // these, with the name when it was the answer to a question and stands nowhere in them
         // – unless they wait: then the owner sends them himself
         if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at, hold);
+        BubbleNow.Row row = new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false,
+                BubbleNow.reference(to), to.get("taskCreatedAt") instanceof Number ? ((Number) to.get("taskCreatedAt")).longValue() : 0);
+        // Outbox sends nothing to a chat without its reference: it waits for the owner, and a locked phone must not say "Sent."
+        return new Request(text, row, at, hold || (locked && row.chatRef == null && !row.needsRoom()));
     }
 
     private void send(Request request) {
@@ -581,10 +594,18 @@ final class SpokenTurn {
 
     private boolean holds; // the request that was just given away waits for the owner
 
-    /** The locked phone's request is kept for the agents or the owner (Outbox), or the phone had no room for it: then it stays a draft. */
-    void sent(boolean done) {
+    /** Only the PC can confirm a send. Saving the words on the locked phone is not a receipt. */
+    enum Delivery { DRAFT, HELD, QUEUED, UPDATE, SENT }
+
+    void sent(Delivery result) {
         if (phase != Phase.SAYING || ends) return;
-        finish(done && !holds ? line("Sent.", "Gesendet.") : waiting(), done ? null : "");
+        String answer = waiting();
+        if (!holds) {
+            if (result == Delivery.SENT) answer = line("Sent.", "Gesendet.");
+            if (result == Delivery.UPDATE) answer = line("It will send when you update Autark on your computer.", "Es geht raus, sobald du Autark auf deinem PC aktualisierst.");
+            if (result == Delivery.QUEUED) answer = line("Saved in the bubble.", "In der Blase gespeichert.");
+        }
+        finish(answer, result == Delivery.DRAFT ? "" : null);
     }
 
     private String waiting() { return keep ? line("Kept. It waits in the bubble.", "Notiert. Es wartet in der Blase.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."); }
@@ -592,17 +613,24 @@ final class SpokenTurn {
     private void ask(Map<?, ?> read, long now) {
         if (string(read.get("text")) != null) about = (String) read.get("text");
         // the names come with the PC's answer; only an unlocked phone says them
-        List<String> names = new ArrayList<>(), ids = new ArrayList<>();
+        List<String> names = new ArrayList<>(), ids = new ArrayList<>(), refs = new ArrayList<>();
         if (read.get("among") instanceof List) for (Object one : (List<?>) read.get("among")) {
-            if (!(one instanceof Map)) continue;
-            String id = string(((Map<?, ?>) one).get("conversationId")), called = string(((Map<?, ?>) one).get("name"));
-            if (id == null || called == null) continue;
+            Map<?, ?> choice = one instanceof Map ? (Map<?, ?>) one : Collections.emptyMap();
+            String id = string(choice.get("conversationId")), called = string(choice.get("name")), ref = BubbleNow.reference(choice);
+            // Never drop a slot or rely on a number alone: the PC must check the same choices on the next turn.
+            if (id == null || called == null || (ref == null && id.matches("[0-9]+\\.[0-9]+\\.[0-9]+"))) {
+                leave(line("I cannot check which chat that is.", "Ich kann den Chat nicht prüfen."));
+                return;
+            }
+            refs.add(ref == null ? "" : ref);
             ids.add(id);
             names.add(called);
         }
         boolean join = "join".equals(read.get("action")), tell = "tell".equals(read.get("action"));
         action = join ? "join" : tell ? "tell" : "call";
         among = ids;
+        this.names = names;
+        chatRefs = Collections.frequency(refs, "") == refs.size() ? Collections.emptyList() : refs;
         if (++asks > ASKS) { miss(); return; }
         phase = Phase.SAYING;
         String or = german ? " oder " : " or ";
@@ -681,6 +709,13 @@ final class SpokenTurn {
     private String sorry() { return line("I did not understand that.", "Das habe ich nicht verstanden."); }
 
     private String line(String english, String german) { return this.german ? german : english; }
+
+    /** Only an absent reference permits a legacy call. A supplied non-string must fail route validation too. */
+    private static String chatRef(Map<?, ?> read) {
+        if (!read.containsKey("chatRef")) return null;
+        Object ref = read.get("chatRef");
+        return ref instanceof String ? (String) ref : "";
+    }
 
     private static String string(Object value) { return value instanceof String && !((String) value).isEmpty() ? (String) value : null; }
 }

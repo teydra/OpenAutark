@@ -13,6 +13,8 @@ declare module '../api/methods.ts' {
     'splits.get': { params: { id: string }; result: { split: SplitView; group: SplitGroupView } };
     /** The person's Stop of one split (`id`) or of a whole group: running ones are aborted, waiting ones stopped. */
     'splits.stop': { params: { id?: string; groupId?: string }; result: { stopped: number } };
+    /** the person writes to one part itself. `when`: when it reads the note ("it reads it at its next step"). */
+    'splits.note': { params: { id: string; text: string }; result: { when: string } };
   }
 }
 

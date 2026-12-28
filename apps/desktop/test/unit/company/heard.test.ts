@@ -111,6 +111,26 @@ test('what a PC that was out took out is not carried on, neither signed nor by t
   assert.equal(removalOf(a, keyOf(d)), undefined);
 });
 
+test('a PC that never met a device does not store it as one that left, on the lists of a PC that heard so from one that was out', async () => {
+  const { a, b, c } = await three();
+  await split(a, b);
+  await split(a, c);
+  const { key } = c.dev.numbers.device(await pair(c))!;
+  await level(b, c);
+  assert.deepEqual([a, b, c].map((pc) => listed(pc, key!)), [false, true, true], 'Alpha never met the phone');
+  later(HOUR, a, b, c);
+  a.dev.company.remove(keyOf(b));
+  await level(a, b, c);
+  later(HOUR, a, b, c);
+  b.dev.company.remove(key!);
+  await level(b, c);
+  assert.equal(listed(c, key!), false, 'Gamma believes Beta still');
+  await split(b, c);
+  await together(a, c);
+  assert.equal(listed(c, keyOf(b)), false);
+  assert.equal(a.dev.numbers.devices({ withRemoved: true }).find((device) => device.key === key)?.removedAt, undefined);
+});
+
 test('an end that a CEO\'s PC taken out says by a plain line of the sync reaches one PC at most', async () => {
   const { w, a, b, c } = await three();
   const phone = b.dev.numbers.device(await pair(b))!.key;
@@ -120,13 +140,16 @@ test('an end that a CEO\'s PC taken out says by a plain line of the sync reaches
   const ends = [keyOf(b), phone];
   for (const key of ends) assert.deepEqual([a, c, d].map((pc) => listed(pc, key)), [true, true, true]);
   later(HOUR, a, b, c, d);
+  a.dev.off = b.dev.off = true; // no new dial can undo the split
   for (const [one, other] of [[a, b], [a, c], [a, d], [b, c], [b, d]] as const) await split(one, other);
+  await together(c, d); // only these two can talk; the rig does not fire the mesh retry timers
   a.dev.company.remove(keyOf(d));
   later(HOUR, a, b, c, d);
   for (const key of ends) d.dev.numbers.put({ list: 'devices', entry: { ...d.dev.numbers.deviceByKey(key)!, removedAt: d.s.clock.now() } });
   await level(c, d);
   assert.deepEqual(ends.map((key) => listed(c, key)), [false, false], 'Gamma believes Delta still');
   await split(c, d);
+  a.dev.off = b.dev.off = false;
   await together(a, c);
   await split(a, c);
   await together(a, c);

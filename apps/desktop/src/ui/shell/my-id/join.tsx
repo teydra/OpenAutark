@@ -9,7 +9,7 @@ import { validRemoteId } from '../../../shared/model/remote.ts';
 import { isPersonNumber } from '../../../shared/person/proof.ts';
 import { time } from '../../lib/format.ts';
 import { Button, Spinner } from '../../lib/ui.tsx';
-import { codeDigits, groupDigits, typedCode } from '../../settings/connect-text.ts';
+import { groupDigits, typedCode } from '../../settings/connect-text.ts';
 import { useSubmit } from '../../settings/controls.tsx';
 import { TwoDigits } from './ask.tsx';
 import { BackRow, Choices, whole } from './bar.tsx';
@@ -20,9 +20,12 @@ import { companiesLine, givesUp, NOTHING_ARRIVES, SET_UP_AGAIN, stopOf, TYPE_THE
 
 const ARRIVES_MS = 20_000;
 
+/** The number as typed in groups (spaces or dashes), or the one in a pasted QR link (https://openautark.com/pair/#482913076). */
+const numberIn = (value: string): string => /\/pair\/?#(\d{9})(?!\d)/.exec(value)?.[1] ?? value.trim().replace(/[\s-]/g, '');
+
 /** What the field holds: a whole My ID, or why it cannot be one (nothing while it is incomplete). */
 export function readMyNumber(value: string): { number?: string; problem?: string } {
-  const digits = codeDigits(plainDigits(value));
+  const digits = numberIn(plainDigits(value));
   if (!/^\d*$/.test(digits) || digits.length > 9) return { problem: 'My ID has 9 digits' };
   if (digits.length < 9) return {};
   if (isPersonNumber(digits)) return { number: digits };

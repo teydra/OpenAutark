@@ -2,9 +2,9 @@
  "format": 1,
  "texts": {
   "prompts/after-compaction.md": {
-   "v": 2,
-   "sha256": "5976893c8dd7bdff7b87c3bd0b974d5ddeec2bea2dd1022cafda1f85e49818c4",
-   "minApp": "0.3.69",
+   "v": 4,
+   "sha256": "7f48a24158a3d115c82c34e1b914e7a23a19fb75e063bad09bdc19e5afc4666f",
+   "minApp": "0.3.76",
    "uses": [
     "chat.read",
     "context.restore"
@@ -29,14 +29,14 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 6,
-   "sha256": "407317f8268c5f13023939d1b1cd93d2840fe4f28f23d7c2b281d567b8e6c71d",
-   "minApp": "0.3.76-beta.8"
+   "v": 7,
+   "sha256": "6bf191b379cdeb9b4bd3c29e5c13d334583840835aeb03664e7d26ed8d94ad4d",
+   "minApp": "0.3.76"
   },
   "prompts/onboarding.md": {
-   "v": 22,
-   "sha256": "06bfd9f9964885d0d3e6f998843a6fa76c93d88ffb92b60491967ee624fb8fd5",
-   "minApp": "0.3.76-beta.11",
+   "v": 23,
+   "sha256": "0a4ee31352caad7db9cd616072dce66fefd9a12045a8ba6ebb34b6bdc8184de1",
+   "minApp": "0.3.76",
    "uses": [
     "app.status",
     "call.ring",
@@ -69,46 +69,46 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 7,
-   "sha256": "bf40bbc563d13a270b700d73b1262ce753c2416ec814b640052d5ec2651dd3b2",
+   "v": 10,
+   "sha256": "a201de8011a8f35e40c0d853e052fceac1e02b01a2d75efb6141543f53ddfe9e",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
-   "v": 1,
-   "sha256": "52448651c1b03c1d15dd31dea7b1ba6327439b6ed51daac9c366ca3c5107e62d",
+   "v": 4,
+   "sha256": "335affdabcd8d2b410f82e50dbc34dd209767c16c44099838e8efe600234f846",
    "minApp": "0.3.69"
   },
   "prompts/work-keeping.md": {
-   "v": 2,
-   "sha256": "b3610368122cc26dd4af3625ba5f452eeb8a4056c95257dea2c1e9bc06a2a27f",
+   "v": 5,
+   "sha256": "42ce8ccd05de82d9dbc532b9a0e78e0a78aaadc483f247972bdf01a21faf8c3c",
    "minApp": "0.3.69"
   },
   "prompts/work-leading.md": {
-   "v": 3,
-   "sha256": "f776d764ca0d80f7e1809f396947455b087cf12e9af032be3723879e433efdf6",
+   "v": 6,
+   "sha256": "258db80d749b29a1f5c71d3fe9fd255ac4bb63f51d1f69e88da6feb9c9bfcc1e",
    "minApp": "0.3.71"
   },
   "prompts/work-talking.md": {
-   "v": 7,
-   "sha256": "eda28c5da95b0084e8cf030a798c77eccfc945d1999fd5dcec217403722f91de",
+   "v": 9,
+   "sha256": "5799168e7779d924aba60bceb3293504627bb91718ed3f14d03846c731f73667",
    "minApp": "0.3.70",
    "uses": [
     "ui.help"
    ]
   },
   "prompts/work-thinking.md": {
-   "v": 5,
-   "sha256": "f9e548eebfdd59ee885d6040ea192dea9f21169f4eab22321caaabda0ae10ca6",
+   "v": 7,
+   "sha256": "b30d11f9126c8049326dd20dccc4a3cfafddd3fe302415ec4f02701c1e4f73a2",
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 9,
-   "sha256": "f32f58329aba97120bf2de0c6a51082664b82ed8ddfee1246b2f4bfaa4f797f3",
+   "v": 11,
+   "sha256": "7b2778187efd069192f167f0f47f6ab9702ac1f14bf4b461610157d8be12fc70",
    "minApp": "0.3.76"
   },
   "prompts/work.md": {
-   "v": 1,
-   "sha256": "f5e7fe1279ffdf3264cf8056da3d0517889b4b229af9e0583bd31455e36e0ab7",
+   "v": 3,
+   "sha256": "012af212b98e218bba6eb4ab47e92f120738528bab0bd2b5f444d2db57e4610b",
    "minApp": "0.3.69"
   },
   "security/secure/accounts.md": {
@@ -260,8 +260,8 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 5,
-   "sha256": "73a0017430092f6a6d4c0a3440d8f315019c7cdbe0d4d7d4bf09d8299beeba3f",
+   "v": 7,
+   "sha256": "62e0183b44051fc9e5dd879af5acb3b393fe630640669d20ecfab76db079b689",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "app.status",
@@ -312,8 +312,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 12,
-   "sha256": "cd9ec71de5c342bb7557861508ee12bea3a0f00205a88552a7a93911da1c4ca6",
+   "v": 14,
+   "sha256": "9d2691c4e7ce1553a46343049970641f9a6149112d80cc95858a8f8f542e88c1",
    "minApp": "0.3.76",
    "uses": [
     "agents.archive",
@@ -357,8 +357,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 6,
-   "sha256": "42474cb66f83432fae0fb98ae8e06bd974423ca8ea9f9b50ce79ba88e6d52060",
+   "v": 10,
+   "sha256": "9132e80152fac72118fc55219391f13ee17a8a45a2bb6e4c1332e0ea286b837a",
    "minApp": "0.3.76",
    "uses": [
     "accounts.update",
@@ -374,34 +374,43 @@
     "settings.change"
    ]
   },
-  "skills/autark/plugins-store.md": {
+  "skills/autark/plugins-code.md": {
    "v": 6,
-   "sha256": "e30b74970f27a174eb4b9ca0fac0ae64fc70eedd5faa1b0913a8362a37477ac7",
-   "minApp": "0.3.76-beta.11",
+   "sha256": "7aaae97bd0fc902e43faad9ada5fbf7820fbd374b17a1285ad095dedaea0c955",
+   "minApp": "0.3.76-beta.10",
+   "uses": [
+    "agents.update",
+    "models.list",
+    "tasks.list",
+    "tools.call"
+   ]
+  },
+  "skills/autark/plugins-store.md": {
+   "v": 9,
+   "sha256": "3536efc9d1bf98ab5d0f01643c4a870594ee91f8294aaa19119e985124645c00",
+   "minApp": "0.3.76",
    "uses": [
     "plugins.find",
     "plugins.install"
    ]
   },
   "skills/autark/plugins.md": {
-   "v": 14,
-   "sha256": "88977e8bb2eeab172fd17835940b628e6a6dd40d8d538b4dc3f104674532045f",
+   "v": 16,
+   "sha256": "15e49f2a05452dbc981a19fccb1a0419d05768352262142b1392e62f43b42fc8",
    "minApp": "0.3.76-beta.10",
    "uses": [
     "agents.list",
-    "agents.update",
     "calendar.list",
     "files.read",
     "models.list",
     "people.list",
     "spaces.list",
-    "tasks.list",
-    "tools.call"
+    "tasks.list"
    ]
   },
   "skills/autark/settings.md": {
-   "v": 6,
-   "sha256": "650e5fe29d6829b1ca45f3a8e2e66d7cccb48fd840f90377b1a239589906e3c2",
+   "v": 7,
+   "sha256": "fc4f3ccf74c2cf413974b6e0d61372f2a184f84e047773f829b56358820d4055",
    "minApp": "0.3.76-beta.9",
    "uses": [
     "app.status",
@@ -455,9 +464,9 @@
    ]
   },
   "skills/chats/SKILL.md": {
-   "v": 14,
-   "sha256": "993821a0cee58b4ad8e92ef21eccdf55c4990751758ca16c256e42f55d1bb10d",
-   "minApp": "0.3.75",
+   "v": 17,
+   "sha256": "d3a8ed0b5842cfd265e4bbf73c8aed2ba0c3dbc541f024cfe7ec87102780b8d9",
+   "minApp": "0.3.76",
    "uses": [
     "chat.read",
     "chat.send",
@@ -466,9 +475,9 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 3,
-   "sha256": "5d603fdb55d82ac7cfd66aacf8e407c17903ab0f6a755e3b5e7fa1c827daa23c",
-   "minApp": "0.3.75",
+   "v": 5,
+   "sha256": "21ca1ba7a751085f6687dc5bf6be65fb3489fcc47c4fb7a18850b8862c974bab",
+   "minApp": "0.3.76",
    "uses": [
     "agents.list",
     "agents.split",
@@ -476,11 +485,14 @@
     "call.leave",
     "call.ring",
     "call.show",
+    "chat.list",
     "chat.open",
+    "chat.send",
     "chat.update",
     "knowledge.open",
     "memory.write",
     "people.list",
+    "tasks.list",
     "tasks.save"
    ]
   },
@@ -515,8 +527,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 10,
-   "sha256": "c193f95109718bab8a9a3a0dc2b2ea9d845209c4f216e20982f79c028d11ef1c",
+   "v": 11,
+   "sha256": "761a58b91468f906f2856c7b2f2ccc947c7fa35b971e1430369840b2a1ca7723",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -582,19 +594,20 @@
    ]
   },
   "skills/devices/linking-pcs.md": {
-   "v": 1,
-   "sha256": "22e84f71f07afdb2fcafefe4b9a80a40fdadb91102fe21924d6142315b9b5624",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "fb2f65e15b94e3026eec1bbefb4ae3822e798b201e8463299f52c8c5e7438fbc",
+   "minApp": "0.3.76",
    "uses": [
     "devices.connect",
     "devices.decide",
+    "devices.invite",
     "devices.list",
     "devices.requests"
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 9,
-   "sha256": "1bdf402ad9da5ec046dbeb2719dcb7fb328c68b01f74b0a312f184c06844aad2",
+   "v": 10,
+   "sha256": "1d59ba070fc6f71df37e359b3219d2d09bff525a0e9b4811375a872940f73f06",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -607,9 +620,9 @@
    ]
   },
   "skills/devices/phone-calls.md": {
-   "v": 1,
-   "sha256": "3ab74104a550845f4bd64c9a07efa0df2b31d1ecb8c41149c9c2285c7ab2413b",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "32b4ba4b21ed58928a4fc7aa9bd96a78c4f2a2cb05a2d4a5e1be21c67a6b5ff9",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone",
     "knowledge.open",
@@ -670,9 +683,9 @@
    ]
   },
   "skills/devices/twilio.md": {
-   "v": 1,
-   "sha256": "e5f71a16420f14fe8b050f9034a1404f1eaadfd4a81fb14de318254aa66ce979",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "0f31f4ab262ed2e7620806fa42f3d3f3d685ae412cf2284af923037800d93ffa",
+   "minApp": "0.3.77-beta.1",
    "uses": [
     "call.phone"
    ]
@@ -739,8 +752,8 @@
    ]
   },
   "skills/memory/SKILL.md": {
-   "v": 8,
-   "sha256": "83fde35565190c0219de4a79a5f056fad5a1e2b474c834956234fabd29a4cfa3",
+   "v": 9,
+   "sha256": "1cda1a644b13d6be8d9846a85c9475b07b939c3f0671470f455b93ab7b1ea1bf",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -751,8 +764,8 @@
    ]
   },
   "skills/memory/hygiene.md": {
-   "v": 1,
-   "sha256": "c4636de598f8eefc84aa2f2777a6b75daaec3a5cd93715a2ebca04ee27754231",
+   "v": 2,
+   "sha256": "75f140126e3ca4b94608cbc5c22e1441ffb2a20f4beec636e8478d5b1ff12e29",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -832,9 +845,9 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 4,
-   "sha256": "35829dc5382ce089c7d14a16208426becbbf62ce36cfea8aead40db8338adb78",
-   "minApp": "0.3.76",
+   "v": 5,
+   "sha256": "280d8c5f6219e02764794c86da4e2966674cdfb551f188a1406555407367b866",
+   "minApp": "0.3.77",
    "uses": [
     "agents.split",
     "browser.act",
@@ -858,9 +871,9 @@
    ]
   },
   "skills/skills/pages-and-notepad.md": {
-   "v": 1,
-   "sha256": "e9b8910b851d69f4ca7ef31a41e5413cce6d78849e80ed4ecc388b89995ce9c2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "74ed3eb52e505ddf14c9986b299a8e716fdb397fe30b5c70085a9520a965102b",
+   "minApp": "0.3.77",
    "uses": [
     "knowledge.find",
     "knowledge.open",
@@ -958,8 +971,8 @@
    ]
   },
   "skills/tasks/tasks-page.md": {
-   "v": 3,
-   "sha256": "a6da3a51dfb4211a082a5a3265e7eabac7c06cbadb37b3617f1f4639c8f8ab82",
+   "v": 4,
+   "sha256": "9b98ce53ada133d8cfed84f3eec5b123b1e31f60b8ae6bc52889d48118fa5f74",
    "minApp": "0.3.76",
    "uses": [
     "calendar.list",
@@ -987,9 +1000,9 @@
    ]
   },
   "skills/team/duplicate.md": {
-   "v": 3,
-   "sha256": "b78c499fe9bf1259a88a43ef88f651606c18a4ef57122bf40726cf61d90f96c3",
-   "minApp": "0.3.76-beta.11",
+   "v": 4,
+   "sha256": "dc53202f672a1eceb15b72186148dafad26ee551502cac8ba07bac724e21644d",
+   "minApp": "0.3.76",
    "uses": [
     "agents.create",
     "agents.list",
@@ -1013,9 +1026,9 @@
    ]
   },
   "skills/team/import.md": {
-   "v": 3,
-   "sha256": "75a9f0a7e56348b268a3b63422622e08932fb27c85f77b3971a340f6eed61535",
-   "minApp": "0.3.76-beta.11",
+   "v": 4,
+   "sha256": "99251882febc440a925c4702f310b2c196ca26103fb1f84ebe52315d6e044936",
+   "minApp": "0.3.76",
    "uses": [
     "agents.create",
     "files.read",
@@ -1088,9 +1101,9 @@
    "minApp": "0.3.75"
   },
   "skills/tour/SKILL.md": {
-   "v": 2,
-   "sha256": "5c1632368eded4dd89d1a5949be38f40d1a6bad9745a180a2c2c6830ff399282",
-   "minApp": "0.3.76-beta.11",
+   "v": 3,
+   "sha256": "72f052102bb41cda0d37c7ce844839b5ddfe17b1342e916ddafe6f0810688add",
+   "minApp": "0.3.76",
    "uses": [
     "app.status",
     "call.ring",
@@ -1101,9 +1114,9 @@
    ]
   },
   "skills/tour/apps.md": {
-   "v": 5,
-   "sha256": "08d384a6e852431386fa04809832764202d61f64870caa4b0c0bfd045b24b5b9",
-   "minApp": "0.3.76-beta.11",
+   "v": 7,
+   "sha256": "4edb913f7de7f71c0d02b52149764b8eff02e32d3a43544b290da98b7f6c5f00",
+   "minApp": "0.3.76",
    "uses": [
     "app.status",
     "apps.catalog",
@@ -1117,9 +1130,9 @@
    ]
   },
   "skills/tour/calls.md": {
-   "v": 3,
-   "sha256": "867a5ae20de6c870187377fc4152a975d3459751c475a115e6e85931c6fa7be0",
-   "minApp": "0.3.76-beta.11",
+   "v": 4,
+   "sha256": "fe095ef7e9fb1c6fd10033d119a797b0784825f8c200802513d0908a29b6ce8d",
+   "minApp": "0.3.76",
    "uses": [
     "agents.update",
     "agents.voices",
@@ -1135,9 +1148,9 @@
    ]
   },
   "skills/tour/devices.md": {
-   "v": 2,
-   "sha256": "4f23c971444e9b89a5bbd58a30478b240967d12afc7ec1e6dceebd069eedc89e",
-   "minApp": "0.3.76-beta.11",
+   "v": 5,
+   "sha256": "f40d72edfed72f291e2bf779c9d3d2fbfd079a30550232f86e7984451ae9e88d",
+   "minApp": "0.3.76",
    "uses": [
     "cloud.job",
     "cloud.run",
@@ -1155,9 +1168,9 @@
    ]
   },
   "skills/tour/meetings.md": {
-   "v": 5,
-   "sha256": "e57aaecfaf4ed31ad77b423d67c0f3383c37a5708592b43226753b6a23850e08",
-   "minApp": "0.3.76-beta.11",
+   "v": 6,
+   "sha256": "ef65e2daa829c4419bc6fb6a4e51e40e5a5eb0722d58cb7038987e607ae618bd",
+   "minApp": "0.3.76",
    "uses": [
     "call.invite",
     "call.leave",
@@ -1169,9 +1182,9 @@
    ]
   },
   "skills/tour/pc.md": {
-   "v": 4,
-   "sha256": "5c390a6050eee0bdfdc02d2923c6d98793b73b1ef8b249955f187ddace4c91a3",
-   "minApp": "0.3.76-beta.11",
+   "v": 5,
+   "sha256": "6823e624c677a388205db05b4c85126f9ba8f7669802ac501a7a5c39cc031f55",
+   "minApp": "0.3.76",
    "uses": [
     "browser.act",
     "browser.open",
@@ -1203,9 +1216,9 @@
    ]
   },
   "skills/tour/phone.md": {
-   "v": 4,
-   "sha256": "59a21082c889708a8ed7a8f805da21662338db6bc4bfd0199d634de62afc638b",
-   "minApp": "0.3.76-beta.11",
+   "v": 7,
+   "sha256": "d7cf469f21c163256538d8de485192d6eb293851b34af413abe4ecd083f39a1f",
+   "minApp": "0.3.76",
    "uses": [
     "devices.list",
     "devices.remove",
@@ -1226,9 +1239,9 @@
    ]
   },
   "skills/tour/safety.md": {
-   "v": 2,
-   "sha256": "087e17820eeaeb39540f71e8840da366416eb45faf9c729e193d121f03f3324f",
-   "minApp": "0.3.76-beta.11",
+   "v": 3,
+   "sha256": "6c5c651a657d4b985068bc8d8ba54a4c503e8a9c35a97b401200605f3220ff23",
+   "minApp": "0.3.76",
    "uses": [
     "feedback.report",
     "files.edit",
@@ -1241,9 +1254,9 @@
    ]
   },
   "skills/tour/work.md": {
-   "v": 2,
-   "sha256": "f01d0a31924acb6d09831183d7ca29e1b919e018e5e803de1b217261cd17895e",
-   "minApp": "0.3.76-beta.11",
+   "v": 3,
+   "sha256": "fdb28bb137ac22cf8efbf99ba449bb63fb4a9ddaf47ff59b85f5c466ee0beca3",
+   "minApp": "0.3.76",
    "uses": [
     "agents.archive",
     "agents.create",

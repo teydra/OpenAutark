@@ -18,10 +18,10 @@ const json = (value: unknown): RequestInit => ({ method: 'POST', body: JSON.stri
 const image = (bytes: Uint8Array<ArrayBuffer>): RequestInit => ({ method: 'POST', body: bytes, headers: { 'Content-Type': 'image/jpeg' } });
 
 /** A hung job (the page never runs) whose routes the test calls itself. */
-async function hungJob(s: ReturnType<typeof analyzerSetup>, id: string, mime?: string) {
+async function hungJob(s: ReturnType<typeof analyzerSetup>, id: string, mime?: string, part: { startMs?: number; endMs?: number } = {}) {
   s.setMode('hang');
   const loads = s.windows.reduce((sum, window) => sum + window.loads.length, 0);
-  const job = s.analyzer.analyze({ fileId: id, frames: 2, ...(mime ? { mime } : {}) });
+  const job = s.analyzer.analyze({ fileId: id, frames: 2, ...(mime ? { mime } : {}), ...part });
   job.catch(() => undefined);
   await settle(() => s.windows.reduce((sum, window) => sum + window.loads.length, 0) === loads + 1);
   const n = /job\/(\d+)\//.exec(s.windows.at(-1)!.loads.at(-1)!)![1];
@@ -137,6 +137,25 @@ test('samples once; frames only at picked moments, once each, real JPEGs within 
     const stage = await hungJob(s, id);
     await stage.at('fail', json({ reason: 'duration' }));
     await failsWith(stage.job, /length of this video could not be read/);
+  } finally { s.temp.cleanup(); }
+});
+
+test('a part: its spec names the range and as many moments as frames, all of them are drawn; a start past the end fails clearly', async () => {
+  const s = analyzerSetup();
+  try {
+    const id = s.put(BYTES);
+    const { job, at } = await hungJob(s, id, 'video/mp4', { startMs: 1000, endMs: 3000 });
+    const spec = await (await at('spec')).json() as { samples: number; range: unknown };
+    assert.equal(spec.samples, 2);
+    assert.deepEqual(spec.range, { startMs: 1000, endMs: 3000 });
+    const facts = { ...FACTS, samples: [{ atMs: 1500, change: 0.01, dark: true }, { atMs: 2500, change: 0.01, dark: false }] };
+    assert.deepEqual((await (await at('samples', json(facts))).json() as { times: number[] }).times, [1500, 2500]);
+    for (const atMs of [1500, 2500]) assert.equal((await at(`frame?at=${atMs}`, image(jpeg(768, 432)))).status, 204);
+    await at('done', json({}));
+    assert.deepEqual((await job).frames.map((frame) => frame.atMs), [1500, 2500]);
+    const late = await hungJob(s, id, 'video/mp4', { startMs: 9000, endMs: 9900 });
+    await late.at('fail', json({ reason: 'past-end' }));
+    await failsWith(late.job, /ends before this part starts/);
   } finally { s.temp.cleanup(); }
 });
 

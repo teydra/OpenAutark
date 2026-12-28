@@ -83,6 +83,31 @@ test('a bar a moment behind: the Stop of a run that is over stops the run of tha
   assert.deepEqual(f.dispatcher.interrupts, [{ agentId: 'ag_ava', conversationId: f.chat.id }], 'the run the bar shows now stopped');
 });
 
+test('a late Stop of one job never ends another job of that agent, only the same job\'s next run', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  chatLiveOf(f.bus)!.setRemote('pc_server', []);
+  const [form, photos] = ['Contact form', 'Photos'].map((title) => f.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human' }).id) as [string, string];
+  const old = f.services.runs.start({ id: newId('run'), agentId: 'ag_ava', conversationId: f.chat.id, taskId: form, trigger: 'message' });
+  f.services.runs.finish(old.id, { status: 'done', endedAt: 5 });
+  const stopped: string[] = [];
+  Object.assign(f.dispatcher, { cancelRun: async (runId: string) => { stopped.push(runId); return true; } });
+  const show = (...active: AgentActivity[]) => { f.dispatcher.active = active; f.bus.emit('agent.activity', { active }); };
+  const sibling: AgentActivity = { agentId: 'ag_ava', runId: 'run_photos', conversationId: f.chat.id, taskId: photos, note: '', startedAt: 6 };
+  const pressed = { runId: old.id, agentId: 'ag_ava', chatId: f.chat.id };
+  show(sibling);
+  await f.owner.call('runs.cancel', { ...pressed, runId: 'run_missing' });
+  assert.deepEqual(stopped, [], 'an unknown run cannot name the only task still running');
+  assert.deepEqual(await f.owner.call('runs.cancel', pressed), { ok: true });
+  assert.deepEqual(stopped, [], 'the photos go on');
+  show(sibling, { ...sibling, runId: 'run_form', taskId: form });
+  await f.owner.call('runs.cancel', pressed);
+  assert.deepEqual(stopped, ['run_form']);
+  show(sibling, { ...sibling, runId: 'run_more', taskId: undefined });
+  await f.owner.call('runs.cancel', { ...pressed, runId: 'run_gone' });
+  assert.deepEqual(stopped, ['run_form'], 'of a run nobody knows, two could be meant: none stops');
+});
+
 test('a bar a moment behind with the run on another PC: that PC gets the run its state shows now, with the bar\'s agent and chat', async (t) => {
   const f = setup();
   t.after(f.cleanup);

@@ -14,40 +14,57 @@ import type { MediaInfo } from '../../shared/model/media.ts';
 import { MediaPlayer } from '../blocks/ui/Media.tsx';
 import { CantShow } from '../blocks/ui/media-link.tsx';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
+import { recordKey } from '../chat/composer/record-take.ts';
+import { pickedScope } from '../lib/local-file-store.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { fullDate } from '../lib/format.ts';
 import { playerGuard, streamUrl } from '../lib/media-stream.ts';
 import { platform } from '../lib/platform.ts';
 import { go } from '../lib/router.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
+import { ON_PC, useAway } from '../pwa/away.ts';
+import { rememberCopy } from '../pwa/kept-files.ts';
+import { onPhoneLink } from '../pwa/phone-link.ts';
 import { mediaFacts } from './media-facts.ts';
 import { saveLimit } from './media-save.ts';
 import { SaveButton, saveLabel } from './SaveButton.tsx';
-import { focusComposer } from './send-page.ts';
+import { focusComposer, messageField } from './send-page.ts';
 import { joinPointer, pointerText, type PointerClip } from './video-pointer.ts';
 import { timecode } from '../../shared/text/media-ref.ts';
 import { lightCopyLine, pickAfter, playbackId, shownVideo, videoRenders } from './video-versions.ts';
 
 /** Adds "[name @ 0:12.4] " to the chat's draft and brings the keyboard there. Never sends. */
-function commentAt(chatId: string, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
-  updateDraft(chatId, { text: joinPointer(draftFor(chatId).peek().text, pointerText(clip, ms, all)) });
-  if (shownConversationId.peek() !== chatId) go.chat(chatId);
-  focusComposer();
+function commentAt(field: ReturnType<typeof messageField>, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
+  try {
+    const { conversationId: id } = field();
+    updateDraft(id, { text: joinPointer(draftFor(id).peek().text, pointerText(clip, ms, all)) });
+    if (shownConversationId.peek() !== id) go.chat(id);
+    focusComposer(field);
+  } catch (error) { toastError(error, 'Could not add the comment'); }
 }
 
-function CommentButton(props: { chatId: string; clip: PointerClip; all: readonly PointerClip[]; playhead: Signal<number> }) {
+function CommentButton(props: { field: ReturnType<typeof messageField>; clip: PointerClip; all: readonly PointerClip[]; playhead: Signal<number> }) {
   return (
     <span class="pane-comment-cell">
-      <Button icon="chat-text" class="tabular" aria-label={`Comment at ${timecode(props.playhead.value)}`} onClick={() => commentAt(props.chatId, props.clip, props.playhead.peek(), props.all)}><span class="pane-comment-word">Comment at </span>{timecode(props.playhead.value)}</Button>
+      <Button icon="chat-text" class="tabular" aria-label={`Comment at ${timecode(props.playhead.value)}`} onClick={() => commentAt(props.field, props.clip, props.playhead.peek(), props.all)}><span class="pane-comment-word">Comment at </span>{timecode(props.playhead.value)}</Button>
     </span>
   );
 }
 
-export function VideoView(props: { conversationId: string; fileId?: string }) {
+interface VideoProps { conversationId: string; fileId?: string }
+
+export function VideoView(props: VideoProps) {
+  void session.value;
+  const key = recordKey(props.conversationId);
+  // A reused number must not keep the previous chat’s clips or comment button.
+  return <ChatVideo key={JSON.stringify([props.conversationId, pickedScope(), key])} {...props} field={key ? messageField(props.conversationId) : undefined} />;
+}
+
+function ChatVideo(props: VideoProps & { field?: ReturnType<typeof messageField> }) {
   const { conversationId } = props;
   const [rows, setRows] = useState<MediaInfo[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -56,6 +73,8 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   const resumeAt = useRef<number | null>(null);
   const playhead = useMemo(() => signal(0), []);
   const [broken, setBroken] = useState<string | null>(null); // the stream the player could not play
+  const away = useAway();
+  const solo = useRef(false);
   useEffect(() => { setPicked(props.fileId ?? null); }, [props.fileId]);
   useEffect(() => {
     let alive = true;
@@ -97,15 +116,22 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
 
   const playId = clip ? playbackId(clip) : undefined; // 17.11.2026: the light preview copy when there is one
   const url = playId ? streamUrl(playId) : null;
+  useEffect(() => { if (clip && playId) rememberCopy(playId, clip.fileId); }, [clip?.fileId, playId]);
+  // 24.12.2026: a phone without its connection cannot ask for the chat's videos. The one that was tapped plays from the phone,
+  // or its line says where it is; it stays the same player when the connection is back.
+  if (!clip && onPhoneLink() && (away || failed)) solo.current = true;
+  const alone = solo.current && (!clip || clip.fileId === props.fileId) ? props.fileId : undefined;
   let stage;
-  if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
-  else if (url && url === broken) stage = <CantShow kind="video" save={false} />;
+  if (alone) stage = <MediaPlayer key={alone} src={alone} fileId={alone} originalSize={clip?.size} kind="video" />;
+  else if (!clip && away && onPhoneLink()) stage = <p class="pane-note">{ON_PC}</p>;
+  else if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
+  else if (url && url === broken) stage = <CantShow kind="video" originalSize={clip.size} save={false} />;
   else if (url) {
     const track = (event: Event) => { playhead.value = (event.currentTarget as HTMLVideoElement).currentTime * 1000; };
     stage = <video ref={player} key={clip.fileId} class="pane-video-player" src={url} controls preload="metadata" playsInline {...playerGuard(url)}
       onTimeUpdate={track} onSeeked={track} onError={() => setBroken(url)}
       onLoadedMetadata={(event) => { const at = resumeAt.current; resumeAt.current = null; if (at !== null) event.currentTarget.currentTime = Math.min(at, event.currentTarget.duration || at); track(event); }} />;
-  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} kind="video" />; // no stream route here (the relay's phone app): the light copy is the smaller load
+  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} originalSize={clip.size} kind="video" />; // no stream route here (the relay's phone app): the light copy is the smaller load
 
   const versions = shown?.render.versions ?? [];
   return (
@@ -123,7 +149,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
           </div>
         )}
         <span class="pane-foot-text" title={clip?.name}>{clip ? [clip.name, mediaFacts(clip)].filter(Boolean).join(' · ') : ''}</span>
-        {clip && url && <CommentButton chatId={conversationId} clip={{ fileId: clip.fileId, name: clip.name }} all={renders.flatMap((render) => render.versions)} playhead={playhead} />}
+        {clip && url && props.field && <CommentButton field={props.field} clip={{ fileId: clip.fileId, name: clip.name }} all={renders.flatMap((render) => render.versions)} playhead={playhead} />}
         {clip && platform !== 'desktop' && <SaveButton key={clip.fileId} fileId={clip.fileId} name={clip.name} size={clip.size} class="pane-foot-button" />}
       </div>
     </div>

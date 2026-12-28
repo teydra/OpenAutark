@@ -15,10 +15,12 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import { HUMAN_ID } from '../../../../shared/ids.ts';
 import { cleanScopes } from '../../../../shared/model/from-row.ts';
 import { CEO_SCOPES, NEW_PERSON_SCOPES, type PersonScopes } from '../../../../shared/model/people.ts';
+import { listedDevices } from '../../../company/rules.ts';
 import { json, type Db } from '../../../db/database.ts';
 import { pairedLater, pairingOf, type Pairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { KvRepo } from '../../../store/kv.ts';
+import { settleAllQuotes } from '../../../chat/kept-quotes.ts';
 import { Feed } from '../feed.ts';
 import type { Kind, State } from './kind.ts';
 
@@ -54,9 +56,9 @@ export function noteLeftOut(db: Db, key: string, l: number, at: number): void {
 export const givenAt = (db: Db, key: string): number | undefined =>
   giftOf(db, key).from === undefined ? undefined : new Feed(db, Date.now).get(ASSIGNED, key)?.at;
 
-/** The keys of the devices a user is left with `without` these; a browser is none. */
+/** The keys of the devices a user is left with `without` these: a browser is none, one held here is (keep-one.ts counts it too). */
 export const leftWith = (numbers: Numbers, user: number, without: ReadonlySet<number> = new Set()): string[] =>
-  numbers.devices().filter((device) => device.user === user && device.kind !== 'web' && !without.has(device.n)).map(deviceKey);
+  listedDevices(numbers).filter((device) => device.user === user && device.kind !== 'web' && !without.has(device.n)).map(deviceKey);
 
 /** The device of a key here (a device without a public key goes by its row id). */
 export function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
@@ -132,6 +134,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     if (role === 'member') { setRow(user.ref, member.rights, member.manager, at); return; }
     keepRights(s.db, user.ref, at);
     setRow(user.ref, { ...CEO_SCOPES, role }, null, at);
+    settleAllQuotes(s);
   };
   const writeRights = (user: UserEntry, state: State, at: number): void => {
     const row = personRow(s.db, user.ref);

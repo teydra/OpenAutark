@@ -21,7 +21,7 @@ import { localUsersWindow } from './local-users-window.ts';
 import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
-import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startCompanyAfterQuit, startFlag, stopOtherCompanies } from './companies.ts';
+import { callCompany, companyArgs, openCompany, selfCommand, severalCompanies, spawnApp, startCompanyAfterQuit, startFlag, stopOtherCompanies } from './companies.ts';
 import { electronCompanyMenus, windowTitle } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
@@ -112,7 +112,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const settings = new SettingsView(link.rpc);
   const company = options.company, companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
-  let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
+  let several = companies ? severalCompanies(companies) : false; // 07.12.2026: then the first company names itself too
   const title = () => windowTitle(productName, Boolean(company) || several, settings.current);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
@@ -222,7 +222,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     setBadgeCount: count => app.setBadgeCount(count),
     capture,
     media: {
-      analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request),
+      analyze: (request) => mediaAnalyzer.analyze(request), audio: (request) => mediaAnalyzer.audio(request, mediaPreview),
       image: (request) => mediaAnalyzer.image(request), preview: (request) => mediaPreview.preview(request), // 17.11.2026
     }, pdf: (html) => pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
     ...inCalls.asks, look: ask => looks.look(ask), macRights: macRights && (need => macRights.need(need)),
@@ -240,7 +240,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     // 16.11.2026: taking a company off this PC (company-remove.ts); this one quits after the answer where it goes itself
     removeCompany: companies ? args => removeCompany(args, {
       companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
-      call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
+      call: (dir, id, stop) => callCompany(dir, 'companies.remove', { id, ...(stop ? { stop } : {}) }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
@@ -395,7 +395,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     capture: { window: () => capture.windowDataUrl(), screen: () => capture.screenDataUrl() },
     files: {
       // large recordings are streamed into the blob store: 10 min
-      pick: kind => pickAndUpload(kind, { showOpenDialog, upload: (file): Promise<FileRef> => link.rpc.call('files.uploadPath', { path: file }, 10 * 60_000) }),
+      pick: (kind, chat) => pickAndUpload(kind, { showOpenDialog, upload: (file): Promise<FileRef> => link.rpc.call('files.uploadPath', { ...chat, path: file }, 10 * 60_000) }),
       pickFolder: purpose => pickFolder(purpose, { showOpenDialog }),
       open: async (id, reveal) => { await link.rpc.call('files.open', { id, reveal }); },
     },

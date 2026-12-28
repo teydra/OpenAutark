@@ -12,8 +12,9 @@ import { GAP_MS, type ChatLive } from '../../chat/live.ts';
 import { anybodyLooks, onLook } from '../../chat/looking.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { StopHere } from '../../rpc/handlers/org.ts';
+import { withoutCallWords } from '../../rpc/own-events.ts';
 import { isOwnPc, pcPerson } from './home.ts';
-import { ceoReads, chatOfRun } from './co-ceo.ts';
+import { ceoReads, chatOfRun, taskOfRun } from './co-ceo.ts';
 import { FOLLOW_METHOD, LiveOut, type LiveAnswer, type LiveNotice } from './live-wire.ts';
 import { errorText, plain, unref } from '../basics.ts';
 
@@ -171,7 +172,8 @@ export class LiveSync {
 
   /** What `peer` may hear of: another CEO's PC only the work of the chats its person reads – all it is ever told comes from here. */
   private view(runs: AgentActivity[], peer: string): AgentActivity[] {
-    return isOwnPc(this.s.db, peer) ? runs : this.shown(runs, peer);
+    const calm = withoutCallWords(this.s.db, '', runs); // before it leaves this PC: the other one may not know of the call yet
+    return isOwnPc(this.s.db, peer) ? calm : this.shown(calm, peer);
   }
 
   private outOf(peer: string): LiveOut {
@@ -253,8 +255,9 @@ export class LiveSync {
 
   /**
    * 'sync.live.cancel' from a PC of a CEO: the Stop of one of this PC's runs – that run, else (it is over here, the asking
-   * PC's bar a moment behind) the run of the bar's agent that its chat shows here now. ok: something stopped, or the run
-   * is over here and nothing of that agent runs for that chat. Another CEO's PC stops only what belongs to a chat its person reads.
+   * PC's bar a moment behind) the run that goes on with the same job for the bar's agent in its chat now – the same task,
+   * or the only one there is when this PC does not know the run – never another job of that agent (org.ts stopShown).
+   * ok: something stopped, or the run is over here and nothing of that job runs for that chat. Another CEO's PC stops only what belongs to a chat its person reads.
    */
   async cancel(params: unknown, from: string): Promise<{ ok: boolean }> {
     const mine = isOwnPc(this.s.db, from);
@@ -268,9 +271,11 @@ export class LiveSync {
     if (here === 'stopped') return { ok: true };
     const agentId = str(body.agentId);
     const chatId = str(body.chatId);
-    const now = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId && may(run.runId)) : [];
+    const others = agentId && chatId ? this.live.of(chatId).filter((run) => !run.deviceId && run.agentId === agentId && !run.split && run.runId !== runId && may(run.runId)) : [];
+    const job = taskOfRun(this.s.db, runId);
+    const now = job === undefined ? (others.length === 1 && !others[0]?.taskId ? others : []) : others.filter((run) => (run.taskId ?? null) === job);
     for (const run of now) if (await this.cancelHere(run.runId) === 'stopped') return { ok: true };
-    return { ok: here === 'ended' && !now.length };
+    return { ok: here === 'ended' && !now.length && (job !== undefined || !others.length) };
   }
 
   /** Whether the CEO whose PC `peer` is reads the chat this PC's run belongs to; false for work outside a chat. */
@@ -278,13 +283,13 @@ export class LiveSync {
     const person = pcPerson(this.s.db, peer);
     if (!person) return false;
     const chat = chatOfRun(this.s.db, runId) ?? this.live.all().find((run) => run.runId === runId && !run.deviceId)?.conversationId;
-    return ceoReads(this.s.db, person, chat);
+    return ceoReads(this.s, person, chat);
   }
 
   /** `runs` as the CEO whose PC `peer` is hears of them: the work of the chats they read, naming no other chat it works for. */
   shown(runs: readonly AgentActivity[], peer: string): AgentActivity[] {
     const person = pcPerson(this.s.db, peer);
-    return person ? runs.filter((run) => this.shows(run.runId, peer)).map((run) => ({ ...run, chats: run.chats?.filter((chat) => ceoReads(this.s.db, person, chat)) })) : [];
+    return person ? runs.filter((run) => this.shows(run.runId, peer)).map((run) => ({ ...run, chats: run.chats?.filter((chat) => ceoReads(this.s, person, chat)) })) : [];
   }
 
   /** F21: the PC whose live state names this run (never this PC's own). */

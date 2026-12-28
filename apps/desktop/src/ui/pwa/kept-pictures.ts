@@ -7,6 +7,7 @@
 // PC, keeps a chat's attachments, or fails a caller – storage that is blocked, full or silent keeps nothing.
 
 import { idbDelete, idbEntries, idbSet, idbSweep } from './idb.ts';
+import { holdsCopies } from './pairing.ts';
 
 const PREFIX = 'picture:';
 /** A bigger one is not kept (the profile's own upload is far smaller). */
@@ -31,7 +32,7 @@ const idbStore: PictureStore = {
   all: async () => (await idbEntries(PREFIX)).map(([key, value]) => [key.slice(PREFIX.length), value]),
   put: (id, value) => idbSet(PREFIX + id, value),
   drop: (id) => idbDelete(PREFIX + id),
-  clear: () => idbSweep(PREFIX, () => true),
+  clear: () => idbSweep(PREFIX, holdsCopies),
 };
 
 let store = idbStore;

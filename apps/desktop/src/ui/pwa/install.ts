@@ -11,7 +11,7 @@ import { effect, signal } from '@preact/signals';
 import { platform } from '../lib/platform.ts';
 import { checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
-import { parseRoute, route } from '../lib/router.ts';
+import { navigate, parseRoute } from '../lib/router.ts';
 import { keepDeviceCopy } from './device-copy.ts';
 import { localPage } from './local-page.ts';
 import { watchPersonMark } from './person-access.ts';
@@ -45,10 +45,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
       if (data?.type === 'wf.wake') checkAlive(); // a push arrived: the socket must be live to bring it
       if (data?.type === 'wf.navigate' && data.url) {
         const target = new URL(data.url, location.origin);
-        if (target.hash) {
-          history.pushState(null, '', target.hash);
-          route.value = parseRoute(target.hash);
-        }
+        if (target.hash) navigate(parseRoute(target.hash)); // a screen of its own: Back returns to the one the notice was tapped over
       }
     });
     const refreshNotices = () => {
@@ -229,7 +226,7 @@ export function keepPhoneStore(page = localPage()): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cleaned = false;
   const dropOld = async (): Promise<void> => {
-    for (const { conversationId, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before);
+    for (const { conversationId, chatRef, before } of await rpc.call('chats.oldRemoved')) await page.dropOld(conversationId, before, chatRef);
     cleaned = true;
   };
   const pull = (): void => {

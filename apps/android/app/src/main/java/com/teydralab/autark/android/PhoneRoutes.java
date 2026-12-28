@@ -1,5 +1,5 @@
 // Owns: the few places of the phone UI that a notification, a home-screen shortcut or a share may open (#/chats,
-// #/tasks, #/chat/<id>, #/settings/<page>, the router's own hashes; the to-do button's call #/chat/<id>?call=1 and
+// #/tasks, #/chat/<id>, #/meeting/<id> (a meeting's "Soon" notice), #/settings/<page>, the router's own hashes; the to-do button's call #/chat/<id>?call=1 or #/chat/<id>?spoken=<ref> and
 // its task #/tasks?task=<id>, phoneuse/TodoButton; an accepted ring #/chat/<id>?answer=<call>&autoAudio=1, CallNotice), and which 'notify' event becomes a phone
 // notification (every kind but 'info', unless its chat is quiet: toast false, or the PC's settings leave it out: push false) with its route (the notice's own place,
 // e.g. a connect request's #/settings/devices, else its chat, else #/tasks), tag and count (chat messages accumulate;
@@ -19,13 +19,20 @@ public final class PhoneRoutes {
         if (route == null) return null;
         if (route.equals("#/chats") || route.equals("#/tasks")) return route;
         // '#/chat/<id>?answer=<call>&autoAudio=1': the Accept tap of a ring (CallRingPlan.acceptRoute) – the page answers that ring and starts its audio
-        return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}(\\?call=1|\\?answer=[A-Za-z0-9._~-]{1,200}&autoAudio=1)?") || route.matches("#/tasks\\?task=[A-Za-z0-9._~-]{1,200}")
-                || route.matches("#/settings/[a-z-]{1,40}") ? route : null;
+        return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}(\\?call=1|\\?spoken=[A-Za-z0-9._~:-]{1,200}|\\?answer=[A-Za-z0-9._~-]{1,200}&autoAudio=1)?") || route.matches("#/tasks\\?task=[A-Za-z0-9._~-]{1,200}")
+                || route.matches("#/settings/[a-z-]{1,40}") || route.matches("#/meeting/[A-Za-z0-9._~-]{1,200}") ? route : null;
     }
 
     /** The to-do button's call: the chat with `conversationId` whose page starts a call (null for an id the route cannot carry). */
     public static String call(String conversationId) {
         return conversationId == null ? null : valid("#/chat/" + conversationId + "?call=1");
+    }
+
+    /** A numbered chat can change owners before unlock. Older pages must not see a call=1 for a bound call. */
+    public static String spoken(String chat, String chatRef) {
+        if (chat == null) return null;
+        if (chatRef == null) return chat.matches("[0-9]+\\.[0-9]+\\.[0-9]+") ? null : call(chat);
+        return valid("#/chat/" + chat + "?spoken=" + chatRef);
     }
 
     /** What an intent opens: with this app's own mark (OwnIntent) `route` as it is, else its chat alone, without a call or an Accept. */
@@ -34,10 +41,17 @@ public final class PhoneRoutes {
         return query < 0 ? route : route.substring(0, query);
     }
 
+    /** The script that opens `route` on a page that has only just loaded: in the place of its start screen, not after it, so Back
+     *  walks up from there (a chat: Chats) as from any link into a new page. A page already in use gets location.hash, and Back
+     *  returns to what it showed (ui/lib/router.ts). */
+    static String opening(String route) {
+        return "history.replaceState(history.state,'','" + route + "');dispatchEvent(new HashChangeEvent('hashchange'))";
+    }
+
     /** The chat that `route` calls (call), or null when it calls none. */
     static String called(String route) {
-        String chat = "#/chat/", call = "?call=1";
-        return valid(route) != null && route.startsWith(chat) && route.endsWith(call) ? route.substring(chat.length(), route.length() - call.length()) : null;
+        if (valid(route) == null || !route.startsWith("#/chat/") || !(route.endsWith("?call=1") || route.contains("?spoken="))) return null;
+        return route.substring("#/chat/".length(), route.indexOf('?'));
     }
 
     /** `route` after its intent waited for the page: a call that waited longer than `keepMs` opens its chat alone. */
@@ -62,7 +76,7 @@ public final class PhoneRoutes {
 
     /** A chat's route, or null for an id the route cannot carry as it is (also the bubble's quick area, phoneuse/TodoButton). */
     public static String chat(String conversationId) {
-        return conversationId == null ? null : valid("#/chat/" + conversationId);
+        return conversationId == null || conversationId.contains("?") ? null : valid("#/chat/" + conversationId);
     }
 
     /** A 'notify' event's route (its own `route` when that is a phone UI place), or null when the phone shows nothing for it. */

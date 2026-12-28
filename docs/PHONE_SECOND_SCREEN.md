@@ -43,6 +43,10 @@ One phone can hold several companies, each with its own mode. So the app on an a
 - **Paid use cannot be switched on from there, in any mode.** To the page a tap of the helper looks like a finger. So whatever the app sends while it is on
   another display than the phone's own reaches the PC marked `aside`, and a yes to paid use with that mark does not count: neither the switch, nor
   the request, its to-do, or a key that costs money (`security/person-click.ts`). A chat the agent opens there is not read by the person either: it stays unread for them. All else the app can do there counts as ever.
+- **On the phone's own screen an agent and the person take turns.** During an agent's step even a tap on the glass may need a retry.
+  Once the step ends you can tap with a finger or pen. If Autark cannot tell who tapped, the request stays open.
+  Try again 10 seconds after the agent stops, or use your PC. This works with a screen reader, a mouse or a mirrored phone too
+  (`LastTap.java`, `security/person-click.ts`).
 
 ## What works in which state
 
@@ -142,6 +146,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Autark's own app while a live voice call runs in it | "open in front of the person right now": the call stays with them | `speaks` in `PhoneDisplay.java` |
 | Autark's own app has one link to one company. While an agent has it open for another company than the person's | The person's company sends no notices or rings to the phone until the agent's screen ends or the person opens the app. The screen lives as long as the agent works on the phone and up to 10 minutes after its last step, so in a long job that can be hours | `MainActivity.link` |
 | A person who uses Autark on another display (DeX, a monitor) switches paid use on there | "in Autark on the phone's own screen, or on a PC": the app cannot tell that display from an agent's | `AgentScreen.aside` |
+| A person switches paid use on with a screen reader, a mouse or a mirrored phone within ten seconds of an agent's step on the phone's own screen | "Try again 10 seconds after the agent stops, or use your PC."; the request stays open | `LastTap.java` |
 | The same app lying in the background moves to the second screen and ends with it | Works | [ActivityStarter][starter] |
 | The person opens an app that is open on the agent's screen only: it goes to them. If they have it open themselves, both keep their copy | The agent's next look finds its screen empty | tried on the emulator |
 | Sound comes out of the phone, and calls stay on the person's screen | `tel:` opens the dialer in front of them | one speaker, one microphone |

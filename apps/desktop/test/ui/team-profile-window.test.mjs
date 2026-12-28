@@ -60,14 +60,14 @@ test('team list, agent page and person page: added and edited in place, desktop 
   const ravi = await rpc.call('agents.create', { name: 'Ravi', role: 'Writer', managerId: lena.id });
   const get = (id) => rpc.call('agents.get', { id });
 
-  // The team list: one list, two fields.
+  // The team list.
   await go('#/settings/team');
   const list = page.locator('.team-nav');
   await list.locator('.team-row', { hasText: 'Lena' }).waitFor({ timeout: 20_000 });
   assert.equal(await list.getByRole('button', { name: 'Add', exact: true }).count(), 0, 'no Add button or menu');
   await shot('team-01-list');
-  // no field adds an agent or a person by name: "+" is the one way in (settings-team-window.test.mjs opens its window)
-  assert.equal(await list.getByLabel('New agent – its role').count(), 0, 'no New agent field');
+  // New agent and Add a person have distinct buttons.
+  await list.getByRole('button', { name: /^New agent/ }).waitFor();
   assert.equal(await list.getByLabel('New person – their name').count(), 0, 'no name-only person field');
   await list.getByRole('button', { name: /^Add a person/ }).waitFor();
 

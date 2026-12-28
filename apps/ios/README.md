@@ -17,12 +17,12 @@ sind **nur gelesen, nicht kompiliert** (kein Mac hier): sie müssen auf einem Ma
 
 | Ordner | Inhalt |
 |---|---|
-| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`; unter Linux swift-crypto), Datei für Datei wie Androids `relay/`: `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Company ID / My ID mit Luhn-Prüfziffer), `Json`, `Proofs` (Firmenzertifikat, versiegelte Zusage), `Membership` (was das Handy von seiner Firma behält), `Presence` (gepinnte PCs und die übrigen Geräte der Firma am Treffpunkt), `RelayLink` (Treffpunkt-Protokoll 2), `RemotePair` (Kopplung v2, byte-gleich mit `shared/link/sas.ts`), `DigitProof` + `Cpace` + `Elligator` (die zwei Ziffern eines neuen eigenen Geräts, byte-gleich mit `shared/link/digit-proof.ts`), `PersonKeys` + `PersonPoint` + `PersonEntries` + `PersonList` + `PersonTaking` + `PersonProof` (My ID: die unterschriebene Geräteliste einer Person, byte-gleich mit `shared/person`; noch ohne Aufrufer), `PhonePairing`/`Pairing`/`PairRun`, `Enrol` (einmaliges Nachholen des Zertifikats), `PeerChannel` (Handshake `wf-peer-v1`, Link-Protokoll 3, Zeile im Hello), `PageLink` (der eine Rahmensatz zwischen Seite, App und Gerät), `AiConsent` (Einwilligung zur Weitergabe an KI-Anbieter: ohne sie lässt `PageLink` nur Lesen, Verbindung, Stoppen und Entfernen durch), `UseLink` (die eigenen Aufrufe der App auf dem Link), `PhoneConnection` + `PcLinks` (ein Kanal je Gerät, die Seite auf dem ersten offenen), `Route`/`DirectPipe`/`Tunnel`/`LinkPipe`, `DirectAgain` (die Schritte zurück auf den Direktweg), `Door` + `OwnNets` (fragt ein anderes Handy nach einem Port), `Entrance` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate`, `DownloadChunks` („Save to phone“), `Wake`, `Notices`, `PushRegistration`, `LiveState`, `UseRules`, `PhoneUseResponder`, `QuickOpen`, `BehindWatch`, `LiveTokens`, `QuickSend` + `ShareInbox`, `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor`, `Again`, `Sync`, `Runner/` |
+| `Autark/Core/` | Plattformneutraler Kern (Foundation + CryptoKit, Framework `AutarkCore`; unter Linux swift-crypto), Datei für Datei wie Androids `relay/`: `Crypto` (Ed25519, X25519, HKDF, AES-GCM, base64url, Company ID / My ID mit Luhn-Prüfziffer), `Json`, `Proofs` (Firmenzertifikat, versiegelte Zusage), `Membership` (was das Handy von seiner Firma behält), `Presence` (gepinnte PCs und die übrigen Geräte der Firma am Treffpunkt), `RelayLink` (Treffpunkt-Protokoll 2), `RemotePair` (Kopplung v2, byte-gleich mit `shared/link/sas.ts`), `DigitProof` + `Cpace` + `Elligator` (die zwei Ziffern eines neuen eigenen Geräts, byte-gleich mit `shared/link/digit-proof.ts`), `PersonKeys` + `PersonPoint` + `PersonEntries` + `PersonList` + `PersonTaking` + `PersonProof` (My ID: die unterschriebene Geräteliste einer Person, byte-gleich mit `shared/person`; noch ohne Aufrufer), `PhonePairing`/`Pairing`/`PairRun`, `CodeWords` (Sätze und Ziffern des Codes, Tasten im Feld für ein älteres Gerät), `OfferCode` (Blatt mit dem Code bei „Add to this phone“), `Enrol` (einmaliges Nachholen des Zertifikats), `PeerChannel` (Handshake `wf-peer-v1`, Link-Protokoll 3, Zeile im Hello), `PageLink` (der eine Rahmensatz zwischen Seite, App und Gerät), `AiConsent` (Einwilligung zur Weitergabe an KI-Anbieter: ohne sie lässt `PageLink` nur Lesen, Verbindung, Stoppen und Entfernen durch), `UseLink` (die eigenen Aufrufe der App auf dem Link), `PhoneConnection` + `PcLinks` (ein Kanal je Gerät, die Seite auf dem ersten offenen), `Route`/`DirectPipe`/`Tunnel`/`LinkPipe`, `DirectAgain` (die Schritte zurück auf den Direktweg), `Door` + `OwnNets` (fragt ein anderes Handy nach einem Port), `Entrance` + `Loopback` (lokaler Eingang), `UiFiles` + `UiUpdate`, `DownloadChunks` („Save to phone“), `Wake`, `Notices`, `PushRegistration`, `LiveState`, `UseRules`, `PhoneUseResponder`, `QuickOpen`, `BehindWatch`, `LiveTokens`, `QuickSend` + `ShareInbox`, `KeptDictations` (noch nicht gesendete Diktate, je Aufnahme eine Datei), `Companies` (mehrfirmenfähig, Port 47920+n), `ConnectionAddress`, `CssColor`, `Again`, `Sync`, `Runner/` |
 | `Autark/Platform/` | `PhoneUi` (die mitgelieferte Oberfläche aus dem App-Bundle `ui/`, `URLSessionUiNet` für die Suche nach einer neueren), `URLSessionSocket` (WebSocket über `URLSessionWebSocketTask`, mit eigenem Verbindungs-Zeitlimit und Rahmengröße je Aufruf), `KeychainStore` (Schlüssel, nur dieses Gerät, `AfterFirstUnlockThisDeviceOnly`) |
 | `Autark/Shared/` | App **und** Widget-Erweiterung: `LiveIntents` (ActivityKit-Attribute `AutarkAgentActivityAttributes`, Knöpfe der Live Activity als `LiveActivityIntent`, Intents der Steuerelemente, `QuickBridge`), `LiveViews` (Sperrbildschirm-Banner, Dynamic Island, Sperrbildschirm-Widgets) |
 | `Autark/Widgets/` | Widget-Erweiterung `AutarkWidgets` (iOS 18): Live Activity, Sperrbildschirm-Widgets, Steuerzentrale (`ControlWidget`) |
 | `Autark/Share/` | Share-Extension `AutarkShare`: Bilder, Text, Links in einen Chat (App Group, die App sendet) |
-| `Autark/App/Quick/` | `LiveController` (ActivityKit, Token), `QuickCenter` (Schnellzugriffe über die eigenen Aufrufe auf dem Link), `QuickIntents` (App Intents, `AutarkShortcuts`, `ChatEntity`), `DictationView` |
+| `Autark/App/Quick/` | `LiveController` (ActivityKit, Token), `QuickCenter` (Schnellzugriffe über die eigenen Aufrufe auf dem Link), `QuickIntents` (App Intents, `AutarkShortcuts`, `ChatEntity`), `DictationView`, „Hey Autark“ (`TalkIntent`, `TalkCenter`, `TalkMic`, `TalkGuide`) |
 | `Autark/App/` | SwiftUI: `AutarkApp`, `AppModel`, `Views` (Verbinden · Scanner · Code · Warten · Seite · Eingang belegt · KI-Einwilligung), `QRScanner` (AVFoundation), `QRPicture` (QR-Code aus einem Foto, „Choose from gallery“), `PageBridge` (WKWebView, Gate-Cookie, `NativePort`-Kanal, Rahmen der Seite zum Link, Teilen-Dialog für „Save to phone“), `Notifier` (lokale Benachrichtigungen über `UNUserNotificationCenter`) |
 | `Tests/CoreTests/` | XCTest des Kerns (läuft auch unter Linux) inkl. `DesktopVectors.swift`, `CompanyVectors.swift`, `ProofVectors.swift` und `PersonVectors.swift` (vom echten Desktop-Code erzeugt) und den Prozess-internen Gegenstellen (`TestSupport.swift`: Firma, PC-Seite von Handshake, Rahmen und Kopplung, Treffpunkt Protokoll 2) |
 | `Tests/AppTests/` | XCTest nur im Simulator: echte `WKWebView` gegen den lokalen Eingang und den Link, `AppModel`, Keychain |
@@ -32,18 +32,28 @@ sind **nur gelesen, nicht kompiliert** (kein Mac hier): sie müssen auf einem Ma
 
 ## Kopplung per Code (identity-sync P5, aus `RemotePair.java`, `PhonePairing.java`, `Membership.java`)
 
-„Enter a code“ nimmt eine **Company ID** oder **My ID** (9 Ziffern, Leerzeichen/Striche erlaubt, oder der QR-Link `https://openautark.com/pair/#<Code>`,
-`autark://pair/<Code>`); die 9. Ziffer ist die Luhn-Prüfziffer der ersten 8 – ein Tippfehler fällt vor dem Senden auf („This code has a typo“). Ein frischer
+„Enter a code“ nimmt eine **Company ID** oder **My ID** (9 Ziffern, Leerzeichen/Striche erlaubt, oder der QR-Link `https://openautark.com/pair/#<Firmenschlüssel>#<Code>`,
+`autark://pair/#<Firmenschlüssel>#<Code>`; das zweite `#` darf auch als `%23` ankommen, ältere PCs zeigen den Link mit dem Code allein); die 9. Ziffer ist die Luhn-Prüfziffer der ersten 8 – ein Tippfehler fällt vor dem Senden auf („This code has a typo“). Ein frischer
 Geräteschlüssel (Ed25519) meldet sich am Treffpunkt an und fragt `find` unter dem Code; genommen wird nur ein Eintrag, dessen **Firmenzertifikat** der
 Firmenschlüssel für genau diesen Schlüssel signiert hat und das den Code beweist (Company ID des Firmenschlüssels oder My ID des Nutzers, für den das Gerät
-antwortet) – bei einer My ID die eigenen Geräte der Person vor denen der CEOs. `remote1` (v 2) mit dem Code; die Antwort muss vom gefundenen Gerät kommen und
+antwortet) – bei einer My ID die eigenen Geräte der Person vor denen der CEOs. Nennt der Link den Firmenschlüssel (oder kennt das Handy ihn schon, wie bei
+„Add to this phone“ und einer hier gelöschten Firma), wird nur ein Gerät genau dieser Firma gefragt; ein Link mit einem unvollständigen Schlüssel wird
+abgelehnt und nie als Code allein gelesen. `remote1` (v 2) mit dem Code; die Antwort muss vom gefundenen Gerät kommen und
 ihr Zertifikat den Code mit der genannten Bedeutung beweisen; das Transkript deckt die Rolle (`company` / `personal:<n>`); `remote2`: beide Schlüssel
-signieren, beide Bildschirme zeigen **denselben 4-stelligen Code** und „Joining <Firma> (as <Person>'s device)“. `remote3` wartet, bis eine Person auf einem
-Gerät der Firma annimmt; die Annahme trägt die **Zusage, versiegelt mit dem Sitzungsschlüssel** (`Proofs.openGrant`; eine lange in Stücken, `parts`/`part`, seit 0.3.68): Zertifikat, Zeile, Nummern, Name und
+signieren, beide Geräte kennen jetzt **denselben 4-stelligen Code**. Die Person tippt den Code vom Handy auf dem Gerät ein, das schon in der Firma ist.
+Hat die App den QR-Code mit Firmenschlüssel selbst gescannt, zeigt sie die vier Ziffern („Joining <Firma> … Type this code on <Gerät>.“).
+Ohne Firmenschlüssel oder wenn eine andere App den Link geöffnet hat, zeigt das Handy **acht Ziffern** („Type this code on your other device.“):
+die vier des Austauschs und vier eigene, für jede Anfrage neu gezogen (`remote2` mit `digits: 8`). Das andere Gerät gibt die letzten vier als MAC zurück
+(`status: 'typed'`). Stimmen sie nicht, lässt das Handy die Person erneut tippen (`again`); nach dem dritten Fehlversuch endet die Anfrage.
+Erst wenn der MAC stimmt, sagt das Handy etwas über sich (`about`, `proved: true`) und nimmt eine Zusage an. Ein älteres Gerät (kein `types` in der Antwort auf `remote1`) zeigt seinen Code
+selbst: Im Fall mit vier Ziffern nimmt die Person dort an; im Fall mit acht fragt das Handy „Which code does your other device show?“, und erst wenn die vier
+getippten Ziffern stimmen, geht es weiter (`Pairing.typed`), nach dem dritten falschen Versuch endet die Anfrage auf beiden Geräten. Bei „Add to this phone“
+steht der Code in einem eigenen Blatt der App über der Seite (`OfferCode`); die Seite bekommt ihn nicht. `remote3` wartet, bis eine Person auf
+einem Gerät der Firma annimmt, und endet mit der Anfrage; die Zusage muss von der Firma des gefragten Geräts sein; die Annahme trägt die **Zusage, versiegelt mit dem Sitzungsschlüssel** (`Proofs.openGrant`; eine lange in Stücken, `parts`/`part`, seit 0.3.68): Zertifikat, Zeile, Nummern, Name und
 Schlüssel der Firma, ihre Geräte – die PCs werden die Pins (`Membership.pcs`). Kein Token: der Link nennt das Handy.
 
 **iPhone-Eigenheit (wie die iPhone-Web-App):** sperrt die Person das Handy auf dem Weg zum anderen Gerät, beendet iOS den Socket; das Warten auf die Annahme
-meldet denselben Schlüssel neu an und fragt `remote3` für dieselbe Sitzung (höchstens 4-mal); beim Zurückkehren prüft `Pairing.resumed()` den Socket sofort.
+meldet denselben Schlüssel neu an und fragt `remote3` für dieselbe Sitzung mit wachsender Pause, bis die Zeit der Anfrage um ist; beim Zurückkehren prüft `Pairing.resumed()` den Socket sofort.
 Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten Kanal einmal `{t:'enrol'}` und behält die Antwort (`Enrol`, `Companies.setCompany`).
 
 ## Der eine Link (identity-sync P8, aus `PageLink.java`, `PhoneConnection.java`, `phoneuse/UseLink.java`)
@@ -129,11 +139,20 @@ aufgeht, führt den **gepinnten Handshake** (`wf-peer-v1`, derselbe wie im Tunne
 (`Route.first`). Geht keine auf oder scheitert der Handshake, öffnet `Route.open` den **Tunnel über den Treffpunkt**; ein PC hat immer nur eine Leitung (der Direktkanal ersetzt den
 Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly.“. Das sind die **beiden einzigen Wege** (gespeicherte/gesehene Adresse direkt, sonst Tunnel; kein WebRTC).
 
-- **Wechsel der Route bei Netzwechsel/Vordergrund:** `check()` (aus `scenePhase = .active` und `NWPathMonitor`) setzt die Wartezeiten zurück, prüft Treffpunkt **und** jeden
-  Direktkanal binnen 2 s und versucht den PC der Seite, wenn er über den Tunnel läuft, sofort direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
-  (das Gerät antwortet auf seinem neuesten Kanal), dann schließt der Tunnel; die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
+- **Im selben WLAN zuerst (`Known`, wie Android 16.1.31):** ein bekannter PC, dessen Adresse in einem Netz liegt, in dem das iPhone selbst ist, wird sofort gewählt, neben der Leitung zum
+  Treffpunkt und ohne auf ihn zu warten. Ist der Treffpunkt aus, antwortet er nach 3 s noch nicht oder nennt er den PC nicht, versucht das iPhone auch bekannte
+  Adressen in anderen Netzen. Findet es so keinen PC, bekommen langsame PCs einen zweiten Versuch mit 5 s. Eine Verbindung braucht in jedem Fall den
+  Nachweis des bekannten Geräteschlüssels. Ein PC, den das iPhone nur über einen gefragten Port
+  (`Door`) kennt, ist ohne Treffpunkt erst wieder zu finden, wenn der Tunnel einmal stand: diese Ports bleiben nur im Speicher.
+- **Wechsel der Route bei Netzwechsel/Vordergrund:** `check()` (aus `scenePhase = .active` und `NWPathMonitor`) setzt die Wartezeiten zurück, fragt Treffpunkt **und** jeden
+  Direktkanal, ob sie noch da sind (`Probe`), und versucht den PC der Seite, wenn er über den Tunnel läuft, sofort direkt (`tryDirect`): gelingt es, nehmen die Rahmen der Seite den Direktkanal
+  (das Gerät antwortet auf seinem neuesten Kanal); die Seite hört nichts. Verliert ein Direktkanal die Leitung, öffnet die Schleife denselben PC neu
   (Direktweg zuerst, sonst Tunnel).
-- **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn.
+- **Der ersetzte Kanal (`Replaced`, wie Androids `Leaving`):** er nimmt nichts Neues mehr an und bleibt für das, was noch zu ihm gehört: mindestens 15 s, danach, bis kein Aufruf mehr
+  auf ihm läuft (in beiden Richtungen, `PageLink.whenQuiet`), höchstens 200 s. So bekommt ein Aufruf, der beim Wechsel läuft, seine Antwort. Endet der neue Kanal vorher, geht die Seite
+  nicht auf den alten zurück, sondern bekommt einen neuen Tunnel.
+- **Weitere Versuche (`DirectAgain`):** Bleibt die Seite auf dem Tunnel, folgt der nächste Versuch nach 30 s, 1, 2 und dann alle 5 Minuten; `check()` beginnt von vorn. War der PC in den
+  letzten 10 Minuten direkt da oder liegt seine Adresse im eigenen Netz, kommen davor drei schnelle Versuche nach 5, 10 und 20 s.
   Im Hintergrund hält iOS die Schleife an, ein fälliger Schritt läuft, sobald sie weiterläuft. Die Schritte zählen wie `Door` auf einer Uhr, die nie zurückgestellt wird.
 - **Port auf Anfrage (`Door`):** Hat das Gerät keine Adresse (ein Handy, das Autark hält), fragt die App es über den Tunnel mit `direct.open {nets}` nach einem Port, einmal
   sobald der Tunnel steht, dann auf den Schritten, höchstens dreimal in denselben Netzen. `OwnNets` nennt nur WLAN, Kabel und den eigenen Hotspot. Gewählt werden nur Adressen
@@ -141,13 +160,20 @@ Tunnel, er kommt nicht dazu). Die Statuszeile sagt „Connected to <PC> directly
   Gerät. Gibt der Treffpunkt nur einen kleinen Tunnel, geht die Frage vor der Seite hinaus, die für Antwort, Wählen und Handshake zusammen höchstens 5 s wartet;
   so lange öffnet die Schleife kein weiteres Gerät. Ist davon weniger als 1 s übrig, nimmt die Seite erst den Tunnel, und der Port wird danach mit voller Zeit gewählt.
 - **Lebenszeichen:** URLSession beantwortet die Pings des PCs selbst und zeigt sie der App nicht; `DirectPipe.checkAlive()` pingt deshalb nach 25 s Stille (Pong zählt als Rahmen),
-  `probe()` beendet den Socket, wenn binnen 2 s gar kein Rahmen kommt. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
+  `probe()` beendet den Socket erst, wenn binnen 5 s gar kein Rahmen kommt; nach 2 s Stille wird nur schon ein neuer Weg vorbereitet, damit ein PC, der gerade viel tut, seinen Kanal behält.
+  Kam die Prüfung selbst zu spät (iOS hatte die App angehalten), fragt sie noch einmal. Dazu schickt das Gerät alle 15 s einen Beat, wenn sonst nichts ging (die Seite sieht ihn).
+  Endet ein Kanal oder die Leitung zum Treffpunkt, steht im Log, wie lange er stand und warum er endete (`Ended`: ohne Adresse, Namen und Schlüssel).
 - **Woher die Adressen kommen:** aus der Zusage der Kopplung (die Geräte der Firma mit ihren Adressen) und aus der Antwort auf `phoneUse.attach` (bei jedem Link, wie Android;
   der frühere eigene `phone.pcs`-Strom mit dem Token ist weg). Neue Adressen des Seiten-PCs probiert das nächste `check()`.
 - **Berechtigung (Local Network):** der lokale Netzwerkzugriff braucht unter iOS die Freigabe der Person: `NSLocalNetworkUsageDescription` steht in `project.yml` (der Text sagt, dass die
   App ohne sie weiter über den Treffpunkt geht). `NSBonjourServices` ist nicht nötig – die App sucht nichts im Netz, sie wählt nur die von den Geräten genannten Adressen. Bis die Person
-  zustimmt (oder wenn sie ablehnt), scheitert der Direktversuch (höchstens 1,5 s) und der Tunnel springt ein. **Nur auf einem Gerät zu prüfen.**
-- **Nicht wie Android:** der Direktweg setzt wie dort den Treffpunkt voraus (Präsenz kommt von dort): ein reines LAN ohne Internet reicht nicht.
+  zustimmt (oder wenn sie ablehnt), scheitert der Direktversuch (höchstens 1,5 s) und der Tunnel springt ein.
+  *Nie gefragt:* iOS fragt beim ersten Direktversuch in der offenen App, nie im Hintergrund, und darf diesen Versuch gleich ablehnen. Nach der Antwort wird die App wieder aktiv, damit läuft
+  `check()` und der nächste Direktversuch sofort. *Abgelehnt:* iOS fragt nicht noch einmal; die App erfährt es nicht (es gibt dafür keine Abfrage) und bleibt auf dem Tunnel. Ist auch der
+  Treffpunkt aus, bleibt sie ohne Verbindung und nennt den Grund nicht. Ändern lässt es sich in den Einstellungen unter Datenschutz & Sicherheit › Lokales Netzwerk; zurück in der App
+  prüft `check()` neu. Quelle: Apples TN3179. Der Simulator kennt diese Freigabe nicht: **nur auf einem Gerät zu prüfen.**
+- **Ohne Treffpunkt geprüft:** `LanFirstTests` (Treffpunkt aus, stumm, ohne den PC in seiner Liste, zwei PCs), dazu `RealPcInteropTests` und der Simulator-Lauf gegen einen echten PC,
+  dessen Treffpunkt mitten im Lauf ausgeht: eine Nachricht hin und zurück in der offenen App und nach einem Kaltstart. Die erste Kopplung braucht den Treffpunkt weiterhin.
 
 ## Wecken eines geschlossenen PCs (aus `relay/Wake.java`)
 
@@ -214,9 +240,10 @@ Das Gegenstück zur Android-Blase („<Agent> is using this phone“, Pause, ✕
 - **Steuerzentrale** (iOS 18, `ControlWidget`): „Autark öffnen“, „Screenshot senden“ (öffnet die App und gibt den neuesten Screenshot als Aufgabe) und „Diktat“.
 - **Sperrbildschirm-Widgets**: rund öffnet es die App, breit hat es die Knöpfe „Shot“ und „Diktat“.
 - **Share-Extension** `AutarkShare` für Bilder, Text und Links: Chat wählen, eine Zeile dazu, „Send“. Sie legt den Beitrag in die App Group `group.com.teydralab.autark` (`ShareInbox`), und die App sendet ihn, sobald ihr Link steht.
-- **Diktat (nur außerhalb des Store-Builds)**: Die App nimmt als 16-kHz-WAV auf und legt es unter einer festen `clientId` in die `ShareInbox`. Der gekoppelte Rechner transkribiert es entsprechend seiner Einstellung; ohne Transkript kann die Aufnahme als Aufgabenanhang mitgehen. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe.
-- **iPhone-Store-Build (`APP_STORE`)**: Kein Autark-Diktat (auch nicht über Kurzbefehl, Steuerelement, Eingabefeld oder Feedback) und keine Autark-Sprachgespräche. Die Webansicht erteilt keine Mikrofonfreigabe. Die App reicht weder Transkriptionsaufrufe der Seite noch Audio-Uploads des iPhones weiter. Bereits wartende Audio-Posts werden nicht übertragen und blockieren neue Text- oder Foto-Posts nicht. Texteingabe, schriftliches Feedback, QR-Scanner und Fotos bleiben. Desktop, Android, die separate Web-App und die Systemtastatur bleiben davon unberührt.
-- **Links**: `autark://open`, `autark://chat/<id>`, `autark://dictate`, `autark://shot` (fragt vor dem Senden nach: jede App und jede Webseite kann den Link öffnen).
+- **Diktat (nur außerhalb des Store-Builds)**: Die App nimmt als 16-kHz-WAV auf und legt es unter einer festen `clientId` in die `ShareInbox`. Der gekoppelte Rechner transkribiert es entsprechend seiner Einstellung; ohne Transkript kann die Aufnahme als Aufgabenanhang mitgehen. Ein Wiederholen nach verlorener Antwort ergibt keine zweite Aufgabe. Eine nicht gesendete Aufnahme bleibt auf dem Handy (`KeptDictations`) und wird beim nächsten Öffnen angeboten; sie geht erst mit „Senden“ oder „Discard“.
+- **„Hey Autark“ (iOS 18, auch im Store-Build)**: Die Aktion „Talk to Autark“ (`TalkIntent`) nimmt auf, ohne die App zu öffnen, zeigt dabei eine Live Activity mit „Fertig“ und „Verwerfen“ und endet bei Stille. Lässt iOS keine Live Activity zu (Autark ist geschlossen), steht stattdessen eine Mitteilung da; Töne sagen in jedem Fall Anfang und Ende an. Gibt iOS das Mikrofon nicht frei (auf echten iPhones oft, solange die App noch im Hintergrund liegt, einmal schon 21 Sekunden nach dem Verlassen), gibt es zwei Wege ohne Tippen: Entsperrt holt die Aktion ab iOS 26 Autark ohne Rückfrage nach vorn und nimmt dort auf; gesperrt, auf älterem iOS oder wenn das misslingt, fragt Siri „Was soll Autark tun?“, und Autark bekommt die Antwort als Text (in Siris Sprache, ohne Aufnahme). Leer oder abgebrochen geht nichts hinaus. Meldet Siri einen Fehler, bietet Autark „Zum Sprechen tippen“ an. Bleibt die Frage ohne Fehlermeldung aus, kann man es erneut versuchen. Eine verspätete Antwort auf die erste Frage wird dann verworfen. Der Versuch in der Anleitung geht nie diese Wege. Den Ruf selbst erkennt iOS über **Stimmkurzbefehle** (Einstellungen › Bedienungshilfen), eine App bekommt kein Dauerhören; die Anleitung steht in der App unter Einstellungen › Allgemein › „Hey Autark“ (`TalkGuide`), auch mit dem Umweg über einen eigenen Kurzbefehl, falls iOS die Aktion dort nicht auflistet. Ob der Ruf bei gesperrtem iPhone gehört wird, ist nicht gezeigt. Die Aufnahme oder Siris Text liegt in einem eigenen Ordner (`VoiceInbox`) und geht nur von dort hinaus: entsperrt sofort, bei einer von iOS gemeldeten Sperre (nicht ohne Code oder unmittelbar nach dem Sperren) beim nächsten Öffnen von Autark, außer der Schalter „Auch gesperrt senden“ ist ein (am Anfang aus, `sendsWhileLockedDefault`). Ohne Zustimmung zum aktuellen KI-Datentext (`AiConsent`, Fassung 2) wird nichts aufgenommen.
+- **iPhone-Store-Build (`APP_STORE`)**: Außer „Hey Autark“ keine Sprache: Kein Autark-Diktat (auch nicht über Kurzbefehl, Steuerelement, Eingabefeld oder Feedback) und keine Autark-Sprachgespräche. Die Webansicht erteilt keine Mikrofonfreigabe. Die App reicht weder Transkriptionsaufrufe der Seite noch Audio-Uploads des iPhones weiter. Bereits wartende Audio-Posts werden nicht übertragen und blockieren neue Text- oder Foto-Posts nicht. Texteingabe, schriftliches Feedback, QR-Scanner und Fotos bleiben. Desktop, Android, die separate Web-App und die Systemtastatur bleiben davon unberührt.
+- **Links**: `autark://open`, `autark://chat/<id>`, `autark://dictate`, `autark://shot` (fragt vor dem Senden nach: jede App und jede Webseite kann den Link öffnen), `autark://talk` (wirkt nur kurz nach dem eigenen Angebot „Zum Sprechen tippen“).
 
 **Ziele.** `AutarkWidgets` (Widget-Erweiterung, **iOS 18**: eine WidgetBundle mit `#available` stürzt unter iOS 17 ab, Apple-Forum 759670/762688) und `AutarkShare` (Share-Extension, iOS 17) liegen in `Autark.app/PlugIns`. Unter iOS 17 läuft die App ohne Live Activity, Widgets und Steuerelemente.
 
@@ -324,9 +351,9 @@ Seit 02.12.2026 (identity-sync §6 Antwort 4) hat kein Handy einen WebRTC-Weg me
   Link selbst (gepinnter Handshake, AES-GCM). Der Treffpunkt ist `wss://` mit den normalen Zertifikatsprüfungen. Ob ATS `ws://` zu einer LAN-/Tailnet-IP
   ohne weitere Ausnahme zulässt, ist **am Gerät zu bestätigen** (scheitert es, springt der Tunnel ein).
 - **Local Network:** `NSLocalNetworkUsageDescription` (Text in `project.yml`); kein Bonjour, also kein `NSBonjourServices`. Verweigert die Person den Zugriff
-  oder hat sie noch nicht geantwortet, scheitert der Direktversuch binnen 1,5 s und der Tunnel dient (`Route.open`).
+  oder hat sie noch nicht geantwortet, scheitert der Direktversuch binnen 1,5 s und der Tunnel dient (`Route.open`; was die Person dann sieht, steht oben beim Direktweg unter Berechtigung).
 - **Hintergrund:** iOS beendet die Sockets im Hintergrund. Die App versucht nichts, um wach zu bleiben (kein `UIBackgroundModes`, keine Keep-alive-Tricks):
-  bei `scenePhase == .active` und bei jedem Netzwechsel (`NWPathMonitor`) prüft `check()` den Treffpunkt binnen 2 s und verbindet sofort neu; eine Kopplung
+  bei `scenePhase == .active` und bei jedem Netzwechsel (`NWPathMonitor`) prüft `check()` die Leitungen und verbindet sofort neu; eine Kopplung
   im Warten meldet sich neu an (`Pairing.resumed()`). Push bleibt **nur vorbereitet** (APNs, `AutarkPushEnabled: false`, siehe „Benachrichtigungen“).
 - **Keychain:** die Firmenliste mit Geräteschlüssel, Firmenzertifikat und dem privaten Firmenschlüssel liegt im Keychain mit
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`KeychainStore`; kein iCloud-Abgleich, kein Backup auf ein anderes Gerät). Kein Token mehr.
@@ -353,7 +380,7 @@ Stand 02.12.2026 (WSL, Ubuntu 24.04, Swift 6.4.3): `swift build` ohne Fehler (nu
 `Tools/link-pc.mjs` startet den echten Treffpunkt (`services/remote-relay`) und eine echte Headless-Runtime aus `apps/desktop` (`app/runtime-cli.mjs` mit der
 Fake-Engine; vorher `node scripts/build.mjs --only cli,ui`), genau wie `test/e2e/hosted-iphone.test.mjs` für die iPhone-Web-App: sie nennt die My ID der Person,
 nimmt die Anfrage des Handys an wie eine Person (`remote.decide`) und protokolliert, was die Runtime sieht. `RealPcInteropTests` (übersprungen ohne
-`AUTARK_REAL_RELAY`, `AUTARK_REAL_CODE`, `AUTARK_REAL_LOG`) koppelt den Swift-Kern per Code, vergleicht die 4 Ziffern, prüft die Zusage (Company ID der Runtime),
+`AUTARK_REAL_RELAY`, `AUTARK_REAL_CODE`, `AUTARK_REAL_LOG`) koppelt den Swift-Kern per Code, tippt die 4 Ziffern des PCs, prüft die Zusage (Company ID der Runtime),
 verbindet über einen echten Tunnel und den echten `PhoneBridge` (Link-Protokoll 3, die Zeile des Handys im Hello), meldet sich mit `phoneUse.attach` an und
 ruft über den Link `chats.list` und `messages.send` auf (die Nachricht steht danach im Chat der Runtime); ein Aufruf der Seite (`{id:1, method:'chats.list'}`)
 geht über denselben Kanal. Unter Linux hat URLSession keinen WebSocket (libcurl ohne WS): der Test nutzt `RawWebSocket.swift` (nur Tests).
@@ -372,7 +399,7 @@ Belegt (Linux):
   Rahmensatz** (die Rahmen des Handys versiegelt = die Bytes des Desktops, die des PCs öffnen sich zu seinem JSON), Treffpunkt-Versiegelung.
 - RFC-Vektoren (8032, 7748, 5869).
 - Ein ganzer Weg **im Prozess** gegen Gegenstellen, die aus den Desktop-Quellen nachgebaut sind: Treffpunkt Protokoll 2 (Zertifikat im Hello, Geräte der Firma
-  sichtbar, Suche nach Code), PC-Seite der Kopplung v2 und des Rahmensatzes. Darüber: Kopplung per Company ID und My ID, Annehmen/Ablehnen/Abbrechen, Warten
+  sichtbar, Suche nach Code), PC-Seite der Kopplung v2 und des Rahmensatzes. Darüber: Kopplung per Link, Company ID und My ID, zwei Firmen mit derselben Company ID, Annehmen/Ablehnen/Abbrechen, Warten
   über einen verlorenen Socket, falsches Gerät/Zertifikat/Zusage abgewiesen, Verbinden, Rahmen der Seite und der App, Wiederverbinden nach Treffpunkt- und
   Geräteausfall, Probe bei toter Leitung, Wechsel bei `refused`, Rückfall auf ein ungepinntes Gerät der Firma, Gerät unter Protokoll 3, Nachholen des
   Zertifikats, Direktweg (zuerst, Rückfall, Hochstufen ohne dass die Seite etwas hört, Adressen aus `phoneUse.attach`), der lokale Eingang mit echten
@@ -389,8 +416,8 @@ Belegt (Linux):
 - **Direktweg auf einem echten iPhone:** Freigabe „Lokales Netzwerk“, ATS für `ws://` zu LAN-/Tailnet-Adressen, 1,5 s im echten WLAN, Wechsel WLAN ↔ Mobilnetz.
 - **Wecken** eines echten geschlossenen PCs; **Benachrichtigungen** am echten `UNUserNotificationCenter`, APNs.
 - Keychain auf einem signierten Build (unsigniert fällt `KeychainStore` nur bei `errSecMissingEntitlement` auf eine Datei im App-Ordner zurück).
-- Universal Links (`https://openautark.com/pair/#<Code>` öffnet die App): braucht die signierte App mit „Associated Domains“ und die Datei
-  `apple-app-site-association` auf der Website; der Rückfall `autark://pair/<Code>` steht in `Info.plist`.
+- Universal Links (`https://openautark.com/pair/#<Firmenschlüssel>#<Code>` öffnet die App): braucht die signierte App mit „Associated Domains“ und die Datei
+  `apple-app-site-association` auf der Website; der Rückfall `autark://pair/#<Firmenschlüssel>#<Code>` steht in `Info.plist`.
 - Eine Kopplung ohne Firmenausweis (von vor den Ausweisen) kann keinen Abschied unterschreiben: „Delete from this phone“ fragt dort weiter den
   PC, und endet die App vor dessen Antwort, bleibt die Firma in der Liste, bis man sie noch einmal löscht.
 
@@ -400,7 +427,7 @@ Belegt (Linux):
 2. `xcodebuild -scheme Autark -destination 'platform=iOS Simulator,name=iPhone 16' build test CODE_SIGNING_ALLOWED=NO` – die App-Schicht ist hier zum ersten
    Mal kompiliert; Fehler darin sind Tippfehler einer ungeprüften Schicht, keine Protokollfragen (der Kern ist unter Linux geprüft).
 3. Signieren (SIGNING.md: Team, App-IDs, App Group `group.com.teydralab.autark`), auf ein iPhone spielen und prüfen: QR-Code bzw. Code einer Firma eingeben,
-   die 4 Ziffern vergleichen und auf einem Gerät der Firma annehmen, die Seite lädt und zeigt Chats, eine Nachricht geht; Handy sperren und entsperren
+   den Code vom iPhone auf einem Gerät der Firma eintippen und dort annehmen, die Seite lädt und zeigt Chats, eine Nachricht geht; Handy sperren und entsperren
    (Neuverbindung), im WLAN „Lokales Netzwerk“ erlauben (Statuszeile „directly“), ablehnen (Tunnel), „Save to phone“, „Delete from this phone“.
 4. App-Store-Build (Release, `APP_STORE`): `Tools/archive-release.sh` und `Tools/verify-archive.sh`, dann TestFlight (`.github/workflows/testflight.yml`).
 

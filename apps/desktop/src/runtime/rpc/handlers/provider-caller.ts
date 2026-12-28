@@ -7,7 +7,8 @@
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import type { DetectionReport } from '../../../shared/model/providers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { isPersonClick, isPersonScope } from '../../security/rpc-guard.ts';
+import { asideScope } from '../../security/person-click.ts';
+import { isPersonClick, isPersonScope, notTheirClick } from '../../security/rpc-guard.ts';
 import { input, notFound, optBool, text } from '../params.ts';
 import { ownWord } from '../own-word.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -40,12 +41,12 @@ function ownOffers({ scope, services }: Caller): boolean {
   return me === undefined || theirs === undefined || me === theirs; // no number yet: this PC's own phone (devices/phones/scope.ts)
 }
 
-/** This PC's user themselves, in the window or on a phone of theirs: whose plans these are. No agent or script in any mode, no other user's phone, and not the phone app on another screen than the phone's own (an agent may be tapping there). */
+/** This PC's user themselves, in the window or on a phone of theirs: whose plans these are. No agent or script in any mode, no other user's phone, and no tap that may be an agent's (security/person-click.ts). */
 export const plansOwner = (ctx: Caller): boolean => isPersonClick(ctx.scope) && ownOffers(ctx);
 
-/** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. */
+/** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. On their phone's own screen it stays whole while an agent works there: this is read, not clicked. */
 export function offersFor(ctx: Caller, report: DetectionReport): DetectionReport {
-  if (plansOwner(ctx)) return report;
+  if (isPersonScope(ctx.scope) && !asideScope(ctx.scope) && ownOffers(ctx)) return report;
   const { notMine: _, ...rest } = report;
   return { ...rest, found: [] };
 }
@@ -63,7 +64,7 @@ export function registerPlanPcs(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     // Not personOnly: a PC another member's device wrote into the list asks here too, so no agent answers in any mode
-    if (!isPersonClick(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
+    if (!isPersonClick(ctx.scope)) throw notTheirClick(ctx.scope, 'Only the person says which PCs are theirs, in Autark\'s window or on their phone.');
     offersOnly(ctx);
     const o = input(params);
     const mine = optBool(o, 'mine');

@@ -60,12 +60,32 @@ test('RPC messages.send: a line typed by an agent into the window or the phone a
   assert.equal(typed.authorId, 'ag_sara');
   assert.equal(typed.meta.typedBy, 'ag_sara');
 
+  const chatRef = f.chats.get(chat.id)?.chatRef;
+  assert.ok(chatRef);
+  const input = { conversationId: chat.id, chatRef, body: 'Queued in the window', clientId: 'owner-replay' };
+  const paused = await window.request('messages.send', input);
+  assert.equal(paused.error?.code, 'forbidden');
+  assert.equal(paused.error?.details?.agentId, 'ag_sara');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+
   noteDriven('phone.type', { text: 'bubble test', serial: 'dev_phone' }, 'ag_sara', Date.now());
   const bubble = await phone.call<Message>('messages.send', { conversationId: chat.id, body: 'bubble test', via: 'phone' });
   assert.equal(bubble.authorKind, 'agent');
   assert.equal(bubble.authorId, 'ag_sara');
+  const fromPhone = { ...input, clientId: 'phone-replay' };
+  assert.equal((await phone.request('messages.send', fromPhone)).error?.code, 'forbidden');
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
 
-  resetDriven();
+  resetDriven(); // The first reply was lost. Even after the typing has expired, a retry is not consent.
+  const reopened = new TestClient(f.server, OWNER);
+  for (const draft of [input, fromPhone]) {
+    const replay = await reopened.request('messages.send', draft);
+    assert.equal(replay.error?.code, 'forbidden');
+    assert.equal(replay.error?.details?.agentId, 'ag_sara');
+  }
+  assert.equal(f.chats.messages(chat.id).some((m) => m.body === input.body), false);
+  const reviewed = await reopened.call<Message>('messages.send', { ...input, clientId: 'after-review' });
+  assert.equal(reviewed.authorId, HUMAN_ID);
   const own = await window.call<Message>('messages.send', { conversationId: chat.id, body: 'stop, nimm lieber den zweiten Link' });
   assert.equal(own.authorKind, 'human');
   assert.equal(own.authorId, HUMAN_ID);
@@ -89,4 +109,42 @@ test('chat.open: an agent\'s test chat is hidden from the person\'s list, anothe
   assert.equal(h.chats.get(direct)?.settings.hiddenFromList, true);
   const shown = await run('chat.open', { title: 'Research', with: ['human', 'ag_ava'] });
   assert.equal(h.chats.get(shown)?.settings.hiddenFromList, undefined);
+});
+
+test('a move preserves a typing refusal even when the number was out of date', async (t) => {
+  const f = rpcFixture();
+  t.after(() => { resetDriven(); f.cleanup(); });
+  resetDriven();
+  f.org.add(agent('ag_ava', 'Ava'));
+  const client = new TestClient(f.server, OWNER);
+  const a = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const b = f.chats.create({ title: 'Other', agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  assert.ok(a.chatRef);
+  const input = { conversationId: a.id, chatRef: a.chatRef, body: 'keep', clientId: 'approved' };
+  const accepted = await client.call<Message>('messages.send', input);
+  noteDriven('computer.type', { text: 'x' }, 'ag_ava', Date.now());
+  const held = { ...input, clientId: 'not-approved' };
+  assert.ok((await client.request('messages.send', { ...held, conversationId: b.id })).error);
+  const collided = { ...held, clientId: accepted.id, conversationId: b.id, chatRef: b.chatRef };
+  assert.equal((await client.request('messages.send', collided)).error?.code, 'forbidden');
+  resetDriven();
+  assert.equal((await client.request('messages.send', held)).error?.code, 'forbidden');
+});
+
+test('a lost reply can settle while another author is typing, without sending again', async (t) => {
+  const f = rpcFixture();
+  t.after(() => { resetDriven(); f.cleanup(); });
+  resetDriven();
+  f.org.add(agent('ag_ava', 'Ava'));
+  const client = new TestClient(f.server, OWNER);
+  const a = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const input = { conversationId: a.id, chatRef: a.chatRef, body: 'keep', clientId: 'approved' };
+  const accepted = await client.call<Message>('messages.send', input);
+  noteDriven('computer.type', { text: 'x' }, 'ag_ava', Date.now());
+  const b = f.chats.create({ title: 'New', agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  assert.equal((await client.request('messages.send', { ...input, conversationId: b.id })).error?.code, 'unavailable', 'refresh the address even during typing');
+  const retry = await client.call<Message>('messages.send', { ...input, body: 'changed on retry' });
+  assert.equal(retry.id, accepted.id);
+  assert.equal(retry.body, 'keep');
+  assert.equal(f.chats.messages(a.id).filter((line) => line.body === 'keep').length, 1);
 });

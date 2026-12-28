@@ -13,11 +13,13 @@
 // Never: imports electron values, keeps a blob open after its job, keeps a window without a job
 // longer than the idle time.
 
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS } from '../shared/api/host-bridge.ts';
 import type { DecodedAudio, Keyframes, NormalizedImage } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
-import { audioRequest } from './media-audio.ts';
+import { CLIP_LIMITS, type VideoPreview } from '../shared/model/video-preview.ts';
+import { audioRequest, type AudioRequest } from './media-audio.ts';
+import type { MediaPreview } from './media-preview.ts';
 import { HiddenJobs, fileSize, type HiddenJobsDeps } from './hidden-jobs.ts';
 import { ANALYZER_ORIGIN, newJob, serveJob } from './media-analyzer-routes.ts';
 import type { Job, JobResult, JobTask } from './media-analyzer-routes.ts';
@@ -69,14 +71,34 @@ export class MediaAnalyzer {
     });
   }
 
-  /** Up to 12 keyframes of a stored video, queued behind a running job. Throws bad_request, conflict, not_found, timeout, unavailable. */
-  analyze(input: { fileId?: unknown; mime?: unknown; frames?: unknown }): Promise<Keyframes> {
+  /** Up to 12 keyframes of a stored video or of one part of it, queued behind a running job. Throws bad_request, conflict, not_found, timeout, unavailable. */
+  analyze(input: Parameters<typeof keyframeRequest>[0]): Promise<Keyframes> {
     return this.enqueue(() => ({ kind: 'keyframes', request: keyframeRequest(input) })) as Promise<Keyframes>;
   }
 
   /** B-058 G6: a stored recording's or video's sound from startMs for at most maxMs as 16 kHz mono PCM16. Same errors. */
-  audio(input: { fileId?: unknown; mime?: unknown; startMs?: unknown; maxMs?: unknown }): Promise<DecodedAudio> {
-    return this.enqueue(() => ({ kind: 'audio', request: audioRequest(input) })) as Promise<DecodedAudio>;
+  async audio(input: Parameters<typeof audioRequest>[0], preview?: Pick<MediaPreview, 'preview'>): Promise<DecodedAudio> {
+    const request = audioRequest(input);
+    if (!request.clip) return this.decode(request);
+    if (!preview || this.jobs.disposed) throw new WorkforceError('unavailable', 'Video clips are not available.');
+    // Stay off the analyzer queue while the preview window seeks and trims. Only main supplies the temp path.
+    const { fileId, mime, startMs, maxMs } = request;
+    const endMs = startMs + maxMs;
+    const cut = await preview.preview({ fileId, mime, clip: { startMs, endMs } });
+    try {
+      if (cut.clip?.startMs !== startMs || cut.clip.endMs !== endMs ||
+          !(cut.durationMs > 0 && cut.durationMs <= maxMs) || !(cut.size > 0 && cut.size <= CLIP_LIMITS.bytes)) {
+        throw new WorkforceError('unavailable', 'The video clip did not match the requested piece.');
+      }
+      const audio = await this.decode({ fileId, mime: cut.mime, startMs: 0, maxMs: cut.durationMs }, cut);
+      return { ...audio, startMs, durationMs: startMs + cut.durationMs, partial: true };
+    } finally {
+      await rm(cut.file, { force: true }).catch(() => undefined); // the preview maker sweeps leftovers
+    }
+  }
+
+  private decode(request: AudioRequest, cut?: VideoPreview): Promise<DecodedAudio> {
+    return this.enqueue(() => ({ kind: 'audio', request }), cut) as Promise<DecodedAudio>;
   }
 
   /** B-058 G10: a stored image (or a region of it) as JPEG/PNG ≤ maxPx. Same errors; HEIC/HEIF is unavailable. */
@@ -95,22 +117,23 @@ export class MediaAnalyzer {
     this.job?.finish(new WorkforceError('unavailable', 'The app is closing.'));
   }
 
-  private enqueue(check: () => JobTask): Promise<JobResult> {
+  private enqueue(check: () => JobTask, cut?: VideoPreview): Promise<JobResult> {
     let task: JobTask;
     try { task = check(); } catch (error) { return Promise.reject(error); }
     if (this.jobs.disposed) return Promise.reject(new WorkforceError('unavailable', 'The app is closing.'));
     const rules = TASKS[task.kind];
     if (this.queued[task.kind] > rules.waiting) return Promise.reject(new WorkforceError('conflict', rules.busy));
     this.queued[task.kind]++;
-    return this.jobs.enqueue(() => this.runOne(task));
+    return this.jobs.enqueue(() => this.runOne(task, cut));
   }
 
-  private async runOne(task: JobTask): Promise<JobResult> {
+  private async runOne(task: JobTask, cut?: VideoPreview): Promise<JobResult> {
     const rules = TASKS[task.kind];
     try {
-      const file = blobPath(this.deps.blobsDir, task.request.fileId);
+      const file = cut ? cut.file : blobPath(this.deps.blobsDir, task.request.fileId);
       const size = await fileSize(file);
       if (size === null) throw new WorkforceError('not_found', rules.missing);
+      if (cut && size !== cut.size) throw new WorkforceError('unavailable', 'The video clip changed before decoding.');
       const job = newJob(this.nextJob++, task, file, size, await this.mimeOf(task, file, size));
       this.job = job;
       const ms = this.deps.timeoutMs ?? rules.jobMs;

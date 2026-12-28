@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { servePeer } from '../../../src/runtime/calls/call-peer.ts';
+import { servePeer, takesPart } from '../../../src/runtime/calls/call-peer.ts';
 import { deviceNote, recordingNote } from '../../../src/runtime/calls/call-row.ts';
 import { callRecord, type CallJoin } from '../../../src/shared/model/call.ts';
 import { record } from './sync-net.ts';
@@ -252,6 +252,23 @@ test('live runs go to another CEO\'s PC only for chats its person reads, tab pos
   assert.deepEqual(d.calls.map((call) => call.to), ['stan_two']);
 });
 
+test('another CEO\'s own chat with an agent that runs here is theirs: its work, its Stop, its calls – and the first CEO\'s own chat stays his', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const d = liveDesk();
+  const hers = d.chats.create({ agentIds: ['ag_tom'], createdBy: 'human', title: '' });
+  const mark = (owner: string) => d.db.run(`UPDATE conversations SET settings = json_set(settings, '$.ownOf', ?) WHERE id = ?`, [owner, hers.id]);
+  d.run('run_hers', hers.id);
+  mark('human');
+  assert.equal(takesPart(d.services, hers.id, 'lena_pc'), false, 'the row says only "human": without her name it is his');
+  await assert.rejects(d.live.cancel({ runId: 'run_hers' }, 'lena_pc'), code('forbidden'));
+  mark('per_lena');
+  assert.equal(takesPart(d.services, hers.id, 'lena_pc'), true);
+  await d.live.cancel({ runId: 'run_hers' }, 'lena_pc');
+  d.now(working('run_hers', [hers.id, d.direct.id]), working('run_direct', [d.direct.id]));
+  t.mock.timers.tick(1);
+  assert.deepEqual(d.told('lena_pc'), [{ runs: [working('run_hers', [hers.id])] }]);
+});
+
 test('another CEO\'s PC never hears of work in a chat its person cannot read: no start, step, end or sign of life', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   for (const look of [true, false, undefined]) { // somebody looks there, nobody does, an older version that never asks
@@ -296,7 +313,7 @@ test('an agent\'s hand-over goes to the PC it runs on now, and nothing of it is 
       return answer;
     };
     for (const other of others) assert.deepEqual(await ask(other), { ok: false }, `${other} asks for an agent on ${home}`);
-    assert.deepEqual(await ask(home), { ok: true, notes: ['A block was not posted.'] }, home);
+    assert.deepEqual(await ask(home), { ok: true, reads: [], notes: ['A block was not posted.'] }, home);
   }
 });
 
@@ -307,7 +324,7 @@ test('a hand-over asked for before the row is here waits for the row that names 
   saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
   const early = serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two');
   moved('stan_two');
-  assert.deepEqual(await early, { ok: true, notes: ['A block was not posted.'] });
+  assert.deepEqual(await early, { ok: true, reads: [], notes: ['A block was not posted.'] });
 });
 
 test('a hand-over the asker no longer waits for uses nothing up: the next one brings it', async (t) => {
@@ -332,7 +349,7 @@ test('a hand-over the asker no longer waits for uses nothing up: the next one br
   d.services.devices.online = () => false;
   assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: false });
   d.services.devices.online = () => true;
-  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: true, notes: ['A block was not posted.'] });
+  assert.deepEqual(await serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two'), { ok: true, reads: [], notes: ['A block was not posted.'] });
 });
 
 test('a security request is answered only from the person\'s own PCs, and one of another CEO stays with them', async () => {

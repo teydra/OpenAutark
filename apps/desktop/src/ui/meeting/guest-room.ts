@@ -12,7 +12,7 @@ import type { MediaRelay } from '../../shared/model/media-relay.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
 import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
-import type { PeerMedia } from '../chat/call/people-media.ts';
+import { handheld, type PeerMedia } from '../chat/call/people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from '../chat/call/speaking.ts';
 import { cleanGuestName, guestInvitation, joinAsGuest, type GuestGone, type GuestPerson, type GuestSession } from './guest-link.ts';
 import { meetingScene, shareKey, trackShares, type MeetingScene, type Picture } from './meeting-model.ts';
@@ -29,6 +29,10 @@ export interface GuestMedia {
   /** `relays`: the media relay's servers, for somebody there is no direct way to. */
   peer(relays: readonly MediaRelay[]): PeerLike;
   videoCodecs(): unknown[];
+  /** This device sends and takes a camera in 720p (not a phone). */
+  readonly large: boolean;
+  readonly adjustable: boolean;
+  setVolume(percent: number): void;
   /** Plays what `key` sends (null: stops). */
   play(key: string, stream: MediaStream | null): void;
   meter(stream: MediaStream): (() => number) | null;
@@ -48,6 +52,8 @@ export interface GuestState {
   legacy: boolean;
   /** Before Join the guest's choice; from then on false only while the microphone is open or Join itself asks for it. */
   muted: boolean;
+  /** What I hear, 0 (speaker off) to 100. Only for this tab, including a rejoin. */
+  volume: number;
   /** The one picture this guest shows or will show: a page sends camera or screen, as the app does. */
   picture?: { kind: CallShareKind; stream: MediaStream };
   people: GuestPerson[];
@@ -66,7 +72,7 @@ const LINK_PROBLEM = 'This link is not complete. Ask for a new one.';
 const NAME_PROBLEM = 'Enter your name first.';
 
 export class GuestRoom {
-  state: GuestState = { phase: 'join', legacy: false, muted: false, people: [], lines: [], speaking: new Set() };
+  state: GuestState = { phase: 'join', legacy: false, muted: false, volume: 100, people: [], lines: [], speaking: new Set() };
   private session: GuestSession | undefined;
   private audio: PeopleAudio | undefined;
   private you = '';
@@ -84,6 +90,7 @@ export class GuestRoom {
   private readonly speech = new Speaking();
   private timer: ReturnType<typeof setInterval> | undefined;
   private said = 0;
+  private lastVolume = 100;
   /** Counts the tries to come in: what an earlier one still brings no longer counts. */
   private run = 0;
   private readonly media: GuestMedia;
@@ -99,6 +106,18 @@ export class GuestRoom {
   private set(next: Partial<GuestState>): void {
     this.state = { ...this.state, ...next };
     this.changed();
+  }
+
+  get adjustable(): boolean { return this.media.adjustable; }
+
+  toggleSpeaker(): void { this.setVolume(this.state.volume ? 0 : this.lastVolume); }
+
+  setVolume(percent: number): void {
+    if (!Number.isFinite(percent)) return;
+    const volume = Math.min(100, Math.max(0, Math.round(percent)));
+    if (volume) this.lastVolume = volume;
+    this.media.setVolume(volume);
+    this.set({ volume });
   }
 
   /** Who is on the screen, by the app's own rules (meeting-model.ts). */
@@ -173,12 +192,14 @@ export class GuestRoom {
       relayed: () => this.relays.length > 0,
       state: (id, state) => {
         if (!state || state === 'connected') this.links.delete(id); else this.links.set(id, state);
+        this.count();
         this.changed();
       },
       mic: () => Promise.resolve(voice),
       play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
       media: (id, media) => this.received(id, media),
       videoCodecs: () => this.media.videoCodecs(),
+      large: this.media.large,
       send: (to, data) => Promise.resolve(this.session?.signal(to, data) ?? false),
     });
     this.audio = audio;
@@ -194,6 +215,13 @@ export class GuestRoom {
   /** `late`: the relay came after the first connections began, so they are offered again with it. */
   private follow(late = false): void {
     this.audio?.update(this.you, this.state.people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })), late);
+    this.count();
+  }
+
+  /** One device at the other end gets this camera large (people-audio.ts); one that cannot be reached is sent nothing and does not count. */
+  private count(): void {
+    const ends = this.state.people.filter((person) => person.media && person.id !== this.you && this.links.get(person.id) !== 'failed');
+    this.audio?.setAlone(this.media.large && ends.length === 1);
   }
 
   /** Another login than before, too: the PC that relayed is gone, and whoever has no connection now gets one over the next. */
@@ -310,9 +338,24 @@ export class GuestRoom {
   }
 }
 
-/** The browser's own devices. Made inside a click, so the browser lets it play sound. */
+/** Some phones leave the level to the hardware buttons. Mute works independently of it. */
+function canSetVolume(): boolean {
+  try {
+    const probe = new Audio();
+    probe.volume = 0.5;
+    return probe.volume === 0.5;
+  } catch { return false; }
+}
+
+/** The browser's own devices. The first click that needs sound opens the audio context. */
 export function browserMedia(): GuestMedia {
   const players = new Map<string, HTMLAudioElement>();
+  const adjustable = canSetVolume();
+  let volume = 100;
+  const apply = (player: HTMLAudioElement) => {
+    if (adjustable && volume) player.volume = volume / 100;
+    player.muted = !volume;
+  };
   let context: AudioContext | undefined;
   let out: MediaStreamAudioDestinationNode | undefined;
   let mic: MediaStream | undefined;
@@ -338,10 +381,21 @@ export function browserMedia(): GuestMedia {
     openScreen: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
     peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
+    large: !handheld(),
+    adjustable,
+    setVolume(percent) {
+      volume = percent;
+      for (const player of players.values()) {
+        apply(player);
+        // A tap can also resume sound the browser blocked when the stream arrived.
+        if (volume && player.paused) void player.play().catch(() => undefined);
+      }
+    },
     play(key, stream) {
       const player = players.get(key) ?? (stream ? new Audio() : undefined);
       if (!player) return;
       players.set(key, player);
+      if (stream) apply(player);
       player.autoplay = true;
       if (player.srcObject !== stream) player.srcObject = stream;
       if (stream) void player.play().catch(() => undefined); else players.delete(key);

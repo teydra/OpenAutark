@@ -9,7 +9,7 @@ import path from 'node:path';
 import { companyOwnership, sqliteCode } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { nextCompanyId, REMOVED_FILE, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
-import { validRemoteId } from '../../shared/model/remote.ts';
+import { isPairText } from '../../shared/company/index.ts';
 import { otherCompanies } from '../accounts/company-homes.ts';
 import { companyFolder, loginsFolder } from './companies.ts';
 import { hasOwners, joinUsers, seenIn, type Seen } from './home-owners.ts';
@@ -60,7 +60,7 @@ const NO_CHOICE = 'Choose a profile on this PC.';
 const BUSY = 5;
 
 type Owner = Pick<Bound, 'id' | 'storeId'>;
-type Start = Pick<Bound, 'company' | 'start' | 'code'>;
+type Start = Pick<Bound, 'company' | 'start' | 'code'> & { reserve?(stage: string): void };
 /** `from`: the company the picker showed that person under. */
 interface Picked { from: App; person: Bound; shown: LocalProfile }
 
@@ -159,6 +159,11 @@ function destination(app: App, input: ProfileCompanyInput) {
   return { dir, company };
 }
 
+/** A follow never publishes the binding without its reservation, even when the owner record is unavailable. */
+export function reserveFollow(app: App, own: CompanyEntry, reserve: (stage: string) => void): string {
+  return createForPicked(app, chosen(app, [own], own.profile!.id), { start: 'join', reserve });
+}
+
 /** Reserve a new folder and choose the plan home before the new runtime starts. A name alone is a new user, registered as
  * such where this PC tells its users apart; with `own` it is the name of the user who is here – if nobody knows it yet, the
  * new company has no card, like one that main opens, and asks for it when it is set up. */
@@ -228,7 +233,7 @@ function createForPicked(app: App, picked: Picked, start: Start): string {
   // A broken record must not keep anybody from making a company; without it no window can give one away either.
   const { person: { id, storeId }, shown } = picked;
   keepCard(dir, shown);
-  return place(dir, { id, storeId }, start);
+  return start.reserve ? ready(publish(dir, { id, storeId }, start)) : place(dir, { id, storeId }, start);
 }
 
 /** Bound here, so chosen: no start judges it by its name. */
@@ -244,12 +249,17 @@ function place(dir: string, person: Owner, { company, start, code }: Start): str
 interface Published { id: string; handed: boolean }
 
 /** Prepare the complete binding outside the list. Only its final rename makes the new company visible. */
-function publish(dir: string, person: Owner, { company, start, code }: Start, id = nextCompanyId(readdirSync(dir))): Published {
+function publish(dir: string, person: Owner, { company, start, code, reserve }: Start, id = nextCompanyId(readdirSync(dir))): Published {
   const folder = path.join(dir, id);
   using lease = companyOwnership(folder, 'exclusive');
   const stage = mkdtempSync(path.join(dir, '.new-'));
   try {
     bind(stage, { ...person, company, start });
+    if (reserve) {
+      reserve(stage);
+      renameRetrying(stage, folder);
+      return { id, handed: true };
+    }
     mkdirSync(folder, { mode: 0o700 });
     try {
       renameRetrying(bindingFile(stage), bindingFile(folder));
@@ -287,7 +297,7 @@ export function createForLocalUser(app: App, input: { profileId: string; company
  * not membership: the new window must still ask and be accepted. */
 export function joinForLocalUser(app: App, input: { profileId: string; start: 'join'; code: string }): string {
   if (!input || typeof input.profileId !== 'string' || !input.profileId || input.start !== 'join'
-    || typeof input.code !== 'string' || !validRemoteId(input.code)
+    || !isPairText(input.code)
     || Object.keys(input).some((key) => key !== 'profileId' && key !== 'start' && key !== 'code')) {
     throw new WorkforceError('bad_request', 'Choose a profile and enter a code.');
   }

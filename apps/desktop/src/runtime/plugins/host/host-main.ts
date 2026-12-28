@@ -10,7 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import { createAutark, Registered, type Asked, type Autark, type Turn } from './api.ts';
-import { failsAlways, placeIn, problemOf } from './problem.ts';
+import { failsAlways, isSaid, placeIn, problemOf } from './problem.ts';
 import { isRecord, Lines, MAX_LINE, parseLine, problemLine, TURN_MS, type FromHost, type Problem, type ToHost } from './protocol.ts';
 
 /** Calls into Autark under way at once; the others wait here (the interface refuses more than 64). */
@@ -73,7 +73,7 @@ function tell(): void {
 
 async function load(begin: Start): Promise<void> {
   use();
-  const autark = createAutark({ id: begin.id, dir: begin.dir, call, log: note, changed }, own);
+  const autark = createAutark({ id: begin.id, dir: begin.dir, data: begin.data, settings: begin.settings, call, log: note, changed }, own);
   const done = (): void => { if (!ready && !ending) { ready = true; use(); tell(); } };
   try {
     const module = await import(pathToFileURL(path.join(begin.dir, begin.file)).href) as { default?: unknown };
@@ -163,8 +163,8 @@ async function answer(ask: Ask): Promise<void> {
     sendText(json);
   } catch (error) {
     const problem = problemOf(error, start!.dir);
-    if (!abort.signal.aborted) note(`${ask.name}: ${problemLine(problem)}`);
-    send({ plugin: 'answer', n: ask.n, problem });
+    if (!abort.signal.aborted) note(`${ask.name}: ${problemLine(problem)}`); // the log has the place of both kinds
+    send({ plugin: 'answer', n: ask.n, problem: isSaid(error) ? { message: problem.message } : problem });
   } finally {
     asks.delete(ask.n);
     use();

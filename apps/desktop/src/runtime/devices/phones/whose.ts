@@ -3,7 +3,7 @@
 // notifications (pwa/push.ts, pwa/held.ts) go by, so no way in or out has a rule of its own.
 // - '' – this device's own user's: the same user number, on whichever of their devices the row was made;
 // - a person's id – another user's, also another CEO's (docs/ARCHITECTURE.md "Co-CEO"): their own rights, never this user's;
-// - undefined – nobody's here: a removed device or user, any other user's on a member's device, and on another CEO's device
+// - undefined – nobody's here: a removed or held device, a removed user, any other user's on a member's device, and on another CEO's device
 //   the company's first CEO, whose record id (`human`) names this device's own user there. A company with several CEOs
 //   also takes a row that does not say whose it is for nobody's; with one CEO such a row is theirs, as before.
 // Owns: that answer. Never: rights (scope.ts), writes, or how a row is stored (relationOf).
@@ -23,7 +23,7 @@ export function personOf(deps: WhoseDeps, deviceId: string): string | undefined 
   const entry = numbers && (row.key ? numbers.deviceByKey(row.key) : numbers.deviceByRef(deviceId));
   const self = numbers?.self();
   if (numbers && entry && self) {
-    if (entry.removedAt !== undefined) return undefined;
+    if (entry.removedAt !== undefined || numbers.held?.(entry)) return undefined;
     if (row.user === undefined && severalCeos(numbers)) return undefined;
     const user = numbers.user(entry.user);
     if (!user || user.status === 'removed' || user.kind !== 'human') return undefined;

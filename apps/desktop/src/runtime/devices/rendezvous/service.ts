@@ -1,7 +1,6 @@
 // The meeting server (settings.devices.relay; self-hosted services/remote-relay): how linked PCs that
 // cannot reach each other directly find each other, and how "Enter a code" reaches a device of a company.
-// Direct first: the mesh dials the stored addresses together with the address the server saw the
-// other PC on (its public IP and peer port – a fixed IP or a forwarded port answers there); only
+// Direct first: the mesh dials the addresses the other PC told of itself (the server names no address to dial); only
 // when none of them answers does a tunnel through the server carry the unchanged peer channel. A linked PC coming
 // online at the server is dialed by both sides (the smaller id at once, the larger one backoff step behind – or both at
 // once while the two never linked yet, P5: a device accepted elsewhere knows me before I know it; an event, no polling). Pairing requests to a device found by
@@ -23,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import type { Bus } from '../../bus.ts';
 import type { Clock, Logger } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
-import { mediaRelayLogin, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
+import { serverRelayLogin, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import type { RelayState } from '../../../shared/model/relay.ts';
 import { relayAddress } from '../../../shared/model/relay.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -31,13 +30,14 @@ import { realTimers } from '../../flow/timers.ts';
 import { MEETING_OFF, MEETING_UNREACHABLE, type Found } from '../../remote/find.ts';
 import type { SocketLike } from '../channel.ts';
 import type { DeviceIdentity } from '../identity.ts';
-import { fingerprintOf, fromB64url } from '../keys.ts';
 import type { DeviceMesh, Timers } from '../mesh.ts';
 import { DEVICE_ID } from '../pair-proof.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { relayPhone, type PhoneBridge } from './phone.ts';
 import { PcRtc, pcOffer } from './pc-rtc.ts';
 import { RelayClient, type RelayClientDeps, type RelayCompany } from './relay-client.ts';
+import type { FindBy } from './relay-shapes.ts';
+import { keyOf } from './relay-wire.ts';
 import { HeldSocket, helloKind } from './held-socket.ts';
 import { carriedIn, hearCarried, type Carried } from './carry.ts';
 import type { Tunnel } from '../../../shared/link/index.ts';
@@ -63,7 +63,7 @@ export interface MeetingDeps {
   identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'publicKey' | 'sign'>;
   mesh: Pick<DeviceMesh, 'setMeeting' | 'accept' | 'online' | 'cameOnline'>;
   /** The connect flow: what this PC answers to a sealed request (remote/service.ts). */
-  remote: { handle(body: Record<string, unknown>, from: { address?: string }): Promise<unknown>; wellKnown(): { deviceId: string; name: string; fingerprint: string }; kinds: ReadonlySet<string> };
+  remote: { handle(body: Record<string, unknown>, from: { address?: string }): Promise<unknown>; wellKnown(): { deviceId: string; fingerprint: string }; kinds: ReadonlySet<string> };
   /** settings.devices.relay (undefined/empty = off). */
   relayUrl(): string | undefined;
   /** This PC accepts connection requests (settings.devices.findable). */
@@ -146,7 +146,6 @@ export class Meeting {
   start(): void {
     const { bus, mesh } = this.deps;
     mesh.setMeeting({
-      addresses: (record) => this.relay.addresses(record.fingerprint),
       rtc: (record) => this.pcRtc?.dial(record.fingerprint), fresh: (record) => this.pcRtc?.fresh(record?.fingerprint),
       tunnel: (record) => (this.relay.online(record.fingerprint) ? this.relay.open(record.fingerprint) : undefined),
     });
@@ -195,7 +194,7 @@ export class Meeting {
 
   /** A login at the server's media relay for a call of this PC (an error: it has none, or none now). */
   async mediaRelay(): Promise<MediaRelayLogin> {
-    const login = mediaRelayLogin(await this.relay.turn());
+    const login = serverRelayLogin(await this.relay.turn(), this.deps.relayUrl() ?? '', this.deps.stun?.());
     if (!login) throw new WorkforceError('unavailable', 'The meeting server has no media relay.');
     return login;
   }
@@ -205,16 +204,16 @@ export class Meeting {
    * checks that it proves the code; names are never sent to the server). Off, or not connected before `signal` ends:
    * 'unavailable' with the reason find.ts shows (MEETING_OFF / MEETING_UNREACHABLE).
    */
-  async find(code: string, signal: AbortSignal): Promise<Found[]> {
+  async find(code: string, signal: AbortSignal, by?: FindBy): Promise<Found[]> {
     if (!(await this.connected(signal))) throw new WorkforceError('unavailable', this.relay.state().status === 'off' ? MEETING_OFF : MEETING_UNREACHABLE);
     const out: Found[] = [];
-    for (const entry of await this.relay.find(code, signal)) {
+    for (const entry of await this.relay.find(code, signal, by)) {
       if (entry.cert === undefined) continue; // a device of no company (an older one) answers no code
       this.boxes.set(entry.fp, entry.box);
       this.foundBy.set(entry.fp, code);
       const who = await this.relay.request(entry.fp, entry.box, { op: 'wellKnown' }, { timeoutMs: WHO_TIMEOUT_MS, signal }).catch(() => undefined) as Record<string, unknown> | undefined;
       if (!who || who.ok !== true || who.fingerprint !== entry.fp || typeof who.deviceId !== 'string' || !DEVICE_ID.test(who.deviceId)) continue;
-      out.push({ deviceId: who.deviceId, name: typeof who.name === 'string' ? who.name.slice(0, 60) : '', fingerprint: entry.fp, pub: entry.pub, addresses: [`${RELAY_PREFIX}${entry.fp}`], cert: entry.cert, ...(entry.as !== undefined ? { as: entry.as } : {}) });
+      out.push({ deviceId: who.deviceId, fingerprint: entry.fp, pub: entry.pub, addresses: [`${RELAY_PREFIX}${entry.fp}`], cert: entry.cert, ...(entry.as !== undefined ? { as: entry.as } : {}) });
     }
     return out;
   }
@@ -257,7 +256,7 @@ export class Meeting {
 
   private async lookup(fp: string, signal?: AbortSignal): Promise<string | undefined> {
     const code = this.foundBy.get(fp);
-    const entries = code ? await this.relay.find(code, signal).catch(() => []) : [];
+    const entries = code ? await this.relay.find(code, signal, { fp }).catch(() => []) : [];
     const box = entries.find((entry) => entry.fp === fp)?.box;
     if (box) this.boxes.set(fp, box);
     return box;
@@ -395,8 +394,8 @@ export class Meeting {
   }
 
   /**
-   * A sealed message from a device that found this one by a code (Company ID, My ID) or its key: who this PC is (id, name,
-   * fingerprint), or a connect request step. It counts under the server's source tag, and a
+   * A sealed message from a device that found this one by a code (Company ID, My ID) or its key: which PC this is (id and
+   * fingerprint; its name comes in the pairing), or a connect request step. It counts under the server's source tag, and a
    * request's device key must be the key that sent it through the server.
    */
   private async pairIn(from: string, value: unknown, source: string | undefined): Promise<unknown> {
@@ -404,8 +403,8 @@ export class Meeting {
     const refuse = (code: string, text: string) => ({ ok: false, error: { code, message: text } });
     if (!this.findable()) return refuse('forbidden', 'This PC does not accept connection requests.');
     if (message?.op === 'wellKnown') {
-      const { deviceId, name, fingerprint } = this.deps.remote.wellKnown();
-      return { ok: true, deviceId, name, fingerprint };
+      const { deviceId, fingerprint } = this.deps.remote.wellKnown();
+      return { ok: true, deviceId, fingerprint };
     }
     const body = message?.body as { kind?: unknown; device?: { pub?: unknown } } | null;
     const kind = body?.kind;
@@ -427,13 +426,6 @@ export class Meeting {
     this.lastState = text;
     try { this.deps.bus.emit('relay.updated', state); } catch (error) { this.deps.log.warn('meeting server state not sent', { error: String(error) }); }
   }
-}
-
-/** True when `pub` (base64url Ed25519) is the key with fingerprint `fp`. */
-function keyOf(pub: unknown, fp: string): boolean {
-  if (typeof pub !== 'string' || pub.length > 64) return false;
-  const raw = fromB64url(pub);
-  return raw.length === 32 && fingerprintOf(raw) === fp;
 }
 
 let shipped: { program: string; file: string } | null | undefined;

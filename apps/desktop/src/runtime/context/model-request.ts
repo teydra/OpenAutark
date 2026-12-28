@@ -20,7 +20,7 @@ import { Refused, type Kind } from '../devices/sync/kinds/kind.ts';
 import { isScriptCall } from '../engines/code-mode.ts';
 import { HUB_SERVER, toWireName } from '../engines/shared.ts';
 import { KvRepo } from '../store/kv.ts';
-import { cutText, deviceOf } from '../tools/outputs.ts';
+import { cutText, deviceOf, outputPath } from '../tools/outputs.ts';
 
 const NS = 'model_request';
 const LIMIT = 2_000_000; // leave room in a feed page for its preceding rows and JSON framing
@@ -135,7 +135,7 @@ function resultText(s: RuntimeServices, data: Record<string, unknown>): string {
       return text;
     }
     const blobs = Array.isArray(data.blobIds) ? data.blobIds as string[] : [];
-    if (blobs.length === 1 && output && typeof output === 'object' && output.content?.length === 1) { const { file, text } = stored(blobs[0]!); return cutText(text, file, deviceOf(s.numbers)); }
+    if (blobs.length === 1 && output && typeof output === 'object' && output.content?.length === 1) { const id = blobs[0]!; return cutText(stored(id).text, outputPath(s.files!, id), deviceOf(s.numbers)); }
   } catch { /* no longer stored: the journal's own copy */ }
   return kept;
 }

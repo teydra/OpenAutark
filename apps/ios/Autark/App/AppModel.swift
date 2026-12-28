@@ -1,6 +1,7 @@
 // Owns: what the app is doing – which level the person sees (connect, scanner, code, wait, page), the pairing run ("Enter a code": a
-// Company ID or My ID, identity-sync P5), the companies and their one live connection (PhoneConnection with its local entrance and the
-// page's link), what the page asks of the app (bar colours, haptics, switching, adding and forgetting a company, refusals, ```app frames)
+// Company ID or My ID, identity-sync P5; a link brings its company's key along; the phone shows the code, only with an older device and
+// nine typed digits it asks for that one's), the companies and their one live connection (PhoneConnection with its local entrance and
+// the page's link), what the page asks of the app (bar colours, haptics, switching, adding and forgetting a company, refusals, ```app frames)
 // and the lifecycle (reconnect when the app comes forward and when the network changes, a look for a newer interface and its reload),
 // the wake of a closed PC the page asks for ('wake' → 'woken', through the meeting-server link) and the notification scaffold
 // (Notifier, PushRegistration: nothing asks the person at launch). The interface is the app's own (PhoneUi: the bundle's `ui` folder and
@@ -11,7 +12,8 @@
 // ways in (QuickCenter), the Live Activity tokens and "Forget this phone" (AppLeave). One shared
 // model (AppModel.shared) so an intent that launched the app in the background finds the same connection. The AI data question
 // (AiConsent, ConsentScreen) stands over any level: once at the first start, again from Settings › Devices and at a send without consent.
-// Leaving a company, here or on all the person's devices, is AppLeave.swift; the companies added with one tap are AppOffers.swift.
+// Leaving a company, here or on all the person's devices, is AppLeave.swift; the companies added with one tap are AppOffers.swift; who joins with
+// a Company ID is AppWho.swift.
 // Never: keeps a secret anywhere but the keychain store, or talks to a device outside PhoneConnection.
 import SwiftUI
 import UIKit
@@ -26,9 +28,25 @@ final class AppModel: ObservableObject {
     @Published var screen: Screen = .start
     /// "Add a company": the connect level has a back arrow that returns to the page.
     @Published var cancelable = false
-    @Published var typed = ""
+    @Published var typed = "" { didSet { if let link = linked, link.digits != typed { linked = nil } } }
+    /// The pair link that filled `typed` in: its company's key goes along as long as its digits stand there.
+    @Published private var linked: PairCode?
+    /// The code field's whole text when it left `typed` as it was, such as a tenth digit: the field may go on showing it, so the next change is compared with it.
+    private var kept: String?
+    /// Said on the code level while a company's key from an opened link goes along: the person did not type or scan it.
+    var linkNote: String? { linked?.company == nil ? nil : "A link filled this in. Go on only if it came from your own company." }
     @Published var message = ""
     @Published var waiting = PairRun.Wait(line: "Connecting…", code: nil)
+    /// The sheet over the page while a request of "Add to this phone" runs (AppOffers): its code, typed on a device of that company.
+    @Published var offerCode = OfferCode()
+    /// "Who joins this company?" (AppWho), over the wait or the page; nil: nothing is asked.
+    @Published var who: WhoJoins?
+    /// The request that asked it, and the name the person gave it last.
+    var asker: (run: Pairing, said: Joiner?)?
+    /// What the person types from an older device while `waiting` asks for its code, and the line under it. Here, so that both are
+    /// still there after a look at another app.
+    @Published var answer = ""
+    @Published var answerNote = ""
     /// Why the page's document did not load (nothing is shown for it: the page, from the app's own copy, shows its connection state itself;
     /// the app only loads it again in a moment). Kept for the logs and tests.
     @Published var offline: String?
@@ -45,6 +63,8 @@ final class AppModel: ObservableObject {
     @Published var quickNote: String?
     /// The AI data question is on screen, over the level below it.
     @Published private(set) var askingAiConsent = false
+    /// The setup of "Hey Autark" is open (TalkGuide).
+    @Published private(set) var showingHeyAutark = false
     let aiConsent: AiConsent
 #if APP_STORE
     let storeDraftReview = StoreDraftReview()
@@ -65,6 +85,14 @@ final class AppModel: ObservableObject {
 #else
     /// autark://shot asks first: any app or web page can open the link, so the newest screenshot goes only after the person's tap.
     @Published var confirmShot = false
+    /// The posts that wait for the person's own tap, oldest first (HeldPostsView).
+    @Published private(set) var heldPosts = [SharedPost]()
+    func refreshHeld() {
+        heldPosts = QuickCenter.inbox.held().filter { post in
+            guard let company = post.chat?.company ?? post.hold?.offer?.company else { return true }
+            return company == useLink?.chatCompany
+        }
+    }
 #endif
 
     /// The app's one model: the SwiftUI scene and the App Intents (which may launch the app in the background) share it.
@@ -91,10 +119,13 @@ final class AppModel: ObservableObject {
     var offers: CompanyOffers?
     let deleted: DeletedCompanies
     var adding: (key: String, name: String, run: Pairing?)?
+    var offerRun = 0 // two requests to the same company are still different requests
     let connector: WebSocketConnector
     private var connection: PhoneConnection?
     var running: Pairing?
     private var leftFrom: Screen = .start
+    /// Counts the pairings of the connect level and their cancels: what an earlier one still reports is not for the screen.
+    private var run = 0
     private var monitor: NWPathMonitor?
     private var lastPathSatisfied: Bool?
     private let gate: String
@@ -108,7 +139,7 @@ final class AppModel: ObservableObject {
     /// The interface the entrance answers from (the app's bundle, plus the signed files fetched since).
     private let ui: PhoneUi
     /// The page's voice is live (its 'voice.live'): a newer interface waits until the call ends (Android's voiceLive).
-    private var voiceLive = false
+    private(set) var voiceLive = false
     private var retryGeneration = 0
     /// Launch arguments of a CI run against a real PC (see start()).
     private var relayOverride: String?
@@ -139,7 +170,9 @@ final class AppModel: ObservableObject {
         bridge.onHello = { [weak self] in self?.signIn.tell() }
         if let notices = notices {
             let notifier = Notifier(center: notices)
-            notifier.onOpen = { [weak self] url in onMain { self?.bridge.open(url: url) } }
+            notifier.onOpen = { [weak self] url in
+                onMain { if url == TalkLook.link(.tap)?.absoluteString { TalkCenter.shared.tapped() } else { self?.bridge.open(url: url) } }
+            }
             notifier.onAnswer = { [weak self] id, answer in
                 onMain { var message: [String: Any] = ["t": "notice.answer", "answer": answer]; if let id = id { message["id"] = id }; self?.bridge.send(message) }
             }
@@ -165,8 +198,21 @@ final class AppModel: ObservableObject {
     /// The person agreed to notifications (the page's 'notify.enable', or the launch argument -AutarkNotifyDemo): iOS is asked once and
     /// the push registration starts when this build has push (AutarkPushEnabled in Info.plist; off until the Apple account, the
     /// entitlement and the server part exist).
-    func enableNotifications() {
-        notifier?.requestAuthorization { [weak self] _ in onMain { self?.push?.enable() } }
+    func enableNotifications(_ done: @escaping @MainActor () -> Void = {}) {
+        notifier?.requestAuthorization { [weak self] _ in onMain { self?.push?.enable(); done() } }
+    }
+
+    /// Whether iOS shows Autark's notices; without a notification center (tests) it does not.
+    func noticeAuthorization() async -> PushAuthorization {
+        guard let notifier = notifier else { return .denied }
+        return await withCheckedContinuation { answer in notifier.authorization { answer.resume(returning: $0) } }
+    }
+
+    /// The state of "Talk to Autark" as a notice (Notifier.talk); false: it cannot be shown.
+    @discardableResult
+    func talkNotice(_ phase: TalkPhase?, sound: Bool = false) async -> Bool {
+        guard let notifier = notifier else { return false }
+        return await withCheckedContinuation { answer in notifier.talk(phase, sound: sound) { answer.resume(returning: $0) } }
     }
 
     // MARK: start
@@ -175,7 +221,12 @@ final class AppModel: ObservableObject {
     func start(arguments: [String] = ProcessInfo.processInfo.arguments) {
         if started { return } // the scene's onAppear after an intent already started it (or a second appearance)
         started = true
+        if companies.currentPaired == nil { QuickCenter.selectChats(company: nil) }
+#if !APP_STORE
+        refreshHeld()
+#endif
         watchNetwork()
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 25, execute: TempLeftovers.atLaunch()) // after the first page (24.12.2026)
         func argument(_ name: String) -> String? {
             guard let at = arguments.firstIndex(of: name), at + 1 < arguments.count else { return nil }
             return arguments[at + 1]
@@ -190,6 +241,7 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+        if let kind = argument("-AutarkTalkDemo"), let phase = TalkPhase(rawValue: kind) { TalkCenter.shared.demo(phase) }
         if let kind = argument("-AutarkLiveDemo") {
             // the Live Activity's look without a device (simulator screenshots, a first device check): a sample state, no connection
             LiveController.shared.startDemo(kind)
@@ -212,7 +264,7 @@ final class AppModel: ObservableObject {
         #endif
         _ = LiveController.shared // what an earlier start left on the Lock Screen, and says "no news" by now, goes
         // CI run against a real headless PC (apps/ios/Tools/e2e-pc.mjs): -AutarkRelay is the meeting server of that run (the app's own
-        // default otherwise), -AutarkConnect pairs with that code (a Company ID or My ID) at once (no typing in the Simulator),
+        // default otherwise), -AutarkConnect pairs with that code (a pair link, a Company ID or My ID) at once (no typing in the Simulator),
         // -AutarkChat opens that chat as soon as the page is there. Nothing here is read in a normal launch.
         relayOverride = argument("-AutarkRelay")
         pendingChat = argument("-AutarkChat")
@@ -227,7 +279,7 @@ final class AppModel: ObservableObject {
         // once per phone, for new and already connected ones alike; a fixed level for a screenshot stays uncovered
         if aiConsent.answer == nil, argument("-AutarkScreen") == nil { askAiConsent() }
         if let code = argument("-AutarkConnect"), companies.currentPaired == nil {
-            connect(code)
+            do { connect(try ConnectionAddress.code(code)) } catch { message = AppModel.sentence(error) }
             return
         }
         if let level = argument("-AutarkScreen") {
@@ -236,6 +288,8 @@ final class AppModel: ObservableObject {
             case "code": typed = argument("-AutarkPrefill") ?? ""; screen = .code
             case "scan": screen = .scan
             case "consent": screen = .start; askAiConsent()
+            case "hey": screen = .start; showHeyAutark()
+            case "who": screen = .waiting; who = WhoJoins(accounts: argument("-AutarkPrefill").map { [$0] } ?? [])
             default: screen = .start
             }
             return
@@ -247,6 +301,12 @@ final class AppModel: ObservableObject {
         closeConnection()
         look.stop(paired)
         let companyId = companies.currentId
+        // This membership survives PC changes and re-enrolment, but not a fresh pairing (possibly another person).
+        let membership = Leaving.key(paired)
+        let chatCompany: String? = companyId.flatMap { id in
+            membership.isEmpty ? nil : Crypto.b64url(Crypto.sha256(Crypto.utf8(id + ":" + membership)))
+        }
+        QuickCenter.selectChats(company: chatCompany)
         let link = PhoneConnection(paired: paired, connector: connector, status: { [weak self] text, connected in
             onMain { self?.linkStatus(text, connected) }
         })
@@ -257,7 +317,13 @@ final class AppModel: ObservableObject {
         // every new link says this phone's mark, so a phone from before is known too; a PC that does not know the word drops it
         if let mark = AboutPhone.mark(store: store) { link.pageLink.onLinked { [weak link] in link?.pageLink.tell(["t": "mark", "mark": mark]) } }
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
-        link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
+        // Attach and enrolment run on different threads. Save the current list even when their callbacks arrive out of order.
+        link.onEnrolled { [weak self, weak link] _ in
+            onMain {
+                guard let self, let link, self.connection === link, let id = companyId else { return }
+                self.companies.setCompany(company: id, link.paired)
+            }
+        }
         hearLeft(link, paired, company: companyId)
         openOffers(link, paired)
         retryGeneration += 1
@@ -271,7 +337,7 @@ final class AppModel: ObservableObject {
             voiceLive = false
             bridge.link = link.pageLink
             bridge.load(origin: origin, gate: gate)
-            openUseLink(link, company: companyId)
+            openUseLink(link, company: companyId, chatCompany: chatCompany)
             screen = .page
             cancelable = false
             pushCompanies()
@@ -328,9 +394,9 @@ final class AppModel: ObservableObject {
 
     /// The app's own calls on the page's link (UseLink): the AI's questions on the Live Activity, the PCs attach lists, the device's
     /// notices, the tokens, the quick sends.
-    private func openUseLink(_ link: PhoneConnection, company: String?) {
+    private func openUseLink(_ link: PhoneConnection, company: String?, chatCompany: String?) {
         let bounds = UIScreen.main.nativeBounds
-        let use = UseLink(link: link.pageLink, model: AppModel.deviceModel(), screen: (Int(bounds.width), Int(bounds.height)))
+        let use = UseLink(link: link.pageLink, model: AppModel.deviceModel(), screen: (Int(bounds.width), Int(bounds.height)), chatCompany: chatCompany)
         let answering = PhoneUseResponder()
         answering.onReply = { [weak use] reply in use?.reply(reply) }
         answering.onControl = { [weak use] params in use?.send("phoneUse.control", params) }
@@ -339,8 +405,11 @@ final class AppModel: ObservableObject {
         use.onRequest = { [weak answering] request in answering?.handle(request) }
         // phoneUse.attach's answer: the company's PCs – pinned now (a new or removed pin registers again) and stored with the company
         use.onPcs = { [weak self, weak link] pcs in
-            guard let next = link?.updatePcs(pcs) else { return }
-            onMain { if let id = company { self?.companies.setPcs(company: id, next.pcs) } }
+            guard let link, link.updatePcs(pcs) != nil else { return }
+            onMain {
+                guard let self, self.connection === link, let id = company else { return }
+                self.companies.setPcs(company: id, link.pcs)
+            }
         }
         // the device's notices on the 'system' topic become the app's own (Android's AppNotices) – while the app runs
         use.onEvent = { [weak self] event, data in
@@ -363,6 +432,10 @@ final class AppModel: ObservableObject {
         use.onLinked = { [weak use, weak self, aiConsent] up in
             guard up, let use = use else { return }
             tokens.flush()
+            onMain {
+                guard let self, self.useLink === use else { return }
+                TalkCenter.shared.sendWaiting(self)
+            }
 #if APP_STORE
             onMain {
                 guard let self, self.useLink === use else { return }
@@ -371,13 +444,22 @@ final class AppModel: ObservableObject {
 #else
             if aiConsent.agreed { QuickCenter.sendInbox(use) }
 #endif
-            spawn("autark-chat-list") { if let chats = try? QuickSend.fetchChats(use), !chats.isEmpty { QuickCenter.inbox.saveChats(chats) } }
+            spawn("autark-chat-list") {
+                guard use.chatCompany != nil, let chats = try? QuickSend.fetchChats(use) else { return }
+                onMain {
+                    guard self?.useLink === use else { return } // a late list must not replace the next company's pick
+                    QuickCenter.inbox.saveChats(chats)
+                }
+            }
         }
         LiveController.shared.tokens = tokens
         LiveController.shared.watchPush()
         liveTokens = tokens
         responder = answering
         useLink = use
+#if !APP_STORE
+        refreshHeld()
+#endif
         use.start()
     }
 
@@ -430,6 +512,7 @@ final class AppModel: ObservableObject {
         aiConsent.set(agree ? .agreed : .declined)
         askingAiConsent = false
         if agree {
+            TalkCenter.shared.sendWaiting(self)
 #if APP_STORE
             storeDraftReview.resume(self)
 #else
@@ -443,30 +526,46 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Hey Autark
+
+    /// Vocal Shortcuts and recording actions came with iOS 18; an older iPhone is offered nothing.
+    static var hasHeyAutark: Bool { if #available(iOS 18.0, *) { return true } else { return false } }
+
+    func showHeyAutark() {
+        guard AppModel.hasHeyAutark else { return }
+        bridge.webView.endEditing(true)
+        showingHeyAutark = true
+    }
+
+    func closeHeyAutark() { showingHeyAutark = false }
+
     // MARK: connect levels
 
     func showScanner() { message = ""; screen = .scan }
 
     func showCode(prefill: String? = nil) {
         if let prefill = prefill { typed = prefill }
+        linked = nil
         message = ""
         screen = .code
     }
 
     func backFromLevel() {
         switch screen {
-        case .scan, .code: message = ""; screen = .start
+        case .scan, .code: kept = nil; message = ""; screen = .start
         case .waiting: cancelPairing()
         case .start: if cancelable { cancelable = false; screen = .page }
         case .page, .entrance: break
         }
     }
 
-    /// A pair link opened the app (Universal Link or autark://pair/<code>): the code level, filled in.
+    /// A pair link opened the app (Universal Link or autark://pair/#<company key>#<code>): the code level, filled in; a link with a part
+    /// missing says so there. A request under way ends first.
     func openLink(_ url: URL) {
         if url.scheme == "autark", let host = url.host, host != "pair" {
             switch host {
             case "chat": openChat(url.pathComponents.dropFirst().first)
+            case "talk": TalkCenter.shared.tapped() // only as the answer to its own "Tap to talk"
 #if !APP_STORE
             case "dictate": dictating = true
 #endif
@@ -479,57 +578,113 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard let code = ConnectionAddress.fromLink(url.absoluteString) else { return }
+        var link: PairCode?
+        var broken = ""
+        do { link = try ConnectionAddress.fromLink(url.absoluteString) } catch { broken = AppModel.sentence(error) }
+        if link == nil && broken.isEmpty { return }
+        if screen == .waiting { cancelPairing() }
         if screen == .page { cancelable = true } // already paired: "Add a company"
-        typed = code
-        showCode()
+        showCode(prefill: link?.digits ?? "")
+        linked = link
+        message = broken
     }
+
+    /// The nine digits as the code field shows them, in groups of three.
+    static func grouped(_ typed: String) -> String {
+        var out = ""
+        for (i, c) in typed.filter({ $0.isASCII && $0.isNumber }).prefix(9).enumerated() { if i > 0 && i % 3 == 0 { out += " " }; out.append(c) }
+        return out
+    }
+
+    /// The code field changed: typed digits, or a pasted pair link, alone or with the words of its message, which counts like one another
+    /// app opened (openLink). Any other pasted text that is no number or does not fit (ConnectionAddress.entered) empties the field, so no digits are picked out of it.
+    /// The field may hand back what it shows already; the line under it stays then.
+    func entered(_ text: String) {
+        let shown = AppModel.grouped(typed), before = kept.flatMap { AppModel.grouped($0) == shown ? $0 : nil } ?? shown
+        kept = nil
+        if text == shown { return }
+        message = ""
+        if let digits = ConnectionAddress.entered(text, over: before) {
+            if AppModel.grouped(digits) == shown { kept = text }
+            typed = digits
+            return
+        }
+        typed = ""
+        do {
+            guard let link = try ConnectionAddress.fromLink(ConnectionAddress.address(text)) else { message = AppModel.nineDigits; return }
+            typed = link.digits
+            linked = link
+        } catch { message = AppModel.sentence(error) }
+    }
+
+    private static let nineDigits = "Enter the 9-digit Company ID or My ID."
+    private static let notPairing = "This QR code is not an Autark pairing code."
+    private static func sentence(_ error: Error) -> String { (error as? AutarkError)?.message ?? nineDigits }
 
     /// The scanner read some text; true when it was an Autark pairing code (it connects), false to keep scanning.
     @discardableResult
     func scanned(_ text: String) -> Bool {
-        guard let code = ConnectionAddress.scanned(text) else { message = "This QR code is not an Autark pairing code."; return false }
-        connect(code)
-        return true
+        do {
+            guard let code = try ConnectionAddress.scanned(text) else { message = AppModel.notPairing; return false }
+            connect(code)
+            return true
+        } catch { message = AppModel.sentence(error); return false }
     }
 
     /// The picture chosen from the gallery was read: its QR text, or nil when it has none. The reason shows on the level it came from.
     func picked(_ text: String?) {
         guard screen == .start || screen == .scan else { return }
         guard let text = text else { message = "No QR code found in this picture."; return }
-        if !scanned(text) { message = "This picture's QR code is not an Autark pairing code." }
+        if !scanned(text), message == AppModel.notPairing { message = "This picture's QR code is not an Autark pairing code." }
     }
 
     func connectTyped() {
-        do { connect(try ConnectionAddress.code(typed)) }
-        catch { message = (error as? AutarkError)?.message ?? "Enter the 9-digit Company ID or My ID." }
+        if let link = linked { connect(link); return }
+        do { connect(try ConnectionAddress.code(typed)) } catch { message = AppModel.sentence(error) }
     }
 
     var deviceName: String { UIDevice.current.name }
 
+    /// With the company's key in `code` only its devices are asked; without it, or when a link another app opened brought it, the code has
+    /// eight digits, and an older device's code is typed here (sendAnswer).
     /// `row`: the company was deleted from this phone and comes back under its own name.
-    func connect(_ code: String, again row: DeletedCompanies.Row? = nil) {
+    func connect(_ code: PairCode, again row: DeletedCompanies.Row? = nil) {
+        if running != nil { endRun() }
         leftFrom = screen == .waiting ? leftFrom : screen
         screen = .waiting
         message = ""
-        running = PairRun.start(code: code, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
-                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, status: { [weak self] wait in
+        run += 1
+        let mine = run
+        running = PairRun.start(code: code.digits, company: code.company, opened: code.opened, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
+                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, who: { [weak self] note in
+            onMain { if let self = self, self.run == mine { self.askWho(self.running, note: note) } }
+        }, status: { [weak self] wait in
             var wait = wait
-            if let row = row, wait.code != nil { wait.line = "Press Accept on one of your devices in \(row.name)." }
+            if let row = row, wait.code != nil { wait.line = wait.there ? CodeWords.again(row.name) : "Press Accept on one of your devices in \(row.name)." }
             let shown = wait
-            onMain { self?.waiting = shown }
+            onMain {
+                guard let self = self, self.run == mine else { return }
+                if shown.asks && !self.waiting.asks { self.answer = ""; self.answerNote = "" }
+                self.waiting = shown
+            }
         }, done: { [weak self] paired, reason in
             onMain {
-                guard let row = row else { self?.pairingDone(paired, reason); return }
+                guard let row = row else { self?.pairingDone(mine, paired, reason); return }
                 switch AppModel.asked(row.company, name: row.name, paired, reason) {
-                case .success(let paired): self?.pairingDone(paired, nil)
-                case .failure(let error): self?.pairingDone(nil, error.message)
+                case .success(let paired): self?.pairingDone(mine, paired, nil)
+                case .failure(let error): self?.pairingDone(mine, nil, error.message)
                 }
             }
         })
     }
 
-    private func pairingDone(_ paired: Paired?, _ reason: String?) {
+    /// `mine`: the pairing that ended (`run`). One that was cancelled a moment too late still brings its company; the screen stays with the current one.
+    func pairingDone(_ mine: Int, _ paired: Paired?, _ reason: String?) {
+        guard mine == run else {
+            if let paired = paired { joinedLate(paired) }
+            return
+        }
+        noWho(running)
         running = nil
         guard let paired = paired else {
             screen = leftFrom == .waiting ? .start : leftFrom
@@ -543,9 +698,39 @@ final class AppModel: ObservableObject {
         if let chat = pendingChat { pendingChat = nil; bridge.open(url: "/#/chat/" + chat) } // CI run: the route waits for the page
     }
 
-    private func cancelPairing() {
+    private func joinedLate(_ paired: Paired) {
+        let id = companies.add(paired, show: false)
+        joinedAgain(paired)
+        pushCompanies()
+        if running == nil && companies.currentId == id { open(paired) } // the only one
+    }
+
+    /// The person typed the code an older device shows: the right one goes on to the Accept there, the third wrong one ends the request.
+    func sendAnswer() {
+        guard let result = running?.typed(answer) else { return }
+        switch result {
+        case .same: answerNote = ""
+        case .wrong:
+            answer = ""
+            answerNote = PairRun.wrong
+            UIAccessibility.post(notification: .announcement, argument: PairRun.wrong)
+        case .over:
+            cancelPairing()
+            message = PairRun.notSame
+            UIAccessibility.post(notification: .announcement, argument: PairRun.notSame)
+        }
+    }
+
+    /// Ends the connect level's pairing: from here on it writes nothing.
+    func endRun() {
         running?.cancel()
+        noWho(running)
         running = nil
+        run += 1
+    }
+
+    func cancelPairing() {
+        endRun()
         screen = leftFrom == .waiting ? .start : leftFrom
         message = ""
     }
@@ -570,6 +755,7 @@ final class AppModel: ObservableObject {
         case "add": cancelable = true; typed = ""; self.message = ""; screen = .start
         case "forget": askForget = true
         case "ai.consent": askAiConsent() // Settings › Devices › AI data use
+        case "hey.setup": showHeyAutark() // Settings › General › Hey Autark
         case "voice.live": voiceLive = message["on"] as? Bool == true
         case "refused": connection?.refused()
         case "wake": wakePc(message)
@@ -610,8 +796,9 @@ final class AppModel: ObservableObject {
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
         // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); leave: it may send {t:'leave'} (shell/ProfileMenu.tsx); signIn: a plan's
         // sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here; offers: it may send
-        // {t:'offers'} and {t:'offerAdd'} (AppOffers)
+        // {t:'offers'} and {t:'offerAdd'} (AppOffers); heyAutark: it may send {t:'hey.setup'} (settings/GeneralPage.tsx)
         var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "leave": true, "signIn": true, "signInPage": true, "offers": true]
+        if AppModel.hasHeyAutark { status["heyAutark"] = true }
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
@@ -637,6 +824,8 @@ final class AppModel: ObservableObject {
     /// The company in front goes: its keys, web storage and entrance, then the next company or the connect level.
     func forgetLocally(_ id: String?, note: String?) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
+        // Losing the current company replaces the waiting screen. Do not leave a question from it running over the next page.
+        if let active = running, asker?.run === active, who != nil { endRun() }
         let key = companies.currentPaired.map { Leaving.key($0) }, port = companies.port
 #if APP_STORE
         let forgottenCompany = storeDraftCompanyID
@@ -647,6 +836,8 @@ final class AppModel: ObservableObject {
 #endif
         bridge.unload()
         companies.remove(id)
+        QuickCenter.selectChats(company: nil)
+        if let id = id { TalkCenter.shared.forget(company: id) }
         clearPage(key, port)
         connected = false
         if let note = note { quickNote = note }
@@ -671,6 +862,12 @@ final class AppModel: ObservableObject {
             adding?.run?.resumed()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
+            TalkCenter.shared.opened(self)
+#if !APP_STORE
+            // what the share extension left while the link stayed up; a link that comes back sends it itself
+            refreshHeld()
+            if aiConsent.agreed, let use = useLink, use.isLinked { QuickCenter.sendInbox(use) }
+#endif
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
             if screen == .page, !voiceLive, ui.reloadDue { bridge.reload() }
             ui.resumed()

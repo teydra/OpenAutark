@@ -22,7 +22,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import { direct } from '../rpc/handlers/chat-files.ts';
 import { attachmentsOf, levelOf } from '../rpc/handlers/messages.ts';
 import { actorOf, readerDevice, type Actor } from '../rpc/actor.ts';
-import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optText, text, type Obj } from '../rpc/params.ts';
+import { checkChatTarget } from '../rpc/chat-target.ts';
+import { bad, id, ids, input, onlyKeys, optBool, optId, optIds, optMemberIds, optOneOf, optText, text, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { activePerson } from './repo.ts';
 import { chatIdsOf, companyChat, companyChatIds, mayReadFile, uploadedBy } from './access.ts';
@@ -94,8 +95,15 @@ export function registerPersonChats(table: HandlerTable): void {
     const who = actorOf(ctx);
     const person = who.person!;
     const o = input(params);
-    onlyKeys(o, ['conversationId', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks']);
-    const { chat, member, from } = who.reads(id(o, 'conversationId'));
+    const scope = ctx.scope;
+    const paired = scope.kind === 'person' && scope.secure && scope.tokenId === undefined;
+    onlyKeys(o, ['conversationId', 'chatRef', 'body', 'attachments', 'mentions', 'priority', 'silent', 'replyTo', 'clientId', 'speech', 'ultra', 'marks', ...(paired ? ['via'] : [])]);
+    const via = optOneOf(o, 'via', ['phone'] as const);
+    // As on a chunk upload, let a paired phone refresh even when no chat has the old number.
+    const conversationId = id(o, 'conversationId');
+    if (paired) checkChatTarget(ctx.services, conversationId, params.chatRef);
+    const { chat, member, from } = who.reads(conversationId);
+    if (!paired) checkChatTarget(ctx.services, chat.id, params.chatRef);
     if (chat.archivedAt !== undefined) throw new WorkforceError('conflict', 'This chat is archived.');
     const body = text(o, 'body', { max: MAX_BODY, allowEmpty: true, multiline: true });
     const attachments = attachmentsOf(ctx.services, o.attachments);
@@ -112,19 +120,19 @@ export function registerPersonChats(table: HandlerTable): void {
     const quoted: Message | undefined = replyTo ? ctx.services.chats.message(replyTo) : undefined;
     // Use only the server-owned, token-backed scope that actorOf checked. Tokenless
     // paired phones, owner scopes, and CEO auto-joins do not mint evidence in this slice.
-    const scope = ctx.scope;
+    const ultra = optBool(o, 'ultra');
     const evidence = member && !person.owner && scope.kind === 'person' && scope.secure === true
       && scope.tokenId && scope.personId === person.id && who.id === person.id && isPersonId(person.id)
       && !replyTo && o.speech === undefined
       ? { memberId: person.id } : undefined;
     const message = ctx.services.chats.send({
-      conversationId: chat.id, body, attachments,
+      conversationId: chat.id, chatRef: params.chatRef, body, attachments,
       mentions: (optMemberIds(o, 'mentions', 50) ?? []).map(who.real),
       ...levelOf(o), replyTo: quoted && quoted.conversationId === chat.id && quoted.createdAt >= from ? replyTo : undefined,
       clientId: optText(o, 'clientId', { max: 100 }), authorId: person.id, authorKind: 'human', readOn: readerDevice(ctx), // migration 150: where they read
       speech: o.speech as SendMessageInput['speech'], // validated and capped by the chat service
       marks: o.marks as SendMessageInput['marks'], // B-082: hidden marks, checked against the body there (cleanMarks)
-      ...(optBool(o, 'ultra') ? { meta: { ultra: true as const } } : {}), // B-057: Ultra suggested for this message (a hint)
+      ...(ultra || via ? { meta: { ...(via ? { via } : {}), ...(ultra ? { ultra: true as const } : {}) } } : {}),
     }, evidence);
     return who.message(message);
   });

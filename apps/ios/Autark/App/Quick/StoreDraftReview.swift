@@ -245,6 +245,15 @@ final class StoreDraftReview: ObservableObject {
             model.askAiConsent()
             return
         }
+        if post.hold != nil { // the tap answers what it waited for: it is for the chat the sheet names, and the approval is for exactly that
+            // an approval from before it was held would fit the released draft again, so that one goes first
+            do { try StoreDraftApproval.clear(for: post.id) } catch { line = "Could not renew the approval. Nothing was sent."; return }
+            guard let released = QuickCenter.inbox.release(post) else { refresh(); return }
+            select(released, company: company)
+            refresh()
+            guard selected == released, previewComplete, !approved else { return }
+        }
+        guard let draft = selected else { return }
         let ctx = LAContext()
         context = ctx
         authenticating = true
@@ -255,7 +264,7 @@ final class StoreDraftReview: ObservableObject {
                 let pass = try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Confirm sending the Autark draft you selected.")
                 guard request == attempt else { return }
                 guard pass else { cancelAuthentication(); line = "Not authenticated. Nothing was sent."; return }
-                authenticatedRequest = (attempt, post, company)
+                authenticatedRequest = (attempt, draft, company)
                 // The system prompt can briefly make the scene inactive. Finish this
                 // already tapped action only when the app is active again.
                 if completeApproval(model) { resume(model) }
@@ -318,8 +327,9 @@ final class StoreDraftReview: ObservableObject {
         lease = permit
         sending = true
         Task {
-            let failed = await Task.detached {
+            let (failed, held) = await Task.detached { () -> (Bool, String?) in
                 var failed = false
+                var held: String?
                 for (post, receipt) in candidates {
                     guard permit.allowsSend(), link.isLinked else { break }
                     let files = box.files(of: post)
@@ -330,9 +340,13 @@ final class StoreDraftReview: ObservableObject {
                             permit.allowsSend() && link.isLinked
                         }
                         try? StoreDraftApproval.clear(for: post.id)
+                    } catch let line as HeldLine { // which chat it is now, or what the PC refused, needs a new look and a new tap
+                        try? StoreDraftApproval.clear(for: post.id)
+                        box.hold(post, line)
+                        held = (line.maybe ? "" : "Not sent. ") + line.line
                     } catch { failed = true }
                 }
-                return failed
+                return (failed, held)
             }.value
             sending = false
             lease = nil
@@ -340,7 +354,8 @@ final class StoreDraftReview: ObservableObject {
             resumePending = false
             if active {
                 refresh()
-                if failed { line = "An approved draft is still saved. Check the connection or cancel its send." }
+                if let held { line = held }
+                else if failed { line = "An approved draft is still saved. Check the connection or cancel its send." }
                 if again { resume(model) }
             }
         }
@@ -396,6 +411,26 @@ struct StoreDraftSheet: View {
     @State private var confirmDiscard = false
     @State private var discardID: String?
 
+    private func destination(for post: SharedPost) -> String {
+        guard let chat = post.hold?.offer ?? post.chat else { return "Destination: New task" }
+        return "Chat: \(chat.title) (\(chat.id))"
+    }
+
+    private func previewSection(for post: SharedPost) -> some View {
+        Section("Review before sending") {
+            Text(model.storeDraftCompanyLabel)
+            Text(destination(for: post))
+            if let hold = post.hold { Text(hold.line) }
+            if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
+            ForEach(Array(review.preview.enumerated()), id: \.offset) { index, file in
+                if review.previewImages.indices.contains(index), let image = review.previewImages[index] {
+                    Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(file.name)
+                } else { Text(file.name) }
+            }
+            if !review.previewComplete { Text("This draft contains a missing or unsupported attachment. It cannot be sent here.") }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -410,17 +445,7 @@ struct StoreDraftSheet: View {
                     }
                 }
                 if let post = review.selected, review.sceneActive {
-                    Section("Review before sending") {
-                        Text(model.storeDraftCompanyLabel)
-                        Text(post.chat.map { "Chat: " + $0.title + " (" + $0.id + ")" } ?? "Destination: New task")
-                        if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
-                        ForEach(Array(review.preview.enumerated()), id: \.offset) { index, file in
-                            if review.previewImages.indices.contains(index), let image = review.previewImages[index] {
-                                Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(file.name)
-                            } else { Text(file.name) }
-                        }
-                        if !review.previewComplete { Text("This draft contains a missing or unsupported attachment. It cannot be sent here.") }
-                    }
+                    previewSection(for: post)
                     Section {
                         if review.approved {
                             if review.sending {

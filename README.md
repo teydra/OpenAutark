@@ -89,10 +89,12 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   If Autark says it needs an unlocked keyring: unlock it (usually by signing in to your desktop with your password),
   then choose **Try again**. If the system has no keyring, install GNOME Keyring or KWallet, sign out and in again, and
   start Autark.
-- **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your My ID
-  (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989) and connect it with your My ID
-  (Autark on the PC: Settings → Devices). The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
+- **Android:** open the APK on the phone and allow your browser to install apps once.
+- **iPhone:** install the app from the [App Store](https://apps.apple.com/app/id6842164989).
+  The [iPhone page](https://openautark.com/download/iphone/) shows the steps.
+
+On either phone, enter the **My ID** shown on your PC under **Settings → Devices**. On that same PC,
+type the eight digits the phone shows and choose **Accept**.
 
 ## Updates
 

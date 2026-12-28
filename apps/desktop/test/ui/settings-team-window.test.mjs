@@ -79,12 +79,20 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await go('#/settings/team');
     await page.waitForURL(/#\/settings\/team$/);
 
-    // "+": no "New agent" field, no name-only person – one row opens the small window with the Company ID
+    // New agent is separate from adding a person via the Company ID.
     const add = page.locator('.team-nav:visible').getByRole('button', { name: /^Add a person/ });
     await add.waitFor();
-    assert.equal(await page.getByLabel('New agent – its role').count(), 0, 'no New agent field');
+    const hire = page.locator('.team-nav:visible').getByRole('button', { name: /^New agent/ });
+    const [hireBox, addBox] = [await hire.boundingBox(), await add.boundingBox()];
+    assert.deepEqual([hireBox.x, hireBox.width, hireBox.height], [addBox.x, addBox.width, addBox.height], 'both rows have one form');
     assert.equal(await page.getByLabel('New person – their name').count(), 0, 'no name-only person field');
     assert.equal(await page.getByRole('dialog').count(), 0, 'nothing is open before the click');
+    await hire.click();
+    const agentWindow = page.getByRole('dialog', { name: 'New agent', exact: true });
+    await agentWindow.getByLabel('Name', { exact: true }).waitFor();
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `team-new-agent-${width}.png`) });
+    await agentWindow.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await agentWindow.waitFor({ state: 'detached' });
     await add.click();
     const personWindow = page.getByRole('dialog', { name: 'Add a person', exact: true });
     await personWindow.waitFor();
@@ -107,7 +115,8 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await page.keyboard.press('Escape');
     await item('Archive').waitFor({ state: 'hidden' });
     await back(mobile);
-    await page.waitForURL(/#\/settings\/team$/);
+    // the screen before: the directory, under the address it was last opened with (the old link stays in history)
+    await page.waitForURL(/#\/settings\/(team|agents)$/);
     await add.waitFor();
 
     await go('#/team/person/human');

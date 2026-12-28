@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -18,7 +18,8 @@ export const STALL_MS = 60_000;
 /** Where this app's finished download lies. Not `pending`: up to 0.3.67 every company emptied that folder for itself. */
 const FINISHED_DIR = 'ready';
 const PART_DIR = 'part';
-/** A download an older version left in `pending` goes once it is this old: nothing uses it by then. */
+/** A finished download nobody installs any more goes once it is this old: what an older version left in `pending`, and this
+ * app's own after its install. */
 const LEFTOVER_MS = 24 * 60 * 60_000;
 
 export type Fetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; cache: 'no-store' }) => Promise<Response>;
@@ -39,6 +40,7 @@ export interface ResumableUpdater {
   getOrCreateDownloadHelper(): Promise<DownloadHelper>;
   downloadUpdate(token?: object): Promise<unknown>;
   cancelDownload?(): void;
+  on(event: string, listener: () => void): unknown;
 }
 
 const sizeOf = (file: string) => stat(file).then((found) => found.size, () => 0);
@@ -116,7 +118,46 @@ export function withResume<T extends ResumableUpdater>(updater: T, fetch: Fetch,
     await resumeDownload(fetch, path.join(cacheDir, PART_DIR), url.href, destination, { ...options, sha512: options.sha512 });
     return destination;
   };
+  // If the feed took a version back, a click can still install it. Never touch one offered to this process.
+  let offered = false;
+  let checked = false;
+  updater.on('update-available', () => { offered = true; });
+  updater.on('update-not-available', () => {
+    if (offered || checked) return;
+    checked = true;
+    void updater.getOrCreateDownloadHelper().then(({ cacheDir }) => dropDuplicate(cacheDir, () => offered)).catch(() => {});
+  });
   return updater;
+}
+
+/** The Windows setup keeps installer.exe for the next download by blocks. Only drop the updater's second file if both
+ * match the updater's record. Check at most once per start, and never empty the folder: other files there stay. */
+async function dropDuplicate(cache: string, offered: () => boolean): Promise<void> {
+  const ready = path.join(cache, FINISHED_DIR);
+  const info = path.join(ready, 'update-info.json');
+  const kept = path.join(cache, 'installer.exe');
+  const root = await lstat(cache);
+  if (!root.isDirectory()) return;
+  const dir = await lstat(ready);
+  if (!dir.isDirectory() || dir.dev !== root.dev) return;
+  const record = await lstat(info);
+  if (!record.isFile() || record.size > 4096 || Date.now() - record.mtimeMs <= LEFTOVER_MS) return;
+  const data = JSON.parse(await readFile(info, 'utf8'));
+  if (typeof data?.fileName !== 'string' || !/^autark-windows-(x64|arm64)\.exe$/.test(data.fileName) || typeof data.sha512 !== 'string') return;
+  const file = path.join(ready, data.fileName);
+  const a = await lstat(kept);
+  const b = await lstat(file);
+  if (!a.isFile() || !b.isFile() || !a.size || a.size !== b.size || offered()) return;
+  if (await sha512(kept) !== data.sha512 || offered() || await sha512(file) !== data.sha512) return;
+  const unchanged = async (target: string, before: typeof a): Promise<boolean> => {
+    const current = await lstat(target);
+    return before.dev === current.dev && before.ino === current.ino && before.ctimeMs === current.ctimeMs && before.size === current.size;
+  };
+  if (!await unchanged(ready, dir) || !await unchanged(info, record) || !await unchanged(kept, a) || !await unchanged(file, b) || offered()) return;
+  await unlink(file);
+  if (!await unchanged(info, record) || offered()) return;
+  await unlink(info);
+  if (!offered()) await rmdir(ready);
 }
 
 async function dropLeftover(folder: string, now = Date.now()): Promise<void> {

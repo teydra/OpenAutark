@@ -1,7 +1,7 @@
 // RPC contract part: an agent's activity log (Team › agent, team/AgentLog.tsx) – everything it did in time order: each
 // turn with what started it and how it ended, and inside it every journaled item: tool calls
 // with their results, thoughts the provider shows, updates, answers and the runtime's own notes. Handler:
-// runtime/rpc/handlers/org.ts (runtime/runs/log.ts reads). Merged into Methods by module augmentation (methods.ts is
+// runtime/rpc/handlers/runs.ts (runtime/runs/log.ts reads). Merged into Methods by module augmentation (methods.ts is
 // at its size limit). Owns: these shapes. Never: behaviour.
 
 import type { Run, RunItem } from '../model/runs.ts';

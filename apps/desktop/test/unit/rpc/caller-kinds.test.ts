@@ -10,6 +10,9 @@
 // 23.12.2026 (2.1.199): a member's phone may end itself: its "Delete from this phone" and "Remove me" reached no PC of a CEO, so
 // it stayed in the company's list. Both name only the caller's own row and person (rpc/handlers/phone-use.ts ownPhoneOf).
 // 24.12.2026 (16.1.9): a person's device follows the running work (agents.follow) – the runs agents.activity shows them, as changes.
+// 27.12.2026: members and CEOs list upcoming meetings from chats they can read (rpc/handlers/chats.ts).
+// 27.12.2026: members and CEOs set, move and clear the time of a meeting they started and still belong to, no other meeting's
+// (meetings.reschedule; who is refused: calendar/meeting-time.test.ts).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -22,13 +25,13 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 const MEMBER = [
    'agents.activity', 'agents.follow', 'agents.list', 'appCalls.list', 'appCalls.set', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
-   'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.oldRemoved', 'chats.search', 'chats.thread', 'chats.threadNews',
+   'chats.get', 'chats.list', 'chats.look', 'chats.markRead', 'chats.members', 'chats.oldRemoved', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
-   'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
+   'meetings.reschedule', 'meetings.upcoming', 'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
    'notes.meta', 'notes.save', 'people.list', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
    'pwa.pushUnsubscribe', 'session.info', 'settings.get', 'side.input', 'side.nav', 'side.pull', 'side.pullPart',
    'spaces.list', 'system.info', 'tabs.get', 'tasks.addLine', 'tasks.create', 'tasks.finish', 'tasks.get',
-   'tasks.give', 'tasks.list', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
+   'tasks.give', 'tasks.list', 'tasks.pause', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
    'voice.transcribe',
 ];
 /** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */
@@ -41,8 +44,8 @@ const CEO = [
  *  (24.12.2026) a way of its own for a phone on its tunnel, asked of a runtime on a phone. Whoever else asks gets an empty list
  *  (rpc/handlers/direct.ts), and the way gives the rights the tunnel gives. appCalls.report and .here (27.12.2026): the phone app
  *  says which calls its own person's phone shows; the handler takes a paired phone with its key alone (rpc/handlers/app-calls.ts).
- *  appCalls.list and .set are a person's own switches per app. */
-const SECURE = ['appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
+ *  appCalls.list and .set are a person's own switches per app, and only over a secure connection .act presses a button of their own phone's call. */
+const SECURE = ['appCalls.act', 'appCalls.here', 'appCalls.report', 'devices.list', 'devices.revoke', 'direct.open', 'phone.forget', 'phone.leave'];
 
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {

@@ -13,6 +13,8 @@ type Ask = (method: string, params: object, timeoutMs?: number) => Promise<unkno
 
 /** `asked`: its start is on the way, `lost`: the connection lost the answer – the PC may have taken it, `left`: the person hung up – a late word of it still says this one. `nth`: which Join of this page it is. */
 interface Stay { id: string; nth: number; state: 'asked' | 'lost' | 'in' | 'left'; before?: Stay }
+/** One tap before the PC has given it a call id. Only its retries share this, never the chat's next tap. */
+export interface StartAttempt { stay?: Stay }
 let joins = 0;
 const stays = new Map<string, Stay>();
 /** Calls remembered at most, the oldest go first. */
@@ -51,9 +53,11 @@ async function ask(call: Ask, method: string, params: Partial<Over>, timeoutMs?:
 }
 
 /** A start whose answer the connection lost is the same Join when it is asked again; any other is a new one – also while the one before is on its way (hung up and pressed again). */
-async function start(call: Ask, params: { callId?: string }, timeoutMs?: number): Promise<unknown> {
+async function start(call: Ask, params: { callId?: string }, timeoutMs?: number, attempt?: StartAttempt): Promise<unknown> {
   const before = params.callId === undefined ? undefined : stays.get(params.callId);
-  const stay = before?.state === 'lost' ? before : newStay('asked');
+  // Before the PC names the call, only this tap retries. A line can learn its call id meanwhile: a later explicit Join must not inherit 'lost'.
+  const stay = params.callId === undefined && attempt ? (attempt.stay ??= newStay('asked'))
+    : before?.state === 'lost' ? before : newStay('asked');
   if (stay.state === 'lost') stay.state = 'asked';
   else if (before && before.state !== 'left') stay.before = before; // until the PC has taken this one it may still have that one
   if (params.callId !== undefined) keep(params.callId, stay);
@@ -64,15 +68,16 @@ async function start(call: Ask, params: { callId?: string }, timeoutMs?: number)
     keep(answer.callId, stay);
     return answer;
   } catch (error) {
-    if (stay.state === 'asked') stay.state = connectionFailure(error) ? 'lost' : 'in'; // the PC answered: no more the same Join
+    if (stay.state === 'asked') stay.state = params.callId !== undefined && connectionFailure(error) ? 'lost' : 'in';
     throw error;
   }
 }
 
 /** A spoken line says its call's stay; one that no call was started for opens its own, and the end then says that. */
-async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: number): Promise<unknown> {
+async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: number, attempt?: StartAttempt): Promise<unknown> {
   const { speech } = params;
-  const stay: Stay | undefined = speech.call === undefined ? newStay('in') : stays.get(speech.call);
+  const stay = speech.call !== undefined ? stays.get(speech.call)
+    : attempt?.stay && attempt.stay.state !== 'left' ? attempt.stay : newStay('in'); // a line can reach the PC before the answer to the quiet retry
   if (!stay) return call('messages.send', params, timeoutMs);
   const message = await call('messages.send', { ...params, speech: { ...speech, stay: stay.id } }, timeoutMs) as { meta?: { call?: { id?: string } } } | undefined;
   const callId = message?.meta?.call?.id;
@@ -88,12 +93,12 @@ function end(call: Ask, over: Over, timeoutMs?: number): Promise<unknown> {
 }
 
 /** `call`, with the page's stay in what it says of a call. Every voice of the page asks through it. */
-export function staying(call: Call): Call {
+export function staying(call: Call, attempt?: StartAttempt): Call {
   const plain = call as unknown as Ask;
   return ((method: string, params: any, timeoutMs?: number) => {
-    if (method === 'calls.start') return start(plain, params, timeoutMs);
+    if (method === 'calls.start') return start(plain, params, timeoutMs, attempt);
     if (method === 'calls.end') return end(plain, params.stay === undefined ? { ...params, ...leaving(params.callId) } : params, timeoutMs);
-    if (method === 'messages.send' && params?.speech?.live === true) return line(plain, params, timeoutMs);
+    if (method === 'messages.send' && params?.speech?.live === true) return line(plain, params, timeoutMs, attempt);
     return plain(method, params, timeoutMs);
   }) as unknown as Call;
 }

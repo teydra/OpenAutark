@@ -16,6 +16,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { externalName, pluginAuthor } from '../../shared/model/external-contacts.ts';
 import { ownChats } from '../chat/own-pair.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { pluginLineLabel, pluginQuote, pluginWords } from '../../shared/text/plugin-label.ts';
 import { redactText } from '../context/render.ts';
@@ -48,13 +49,14 @@ export interface PlannedTurn {
   notes: ReadonlyArray<{ text: string }>;
 }
 
-/** Asks them all now; what they add arrives within TURN_MS and never fails. Undefined when nobody is asked: no plugin has such a hook, or the chat is another CEO's own. */
+/** Asks them all now; what they add arrives within TURN_MS and never fails. Undefined when nobody is asked: no plugin has such a hook, or this is a private phone call or another CEO's own chat. */
 export function askPlugins(services: RuntimeServices, planned: PlannedTurn): Promise<string[]> | undefined {
   try {
     const code = services.pluginCode;
     const asked = code?.offers().filter((plugin) => plugin.turn);
     if (!code || !asked?.length) return undefined;
-    if (planned.conversationId && ownChats(services)?.theirs(planned.conversationId)) return undefined;
+    const id = planned.conversationId;
+    if (id && (ownChats(services)?.theirs(id) || isPrivatePhoneCall(services.chats.get(id)?.settings))) return undefined;
     return gather(services, code, asked, turnOf(services, planned)).catch((error: unknown) => {
       services.log.warn('the plugins\' lines before a turn failed', { agentId: planned.agent.id, error: String(error) });
       return [];

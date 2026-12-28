@@ -19,20 +19,20 @@ import type { TermsRecord } from '../../shared/model/terms.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import { GRANT_MAX, sealedLength, type Cert, type Removal, type RowDevice, type RowUser, type SignedRow } from '../../shared/company/index.ts';
-import { plainLabel } from '../../shared/text/device-label.ts';
+import { shownLabel } from '../../shared/text/device-label.ts';
 import type { Company } from '../company/index.ts';
 import { relationOf } from '../company/index.ts';
 import { rowDeviceOf, rowUserOf } from '../company/rows.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { peerInfoOf, type PeerInfo } from '../devices/pair-proof.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
-import { keepHand } from './profile-pc.ts';
+import { keepHand } from './by-hand.ts';
 import type { Accepted } from './requests.ts';
 
 export interface AcceptDeps {
   db: Db;
   log: Logger;
-  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state' | 'confirmed'>;
+  company: Pick<Company, 'keys' | 'certFor' | 'sign' | 'state' | 'confirmed' | 'letIn'>;
   numbers(): Numbers | undefined;
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add); numbered as `user`'s device. */
   addPc(info: PeerInfo, row: { personId?: string; joinedAs?: 'employee' | 'colleague'; user: number }): void;
@@ -54,6 +54,12 @@ export interface AcceptDeps {
   timezone?(): string | undefined;
 }
 
+// Only Keep or a confirmation can settle an existing row on hold. Check again at delivery:
+// a reply may be requested again after the original Accept, without storing another row.
+function refuseHeld(numbers: Numbers, entry: DeviceEntry | undefined): void {
+  if (entry && entry.removedAt === undefined && numbers.held?.(entry)) throw new WorkforceError('forbidden', 'This device is on hold. Check it in Settings › Devices.');
+}
+
 /** Accept: the new device stored here, numbered and certified; returns the grant for it. */
 export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promise<Record<string, unknown>> {
   await deps.company.keys.ready(); // 5.1.7: a stored key the keychain was slow to open is loaded again first
@@ -66,6 +72,10 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const listed = numbers.deviceByKey(info.pub);
   const removal = deps.company.state.removals().find((one) => one.key === info.pub);
   refuseGone(info.kind, listed, removal);
+  // The holder's own window can pair the same person's phone anew. It replaces the old row, never resumes it.
+  const freshPhone = accepted.localPhone && accepted.byHand && info.kind === 'phone' && listed?.kind === 'phone'
+    && listed.user === accepted.user && listed.ref && listed.ref !== info.id && !numbers.deviceByRef(info.id);
+  if (!freshPhone) refuseHeld(numbers, listed);
   const left = Math.max(removal?.at ?? 0, listed?.removedAt ?? 0); // a phone's new pairing is dated later, so that it brings the phone back on every PC (company/rules.ts bringsBack)
   // a device that joins again takes its old place, and only as the person Accept named; a phone that left has none any more
   if (listed && listed.removedAt === undefined && listed.user !== accepted.user) throw new WorkforceError('conflict', 'This device already belongs to someone else in the company. Ask again under that name.');
@@ -96,6 +106,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
   const byHand = accepted.byHand === true && user === self.user;
   if (byHand || !listed) keepHand(deps.db, entry, byHand); // listed: the same device joins again with its key, an earlier proof stays
+  deps.company.letIn(info.pub); // whoever said yes here: the others hear from this device that it let the new one in (company/heard.ts)
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   if (old.length) deps.endPhones?.(old);
@@ -156,7 +167,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
     ...(info.kind === 'pc' ? termsFor(deps, known?.ref) : { phone: { deviceId: info.id } }),
   });
   if (length <= room) return;
-  const name = plainLabel(info.name) || 'this device';
+  const name = shownLabel(info.name) || 'this device';
   throw new WorkforceError('unavailable', length > GRANT_MAX
     ? `The company's lists of people and devices are too long to send to ${name}.`
     : `The answer for ${name} is too long for its version of Autark. Update Autark on it, then ask again.`);
@@ -203,6 +214,7 @@ export function grantFor(deps: GrantDeps, key: string, ref: string): Record<stri
   const entry = numbers?.deviceByKey(key);
   const owner = entry ? numbers!.user(entry.user) : undefined;
   if (!numbers || !companyKey || !entry || entry.removedAt !== undefined || !owner) throw new WorkforceError('unavailable', 'This device has no number or company key here yet.');
+  refuseHeld(numbers, entry);
   return { ...grantOf(deps, companyKey, {
     cert: deps.company.certFor(entry.n, entry.user, key),
     row: deps.company.sign({ device: rowDeviceOf(entry, ref), user: rowUserOf(owner) }),

@@ -1,10 +1,12 @@
 // Owns: Autark's App Intents for the Shortcuts app, the Action button, Back Tap (Settings › Accessibility › Touch › Back Tap runs a
 // shortcut), Spotlight and Siri – "Screenshot an Autark senden" (an image in, e.g. from "Take Screenshot"; without one the newest
 // screenshot of the photo library), "Antwort an Autark senden" (text), "Diktat an Autark" (opens the dictation) and "Autark öffnen"
-// (a chat or home) – each with the chat as a parameter (ChatEntity: the PC's chats.list, kept in the App Group folder), and the
+// (a chat or home) – each with the chat as a parameter (ChatEntity: the PC's chats.list, kept in the App Group folder; a saved
+// Shortcut keeps the chat's number with its lasting reference, ChatRef.key), and the
 // AppShortcutsProvider that lists them under "Autark" without any setup. The sending ones run in the app's process without opening
 // it: QuickCenter starts the connection, waits for the PC and sends (QuickSend). Einfach-Runde 2 point 23: a screenshot without a
 // chosen chat is a task (tasks.addLine, kept in the inbox until it went); with a chat, and a reply, it stays a chat line.
+// "Talk to Autark" (TalkIntent.swift, iOS 18) is listed here too; it is the one action that also goes out from the App Store build.
 // Never: sends to a chat the person did not pick or use last.
 // App Store build (APP_STORE, 03.12.2026): the screenshot and reply intents only stage a draft – they open the app (openAppWhenRun),
 // need the device's own unlock (requiresLocalDeviceAuthentication) and hand a validated image / text and an explicitly picked chat
@@ -20,28 +22,32 @@ struct ChatEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Chat"
     static let defaultQuery = ChatQuery()
 
+    /// ChatRef.key.
     let id: String
     let title: String
 
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
 
-    init(_ chat: ChatRef) { id = chat.id; title = chat.title }
+    init(_ chat: ChatRef) { id = chat.key; title = chat.title }
 
-    var ref: ChatRef { ChatRef(id: id, title: title) }
+    /// A saved one: it keeps the key the Shortcut has, also when the chat has another number by now.
+    init(saved key: String) { id = key; title = ChatRef.of(key: key, among: QuickCenter.inbox.chats()).title }
+
+    /// The chat as the phone has it now.
+    var chat: ChatRef { ChatRef.of(key: id, among: QuickCenter.inbox.chats(), title: title) }
 }
 
 struct ChatQuery: EntityQuery {
     func entities(for identifiers: [ChatEntity.ID]) async throws -> [ChatEntity] {
-        let known = QuickCenter.inbox.chats()
-        return identifiers.map { id in known.first(where: { $0.id == id }).map(ChatEntity.init) ?? ChatEntity(ChatRef(id: id, title: "Chat")) }
+        identifiers.map { ChatEntity(saved: $0) }
     }
 
     func suggestedEntities() async throws -> [ChatEntity] {
 #if APP_STORE
         // the pick of a shortcut never starts the connection: only the chat list the app kept on the phone
-        return QuickCenter.inbox.chats().map(ChatEntity.init)
+        return QuickCenter.inbox.chats().map { ChatEntity($0) }
 #else
-        return await QuickCenter.chats().map(ChatEntity.init)
+        return await QuickCenter.chats().map { ChatEntity($0) }
 #endif
     }
 }
@@ -68,10 +74,7 @@ enum StoreStaging {
     }
 
     /// The chat the person picked, as it is on the phone (title from the kept list); nil for no chat.
-    static func chat(_ picked: ChatEntity?) -> ChatRef? {
-        guard let picked = picked else { return nil }
-        return QuickCenter.inbox.chats().first(where: { $0.id == picked.id }) ?? picked.ref
-    }
+    static func chat(_ picked: ChatEntity?) -> ChatRef? { picked?.chat }
 
     static let doneDialog: IntentDialog = "Entwurf in Autark abgelegt – bitte dort prüfen und auf Senden tippen."
 }
@@ -135,7 +138,7 @@ struct SendScreenshotIntent: AppIntent {
         if let chosen = chat { // a share into a chosen chat stays a chat line
             let target = try await QuickCenter.sendTarget(chosen.id)
             try await QuickCenter.send(chat: target, text: text ?? "", files: [file])
-            return .result(dialog: "An \(target.title) gesendet.")
+            return .result(dialog: "Für \(target.title) auf dem Handy gespeichert. Autark kümmert sich um den Versand. Bitte nicht noch einmal senden.")
         }
         // else a task through the one task door
         if try await QuickCenter.post(text: text ?? "", files: [file]) { return .result(dialog: "Als Aufgabe an Autark gesendet.") }
@@ -190,7 +193,7 @@ struct QuickReplyIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let target = try await QuickCenter.sendTarget(chat?.id)
         try await QuickCenter.send(chat: target, text: text, files: [])
-        return .result(dialog: "An \(target.title) gesendet.")
+        return .result(dialog: "Für \(target.title) auf dem Handy gespeichert. Autark kümmert sich um den Versand. Bitte nicht noch einmal senden.")
     }
 #endif
 }
@@ -219,7 +222,7 @@ struct OpenChatIntent: AppIntent {
     init() {}
 
     func perform() async throws -> some IntentResult {
-        await QuickCenter.handle(.open(chat: chat?.id))
+        await QuickCenter.handle(.open(chat: chat?.chat.id))
         return .result()
     }
 }
@@ -233,6 +236,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Antwort vorbereiten", systemImageName: "text.bubble")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #else
     static var appShortcuts: [AppShortcut] {
@@ -244,6 +249,8 @@ struct AutarkShortcuts: AppShortcutsProvider {
                     shortTitle: "Diktat", systemImageName: "mic.fill")
         AppShortcut(intent: OpenChatIntent(), phrases: ["\(.applicationName) öffnen", "Open \(.applicationName)"],
                     shortTitle: "Autark öffnen", systemImageName: "bubble.left.and.text.bubble.right")
+        AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)", "Mit \(.applicationName) sprechen"],
+                    shortTitle: "Talk to Autark", systemImageName: "mic.circle")
     }
 #endif
 }

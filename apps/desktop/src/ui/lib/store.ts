@@ -1,17 +1,8 @@
-// Client state as signals: snapshots loaded once per connection (loadAll – the model catalog with them), then kept fresh
-// by event deltas (store-events.ts). Every view reads from here; nothing keeps a second copy. A view that loads data of
-// its own reloads it on the same reconnect (lib/use-load.ts).
-// Einfach-Runde 29.11.2026: one source for the chat client – a chat's line list is the only place a chat's lines live: the
-// summary's newest line (`last`) is put into it and every preview is read from it (newestLine); a line on its way is a
-// normal Message in it with state 'sending' until the PC's row with the same id replaces it (chat/pending-sends.ts).
-// Einfach-Runde 2 (30.11.2026, point 16): one agent list (`allAgents`; active and archived are filters), and no draft here –
-// a chat's draft lives in chat/composer/draft.ts only, where loadAll puts the PC's saved drafts (seedDrafts); every task
-// lives once in lib/task-map.ts (point 14), where loadAll puts the open work, the to-dos and the finished window. The chats' line
-// lists live in lib/chat-lines.ts (re-exported here). phone-local 02.12.2026: inside a phone app (lib/local-store.ts) the chats,
-// their lines, the tasks, the agents and the people are its local store's (pwa/local-page.ts reads them in): loadAll asks only for
-// what no unit carries (session, settings, who works, accounts, usage, drafts, the calendar, the models).
-// 04.12.2026: a task opens as its room's chat (#/tasks/<id>) – `shownConversationId` is the chat on screen: the chat route's,
-// else the open task's room (`roomOf`); the open chat a reconnect keeps is that one.
+// Client state as signals: snapshots loaded once per connection (loadAll), then kept fresh by event deltas
+// (store-events.ts). One source for every view: a chat's lines (including its preview and pending sends) live
+// in chat-lines.ts, its draft in chat/composer/draft.ts, the open work, to-dos and finished window in task-map.ts.
+// A phone app (local-store.ts) reads chats, lines, tasks, agents and people from its own store (pwa/local-page.ts);
+// loadAll asks only for what no unit carries. A view with data of its own reloads it on reconnect (use-load.ts).
 // Owns: the data signals, loaders and small upsert helpers.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
@@ -19,23 +10,26 @@ import { batch, computed, effect, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { MethodName } from '../../shared/api/methods.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
 import { desktopPort, rpc, RpcError } from './rpc.ts';
-import { route } from './router.ts';
+import { foundGone, leaveRemovedMeeting, route, thingGone, thingHere } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow, endOfToday } from '../../shared/model/todo-later.ts';
-import { loadPeople, personName } from './people.ts';
+import { loadPeople, people, personName } from './people.ts';
 import { pluginLabel } from './plugin-author.ts';
 import { dayZone, loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import { isMeeting } from '../../shared/model/meeting.ts';
 import { isSending } from './chat-order.ts';
-import { behind, messages, newEpoch, putMessage, refreshSoon } from './chat-lines.ts';
+import { putNewest, putPreview, same } from './chat-previews.ts';
+import { canReadLines, forgetChat, forgetLines, legacyHere, messages, newEpoch, refreshSoon } from './chat-lines.ts';
+import { chatRemoved, conversationMap, conversations } from './chat-map.ts';
 import { readsLocal } from './local-store.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { seedDrafts } from '../chat/composer/draft.ts';
@@ -46,10 +40,14 @@ export { route, isMobile };
 export { isSending };
 export {
   dropBefore, dropMessage, forgetChat, historyComplete, listIsLive, loadMessages, loadOlder, markRead, messages, messagesFor, newestLine,
-  onListChange, putMessage, restoreList,
+  newestNote, onListChange, putMessage, restoreList,
 } from './chat-lines.ts';
 
-export const conversations = signal<ConversationSummary[]>([]);
+export { conversationMap, conversations };
+/** The PC is taking in a linked device's chats (chats.loading): the rows hold still until chats.loaded. */
+export const chatsLoading = signal(false);
+/** It takes a while (store-events.ts): the list's header shows the sign. */
+export const loadingSign = signal(false);
 /** The chat route's chat – only for what is about the route (the Chats tab remembers it, the chat list marks it); whatever
  *  asks which chat is on screen reads `shownConversationId` (a task's room counts, 04.12.2026). */
 export const activeConversationId = computed<string | null>(() => (route.value.view === 'chat' ? route.value.id : null));
@@ -95,7 +93,6 @@ export const cachedAt = signal<number | null>(null);
 export const agentMap = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])));
 /** agentMap plus the archived agents: for the name and picture of a member in a chat (not for choosing whom to work with). */
 export const knownAgentMap = computed(() => new Map(allAgents.value.map((agent) => [agent.id, agent])));
-export const conversationMap = computed(() => new Map(conversations.value.map((chat) => [chat.id, chat])));
 /**
  * The For-you clock (F04): the time the Tasks page's "Later" split and "since …" words are read at. Moved by
  * store-events.ts when the to-dos change and at the next moment a row reads differently by time
@@ -120,15 +117,79 @@ export function upsertById<T extends { id: string }>(list: Signal<T[]>, item: T)
 }
 
 export function removeById<T extends { id: string }>(list: Signal<T[]>, id: string): void {
+  if (Object.is(list, conversations)) fetching.delete(id); // a removal also counts before the first summary arrives
   if (list.value.some((entry) => entry.id === id)) list.value = list.value.filter((entry) => entry.id !== id);
+  // a removed chat or agent: Back passes its screens from now on (router.ts)
+  if ((list as unknown) === conversations) thingGone('chat', id);
+  else if ((list as unknown) === allAgents) thingGone('agent', id);
 }
 
-/** Puts a summary into the conversations signal without its `last`, which goes into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
-export function upsertChat(chat: ConversationSummary, refresh = true): ConversationSummary {
-  const { last, ...row } = chat;
-  fromEvent(() => upsertById(conversations, row)); // the line below once only: a load replaces no lines, and a newer event may have changed it
-  if (last) putMessage(last, true, refresh && !messages.get(row.id)?.peek().some((line) => line.id === last.id));
+// whatever a list holds is there, however it came in (an event, a load, the phone's copy): joined again, it opens again
+effect(() => { for (const chat of conversations.value) thingHere('chat', chat.id); });
+effect(() => { for (const agent of allAgents.value) thingHere('agent', agent.id); });
+effect(() => { for (const person of people.value) thingHere('person', person.id); });
+
+/** Puts a summary into the conversations signal without its `last` and `note`, which go into the chat's list (no second copy, owner 29.11.2026); returns the row as kept. */
+export function upsertChat(chat: ConversationSummary, refresh = true, source: 'reply' | 'live' = 'reply'): ConversationSummary {
+  const { last: _last, note: _note, ...row } = chat;
+  const held = conversationMap.peek().get(row.id);
+  // A late answer (chats.direct, chats.thread, …) cannot replace a different live chat. An event or a reload can.
+  if (held && held.chatRef !== row.chatRef && source !== 'live') return held;
+  batch(() => {
+    prepareChat(row, held);
+    fromEvent(() => { if (!same(conversationMap.peek().get(row.id), row)) upsertById(conversations, row); });
+    putPreview(chat, refresh);
+  });
   return row;
+}
+
+/** Keep the lines tied to this chat, even when a batch brings another chat under a number the window already knows. */
+function prepareChat(row: ConversationSummary, held: ConversationSummary | undefined): void {
+  chatChanged(row.id, row.chatRef);
+  if (!readsLocal() && (held || messages.has(row.id))
+    && (held?.chatRef !== row.chatRef || (held && !held.chatRef && !canReadLines(row.id)))) forgetLines(row.id);
+  if (!row.chatRef) legacyHere(row.id);
+}
+
+/** The chats a linked device brought (chats.loaded) in one step: the list is drawn once, however many they are. */
+export function upsertChats(chats: readonly ConversationSummary[]): void {
+  batch(() => {
+    const rows = new Map(chats.map(({ last: _last, note: _note, ...row }) => [row.id, row]));
+    const previous = conversationMap.peek();
+    for (const row of rows.values()) prepareChat(row, previous.get(row.id));
+    fromEvent(() => {
+      const held = conversations.peek(), known = new Set(held.map((chat) => chat.id));
+      conversations.value = [...held.map((chat) => rows.get(chat.id) ?? chat), ...[...rows.values()].filter((row) => !known.has(row.id))];
+    });
+    putNewest(chats);
+  });
+}
+
+/**
+ * The person reads a chat while a linked device's chats come in: its dot goes now. The PC tells the chat's row only with the
+ * others (runtime/devices/sync/chat-hold.ts heldBack), so the chat does not jump up under the person's hand.
+ */
+export function readWhileLoading(id: string): void {
+  if (!chatsLoading.peek()) return;
+  const ref = conversationMap.peek().get(id)?.chatRef;
+  fromEvent(() => {
+    const row = conversationMap.peek().get(id);
+    if (row?.unread && row.chatRef === ref) upsertById(conversations, { ...row, unread: 0 });
+  });
+}
+
+/** A removal during a load is checked against both the displayed list and the incoming snapshot. */
+export function removeChat(id: string, chatRef?: string): void {
+  batch(() => {
+    const held = conversationMap.peek().get(id);
+    if (!held || held.chatRef === chatRef) { fetching.delete(id); forgetChat(id); }
+    fromEvent(() => {
+      const row = conversationMap.peek().get(id);
+      if (row?.chatRef !== chatRef) return;
+      removeById(conversations, id);
+      if (row) { leaveRemovedMeeting(id); chatRemoved(id); } // removing the row alone leaves the stage open and the call's devices on
+    });
+  });
 }
 
 export function agentName(id: string): string {
@@ -139,18 +200,22 @@ export function agentName(id: string): string {
 
 // ------------------------------------------------------------------ loaders
 
-/** The most chats one (re)connect refreshes; the others refresh when opened or when their next line comes. */
-const CATCH_UP_MAX = 20;
 /** A failed loadAll asks again on the same open socket by itself (owner 27.11.2026: no Try now), on the page pace (shared/flow/again.ts). */
-let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0;
+let retryLoad: ReturnType<typeof setTimeout> | undefined, loadFailures = 0, loadNumber = 0;
 /** What came for the lists a load replaces while it reads them: done once more when they are in, or a list read before it would undo it. */
-let meanwhile: Array<() => void> | undefined;
-export function fromEvent(change: () => void): void {
-  change();
-  meanwhile?.push(change);
+let meanwhile: { changes: Array<() => void>; chats: Map<string, string | undefined> } | undefined;
+
+/** A snapshot's preview must not put back a line edited or removed while that snapshot was in transit. */
+export function chatChanged(id: string, chatRef?: string): void {
+  meanwhile?.chats.set(id, chatRef);
 }
 
-const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
+export function fromEvent(change: () => void): void {
+  change();
+  meanwhile?.changes.push(change);
+}
+
+const fetching = new Map<string, { viewer: typeof session.value; request: Promise<ConversationSummary | undefined> }>();
 
 /**
  * A chat by id – also one chats.list leaves out (agent-only rooms, the To-do chat). Unknown
@@ -161,16 +226,27 @@ const fetching = new Map<string, Promise<ConversationSummary | undefined>>();
 export function ensureConversation(id: string): Promise<ConversationSummary | undefined> {
   const known = conversationMap.value.get(id);
   if (known) return Promise.resolve(known);
-  let request = fetching.get(id);
-  if (!request) {
-    request = rpc.call('chats.get', { id })
-      .then((chat) => upsertChat(chat), (error: unknown) => {
-        if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) return undefined;
-        throw error;
-      })
-      .finally(() => { fetching.delete(id); });
-    fetching.set(id, request);
-  }
+  const viewer = session.peek(), pending = fetching.get(id);
+  if (pending && pending.viewer === viewer) return pending.request;
+  // A get only fills a gap. A newer event wins, and after removal or reconnect this
+  // request must neither fill the gap again nor retire another get under the same id.
+  const pendingHere = () => fetching.get(id)?.request === request;
+  const current = () => pendingHere() && viewer === session.peek();
+  const request: Promise<ConversationSummary | undefined> = rpc.call('chats.get', { id })
+    .then((chat) => {
+      if (!current()) return undefined;
+      return conversationMap.peek().get(id) ?? upsertChat(chat);
+    }, (error: unknown) => {
+      if (!current()) return undefined;
+      if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'bad_request')) {
+        const live = conversationMap.peek().get(id); // a summary may have arrived after the request
+        if (!live) foundGone('chat', id);
+        return live;
+      }
+      throw error;
+    })
+    .finally(() => { if (pendingHere()) fetching.delete(id); });
+  fetching.set(id, { viewer, request });
   return request;
 }
 
@@ -183,9 +259,15 @@ function keepOpenChat(list: ConversationSummary[], current?: () => boolean): Con
   const open = shownConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
-  rpc.call('chats.get', { id: held.id }).then((chat) => { if (!current || current()) upsertChat(chat, false); }, (error: unknown) => {
-    if (current && !current()) return;
-    if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeById(conversations, held.id);
+  const viewer = session.peek();
+  const stillHeld = () => viewer === session.peek() && (!current || current()) && conversationMap.peek().get(held.id) === held;
+  rpc.call('chats.get', { id: held.id }).then((chat) => {
+    if (!stillHeld()) return;
+    upsertChat(chat, false, 'live');
+    if (!chat.chatRef) refreshSoon(chat.id);
+  }, (error: unknown) => {
+    if (!stillHeld()) return;
+    if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeChat(held.id, held.chatRef);
   });
   return [...list, held];
 }
@@ -241,70 +323,72 @@ export async function loadSystemInfo(current?: () => boolean): Promise<void> {
 }
 
 /**
- * Loads every snapshot the shell needs (lib/load.ts) and applies them in one batch. Called on
- * first connect and after reconnects. First asks session.info what this connection may call
- * (lib/session.ts); snapshots it may not read are not asked for (optional ones: only when
- * can(); scoped ones: skipped when the session says no, tried while it is unknown). A refused
- * snapshot never sets loadError or blocks `loaded` – it is empty. A failed load (session.info too) keeps every signal
- * as it was (D2, 19.11.2026: the shown data and the session stay), records loadError and asks again by itself on the
- * page pace while the socket stays open (owner 27.11.2026: no Try now; a new socket loads anyway). After the batch,
- * without waiting: the calendar window, each chat's newest line into its list, system.info and the model catalog.
+ * Apply the snapshots (lib/load.ts) in one batch, asking only for what session.info permits. A refused snapshot is empty;
+ * a failed load keeps the previous state and retries while connected. Then load the calendar, previews, PC info and models.
  */
 export async function loadAll(): Promise<void> {
   const attempt = desktopPort && beginDesktopLoad(desktopPort);
-  const current = attempt?.current;
-  if (current && !current()) return;
+  const number = ++loadNumber;
+  const current = () => number === loadNumber && (!attempt || attempt.current());
+  if (!current()) return;
+  fetching.clear();
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
-  const received = settingsReceived, came: Array<() => void> = [];
+  const received = settingsReceived, came = { changes: [] as Array<() => void>, chats: new Map<string, string | undefined>() };
   try {
-    await loadSession(rpc.call, attempt?.accept);
-    if (current && !current()) return;
+    const identity = await loadSession(rpc.call, (answer) => number === loadNumber && (!attempt || attempt.accept(answer)));
+    if (!current()) return;
     void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const follows = can('agents.follow'); // who works comes by itself (lib/follow-work.ts); an older PC is asked for it here
     const scoped = (method: MethodName) => !(follows && method === 'agents.activity') && (session.peek() === null || can(method));
     meanwhile = came;
-    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local });
-    if (current && !current()) return;
+    const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped, finishedSince: finishedWindow(), local, boundDrafts: !!identity?.chatRefs });
+    if (!current()) return;
     batch(() => {
       if (settingsReceived === received) settings.value = snapshot.settings; // else a newer state came while this one was read
       if (!local) {
-        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
+        const previous = conversationMap.peek();
+        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, note: _note, ...row }) => row), current); // both go into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
-        for (const change of came) change();
+        for (const change of came.changes) change();
+        // Compare only after replay: the list we just read may still name the last occupant of this number.
+        const next = conversationMap.peek();
+        for (const [id, chat] of previous) {
+          if (!next.has(id)) { forgetChat(id); if (isMeeting(chat.settings)) chatRemoved(id); } // removed while away: meetings are always listed
+          else if (next.get(id)?.chatRef !== chat.chatRef || (!chat.chatRef && !canReadLines(id))) forgetLines(id);
+        }
+        for (const chat of snapshot.chats) if (!chat.chatRef && next.has(chat.id) && !next.get(chat.id)?.chatRef) legacyHere(chat.id);
+        for (const [id, chat] of next) {
+          fetching.delete(id);
+          if (!previous.has(id) && chat.chatRef && messages.has(id)) forgetLines(id);
+        }
       }
       if (!follows) activity.value = snapshot.activity;
       if (snapshot.accounts) accounts.value = snapshot.accounts;
       if (snapshot.usage) usage.value = snapshot.usage;
-      seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
+      if (identity && identity === session.peek()) seedDrafts(snapshot); // into the drafts themselves (composer/draft.ts): a draft changed on this page wins
       loadError.value = null;
       loadFailures = 0;
       loaded.value = true;
       cachedAt.value = null;
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
-    if (current && !current()) return;
+    if (!current()) return;
     if (attempt) attempt.admit();
     else void loadDay(undefined, { tz: settings.peek()?.profile?.timezone }); // the shown settings: a newer state may have come during the load
-    // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
-    if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
-    let caught = 0;
-    for (const chat of snapshot.chats.filter((one) => one.last).sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0))) {
-      const last = chat.last as Message, list = messages.get(chat.id)?.peek(), missing = !!list && behind(list, last);
-      putMessage(last, true, false);
-      if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
-    }
+    if (open && conversationMap.peek().has(open) && messages.has(open) && canReadLines(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
+    putNewest(snapshot.chats, came.chats);
     void loadSystemInfo(current);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
     if (can('models.list')) void loadModels(false, current).catch(() => undefined);
   } catch (error) {
-    if (current && !current()) return;
+    if (!current()) return;
     loadError.value = error instanceof Error ? error.message : 'Could not load data.';
     if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => {
-      if (current && !current()) return;
+      if (!current()) return;
       retryLoad = undefined;
       if (rpc.status.peek() === 'open') void loadAll();
     }, againIn(++loadFailures, PACE.page));

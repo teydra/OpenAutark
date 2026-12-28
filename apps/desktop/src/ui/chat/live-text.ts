@@ -11,13 +11,13 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, heldIn, WAITS_FOR_YOU } from '../tasks/asks.ts';
+import { isHeld, WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
-type Doing = { chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
+type Doing = { runId?: string; chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: object };
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-type LiveEntry = Doing & { agentId: string; split?: object };
+type LiveEntry = Doing & { agentId: string };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
@@ -45,7 +45,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
-  if (run.taskId ? askFor(run.taskId) : run.chats?.some((room) => heldIn(room))) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
+  if (isHeld(run)) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run, navigator.language);
   return doing?.trim() ? workNote(doing) : '';
 };
@@ -153,6 +153,11 @@ export function withTemperature(line: string, shown: unknown): string {
 /** F20/F21: the run a live bar line's Stop ends (LiveBar.tsx) – that agent's own run; a split part has none. */
 export function barStopRun(run: { runId: string; split?: { groupId: string } }, mayCancel: boolean): string | undefined {
   return mayCancel && !run.split && run.runId ? run.runId : undefined;
+}
+
+/** the split part a live bar line's Stop ends – only that part, never its agent or the parts beside it. Parts are kept on the PC they run on, so one of a linked PC has no Stop here. */
+export function barStopPart(run: { deviceId?: string; split?: { id: string } }, mayStop: boolean): string | undefined {
+  return mayStop && !run.deviceId ? run.split?.id : undefined;
 }
 
 /** The live bar's height a click inside its open lines took, and which lines were open then (LiveBar.tsx). */

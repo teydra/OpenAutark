@@ -10,7 +10,6 @@ import com.teydralab.autark.android.relay.Json;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -88,13 +87,13 @@ public final class UsersNow {
         @Override public String toString() { return is.name(); }
     }
 
-    /** Says it before anything is saved, and changes nothing. `company`: the pairing's company key, null when it has none; `pcs`: the fingerprints of its PCs. */
-    public Fit fit(String company, Collection<String> pcs, LocalUser user, HeldLinks held) {
+    /** Says it before anything is saved, and changes nothing. `company`: the pairing's company key, null when it has none; `answered`: the fingerprint of the PC that answered, null when none did. */
+    public Fit fit(String company, String answered, LocalUser user, HeldLinks held) {
         Fit blocked = new Fit(Fit.Is.BLOCKED, null);
         if (user(user.id) == null) return blocked;
         String print = company == null ? null : HeldLink.print(company);
         for (HeldLink link : held.links) if (print != null && print.equals(link.company) && isAnothers(link, user)) return blocked;
-        String row = held.place(company, pcs);
+        String row = held.place(company, answered);
         if (row == null) return new Fit(Fit.Is.NEW, null);
         HeldLink place = held.link(row);
         return place != null && has(user, place) ? new Fit(Fit.Is.AGAIN, place) : blocked;

@@ -14,7 +14,7 @@ import { anyBackground } from '../tools/builtin/background.ts';
 
 const NS = 'full_autark.turns';
 export const EMPTY_TURNS = 3;
-export const GO_ON_NOTE = 'Full Autark: my last turn ended, so this one began by itself. I go on with the next step that brings the work forward – open tasks, what is still missing from what I was asked, what the goal needs next. What I already told the person I do not tell again. If I decide to stop, my last line is <idle/>.';
+export const GO_ON_NOTE = 'Full Autark: my last turn ended, so this one began by itself. What would move an agreed goal forward now, even without a new message? I check what came back, spot the next gap and take it or give it an owner. Before asking, I check for an answer or an open question. I keep independent work moving. What I already told the person I do not tell again. If I decide to stop, my last line is <idle/>.';
 
 export interface EndedTurn {
   agentId: string;

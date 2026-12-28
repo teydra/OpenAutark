@@ -5,7 +5,7 @@
 // Owns: these method shapes and their result types (SessionInfo – re-exported by methods.ts).
 // Never: behaviour.
 
-import type { AwayReason, Device, DeviceElsewhere, PushConfig, PwaState } from '../model/devices.ts';
+import type { AwayReason, Device, DeviceElsewhere, DeviceKind, PushConfig, PwaState } from '../model/devices.ts';
 import type { FolderView } from '../model/folders.ts';
 import type { PcSecurity } from '../model/security-settings.ts';
 import type { Settings } from '../model/system.ts';
@@ -30,6 +30,8 @@ declare module '../api/methods.ts' {
     'devices.revoke': { params: { id: string; companies?: string[] }; result: { ok: true; failed?: string[] } };
     /** Asked before that (24.12.2026): where else the person's own device is; null: it is not theirs, or it is the PC that answers. */
     'devices.elsewhere': { params: { id: string }; result: DeviceElsewhere | null };
+    /** A person lets a device go that is on hold here (Device.held). */
+    'devices.keep': { params: { id: string }; result: { ok: true } };
     /** The device switch "Agents may work on this device" (17.12.2026): `on` true switches agents off there – nothing runs there for an agent. */
     'devices.commOnly': { params: { id: string; on: boolean }; result: { ok: true } };
     /** 2.1.83: a CEO sets a member's PC's mode and switches (the whole section, without pcUse) – that PC takes them from the devices list. */
@@ -94,9 +96,17 @@ export interface SessionInfo {
   secure: boolean;
   /** 2.1.163: the row of devices.list this session is – the phone or browser asking; the PC's own window is the row with `self`. Absent from older PCs. */
   device?: string;
+  /** That row's kind; absent like `device`, and from PCs before plugins could be for PCs or phones only. */
+  deviceKind?: DeviceKind;
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;
+  /** This PC takes files of any size its disk has room for, and the `size` with a chunk of files.uploadChunk. Absent from older PCs: 300 MB at most, and they refuse the unknown key. */
+  anySizeUpload?: true;
+  /** This runtime checks chatRef on sends, draft saves and upload chunks. */
+  chatRefs?: true;
+  /** chats.thread can require the task's original creation time. */
+  taskRefs?: true;
   /** The methods this connection would be allowed over a secure transport only ("Open the HTTPS address"); absent from PCs before 0.3.28. */
   insecure?: MethodName[];
   /**

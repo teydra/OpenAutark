@@ -6,7 +6,8 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
-import { agents, upsertChat } from '../lib/store.ts';
+import { agents } from '../lib/store.ts';
+import { roomFromReply } from '../lib/chat-reply.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 
 /** The request under whatever the person had already typed there (a draft is never overwritten). */
@@ -20,9 +21,10 @@ export async function setUpWithAi(request: string): Promise<void> {
   if (!manager) { pushToast({ title: 'No Manager yet', body: 'Hire a Manager first, then ask it to set this up.' }); return; }
   try {
     const chat = await rpc.call('chats.direct', { memberId: manager.id });
-    upsertChat(chat);
-    updateDraft(chat.id, { text: withRequest(draftFor(chat.id).peek().text, request) });
-    go.chat(chat.id);
+    const id = roomFromReply(chat);
+    if (!id) throw new Error('The chat changed. Open the Manager’s chat again.');
+    updateDraft(id, { text: withRequest(draftFor(id).peek().text, request) });
+    go.chat(id);
   } catch (error) {
     toastError(error, 'Could not open the chat');
   }

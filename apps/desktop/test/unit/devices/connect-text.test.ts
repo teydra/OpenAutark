@@ -1,8 +1,8 @@
 // The texts of Settings › Devices (ui/settings/connect-text.ts), identity-sync P5 (one pairing flow, two codes): codes in
 // groups of three; what "Enter a code" holds – typed groups or the QR's link, the ninth digit checked before anything is
 // sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
-// 4-digit code only while it waits and once there is one; no name field anywhere); the words of a device
-// asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's two lines (connected now
+// code to type on the other device only while it waits and once there is one; no name field anywhere); the words of a device
+// asking here ("Adds Pixel 8 as Anna's device", "waits on Tower") and its code field; and a device row's two lines (connected now
 // or when it was last seen, a PC that said goodbye says what it does; what the device is). A synced folder's words: each copy, the whole, a conflict's choices.
 // No text names one device "the PC".
 // Owns: these assertions only.
@@ -10,15 +10,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceFacts, deviceState, folderHint, groupDigits, hereMark, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
+  acceptDeviceLine, awayText, deviceFacts, deviceState, folderHint, groupDigits, heldHint, hereMark, idHint, incomingWords, inviteHint, joinAsHint, joinCodeHint, joinLine, keepBody, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, typedDigits, versionsHint, wholeCode, wrongCodeLine,
   COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
+import { NOT_ACCEPTED } from '../../../src/runtime/remote/join-parts.ts';
 import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FolderMember, FolderVersion } from '../../../src/shared/model/folders.ts';
 import { luhnDigit, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 
 const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
+const KEY = 'WyaWn9C-L7ucAZUUiwnbFwTvHgo2PjaOBZP0uCVx7yI'; // a company key as a certificate names it
 const typo = CODE.slice(0, 8) + String((Number(CODE[8]) + 1) % 10);
 
 const out = (status: RemoteOutgoing['status'], extra: Partial<RemoteOutgoing> = {}): RemoteOutgoing => ({
@@ -30,15 +32,17 @@ test('codes in groups of three; the field groups typed digits (at most nine) and
   assert.equal(typedCode('4829130'), '482 913 0');
   assert.equal(typedCode('482-913-0761234'), '482 913 076', 'dashes and extra digits');
   assert.equal(typedCode('https://openautark.com/pair/#482913076'), 'https://openautark.com/pair/#482913076');
-  assert.equal(codeDigits(' 482 913 076 '), '482913076');
-  assert.equal(codeDigits(`https://openautark.com/pair/#${CODE}`), CODE, 'the QR\'s link');
 });
 
 test('"Enter a code": a whole code only with its check digit – a typo is said before anything is sent', () => {
   assert.deepEqual(readCode(''), {}, 'empty: nothing to say');
   assert.deepEqual(readCode('482 913'), {}, 'incomplete: nothing to say yet');
-  assert.deepEqual(readCode(groupDigits(CODE)), { digits: CODE });
-  assert.deepEqual(readCode(`https://openautark.com/pair/#${CODE}`), { digits: CODE });
+  assert.deepEqual(readCode(groupDigits(CODE)), { code: CODE });
+  assert.deepEqual(readCode(`https://openautark.com/pair/#${CODE}`), { code: CODE }, 'the link of an older Autark: its digits');
+  const link = `https://openautark.com/pair/#${KEY}#${CODE}`;
+  assert.deepEqual(readCode(link), { code: link }, 'the QR\'s link goes on whole: it names the company');
+  assert.deepEqual(readCode(link.replaceAll('#', '%23')), { code: link });
+  assert.deepEqual(readCode(link.slice(0, -1)), { problem: 'This link is not complete. Scan the QR code again.' });
   assert.equal(readCode(typo).problem, 'A digit is off – check the code');
   assert.match(readCode('Tower').problem ?? '', /9 digits/, 'no address any more');
   assert.match(ENTER_CODE_HINT, /Company ID.*My ID/);
@@ -55,21 +59,41 @@ test('the ID rows: what the code is for, and how other devices find this one', (
   assert.match(idHint(undefined, false, 'x'), /^This device takes no join requests \(settings\.json devices\.findable\)$/);
 });
 
-test('my own request: what it joins and the 4-digit code while it waits – no name field here (CEO 16.12.2026)', () => {
+test('my own request: the code to type on the device that answered, and what it joins', () => {
+  assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo', types: true })), {
+    title: 'Type this code on Tower', hint: 'Joining Dojo', code: '4821', act: 'cancel',
+  });
+  const eight = { title: 'Type this code on your other device', hint: 'There, open Settings › Devices and type it beside this device', code: '45368127', act: 'cancel' };
+  assert.deepEqual(joinLine(out('waiting', { kind: 'company', code: '45368127', types: true, name: undefined })), eight);
+  assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo', person: 'Anna', code: '45368127', types: true })), eight, 'eight digits name nobody, also when a name came along');
+  assert.equal(joinLine(out('waiting', { kind: 'personal', company: 'Dojo', person: 'Anna', types: true })).hint, 'Joining Dojo as a device of Anna');
+  const early = joinLine(out('waiting', { kind: 'company', company: 'Dojo', code: '', types: true }));
+  assert.deepEqual([early.title, early.code], ['Joining Dojo', undefined], 'nothing to type before the exchange made a code');
+});
+
+test('my own request at an older device: what it joins and the 4-digit code while it waits – no name field here (CEO 16.12.2026)', () => {
   assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo' })), {
-    title: 'Joining Dojo', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel',
+    title: 'Joining Dojo', hint: 'Now press Accept on Tower where it shows this code', code: '4821', act: 'cancel',
   });
   assert.deepEqual(joinLine(out('waiting', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
-    title: 'Joining Dojo as a device of Anna', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel',
+    title: 'Joining Dojo as a device of Anna', hint: 'Now press Accept on Tower where it shows this code', code: '4821', act: 'cancel',
   });
   assert.equal(joinLine(out('waiting', { kind: 'company' })).title, 'Joining the company', 'no company name given');
   const early = joinLine(out('waiting', { code: '' }));
   assert.equal(early.title, `Looking for ${groupDigits(CODE)}…`, 'before a device of the company answered');
   assert.equal(early.code, undefined, 'no code before the exchange made one');
+  assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo', code: '', check: { left: 3 } })), {
+    title: 'Which code does your other device show?', hint: 'Type the 4 digits you see there. Does it ask for a code instead, or show none? Then cancel and scan the QR code.', check: true, act: 'cancel',
+  }, 'after typed digits: a field for the other device\'s code, and no name of who answered');
+  assert.deepEqual(joinLine(out('failed', { reason: 'Not the same code. The device that answered is not yours. Try the QR code.' })), {
+    title: 'Could not join: Not the same code', hint: 'The device that answered is not yours. Try the QR code.', tone: 'error', act: 'close',
+  });
   assert.deepEqual(joinLine(out('accepted', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
     title: 'Joined Dojo as a device of Anna', hint: 'This device is part of the company now', tone: 'ok', act: 'close',
   });
   assert.equal(joinLine(out('declined', { reason: 'Not now' })).title, 'Not accepted: Not now');
+  const own = joinLine(out('declined', { reason: NOT_ACCEPTED }));
+  assert.deepEqual([own.title, own.hint], ['The other device did not accept', 'Look there for the reason, or ask again with the QR code.']);
   assert.equal(joinLine(out('expired')).title, 'Nobody accepted in time');
   assert.equal(joinLine(out('expired', { reason: 'Nobody said yes in time.' })).title, 'Nobody said yes in time.');
   assert.equal(joinLine(out('failed', { reason: 'No device of the company answered.' })).title, 'Could not join: No device of the company answered.');
@@ -87,13 +111,31 @@ test('an agent\'s request waits for a person\'s yes – Yes / Cancel, no code be
   assert.equal(line.code, undefined);
 });
 
-test('a device asking here: its kind, whose device it becomes, the device it waits on', () => {
+test('"Join as": a name is called new only where the company\'s list is known and lacks it', () => {
+  for (const [myName, people, hint] of [
+    [undefined, undefined, 'Type your name'], [undefined, ['Anna'], 'Pick yourself, or type a new name'],
+    ['Bea', undefined, 'Bea'], ['Bea', ['Anna'], 'Bea (new person)'], ['anna', ['Anna'], 'anna'],
+  ] as const) assert.equal(joinAsHint({ ...(myName ? { myName } : {}), ...(people ? { people: [...people] } : {}) }), hint);
+});
+
+test('a device asking here: what Accept does, its kind, the device it waits on', () => {
   const request = (extra: Partial<RemoteIncoming>): RemoteIncoming => ({
-    id: 'ri_1', kind: 'company', deviceKind: 'phone', deviceId: 'dev_p', name: 'Pixel 8', fingerprint: 'f', code: '5359', expiresAt: 1, ...extra,
+    id: 'ri_1', kind: 'company', deviceKind: 'phone', deviceId: 'dev_p', name: 'Pixel 8', fingerprint: 'f', expiresAt: 1, ...extra,
   });
-  assert.deepEqual(incomingWords(request({})), { label: 'Pixel 8 asks to join', hint: 'Phone · as a device of the company · accept only if it shows this code' });
-  assert.equal(incomingWords(request({ kind: 'personal', deviceKind: 'pc', user: { n: 2, name: 'Anna' } })).hint, 'PC · as Anna’s device · accept only if it shows this code');
-  assert.equal(incomingWords(request({ deviceKind: 'web', via: { deviceId: 'dev_t', name: 'Tower' } })).hint, 'Browser · as a device of the company · waits on Tower · accept only if it shows this code');
+  assert.deepEqual(incomingWords(request({}), 'Adds Pixel 8 for a new person, Anna'), { label: 'Pixel 8 asks to join', hint: 'Adds Pixel 8 for a new person, Anna · Phone' });
+  assert.equal(incomingWords(request({ deviceKind: 'web', via: { deviceId: 'dev_t', name: 'Tower' } }), 'Adds Pixel 8 as Anna’s device').hint, 'Adds Pixel 8 as Anna’s device · Browser · waits on Tower');
+  assert.equal(incomingWords(request({ deviceKind: 'pc' }), '').hint, 'PC');
+});
+
+test('the field for its code: digits in fours from typing or a paste; whole with eight, with four unless it said it shows eight', () => {
+  assert.deepEqual(['4536', '45368', '4536 8127', ' 4536-8127\n', '4536812799', 'code 4536'].map(typedDigits), ['4536', '4536 8', '4536 8127', '4536 8127', '4536 8127', '4536']);
+  assert.deepEqual(['', '453', '4536', '4536 81', '4536 8127'].map((typed) => wholeCode({}, typed)), [false, false, true, false, true]);
+  assert.deepEqual(['4536', '4536 812', '4536 8127'].map((typed) => wholeCode({ digits: 8 }, typed)), [false, false, true]);
+});
+
+test('a row after a wrong code: all of it again, and how many tries are left', () => {
+  assert.equal(wrongCodeLine(2), 'That was not the right code. Type all of it again. 2 tries left.');
+  assert.equal(wrongCodeLine(1), 'That was not the right code. Type all of it again. 1 try left.');
 });
 
 test('a My ID Accept says what it does, so its box is never empty (2.1.28)', () => {
@@ -138,6 +180,20 @@ test('a device row says connected now, else when it was last seen', () => {
   assert.deepEqual(state({ status: 'connecting' }), ['connecting', 'Connecting…']);
   assert.deepEqual(state({ status: 'offline', lastSeenAt: 1 }), ['offline', 'Last seen 14:02']);
   assert.deepEqual(state({ status: 'offline' }), ['offline', 'Not reachable']);
+});
+
+test('a device on hold: after whose removal it came, who can still settle it or keep it, and what Keep does', () => {
+  const held = (waits: string[] = [], keep = true, of: string | undefined = 'Notebook') => ({ held: { ...(of ? { of } : {}), waits, keep } });
+  assert.deepEqual(state(held()), ['offline', 'On hold since Notebook was removed'], 'whatever its link says');
+  assert.deepEqual(state({ ...held(), kind: 'phone', lastSeenAt: NOW }), ['offline', 'On hold since Notebook was removed']);
+  assert.deepEqual(state({ held: { waits: [], keep: true } }), ['offline', 'On hold since another device was removed']);
+  assert.equal(heldHint(row()), '');
+  assert.equal(heldHint(row(held())), '', 'Keep stands in the row: nothing more to say');
+  assert.equal(heldHint(row(held(['Tower']))), 'Waiting for Tower to confirm it');
+  assert.equal(heldHint(row(held(['Tower', 'Desk', 'Attic'], false))), 'Waiting for Tower, Desk or Attic to confirm it');
+  assert.equal(heldHint(row({ ...held([], false), userName: 'Jon' })), 'Jon can keep it on one of their own devices');
+  assert.equal(heldHint(row(held([], false))), 'Its person can keep it on one of their own devices');
+  assert.equal(keepBody(row(held())), 'It came into the company after Notebook was removed, maybe through it. Keep it only if you know it: it then works like every other device of the company.');
 });
 
 test('a phone is connected while it signs in or answers over its connection; one never in contact says so', () => {

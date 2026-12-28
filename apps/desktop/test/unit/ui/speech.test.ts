@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from '../../../src/ui/lib/pcm.ts';
-import { pcm16Samples, pcm16Wav } from '../../../src/shared/voice/wav.ts';
+import { pcm16Samples, pcm16Wav, pcm16WavHead } from '../../../src/shared/voice/wav.ts';
 import { PCM_TAP, registerPcmTap } from '../../../src/ui/lib/pcm-worklet.ts';
 
 function samples(values: number[]): Float32Array {
@@ -65,6 +65,7 @@ test('pcm16Wav (shared/voice/wav.ts, was pcm.ts wavFile): a 16 kHz mono PCM16 WA
   assert.deepEqual([text(0), text(8), text(12), text(36)], ['RIFF', 'WAVE', 'fmt ', 'data']);
   assert.deepEqual([view.getUint32(4, true), view.getUint16(22, true), view.getUint32(24, true), view.getUint16(34, true), view.getUint32(40, true)], [42, 1, 16_000, 16, 6]);
   assert.deepEqual([...wav.subarray(44)], [1, 0, 2, 0, 3, 0]);
+  assert.deepEqual([...pcm16WavHead(6, 16_000), 1, 0, 2, 0, 3, 0], [...wav], 'the head alone, for a long take whose sound stays in its parts');
 });
 
 test('meterLevel + LevelHistory: block RMS → 0..1 bars on a dB scale, a fixed-size history oldest first', () => {

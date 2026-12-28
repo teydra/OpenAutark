@@ -11,7 +11,7 @@ import { mayAccept, mayLead, mayRemove, mayShow, relationOf } from '../../../src
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { ManualClock, fakeHost, memoryDb } from '../devices/fakes.ts';
 import { FakeNumbers } from './fake-numbers.ts';
-import { World, settle } from './rig.ts';
+import { acceptOn, World, settle } from './rig.ts';
 
 async function lists() {
   const db = memoryDb();
@@ -57,13 +57,13 @@ test('a join in the name of a CEO who has a device is not accepted on another CE
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   const c = await world.add('Charlie', 'http://10.0.0.3:47812', { setUp: false });
   a.numbers.users().find((user) => user.name === 'Bea')!.role = 'ceo';
   await world.ask(c, a.company.ids().companyId!, 'Bea');
   const { id } = a.remote.state().incoming[0];
-  await assert.rejects(async () => a.remote.decide(id, true), /Bea is a CEO and adds their own devices/);
+  await assert.rejects(async () => acceptOn(a, id), /Bea is a CEO and adds their own devices/);
   assert.equal(a.numbers.devices().length, 2);
 });
 
@@ -106,7 +106,7 @@ test('a My ID request decided on a member\'s device of another person is refused
   const a = await world.add('Alpha', 'http://10.0.0.1:47812');
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().companyId!, 'Bea');
-  await a.remote.decide(a.remote.state().incoming[0].id, true);
+  await acceptOn(a, a.remote.state().incoming[0].id);
   await settle(20);
   // a member's device may not add a device for the owner (user 1): only the owner's devices or a CEO's
   const myIdOfOwner = a.company.ids().myId!;

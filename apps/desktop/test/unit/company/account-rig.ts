@@ -17,7 +17,6 @@ import type { Added, Offer } from '../../../src/shared/model/remote.ts';
 import { WorkforceError, type ErrorCode } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
-import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { AccountOffers } from '../../../src/runtime/remote/company-offers.ts';
 import { addingHere, approvedPc, dropFollowMark, followHere, takeFollow, takePc, useByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { approvedPhone, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
@@ -27,7 +26,7 @@ import { createForProfile, localProfile, profileEntries, profileLogins } from '.
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { acceptOn, codeFor, World, settle, type Dev } from './rig.ts';
 import { until } from './stage.ts';
 
 export const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-offers-'));
@@ -45,8 +44,8 @@ const pcs: Pc[] = [];
 const kept = new Map<string, string>();
 const isKept = (key: string, mark?: string): boolean => mark !== undefined && kept.get(key) === mark;
 const markOf = (text: string) => b64url(Buffer.from(text.padEnd(32, '.').slice(0, 32)));
-/** The company a device counts as holding: none once it was removed from it (company-keys.ts heldKey, devices/connect.ts ownKey). */
-const held = (dev: Dev): string | undefined => (removedHere(dev.db) ? undefined : dev.company.keys.pub());
+/** The company a device counts as holding: none once it was removed from it (devices/connect.ts ownKey; of a folder that does not run company-keys.ts heldKey). */
+const held = (dev: Dev): string | undefined => dev.company.keys.heldPub();
 /** The name of the person a device runs for. */
 const personOf = (dev: Dev): string | undefined => dev.numbers.user(dev.numbers.self()!.user)?.name;
 const running = (dir: string): { pc: Pc; dev: Dev } | undefined => {
@@ -76,8 +75,12 @@ export async function call(dir: string, method: string, params: unknown, options
   if (method === 'profiles.removeDevice' && dir === loopback.refuses) throw new Error('This device may not remove another one.');
   if (REMOVALS.includes(method)) return handlers.get(method)!.handler(params as never, { scope: owner, services: { host: { app } }, extras: { remote: at.dev.remote, elsewhere: at.pc.elsewhere(dir) } } as never);
   if (method === 'profiles.takePc') return takePc(ticket, folder);
-  if (method === 'profiles.linkPc' && dir === loopback.linkFails) throw new Error('That company does not run right now.');
-  if (method === 'profiles.linkPc') return at.dev.remote.linkPc(await approvedPc(app, ticket, folder, call as never));
+  if (method === 'profiles.linkPc' || method === 'profiles.repeatPc') {
+    if (dir === loopback.linkFails) throw new Error('That company does not run right now.');
+    const approval = await approvedPc(app, ticket, folder, call as never);
+    if ((method === 'profiles.repeatPc') !== Boolean(approval.repeat)) throw new Error('Wrong PC ticket');
+    return at.dev.remote.linkPc(approval);
+  }
   if (method === 'profiles.takeFollow') return takeFollow(ticket, folder, device);
   if (method === 'profiles.followPc') {
     const done = await at.dev.remote.followed((self) => followHere(app, ticket, folder, self, call as never));
@@ -147,7 +150,7 @@ export class Pc {
     runs: (dir: string) => running(dir) !== undefined, // nothing listens on the port its runtime file names
     call: call as never,
   };
-  async run(dir: string, options: { setUp?: boolean; owner?: string } = {}): Promise<Dev> {
+  async run(dir: string, options: Pick<NonNullable<Parameters<World['add']>[2]>, 'setUp' | 'owner' | 'companyHost'> = {}): Promise<Dev> {
     const db = this.dbs.get(dir);
     this.said.set(dir, new Map());
     const dev = await this.world.add(this.name, `${this.host}:${this.port++}`, {
@@ -249,7 +252,7 @@ export class Phone {
   async again(dev: Dev): Promise<void> {
     const before = new Set(dev.shown.map((view) => view.id));
     const asked = await ask(dev, undefined, true, this.keys.get(dev.company.keys.pub()!)!);
-    await dev.remote.decide(dev.shown.find((view) => !before.has(view.id))!.id, true);
+    await acceptOn(dev, dev.shown.find((view) => !before.has(view.id))!.id);
     assert.equal((await asked.wait({ mark: this.mark })).status, 'accepted');
     await settle(20);
   }
@@ -326,7 +329,7 @@ export function share(from: Dev, to: Dev): void {
 export async function accept(pc: Pc, dir: string): Promise<void> {
   const dev = pc.devs.get(dir)!;
   const row = dev.remote.state().incoming[0]!;
-  await handlers.get('remote.decide')!.handler({ id: row.id, accept: true } as never, {
+  await handlers.get('remote.decide')!.handler({ id: row.id, accept: true, code: codeFor(dev, row.id) } as never, {
     scope: owner, services: { host: { app: pc.app(dir) } }, extras: { remote: dev.remote },
   } as never);
   await settle(20);

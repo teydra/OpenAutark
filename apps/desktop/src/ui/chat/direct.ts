@@ -6,7 +6,7 @@ import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { type ChatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { can } from '../lib/session.ts';
-import { upsertChat } from '../lib/store.ts';
+import { roomFromReply } from '../lib/chat-reply.ts';
 import { toastError } from '../lib/toasts.ts';
 
 /** True when this connection opens the default 1:1 with a member directly. */
@@ -18,9 +18,10 @@ export function directReachable(): boolean {
 export async function openDirect(memberId: string, panel?: ChatPanel): Promise<boolean> {
   try {
     const chat = await rpc.call('chats.direct', { memberId });
-    upsertChat(chat); // the row exists at once; conversation.upserted keeps it fresh
-    if (panel) setChatPanel(chat.id, panel);
-    go.chat(chat.id);
+    const id = roomFromReply(chat);
+    if (!id) throw new Error('The chat list changed. Please open the chat again.');
+    if (panel) setChatPanel(id, panel);
+    go.chat(id);
     return true;
   } catch (error) {
     toastError(error, 'Could not open the chat');

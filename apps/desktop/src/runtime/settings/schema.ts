@@ -40,6 +40,7 @@ export const DECLINED_LOGIN_CHARS = 200;
 export const PLUGIN_NAME_MAX = 255;
 export const PLUGIN_LIST_MAX = 200;
 export const PLUGIN_BARS_MAX = 200;
+export const PLUGIN_DEVICE_MAX = 80;
 const PLUGIN_LIST: Plain = { type: 'array', maxItems: PLUGIN_LIST_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_NAME_MAX } };
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
@@ -201,6 +202,9 @@ export const SECTIONS: readonly SectionDef[] = [
     { key: 'bars', about: 'The dashboards in each device\'s icon bar: "off" are unticked there, "order" is your order. A dashboard neither names shows after those, the oldest first', type: 'object',
       allowed: `{ "<device>": { "off": [folder names], "order": [folder names] } } with "${OWN_BAR}" for this PC's own window or an id from devices.list, or {} (every dashboard on every device)`, default: {},
       schema: { maxProperties: PLUGIN_BARS_MAX, additionalProperties: { type: 'object', properties: { off: PLUGIN_LIST, order: PLUGIN_LIST }, additionalProperties: false } } },
+    { key: 'only', about: 'The devices a plugin was installed for: its dashboard shows on those alone. A plugin without an entry shows on every device', type: 'object',
+      allowed: `{ "<folder name>": ["<device>"] } with "${OWN_BAR}" for this PC's own window or ids from devices.list, null as a plugin's value (every device again), or {} (every plugin on every device)`, default: {},
+      schema: { maxProperties: PLUGIN_LIST_MAX, additionalProperties: { anyOf: [{ type: 'array', maxItems: PLUGIN_BARS_MAX, items: { type: 'string', minLength: 1, maxLength: PLUGIN_DEVICE_MAX } }, { type: 'null' }] } } },
   ] },
   { key: 'devices', title: 'Linked PCs', keys: [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),
@@ -217,7 +221,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
     { key: 'retention', about: 'How long derived data is kept', type: 'object', keys: [
-      int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
+      int('traceDays', 'Days the steps of finished runs are kept. While the database uses more than 1 GB the oldest go sooner, from 7 days on, and over 2 GB from 3 days on. Answers, results and costs stay, as do the latest 60 main turns per agent and the work of open groups, however old', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep everything, whatever the size'),
     ] },
   ] },
   { key: 'feedback', title: 'Feedback reports', keys: [

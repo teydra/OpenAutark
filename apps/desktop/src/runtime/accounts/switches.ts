@@ -9,8 +9,9 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { creditsPossible, extraUsageOf } from '../../shared/model/charge.ts';
+import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import type { Account } from '../../shared/model/providers.ts';
-import { isCeo, severalCeos } from '../company/rules.ts';
+import { isCeo, listedDevices, severalCeos } from '../company/rules.ts';
 import { planFrom } from '../devices/sync/employee.ts';
 import { byAddress } from './address-home.ts';
 import { syncedHere } from './home-access.ts';
@@ -85,11 +86,19 @@ export function anothersPlan({ onlyFor }: Pick<Account, 'onlyFor'>, numbers: Her
   const owner = onlyFor?.ref ?? onlyFor?.was;
   if (owner === undefined || owner === ownRef(numbers) || !amongCeos(numbers)) return false;
   const theirs = numbers!.userOf(owner);
-  return isCeo(theirs) && numbers!.devices().some((device) => device.kind === 'pc' && device.user === theirs!.n);
+  return isCeo(theirs) && listedDevices(numbers!).some((device) => device.kind === 'pc' && device.user === theirs!.n);
 }
 
-/** Whether an entry here that never signed in may take this person's next sign-in: among several CEOs only one that is theirs alone, as any other may be waiting for whoever added it. */
-export const reusable = (account: Account, numbers: Here['numbers']): boolean => !amongCeos(numbers) || (keptTo(account) !== undefined && keptTo(account) === ownRef(numbers));
+/** An unfinished Claude or Codex entry must be as private as a new sign-in (firstWord), even on a member's PC
+ * or with just one CEO today. Other providers still guard against taking another CEO's pending entry. */
+export function reusable(account: Account, numbers: Here['numbers']): boolean {
+  if (isPlanProvider(account.provider)) {
+    if (!account.thisPcOnly || account.onlyFor?.was) return false;
+    const ref = ownRef(numbers);
+    return ref === undefined ? !account.onlyFor && !amongCeos(numbers) : account.onlyFor?.ref === ref;
+  }
+  return !amongCeos(numbers) || (keptTo(account) !== undefined && keptTo(account) === ownRef(numbers));
+}
 
 /** The plan was just removed here by this PC's person: the change list says so, as only that takes it from their other PCs too (devices/sync/plan-owner.ts). */
 export function noteRemoved({ db, numbers }: Here, id: string): void {

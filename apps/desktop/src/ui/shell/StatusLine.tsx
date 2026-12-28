@@ -1,5 +1,6 @@
-// The status line: a few small lines that lie over the top of the main zone (desktop) or under the phone's
-// top row – never a reserved band, so nothing moves when one comes or goes. Shown: the connection, the
+// The status line: a few small lines that lie over the top of the main zone (desktop) or stand above the phone's
+// tabs, where the list gets shorter and no row moves; only a phone screen without tabs has them above its body,
+// which they push down (styles/mobile.css). Never a reserved band. Shown: the connection, the
 // emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join –
 // chat/call/call-notices.ts), running voice conversations (Open/Talk, End) and realtime voice (Open, End) – B-085: a call
 // in the open chat shows on its call card (chat/call/CallCard.tsx) instead, a voice line stays only while it needs Talk –,
@@ -14,13 +15,12 @@ import { useState } from 'preact/hooks';
 import { rpc } from '../lib/rpc.ts';
 import { shownConversationId, conversationMap, loadError, loaded } from '../lib/store.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
-import { navigate, parseRoute } from '../lib/router.ts';
+import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { dismissToast, toasts } from '../lib/toasts.ts';
 import { IconButton, Spinner } from '../lib/ui.tsx';
 import { focusVoice } from '../chat/composer/voice.ts';
-import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
@@ -37,6 +37,7 @@ import { registerMacRightsNotice } from './mac-rights-notice.ts';
 import { registerRemovedNotice } from './removed-notice.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
 import type { Notice, NoticeAction } from './notices.ts';
+import { toastOpen } from './toast-open.ts';
 import { resumeAllWork, watchWorkStop, workStop } from './work-stop.ts';
 
 const SHOWN = 3;
@@ -81,14 +82,10 @@ function realtimeNotice(): Notice | null {
 function toastNotices(): Notice[] {
   return [...toasts.value].reverse().map((toast): Notice => {
     const text = toast.body ? `${toast.title} · ${toast.body}` : toast.title;
-    const chat = toast.conversationId;
-    const task = toast.taskId;
-    const place = toast.route;
-    const open = chat ? () => navigate({ view: 'chat', id: chat })
-      : task ? () => openTask(task) : place ? () => navigate(parseRoute(place)) : undefined;
+    const open = toastOpen(toast);
     const own = toast.action; // B-082: the toast's own button (a kept recording's "Transcribe again")
     const actions = [...(own ? [{ label: own.label, run: () => { own.run(); dismissToast(toast.id); } }] : []),
-      ...(open ? [{ label: 'Open', run: () => { open(); dismissToast(toast.id); } }] : [])];
+      ...(open ? [{ label: 'Open', run: open }] : [])];
     return {
       id: `toast-${toast.id}`, tone: toast.tone === 'error' ? 'error' : 'info', text, detail: text,
       ...(toast.callEnded ? { whole: true, priority: NOTICE_PRIORITY.call } : { priority: NOTICE_PRIORITY.toast }),
@@ -104,7 +101,7 @@ export function registerShellNotices(): () => void {
   const off = [
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
-    registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
+    registerCallNotices({ answer: answerCall, talking, leave: hangUp }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
     watchSeen(liveCalls, talking),
     registerNotice(guestNotices),

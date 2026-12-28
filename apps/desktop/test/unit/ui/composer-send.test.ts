@@ -16,12 +16,18 @@ let fail = false;
   if (method !== 'messages.send') return { ok: true };
   if (fail) throw new RpcError({ code: 'bad_request', message: 'refused' });
   sent.push(params);
-  return { id: 'msg_1' };
+  return { ...params, id: params.clientId, authorId: 'human', authorKind: 'human', state: 'final',
+    attachments: params.attachments ?? [], meta: { chatRef: params.chatRef } };
 };
 const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
 const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { parseSlash, runSlash } = await import('../../../src/ui/chat/composer/slash.ts');
-const { session } = await import('../../../src/ui/lib/session.ts');
+const { negotiated, session } = await import('../../../src/ui/lib/session.ts');
+
+const { conversations } = await import('../../../src/ui/lib/store.ts');
+negotiated.value = session.value = { kind: 'owner', chatRefs: true, secure: true, allowedMethods: [] };
+rpc.status.value = 'open';
+conversations.value = ['ch_slash', 'ch_level', 'ch_fail', 'ch_marks'].map((id) => ({ id, chatRef: 'ref:' + id, members: [{ memberId: 'ag_eva', kind: 'agent' }] } as unknown as ConversationSummary));
 
 const FILE: Attachment = { fileId: 'b'.repeat(64), name: 'report.pdf', mime: 'application/pdf', size: 12 };
 const send = (conversationId: string, body: string, level: SendLevel) => sendDraft({ conversationId, body, level, mentions: () => [] });
@@ -37,7 +43,7 @@ async function enter(conversationId: string): Promise<void> {
   const command = parseSlash(draft.peek().text);
   assert.ok(command, 'a level command');
   const clear = await runSlash(command, {
-    chat: { id: conversationId } as ConversationSummary,
+    chat: conversations.peek().find((chat) => chat.id === conversationId)!,
     setLevel: (level) => updateDraft(conversationId, { level }),
     send: (body, options) => send(conversationId, body, options?.level ?? draft.peek().level),
   });
@@ -45,18 +51,19 @@ async function enter(conversationId: string): Promise<void> {
 }
 
 test('"/important text" sends the draft\'s file, secret and reply, then the draft is fresh – the next message carries none of them', async () => {
-  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
   sent.length = 0;
   fill('ch_slash', '/important see attached');
   await enter('ch_slash');
   assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatRef, 'ref:ch_slash');
+  assert.match(String(sent[0].clientId), /^msg_/);
   assert.deepEqual({ body: sent[0].body, attachments: sent[0].attachments, secrets: sent[0].secrets, replyTo: sent[0].replyTo, priority: sent[0].priority, silent: sent[0].silent },
     { body: 'see attached', attachments: [FILE], secrets: ['sec_1'], replyTo: 'msg_0', priority: 'important', silent: undefined });
   const after = draftFor('ch_slash').peek();
   assert.deepEqual({ text: after.text, attachments: after.attachments, secrets: after.secrets ?? [], replyTo: after.replyTo, level: after.level },
     { text: '', attachments: [], secrets: [], replyTo: undefined, level: 'normal' });
   updateDraft('ch_slash', { text: 'next one' });
-  await send('ch_slash', 'next one', draftFor('ch_slash').peek().level);
+  assert.equal(await send('ch_slash', 'next one', draftFor('ch_slash').peek().level), true);
   assert.equal(sent[1].attachments, undefined, 'the file went out once');
   assert.equal(sent[1].secrets, undefined);
   assert.equal(sent[1].replyTo, undefined);

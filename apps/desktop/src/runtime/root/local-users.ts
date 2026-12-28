@@ -191,8 +191,8 @@ export function companiesOfUser(app: App): CompanyEntry[] {
     try {
       if (!statFile(dataDir)?.isDirectory()) return undefined;
       const file = statFile(bindingFile(dataDir));
-      if (!file) return '';
-      if (!file.isFile()) return undefined;
+      if (file && !file.isFile()) return undefined;
+      // With its binding file gone, the PC's record still says whose it is (verifiedBindings).
       const id = binding(dataDir)?.id;
       return id && registered(registry, id) ? id : '';
     } catch { return undefined; }

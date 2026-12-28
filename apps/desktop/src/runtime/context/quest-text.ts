@@ -17,10 +17,12 @@ import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from
 import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { repeatText } from '../../shared/model/repeat.ts';
+import { moonwalk } from '../calls/spoken-words.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { partIn, staysHere } from './stay-words.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
+import { workTogether } from './work-together.ts';
 import { taskAge, renderTask } from './task-text.ts';
 import { said, saidTitle, wordsOf } from '../../shared/text/plugin-label.ts';
 import { isPluginAuthor } from '../../shared/model/external-contacts.ts';
@@ -168,7 +170,7 @@ function openState(todo: Task, names: NoteNames, now: number): string {
 }
 
 /** "## My quests" (see the header). */
-export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, showAge = false): string {
+export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, showAge = false, full = false): string {
   const now = s.clock.now();
   const names = namesFor(s, zone);
   const { quests, other } = myWork(s, agentId);
@@ -180,6 +182,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
+  if (full) lines.push(...workTogether(quests, other, agentId, now));
   const given = givenAway(s, agentId, names, now, new Set(quests.map((quest) => quest.id)));
   return ['## My quests', ...(lines.length ? lines : ['Nothing open of mine.']), ...given].join('\n');
 }
@@ -263,7 +266,11 @@ export function currentWorkSection(s: RuntimeServices, taskId: string, readerId:
   const task = s.tasks.get(taskId);
   if (!task) return '';
   const whole = renderTask(s, task, zone, isQuest(task) ? '## Current quest' : '## Current to-do');
-  return [whole, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
+  // Only for the active bubble request. A long first line is kept whole in notes (tasks/line-words.ts).
+  const bubble = task.origin?.source === 'phone' || task.origin?.source === 'float';
+  const hint = bubble && (task.createdBy === HUMAN_ID || isPersonId(task.createdBy)) && moonwalk(task.title.endsWith('…') && task.notes ? task.notes : task.title)
+    ? ['When asked to use Moonwalk (also heard as Moonwork), I use browser.moonwalk in my PC tab, opening one with browser.open if needed. If the request is about Moonwalk itself, I treat it as the subject instead.'] : [];
+  return [whole, ...hint, nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n');
 }
 
 /**

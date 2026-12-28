@@ -6,10 +6,13 @@
 // other page that matches. No page names a PC (order 14.12.2026). CEO 17.12.2026: the company's logo and name on top
 // (CompanyHead.tsx), then the pages under their headings – this device, this user, this company, on a phone or in a browser also
 // your PC (sections.ts settingsGroups); a heading without matching pages is left out –, and last, without a heading, About.
+// Under it, in the Android app once the person knows the volume keys, "Send feedback" – the megaphone's place then (feedback/shortcut.ts).
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
+import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
+import { feedbackInSettings } from '../feedback/shortcut.ts';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { isMobile } from '../lib/platform.ts';
@@ -63,6 +66,7 @@ export function SettingsNav() {
   const current = route.value.view === 'settings' && !isMobile.value ? resolveVisibleSection(route.value.section, can).id : null;
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));
   const matches = visibleSections(can).filter((section) => found.has(section.id) || (section.id === current && pageHits.value > 0));
+  const feedback = feedbackInSettings() && canSendFeedback() && 'send feedback'.includes(settingsSearch.value.trim().toLowerCase());
   const item = (section: SectionInfo) => (
     <li key={section.id} class={section.scope ? undefined : 'settings-nav-last'}>
       <button type="button" class={`settings-nav-item${section.id === current ? ' selected' : ''}`} aria-current={section.id === current ? 'page' : undefined}
@@ -84,7 +88,15 @@ export function SettingsNav() {
           ];
         })}
         {matches.filter((section) => !section.scope).map(item)}
-        {!matches.length && <li class="settings-nav-empty">No matching settings</li>}
+        {feedback && (
+          <li>
+            <button type="button" class="settings-nav-item" onClick={() => { void openFeedback(); }}>
+              <Icon name="megaphone" size={18} />
+              <span>Send feedback</span>
+            </button>
+          </li>
+        )}
+        {!matches.length && !feedback && <li class="settings-nav-empty">No matching settings</li>}
       </ul>
     </nav>
   );

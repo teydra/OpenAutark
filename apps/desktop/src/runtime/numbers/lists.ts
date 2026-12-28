@@ -168,10 +168,11 @@ export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
 }
 
 /**
- * Numbers.put (P6, types.ts): one entry that won by the sync's version order. Returns the stamp ids that moved (for the
- * folder move) and announces every number that changed here, the arriving one too.
+ * Numbers.put (P6, types.ts): one entry that won by the sync's version order. settle hears the stamp ids that moved when a
+ * number did (for the folder move and the sync); then every number that changed here is announced, the arriving one too.
  */
-export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }, announce: Announce): Array<[string, string]> {
+export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }, announce: Announce, settle: (ids: Array<[string, string]>) => void): number | undefined {
+  let left: number | undefined;
   const changed: Array<['users' | 'devices', number]> = [];
   const ids = db.tx(() => {
     if (input.list === 'users') {
@@ -181,26 +182,26 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
       const moved = new Map<number, number>();
       if (holder && holder.ref !== entry.ref) { moved.set(holder.n, free); changed.push(['users', free]); }
       const mine = userByRef(db, entry.ref);
-      if (mine && mine.n !== entry.n) moved.set(mine.n, entry.n);
+      if (mine && mine.n !== entry.n) { left = mine.n; moved.set(mine.n, entry.n); }
       moveNumbers(db, 'users', moved);
       if (!mine) db.run('INSERT INTO users (n, ref, kind, added_at) VALUES (?, ?, ?, ?)', [entry.n, entry.ref, entry.kind, entry.addedAt ?? 0]);
       factsOf(db, entry.n, entry);
       changed.push(['users', entry.n]);
-      return restamp(db, moved, new Map()).moved;
+      return moved.size ? restamp(db, moved, new Map()).moved : undefined;
     }
     const { entry } = input;
     const keyed = entry.key ? deviceRow(db, 'public_key', entry.key) : undefined;
     // a phone paired again under its key has a row per pairing, as on the PC that paired it: what one says is nothing about
     // another, and no word of a pairing that ended brings it back (who may bring a later one: company/rules.ts)
     const place: ReturnType<typeof placeOf> = keyed && entry.kind === 'phone' && keyed.kind === 'phone' ? placeOf(db, entry, keyed) : { row: keyed ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined) };
-    if (!place) return new Map<string, string>();
+    if (!place) return undefined;
     const { row, ended, latest } = place;
     const holder = deviceRow(db, 'n', entry.n);
     const moved = new Map<number, number>();
     const pcs = new Map<number, number>();
     const free = Math.max(nextDeviceNumber(db), entry.n + 1);
     if (holder && holder.id !== row?.id) { moved.set(holder.n!, free); if (isPc(holder)) pcs.set(holder.n!, free); changed.push(['devices', free]); }
-    if (row?.n !== undefined && row.n !== entry.n) { moved.set(row.n, entry.n); if (isPc(row)) pcs.set(row.n, entry.n); }
+    if (row?.n !== undefined && row.n !== entry.n) { left = row.n; moved.set(row.n, entry.n); if (isPc(row)) pcs.set(row.n, entry.n); }
     moveNumbers(db, 'devices', moved);
     if (row) {
       db.run(`UPDATE devices SET n = ?, user_n = ?, name = ?, comm_only = ?, added_by = ?, added_at = ?, revoked_at = COALESCE(?, revoked_at) WHERE id = ?`,
@@ -211,10 +212,11 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     }
     writeSecurity(db, entry.n, pcSecurityOf(entry.security), entry.securityAt); // 2.1.83: absent (a PC before 151) keeps what the row says
     changed.push(['devices', entry.n]);
-    return restamp(db, new Map(), pcs).moved;
+    return pcs.size ? restamp(db, new Map(), pcs).moved : undefined;
   });
+  if (ids) settle([...ids]);
   for (const [list, n] of changed) announce(list, n);
-  return [...ids];
+  return left;
 }
 
 /**

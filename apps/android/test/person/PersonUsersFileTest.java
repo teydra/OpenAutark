@@ -80,7 +80,7 @@ public final class PersonUsersFileTest {
         disk.files.clear();
 
         LocalUser ana = both(), ben = users.look().users.get(1);
-        users.expect(pub("phone 3"), pub("Cedar"), prints("PC C"), ben, HELD);
+        users.expect(pub("phone 3"), pub("Cedar"), prints("PC C").get(0), ben, HELD);
         UsersNow now = users.look();
         restart();
         equal(now, users.look(), "after a restart everything is as it was");
@@ -117,7 +117,7 @@ public final class PersonUsersFileTest {
             equal(null, users.look(), "a folder that is not there yet");
             check(!own.exists(), "and looking makes none");
             LocalUser ana = users.begin("Ana", null, HELD.links, HELD), ben = users.create("Ben", null);
-            users.expect(pub("phone 3"), pub("Cedar"), prints("PC C"), ben, HELD);
+            users.expect(pub("phone 3"), pub("Cedar"), prints("PC C").get(0), ben, HELD);
             equal(HELD.links, new LocalUsers(own).look().links(ana, HELD), "it reads back from real files");
             equal("[several, users]", new TreeSet<>(Arrays.asList(own.list())).toString(), "nothing else stands there");
             StringBuilder text = new StringBuilder();
@@ -139,7 +139,7 @@ public final class PersonUsersFileTest {
         byte[] before = file();
         disk.full = true;
         check(unreadable(() -> users.create("Cid", null)), "a full disk says so");
-        check(unreadable(() -> users.expect(pub("phone 3"), null, prints("PC C"), ana, HELD)), "also before a pairing is saved");
+        check(unreadable(() -> users.expect(pub("phone 3"), null, prints("PC C").get(0), ana, HELD)), "also before a pairing is saved");
         check(Arrays.equals(before, file()) && users.look().users.size() == 2, "and the list before it stands");
         disk.full = false;
         disk.silent = true;
@@ -217,7 +217,7 @@ public final class PersonUsersFileTest {
             HeldLinks[] saved = {HELD};
             String at = "stopped at step " + step + " " + when;
             check(one.killed(step, when, () -> {
-                one.users.expect(pub("phone 3"), pub("Cedar"), prints("PC C"), ben, HELD);
+                one.users.expect(pub("phone 3"), pub("Cedar"), prints("PC C").get(0), ben, HELD);
                 saved[0] = MORE;
                 one.users.settle(MORE);
             }), at);
@@ -327,7 +327,7 @@ public final class PersonUsersFileTest {
         equal(wanted, why(users::look), what + ": looking");
         equal(wanted, why(() -> users.begin("Ana", "p1", HELD.links, HELD)), what + ": nobody becomes the first user again");
         equal(wanted, why(() -> users.confirm(HELD.links, ana, HELD)), what + ": no company is given");
-        equal(wanted, why(() -> users.expect(pub("phone 3"), pub("Cedar"), prints("PC C"), ana, HELD)), what + ": no pairing is expected");
+        equal(wanted, why(() -> users.expect(pub("phone 3"), pub("Cedar"), prints("PC C").get(0), ana, HELD)), what + ": no pairing is expected");
         equal(wanted, why(() -> users.settle(HELD)), what + ": and none is settled");
         equal(wanted, why(() -> users.create("Cid", null)), what + ": no user is added");
         equal(wanted, why(() -> users.select(ana)), what + ": nobody is selected");

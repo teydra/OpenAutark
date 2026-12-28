@@ -18,7 +18,7 @@ import type { SideBrowserCall, SideBrowserResult } from '../model/side-browser.t
 import type { PointerPoint } from '../model/pointers.ts'; // B-055 F1
 import type { SideCastUpdate, SideCommand, SidePage } from '../model/side-view.ts'; // B-076
 import type { CompanyStart } from '../model/companies.ts'; // B-078
-import type { VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
+import type { PreviewRequest, VideoPreview } from '../model/video-preview.ts'; // 17.11.2026
 import type { SandboxOff } from '../model/system.ts';
 import type { MeetingAsk, MeetingTell } from '../model/outside-meeting.ts'; // 19.12.2026
 import type { PictureAsk, PictureTell } from '../model/call-picture.ts'; // 22.12.2026
@@ -44,7 +44,7 @@ export interface HostOps {
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
-  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string }; result: { clicked: boolean } };
+  notify: { args: { title: string; body: string; silent?: boolean; tag?: string; conversationId?: string; taskId?: string; meetingId?: string }; result: { clicked: boolean } };
   /** 24.12.2026: takes back what still stands of the notifications with this tag, because their matter is over. */
   'notify.close': { args: { tag: string }; result: { ok: true } };
   openExternal: { args: { url: string }; result: { ok: true } };
@@ -72,25 +72,25 @@ export interface HostOps {
   /** MM7: before `ready` – the runtime puts a backup's data in, so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
   /** MM4: keyframes of a stored video (blob id) from main's hidden media analyzer window (main/media-analyzer.ts). */
-  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number }; result: Keyframes };
+  'media.analyze': { args: { fileId: string; mime?: string; frames?: number; edge?: number; adaptive?: boolean; startMs?: number; endMs?: number }; result: Keyframes };
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts); answered by main/side-driver. Missing in main = 'unavailable'. */
   sideBrowser: { args: SideBrowserCall; result: SideBrowserResult };
   /** B-058 G6: a stored recording or video (blob id) decoded by main's media analyzer to 16 kHz mono PCM, from `startMs` for at most `maxMs` (AUDIO_DECODE_LIMITS). */
-  'media.audio': { args: { fileId: string; mime?: string; startMs?: number; maxMs?: number }; result: DecodedAudio };
+  'media.audio': { args: { fileId: string; mime?: string; startMs?: number; maxMs?: number; clip?: boolean }; result: DecodedAudio };
   /**
    * B-058 G10: a stored image (blob id) normalized by main's media analyzer – JPEG/PNG, longest edge ≤ maxPx, optionally a region (IMAGE_LIMITS).
    * 21.11.2026: `maxBytes` – a smaller byte limit than IMAGE_LIMITS.maxBytes (a PNG over it becomes a JPEG).
    */
   'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
-  'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
+  'media.preview': { args: PreviewRequest; result: VideoPreview };
   /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
   'company.open': { args: { id?: string | null; create?: boolean; start?: CompanyStart; background?: boolean }; result: { ok: true; id: string | null } };
   /**
    * 16.11.2026: takes a company off this PC (main/company-remove.ts): marks it, stops it, moves its folder to the recycle
    * bin; `name` (its label) names it in the notice. Main answers first; the company open here quits on the next tick.
    */
-  'company.remove': { args: { id: string | null; name?: string }; result: { ok: true } };
+  'company.remove': { args: { id: string | null; name?: string; stop?: string }; result: { ok: true } };
   /**
    * B-076: someone watches side tab `tab` from another PC or a phone (main/side-driver/caster.ts): `on` wakes the page,
    * starts its screencast or renews it (it ends a minute after the last renewal), off ends it now. Frames reach the
@@ -133,25 +133,26 @@ export interface HostOps {
 export const PDF_LIMITS = { htmlChars: 20_000_000, jobMs: 30_000, waiting: 3, bytes: 50_000_000 } as const;
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
-export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
+export const KEYFRAME_LIMITS = { maxDurationMs: 48 * 3_600_000, frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
 
 /** MM4: one keyframe – a JPEG of the video at `atMs`; `scene` = chosen for a scene change (else to cover the time). */
 export interface Keyframe { atMs: number; scene: boolean; data: Uint8Array; width: number; height: number; mime: 'image/jpeg' }
 
 /** MM4: the frames of one video in time order, with the video's duration and size. */
-export interface Keyframes { durationMs: number; width: number; height: number; frames: Keyframe[] }
+export interface Keyframes { durationMs: number; width: number; height: number; frames: Keyframe[]; sampled?: number; unchanged?: number }
 
 /**
  * B-058 G6: limits of `media.audio` – output rate, the longest span decoded per call (longer: partial), one job's
  * time, decodes waiting behind the analyzer's running job (more: conflict; T2), the most bytes of a file read whole.
- * `wholeMs`: the most sound one job decodes from a file's start, so a later part of a longer file is refused.
+ * `wholeMs`: the most sound one job decodes from a file's start, unless `clip` first cuts the video to just the requested span (CLIP_LIMITS).
  */
 export const AUDIO_DECODE_LIMITS = { rate: 16_000, maxMs: 20 * 60_000, wholeMs: 30 * 60_000, jobMs: 120_000, waiting: 3, inputBytes: 512 * 1024 * 1024 } as const;
 
 /**
  * B-058 G6: decoded sound of one stored file – `pcm` holds 16-bit signed little-endian mono samples at 16 kHz
  * (the bytes travel like Keyframe.data, a Uint8Array); `startMs` where they begin, `durationMs` the file's whole
- * length, `partial` = the sound goes on after the decoded span.
+ * length, `partial` = the sound goes on after the decoded span. For `clip: true`, only the cut is known:
+ * `durationMs` is its end on the original timeline (a lower bound), and `partial` is always true.
  */
 export interface DecodedAudio { sampleRate: 16_000; pcm: Uint8Array; durationMs: number; startMs: number; partial: boolean }
 

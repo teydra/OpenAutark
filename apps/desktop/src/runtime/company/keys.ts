@@ -15,6 +15,7 @@ import type { Host } from '../host.ts';
 import { KvRepo } from '../store/kv.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
+import { removedHere } from '../devices/removed-here.ts';
 import { remoteIdOf } from '../remote/id.ts';
 
 const NS = 'company';
@@ -34,6 +35,12 @@ export function wins(a: { pub: string; gen: number }, b: { pub: string; gen: num
 /** The Company ID of a company key: the Remote ID of its fingerprint (shared/company/codes.ts companyIdOf, synchronous). */
 export const companyIdOfKey = (pub: string): string => remoteIdOf(fingerprintOf(fromB64url(pub)));
 
+/** The public half a stored key row names, whatever its private half is worth: which company a folder holds (heldPub, remote/company-keys.ts). */
+export function pubIn(row: unknown): string | undefined {
+  const pub = (row as { pub?: unknown } | null | undefined)?.pub;
+  return typeof pub === 'string' && pub ? pub : undefined;
+}
+
 /** The raw public key (base64url) of a pkcs8 Ed25519 private key; undefined for anything else. */
 function publicOf(pkcs8: string): { priv: KeyObject; pub: string } | undefined {
   try {
@@ -52,7 +59,7 @@ function publicOf(pkcs8: string): { priv: KeyObject; pub: string } | undefined {
 export const LOAD_RETRY_MS = [60_000, 180_000] as const;
 
 export class CompanyKeys {
-  private readonly deps: { db: Db; host: Pick<Host, 'encrypt' | 'decrypt'>; clock: Clock; log: Logger };
+  private readonly deps: { db: Db; host: Pick<Host, 'encrypt' | 'decrypt'>; clock: Clock; log: Logger; reserved?(): boolean };
   private key?: Loaded;
   private loading?: Promise<boolean>;
   private readonly listeners = new Set<() => void>();
@@ -91,6 +98,12 @@ export class CompanyKeys {
   }
 
   pub(): string | undefined { return this.key?.pub; }
+  /**
+   * The key of the company this folder counts as holding, for "a company once per PC": its public half also while the keychain
+   * has not opened the stored key, as the other folders here read it (remote/company-keys.ts heldKey); none once this device
+   * was removed from the company, so it can be added again.
+   */
+  heldPub(): string | undefined { return removedHere(this.deps.db) ? undefined : this.key?.pub ?? pubIn(new KvRepo(this.deps.db).get(NS, KEY)); }
   /** The Company ID (9 digits), once this device holds the key. */
   companyId(): string | undefined { return this.key?.id; }
   /** The Company ID of the key stored here, read from its public half – also while the keychain has not opened it (yet). */
@@ -115,6 +128,7 @@ export class CompanyKeys {
 
   /** A new company key: generation 0 for a company that has none, one more than now for a new Company ID. */
   async make(gen = this.key ? this.key.gen + 1 : (this.storedRow()?.gen ?? -1) + 1): Promise<KeyGrant> {
+    if (this.deps.reserved?.()) throw new Error('This folder is waiting for its company.');
     const grant = this.generate(gen);
     await this.keep(grant);
     return grant;
@@ -122,7 +136,7 @@ export class CompanyKeys {
 
   /** Automatic first-run creation; the insert also guards against a grant arriving during encryption. */
   async makeInitial(): Promise<boolean> {
-    if (this.has() || this.hasStoredRow()) return false;
+    if (this.has() || this.hasStoredRow() || this.deps.reserved?.()) return false;
     return this.keep(this.generate(0), true);
   }
 
@@ -136,21 +150,35 @@ export class CompanyKeys {
    * whatever it is (a device that joined a company takes that company's key). True when the key changed here.
    */
   async take(value: unknown, force = false): Promise<boolean> {
+    // Only the grant may supply the first key in a folder made for an add. prepare is called directly there.
+    if (!this.hasStoredRow() && this.deps.reserved?.()) return false;
+    const apply = await this.prepare(value, force);
+    apply?.();
+    return apply !== undefined;
+  }
+
+  /** Open and encrypt before the join. The returned step writes with the lists; nothing in memory changes on rollback.
+   * Db.afterCommit runs before join() returns to numbers/index.ts, so listeners already see the right key. */
+  async prepare(value: unknown, force: boolean): Promise<(() => void) | undefined> {
     const grant = value as Partial<KeyGrant> | null;
-    if (!grant || typeof grant.pkcs8 !== 'string' || grant.pkcs8.length > 400 || typeof grant.pub !== 'string') return false;
+    if (!grant || typeof grant.pkcs8 !== 'string' || grant.pkcs8.length > 400 || typeof grant.pub !== 'string') return undefined;
     const opened = publicOf(grant.pkcs8);
-    if (!opened || opened.pub !== grant.pub) return false;
+    if (!opened || opened.pub !== grant.pub) return undefined;
     const gen = Number.isSafeInteger(grant.gen) && (grant.gen as number) >= 0 ? grant.gen as number : 0;
-    if (this.key?.pub === grant.pub) return false;
-    if (this.key && !force && !wins({ pub: grant.pub, gen }, this.key)) return false;
+    if (this.key?.pub === grant.pub) return undefined;
+    const pkcs8 = grant.pkcs8;
+    if (this.key && !force && !wins({ pub: grant.pub, gen }, this.key)) return undefined;
     const stored = this.key ? undefined : this.storedRow();
     if (stored && stored.pub === grant.pub) { // 5.1.7: my own stored key came back while the keychain was slow – held, nothing written
-      this.hold(opened, grant.pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded');
-      return true;
+      return () => this.deps.db.afterCommit(() => this.hold(opened, pkcs8, stored.gen ?? 0, stored.madeAt ?? 0, 'company key loaded'));
     }
-    if (stored && !force && !wins({ pub: grant.pub, gen }, { pub: stored.pub, gen: stored.gen ?? 0 })) return false; // the stored key counts, loaded or not
-    await this.keep({ pub: grant.pub, pkcs8: grant.pkcs8, gen, madeAt: Number.isSafeInteger(grant.madeAt) ? grant.madeAt as number : this.deps.clock.now() });
-    return true;
+    if (stored && !force && !wins({ pub: grant.pub, gen }, { pub: stored.pub, gen: stored.gen ?? 0 })) return undefined; // the stored key counts, loaded or not
+    const madeAt = Number.isSafeInteger(grant.madeAt) ? grant.madeAt as number : this.deps.clock.now();
+    const row = await this.encrypted({ pub: grant.pub, pkcs8, gen, madeAt });
+    return () => {
+      new KvRepo(this.deps.db).set(NS, KEY, row, this.deps.clock.now());
+      this.deps.db.afterCommit(() => this.hold(opened, pkcs8, gen, madeAt, 'company key kept'));
+    };
   }
 
   /** Called whenever the key changes (certificates, the Company ID and the meeting server registration follow). */
@@ -159,11 +187,15 @@ export class CompanyKeys {
     return () => { this.listeners.delete(listener); };
   }
 
+  private async encrypted(grant: KeyGrant): Promise<Stored> {
+    const cipher = Buffer.from(await this.deps.host.encrypt(grant.pkcs8)).toString('base64');
+    return { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
+  }
+
   private async keep(grant: KeyGrant, onlyIfMissing = false): Promise<boolean> {
     const opened = publicOf(grant.pkcs8);
     if (!opened) throw new Error('not an Ed25519 key');
-    const cipher = Buffer.from(await this.deps.host.encrypt(grant.pkcs8)).toString('base64');
-    const row: Stored = { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
+    const row = await this.encrypted(grant);
     const kv = new KvRepo(this.deps.db);
     const at = this.deps.clock.now();
     if (onlyIfMissing) {

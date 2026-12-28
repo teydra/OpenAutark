@@ -38,6 +38,23 @@ type Announce = (list: 'users' | 'devices', n: number) => void;
  * before any other unit travels (devices/sync/switch.ts) – so the runtime turns them on everywhere (compose `stampIds`).
  */
 const wired = new WeakMap<Db, { stampIds: boolean; announce: Announce }>();
+/** The ids that moved with a number, old → new. */
+type MovedIds = ReadonlyArray<readonly [from: string, to: string]>;
+/** Per database too, and not in `wired`, which createNumbers sets anew: who hears that a number moved (the sync). */
+const movers = new WeakMap<Db, Set<(ids: MovedIds) => void>>();
+
+/**
+ * `hear` is told of every number that moved here, whichever way it came in – the lists of another device, a pairing, one
+ * entry –, with the ids that moved along (none: nothing here had one, but an answer on its way can still name one). It hears
+ * it as soon as they moved, before anybody else learns of the new numbers. Returns the off switch.
+ */
+export function onMoved(db: Db, hear: (ids: MovedIds) => void): () => void {
+  const all = movers.get(db) ?? new Set<(ids: MovedIds) => void>();
+  movers.set(db, all.add(hear));
+  return () => { all.delete(hear); };
+}
+export function tellMoved(db: Db, ids: MovedIds): void { for (const hear of [...(movers.get(db) ?? [])]) hear(ids); }
+
 const announceIn = (db: Db, list: 'users' | 'devices', n: number | undefined): void => { if (n !== undefined) wired.get(db)?.announce(list, n); };
 
 /** The user number of a person or agent that comes in now (idempotent: one that has a number keeps it). */
@@ -124,10 +141,16 @@ export function createNumbers(deps: NumbersDeps): Numbers {
   };
   const fromRow = (row: DeviceRow | undefined): DeviceEntry | undefined => (row?.n !== undefined ? deviceEntry(row as DeviceRow & { n: number }, ownerN()) : undefined);
   const self = () => selfNumbers(db);
+  let holds: ReadonlyMap<string, { ref?: string }> = new Map();
+  const heldIn = (map: typeof holds, { key, kind, ref }: Pick<DeviceEntry, 'key' | 'kind' | 'ref'>): boolean => {
+    const hold = key ? map.get(key) : undefined;
+    return hold !== undefined && (kind !== 'phone' || hold.ref === ref);
+  };
   const roots = [deps.paths?.data, deps.paths?.workspace].filter((root): root is string => Boolean(root));
-  /** After take or join: an agent's folders follow its moved id, every moved number is announced. */
+  /** After take or join: an agent's folders follow its moved id, the sync hears of the moved ids, every moved number is announced. */
   const settled = (result: Renumbered, what: string): Renumbered => {
     if (result.ids.length) moveFolders(roots, result.ids, deps.log);
+    if (result.ids.length || result.users.length || result.devices.length) tellMoved(db, result.ids);
     for (const [, to] of result.users) announce('users', to);
     for (const [, to] of result.devices) announce('devices', to);
     if (result.users.length || result.devices.length || result.restamped) deps.log?.info(what, { users: result.users, devices: result.devices, restamped: result.restamped });
@@ -145,7 +168,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     users,
     user: (n) => users().find((entry) => entry.n === n),
     userOf: (ref) => users().find((entry) => entry.ref === ref),
-    devices: (options) => deviceEntries(db, ownerN(), options?.withRemoved),
+    devices: (options) => deviceEntries(db, ownerN(), options?.withRemoved).filter((entry) => options?.withRemoved || !heldIn(holds, entry)),
     device: (n) => fromRow(deviceRow(db, 'n', n)),
     deviceByKey: (key) => (key ? fromRow(deviceRow(db, 'public_key', key)) : undefined),
     deviceByRef: (ref) => fromRow(deviceRow(db, 'id', ref)),
@@ -164,8 +187,17 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
     setSecurity(n, security, at) { if (writeSecurity(db, n, security, at)) announce('devices', n); },
     put(input) {
-      const ids = put(db, input, announce);
-      if (ids.length) moveFolders(roots, ids, deps.log);
+      return put(db, input, announce, (ids) => {
+        if (ids.length) moveFolders(roots, ids, deps.log);
+        tellMoved(db, ids);
+      });
     },
+    hold(next) {
+      const before = holds;
+      holds = next;
+      const text = (map: typeof holds, entry: DeviceEntry) => (heldIn(map, entry) ? JSON.stringify(map.get(entry.key!)) : '');
+      if (before.size || next.size) for (const entry of deviceEntries(db, ownerN())) if (text(before, entry) !== text(next, entry)) announce('devices', entry.n);
+    },
+    held: (entry) => heldIn(holds, entry),
   };
 }

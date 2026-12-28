@@ -28,10 +28,12 @@ export interface MemberStore {
   tx<T>(fn: () => T): T;
   /** The rows of the present members at a path. */
   rows(rel: string): Rows;
+  /** Their rows at just these paths, in one query. */
+  batch(paths: readonly string[]): Iterable<Rows>;
   /** The paths where the present members do not all hold the same, with their rows; a stretch of the folder at a time (an empty one too): who walks them gives way in between. */
   open(): Iterable<ReadonlyMap<string, Rows>>;
   /** My rows: the content and the stamp it was last read with. */
-  mine(): Map<string, { sha: string; seen: string }>;
+  mine(at?: readonly string[]): Map<string, { sha: string; seen: string }>;
   put(rel: string, row: Row, seen: string): void;
   seen(rel: string, stamp: string): void;
   /** My paths that hold a content, as last read; those still to be read once more come last (who takes it checks the hash). */
@@ -216,9 +218,28 @@ export class FolderStore {
       me,
       tx: (fn) => this.db.tx(fn),
       rows: (rel) => this.rows(folder, rel),
+      batch: (paths) => {
+        const members = this.members(folder);
+        const grouped = new Map<string, Map<string, Row>>();
+        const lines = this.db.all<Line & { rel: string }>('SELECT f.* FROM json_each(?) p CROSS JOIN folder_files f WHERE f.folder = ? AND f.rel = p.value',
+          [JSON.stringify(paths), folder]);
+        for (const line of lines) if (members.has(line.member)) {
+          const rows = grouped.get(line.rel) ?? new Map<string, Row>();
+          rows.set(line.member, rowOf(line));
+          grouped.set(line.rel, rows);
+        }
+        return grouped.values();
+      },
       open: () => this.open(folder),
-      mine: () => new Map(this.db.all<{ rel: string; sha: string; seen: string }>('SELECT rel, sha, seen FROM folder_files WHERE folder = ? AND member = ?', [folder, me])
-        .map(({ rel, sha, seen }) => [rel, { sha, seen }])),
+      mine: (at) => {
+        type Own = { rel: string; sha: string; seen: string };
+        const select = 'SELECT rel, sha, seen FROM json_each(?) p CROSS JOIN folder_files WHERE folder = ? AND member = ?';
+        // Two seeks per name on (folder, rel, member): itself and everything beginning with that name and a slash.
+        const paths = JSON.stringify(at);
+        const rows = at ? this.db.all<Own>(`${select} AND rel = p.value UNION ALL ${select} AND rel > p.value || '/' AND rel < p.value || '0'`,
+          [paths, folder, me, paths, folder, me]) : this.db.all<Own>('SELECT rel, sha, seen FROM folder_files WHERE folder = ? AND member = ?', [folder, me]);
+        return new Map(rows.map(({ rel, sha, seen }) => [rel, { sha, seen }]));
+      },
       put: (rel, row, seen) => write(() => { this.setRow(folder, me, rel, row, seen); said(rel); }),
       seen: (rel, stamp) => { this.db.run('UPDATE folder_files SET seen = ? WHERE folder = ? AND rel = ? AND member = ?', [stamp, folder, rel, me]); },
       holding: (sha) => this.db.all<{ rel: string }>("SELECT rel FROM folder_files WHERE folder = ? AND member = ? AND sha = ? ORDER BY seen = ''", [folder, me, sha]).map(({ rel }) => rel),

@@ -12,6 +12,7 @@
 // this component's state until they are sent.
 
 import type { ComponentChildren } from 'preact';
+import { checkChatTarget, type ChatTarget } from '../lib/chat-target.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { newId } from '../../shared/ids.ts';
 import type { BrowserSource } from '../../shared/model/browser-export.ts';
@@ -195,7 +196,7 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
 }
 
 /** The composer's secret mode: rows above the text; each row with a value goes to the vault and comes back as a chip (`room`: how many more fit). */
-export function ChatSecretBar(props: { conversationId: string; room: number; onAttach: (id: string) => void; onLeave: () => void }) {
+export function ChatSecretBar(props: { target: ChatTarget; current: () => boolean; room: number; onAttach: (id: string) => void; onLeave: () => void }) {
   const [rows, setRows] = useState<KvRow[]>(() => [fresh()]);
   const [line, setLine] = useState<Line | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -208,7 +209,11 @@ export function ChatSecretBar(props: { conversationId: string; room: number; onA
     if (blocked || ready.length > props.room) { setLine({ text: blocked || `A message carries at most 20 secrets – ${props.room} more fit.`, tone: 'error' }); return; }
     setBusy(true);
     const sent = await sendRows(rows, ready, async (row) => {
-      props.onAttach((await rpc.call('secrets.capture', { conversationId: props.conversationId, value: row.value, description: row.name.trim(), clientId: row.id })).id);
+      if (!props.current()) throw new Error('Open the original chat again.');
+      checkChatTarget(props.target);
+      const saved = await rpc.call('secrets.capture', { ...props.target, value: row.value, description: row.name.trim(), clientId: row.id });
+      if (!props.current()) throw new Error('Open the original chat again.');
+      props.onAttach(saved.id);
     }).finally(() => setBusy(false));
     if (!sent.failure) { props.onLeave(); return; }
     setRows(sent.left);

@@ -18,7 +18,8 @@ const SCHEMA = `
   CREATE TABLE users(home TEXT NOT NULL REFERENCES homes(home), person TEXT NOT NULL CHECK (person <> ''), may INTEGER NOT NULL CHECK (may IN (0, 1)), PRIMARY KEY (home, person)) STRICT, WITHOUT ROWID;
   PRAGMA user_version = 1;`;
 
-/** The person and plan store of each old company as first seen, by its folder's name; `stamp`: that very folder. */
+/** The person and plan store of a company by its folder's name – of an old one as first seen, of one that started since as
+ * at its last start; `stamp`: that very folder. */
 export type Seen = Map<string, { stamp: string; id: string; storeId: string }>;
 
 const fileOf = (dir: string) => path.join(dir, '.profiles', 'owners.db');
@@ -68,6 +69,12 @@ export function readOwners<T>(dir: string, work: (db: DatabaseSync) => T): { got
 
 export const seenIn = (db: DatabaseSync): Seen => new Map(db.prepare('SELECT folder, stamp, person, store FROM companies').all().map((row) =>
   [String(row.folder), { stamp: String(row.stamp), id: String(row.person), storeId: String(row.store) }] as const));
+
+/** A company starts: whose it is, so that this is still known when its binding file is lost. A start that says the same changes nothing. */
+export function keepStarted(db: DatabaseSync, folder: string, stamp: string, { id, storeId }: { id: string; storeId: string }): void {
+  if (!stamp || db.prepare('SELECT 1 FROM companies WHERE folder = ? AND stamp = ? AND person = ? AND store = ?').get(folder, stamp, id, storeId)) return;
+  db.prepare('INSERT OR REPLACE INTO companies VALUES (?, ?, ?, ?)').run(folder, stamp, id, storeId);
+}
 
 export function keepSeen(db: DatabaseSync, seen: Seen, lost: boolean): void {
   db.prepare('INSERT INTO pc VALUES (1, ?)').run(lost ? 1 : 0);

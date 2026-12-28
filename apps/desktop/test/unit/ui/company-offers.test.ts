@@ -145,12 +145,12 @@ test('a failure that came while the menu was closed stays for its next opening a
   assert.equal(missedOffer(), undefined, 'in after all: nothing to tell');
 });
 
-test('the phone: "press Accept" and "offline" that came while the menu was closed stand open at its next opening, not at the one after', () => {
+test('the phone: the code to type and "offline" that came while the menu was closed stand open at its next opening, not at the one after', () => {
   takeOffers([LAB, SHOP]);
   takeAdded({ key: 'a', asking: true, digits: '4821' });
   assert.equal(missedOffer(), 'a');
   startOffers();
-  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab. It shows the same code: 4821');
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Type 4821 on one of your devices that is in Teydra Lab.');
   leaveOffers();
   assert.equal(missedOffer(), undefined);
   takeAdded({ key: 'b', off: true, on: 'Laptop' });
@@ -195,18 +195,18 @@ test('one line per state, in plain words', async () => {
   const taken = { ...LAB, ask: true };
   assert.equal(offerLine(LAB, undefined), 'On Office PC');
   assert.equal(offerLine({ ...LAB, on: undefined, again: true }, undefined), 'You deleted it from this device');
-  assert.equal(offerLine(taken, undefined), 'This device was removed from Teydra Lab. Adding it again needs Accept on a device that is in it.');
+  assert.equal(offerLine(taken, undefined), 'This device was removed from Teydra Lab. Adding it again shows a code: type it on a device that is in the company.');
   assert.equal(offerLine(LAB, { at: 'busy' }), 'Adding it to this device…');
   assert.equal(offerLine(taken, { at: 'window' }), 'Go on in the window that just opened. If you closed it, you can start again here.', 'an open window is no request yet: no Accept is named');
   takeOffers([taken]);
   takeAdded({ key: 'a', asking: true });
-  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab.', 'an older app names no digits');
+  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Type the code this phone shows on one of your devices that is in Teydra Lab.', 'the app shows the code itself');
   for (const digits of ['12345', '12a4', ' ', 4711, null]) {
     takeAdded({ key: 'a', asking: true, digits });
     assert.deepEqual(offerSteps.value.get('a'), { at: 'asking' }, `never shown: ${String(digits)}`);
   }
-  takeAdded({ key: 'a', asking: true, digits: '0472' }); // 23.12.2026: without them nobody could compare before pressing Accept
-  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab. It shows the same code: 0472');
+  takeAdded({ key: 'a', asking: true, digits: '0472' }); // the app of 0.3.76-beta.8 shows no code itself
+  assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Type 0472 on one of your devices that is in Teydra Lab.');
   takeOffers([]); // it is in: no offer any more
   assert.equal(offerSteps.value.size, 0);
   assert.deepEqual(names(), []);

@@ -8,7 +8,8 @@
 // are the union of the page's and the app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel
 // the page's frames take now; a move to another device of the company, or a new channel after the shown one ended, tells the page its
 // link went down and up again (it reconnects and reloads), a better way to the same device only moves the frames. Every write leaves on
-// one serial queue of its own, never on the main thread. Ported from relay/PageLink.java. A call the person's AI data consent does not
+// one serial queue of its own, never on the main thread. A channel whose place a better way took is let go once no call runs on it any
+// more, either way (whenQuiet, Replaced). Ported from relay/PageLink.java. A call the person's AI data consent does not
 // cover (`allows`, AiConsent) is refused here, the page's and the app's alike, before anything leaves the phone.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 import Foundation
@@ -67,6 +68,11 @@ public final class PageLink {
     // A replacement PC link can reuse a wire ID. Only the page-facing ID is unique here.
     private var nextPageCall: Int64 = 0
     private var pcCalls = [Int64: PageCall]()
+    /// The device's calls the app serves, and those the page answered, until the answer is written: it goes back on the channel the call
+    /// came on. Its keys are nextPageCall's too.
+    private var serving = [Int64: PeerChannel]()
+    /// Channels a better way took the place of, and what to do once no call runs on one any more (whenQuiet).
+    private var leaving = [ObjectIdentifier: (channel: PeerChannel, then: () -> Void)]()
     #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
     private var listsTraceChannels = [ObjectIdentifier: String]()
     #endif
@@ -93,6 +99,7 @@ public final class PageLink {
         page = next
         let now = shown; let pc = shownPc
         lock.unlock()
+        out.async { [self] in quiet() } // the calls of the page before are over
         next.state(up: now.map { !$0.isClosed } ?? false, pc: pc)
     }
 
@@ -105,6 +112,7 @@ public final class PageLink {
         let only = pageTopics.subtracting(appTopics)
         pageTopics.removeAll()
         lock.unlock()
+        out.async { [self] in quiet() }
         if !only.isEmpty { appCall("events.unsubscribe", ["topics": Array(only).sorted() as [Any]], nil) }
     }
 
@@ -114,6 +122,7 @@ public final class PageLink {
         guard let method = Json.str(frame, "method") else { // the page's answer to a call of the device
             lock.lock()
             let call = pcCalls.removeValue(forKey: n)
+            if let call { serving[n] = call.channel }
             lock.unlock()
             guard let call else { return }
             var answer = frame
@@ -122,6 +131,7 @@ public final class PageLink {
             ListsTrace.event(call.listsTrace, .appPageReply)
             #endif
             send(call.channel, answer, listsTrace: call.listsTrace)
+            written(n)
             return
         }
         guard allows(method) else {
@@ -172,7 +182,10 @@ public final class PageLink {
     public func onUnlinked(_ listener: @escaping () -> Void) { lock.lock(); unlinkedListeners.append(listener); lock.unlock() }
 
     /// True while the page's frames have a channel.
-    public var linked: Bool { channels().map { !$0.isClosed } ?? false }
+    public var linked: Bool { current != nil }
+
+    /// The channel the page's frames are on right now; nil: none.
+    public var current: PeerChannel? { channels().flatMap { $0.isClosed ? nil : $0 } }
 
     // MARK: the device
 
@@ -181,8 +194,9 @@ public final class PageLink {
         let id = PageLink.id(message["id"])
         let method = message["method"] as? String
         if let n = id, message["method"] == nil { // an answer or an error
-            if n < 0 {
-                lock.lock(); callChannel[n] = nil; let answer = appCalls.removeValue(forKey: n); lock.unlock()
+            if n < 0 { // it comes on the device's newest channel, whichever the call went on
+                lock.lock(); callChannel[n] = nil; let answer = appCalls.removeValue(forKey: n); let left = !leaving.isEmpty; lock.unlock()
+                if left { out.async { [self] in quiet() } }
                 if let answer = answer { PageLink.answered(answer, message) }
                 return
             }
@@ -226,6 +240,8 @@ public final class PageLink {
             if let answer = appCalls.removeValue(forKey: id) { ended.append(answer) }
         }
         pcCalls = pcCalls.filter { $0.value.channel !== channel }
+        serving = serving.filter { $0.value !== channel }
+        leaving[ObjectIdentifier(channel)] = nil
         #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
         let tag = listsTraceChannels.removeValue(forKey: ObjectIdentifier(channel))
         #endif
@@ -235,6 +251,16 @@ public final class PageLink {
         #endif
         for answer in ended { answer(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))) }
     }
+
+    /// `then` runs on `out` once no call runs on `channel` either way – the app's without an answer yet, the device's with its answer not
+    /// written – and everything given to it before is sent; at once when none runs. Not when the channel ends first.
+    func whenQuiet(_ channel: PeerChannel, _ then: @escaping () -> Void) {
+        lock.guarded { leaving[ObjectIdentifier(channel)] = (channel, then) }
+        out.async { [self] in quiet() }
+    }
+
+    /// `then` runs on `out`, behind every frame given to a channel before.
+    func afterWrites(_ then: @escaping () -> Void) { out.async(execute: then) }
 
     /// The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device. A new session
     /// there (another device, or the shown channel ended) tells the page down and up: it reconnects and reloads.
@@ -274,8 +300,11 @@ public final class PageLink {
     private func serveCall(_ from: PeerChannel, _ id: Int64, _ method: String, _ params: JSONObject, listsTrace: String?) {
         lock.lock()
         if let server = served[method] {
+            nextPageCall += 1
+            let key = nextPageCall
+            if !from.isClosed { serving[key] = from }
             lock.unlock()
-            server(params, Reply(id: id, send: { [weak self] frame in self?.send(from, frame) }))
+            server(params, Reply(id: id, send: { [weak self] frame in self?.send(from, frame); self?.written(key) }))
             return
         }
         guard let target = page else {
@@ -349,6 +378,23 @@ public final class PageLink {
                 #endif
             }
         }
+    }
+
+    /// The answer to the device's call `key` was given to send(): the call leaves its channel's list only once the answer is out.
+    private func written(_ key: Int64) { out.async { [self] in lock.guarded { serving[key] = nil }; quiet() } }
+
+    /// On `out`: every channel that was left and carries no call any more is done.
+    private func quiet() {
+        let done: [() -> Void] = lock.guarded {
+            if leaving.isEmpty { return [] }
+            var busy = Set(callChannel.values.map { ObjectIdentifier($0) })
+            busy.formUnion(serving.values.map { ObjectIdentifier($0) })
+            busy.formUnion(pcCalls.values.map { ObjectIdentifier($0.channel) })
+            let over = leaving.filter { !busy.contains($0.key) }
+            for id in over.keys { leaving[id] = nil }
+            return over.values.map { $0.then }
+        }
+        for then in done { then() } // outside the lock: it closes the channel, and that calls channelClosed()
     }
 
     /// A frame's numeric id (JSON numbers parse as Double), or nil.

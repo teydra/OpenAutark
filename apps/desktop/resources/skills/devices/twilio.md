@@ -3,7 +3,7 @@ description: "I open this when I find, order or wire a Twilio number for answeri
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77-beta.1
 -->
 
 # Twilio – the first Autark phone adapter
@@ -30,5 +30,7 @@ A trial only takes calls from verified caller numbers, plays a trial message, ca
 ## Wiring the number
 - Active Numbers › the dedicated number › Configure › Voice: "A call comes in" = Webhook, the answer URL from `call.phone` status (`<publicUrl>/t/<routeId>/voice`), HTTP POST; save and reopen to check. If the number already serves another app, I keep its old handler written down or use a dedicated number.
 - API: `VoiceUrl` + `VoiceMethod=POST` on the IncomingPhoneNumber; an attached Voice Application or trunk can take precedence, so I check the effective destination. [IncomingPhoneNumber](https://www.twilio.com/docs/phone-numbers/api/incomingphonenumber-resource).
-- The PC needs the account's **Auth Token – not an API key secret** – to check Twilio's signatures. It goes into the secrets catalog; `authTokenRef` gets the handle. The account's `AC…` SID goes into `accountSid`. Autark answers with its own `<Connect><Stream>` and checks HTTP and WebSocket signatures on the PC; I don't hand-build a second TwiML route or send credentials anywhere else. [Security](https://www.twilio.com/docs/usage/security) · [Media Streams](https://www.twilio.com/docs/voice/media-streams).
+- **If this PC or its tunnel is down:** I save the fixed `fallback.twiml` from `call.phone` status in a TwiML Bin hosted independently by Twilio and set its URL as the number's Voice fallback (“Primary handler fails”). I read it back there; Autark can't verify that setting. It speaks one message and hangs up, never dials the forwarded line. [Webhook failover](https://www.twilio.com/docs/usage/security/availability-reliability).
+- **If sound drops after answer:** when the server closes the stream, the original call has a short closing message and hangs up. I test normal hang-up, a failed stream connection and a dropped host separately before relying on this. Webhook failover alone doesn't cover a call already connected. [Stream handling](https://www.twilio.com/docs/voice/twiml/stream).
+- The PC needs the account's **Auth Token – not an API key secret** – to check Twilio's signatures. It goes into the secrets catalog; `authTokenRef` gets the handle. The account's `AC…` SID goes into `accountSid`. Autark answers with its own `<Connect><Stream>` and checks HTTP and WebSocket signatures on the PC; I don't build another streaming route or send credentials anywhere else. [Security](https://www.twilio.com/docs/usage/security) · [Media Streams](https://www.twilio.com/docs/voice/media-streams).
 - The `From` of a forwarded call doesn't prove who called. [Caller ID](https://help.twilio.com/hc/en-us/articles/223180148-How-Caller-ID-and-CNAM-work-for-Outbound-and-Inbound-Calls).

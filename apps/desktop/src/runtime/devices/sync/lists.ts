@@ -14,14 +14,18 @@
 // whom (switch.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { onMoved } from '../../numbers/index.ts';
 import type { Renumbered, UserEntry, DeviceEntry } from '../../numbers/types.ts';
-import { addedInTime, endedByOther, noteBrought } from '../../company/heard.ts';
+import { addedInTime, cameNow, endedByOther, noteBrought, noteJoined } from '../../company/heard.ts';
 import { joinCompany } from '../../company/joined.ts';
-import { liveDevice, placeable } from '../../company/rules.ts';
+import { listedDevice, placeable } from '../../company/rules.ts';
 import { takenOut } from '../../company/state.ts';
 import { current } from '../../numbers/lists.ts';
 import { KvRepo } from '../../store/kv.ts';
+import { DevicesRepo } from '../repo.ts';
+import { errorText } from '../basics.ts';
 import { endOfEarlier, mayHave, shapeOut } from './access.ts';
+import { chatsRenamed } from './chat-hold.ts';
 import { keepOne } from './keep-one.ts';
 import { ASSIGNED } from './kinds/assigned.ts';
 import type { Wire } from './kinds/kind.ts';
@@ -70,6 +74,7 @@ async function listsFor(core: DeviceSync, id: string): Promise<Lists & { earlier
     const wire = await wireOf(core, line);
     if (wire && mayHave(core.s, wire, self, peer)) assigned.push(shapeOut(core.s, wire, self, peer));
   }
+  if (!core.peer(id)) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const { users, devices: all } = listsOf(core);
   const devices = all.filter((device) => device.removedAt === undefined || !endedByOther(core.s.db, core.numbers, device.key, self?.device.key)); // told signed only
   const now = new Set(current(devices).values());
@@ -83,9 +88,9 @@ async function taken(core: DeviceSync, raw: unknown, lists: Lists, id: string): 
   if (!sender) throw new WorkforceError('forbidden', 'Only a device of this company exchanges the numbers lists.');
   const at = core.s.clock.now();
   const devices = placeable(core.numbers, sender.user.n, lists).filter((entry) => !takenOut(core.s.db, core.numbers, entry) && !endOfEarlier(core.numbers, entry));
-  const fresh = devices.filter((entry) => entry.key && !liveDevice(core.numbers, entry.key));
+  const before = new Map(devices.filter((entry) => entry.key).map(({ key }) => [key, listedDevice(core.numbers, key)]));
   renumber(core, core.numbers.take({ users: lists.users, devices }, (entry) => addedInTime(core.s.db, core.numbers, entry, at)));
-  for (const { key } of fresh) if (liveDevice(core.numbers, key)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
+  for (const [key, was] of before) if (cameNow(listedDevice(core.numbers, key), was)) noteBrought(core.s.db, core.numbers, key, [sender.device.key], at);
   const assigned = (raw as { assigned?: unknown } | undefined)?.assigned;
   const peer = core.peer(id); // asked again: the merge can move its number
   if (peer && Array.isArray(assigned)) await core.apply(assigned.filter((wire) => (wire as Wire | null)?.k === ASSIGNED), peer, false);
@@ -123,24 +128,35 @@ function joined(core: DeviceSync, id: string, answer: Join): boolean {
   core.s.db.run('DELETE FROM feed WHERE kind = ?', [ASSIGNED]); // decided in a company of its own: the one it joins decides now
   new KvRepo(core.s.db).deletePrefix(ASSIGNED, '');
   const moved = joinCompany(core.s.db, core.numbers, { users: answer.users, devices: answer.devices }, answer.me);
+  noteJoined(core.s.db, core.numbers, new DevicesRepo(core.s.db).get(id)!.publicKey!, answer.devices.map((device) => device.key), core.s.clock.now()); // the key mayJoin found there
   renumber(core, moved, true);
   core.onLists?.();
   core.s.log.info('this PC is a device of the company now', { user: answer.me.user, device: answer.me.device, users: moved.users.length, devices: moved.devices.length });
   return true;
 }
 
+/** Ids that moved with a number, whoever moved it (this exchange, a pairing, a join): the change list and the held chat list go on under the new ones. Returns the off switch. */
+export function followMoves(core: DeviceSync): () => void {
+  return onMoved(core.s.db, (ids) => {
+    try {
+      core.s.db.tx(() => core.feed.renamed(ids));
+      chatsRenamed(core.s, ids);
+    } catch (error) { core.s.log.warn('sync: moved ids not followed', { ids: ids.length, error: errorText(error) }); }
+  });
+}
+
 /**
- * Ids that moved keep their lines; the users and devices that moved are noted anew under their numbers. The others keep
+ * After a number moved (the ids that moved with it: followMoves): the users and devices that moved are noted anew under their numbers. The others keep
  * their lines: noted anew, an entry as it is here would win over what another device changed on it meanwhile (5.1.8).
  * `all`: a join – the lines of the company this PC had alone go.
  */
 export function renumber(core: DeviceSync, moved: Renumbered, all = false): void {
   if (!moved.users.length && !moved.devices.length && !moved.ids.length) return;
   core.s.db.tx(() => {
-    core.feed.renamed(moved.ids);
     if (all && (moved.users.length || moved.devices.length)) core.s.db.run("DELETE FROM feed WHERE kind IN ('users', 'devices')");
     else for (const kind of ['users', 'devices'] as const) for (const n of new Set(moved[kind].flat())) core.s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind, String(n)]);
   });
+  core.notices.answers.renamed(moved.ids);
   // a number that an entry left can be another's now: that one's line comes from the device that has it
   const here = { users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) };
   for (const kind of ['users', 'devices'] as const) {

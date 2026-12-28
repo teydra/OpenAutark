@@ -10,8 +10,8 @@
 
 import { pcSecurityOf, sameSecurity } from '../../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../contracts.ts';
-import { addedInTime, noteBrought, noteEnded } from '../../../company/heard.ts';
-import { liveDevice } from '../../../company/rules.ts';
+import { addedInTime, cameNow, noteBrought, noteEnded } from '../../../company/heard.ts';
+import { listedDevice } from '../../../company/rules.ts';
 import { heldPairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { assignedKind } from './assigned.ts';
@@ -44,6 +44,9 @@ function deviceOf(key: string, state: State): DeviceEntry {
 const plain = <T extends object>(entry: T | undefined): State | undefined => (entry ? (JSON.parse(JSON.stringify(entry)) as State) : undefined);
 
 export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
+  // Two PCs gave one number at once, and an entry here moved on to another: the line it leaves speaks for nothing any more (lists.ts
+  // renumber takes it out too). It would beat the entry the other PC has under that number, which then never came (27.12.2026).
+  const left = (kind: Kind, from: number | undefined): void => { if (from !== undefined && !kind.has(String(from))) s.db.run('DELETE FROM feed WHERE kind = ? AND id = ?', [kind.name, String(from)]); };
   const listen = (list: 'users' | 'devices') => (changed: Changed) => s.bus.on('numbers.changed', (event) => { if (event.list === list) changed(list, String(event.n)); });
   const users: Kind = {
     name: 'users',
@@ -54,7 +57,8 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
     write: (key, state) => {
       const entry = userOf(key, state);
       const here = numbers.userOf(entry.ref);
-      numbers.put({ list: 'users', entry: here ? { ...entry, role: here.role } : entry });
+      const was = numbers.put({ list: 'users', entry: here ? { ...entry, role: here.role } : entry });
+      left(users, was);
     },
     drop: () => {}, // a user is never deleted: its status says removed
     emit: () => {}, // the island announces its own change (numbers.changed)
@@ -96,10 +100,11 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const own = here !== undefined && here.n === numbers.self()?.device;
       const kept = held !== undefined && (entry.security === undefined ? own : (!fromCeo || at < heldAt) && !sameSecurity(entry.security, held));
       const securityAt = ceoHere ? Math.max(at, heldAt) : 0;
-      const before = Boolean(entry.key && liveDevice(numbers, entry.key));
-      numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
-      const after = Boolean(entry.key && liveDevice(numbers, entry.key));
-      if (after && !before) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
+      const before = listedDevice(numbers, entry.key);
+      const was = numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}), ...(securityAt ? { securityAt } : {}) } });
+      left(devices, was);
+      const after = listedDevice(numbers, entry.key); // held or not (company/rules.ts): the announcement above can hold it before it is noted
+      if (cameNow(after, before)) noteBrought(s.db, numbers, entry.key, [ctx.from.device.key], now); // who brought it, and when (company/heard.ts)
       if (before && !after) noteEnded(s.db, entry.key, ctx.from.device.key, now);
       return kept ? 'kept' : undefined;
     },

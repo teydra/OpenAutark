@@ -1,5 +1,5 @@
 // Owns: the local picker's form fields, including its in-memory photo and code. Never: RPC, file paths or uploads.
-import { validRemoteId } from '../shared/model/remote.ts';
+import { isPairText, pairText, readPairCode } from '../shared/company/codes.ts';
 import type { PickerAction } from '../shared/model/local-user-picker.ts';
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, style = '', text = ''): HTMLElementTagNameMap[K] {
@@ -42,10 +42,11 @@ async function thumbnail(file: File): Promise<string> {
   return jpeg;
 }
 
-// Same field as Connect: keep pasted company links intact. Don't truncate a too-long number into a valid one.
-function connectCode(value: string) {
-  const link = /^https:\/\/openautark\.com\/pair\/?#(\d{9})$/i.exec(value.trim());
-  return link?.[1] ?? value.replace(/[\s-]/g, '');
+// Same field as Connect: a pasted pair link is read as there, the company's key stays with its digits, and one that is not
+// whole says so (problem). Don't truncate a too-long number into a valid one.
+function connectCode(value: string): { code: string; problem?: string } {
+  if (!/\/pair\b/i.test(value)) return { code: value.replace(/[\s-]/g, '') };
+  try { return { code: pairText(readPairCode(value)) }; } catch (error) { return { code: '', problem: (error as Error).message }; }
 }
 
 export type FormKind = 'create' | 'newCompany' | 'join';
@@ -85,12 +86,12 @@ export function userForm(kind: FormKind, send: (action: PickerAction) => void, c
   let decoding = false;
   const preview = node('span');
   function update() {
-    const digits = connectCode(input.value);
-    const invalid = join && !validRemoteId(digits);
+    const { code, problem } = connectCode(input.value);
+    const invalid = join && !isPairText(code);
     if (join) {
-      const wrong = invalid && !/^\d{0,8}$/.test(digits);
+      const wrong = invalid && (!!problem || !/^\d{0,8}$/.test(code));
       input.setAttribute('aria-invalid', String(wrong));
-      hint.textContent = wrong ? 'Check the 9 digits of the code.' : 'Find the Company ID in Settings › Devices on a device of that company.';
+      hint.textContent = wrong ? problem ?? 'Check the 9 digits of the code.' : 'Find the Company ID in Settings › Devices on a device of that company.';
     }
     if (create) preview.replaceChildren(face(input.value, photo));
     submit.disabled = fields.disabled || decoding || invalid || !input.value.trim();
@@ -98,7 +99,7 @@ export function userForm(kind: FormKind, send: (action: PickerAction) => void, c
   input.oninput = () => {
     alert.textContent = '';
     if (join && input.selectionStart === input.value.length && /^[\d\s-]+$/.test(input.value)) {
-      input.value = connectCode(input.value).replace(/(\d{3})(?=\d)/g, '$1 ');
+      input.value = connectCode(input.value).code.replace(/(\d{3})(?=\d)/g, '$1 ');
     }
     update();
   };
@@ -143,7 +144,7 @@ export function userForm(kind: FormKind, send: (action: PickerAction) => void, c
     if (!form.isConnected || submit.disabled) return;
     const value = input.value.trim();
     if (create) send({ op: 'create', name: value, ...(photo && { photo }) });
-    else if (join) send({ op: 'join', code: connectCode(value) });
+    else if (join) send({ op: 'join', code: connectCode(value).code });
     else send({ op: 'newCompany', company: value });
   };
   return {

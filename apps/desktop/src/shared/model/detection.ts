@@ -19,6 +19,8 @@ export interface FoundLogin {
   device?: string;
   cli?: true;
   off?: true;
+  /** My ID found this plan. Use starts the provider's own sign-in here; it does not need the other PC. */
+  providerSignIn?: true;
 }
 
 /** A PC in the person's devices that they said is not theirs: it hears of none of their plans (remote/plan-offers.ts), until they take it back. */

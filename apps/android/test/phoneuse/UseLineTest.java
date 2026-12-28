@@ -95,7 +95,7 @@ public final class UseLineTest {
         check(round.waiting && round.refused.isEmpty() && other.size() == 1, "not_found on tasks.addLine still waits");
     }
 
-    /** An entry of an app before 0.3.49 (fields {chat}, no job) is refused, not lost silently; a finished run is final. */
+    /** An entry of an app before 0.3.49 (fields {chat}, no job) waits for review; a finished run is final. */
     private static void legacy() throws Exception {
         String here = "http://127.0.0.1:47920";
         File root = Files.createTempDirectory("line-legacy").toFile();
@@ -106,10 +106,17 @@ public final class UseLineTest {
         Outbox outbox = new Outbox(root);
         List<String> calls = new ArrayList<>();
         Outbox.Round round = outbox.round((method, params) -> { calls.add(method); return null; }, here);
-        check(calls.isEmpty() && round.refused.size() == 1 && outbox.isEmpty(), "an older app's chat line is refused, nothing sent");
+        check(calls.isEmpty() && round.held.size() == 1 && round.refused.isEmpty(), "an older app's chat line stays for review, nothing sent");
+        outbox = new Outbox(root);
+        List<Outbox.Entry> waiting = outbox.waiting(here);
+        check(waiting.size() == 1 && "old words".equals(waiting.get(0).text) && "cid-old".equals(waiting.get(0).clientId),
+                "the old words are still there after restart");
         outbox.putLine(here, "run_1", "hello", 3);
         round = outbox.round((method, params) -> { calls.add(method); throw new Outbox.Refused("The AI that was using the phone is finished."); }, here);
-        check(calls.equals(List.of("phoneUse.line")) && round.refused.size() == 1 && outbox.isEmpty(), "a finished run is final: " + calls);
+        check(calls.equals(List.of("phoneUse.line")) && round.refused.size() == 1 && "hello".equals(round.refused.get(0).text)
+                && outbox.size() == 1 && waiting.get(0).id.equals(outbox.waiting(here).get(0).id), "only the finished run's line leaves: " + calls);
+        outbox.drop(waiting.get(0).id);
+        check(outbox.isEmpty(), "the person can discard the older line");
     }
 
     private static String shown(UseStack stack) {

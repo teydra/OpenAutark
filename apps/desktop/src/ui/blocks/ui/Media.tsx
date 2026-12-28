@@ -22,6 +22,7 @@ import { errorText, rpc } from '../../lib/rpc.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { shownConversationId } from '../../lib/store.ts';
 import { Icon } from '../../lib/ui.tsx';
+import { filesReady, keptFor, rememberCopy } from '../../pwa/kept-files.ts';
 import { onPhoneLink } from '../../pwa/phone-link.ts';
 import { viewKind } from '../../workspace/media-facts.ts';
 import { openMedia } from '../../workspace/pages.ts';
@@ -118,15 +119,24 @@ export function MediaImage(props: { src: string; fileId?: string; alt?: string }
   return <NotShown media={media} src={props.src} kind="image" />;
 }
 
-export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio' | 'video' }) {
+export function MediaPlayer(props: { src: string; fileId?: string; originalSize?: number; kind: 'audio' | 'video' }) {
   // 17.11.2026: a stored heavy video plays its light copy (the library's previewFileId); the file itself stays what "Open" and downloads give
   const stored = storedId(props.src, props.fileId);
   const conversationId = shownConversationId.value;
   useEffect(() => { if (props.kind === 'video' && stored) learnKinds(conversationId ?? undefined); }, [props.kind, stored, conversationId]);
-  const copy = props.kind === 'video' && stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
+  const named = props.kind === 'video' && stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
+  const [held, setHeld] = useState<{ of: string; copy?: string } | null>(null); // 24.12.2026: the copy a phone keeps, known without the library
+  useEffect(() => {
+    if (props.kind !== 'video' || !stored || !onPhoneLink()) return undefined;
+    if (named) { rememberCopy(named, stored); return undefined; }
+    let alive = true;
+    void filesReady().then(() => { if (alive) setHeld({ of: stored, copy: keptFor(stored).find((id) => id !== stored) }); });
+    return () => { alive = false; };
+  }, [props.kind, stored, named]);
+  const copy = named ?? (held && held.of === stored ? held.copy : undefined);
   const media = useMediaUrl(props.src, copy ?? props.fileId, { stream: true, kind: props.kind });
   const [broken, setBroken] = useState<string | null>(null); // the URL the player could not play
-  if (media.url && media.url === broken) return <CantShow kind={props.kind} fileId={stored ?? media.id} />;
+  if (media.url && media.url === broken) return <CantShow kind={props.kind} fileId={stored ?? media.id} originalSize={props.originalSize} />;
   if (media.url) {
     const guard = playerGuard(media.url);
     const failed = () => setBroken(media.url);

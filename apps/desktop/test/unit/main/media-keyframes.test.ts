@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYFRAME_LIMITS } from '../../../src/shared/api/host-bridge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { checkFacts, jpegSize, keyframeRequest, pickKeyframes, sampleCount, SCENE_CHANGE } from '../../../src/main/media-keyframes.ts';
+import { checkFacts, jpegSize, keyframeRequest, partOf, pickKeyframes, picksFor, sampleCount, samplesFor, SCENE_CHANGE } from '../../../src/main/media-keyframes.ts';
 import type { Sample } from '../../../src/main/media-keyframes.ts';
 
 const ID = 'ab'.repeat(32);
@@ -26,6 +26,17 @@ function samples(count: number, scenes: number[], dark: number[] = []): Sample[]
   return Array.from({ length: count }, (_, i) => ({ atMs: 50 + i * 100, change: i === 0 ? 1 : scenes.includes(i) ? 0.4 + i / 1000 : 0.01, dark: dark.includes(i) }));
 }
 
+test('motion picks never refill from stills and retain a hard cut even in a busy section', () => {
+  assert.throws(() => keyframeRequest({ fileId: ID, adaptive: 'true' }), WorkforceError);
+  const request = keyframeRequest({ fileId: ID, frames: 4, adaptive: true });
+  const sequence = samples(16, [11]);
+  assert.equal(checkFacts({ durationMs: 1600, width: 10, height: 10, samples: [{ ...sequence[0], still: 1 }] }, 16), null);
+  const picks = picksFor(request, sequence);
+  assert.equal(picks.length, 4);
+  assert.deepEqual(picks.filter((p) => !p.tiny).map((p) => p.atMs), [50, 1150]);
+  assert.deepEqual(picksFor(request, sequence.map((s, i) => ({ ...s, still: i !== 11 }))).map((p) => p.atMs), [50, 1150]);
+});
+
 test('keyframeRequest: blob id, 1–12 frames (default 6), only a video MIME type is passed on', () => {
   assert.deepEqual(keyframeRequest({ fileId: ID }), { fileId: ID, frames: KEYFRAME_LIMITS.defaultFrames });
   assert.deepEqual(keyframeRequest({ fileId: ID, frames: 12, mime: 'Video/WebM; codecs=vp8' }), { fileId: ID, frames: 12, mime: 'video/webm' });
@@ -43,6 +54,28 @@ test('keyframeRequest: R41 – a smaller longest edge (64–768 px) for a poster
     assert.throws(() => keyframeRequest({ fileId: ID, frames: 1, edge }),
       (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /frame edge of 64 to 768 px/.test(error.message), String(edge));
   }
+});
+
+test('keyframeRequest: one part of the video, both ends in whole milliseconds; checking it twice keeps it (host, then analyzer)', () => {
+  const asked = keyframeRequest({ fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
+  assert.deepEqual(asked, { fileId: ID, frames: 5, startMs: 40_000, endMs: 43_000 });
+  assert.deepEqual(keyframeRequest(asked), asked);
+  assert.deepEqual(partOf(asked), { startMs: 40_000, endMs: 43_000 });
+  assert.equal(partOf(keyframeRequest({ fileId: ID })), undefined);
+  for (const bad of [{ startMs: 1000 }, { endMs: 1000 }, { startMs: 1000, endMs: 1000 }, { startMs: 1000, endMs: 1099 }, { startMs: 2000, endMs: 1000 }, { startMs: -1, endMs: 1000 }, { startMs: 0.5, endMs: 1000 }, { startMs: '0', endMs: 1000 }, { startMs: 0, endMs: Number.POSITIVE_INFINITY }]) {
+    assert.throws(() => keyframeRequest({ fileId: ID, ...bad }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request' && /0\.1 s after it starts/.test(error.message), JSON.stringify(bad));
+  }
+});
+
+test('a part samples only its frames and keeps every one in even steps; the whole video picks as before', () => {
+  const part = keyframeRequest({ fileId: ID, frames: 5, startMs: 0, endMs: 5000 });
+  const whole = keyframeRequest({ fileId: ID, frames: 2 });
+  assert.equal(samplesFor(part), 5);
+  assert.equal(samplesFor(whole), sampleCount(2));
+  const moments = samples(5, [3], [4]);
+  assert.deepEqual(picksFor(part, moments), moments.map(({ atMs }, i) => ({ atMs, scene: i === 3 })), 'a dark or still moment stays: it shows what happens when');
+  const many = samples(16, [8]);
+  assert.deepEqual(picksFor(whole, many), pickKeyframes(many, 2));
 });
 
 test('sampleCount: four signatures per frame, 16 to 48', () => {

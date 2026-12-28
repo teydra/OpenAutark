@@ -19,7 +19,7 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { stripIdle } from '../../agents/idle-mark.ts';
-import { lineTarget, postLine, type ChatLevel } from '../../agents/chat-line.ts';
+import { lineTarget, markRefusal, postLine, type ChatLevel } from '../../agents/chat-line.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
 import { askEnd, chatRunOf } from '../../agents/chat-tool.ts';
 import { callRunning } from '../../calls/call-log.ts';
@@ -33,7 +33,7 @@ const HELD_NEXT = 'Read them; send again with force: true if your line still add
 const STAYS_NEXT = 'That part answers there. What it should know I tell it (agents.split_tell {to, group, text}); with force: true my line goes out all the same.';
 
 /** Beta: what chat.send says of itself while the chat runs as a tool call (calm, positive – CEO 20.12.2026). */
-const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first. When a send is my last step, done: true ends my turn with it.';
+const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first.';
 
 type SendArgs = { to?: string | string[]; text: string; push?: boolean; quiet?: boolean; files?: string[]; force?: boolean; done?: boolean };
 
@@ -99,11 +99,11 @@ const sendMessage = defineTool<SendArgs>({
     properties: {
       to: {
         anyOf: [{ type: 'string', minLength: 1, maxLength: 200 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 }, minItems: 1, maxItems: MAX_TARGETS }],
-        description: 'A chat id or a task id (its thread) as my chats or the task list show it, e.g. 3.1.2, or up to 10 of them; default this chat.',
+        description: 'A chat id or a task id (its thread) as my chats or the task list show it, e.g. 3.1.2, or up to 10 of them; default this chat. For one feature, use its quest or part id. Start with @Name, to invite that agent to the thread and wake them.',
       },
-      text: { type: 'string', minLength: 1, maxLength: 60_000 },
+      text: { type: 'string', minLength: 1, maxLength: 60_000, description: 'What they read. Starts with :finished: (alone or before a sentence) when the thing they asked for is finished and checked, I have no question left and they need do nothing: the chat shows my finished sign, their chat list a green mark instead of a number.' },
       push: { type: 'boolean', description: 'true: a notification on the person\'s phone and PC.' },
-      quiet: { type: 'boolean', description: 'true: history only, it wakes nobody.' },
+      quiet: { type: 'boolean', description: 'true: a silent message, for status and what they can do without. Without an @mention it wakes nobody and counts as no new message; their chat list shows its first sentence, the chat folds the rest away, so the news stands in the first sentence.' },
       files: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 1000 }, maxItems: 20, description: 'Workspace paths or stored files to attach.' },
       force: { type: 'boolean', description: 'true: post although others wrote since I last saw the chat, once I have read their lines and mine still adds something.' },
       done: { type: 'boolean', description: 'true: this send is my last step – once it went out, my turn ends with it.' },
@@ -118,8 +118,10 @@ const sendMessage = defineTool<SendArgs>({
   async run(args, ctx) {
     const body = stripIdle(args.text ?? '').text.trim(); // 09.12.2026: the idle mark is never shown in a chat
     if (!body) return failure('Nothing to send: text is empty.');
-    if (args.push && args.quiet) return failure('Nothing was sent: push notifies and quiet wakes nobody, so a message takes one of them.');
+    if (args.push && args.quiet) return failure('Nothing was sent: push and quiet are different levels, so a message takes one of them.');
     const level: ChatLevel = args.push ? 'push' : args.quiet ? 'quiet' : 'normal';
+    const unmarkable = markRefusal(body, level);
+    if (unmarkable) return failure(`Nothing was sent: ${unmarkable}`);
     const targets = targetsOf(args.to, ctx.conversationId);
     if (typeof targets === 'string') return failure(targets);
     const sent: Array<{ chatId: string; seq: number; task?: string }> = [];
@@ -134,6 +136,8 @@ const sendMessage = defineTool<SendArgs>({
       }
       const held = args.force ? undefined : heldLine(ctx, where);
       if (held) { heldIn.push(held); continue; }
+      const open = markRefusal(body, level, { s: ctx.services, agentId: ctx.agent.id, conversationId: where.conversationId });
+      if (open) { failed.push({ to, why: open }); continue; }
       try {
         const meta = callMetaOf(ctx, where.conversationId);
         const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level, body, files: args.files ?? [], ...(meta ? { meta } : {}) });

@@ -7,10 +7,13 @@
 import type { EngineEvent, EngineFile, EngineTurnResult } from '../types.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
 import { ERR, HUB_SERVER as HUB, fromWireName, isRecord, num, str, declinedError } from '../shared.ts';
+import { maybeNotice } from './protocol.ts';
 import { oneLine as clip } from '../../../shared/text/step-label.ts';
 
 export interface AcpTurnState {
   text: string;
+  /** How much of `text` went out as events (sayText); the rest may still be the CLI's own ⚠ notice. */
+  said: number;
   files: EngineFile[];
   tools: Map<string, { name: string; own: boolean; ended: boolean }>;
   /** Tool call ids a permission request identified as hub tools (before their tool_call arrives). */
@@ -21,7 +24,18 @@ export interface AcpTurnState {
 }
 
 export function newTurnState(): AcpTurnState {
-  return { text: '', files: [], tools: new Map(), hubCalls: new Map(), toolSinceText: false };
+  return { text: '', said: 0, files: [], tools: new Map(), hubCalls: new Map(), toolSinceText: false };
+}
+
+/**
+ * Sends out what is held of the answer's text. 26.1.15: a text event says that the model answered (the person's ticks turn bold, the
+ * live block's news count as told), and a CLI's ⚠ notice in place of an answer is no such thing. So a text that may still be one
+ * waits, until it is none, the model thinks or takes a step, or the prompt ends (turn.ts).
+ */
+export function sayText(state: AcpTurnState, emit: (event: EngineEvent) => void): void {
+  const delta = state.text.slice(state.said);
+  state.said = state.text.length;
+  if (delta) emit({ type: 'text', delta });
 }
 
 const OWN_NAMES: Record<string, string> = {
@@ -94,6 +108,7 @@ function toolEvent(state: AcpTurnState, update: Record<string, unknown>, emit: (
     const title = str(update.title);
     tool = { name: ours ?? OWN_NAMES[kind] ?? (title ? clip(title, 60) : 'tool'), own: !ours, ended: false };
     state.tools.set(callId, tool);
+    sayText(state, emit);
     state.toolSinceText = true;
     // D5: the agent's own human line for its call (e.g. "Read src/app.ts") travels as the step's title.
     // B-055 G: an own edit/delete/move/read names its files (locations + path keys) as `paths` – the work-presence ledger reads them (work-presence/touches.ts).
@@ -121,7 +136,7 @@ export function applyUpdate(state: AcpTurnState, update: Record<string, unknown>
         const delta = state.toolSinceText && state.text.trim() ? `\n\n${content.text.replace(/^\n+/, '')}` : content.text;
         state.toolSinceText = false;
         state.text += delta;
-        emit({ type: 'text', delta });
+        if (state.said || !maybeNotice(state.text)) sayText(state, emit);
       } else if (content.type === 'image' && typeof content.data === 'string' && state.files.length < MAX_FILES) {
         const mime = str(content.mimeType) ?? 'image/png';
         state.files.push({ name: `agent-image-${state.files.length + 1}.${IMAGE_EXT[mime] ?? 'png'}`, mime, dataBase64: content.data });
@@ -130,7 +145,10 @@ export function applyUpdate(state: AcpTurnState, update: Record<string, unknown>
     }
     case 'agent_thought_chunk': {
       const content = isRecord(update.content) ? update.content : {};
-      if (content.type === 'text' && typeof content.text === 'string' && content.text) emit({ type: 'reasoning', delta: content.text });
+      if (content.type === 'text' && typeof content.text === 'string' && content.text) {
+        sayText(state, emit);
+        emit({ type: 'reasoning', delta: content.text });
+      }
       break;
     }
     case 'tool_call':

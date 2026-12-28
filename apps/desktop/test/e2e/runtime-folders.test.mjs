@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { startRuntime, connectYes } from './lib/runtime-client.mjs';
+import { acceptOn, connectYes, startRuntime } from './lib/runtime-client.mjs';
 
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
@@ -57,9 +57,9 @@ test('two runtimes keep a folder the same, also after both sides changed while o
   if (!peer.addresses.length) { t.skip('this machine has no LAN or tailnet address for the peer listener'); return; }
   const aId = (await a.client.call('remote.state')).self.deviceId;
   const bId = (await b.client.call('remote.state')).self.deviceId;
-  await connectYes(b.client, (await a.client.call('remote.state')).self.myId);
+  await connectYes(b.client, (await a.client.call('remote.qr')).myId.url);
   const incoming = await until(() => a.client.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request on A');
-  await a.client.call('remote.decide', { id: incoming[0].id, accept: true });
+  await acceptOn(a.client, b.client, incoming[0].id);
   const online = (runtime, id, what) => until(() => runtime.client.call('devices.list').then((list) => list.find((device) => device.id === id)), (device) => device?.status === 'online' && device.n !== undefined, what, 90_000);
   const bThere = await online(a, bId, 'A to list B online');
   await online(b, aId, 'B to list A online');

@@ -21,6 +21,7 @@ import { blockId } from '../../shared/blocks/validate.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { isPrivatePhoneCall } from '../../shared/text/chat-names.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
@@ -37,7 +38,7 @@ import { isAskBlock, titleForBlock } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
 import { approvalAnswer, approvalIdOf, asksClick } from './approval-todo.ts'; // Sicher-Runde: security requests as to-dos
-import { ASIDE_CLICK, asideScope } from '../security/person-click.ts';
+import { tapRefusal } from '../security/person-click.ts';
 import { answerAs } from '../security/rpc-guard.ts'; // FX1 H1: who may answer how
 import { refuseWaiting, relayAnswer } from '../security/answer-relay.ts'; // Umzug H2: an answer for a request another PC holds
 import { currentCaller } from '../rpc/caller.ts';
@@ -77,7 +78,7 @@ function askBody(task: Task): string | undefined {
 export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
   if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
   const line = s.chats.message(task.messageId);
-  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: only chat.send's lines name their level (agents/chat-line.ts)
+  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: a line it wrote names its level (agents/chat-line.ts markedLine), postAsk's does not
   const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
   if (line && body) s.chats.edit(line.id, body, line.authorId);
 }
@@ -124,6 +125,8 @@ export class HumanTodos {
   constructor(tasks: TaskServiceImpl) { this.t = tasks; }
 
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[] {
+    // A question asked in a private phone call stays in its chat: a to-do is the company's to read.
+    if (isPrivatePhoneCall(this.t.s.chats?.get(message.conversationId)?.settings)) return [];
     const out: TaskView[] = [];
     const zone = dayZone(this.t.s);
     let around: string | undefined; // the message's text outside its blocks, read once
@@ -285,7 +288,8 @@ export class HumanTodos {
     if (!security) throw new WorkforceError('unavailable', 'Security requests are not available.');
     const given = answerAs(currentCaller()?.scope, answer); // FX1 H1: a to-do-only phone's 'Always …' counts as 'once'
     // the PC that holds the request hears no session with a relayed answer (answer-relay.ts), so the click is looked at here
-    if (given !== 'decline' && asksClick(task) && asideScope(currentCaller()?.scope)) throw new WorkforceError('forbidden', ASIDE_CLICK);
+    const refused = given !== 'decline' && asksClick(task) ? tapRefusal(currentCaller()?.scope) : undefined;
+    if (refused) throw new WorkforceError('forbidden', refused);
     try { security.answer(requestId, given); } catch (error) {
       if (!(error instanceof WorkforceError) || error.code !== 'not_found') throw error;
       const drop = () => { const now = this.t.repo.get(task.id); if (now && !isFinished(now.status)) this.t.finish(task.id, { status: 'dropped', summary: 'No longer waiting', quiet: true, answer: { choice: given } }, HUMAN_ID); };

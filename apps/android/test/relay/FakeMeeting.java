@@ -66,6 +66,9 @@ final class FakeMeeting implements AutoCloseable {
     final ServerSocket server;
     /** Registrations so far, and how often one ended another of the same key. */
     final AtomicInteger registered = new AtomicInteger(), replaced = new AtomicInteger();
+    /** The PCs the newest registration named, and what a test does when one came: before the answer, and right after it. */
+    volatile List<Object> peers = Collections.emptyList();
+    volatile Runnable came = () -> {}, answered = () -> {};
     /** Tunnels opened, and those a phone closed. */
     final AtomicInteger tunnels = new AtomicInteger(), closed = new AtomicInteger();
     /** Each tunnel opened from now on is the small one, and the reason the server gives: the daily total is spent, or 'off' – its tunnels are switched off. */
@@ -173,12 +176,15 @@ final class FakeMeeting implements AutoCloseable {
         private void text(Map<String, Object> frame) throws IOException {
             if ("hello".equals(frame.get("t"))) {
                 key = Json.str(frame, "pub");
+                if (frame.get("peers") instanceof List) peers = new ArrayList<>((List<?>) frame.get("peers"));
                 registered.incrementAndGet();
+                came.run();
                 Phone before = phones.put(key, this);
                 if (before != null) { replaced.incrementAndGet(); if (!lost.contains(before)) before.socket.close(); }
                 List<Object> online = new ArrayList<>();
                 for (Pc pc : new ArrayList<>(pcs)) online.add(pc.entry());
                 say(Json.map("t", "ready", "online", online));
+                answered.run();
             } else if ("open".equals(frame.get("t"))) open(frame);
             else if ("close".equals(frame.get("t"))) { closed.incrementAndGet(); int tid = (int) Json.num(frame, "tid", -1); owners.remove(tid); Tunnel tunnel = tunnels.remove(tid); if (tunnel != null) tunnel.ended(Ended.HERE); }
         }

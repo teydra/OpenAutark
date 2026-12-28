@@ -239,7 +239,8 @@ export interface Engine {
   /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. `aside`: a note about the turn's
    *  own delivery, no new message – calls the model already chose still run (the HTTP loop holds them back for a message). */
   steer?(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean>;
-  /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is intake. */
+  /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is
+   *  intake, and `taken` comes later, when a request had the text, or never (an engine that cannot tell). */
   readonly steerConfirms?: boolean;
   /**
    * B-080 (model.set now): the running turn goes on with `model` (provider id) at `effort` from its next request, and the
@@ -276,7 +277,7 @@ export interface Engine {
   fork?(input: EngineForkInput): Promise<EngineForkResult>;
   /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep (agents/session-sweep.ts). Never starts a process. */
   unload?(account: Account, ref: string): Promise<void>;
-  /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, processes the engine keeps without work in them end; resolves to how many. Never touches a running turn or starts a process. */
+  /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, conversations the engine keeps in memory without work leave it (Claude Code: their process ends; Codex: engines/codex/quiet-threads.ts); resolves to how many. Never touches a running turn or starts a process. */
   releaseIdle?(): Promise<number>;
   /**
    * 22.12.2026 (engines/cli-update.ts): the engine's CLI on this PC changed (another version, another copy). What the old program

@@ -1,5 +1,5 @@
 /* Phone layout (MobileShell: PWA on touch devices, windows < 720 px wide): the desktop frame as a
-   stack – one top row, the body (the status line lies over its top), the bottom tabs –,
+   stack – one top row, the body, the status line, the bottom tabs –,
    full-width composer, bottom sheets instead of popovers and centred dialogs, ≥ 44 px touch
    targets and safe-area insets. Same components and meanings as the desktop shell – only
    geometry changes here.
@@ -20,7 +20,7 @@
 /* a pushed screen's own row names it in the phone title style, as the settings sections' rows do */
 .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; line-height: max(26px, calc(26px * var(--ui-text, 1))); letter-spacing: -.3px; }
 /* an open dashboard's name is a button (plugins/DashboardView.tsx): the size of the other tabs' titles, a finger's height */
-.mobile-shell > .mobile-top .title-menu { height: 36px; margin: -2px 0 -2px -6px; font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; letter-spacing: -.3px; }
+.mobile-shell > .mobile-top .title-menu { height: 40px; margin: -4px 0 -4px -6px; font-size: calc(20px * var(--ui-text, 1)); font-weight: 600; letter-spacing: -.3px; }
 /* the update item takes no room while it shows nothing; it is the row's first cell (MobileShell.tsx), so an
    update that comes shortens only the title track – search and the profile stay at the caption controls */
 .mobile-shell > .mobile-top [data-cell=update]:empty { display: none; }
@@ -45,6 +45,7 @@
   :root[data-platform=desktop] .mobile-shell .frame-header-cell,
   :root[data-platform=desktop] .mobile-shell .frame-header-cell > .icon-button:not(.small),
   :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { width: 32px; height: 32px; }
+  :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { padding: 1px; } /* its 30 px picture stays centred */
 }
 /* Very narrow phones with large display size (task_244tjyzf: S9 at 270 px showed only "T.." and no search field):
    every header row's cells close up to 36 px with no gap, and while the search field is open only search and the profile
@@ -69,13 +70,19 @@
   .mobile-shell.own-header > .mobile-main > * > .frame-header:not(.two-line) .frame-header-text { font-size: calc(16px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .mobile-shell > .mobile-top .title-menu { gap: 4px; margin-left: 0; padding: 0 2px; font-size: calc(16px * var(--ui-text, 1)); }
 }
-/* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
-   height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */
+/* the status line: in the flow, on a pushed screen above the body – it takes its own height and covers nothing; its text
+   wraps instead of being cut (owner 28.11.2026, Juri's run) */
 .mobile-shell > .status-host, .mobile-shell > .phone-pane > .status-host { position: static; flex: none; width: auto; align-items: stretch; gap: 6px; padding: 6px 12px 0; }
 .mobile-shell > .status-host:empty, .mobile-shell > .phone-pane > .status-host:empty { display: none; }
 .mobile-shell:has(> .phone-pane) > .status-host { display: none; } /* the pushed browser sheet carries its own line (MobileShell.tsx PhonePane) */
 .mobile-shell > .status-host > .status-note, .mobile-shell > .phone-pane > .status-host > .status-note { box-shadow: none; padding-block: 6px; }
 .mobile-shell > .status-host .status-text, .mobile-shell > .phone-pane > .status-host .status-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+/* 16.1.20 (24.12.2026: "PC not reachable" came two seconds after the start and pushed every chat down by a row, so a tap
+   met the wrong one): on a screen with tabs the lines stand between the body and the tab bar. The body gets shorter at its
+   foot, its rows and the tabs keep their place, and still nothing is covered. The most important line stays at the tabs,
+   a further one joins above it. Only the picture changes: a screen reader still meets the line before the body. */
+.mobile-shell:not(.pushed) > :is(.status-host, .tab-bar) { order: 1; }
+.mobile-shell:not(.pushed) > .status-host { flex-direction: column-reverse; padding-bottom: 6px; }
 /* task_3dasz6cc (S9 at 270 px, 01.12.2026: one long notice took most of the screen – the chat column shrank below the call
    card, which then lay over the chat's header with End voice while the notice covered its Hang up): a note's text still
    wraps whole, but past about a fifth of the screen it scrolls inside the note (its Open and ✕ stay in view), and the
@@ -139,6 +146,7 @@
 .mobile-main .settings-nav-item { min-height: 48px; }
 /* a flat row first: its own air above the label is the inset */
 .mobile-main > .chat-list { padding-top: 0; }
+.mobile-main .create-buttons { padding-top: 8px; } /* buttons bring no air of their own */
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }
 .mobile-main .search-hits > .search-hit { padding-right: 16px; } /* a message hit's time ends where a chat row's does */
 .mobile-main .section-toggle { min-height: 44px; } /* Entwurf 2: "Older" is a thumb target */
@@ -157,10 +165,10 @@
 :root:not([data-platform=desktop]) .mobile-shell :is(.input, .set-input, .set-textarea, .set-select, .palette-input) { font-size: calc(16px * var(--ui-text, 1)); }
 .mobile-shell .set-group { max-width: none; }
 
-/* a chat's area (chat-area.css): open, its tabs take the chat body above the composer – the message list stays
-   mounted under it, and the row's Chat tabs cell closes it again */
-.mobile-shell .chat-area { flex: 1 1 auto; height: auto; }
-.mobile-shell .chat-area ~ .message-scroller { display: none; }
+/* a chat's area (chat-area.css): open, its tabs take a smaller share than on a computer and the messages stay under
+   them, readable and scrollable (1.10.5); where the room is short, with the keyboard up, the area gives way first and
+   the composer never. The tab menu's Full view gives it the chat body, the row's Chat tabs cell closes it */
+.mobile-shell .chat-area { flex: 0 1 auto; height: clamp(140px, 42%, 100% - 240px); }
 
 /* the global tabs (MobileShell.tsx PhonePane): a pushed screen over the whole stack – its own row with Back, the tabs
    under it, no tab bar – and under the status line, whose lines lie over its first line as on every screen */
@@ -197,6 +205,7 @@ body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 /* ---------------------------------------------------------------- 44 px touch targets */
 .mobile-shell .icon-button:not(.small) { width: 40px; height: 40px; }
 .mobile-shell :is(.chip:not(.small), .button) { min-height: 40px; }
+.mobile-shell .create-buttons .button { min-height: 44px; }
 .mobile-shell .pane-foot:has(.button) { height: 48px; } /* else the button is taller than its line and loses its lower edge */
 .mobile-shell .pane-file .pane-foot-action { height: 40px; } /* the Reload button's box (file-tab.css), as high as the button is here */
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }

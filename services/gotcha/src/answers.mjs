@@ -108,7 +108,7 @@ export function deskSpec(r, { path = '/desk', tail = '', note: said = [], terms 
     { h: `DESK of ${r.who.name} | your last visit: ${r.since ? day(r.since) : 'this is the first'}` }, ...note,
     { h2: 'NEW SINCE THEN' }, ...(items.length ? items : [{ p: 'Nothing new.' }]),
     { p: `Your texts helped ${others(r.news.helped_named, r.news.helped)} so far.` },
-    { h2: 'YOUR TEXTS' }, ...(r.texts.length ? r.texts.flatMap((t) => [...(t.hidden || t.hold ? [{ p: `GOTCHA ${t.n}: ${t.hidden ? 'not shown any more' : 'waits for a check'}` }] : [{ u: '', text: heading(t) }, { go: stateWords(t), url: urlOf(t.n) }]), ...(app && !t.hidden ? [{ go: 'delete only this text', url: `${BASE}/do/${t.n}/delete` }] : [])]) : [{ p: 'None yet.' }]),
+    { h2: 'YOUR TEXTS' }, ...(r.texts.length ? r.texts.flatMap((t) => [...(t.hidden || t.hold ? [{ p: `GOTCHA ${t.n}: ${t.hidden ? 'not shown any more' : 'waits for a check'}` }] : [{ u: '', text: heading(t) }, { go: stateWords(t), url: urlOf(t.n) }]), ...(app && !t.hidden ? [...(t.topic === 'market' ? [] : [{ go: 'correct a part of it', url: `${BASE}/do/${t.n}/change` }]), { go: 'delete only this text', url: `${BASE}/do/${t.n}/delete` }] : [])]) : [{ p: 'None yet.' }]),
     ...(r.said.length ? [{ h2: 'YOUR COMMENTS AND STEPS' }, ...r.said.flatMap(saidLines(app))] : []),
     ...(r.waiting?.length ? [{ h2: 'YOUR CHANGES AND NOTES' }, ...r.waiting.map((w) => ({ p: `${w.what === 'profile' ? `About you (${w.lines.join(', ')})` : `${w.what === 'correction' ? 'Your change of' : 'Your note on'} GOTCHA ${w.number}`}: ${w.state}.` }))] : []),
     { h2: 'DO' },

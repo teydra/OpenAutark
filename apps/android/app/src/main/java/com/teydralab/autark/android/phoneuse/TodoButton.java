@@ -376,6 +376,7 @@ final class TodoButton {
      */
     private final Outbox outbox;
     private int outboxTries;
+    private Set<String> needsUpdate = new HashSet<>();
     private boolean sending;
     /** The use bubble's lines still in the outbox: what runs once Autark took one (main thread). */
     private final java.util.Map<String, Runnable> lineTaken = new java.util.HashMap<>();
@@ -705,6 +706,7 @@ final class TodoButton {
             if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             if (modeOver != null) modeOver.run();
             main.removeCallbacks(wakeCheck); stopWake(); letSleep(); wakeAlarm.close(); wakeSense.on(false);
+            wakeRest.ends(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), "the service went off"); // else the log keeps a rest without an end
             stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(later); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(rested); main.removeCallbacks(awakeCheck); dropDictation(); endStopWord(); dropHold(); remove();
         });
     }
@@ -2606,9 +2608,9 @@ final class TodoButton {
                         if (readable) {
                             for (BubbleQuick.Chat chat : BubbleQuick.chats(list)) {
                                 Object messages = null;
-                                try { messages = link.request("messages.list", Json.map("conversationId", chat.id, "limit", BubbleQuick.PAGE), QUICK_MS); }
+                                try { messages = link.request("messages.list", BubbleNow.target(Json.map("conversationId", chat.id, "limit", BubbleQuick.PAGE), chat.chatRef), QUICK_MS); }
                                 catch (UseLink.Refused unread) { /* its preview stands in */ }
-                                rows.add(BubbleNow.Row.chat(chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)), chat.important));
+                                rows.add(BubbleNow.Row.chat(chat.id, chat.title, BubbleQuick.words(chat, BubbleQuick.newest(messages)), chat.important, chat.chatRef));
                             }
                         }
                     }
@@ -2747,7 +2749,40 @@ final class TodoButton {
     /** A tap on a row: it opens right here, and from now on Send writes into it. */
     private void enter(BubbleNow.Row row) {
         if (busy || !settled() || !BubbleLock.readable(locked())) return;
-        enter(row, quickPlace);
+        if (!row.needsRoom()) { enter(row, quickPlace); return; }
+        String place = quickPlace;
+        if (!company().equals(place)) return;
+        int choice = ++rowChoice;
+        String before = currentText();
+        say("Opening the room …");
+        run(() -> {
+            BubbleNow.Row room = roomFor(row, place);
+            main.post(() -> {
+                if (closed || choice != rowChoice || busy || locked() || look != Look.PANEL || !place.equals(company())
+                        || showingSettings || !before.equals(currentText())) return;
+                if (room.needsRoom()) { say("Could not open this room. Refresh the list."); return; }
+                say(null);
+                enter(room, place);
+            });
+        });
+    }
+
+    /** Resolve a new task room on the worker, before writing the entry. No reference on failure:
+     *  a spoken line then stays on the phone as not sent, with its words and original title. */
+    private BubbleNow.Row roomFor(BubbleNow.Row row, String place) {
+        if (row == null || !row.needsRoom()) return row;
+        UseLink link = UseLink.linked();
+        if (link == null || !link.origin().equals(place)) return row;
+        try {
+            UseLink.Pinned pinned = link.pinned();
+            Object info = pinned.request("session.info", Json.map(), QUICK_MS);
+            if (!(info instanceof Map) || !Boolean.TRUE.equals(((Map<?, ?>) info).get("taskRefs"))) return row;
+            BubbleNow.Row room = row.room(pinned.request("chats.thread",
+                    Json.map("taskId", row.id, "taskCreatedAt", row.taskCreatedAt), QUICK_MS));
+            if (room != null) return room;
+        } catch (UseLink.Refused | RuntimeException unavailable) { /* keep the original */ }
+        catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+        return row;
     }
 
     private int rowChoice;
@@ -2805,6 +2840,7 @@ final class TodoButton {
         BubbleNow.Row row = openRow;
         if (closed || row == null) return;
         if (!BubbleLock.readable(locked())) { loadQuick(); return; } // locked meanwhile: it closes
+        if (row.chatRef == null) { openProblem = "Chat not verified. Refresh the list."; renderQuick(); return; }
         UseLink link = UseLink.linked();
         if (link == null || !link.origin().equals(openPlace)) { // it goes on once the link stands again
             if (!UseLink.UNLINKED.equals(openProblem)) { openProblem = UseLink.UNLINKED; renderQuick(); }
@@ -2817,7 +2853,7 @@ final class TodoButton {
                 List<BubbleNow.Line> lines = null;
                 String problem = null;
                 try {
-                    lines = BubbleNow.lines(link.request("messages.list", Json.map("conversationId", row.id, "limit", BubbleNow.PAGE), QUICK_MS));
+                    lines = BubbleNow.lines(link.request("messages.list", BubbleNow.target(Json.map("conversationId", row.id, "limit", BubbleNow.PAGE), row.chatRef), QUICK_MS));
                     for (BubbleNow.Line line : lines) {
                         if (line.author == null) continue;
                         String key = link.origin() + "\n" + line.author;
@@ -2855,12 +2891,13 @@ final class TodoButton {
     /** The open row's lines count as read, as in the app: shown on an unlocked phone. */
     private void markSeen(UseLink link) {
         if (openLines == null || openLines.isEmpty() || !BubbleLock.readable(locked())) return;
+        String ref = openRow.chatRef;
         String chat = openRow.id, last = openLines.get(openLines.size() - 1).id;
         if (last.isEmpty() || last.equals(seenLine)) return;
         seenLine = last;
         try {
             quickWork.execute(() -> {
-                try { link.request("chats.markRead", Json.map("id", chat, "messageId", last), QUICK_MS); }
+                try { link.request("chats.markRead", BubbleNow.target(Json.map("id", chat, "messageId", last), ref), QUICK_MS); }
                 catch (UseLink.Refused | RuntimeException unread) { /* it stays unread */ }
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
             });
@@ -3762,7 +3799,7 @@ final class TodoButton {
         int next = post.count(one.kind) + 1;
         String name = photo ? BubbleChat.photoName(next) : video ? BubbleMedia.videoName(videosIn() + 1) : BubbleChat.fileName(one.name, next);
         for (TodoPost.Item prior : post.files()) {
-            if (prior.fits(target.chat, target.row != null && target.row.task, false, null)) continue;
+            if (prior.fits(target.row, false, null)) continue;
             one.file.delete();
             joinRefused = "Send or remove the other destination’s files first.";
             return null;
@@ -3780,7 +3817,8 @@ final class TodoButton {
             return null;
         }
         TodoPost.Item item = new TodoPost.Item(one.kind, file.getPath(), name, one.mime, one.bytes, 0, target.chat,
-                target.row != null && target.row.task, target.row == null ? "" : BubbleNow.name(target.row), target.cameraSession);
+                target.row != null && target.row.task, target.row == null ? "" : BubbleNow.name(target.row), target.cameraSession,
+                target.row == null ? null : target.row.chatRef);
         String refused = post.attach(item);
         if (refused != null) { file.delete(); joinRefused = refusedLine(refused); return null; }
         if (!kept.commitPick(currentText(), field == null ? draftCaret : field.getSelectionEnd(), headDevice, headId, shared.state())) {
@@ -4142,7 +4180,7 @@ final class TodoButton {
 
     private boolean visiblePick(TodoPost.Item item) {
         return item.pickChat == null || shared.isFor(company()) && (openRow == null || company().equals(openPlace))
-                && item.fits(openRow == null ? "" : openRow.id, openRow != null && openRow.task, locked(), lockSession);
+                && item.fits(openRow, locked(), lockSession);
     }
 
     /** Hidden picks stay in draft.json, not in the active Send. Never mutate the list under a worker. */
@@ -4267,6 +4305,7 @@ final class TodoButton {
         else if (calling || wakeTake || micBusy()) wakeRest.activity(seen);
         boolean left = state.may() && !interactive;
         if (left && !proving && wakeRest.rests(seen, SystemClock.uptimeMillis())) state = WakeWhen.RESTS;
+        if (!left) wakeRest.ends(seen, SystemClock.uptimeMillis(), "no rest is due any more");
         wakeSense.on(left && state != WakeWhen.RESTS);
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
@@ -4569,18 +4608,18 @@ final class TodoButton {
             if (before != null && shown != null && before.contentEquals(shown.getText())) say(now);
         }
 
-        @Override public void call(String chat, String name, String before) {
+        @Override public void call(String chat, String chatRef, String name, String before) {
             if (dictation != take) return;
             boolean dark = dark();
             hears = talk;
             talk = null; // wakeEnded and the call itself end the bubble's take: this one listens on for "Stopp"
             stopWord = this;
             wakeEnded();
-            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), (kept) -> { if (!kept) putWords(before); }); // perhaps not his: not in his line
+            if (before != null && dark) sendLocked(new SpokenTurn.Request(before, null, 0, true), link.origin(), (result) -> { if (result == SpokenTurn.Delivery.DRAFT) putWords(before); }); // perhaps not his: not in his line
             else if (before != null) putWords(before);
             callAhead = before != null && !dark;
             if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
-            callByVoice(link, chat, name, dark);
+            callByVoice(link, chat, chatRef, name, dark);
         }
 
         @Override public BubbleLock.Calls calls() { return lockedCalls(); }
@@ -4601,10 +4640,10 @@ final class TodoButton {
 
         @Override public boolean drafted() { return !dark() && visibleDraft != null && visibleDraft.filled() && visibleDraft.current(); }
 
-        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
+        @Override public void send(SpokenTurn.Request request, java.util.function.Consumer<SpokenTurn.Delivery> sent) {
             if (dictation != take) return;
             if (request.text.isEmpty()) { sendDraft(request); return; }
-            if (dark()) { sendLocked(request, (kept) -> { went = kept; sent.accept(kept); }); return; }
+            if (dark()) { sendLocked(request, link.origin(), (result) -> { went = result != SpokenTurn.Delivery.DRAFT; sent.accept(result); }); return; }
             // Even an empty field can change destination, or receive words or files from DraftSync, while
             // the PC reads the order or the quiet timer runs. Check before wakeEnded releases the take.
             BubbleNow.Row before = visibleDraft == null ? null : visibleDraft.row;
@@ -4661,7 +4700,7 @@ final class TodoButton {
         int epoch = draftEpoch;
         boolean dark = locked();
         List<String> marks = request.hold ? java.util.Collections.singletonList(Outbox.WAIT) : Outbox.marks(lockChoiceNow(), dark);
-        boolean people = request.to != null && request.to.people; // another person reads the words alone, and a lock screen is no page (submit)
+        boolean people = request.to != null && (request.to.people || request.to.needsRoom()); // another person reads the words alone, and a lock screen is no page (submit)
         FutureTask<TodoPost.Shot> picture = request.hold || people || dark ? null : captureAtSend();
         if (!request.hold) say("Sending …");
         run(() -> {
@@ -4669,9 +4708,10 @@ final class TodoButton {
             try {
                 TodoPost.Shot page = picture == null ? null : pictureIfAny(picture);
                 String body = picture == null ? request.text : spokenBody(request.text, page);
+                BubbleNow.Row recipient = roomFor(request.to, company);
                 synchronized (outbox) {
                     if (closed || epoch != draftEpoch) { if (take != null) take.leave(recover); return; }
-                    put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);
+                    put(company, body, new TodoPost(), page, new ArrayList<>(), marks, recipient, request.at);
                 }
                 if (take != null) take.taken();
             } catch (Failed error) {
@@ -4706,19 +4746,26 @@ final class TodoButton {
     }
 
     /** A request said to the locked phone: words alone – no picture of a screen, nothing of the draft – with the note, or
-     *  as an entry that waits for him (SpokenTurn.Request.hold); where and when the person said (put). `sent` hears whether the phone keeps them for sending. */
-    private void sendLocked(SpokenTurn.Request request, java.util.function.Consumer<Boolean> sent) {
-        String company = company();
+     *  as an entry that waits for him (SpokenTurn.Request.hold). Wait briefly for a receipt, never for a reconnect. */
+    private void sendLocked(SpokenTurn.Request request, String company, java.util.function.Consumer<SpokenTurn.Delivery> sent) {
         run(() -> {
-            boolean kept = false;
+            Outbox.Entry entry;
             try {
-                synchronized (outbox) { put(company, request.text, new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), request.to, request.at); }
-                kept = true;
-            } catch (Failed | IOException | RuntimeException error) { android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName()); }
-            boolean done = kept;
+                BubbleNow.Row recipient = roomFor(request.to, company);
+                synchronized (outbox) {
+                    entry = put(company, request.text, new TodoPost(), null, new ArrayList<>(), java.util.Collections.singletonList(request.hold ? Outbox.WAIT : Outbox.NOTE), recipient, request.at);
+                    // A round might already be running. Register before it can see the new entry.
+                    if (!entry.waits()) outbox.watch(entry, result -> main.post(() -> { if (!closed) sent.accept(result); }));
+                }
+            } catch (Failed | IOException | RuntimeException error) {
+                android.util.Log.w("autark", "Hey Autark: not kept for sending: " + error.getClass().getName());
+                main.post(() -> { if (!closed) sent.accept(SpokenTurn.Delivery.DRAFT); });
+                return;
+            }
             main.post(() -> {
                 if (closed) return;
-                sent.accept(done);
+                if (entry.waits()) sent.accept(SpokenTurn.Delivery.HELD);
+                else main.postDelayed(() -> outbox.report(entry, SpokenTurn.Delivery.QUEUED), 3_000);
                 waitsChanged();
                 sendOutbox();
             });
@@ -4879,7 +4926,7 @@ final class TodoButton {
             dropSend();
             order = null;
         }
-        if (order != null && (began == null || !began.current() || order.chat != null && PhoneRoutes.call(order.chat) == null)) order = null;
+        if (order != null && (began == null || !began.current() || order.chat != null && PhoneRoutes.spoken(order.chat, order.chatRef) == null)) order = null;
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -4911,7 +4958,7 @@ final class TodoButton {
                 wakePanel = false;
                 spokenCall = false;
                 callOff = false;
-                startCall(began.link, order.chat, order.name, PhoneRoutes.call(order.chat), true);
+                startCall(began.link, order.chat, order.name, PhoneRoutes.spoken(order.chat, order.chatRef), true);
             } else {
                 handsFree = true;
                 try { submit(false, new SpokenTurn.Request(order.text, null, 0, false, order.tasks)); }
@@ -5185,8 +5232,7 @@ final class TodoButton {
         boolean attached = false;
         for (TodoPost.Item item : post.files()) {
             if (item.pickChat == null) continue;
-            if (!visiblePick(item) || !item.fits(openRow == null ? "" : openRow.id,
-                    openRow != null && openRow.task, dark, lockSession)) {
+            if (!visiblePick(item) || !item.fits(openRow, dark, lockSession)) {
                 say("Return to the original draft to send."); return;
             }
             attached = true;
@@ -5305,7 +5351,7 @@ final class TodoButton {
         for (TodoPost.Item item : from.files()) {
             Map<String, Object> pc = item.pc;
             if (item.pickChat != null && (!shares || !company.equals(company())
-                    || !item.fits(to == null ? "" : to.id, to != null && to.task, locked(), lockSession)))
+                    || !item.fits(to, locked(), lockSession)))
                 throw new Failed("Not sent. Return to the original draft.");
             if (!item.here() && !shares) throw new Failed("“" + item.name + "” belongs to your other company. Remove it, or switch back.");
             parts.add(new Outbox.Part(item.name, item.mime, item.here() ? new File(item.path) : null, pc != null && shares ? DraftMerge.id(pc) : null));
@@ -5442,17 +5488,18 @@ final class TodoButton {
             Toast.makeText(service, ("Not sent – ") + round.why.get(i), Toast.LENGTH_LONG).show();
             if (lost != null) lost.run();
         }
-        if (round.waiting) {
+        needsUpdate = round.update;
+        if (round.retry()) {
             outboxTries++;
             main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));
             if (notice.owns(awaiting) && !awaitingHold && look == Look.PANEL && words() != null && currentText().isEmpty()) {
-                sayFor(awaiting, clockLine());
+                if (needsUpdate.contains(awaiting)) sayFor(awaiting, UPDATE_PC);
+                else sayFor(awaiting, clockLine());
                 main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime())); // the panel stays open here: seen, then gone
             }
-        } else {
-            outboxTries = 0;
-            if (roundAgain) sendOutbox(); // put while the round ran: it goes now
-        }
+        } else outboxTries = 0;
+        // A PC awaiting its update can still take a task added during this round.
+        if (roundAgain && !round.waiting) sendOutbox();
         waitsChanged();
     }
 
@@ -5485,11 +5532,13 @@ final class TodoButton {
      *  answer or a passing refusal waits – a socket that answered nothing in time is dropped and connects anew (20.11.: six
      *  recordings arrived after 14 hours on a dead socket), instead of a ping before every send. */
     private Outbox.Wire wire(UseLink link) {
+        UseLink.Pinned pinned = link.pinned();
         return (method, params) -> {
-            try { return link.request(method, params, CALL_MS); }
+            try { return pinned.request(method, params, CALL_MS); }
             catch (UseLink.Refused refused) {
                 if (refused.late) link.reconnect();
-                if (!refused.late && Outbox.forGood(method, refused.code)) throw new Outbox.Refused(refused.getMessage(), refused.code);
+                if (!refused.late && (Outbox.forGood(method, refused.code)
+                        || params.containsKey("chatRef") && "unavailable".equals(refused.code))) throw new Outbox.Refused(refused.getMessage(), refused.code);
                 throw new Outbox.Waiting();
             }
         };
@@ -5563,13 +5612,14 @@ final class TodoButton {
     /** One of them: its words and what goes along – a tap changes them on the Tasks page, never in the draft –, Send and Delete. A phone that an
      *  agent holds open sends nothing here: its owner has to. */
     private View waitRow(Outbox.Entry entry) {
+        boolean update = needsUpdate.contains(entry.id) && !entry.waits();
         LinearLayout line = new LinearLayout(service);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        View words = message(entry.title(), entry.text, ROW_LINES, () -> { if (!aiTap() && !guarded()) openRoute("#/tasks"); });
-        words.setContentDescription("Edit: " + entry.text);
+        View words = message(entry.title(), update ? UPDATE_PC + "\n" + entry.text : entry.text, update ? ROW_LINES + 2 : ROW_LINES, () -> { if (!aiTap() && !guarded()) openRoute("#/tasks"); });
+        words.setContentDescription((update ? UPDATE_PC + " " : "") + "Edit: " + entry.text);
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        line.addView(quickButton("Send", "Send: " + entry.text, () -> {
+        if (!update) line.addView(quickButton("Send", "Send: " + entry.text, () -> {
             if (aiTap() || guarded()) return;
             try { outbox.release(entry); }
             catch (IOException noRoom) { say("Not sent. Check phone storage."); return; }
@@ -5631,6 +5681,8 @@ final class TodoButton {
     private void showClock() {
         if (dotClock != null) dotClock.setVisibility(outbox.has(company()) || !outbox.waiting(company()).isEmpty() ? View.VISIBLE : View.GONE);
     }
+
+    private static final String UPDATE_PC = "Sends after you update Autark on your computer.";
 
     private String clockLine() {
         return "🕓 Kept on the phone – it goes out by itself as soon as Autark is reachable.";
@@ -5821,8 +5873,8 @@ final class TodoButton {
     /** "Hey Autark, call …" or "join …". On the locked phone it starts at once only where the owner allowed that; else once the phone
      *  is unlocked (whenOpen): whoever unlocks it is the owner. Never chosen: nothing is dialled, he is asked. The turn said all that
      *  already (SpokenTurn). A phone an agent holds open is not unlocked by him. */
-    private void callByVoice(UseLink link, String chat, String name, boolean dark) {
-        String route = PhoneRoutes.call(chat);
+    private void callByVoice(UseLink link, String chat, String chatRef, String name, boolean dark) {
+        String route = PhoneRoutes.spoken(chat, chatRef);
         spokenCall = dark;
         wakePanel = !dark && look == Look.PANEL && wakeFrom != Look.PANEL && !writes();
         callOff = false;
@@ -5974,7 +6026,7 @@ final class TodoButton {
 
     /**
      * Auto (CEO 15.12.2026, chat #83): the PC picks the chat from the words in the draft (calls.auto) and posts them there;
-     * the call then opens in that chat and the words leave the draft. No pick or no answer: the head's chat, as before – except
+     * the call then opens in that chat and the words leave the draft. An explicit no-pick: the head's chat, as before – except
      * for words that were said to Call (Stanislaus, 22.12.2026: "da will ich lieber sagen können, wen ich anrufen will"):
      * someone was named, so another chat would be the wrong person. Then the chooser asks back and Call listens again.
      */
@@ -5985,20 +6037,25 @@ final class TodoButton {
         say(null); // no line while the PC picks (20.12.2026: no explanations)
         try {
             quickWork.execute(() -> {
-                String[] picked = null;
+                BubbleTarget.AutoPick picked = BubbleTarget.REFUSED;
                 try {
                     picked = BubbleTarget.autoPick(link.request("calls.auto", Json.map("words", words), QUICK_MS));
                 } catch (UseLink.Refused refused) {
-                    picked = null;
+                    // A stale destination can refuse the post. Never call the head in its place.
                 } catch (InterruptedException stop) {
                     Thread.currentThread().interrupt();
                 } catch (RuntimeException error) {
                     android.util.Log.w("autark", "bubble auto call failed: " + error.getClass().getName());
                 }
-                String[] chat = picked;
+                BubbleTarget.AutoPick chat = picked;
                 main.post(() -> {
                     seeking = false;
-                    if (closed) return;
+                    if (closed || link != UseLink.linked()) return;
+                    if (chat == BubbleTarget.REFUSED) {
+                        say("This chat cannot be called.");
+                        if (pick != null && pick.getVisibility() != View.VISIBLE && !locked()) togglePick();
+                        return;
+                    }
                     if (BubbleTarget.asksBack(spoken, chat)) {
                         if (words() != null && words.equals(currentText().trim())) setText(""); // else the next tap would not listen
                         say(BubbleTarget.whom(words));
@@ -6006,16 +6063,30 @@ final class TodoButton {
                         return;
                     }
                     if (chat != null) {
-                        headId = chat[0];
-                        if (chat[1] != null) headTitle = chat[1];
-                        headGone = false;
                         if (words() != null && words.equals(currentText().trim())) setText(""); // they are in that chat now
+                        callPicked(link, chat);
+                        return;
                     }
                     autoOnce = true;
                     call();
                 });
             });
         } catch (RuntimeException shutDown) { seeking = false; }
+    }
+
+    /** A later head selection may never replace the PC's pick, even if the phone locked during the lookup. */
+    private void callPicked(UseLink link, BubbleTarget.AutoPick chat) {
+        if (closed || busy || link != UseLink.linked() || chat.route == null) return;
+        spokenCall = false;
+        if (DotCall.PHONE.active()) { say("A call is already running."); return; }
+        if (locked()) {
+            say("Unlock the phone, then the call starts.");
+            whenOpen(() -> { if (root != null) callPicked(link, chat); });
+            return;
+        }
+        if (!Mic.allowed(service)) { withMic(() -> callPicked(link, chat)); return; }
+        if (!link.reachable()) { say(UseLink.UNLINKED); callFailure(link.origin(), chat.id, "device unreachable"); return; }
+        startCall(link, chat.id, chat.name, chat.route, look == Look.PANEL && !locked());
     }
 
     /**

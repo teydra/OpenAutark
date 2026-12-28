@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, settle, type Dev } from '../company/rig.ts';
+import { World, acceptOn, settle, type Dev } from '../company/rig.ts';
+import { setHolds } from '../../../src/runtime/company/rules.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { taken, type Self } from '../../../src/runtime/devices/sync/access.ts';
 import {
@@ -62,7 +63,7 @@ async function company() {
   await world.ask(member, ceo.company.ids().companyId!);
   await member.remote.joinAs('Lukas');
   await settle();
-  ceo.remote.decide(ceo.remote.state().incoming[0]!.id, true);
+  await acceptOn(ceo, ceo.remote.state().incoming[0]!.id);
   await settle(20);
   assert.equal(member.remote.state().outgoing?.status, 'accepted', 'Lukas\'s PC is in');
   const pc = member.numbers.self()!.device;
@@ -71,6 +72,17 @@ async function company() {
 }
 
 const secure = (): SecuritySettings => ({ ...securityDefaults('secure'), pcUse: 'team' });
+
+test('a CEO sets the mode of a member\'s PC also while it is held here', async () => {
+  const { ceo, member, pc, ref } = await company();
+  member.numbers.setSecurity(pc, { mode: 'trust' }); // its first word
+  assert.ok(carry(member, ceo, pc));
+  const row = ceo.numbers.device(pc)!;
+  setHolds(ceo.numbers, new Map([[row.key, { ref }]]));
+  assert.equal(ceo.numbers.held!(row), true);
+  setMemberPcSecurity({ db: ceo.db, clock: ceo.clock, numbers: ceo.numbers }, ref, secure());
+  assert.equal(ceo.numbers.device(pc)!.security?.mode, 'secure');
+});
 
 test('2.1.83: a member\'s PC says its section once; a CEO sets it from their device; that PC takes it and keeps who uses it', async () => {
   const { ceo, member, pc, ref, ceoPc } = await company();
