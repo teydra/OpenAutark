@@ -27,12 +27,14 @@ async function run(rows: Row[], aim: string, checks: [string, string], job: stri
   const h = await company([entered('acc_key', 'anthropic')]);
   Object.assign(h.services, { secrets: { redact: (s: string) => s }, spend: { record: () => {} } });
   let asked = 0;
+  firstCheck = '';
   let check = '';
   let found = false;
   let at = 0;
   const mock = provider((sent: Sent) => {
     const text = JSON.stringify(sent.body.messages);
     if (!JSON.stringify(sent.body.system ?? '').includes('You work one Android phone')) {
+      firstCheck ||= text;
       check = text;
       return answered(checks[asked++ % 2]!);
     }
@@ -54,6 +56,7 @@ async function run(rows: Row[], aim: string, checks: [string, string], job: stri
 
 /** What the last check of the last run was asked. */
 let told = '';
+let firstCheck = '';
 
 const DARK = ['Dark theme', 'Will turn on when Bedtime starts'];
 const CLOCK = ['Use 24-hour format', '1:00 PM'];
@@ -82,6 +85,7 @@ kept('a button without a listed word both call ordered', [words('Neuer Termin', 
 test('a check is told that it is a switch and how it stands', async () => {
   await run(line(DARK, true), 'Dark theme', ['harmless', 'harmless'], 'Turn on Dark theme.');
   assert.match(told, /switch, off now/);
+  assert.match(firstCheck, /switch, off now/, 'the early check is for the switch itself, not the row that opens its settings');
 });
 
 // What can be ticked and is no switch may act for good, and only the words around it say so: "final" of a check stays a no there.

@@ -92,12 +92,18 @@ export type Things = Pick<MoonPage, 'order' | 'kinds' | 'state' | 'names' | 'wha
  * counts more the fewer names or rows hold it. After them what is new on the page, buttons first. It is only a guess what to
  * look at early, nothing is ever pressed for it.
  */
-export function likely(page: Things, job: string, most: number, known: ReadonlySet<string> = new Set()): number[] {
+export function likely(page: Things, job: string, most: number, known: ReadonlySet<string> = new Set(), lines?: readonly string[]): number[] {
   const want = cut(job.replace(/https?:\/\/\S+/g, ' '));
   const leads = (n: number): string => page.to?.[n] ?? '';
   const things = page.order.filter((n) => !/^(?:field|choice|upload|item|drawing field)$/.test(page.kinds[n])
     && !/\(off\)/.test(page.state[n] ?? '') && !(leads(n) && leads(n) === page.raw) && !known.has(page.what[n]));
-  const rowOf = (n: number): string => / in "([^]*)"$/.exec(page.what[n] ?? '')?.[1] ?? '';
+  // A phone setting can stand only in the summary, e.g. "[108 Display & touch] | Dark theme, font size, touch".
+  const summaries = page.apps ? new Map<number, string>() : undefined;
+  for (const line of summaries && lines || []) {
+    const row = /^\[(\d+) [^\]]+\] \| ([^[]+)$/.exec(line);
+    if (row?.[2]) summaries?.set(Number(row[1]), row[2]);
+  }
+  const rowOf = (n: number): string => / in "([^]*)"$/.exec(page.what[n] ?? '')?.[1] ?? summaries?.get(n) ?? '';
   const held = new Map<string, string[]>();
   const wordsIn = (s: string): string[] => {
     const found = held.get(s) ?? want.filter((w) => cut(s).some((t) => same(w, t)));
@@ -119,7 +125,9 @@ export function likely(page: Things, job: string, most: number, known: ReadonlyS
   // A phone has no links. Starting four plan programs for the first two unrelated buttons competes with the worker
   // on every screen, even for a read. Guess only one matching name or row. An actual press still needs both checks.
   if (page.apps) {
-    const best = ranked[0]?.n;
+    // Android settings often have two controls with the same name: the row opens a page, the switch acts here.
+    const top = ranked[0];
+    const best = top && (ranked.find(({ n, s }) => s === top.s && page.kinds[n] === 'box' && nameAt(n) === nameAt(top.n)) ?? top).n;
     return most > 0 && best !== undefined && (wordsIn(nameAt(best)).length || wordsIn(rowOf(best)).length) ? [best] : [];
   }
   return ranked.slice(0, most).map((x) => x.n);
