@@ -10,6 +10,7 @@
 
 import { PAYMENT_FRAME, SECRET_FIELD } from '../secrets/hidden-fields.ts';
 import { MOON_CHECKED } from './moon-checked.ts';
+import { MOON_PROOF } from './moon-proof.ts';
 
 /** The name of the isolated world. */
 export const MOON_WORLD = 'workforce-moon';
@@ -79,15 +80,34 @@ export const MOON_EYES = String.raw`(() => {
     if (found === 'x') return inWindow(el) ? '(close)' : '(x)'; if (found) return ('(' + found + ')'); if (el.matches('[aria-expanded],[aria-haspopup]:not([aria-haspopup=false])')) return '(menu)';
     if (el.tagName === 'A' && /^https?:/.test(el.href) && !/^#/.test(el.getAttribute('href'))) return ('(' + clip(lastPart(el.getAttribute('href')).replace(/\s*(?:\.\w+)?\s*$/, '') || el.hostname, 30) + ')'); return '';
   };
+  /** The name a page gives to a thing for readers, whatever is drawn there. */
+  const ariaOf = (el) => { const aria = flat(el.getAttribute('aria-label')); if (aria) return aria; const by = el.getAttribute('aria-labelledby'); return by ? flat(by.split(/\s+/).map((id) => el.getRootNode().getElementById?.(id)?.textContent ?? '').join(' ')) : ''; };
+  /** Does a plain button carry words of its own? They are what one reads on it, so a label beside it does not take their place. In a switch or a list the words are its value. */
+  const spoken = (el) => el.matches('button,input[type=submit],input[type=button]') && !el.matches('[aria-haspopup],[role]:not([role=button])') && /\p{L}/u.test(el.tagName === 'INPUT' ? el.value : words(el));
   const nameOf = (el) => {
-    const aria = flat(el.getAttribute('aria-label')); if (aria) return aria;
-    const by = el.getAttribute('aria-labelledby'); if (by) { const t = flat(by.split(/\s+/).map((id) => el.getRootNode().getElementById?.(id)?.textContent ?? '').join(' ')); if (t) return t; }
-    if (el.labels?.length) { const t = words(el.labels[0]); if (t) return t; }
+    const aria = ariaOf(el); if (aria) return aria;
+    if (el.labels?.length && !spoken(el)) { const t = words(el.labels[0]); if (t) return t; }
     if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type)) return flat(el.value) || { submit: 'Submit', reset: 'Reset' }[el.type] || hint(el); if (el.tagName === 'INPUT' && el.type === 'image') return flat(el.alt) || hint(el);
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return flat(el.placeholder || el.getAttribute('aria-placeholder') || el.title || el.name || '');
     const t = words(el) || flat(el.title || el.querySelector('[aria-label]')?.getAttribute('aria-label') || el.querySelector('svg title')?.textContent || el.querySelector('[title]')?.title || el.alt || ''); return /^[×✕✖✗❌x]$/i.test(t) ? (inWindow(el) ? '(close)' : '(x)') : t || hint(el);
   };
   const BUTTONS = 'button,input[type=submit],input[type=button],input[type=image],[role=button]'; const submits = (e) => (e.tagName === 'BUTTON' && e.type === 'submit') || (e.tagName === 'INPUT' && /^(submit|image)$/.test(e.type));
+  const ICONWORD = /(?:^|\s)material-(?:icons|symbols)/;
+  /** What a reader hears a button called, where that is not its whole name: without what is not drawn or is kept from readers, such as a waiting "Sending...", and without the word an icon is made of. '' when it says the same. */
+  const heard = (el) => {
+    if (!el.firstElementChild || !el.matches(BUTTONS) || ariaOf(el)) return ''; let t = '';
+    const go = (n) => {
+      const here = getComputedStyle(n).visibility === 'visible';
+      for (const c of n.childNodes) {
+        if (c.nodeType === 3) { if (here) t += drawn(c) ? '*' : c.nodeValue; continue; }
+        if (c.nodeType !== 1 || SKIP.has(c.tagName) || /^(SELECT|TEXTAREA|BUTTON)$/.test(c.tagName) || c.getAttribute('aria-hidden') === 'true' || getComputedStyle(c).display === 'none' || ICONWORD.test(CLASSNAME(c))) continue;
+        t += ' '; if (c.tagName === 'IMG') t += c.alt + ' '; else go(c);
+      }
+    };
+    go(el); t = flat(t); return /\p{L}/u.test(t) && t !== nameOf(el) ? t : '';
+  };
+  /** The label of a button presses that button: it is no thing of its own, or one button would stand there twice under two names. */
+  const forButton = (el) => { if (el.matches('a[href],button,input,select,textarea')) return false; for (let at = el; at; at = at.assignedSlot || at.parentElement || at.getRootNode().host) if (at.tagName === 'LABEL') return !!at.control && at.control !== el && at.control.matches(BUTTONS); return false; };
   /** Does a field with this name search? Whole words only: "Research topic", "Versuche" or "How did you find us?" are none. */
   const searchy = (s) => { const w = flat(s).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean); return w[0] === 'find' || (w.length === 1 && /^(?:q|query)$/.test(w[0])) || w.some((x) => /^(?:search|filter)|^such(?:e|en|begriff|feld|wort|text)|^\p{L}{3,}(?<!be|ge|ver|unter)suche$/u.test(x)); };
   const searching = (el) => { if (el.type === 'search' || el.getAttribute('role') === 'searchbox') return true; if (el.type === 'number') return false; const name = nameOf(el); return searchy(name) || ((!name || name === flat(el.name)) && coded(el)); }; const coded = (el) => el.type !== 'number' && [el.name, el.id].some(searchy); // what it is called on the page counts first: "Quantity" with name="q" is no search
@@ -143,6 +163,7 @@ export const MOON_EYES = String.raw`(() => {
   const other = (it) => clip(it.say(), 140) !== it.name || (it.up && (!it.up.contains(it.box) || beside(it) !== it.about));
 
   ${MOON_CHECKED}
+  ${MOON_PROOF}
   function scan() {
     items = []; codes = none(); learn(document); const lines = []; let line = null; let row = 0; const marked = new Map();
     const end = () => { if (line?.parts.length) lines.push(line); line = null; };
@@ -161,7 +182,7 @@ export const MOON_EYES = String.raw`(() => {
       const isRow = (tag === 'TR' || el.getAttribute('role') === 'row') && !el.querySelector('table'); // a row is one line, whatever stands in its cells
       const edge = () => { if (row) gap(cell ? ' | ' : ' '); else if (block) end(); };
       edge(); if (isRow) { end(); row += 1; }
-      const k = marked.has(el) ? null : kindOf(el, style);
+      let k = marked.has(el) ? null : kindOf(el, style); if (k && forButton(el)) k = null;
       const deep = k && !k[0] && el.querySelector(inner); // a pressable card with buttons of its own: both
       if (k && !deep) thing(el, k[0], k[1], () => nameOf(el));
       else if (tag === 'IMG' || tag === 'VIDEO') { const alt = flat(el.alt ?? el.title); if (alt && !bare) put(('(picture: ' + clip(alt, 60) + ')'), el.getBoundingClientRect()); }
@@ -169,7 +190,7 @@ export const MOON_EYES = String.raw`(() => {
       else {
         if (deep) thing(el, 'open', k[1], () => clip(words(el), 60));
         if (/^H[1-4]$/.test(tag) && !bare && !row) put('# ', null);
-        const quiet = bare || (tag === 'LABEL' && !!el.control); // the label's words stand in the field's name
+        const quiet = bare || (tag === 'LABEL' && !!el.control && !(el.control.matches(BUTTONS) && nameOf(el.control) !== words(el))); // the label's words stand in the field's name
         for (const c of (el.shadowRoot ?? el).childNodes) { if (c.tagName === 'SLOT') for (const s of c.assignedNodes({ flatten: true }).length ? c.assignedNodes({ flatten: true }) : c.childNodes) walk(s, quiet); else walk(c, quiet); }
       }
       if (isRow) row -= 1; edge(); if (isRow) end();
@@ -188,7 +209,7 @@ export const MOON_EYES = String.raw`(() => {
     for (const group of same.values()) { if (group.length < 2) continue; for (const i of group) { let up = i.el; while (up.parentElement && !group.some((g) => g !== i && up.parentElement.contains(g.el))) up = up.parentElement; i.up = up; i.about = beside(i); } }
     const on = hand();
     lookedAt = on;
-    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
+    return { title: flat(document.title), url: location.href, front: fronts.length > 0, lines: out.map((l) => l.parts), items: items.map(({ el, kind, state, name, about }) => ({ kind, state, name, label: kind ? '' : clip(heard(el), 140), about: about ?? '', how: howOf(el, kind), to: kind ? '' : toOf(el), enter: kind === 'field' ? enterOf(el) : null })), focus: items.findIndex((i) => i.el === on || i.box === on), rev,
       codes: { values: codes.values, loose: codes.loose.map(({ run, boxes, sure }) => ({ items: run.map((f) => items.findIndex((i) => i.el === f)).filter((i) => i >= 0), boxes, sure })) } };
   }
 
@@ -291,5 +312,5 @@ export const MOON_EYES = String.raw`(() => {
   function find(text) { const want = flat(text).toLowerCase(); let best = null; const go = (n) => { for (const c of n.children) { if (flat(c.innerText ?? '').toLowerCase().includes(want) && shown(c)) { best = c; go(c); return; } } }; go(document.body); if (!best) return null; const r0 = best.getBoundingClientRect(); if (r0.top < 0 || r0.bottom > innerHeight) best.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = best.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }
   /** Resolves when the page has not changed for "quiet" ms, at the latest after "max". */
   const still = (quiet, max) => new Promise((done) => { const t0 = performance.now(); const look = () => { const t = performance.now(); if ((document.readyState !== 'loading' && t - last >= quiet) || t - t0 >= max) done({ rev, ready: document.readyState, never: t - last < quiet }); else setTimeout(look, 8); }; look(); });
-  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
+  globalThis.__moon = { el: (i) => items[i]?.el, hand, read, unchanged, permits, landed, spot, cursor, holds, end, mark, set, kind, scroll, find, still, rev: () => rev };
 })();`;

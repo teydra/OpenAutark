@@ -31,7 +31,7 @@ const HAND_LOOK_MS = 400;
 
 const YOURS = 'You used the page yourself, so I stopped.';
 const KINDS: Record<MoonResult['end'], MoonwalkEndKind> = {
-  answer: 'answer', done: 'answer', ready: 'ready', stopped: 'stopped', limit: 'limit', broke: 'failed',
+  answer: 'answer', pressed: 'stopped', ready: 'ready', stopped: 'stopped', limit: 'limit', broke: 'failed',
 };
 
 export interface PersonMoonOptions extends MoonLineOptions {

@@ -5,6 +5,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MoonRun } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { isSendName, type MoonPermit } from '../../shared/model/moon-permit.ts';
 import { bookTurnCost, priceAttempt } from '../agents/turn-cost.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { combineCosts, type AttemptCost } from '../models/pricing.ts';
@@ -27,13 +28,18 @@ export function moonSafe(services: RuntimeServices, value: string): string {
   return maskSetupKeys(safeRedact(services.secrets, value));
 }
 
-/** The job's words are checked; the address it starts at, when it names one. */
-export function moonStart(services: RuntimeServices, args: { job: string; url?: string }): string | undefined {
+/** The job's words and the one press an agent allows are checked; the address it starts at, when it names one. */
+export function moonStart(services: RuntimeServices, args: { job: string; url?: string; send?: MoonPermit }): string | undefined {
   if (!args.job.trim()) throw new WorkforceError('bad_request', 'Give Moonwalk a job in words.');
-  for (const input of [args.job, args.url ?? '']) {
+  const { send } = args;
+  const sent = send ? [send.button, send.to, send.toField ?? '', ...send.fields.flatMap((f) => [f.name ?? '', f.text]), ...(send.also ?? [])] : [];
+  for (const input of [args.job, args.url ?? '', ...sent]) {
     if (/secret:\/\//i.test(input) || moonSafe(services, input) !== input) {
-      throw new WorkforceError('bad_request', 'Give the job and web address without secrets or private links.');
+      throw new WorkforceError('bad_request', `Give the job${send ? ', the web address and what to send' : ' and web address'} without secrets or private links.`);
     }
+  }
+  if (send && !isSendName(send.button)) {
+    throw new WorkforceError('bad_request', `Moonwalk presses only a button that does nothing but send, such as Send, Send message or Absenden. "${send.button}" stays with you: leave send out, and it prepares everything up to that press.`);
   }
   if (args.url === undefined) return undefined;
   let url: URL;
@@ -89,6 +95,8 @@ export interface MoonWork {
   job: string;
   /** Where it starts, as moonStart gave it back; without it the job begins on the page the tab shows. */
   url?: string;
+  /** The one final press an agent allowed. A person's own job has none: that press stays theirs. */
+  send?: MoonPermit;
   human?: boolean;
   signal: AbortSignal;
   run: MoonRun;
@@ -123,18 +131,20 @@ export async function workMoon(services: RuntimeServices, work: MoonWork, option
     moonActive(signal);
     work.opened?.();
     const result = await moonwalk({
-      job, url, page, signal, ...(work.limits ? { limits: work.limits } : {}),
+      job, url, page, send: work.send, signal, ...(work.limits ? { limits: work.limits } : {}),
       onStep: (step) => work.onStep?.(moonSafe(services, step)),
       ask: (question, bill) => line.ask({
         ...question, messages: question.messages.map(({ role, content }) => ({ role, content: moonSafe(services, content) })),
       }, bill),
     });
-    // A driver interrupted mid-command can report a closed tab before the loop sees Stop.
-    if (signal.aborted) {
+    // A driver interrupted mid-command can report a closed tab before the loop sees Stop. The one allowed press that went out stays told.
+    if (signal.aborted && result.end !== 'pressed') {
       const theirs = signal.reason instanceof WorkforceError && signal.reason.message === MOON_STOPPED;
       result.end = 'stopped';
       result.answer = `${theirs ? MOON_STOPPED : 'The job was stopped.'} An interrupted step may have reached the page. Check the tab before retrying.`;
       result.plain = 'You stopped it. The last step may still have reached the page.';
+      result.claim = undefined;
+      result.unused ??= work.send?.button; // the one allowed press ends the job, so it did not go
     }
     const { costUsd: dollars = 0, basis } = combineCosts(prices);
     return { result, dollars, basis };

@@ -2,17 +2,22 @@
 // Owns: the shape of a result and its words. Never: runs a job (job.ts).
 
 import type { MoonBill } from './types.ts';
+import { quote } from '../../shared/model/moon-look.ts';
 
 /**
- * answer = the preview worker returned an answer, not confirmation of a final action;
- * done = the job is finished; ready = everything is prepared and one press that costs money or can't be taken back is left
- * to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an error ended it.
+ * answer = the worker returned an answer, not confirmation of a final action; pressed = the one press the agent allowed went
+ * out, and nobody says whether it worked; ready = everything is prepared and one press that costs money or can't be taken back
+ * is left to the agent; stopped = handed back with the reason; limit = the steps, the money or the time ran out; broke = an
+ * error ended it.
  */
-export type MoonEndKind = 'answer' | 'done' | 'ready' | 'stopped' | 'limit' | 'broke';
+export type MoonEndKind = 'answer' | 'pressed' | 'ready' | 'stopped' | 'limit' | 'broke';
 
 export interface MoonEnd {
   end: MoonEndKind;
+  /** The program's words; for `answer` the worker's. */
   answer: string;
+  /** What the worker said beside them. The agent reads it as a quote and never as something the program saw. */
+  claim?: string;
   /** The same for the person who ordered the job, where `answer` tells an agent what to do next. */
   plain?: string;
   /** Nothing the model says after it changes this end. */
@@ -24,7 +29,7 @@ export interface MoonEnd {
   said?: string[];
   /** For the job log only. A new snapshot uses its own numbers. */
   ref?: number;
-  /** ready: the remaining button, and what it costs when it costs money. */
+  /** pressed: that button. ready: the remaining one, and what it costs when it costs money. */
   button?: string;
   cost?: string;
 }
@@ -49,23 +54,30 @@ export interface MoonResult extends MoonEnd {
   early: { begun: number; hits: number; saved: number };
   /** Presses that were held back. */
   held: number;
+  /** The button whose one permission led to no press: the job never came to it, or ended right before it. */
+  unused?: string;
   bill: MoonBill[];
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
 
 const TITLE: Record<MoonEndKind, string> = {
-  answer: 'ANSWER (no final action confirmed)', done: 'DONE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
+  answer: 'ANSWER (no final action confirmed)', pressed: 'PRESSED ONCE', ready: 'READY', stopped: 'STOPPED', limit: 'NOT FINISHED', broke: 'BROKE OFF',
 };
+
+/** One piece stays on one line, so no words of a page or of the worker can stand there as a line of the program. */
+const flat = (line: string): string => line.replace(/[\r\n\u2028\u2029\u0085\v\f]+/g, ' ');
 
 /** What the agent reads: the answer first, then what shows it, what was done and where the tab stands now. */
 export function report(r: MoonResult): string {
+  const claim = r.end === 'answer' ? r.answer : r.claim;
   return [
-    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.\nWorker said: ${JSON.stringify(r.answer)}`
-      : `${TITLE[r.end]}: ${r.answer}`,
-    r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${r.shown}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
-    r.said?.length ? `The page then said: ${r.said.join(' / ')}` : '',
+    r.end === 'answer' ? `${TITLE.answer}: check the tab before acting on any claim of success.` : `${TITLE[r.end]}: ${r.answer}`,
+    claim || r.end === 'answer' ? `Worker said: ${JSON.stringify(claim)}` : '',
+    r.shown ? `${r.end === 'answer' ? 'Cited text' : 'Shown by'}: ${quote(r.shown)}${r.shownAt && r.shownAt !== r.url ? ` (${r.shownAt})` : ''}` : '',
+    r.said?.length ? `The page then said: ${r.said.map(quote).join(' / ')}` : '',
     r.did.length ? `What was done: ${r.did.join('; ')}` : r.end === 'answer' ? 'No input steps recorded.' : '',
-    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `"${x.name}" (${x.why})`).join('; ')}` : '',
+    r.left.length && r.end !== 'ready' ? `Not pressed: ${r.left.map((x) => `${quote(x.name)} (${x.why})`).join('; ')}` : '',
+    r.unused ? `${quote(r.unused)} was not pressed: the job ended before it.` : '',
     `The tab stands at ${r.url}`,
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean).map(flat).join('\n');
 }

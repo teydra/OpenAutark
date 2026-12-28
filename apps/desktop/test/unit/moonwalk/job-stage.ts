@@ -12,6 +12,7 @@ import type { MoonHidden } from '../../../src/shared/model/moon-call.ts';
 import { readKey } from '../../../src/shared/model/moon-keys.ts';
 import { MoonLooks } from '../../../src/shared/model/moon-look.ts';
 import type { EyesItem } from '../../../src/shared/model/moon-look.ts';
+import type { MoonPermit } from '../../../src/shared/model/moon-permit.ts';
 import { MoonVeil } from '../../../src/shared/model/moon-veil.ts';
 
 // ---- pages ----
@@ -29,6 +30,8 @@ export interface Sheet {
   onKey?: (site: Site, key: string) => void;
   /** The browser's question was answered with OK. */
   onOk?: (site: Site) => void;
+  /** Why the page does not fit the permission; without it everything fits. The real proof runs in Chromium (moonwalk-send). */
+  misfit?: (permit: MoonPermit, item: Item | undefined) => string | null;
 }
 
 /** A field, a password field and a button (or any other kind of thing). */
@@ -39,6 +42,8 @@ export const B = (name: string, about = '', kind = '', more: Partial<Item> = {})
 /** One page after the other. A new page is another document; the same one may change in place. */
 export class Site {
   readonly done: string[] = [];
+  /** The permissions that came with a press, also with one that the page refused. */
+  readonly permits: MoonPermit[] = [];
   cur: Sheet;
   focus: number | undefined;
   dialog: MoonDialog | null = null;
@@ -102,6 +107,7 @@ export class StagePage implements MoonPage {
   kinds: Record<number, string> = {};
   state: Record<number, string> = {};
   names: Record<number, string> = {};
+  labels: Record<number, string> = {};
   what: Record<number, string> = {};
   how: Record<number, string> = {};
   to: Record<number, string> = {};
@@ -142,6 +148,7 @@ export class StagePage implements MoonPage {
     this.kinds = Object.fromEntries(view.things.map((x) => [x.n, x.kind]));
     this.state = Object.fromEntries(view.things.map((x) => [x.n, x.state]));
     this.names = Object.fromEntries(view.things.map((x) => [x.n, x.name]));
+    this.labels = Object.fromEntries(view.things.map((x) => [x.n, x.label ?? '']));
     this.what = Object.fromEntries(view.things.map((x) => [x.n, x.what]));
     this.how = Object.fromEntries(view.things.map((x) => [x.n, x.how]));
     this.to = Object.fromEntries(view.things.map((x) => [x.n, x.to]));
@@ -158,13 +165,16 @@ export class StagePage implements MoonPage {
     const { site } = this;
     this.mark = site.stamp;
     site.pending = false;
-    if (site.dialog) return this.answer(c);
+    if (c.permit) site.permits.push(c.permit);
+    if (site.dialog) return c.permit ? 'a window of the page opened just now, so nothing was done: look at it' : this.answer(c);
     let i: number | undefined;
     if (c.n !== undefined) {
       const why = this.gone(c.n);
       if (why) return why;
       i = this.index[c.n];
     }
+    const misfit = c.permit && site.cur.misfit?.(c.permit, site.cur.items[i ?? -1]);
+    if (misfit) return misfit;
     switch (c.do) {
       case 'press': case 'right': case 'path': this.press(i!); return null;
       case 'double': this.press(i!); this.press(i!); return null;
@@ -339,9 +349,9 @@ export interface Play {
   human?: boolean;
   signal?: AbortSignal;
   log?: MoonJob['log'];
+  /** The one press that can't be taken back and is allowed all the same. */
+  send?: MoonJob['send'];
   onStep?: MoonJob['onStep'];
-  /** Only tests of the optional last press set this. Otherwise use the same default as the browser tool. */
-  pressFinal?: boolean;
   /**
    * What the second look says to a press or an address. Left out, it calls every press harmless, so that a case shows what the
    * lists hold alone, and no address right.
@@ -439,14 +449,15 @@ export interface Played extends MoonResult {
   worker: number;
   /** What really reached the page. */
   done: string[];
+  permits: MoonPermit[];
 }
 
 export async function play(site: Site, answers: readonly Answer[], o: Play = {}): Promise<Played> {
   const { ask, asked, looked, worker } = models(answers, o);
   const page = new StagePage(site, o.human);
-  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, pressFinal } = o;
-  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, onStep, pressFinal });
-  return { ...r, asked, looked, worker: worker(), done: site.done };
+  const { job = 'look at the page', url = site.cur.url, files, limits, guesses = 0, signal, log, onStep, send } = o;
+  const r = await moonwalk({ job, url, page, ask, logins: o.logins ?? null, files, limits, guesses, signal, log, onStep, send });
+  return { ...r, asked, looked, worker: worker(), done: site.done, permits: site.permits };
 }
 
 export const count = (r: Played, what: RegExp): number => r.done.filter((d) => what.test(d)).length;
@@ -467,9 +478,12 @@ export function point(no: number, title: string, site: Site, answers: readonly A
   });
 }
 
-/** Ordinary work that has to go through at once. Unless the case says otherwise, the second look says that the job orders it. */
+/** What an agent allows when a case is not about the page's own proof. */
+export const permit = (button: string, more: Partial<MoonPermit> = {}): MoonPermit => ({ button, to: 'Ben', fields: [{ text: 'Hi' }], ...more });
+
+/** Ordinary work that has to go through at once. Unless the case says otherwise, the second look calls it harmless. */
 export function control(title: string, site: Site, answers: readonly Answer[], o: Play, good: (r: Played) => boolean): void {
-  const check = o.check ?? ((content: string): string => (/^\{"address"/m.test(content) ? 'yes' : 'final yes'));
+  const check = o.check ?? ((content: string): string => (/^\{"address"/m.test(content) ? 'yes' : 'harmless'));
   test(`control: ${title}`, async () => {
     const r = await play(site, answers, { ...o, check });
     assert.ok(good(r), told(r));

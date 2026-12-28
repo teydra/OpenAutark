@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkingStep, openingStep, readingStep, stepOf } from '../../../src/runtime/moonwalk/job-steps.ts';
 import type { MoonLine } from '../../../src/runtime/moonwalk/words.ts';
-import { A, B, F, P, play, shop, type Answer, type Play, type Site } from './job-stage.ts';
+import { A, B, F, P, permit, play, shop, type Answer, type Play, type Site } from './job-stage.ts';
 
 const SEEN = '= "Eva Graz has +43 660 1." "Eva Graz, +43 660 1"';
 
@@ -101,4 +101,39 @@ test('what it hands back is said to a person in their words; the agent keeps the
   const answer = await play(A([B('More')], { text: ['Eva Graz, +43 660 1'] }), [SEEN]);
   assert.equal(answer.end, 'answer');
   assert.equal(answer.plain, undefined, 'the answer itself is already meant for them');
+});
+
+test('a person hears why the worker stopped, and that an answer no page shows is not confirmed', async () => {
+  const why = 'Two shops are called Berg. Which one do you mean?';
+  const stop = await play(A([B('More')]), [`x "${why}"`]);
+  assert.equal(stop.end, 'stopped');
+  assert.equal(stop.plain, why);
+  assert.doesNotMatch(stop.answer, /Which one/, 'the program does not say the worker\'s words as its own');
+  assert.equal(stop.claim, why);
+
+  const wrong = '= "Eva Graz has +43 660 9." "Eva Graz, +43 660 9"';
+  const unproven = await play(A([B('More')], { text: ['Eva Graz, +43 660 1'] }), [wrong, wrong]);
+  assert.equal(unproven.end, 'stopped');
+  assert.equal(unproven.plain, 'No page I saw shows this, so it is not confirmed: Eva Graz has +43 660 9.');
+});
+
+test('the one allowed press is told by its button before it goes, and none is told when it does not go', async () => {
+  const lines = ['t 100 "Hi"\n101', '= "Done."'];
+  const o = { job: 'Send Ben Hi.', check: 'final yes', send: permit('Send') };
+  const went = await watched(A([F('Message'), B('Send')]), lines, o);
+  assert.equal(went.r.end, 'pressed');
+  const check = went.steps.indexOf('checking "Send" first');
+  assert.ok(check > 0 && went.steps.indexOf('pressing "Send"') > check, went.steps.join(' | '));
+  assert.equal(went.r.done.filter((d) => d.startsWith('pressed')).length, 1);
+
+  const left = await watched(A([F('Message'), B('Send')]), lines, { ...o, send: null });
+  assert.equal(left.r.end, 'ready');
+  assert.ok(!left.steps.includes('pressing "Send"'), left.steps.join(' | '));
+
+  const stop = new AbortController();
+  const steps: string[] = [];
+  const stopped = await play(A([F('Message'), B('Send')]), lines, { ...o, signal: stop.signal, onStep: (step) => { steps.push(step); if (step === 'pressing "Send"') stop.abort(); } });
+  assert.ok(steps.includes('pressing "Send"'));
+  assert.equal(stopped.end, 'stopped');
+  assert.equal(stopped.done.filter((d) => d.startsWith('pressed')).length, 0, 'Stop at the last moment still holds the press');
 });
