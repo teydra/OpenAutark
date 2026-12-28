@@ -26,7 +26,6 @@ public final class MoonTalkTest {
 
         @Override public void start(String job, List<String> earlier, MoonTalk.Reply reply) { did.add("start " + job + " " + earlier); this.reply = reply; }
         @Override public void say(String id, String words, MoonTalk.Reply reply) { did.add("say " + id + " " + words); this.reply = reply; }
-        @Override public void go(String id) { did.add("go " + id); }
         @Override public void stop(String id) { did.add("stop " + id); }
         @Override public void changed() {}
         @Override public void over() { over = true; }

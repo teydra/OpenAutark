@@ -49,7 +49,8 @@ const PAGES: Readonly<Record<string, { source: string; holds: string[] }>> = {
   calendar: { source: read('settings/calendar-sources.tsx'), holds: ['calendar.googleClientId', 'calendar.microsoftClientId', 'day.workStart'] },
   meetings: { source: read('settings/MeetingsPage.tsx'), holds: ['meetings.addresses'] },
   models: { source: callVoice.replace(part(callVoice, 'AudioPortGroup'), '') + read('settings/voice-words.tsx') + read('settings/SpendGroup.tsx'), holds: ['ai.taskSpendUsd', 'voice.vocabulary'] },
-  moonwalk: { source: read('settings/Moonwalk.tsx'), holds: ['moonwalk.minutes', 'moonwalk.slow'] },
+  // its own save() names only the key inside "moonwalk"
+  moonwalk: { source: read('settings/Moonwalk.tsx').replace(/\bsave\(\{ (\w+)/g, 'save({ moonwalk: { $1'), holds: ['moonwalk.instructions', 'moonwalk.minutes', 'moonwalk.panel', 'moonwalk.pointer', 'moonwalk.speed'] },
   skills: { source: read('settings/SkillsPage.tsx'), holds: ['library.publish'] },
 };
 /** settings.json lies on the PC: a key that counts for one device ('device', 'here') is the PC's, so a phone has none of its own there. */
@@ -154,5 +155,6 @@ test('the search finds each moved row on its new page and no row that is gone', 
 
 test('a connection shows its maker\'s mark, a key or a server its own sign', () => {
   const row = read('settings/AccountRow.tsx');
-  assert.match(row, /label=\{<>\{cli \? <EngineIcon provider=\{account\.provider\} size=\{16\} \/> : <Icon name=\{account\.auth === 'api_key' \|\| account\.auth === 'env' \? 'key' : 'plugs'\} size=\{16\} \/>\}<span>\{title\}<\/span>/);
+  assert.match(row, /const icon = cli \? <EngineIcon provider=\{account\.provider\} size=\{16\} \/> : <Icon name=\{account\.auth === 'api_key' \|\| account\.auth === 'env' \? 'key' : 'plugs'\} size=\{16\} \/>;/);
+  assert.equal(row.match(/label=\{<>\{icon\}<span>\{title\}<\/span>/g)?.length, 2);
 });

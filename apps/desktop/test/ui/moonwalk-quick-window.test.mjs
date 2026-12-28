@@ -120,13 +120,13 @@ test('the shortcut listens at once, works while the person speaks, answers in th
   await page.getByText('Three orders are still open.').waitFor();
   await picture('answer');
   await start();
-  change({ ...job, end: { kind: 'ready', text: 'The cart is ready. The last press is yours.' } });
-  await page.getByText(/last press/).waitFor();
+  change({ ...job, end: { kind: 'limit', text: 'The time was up. The cart is filled, the order is not sent.' } });
+  await page.getByText(/time was up/).waitFor();
   panel.box = { ...panel.box, x: 830, y: 300 };
   panel.emit('moved');
   assert.deepEqual([panel.box.x, panel.box.y], [828, 12], 'dropped on the right: the top right corner');
   assert.deepEqual(calls.at(-1), ['settings.update', { moonwalk: { panel: 'right' } }]);
-  await picture('ready');
+  await picture('limit');
   await page.getByText('Show tab').click();
   for (let i = 0; !shown && i < 80; i++) await page.waitForTimeout(50);
   assert.equal(shown, 'orders');

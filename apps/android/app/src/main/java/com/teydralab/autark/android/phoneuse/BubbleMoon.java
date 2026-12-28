@@ -1,4 +1,4 @@
-// The person's Moonwalk calls from this phone, to the PC that is linked now: start a job, say more into it, let it go on, stop it.
+// The person's Moonwalk calls from this phone, to the PC that is linked now: start a job, say more into it, stop it.
 // Owns: the calls and what a refusal means in plain words. Never: queues a phone job for later, or decides what is said (MoonTalk).
 package com.teydralab.autark.android.phoneuse;
 
@@ -25,8 +25,6 @@ final class BubbleMoon implements MoonTalk.Calls {
     }
 
     @Override public void say(String id, String words, MoonTalk.Reply reply) { call("moonwalk.say", Json.map("id", id, "text", words), reply); }
-
-    @Override public void go(String id) { call("moonwalk.go", Json.map("id", id), NOBODY); }
 
     @Override public void stop(String id) { call("moonwalk.stop", Json.map("id", id), NOBODY); }
 

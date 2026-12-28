@@ -66,9 +66,6 @@ final class UseBubble {
         String line();
         /** What they said or wrote this turn. */
         String heard();
-        /** The button beside the ✕, or null: then it is Pause while the phone is used. */
-        String button();
-        void tap();
         void wrote(String words);
         void close();
     }
@@ -251,7 +248,7 @@ final class UseBubble {
         mark.setVisibility(View.VISIBLE);
         plain(line);
         line.setMaxLines(10); // the answer stands here
-        String button = look == Look.HELD ? "Continue" : session.button() != null ? session.button() : holder != null ? "Pause" : null;
+        String button = look == Look.HELD ? "Continue" : holder != null ? "Pause" : null;
         line.setText(look == Look.HELD ? "Paused · the phone is yours" : lost && holder != null ? EndSignal.lost(by) : session.line());
         primary.setVisibility(button == null ? View.GONE : View.VISIBLE);
         primary.setText(button);
@@ -718,7 +715,6 @@ final class UseBubble {
 
     private void tapPrimary() {
         if (pillAsks()) return; // hidden while asking
-        if (talking() && look != Look.HELD && session.button() != null) { session.tap(); return; }
         if (look == Look.HELD) person.resume(); else person.pause();
     }
 

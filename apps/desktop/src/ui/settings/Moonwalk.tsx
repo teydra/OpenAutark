@@ -63,7 +63,7 @@ function WaysIn() {
     return (out ? 'Say ' : 'Show the bubble, then say ') + example;
   };
   return (
-    <Group title="Start a job" hint="Tell Moonwalk what to do. It clicks and types for you, leaving the last press to you for things like paying.">
+    <Group title="Start a job" hint="Tell Moonwalk what to do. It clicks and types for you, and asks you when something is unclear.">
       <Row label={phone ? 'On this phone' : 'On the web'} hint={phone ? 'Tap the moon at the top of the app' : 'Press the moon beside the address in Autark’s browser'}>
         <button type="button" class="button primary small" onClick={start}>Open Moonwalk</button>
       </Row>

@@ -17,7 +17,6 @@ final class MoonTalk {
     interface Calls {
         void start(String job, List<String> earlier, Reply reply);
         void say(String id, String words, Reply reply);
-        void go(String id);
         void stop(String id);
     }
 
@@ -45,7 +44,7 @@ final class MoonTalk {
     private final List<String> earlier = new ArrayList<>();
     /** Heard and not yet on its way to the PC. */
     private final List<String> waiting = new ArrayList<>();
-    private String turn = "", live = "", step = "", review, ask, answer, problem;
+    private String turn = "", live = "", step = "", ask, answer, problem;
     /** The running job, and the ones that were. */
     private String job;
     private final java.util.Set<String> past = new java.util.HashSet<>();
@@ -65,7 +64,6 @@ final class MoonTalk {
     // ---- what the bubble shows ----
 
     String line() {
-        if (review != null) return review;
         if (ask != null) return problem != null ? problem + "\n" + ask : ask;
         if (problem != null) return problem;
         if (running()) return step.isEmpty() ? "Starting" : step;
@@ -74,9 +72,6 @@ final class MoonTalk {
 
     /** The person's words of this turn, the ones just being spoken last. */
     String heard() { return SpokenAudio.join(turn, live); }
-
-    /** The one button beside the ✕, or null. */
-    String button() { return review != null ? "Go on" : null; }
 
     boolean running() { return job != null || starting || tries > 0; }
 
@@ -120,13 +115,6 @@ final class MoonTalk {
         bubble.changed();
     }
 
-    void go() {
-        if (review == null || job == null) return;
-        review = null;
-        calls.go(job);
-        bubble.changed();
-    }
-
     /** The ✕, or the moon again: job and microphone end together. */
     void close() {
         if (!open) return;
@@ -160,7 +148,7 @@ final class MoonTalk {
         if (job != null) { calls.say(job, words, (state, wrong, code) -> said(sent, state, wrong, code)); return; }
         starting = true;
         step = "";
-        review = ask = answer = null;
+        ask = answer = null;
         calls.start(words, new ArrayList<>(earlier), (state, wrong, code) -> started(sent, state, wrong, code));
     }
 
@@ -246,7 +234,6 @@ final class MoonTalk {
             step = doing;
             ask = now.get("ask") instanceof Map ? text(((Map<?, ?>) now.get("ask")).get("text")) : null; // the next words are its answer
             if (ask != null && ask.isEmpty()) ask = null;
-            review = now.get("review") instanceof Map ? text(((Map<?, ?>) now.get("review")).get("text")) : null;
             if (end instanceof Map) ended((Map<?, ?>) end);
         }
         if (!there) ended(java.util.Collections.singletonMap("text", GONE)); // Autark started anew on the PC meanwhile
@@ -257,7 +244,7 @@ final class MoonTalk {
         if (job != null) past.add(job);
         job = null;
         stopping = false;
-        review = ask = problem = null;
+        ask = problem = null;
         String said = text(end.get("text"));
         answer = !said.isEmpty() ? said : "stopped".equals(end.get("kind")) ? "Stopped." : "Done.";
         if (!turn.isEmpty()) earlier.add(turn.length() > WORDS_MAX ? turn.substring(0, WORDS_MAX) : turn);

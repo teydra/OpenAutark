@@ -147,10 +147,6 @@ final class MoonSession implements UseBubble.Session, MoonTalk.Bubble, MoonEar.W
 
     @Override public String heard() { return talk.heard(); }
 
-    @Override public String button() { return talk.button(); }
-
-    @Override public void tap() { talk.go(); }
-
     @Override public void wrote(String words) { talk.words(words); }
 
     /** The ✕, the moon again, or the service going off: the job ends too. */

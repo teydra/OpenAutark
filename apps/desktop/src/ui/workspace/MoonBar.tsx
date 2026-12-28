@@ -24,7 +24,7 @@ import { useSpace } from './space.ts';
 
 /** Room for the sentence a job that goes on gets (goOnOrder); the runtime takes 4000. */
 const ORDER_MAX = 3600;
-const END_ICON: Record<MoonwalkEndKind, IconName> = { answer: 'check-circle', ready: 'cursor-click', stopped: 'stop-circle', limit: 'clock', failed: 'warning-circle' };
+const END_ICON: Record<MoonwalkEndKind, IconName> = { answer: 'check-circle', stopped: 'stop-circle', limit: 'clock', failed: 'warning-circle' };
 
 /** The last request to focus the field this window acted on. */
 let handledAsk = 0;
