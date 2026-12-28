@@ -11,7 +11,7 @@
      dictation and call the PC hears, and whose open panel lives in phoneuse/BubbleTyping, a floating activity
      in a task of its own, not in Recents, so the keyboard stays under the navigation bar, and whose plus menu reaches the
      camera permission and the file picker through phoneuse/BubblePick, an invisible activity (the camera itself is the bubble's own preview, phoneuse/BubbleCamera); its lock-screen choice is
-     phoneuse/BubbleSettings, Android's "Additional settings in the app") with its one enable notification (which opens the in-app disclosure
+     in the bubble itself) with its one enable notification (which opens the in-app disclosure
      UseDisclosure first) and the AI's question as a notification with ✓ / ✕ (phoneuse/AskNotice, not exported), an agent's
      ring as an incoming call notice with Accept / Decline (CallNotice, not exported), the crash report that needs no PC (CrashReport: the last uncaught exception's trace, shown on
      the next start), the job that tells a PC a kept "All my devices" (LeaveJob, kept over a restart: RECEIVE_BOOT_COMPLETED),
@@ -167,16 +167,6 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize" />
-        <!-- The locked phone's setting: calls and what is sent there (phoneuse/BubbleSettings). Android's App info shows it as
-             "Additional settings in the app"; it changes nothing while the phone is locked. -->
-        <activity android:name=".phoneuse.BubbleSettings" android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true"
-            android:taskAffinity="" android:noHistory="true">
-            <intent-filter>
-                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
         <!-- phone.act press wakeup (phoneuse/WakeActivity): showWhenLocked/turnScreenOn as attributes so Android 8.1–10 turns the
              screen on while starting the activity, not only after onCreate; the lock stays. -->
         <activity android:name=".phoneuse.WakeActivity" android:exported="false"

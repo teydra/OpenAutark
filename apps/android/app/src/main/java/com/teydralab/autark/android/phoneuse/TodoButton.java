@@ -504,7 +504,7 @@ final class TodoButton {
             if (off && talk == null && (look != Look.PANEL || activity != null)) { if (sendAfter == null) leaveCallTake(); finishDictation(); }
         }
     };
-    /** BubbleSettings (or the gear strip) changed the lock-screen choice: the bubble follows at once. Held here: the
+    /** The gear strip changed the lock-screen choice: the bubble follows at once. Held here: the
      *  preferences keep only a weak reference to it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice = (preferences, key) -> {
         boolean lock = BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key);
@@ -733,7 +733,7 @@ final class TodoButton {
      *  the black cover says nothing about who stands beside the phone, so the words may do there what they may do on the lock screen. */
     private boolean guarded() { return locked() || service.agentHolds(); }
 
-    /** The choice changed (BubbleSettings or the gear strip): the bubble follows, the quick area's row says it. */
+    /** The choice changed in the gear strip: the bubble follows, the quick area's row says it. */
     private void lockChoiceChanged() {
         sync();
         renderQuickLater();
@@ -3272,8 +3272,9 @@ final class TodoButton {
 
     /** The settings: no heading, and no "Hide bubble" row – the dot dropped on the red x hides it (the owner, 20.12.2026). */
     private void renderSettings() {
-        // R27 (#83): the gear's strip changes everything in place – a tap moves the lock-screen choice on, no dialog
-        quick.addView(quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true));
+        TextView lockRow = quickRow(BubbleLock.row(lockChoiceNow()), this::cycleLock, true);
+        lockRow.setFilterTouchesWhenObscured(true);
+        quick.addView(lockRow);
         // 28.11.2026 "Include phone audio": a tap switches it; where Android cannot, the row only says so (greyed)
         if (PhoneAudio.available()) quick.addView(quickRow(PhoneAudioText.row(PhoneAudio.on(service)), this::togglePhoneAudio, true));
         else quick.addView(quickRow(PhoneAudioText.row(false), null, false));
@@ -3427,6 +3428,8 @@ final class TodoButton {
     /** The lock-screen row: the next choice in place (Send, Keep for me, Off) – unlocked only; the change listener follows. */
     private void cycleLock() {
         if (locked()) { say(UNLOCK); return; }
+        // The same owner check as the former Save button, now on the row itself.
+        if (keyguard == null || service.agentHolds() || BubbleTyping.aiTouched(2_000)) return;
         BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));
         switched(); // the row shows the new choice; no explaining sentence (the owner, 20.12.2026)
     }

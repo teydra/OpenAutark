@@ -1,5 +1,5 @@
 // Owns: host checks of the bubble's gear strip (R27, #83: the settings open in the bubble, no dialog): the lock-screen row
-// moves through Off, On and On with a note and back, and the strip's rows are wired in place. Never: a device test.
+// moves through Send, Keep for me and Off and back, and the strip's rows are wired in place. Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
 public final class BubbleLockTest {
@@ -60,7 +60,7 @@ public final class BubbleLockTest {
         check(strip > 0, "renderSettings exists");
         String settings = button.substring(strip, button.indexOf("\n    }\n", strip));
         check(!settings.contains("BubbleSettings.open"), "the gear strip opens no dialog");
-        check(settings.contains("this::cycleLock"), "the lock row changes in place");
+        check(settings.contains("this::cycleLock") && settings.contains("lockRow.setFilterTouchesWhenObscured(true)") && settings.contains("quick.addView(lockRow)"), "the lock row changes in place on an unobscured tap");
         String cycle = button.substring(button.indexOf("private void cycleLock()"));
         check(settings.contains("this::toggleHotword") && settings.contains("this::togglePhoneAudio"), "the switches of Hey Autark and of phone audio stand beside it");
         // the owner, 24.12.2026: these two switch on the locked phone as well; the choice for the lock screen itself does not
@@ -90,14 +90,12 @@ public final class BubbleLockTest {
         check(!BubbleLock.calls(BubbleLock.choice(null, false), null), "nor after the old switch of Hey Autark said no");
         // an earlier app asked about calls on their own: a no said there holds until he next chooses
         check(!BubbleLock.calls(null, "unlock") && !BubbleLock.calls("send", "unlock") && !BubbleLock.calls("send", "garbage"), "an old no waits for the unlock");
-        check(BubbleLock.title(false).equals("When the phone is locked") && BubbleLock.title(true).equals("Wenn das Handy gesperrt ist"), "the title in both languages");
-        check(BubbleLock.sendLabel("keep", false).contains("draft") && BubbleLock.sendLabel("keep", true).contains("Entwurf") && BubbleLock.sendLabel("send", false).startsWith("Send at once") && BubbleLock.sendLabel("send", true).startsWith("Sofort"), "draft or at once");
-        check(BubbleLock.sendLabel("send", false).contains("Calls start too: a stranger") && BubbleLock.sendLabel("send", true).contains("Anrufe starten auch: Ein Fremder"), "Send says that a stranger could call");
+        check(!chooser.contains("extends Activity") && !chooser.contains("Dialog") && !chooser.contains("RadioButton"), "no separate lock settings screen, including from App info");
+        check(cycle.contains("BubbleSettings.choose(place, BubbleLock.next(lockChoiceNow()));") && cycle.contains("switched();"), "one tap saves and refreshes the same row");
         check(!button.contains("OLD_CALLS, \"") && !button.contains("Locked calls") && !button.contains("openLockSettings"), "no second row and no dialog for calls");
 
-        // who may choose: the owner, past the phone's own lock, by his own tap
-        check(chooser.contains("return keyguard == null || keyguard.isKeyguardLocked() || (service != null && service.agentHolds());"), "no lock screen, no agent's hold");
-        check(chooser.contains("if (held()) { refuse(german); finish(); return; }") && chooser.contains("if (held() || BubbleTyping.aiTouched(AGENT_TOUCH_MS)) { refuse(german); return; }"), "checked when it opens and again on Save");
+        int guard = cycle.indexOf("keyguard == null || service.agentHolds() || BubbleTyping.aiTouched(");
+        check(guard >= 0 && guard < cycle.indexOf("BubbleSettings.choose("), "only the owner's own tap may choose");
         check(!chooser.contains("putString(BubbleLock.OLD_CALLS") && !button.contains("putString(BubbleLock.OLD_CALLS"), "the old answer is only read, and removed by a choice");
 
         // the call itself

@@ -751,7 +751,6 @@ public final class TodoTest {
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"send", "keep", "off"}));
         // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
         for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
-        for (String value : BubbleLock.ORDER) check(!BubbleLock.sendLabel(value, false).isEmpty() && !BubbleLock.sendLabel(value, true).equals(BubbleLock.sendLabel(value, false)));
         check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
@@ -828,13 +827,11 @@ public final class TodoTest {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private void grow("));
         check(button.contains("PANEL_BG = Color.rgb(") && button.contains("FIELD_BG = Color.rgb(") && panel.contains("background.setColor(PANEL_BG)")
                 && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
-        check(manifest.contains("android.intent.action.APPLICATION_PREFERENCES")); // the entry itself stays
         check(button.contains("R.drawable.ic_todo_up") && button.contains("this::toggleQuick") && button.contains("putExtra(PhoneRoutes.EXTRA, route)"));
         check(button.substring(button.indexOf("private void cycleLock()"), button.indexOf("private ImageView icon(")).contains("if (locked())"));
-        // the settings dialog: the App info entry, nothing changes while locked
-        check(manifest.contains("android:name=\".phoneuse.BubbleSettings\" android:exported=\"true\"") && manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
-        check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("choose(place, ")
-                && settings.contains("BubbleLock.sendLabel(BubbleLock.ORDER[i], german)") && settings.contains("choose(place, BubbleLock.ORDER[i])"));
+        // No second way to change the same setting through Android's App info.
+        check(!manifest.contains(".phoneuse.BubbleSettings") && !manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
+        check(!settings.contains("extends Activity") && !settings.contains("AlertDialog"));
     }
 
     /** phone.act press wakeup (27.11.2026, S9 on Android 10 with Always-on Display stayed dark): the activity first, below Android 14 a short wake lock, the error last. */

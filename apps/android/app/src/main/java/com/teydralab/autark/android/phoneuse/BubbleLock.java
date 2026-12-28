@@ -90,7 +90,7 @@ final class BubbleLock {
         return out.toString();
     }
 
-    /** The three choices in the order the panel and the settings show them. */
+    /** The three choices in tap order. */
     static final String[] ORDER = { SEND, KEEP, OFF };
 
     /** A choice's words. */
@@ -98,22 +98,6 @@ final class BubbleLock {
         if (KEEP.equals(value)) return "Keep for me";
         if (OFF.equals(value)) return "Off";
         return "Send";
-    }
-
-    /** The settings dialog's words, in the phone's two languages (BubbleSettings). */
-    static String title(boolean german) {
-        return german ? "Wenn das Handy gesperrt ist" : "When the phone is locked";
-    }
-
-    static String sendHeading(boolean german) {
-        return german ? "Was du gesperrt sagst oder schreibst" : "What you say or write while locked";
-    }
-
-    static String sendLabel(String value, boolean german) {
-        if (KEEP.equals(value)) return german ? "Als Entwurf aufheben. Du sendest ihn nach dem Entsperren." : "Keep as a draft. You send it after unlocking.";
-        if (OFF.equals(value)) return german ? "Aus: keine Blase und kein „Hey Autark“" : "Off: no bubble and no “Hey Autark”";
-        return german ? "Sofort senden, mit dem Hinweis, dass du es vielleicht nicht bist. Riskantes wartet. Anrufe starten auch: Ein Fremder mit deinem Handy könnte jemanden anrufen."
-                : "Send at once, noted that it may not be you. Risky things wait. Calls start too: a stranger with your phone could call somebody.";
     }
 
     /** The gear strip's tap (the settings open in the bubble, no dialog): the next choice in ORDER, the first after the last. */
