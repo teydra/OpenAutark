@@ -36,7 +36,9 @@ test('Chats has no create buttons; New agent in Team hires and opens the chat, o
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
-  await rpc.call('tasks.create', { title: 'Pick a launch date', to: 'me' }); // so that "Decisions for you" has its row
+  await rpc.call('tasks.create', { title: 'Pick a launch date', to: 'me', at: Date.now() - 60_000,
+    widget: { type: 'choice', question: 'Which day?', options: ['Monday', 'Tuesday'] },
+  }); // so that "Decisions for you" has its row
   const size = async (width, height) => {
     await app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(320, 400); win.setContentSize(w, h); }, [width, height]);
     await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
