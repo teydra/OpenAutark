@@ -55,6 +55,18 @@ public class PersonWithPc {
                 Look look = PHONE.store.look();
                 return Json.map("is", look.is.name(), "me", look.me, "root", look.root, "told", device == null ? null : new ArrayList<Object>(device.parts.notes.read().told.keySet()));
             }
+            // The companies of the other devices, and the tap on one.
+            case "companies": return device.asks((service, answer) -> answer.is(service.companies()));
+            case "load": return device.asks((service, answer) -> service.load(Json.str(ask, "key"), answer));
+            case "tap": device.running.with(service -> service.load(Json.str(ask, "key"), new MyIdService.Answer() { // pressed, and nobody waits for the end
+                @Override public void is(Map<String, Object> answer) {}
+                @Override public void no(PersonError why) {}
+            })); return Json.map("ok", true);
+            case "loading": return device.asks((service, answer) -> service.loading(Json.str(ask, "key"), answer));
+            case "given": {
+                com.teydralab.autark.android.relay.PhoneConnection.Paired one = device.given.get(Json.str(ask, "key"));
+                return one == null ? Json.map() : Json.map("ref", one.deviceId, "pcs", one.pcs.size(), "member", one.company != null);
+            }
             // What the person does to let a new device in.
             case "code": return device.asks((service, answer) -> answer.is(Json.map("text", service.openCode())));
             case "enter": return device.asks((service, answer) -> service.enter(Json.str(ask, "digits"), null, true, answer));

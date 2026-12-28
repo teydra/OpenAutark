@@ -9,6 +9,8 @@
 // Never: adds by itself, stores (the listener does), or hands out a seed before its grant.
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.ConnectionAddress;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -175,14 +177,19 @@ public final class Offers {
     }
 
     /** The pairing of a grant for exactly the company and the key that were asked for; else null. */
-    private static PhoneConnection.Paired granted(Object value, String key, Tap tap, String relay) {
+    private static PhoneConnection.Paired granted(Object value, String key, Tap tap, String relay) { return paired(value, key, tap.seed, tap.pub, relay); }
+
+    /** The same for a company that came over My ID. */
+    public static PhoneConnection.Paired paired(Object value, String key, byte[] seed) { return paired(value, key, seed, Crypto.b64url(Crypto.ed25519Public(seed)), ConnectionAddress.DEFAULT_RELAY); }
+
+    private static PhoneConnection.Paired paired(Object value, String key, byte[] seed, String pub, String relay) {
         if (!(value instanceof Map)) return null;
         @SuppressWarnings("unchecked") Map<String, Object> grant = (Map<String, Object>) value;
-        Membership company = Membership.of(grant, tap.pub);
+        Membership company = Membership.of(grant, pub);
         Object phone = grant.get("phone"), id = phone instanceof Map ? ((Map<?, ?>) phone).get("deviceId") : null;
         List<PhoneConnection.Pc> pcs = Membership.pcs(grant);
         if (company == null || !company.companyPub.equals(key) || pcs.isEmpty() || !(id instanceof String) || !((String) id).matches(RemotePair.DEVICE_ID)) return null;
-        return new PhoneConnection.Paired(relay, Crypto.b64url(tap.seed), (String) id, pcs, company);
+        return new PhoneConnection.Paired(relay, Crypto.b64url(seed), (String) id, pcs, company);
     }
 
     /** What a PC offers, every field checked; a row that does not read is left out. */

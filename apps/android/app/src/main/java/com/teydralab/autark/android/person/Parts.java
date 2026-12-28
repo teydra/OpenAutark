@@ -14,13 +14,15 @@ public final class Parts {
     public final PersonStore store;
     public final Notes notes;
     final Tries tries;
+    final LoadBook companies;
 
-    private Parts(PersonStore store, Notes notes, Tries tries) { this.store = store; this.notes = notes; this.tries = tries; }
+    private Parts(PersonStore store, Notes notes, Tries tries, LoadBook companies) { this.store = store; this.notes = notes; this.tries = tries; this.companies = companies; }
 
     /** Null while My ID is off. `on` is Parts.ON in the app; a test switches it on here. */
     public static Parts open(boolean on, Supplier<Disk> disk, Supplier<Seal> seal, LongSupplier clock, Chance chance) {
         if (!on) return null;
         Disk folder = disk.get();
-        return new Parts(new PersonStore(folder, seal.get(), clock, chance), new Notes(folder), new Tries(folder, clock));
+        Seal key = seal.get();
+        return new Parts(new PersonStore(folder, key, clock, chance), new Notes(folder), new Tries(folder, clock), new LoadBook(folder, key));
     }
 }

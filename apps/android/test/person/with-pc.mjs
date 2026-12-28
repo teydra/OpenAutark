@@ -15,7 +15,7 @@ import { createSocket } from 'node:dgram';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { DESK, desktop, freePort, lines, names, near, NOBODY, online, PHONE, phone, root, sees, SHELF } from './with-pc-lib.mjs';
+import { comesInByPhone, DESK, desktop, freePort, lines, names, near, NOBODY, online, PHONE, phone, root, sees, SHELF } from './with-pc-lib.mjs';
 
 const { home, comesIn, press, until } = await desktop('test/unit/person/homes.ts');
 const { meetingServer, stranger } = await desktop('test/unit/person/meeting-server.ts');
@@ -29,25 +29,6 @@ const { WebSocket } = await import(pathToFileURL(path.join(root, 'apps/desktop/n
 const keys = (answer) => answer.devices.map(({ key }) => key).sort();
 /** Whether the removed device with this key has said that it heard, as a PC keeps it. */
 const heardBy = (one, key) => new Notes(one.pc.store.notes).read().told[key] !== undefined;
-
-/** `pc` comes in through the phone: what the joining will do, the services rest meanwhile. */
-async function comesInByPhone(pc, mobile, again) {
-  pc.stop();
-  await mobile.ask('end');
-  await pc.pc.speak({ anew: true });
-  await mobile.ask('speak');
-  const key = await pc.pc.speaker.newKey(), join = randomBytes(16).toString('base64url');
-  const { root: mine, me } = await mobile.look();
-  const word = pc.pc.speaker.joinBy({ root: mine, by: me, join });
-  assert.equal(typeof word, 'object', 'the PC signs its word');
-  const { list } = await mobile.ask('in', { key, join, sig: word.sig });
-  assert.ok(list, 'the phone takes the PC\'s word and lets it in');
-  assert.equal(await pc.pc.speaker.joined(list, []), 'in', 'the PC takes the phone\'s list');
-  pc.pc.speaker.release();
-  await mobile.ask('release');
-  await again();
-  await pc.restart();
-}
 
 /** The phone comes in through `pc`. */
 async function phoneComesIn(mobile, pc, again) {
