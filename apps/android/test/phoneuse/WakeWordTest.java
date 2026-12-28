@@ -571,7 +571,7 @@ public final class WakeWordTest {
         check(woke.contains("wakeLight();") && woke.indexOf("wakeLight();") < woke.indexOf("open();") && woke.contains("glow.show("), "the words are answered on the screen at once");
         check(woke.contains("summoned = true;") && woke.indexOf("ensure();") < woke.indexOf("wakeLight();"), "a bubble that is not on the screen comes out for them");
         check(woke.contains("wake.take()") && woke.contains("dictate(said);"), "the take gets the listener's microphone");
-        check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
+        check(button.contains("if (wakeTake && look == Look.PANEL && words() != null) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
         check(start.contains("said != null ? said :") && start.contains("mine[0].called(talks ? this::keepAwake : () -> { WakeLine.woke(service); keepAwake(); }, () -> wakeWrong(mine[0]), !talks);") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
