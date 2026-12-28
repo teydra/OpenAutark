@@ -204,6 +204,12 @@ function soundsOff(word: string, like: string): number {
   return row[name.length];
 }
 
+/** A word that may be all that was heard of a name, four sounds or longer: "klar" and "cara" for Clara, and "clear", where only the vowels are off. It leads to a question, never to a call. */
+export function nearSound(word: string, name: string): boolean {
+  const bones = (one: string): string => coarse(one).replace(/[aeo]/g, '');
+  return coarse(name).length > 3 && (soundsOff(word, name) <= 3 || (bones(name).length > 2 && bones(word) === bones(name)));
+}
+
 /** Those of the last words, one to END_PARTS of them, that sound most like the end word, and what stands before them. */
 function ending(words: string): { heard: string; pieces: string[]; off: number; before: string } | undefined {
   const said = [...words.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
