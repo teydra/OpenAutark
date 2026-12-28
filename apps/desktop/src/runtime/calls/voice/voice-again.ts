@@ -6,17 +6,18 @@
 // Owns: when a voice is given up or opened again, and the opening itself. Never: finding that it is mute, or how a voice ends (voice-calls.ts).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { VOICE_RENEW, type CallLiveHub, type LiveVoiceEngine, type LiveVoiceEvents, type VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { VOICE_RENEW, type CallLiveHub, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type VoiceEngineId } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { whileHere } from '../../devices/removed-here.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { quiet } from '../call-row.ts';
 import type { RefusedModels } from '../realtime/newest.ts';
-import { afterMute, type EngineCandidate } from './engine-choice.ts';
+import { afterMute, openedAs, type EngineCandidate } from './engine-choice.ts';
 import type { EngineLegs } from './voice-engines.ts';
 import { addTo, type Held } from './voice-held.ts';
 import { MUTE_RENEWS, RENEW_MS, leftUnanswered, swapIn, type Watch } from './voice-renew.ts';
+import { voiceState } from './voice-setup.ts';
 
 export interface AgainDeps {
   services(): RuntimeServices;
@@ -31,6 +32,9 @@ export interface AgainDeps {
   /** The voice ends while nobody hung up. */
   drop(held: Held, reason: string): void;
 }
+
+/** Another engine for the voice than the one it runs on (voice-route.ts); an answer that does not fit leaves the old one speaking. */
+export interface Onto { candidate: EngineCandidate; config: LiveVoiceConfig; fits(answer: string): boolean }
 
 export class VoiceAgain {
   private readonly deps: AgainDeps;
@@ -72,27 +76,33 @@ export class VoiceAgain {
     if (held.leg !== AUDIO_PORT_LEG) this.deps.drop(held, 'it stayed mute');
   }
 
-  /** The leg's new offer for a mute voice. */
-  async renew(callId: string, legKey: string, offer: string): Promise<{ sdp: string; engine: VoiceEngineId }> {
+  /** The leg's new offer: for a mute voice, or for one that goes `onto` another engine. */
+  async renew(callId: string, legKey: string, offer: string, onto?: Onto): Promise<{ sdp: string; engine: VoiceEngineId }> {
     const held = this.deps.voice(callId);
     if (!held || held.closed || held.leaving || !held.raw || !held.candidate || !held.config || !held.legs) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
     if (held.leg !== legKey) throw new WorkforceError('forbidden', 'Another device holds this call\'s audio.');
-    return { sdp: await this.reopen(held, { offer }) ?? '', engine: held.engine };
+    return { sdp: await this.reopen(held, { offer }, onto) ?? '', engine: held.engine };
   }
 
-  /** The same engine opens again, takes the voice's standing rules, quiet mode, keyed facts and what got no answer, and the old session
+  /** The same engine opens again (or the one it goes `onto`), takes the voice's standing rules, quiet mode, keyed facts and what got no answer, and the old session
    *  closes. The hub keeps its session object; only its model may be another (mute). */
-  private async reopen(held: Held, media: { offer?: string }): Promise<string | undefined> {
+  private async reopen(held: Held, media: { offer?: string }, onto?: Onto): Promise<string | undefined> {
     const gen = held.gen + 1;
-    const candidate = held.candidate!;
-    const opened = await this.deps.engineOf(candidate, held.legs!).open(held.config!, this.deps.events(held, candidate, gen), { ...media, source: held.source }, whileHere(this.s.db));
+    const candidate = onto?.candidate ?? held.candidate!;
+    const opened = await this.deps.engineOf(candidate, held.legs!).open(onto?.config ?? held.config!, this.deps.events(held, candidate, gen), { ...media, source: held.source }, whileHere(this.s.db));
     const gone = held.closed || held.leaving || this.deps.voice(held.callId, held.key) !== held;
     const late = media.offer === undefined && held.proven; // the old one speaks after all; a leg that offered is on the new one already
-    if (gone || late) { try { opened.session.close(); } catch { /* closed */ } }
+    const unfit = onto !== undefined && !onto.fits(opened.answer ?? '');
+    if (gone || late || unfit) { try { opened.session.close(); } catch { /* closed */ } }
     if (gone) throw new WorkforceError('conflict', 'The call ended while its voice opened.');
     if (late) return undefined;
+    if (unfit) throw new WorkforceError('unavailable', 'The provider takes no video in this call.');
     if (held.unanswered?.now) this.deps.events(held, candidate, held.gen).heard(held.unanswered.now, held.source); // the turn it broke off becomes the person's line
-    if (candidate.model !== held.model) { held.model = candidate.model; this.deps.hub?.()?.setVoiceModel(held.callId, held.model); }
+    if (onto) {
+      held.candidate = openedAs(candidate, opened.model);
+      Object.assign(held, { engine: candidate.offer.id, model: held.candidate.model, accountId: candidate.account?.id, config: onto.config, renews: 0 });
+      quiet(() => this.deps.hub?.()?.setVoiceModel(held.callId, held.model, voiceState(held, held.candidate!)), undefined);
+    } else if (candidate.model !== held.model) { held.model = candidate.model; this.deps.hub?.()?.setVoiceModel(held.callId, held.model); }
     for (const text of swapIn(held, opened.session, gen, this.deps.timers)) held.session?.tell(text); // through the session: the watchdog watches the new one too
     return opened.answer;
   }

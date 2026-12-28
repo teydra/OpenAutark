@@ -167,6 +167,7 @@ export function liveOrders(hub: CallLive, entry: LiveEntry, holder: string) {
       consumed = this.take(agentId);
     },
     delegate(agentId: string, pass: () => void, request: string) {
+      if (turn && entry.state.voice?.engine !== 'codex-live') turn = undefined; // begun on the plan, which ends its turns itself; the voice went to the API meanwhile
       if (turn) { turn.pass ??= () => this.delegate(agentId, pass, request); return; }
       // Only a read-only selection can come from Live's own handover, after the owner's turn.
       const pick = directOrder(request);
