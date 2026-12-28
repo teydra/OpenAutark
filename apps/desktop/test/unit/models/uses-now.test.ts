@@ -139,6 +139,25 @@ test('21.11.2026: Speech to text names the ChatGPT plan\'s dictation while nothi
   assert.deepEqual([gone.kind === 'plan', gone.gone], [false, 'ChatGPT dictation'], 'no plan login: named as gone, the next way stands in');
 });
 
+test('Claude Code hears dictation only by its own choice and the yes here: shown on the plan, never by "auto"; off it is named as gone', async () => {
+  const { h, read } = await setupUses();
+  const pc = (claude?: object) => { (h.services as unknown as { stt: unknown }).stt = { localModels: () => ({ engine: { ready: true }, models: [], claude }) }; };
+  const offered = async () => (await read('stt')).choices?.find((choice) => choice.value === 'claude');
+  pc({ can: true, on: true, again: false });
+  assert.notEqual((await read('stt')).modelId, 'claude', 'a yes alone picks nothing');
+  assert.match((await offered())?.note ?? '', /Claude plan · unofficial/);
+  h.settings.update({ routing: { stt: 'claude' } });
+  const chosen = await read('stt');
+  assert.deepEqual([chosen.kind, chosen.modelId, chosen.name, chosen.gone], ['plan', 'claude', 'Claude Code', undefined]);
+  pc({ can: true, on: false, again: true });
+  const resting = await read('stt');
+  assert.equal(resting.gone, 'Claude Code');
+  assert.notEqual(resting.modelId, 'claude');
+  h.settings.update({ routing: { stt: 'auto' } });
+  pc({ can: false, on: false, again: false });
+  assert.equal(await offered(), undefined, 'not offered where it cannot hear');
+});
+
 test('every use carries its choices: auto, off where it can be off, the connected models', async () => {
   const { h } = await setupUses();
   const list = await modelUses(h.services);

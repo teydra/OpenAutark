@@ -4,7 +4,8 @@
 // Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/uses.ts) or a route.
 
 import type { Ability, AbilityId } from '../../shared/model/abilities.ts';
-import { USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { HEAR_CLAUDE, USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { acceptClaude } from './claude-yes.ts';
 import { shownChoice } from './use-shown.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, models, settings } from '../lib/store.ts';
@@ -31,7 +32,10 @@ export function UseRows(props: { uses: AsyncState<UseNow[]>; only: readonly Mode
   if (!data) return null; // what failed is said once, by the page (Settings.tsx)
   const write = can('models.setUse');
   const choose = async (use: ModelUse, value: string) => {
-    try { set(await rpc.call('models.setUse', { use, value })); } catch (err) { toastError(err); }
+    try {
+      if (use !== 'stt' || value !== HEAR_CLAUDE) set(await rpc.call('models.setUse', { use, value }));
+      else set(await acceptClaude(false) ? await rpc.call('models.uses') : [...data]); // only with a yes to its notice; without one the select shows what stands
+    } catch (err) { toastError(err); }
   };
   return (
     <>
