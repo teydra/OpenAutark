@@ -74,7 +74,7 @@ async function launch(t, discovery) {
   return { page, client, errors };
 }
 
-test('removing an invitation ends the removed person’s live call on a linked PC', { timeout: 420_000 }, async (t) => {
+for (const order of ['organizer-first', 'together', 'member-first']) test(`one meeting, even after removing a linked member: ${order}`, { timeout: 420_000 }, async (t) => {
   const kim = await launch(t, '127.0.0.6,127.0.0.5');
   const lenas = await launch(t, '127.0.0.5,127.0.0.6');
   const host = kim.client;
@@ -82,7 +82,7 @@ test('removing an invitation ends the removed person’s live call on a linked P
   const shot = async (page, name) => {
     if (!process.env.SCREENSHOTS) return;
     await mkdir(process.env.SCREENSHOTS, { recursive: true });
-    await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `invite-live-${name}.png`) });
+    await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `invite-live-${order}-${name}.png`) });
   };
   await host.call('settings.update', { profile: { name: 'Kim', company: 'Studio' } });
   const peer = await until('the peer listener', async () => {
@@ -109,19 +109,28 @@ test('removing an invitation ends the removed person’s live call on a linked P
 
   const both = [['Kim', kim.page], ['Lena', lenas.page]];
   const running = (client) => client.call('calls.live').then(({ calls }) => calls.filter((call) => call.conversationId === id && call.state === 'running').map((call) => call.callId));
-  const join = async (page) => {
+  await Promise.all(both.map(async ([, page]) => {
     await page.evaluate((chat) => { location.hash = '#/meeting/' + chat; }, id);
+    await page.locator('.meeting-view .meeting-join').waitFor();
+  }));
+  const join = async (page) => {
     await page.locator('.meeting-view .meeting-join').click();
     await page.getByRole('button', { name: 'Leave', exact: true }).waitFor({ timeout: minute });
   };
-  await join(kim.page);
-  // Lena joins the meeting that runs: joining before her PC has Kim's call row would open a second call.
-  const since = Date.now();
-  const [callId] = await until('the invited PC knows the running meeting', () => running(guest), (calls) => calls.length === 1, minute);
-  t.diagnostic('the invited PC listed the running meeting after ' + (Date.now() - since) + ' ms');
-  await join(lenas.page);
-  assert.deepEqual(await running(host), [callId]);
-  assert.deepEqual(await running(guest), [callId]);
+  let first;
+  if (order === 'together') {
+    await Promise.all(both.map(([, page]) => join(page)));
+  } else {
+    const member = order === 'member-first';
+    await join(member ? lenas.page : kim.page);
+    [first] = await until('the other PC sees the first call', () => running(member ? host : guest), (calls) => calls.length === 1, minute);
+    if (member) assert.deepEqual(await capturing(kim.page), [], 'a reservation is not an open microphone');
+    await join(member ? kim.page : lenas.page);
+  }
+  const [callId] = await until('one call on the company PC', () => running(host), (calls) => calls.length === 1, minute);
+  if (first) assert.equal(callId, first);
+  await until('the same call on the invited PC', () => running(guest), (calls) => calls.length === 1 && calls[0] === callId, minute);
+  t.diagnostic('one shared call: ' + callId);
   /** Why nothing connects: what each window shows, and every connection's states and candidate pairs. */
   const why = async () => {
     t.diagnostic('running calls: ' + JSON.stringify({ kim: await running(host), lena: await running(guest) }));
@@ -145,8 +154,9 @@ test('removing an invitation ends the removed person’s live call on a linked P
     await page.getByRole('button', { name: 'Turn camera off' }).waitFor({ timeout: 20_000 }).catch(async (error) => { await why(); throw error; });
     t.diagnostic(name + ' turned the camera on');
   }
-  await hearsAndSees('Kim', kim.page);
-  await hearsAndSees('Lena', lenas.page);
+  for (const [name, page] of both) t.diagnostic(name + ' receives ' + JSON.stringify(await hearsAndSees(name, page)));
+  assert.deepEqual(await running(host), [callId]);
+  assert.deepEqual(await running(guest), [callId]);
   for (const { page } of [kim, lenas]) assert.deepEqual(await capturing(page), ['audio', 'video']);
   assert.ok(await open(lenas.page) > 0);
   await shot(kim.page, '01-organizer-both');
@@ -189,5 +199,6 @@ test('removing an invitation ends the removed person’s live call on a linked P
   await shot(kim.page, '04-organizer-after');
   await kim.page.getByRole('button', { name: 'Leave', exact: true }).click();
   await until('the organizer lets go of microphone and camera', () => capturing(kim.page), (kinds) => kinds.length === 0);
+  await until('the last person ends the meeting on the company PC', () => running(host), (calls) => calls.length === 0);
   assert.deepEqual([...kim.errors, ...lenas.errors], []);
 });

@@ -40,7 +40,7 @@ export function watchEmpty(s: RuntimeServices, log: CallLog, timers: Timers): ()
     stop(callId);
     const timer = timers.set(() => {
       waits.delete(callId);
-      if (log.running().some((held) => held.callId === callId) && empty(call)) log.end(callId, undefined, true);
+      if (log.running(true).some((held) => held.callId === callId) && empty(call)) log.end(callId, undefined, true);
     }, until - now);
     waits.set(callId, { timer, until });
   };
@@ -49,7 +49,7 @@ export function watchEmpty(s: RuntimeServices, log: CallLog, timers: Timers): ()
   const updated = (message: Message): void => {
     const row = callRecord(message);
     if (!row || (!row.holderOut && !waits.has(row.id))) return;
-    const call = log.running().find((held) => held.callId === row.id && held.conversationId === message.conversationId);
+    const call = log.running(true).find((held) => held.callId === row.id && held.conversationId === message.conversationId);
     if (call && row.endedAt === undefined) look(call);
     else stop(row.id);
   };
@@ -57,7 +57,7 @@ export function watchEmpty(s: RuntimeServices, log: CallLog, timers: Timers): ()
   /** The devices of `pc` go out of the calls held here, once it left the company; their person may come in by another PC. This PC's own end is not meant (end-here.ts). */
   const without = (pc: string | undefined): void => {
     if (!pc || pc === thisPc(s) || !pcLeft(s, pc)) return;
-    for (const call of log.running()) {
+    for (const call of log.running(true)) {
       const out = (callRecordOf(s, call.conversationId, call.callId)?.joined ?? []).filter((leg) => leg.pc === pc).map(callHolder);
       const rowId = out.length ? callRowId(s, call.conversationId, call.callId) : undefined;
       if (rowId && writeCallRow(s, rowId, (record) => withoutDevices(record, out))) look(call);
@@ -66,12 +66,13 @@ export function watchEmpty(s: RuntimeServices, log: CallLog, timers: Timers): ()
 
   const noted = (message: Message): void => {
     const note = notedDevice(message);
-    const call = note && log.running().find((held) => held.callId === note.callId && held.conversationId === message.conversationId);
+    const call = note && log.running(true).find((held) => held.callId === note.callId && held.conversationId === message.conversationId);
     if (!call) return;
     without(note.device.pc); // a note from before that comes here late
     look(call);
   };
 
-  const offs = [s.bus.on('message.updated', updated), s.bus.on('message.created', noted), onAgain(s.bus, noted), s.bus.on('device.upserted', ({ id }) => without(id))];
+  log.reserved = look; // a member may disconnect before the first join note: the first row is already empty
+  const offs = [() => { delete log.reserved; }, s.bus.on('message.updated', updated), s.bus.on('message.created', noted), onAgain(s.bus, noted), s.bus.on('device.upserted', ({ id }) => without(id))];
   return () => { for (const off of offs) off(); for (const callId of [...waits.keys()]) stop(callId); };
 }
