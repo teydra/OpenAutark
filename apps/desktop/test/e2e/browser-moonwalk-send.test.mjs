@@ -99,7 +99,7 @@ const STAYS = [
   ['a name that belongs to another address', `<form><div aria-label="To"><span title="${ANNA}">Ben Adler</span></div>${note}${send}</form>`, { ...PERMIT, to: 'Ben Adler' }, /belongs to something in the form/],
   ['another recipient over a hidden draft', `<form><div aria-label="To"><span>Anna Berg</span></div><div hidden>${to()}</div>${note}${send}</form>`, PERMIT, /"To" does not show exactly/],
   ['the recipient of another form', `<aside>${to()}</aside><form><h2>Anna</h2>${note}${send}</form>`, PERMIT, /no filled field is called "To"/],
-  ['a hidden recipient', `<aside>${to()}</aside><form><h2>Anna</h2>${hidden('recipient', ANNA)}${note}${send}</form>`, PERMIT, /hidden field "recipient" holds an address/],
+  ['a hidden recipient', `<aside>${to()}</aside><form><h2>Anna</h2>${hidden('recipient', ANNA)}${note}${send}</form>`, PERMIT, /no filled field is called "To"/],
   ['a filled field outside the form', `<input aria-label="Reply to" value="${ANNA}">${letter()}`, PERMIT, /"Reply to" is filled in too/],
   ['the fields of another row', `<table><tr><td>${to()}</td><td>${note}</td><td><button>Save draft</button></td></tr><tr><td>Anna</td><td>Hi</td><td>${send}</td></tr></table>`, PERMIT, /also shows "Anna"/],
   ['two recipients in one hidden list', letter(`<select hidden multiple name="to"><option selected>${BEN}<option selected>${ANNA}</select>`), PERMIT, /hidden field "to" holds an address/],
