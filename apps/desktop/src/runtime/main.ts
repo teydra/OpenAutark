@@ -43,6 +43,7 @@ import { endSecondOnes } from './tasks/once.ts';
 import { endCopyTasks, giveCopyTask, startDataTasks } from './db/quarantine-task.ts';
 import { finishPreUpdateCopy } from './db/upgrade.ts';
 import { markNewCompany } from './company/keys.ts';
+import { foundAsked } from './remote/asked-company.ts';
 import { companyBegins, homeSteps } from './onboarding/home-steps.ts';
 import { inHome, publishHome, startHome } from './onboarding/user-home.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
@@ -137,6 +138,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const coreMs = Date.now() - coreAt;
   const links = laps(); // 23.12.2026: 18 s of one start lay between the core and the reconciliation, in no number
   const s = core.services;
+  const foundRest = foundAsked(s); // 3.1.37: a company asked for on a phone needs no Start; named before the look whether this is a home
   const recoveringStart = startOwed(s);
   if (recoveringStart) markNewCompany(s.db); // the network may make the first key before resumeStart runs
   const { prepare, begin } = homeSteps(s, startHome(s, recoveringStart));
@@ -263,6 +265,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
   prepare('AI tools', () => void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) })));
+
+  void foundRest?.().catch((error: unknown) => log.warn('a company asked for on a phone was not set up', { error: String(error) }));
 
   // Plan CLIs learn new models with new versions: Claude Code, Codex and Gemini CLI check shortly after start and every 30 min,
   // the others every 2 h. When the copy Autark starts changed, its engine drops what the old one said (the Claude Code probe,

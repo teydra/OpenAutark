@@ -301,6 +301,13 @@ export function createForLocalUser(app: App, input: { profileId: string; company
   return reserveLocalCompany(app, profileId, { company });
 }
 
+/** A company this user asked for from a phone (remote/asked-company.ts). `found` is asked where one runtime at a time makes a
+ * company, so the same ask never makes two; `note` writes into the folder before anybody can see it. */
+export function createAsked(app: App, { person, company: name, found, note }: { person: string; company: string; found(): string | undefined; note(stage: string): void }): string {
+  const { dir, company } = destination(app, { company: name });
+  return withLocalUser(app, person, (owner) => found() ?? publish(dir, owner, { company, reserve: note }).id);
+}
+
 /** The same temporary handoff as ordinary Connect. The chosen profile owns the local folder,
  * not membership: the new window must still ask and be accepted. */
 export function joinForLocalUser(app: App, input: { profileId: string; start: 'join'; code: string }): string {

@@ -29,6 +29,8 @@ import { heldKey, offeredKey, sameName, storedPerson } from './company-keys.ts';
 import { START_MS, startCompany } from './follow-lock.ts';
 import { BACK_MS, FOLLOW_MS, GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, proven, provenPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { loadRows, retryOf } from './load-rows.ts';
+import { AskedCompanies, type Answer } from './asked-company.ts';
+import { bound } from '../root/person.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -115,7 +117,15 @@ export class AccountOffers {
   private readonly linked = new Set<string>();
   private tidy?: ReturnType<typeof setTimeout>;
 
-  constructor(deps: OffersDeps) { this.deps = deps; }
+  private readonly making: AskedCompanies;
+
+  constructor(deps: OffersDeps) {
+    this.deps = deps;
+    this.making = new AskedCompanies({
+      app: deps.here().app, log: deps.log, open: (id) => deps.open({ id, background: true }),
+      person: () => { const who = bound(deps.here().app); return who?.written && !who.failed ? who.id : undefined; },
+    });
+  }
 
   start(): void {
     const { bus, mesh } = this.deps;
@@ -168,6 +178,11 @@ export class AccountOffers {
     if (!phone) return [];
     const here = await this.local(phone);
     return listOf(await this.theirs(phone), here);
+  }
+
+  /** The phone asks for a new company: made for the user of this PC, and only when the phone is that person's own. */
+  createForPhone(deviceId: string, input: unknown): Answer {
+    return this.phone(deviceId, (input as { mark?: unknown } | null)?.mark)?.key ? this.making.ask(input) : { no: 'refused' };
   }
 
   /** The phone tapped "Add to this device": the company's grant for the new key it made, or what it takes instead – within TAP_MS. */
