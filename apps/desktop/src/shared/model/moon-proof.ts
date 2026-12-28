@@ -153,7 +153,9 @@ export const MOON_PROOF = String.raw`
     if (!first) return 'no filled field belongs to that button';
     // Where the form goes to can say more than its button, and can carry fields of its own.
     const action = form ? attributes(form).find((a) => a.name === 'action')?.value.trim() : ''; const target = form ? new URL(action || location.href, document.baseURI) : null;
-    const other = [heading ? permit.to : '', ...(permit.also ?? []), target ? split(decodeURIComponent(target.pathname)) : ''].find((s) => ${OTHER}.test(s) || ${OTHER}.test(split(s)));
+    // Without an address of its own it goes to the one of the page, with everything behind its question mark.
+    const asks = target ? [...target.searchParams] : []; const speaks = (s) => ${OTHER}.test(s) || ${OTHER}.test(split(s));
+    const other = [heading ? permit.to : '', ...(permit.also ?? []), target ? split(decodeURIComponent(target.pathname)) : '', ...asks.map(([key]) => key)].find(speaks);
     if (other) return quoted(other) + ' speaks of more than sending a message';
     if (/\/(?:orders?|cart|basket|bookings?|bestellung(?:en)?|warenkorb|buchung(?:en)?)\/?$/i.test(target?.pathname ?? '')) return 'the form goes to an order';
 
@@ -180,7 +182,7 @@ export const MOON_PROOF = String.raw`
       }
     }
 
-    const left = []; const empty = []; const hidden = action ? [...target.searchParams].filter(([, raw]) => raw) : [];
+    const left = []; const empty = []; const hidden = asks.filter(([, raw]) => raw || action).map(([key, raw]) => [key, raw || key, !action]);
     for (const x of inside) {
       if (x === el || !(editor(x) || x.matches(CONTROLS))) continue;
       const name = calls(x); const raw = rawOf(x); const text = holding(x); const inner = x.getAttribute('name') || x.id || name;
@@ -252,14 +254,17 @@ export const MOON_PROOF = String.raw`
     // A sign-up, a login or an order has a "Submit" as well. Only what has a place for a message is sent to somebody.
     if (letter === null) return 'no field there holds a message, so that button may do something else than send one';
     if (left.length) return (left[0].name ? several(left.map((f) => f.name || 'a field without a name')) : 'a field without a name') + (left.length > 1 ? ' are' : ' is') + ' filled in too, and the permission does not name it';
-    // Nobody sees a hidden field, so its name counts, and its value where it says who gets it or repeats the message.
+    // Nobody sees a hidden field, so its name counts, and its value where it says who gets it, what is to happen or the message
+    // again. What stands in the address of the page itself was there before, so only what it says counts, not that it is there.
     const unnamed = [];
-    for (const [key, raw] of hidden) {
+    for (const [key, raw, own] of hidden) {
       const value = bare(inked(untagged(raw))); if (value === to || (${COPY}.test(key) && value === bare(inked(letter)))) continue;
       if (${MONEY}.test(split(key))) return 'the form takes a payment';
       if (foreign(raw)) return 'the hidden field ' + quoted(key) + ' holds an address the permission does not name';
       if (${TOKEN}.test(key)) continue;
-      const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : also.has(plain(key)) || permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
+      const whole = permit.fields.some((f) => f.name !== undefined && plain(f.name) === plain(key) && bare(f.text) === value);
+      if (!whole && speaks(value)) return 'the hidden field ' + quoted(key) + ' says ' + quoted(value) + ', which is more than sending a message';
+      const named = ${WHO}.test(split(key)) ? (permit.also ?? []).some((s) => bare(s) === value) : own || whole || also.has(plain(key));
       if (!named) unnamed.push(key || 'without a name');
     }
     if (unnamed.length) return 'the hidden field' + (unnamed.length > 1 ? 's ' : ' ') + several(unnamed) + (unnamed.length > 1 ? ' are' : ' is') + ' filled in, and the permission does not name it';

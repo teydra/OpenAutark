@@ -19,6 +19,8 @@ export interface MoonCommand {
   submit?: boolean;
   /** press: the one final press the agent allowed. It goes only when the page proves that button, content and recipient fit. */
   permit?: MoonPermit;
+  /** With `permit`: how many milliseconds the job still has. When they are over, the press does not go any more. */
+  within?: number;
   keys?: string;
   /** drag: the thing it is dropped on, and beside which edge. */
   to?: number;

@@ -8,6 +8,7 @@
 import type { ExpectedTarget } from '../../shared/model/commit-target.ts';
 import type { MoonAnswer, MoonCall, MoonRun, MoonStep, MoonView } from '../../shared/model/moon-call.ts';
 import { readKey } from '../../shared/model/moon-keys.ts';
+import { TIME_OVER } from '../../shared/model/moon-permit.ts';
 import { MoonVeil } from '../../shared/model/moon-veil.ts';
 import { MoonRefused } from '../moonwalk/job-refused.ts';
 import type { MoonCommand, MoonDialog, MoonLook, MoonPage } from '../moonwalk/types.ts';
@@ -117,8 +118,11 @@ export class MoonTabPage implements MoonPage {
     const leads = this.leads(step);
     const closed = leads && this.options.refuse?.(leads);
     if (closed) return closed;
-    const expect = await this.allowed(command);
+    const from = this.now();
+    const expect = await this.allowed(command); // it may wait for the person's answer
     if (typeof expect === 'string') return expect;
+    if (step.within !== undefined) step.within -= this.now() - from;
+    if (step.within !== undefined && step.within <= 0) return TIME_OVER;
     if (command.do === 'secret' && !command.open) this.veil.conceal(command.text ?? '');
     const why = (await this.call({ op: 'do', step, seen: this.seen, ...(expect ? { expect } : {}) })).why ?? null;
     const { n } = command;

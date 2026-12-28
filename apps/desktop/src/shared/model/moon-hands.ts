@@ -6,7 +6,7 @@
 import { DESCRIBE_TARGET, sameTarget, type ExpectedTarget, type TargetRead } from './commit-target.ts';
 import { MoonBusy, type MoonStep, type MoonThing } from './moon-call.ts';
 import { deep, whyNot, type PageDialog, type Refusal } from './moon-look.ts';
-import type { MoonPermit } from './moon-permit.ts';
+import { TIME_OVER, type MoonPermit } from './moon-permit.ts';
 import { Refused, type MoonPointer, type Place } from './moon-pointer.ts';
 import { Halted, type MoonTab } from './moon-tab.ts';
 
@@ -29,6 +29,8 @@ export class MoonHands {
   private readonly pointer: MoonPointer;
   /** What goes into the field of a dialog when it is answered with OK. */
   private reply: { dialog: PageDialog; text: string } | undefined;
+  /** When the time of the job is over; the one allowed press does not go after it. */
+  private until = Infinity;
 
   constructor(tab: MoonTab, pointer: MoonPointer) {
     this.tab = tab;
@@ -38,6 +40,7 @@ export class MoonHands {
   /** One command. null: it was done; else one line that says why not. `seen`: the look its numbers come from. */
   async do(step: MoonStep, seen: number, expect?: ExpectedTarget): Promise<string | null> {
     const { tab, pointer } = this;
+    this.until = step.within === undefined ? Infinity : tab.clock.now() + step.within;
     if (tab.moving) await tab.moving;
     if (await this.yields()) return USED;
     if (!tab.current) return SWITCHED;
@@ -140,7 +143,10 @@ export class MoonHands {
     const { tab, pointer } = this;
     const why = await tab.call<string | null>('permits', i, permit);
     if (why) throw new Refused(why);
-    try { await pointer.press('left'); } catch (error) {
+    try {
+      if (tab.clock.now() >= this.until) throw new Refused(TIME_OVER); // a person at the mouse or a slow page may have used it up
+      await pointer.press('left');
+    } catch (error) {
       if (error instanceof Refused) await tab.call('landed').catch(() => {});
       throw error;
     }

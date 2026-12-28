@@ -9,6 +9,7 @@ import type { TargetRead } from '../../../src/shared/model/commit-target.ts';
 import type { MoonCall, MoonSeat } from '../../../src/shared/model/moon-call.ts';
 import { MoonEngine } from '../../../src/shared/model/moon-engine.ts';
 import type { EyesRead } from '../../../src/shared/model/moon-look.ts';
+import { TIME_OVER } from '../../../src/shared/model/moon-permit.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { MoonRefused } from '../../../src/runtime/moonwalk/job-refused.ts';
 import type { MoonCommand } from '../../../src/runtime/moonwalk/types.ts';
@@ -34,7 +35,7 @@ function tab(id = 'first') {
   };
   const state = {
     unchanged: true, spot: {} as object, person: false, picker: false, target: 'Pay', rev: 1,
-    focused: true, moveOnKey: false, focusTarget: null as TargetRead | null,
+    focused: true, moveOnKey: false, focusTarget: null as TargetRead | null, onProof: () => {},
   };
   function evaluate(script: string): unknown {
     if (script === '__moon.unchanged()') return state.unchanged;
@@ -47,6 +48,8 @@ function tab(id = 'first') {
     if (script.startsWith('__moon.kind(')) return { tag: 'INPUT', type: 'password' };
     if (script.startsWith('__moon.cursor(')) return { had: 1 };
     if (script.startsWith('__moon.holds(')) return state.focused;
+    if (script.startsWith('__moon.permits(')) { state.onProof(); return null; }
+    if (script.startsWith('__moon.landed(')) return null;
     if (script === 'globalThis.__moon?.end?.()') return undefined;
     if (script.includes('__moon.hand()')) return state.focusTarget;
     if (script.includes('__moon.el(')) return { role: 'button', name: state.target, url, inForm: true, formHasPayment: true, formHasText: false };
@@ -88,7 +91,7 @@ async function setup(human = false, gate?: MoonGate) {
     if (call.op === 'begin') { await engine.start(one.seat, call.human); return {}; }
     return engine.run(call);
   }, { human, gate, now }).open();
-  return { one, engine, page, trips, now };
+  return { one, engine, page, trips, now, wait: (ms: number): void => { time += ms; } };
 }
 
 test('one look fills the loop; a change costs one settle and no extra trip to look', async () => {
@@ -321,6 +324,19 @@ test('a stale target can be read again; after approval, the same button must sti
   assert.match(String(await page.do({ do: 'press', n: 100 })), /not what was agreed/);
   assert.equal(one.mouse().some((m) => m.type === 'mousePressed'), false);
   await page.close();
+});
+
+test('the allowed press stays out once an approval or a slow page has used up the time of the job', async () => {
+  const permit = { button: 'Pay', to: 'Ben', fields: [{ text: 'Hi' }] };
+  for (const [where, spent, goes] of [['approval', 1500, false], ['approval', 500, true], ['proof', 1500, false], ['proof', 500, true]] as const) {
+    let wait: (ms: number) => void = () => {};
+    const made = await setup(false, async () => { if (where === 'approval') wait(spent); return {}; });
+    wait = made.wait;
+    if (where === 'proof') made.one.state.onProof = () => { wait(spent); };
+    assert.equal(await made.page.do({ do: 'press', n: 100, permit, within: 1000 }), goes ? null : TIME_OVER, `${where} ${spent}`);
+    assert.equal(made.one.mouse().filter((m) => m.type === 'mousePressed').length, goes ? 1 : 0, `${where} ${spent}`);
+    await made.page.close();
+  }
 });
 
 test('a password stays on its host and is hidden in the address, the page, the loop and the next dialog', async () => {

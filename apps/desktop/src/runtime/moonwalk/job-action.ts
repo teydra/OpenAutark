@@ -98,10 +98,11 @@ async function pass(walk: JobState, c: MoonLine, line: string, press: Press): Pr
     await walk.leave(c, press, 'Moonwalk presses only a button that does nothing but send');
     return null;
   }
-  if (!isFinal(press.floor, said)) return 'go';
+  // Here `meant` is an Enter that may press the named button. The looks see only what the field shows, so their "harmless" is no answer.
+  if (!meant && !isFinal(press.floor, said)) return 'go';
   if (send && byKey && !walk.again.has('once')) {
     walk.again.add('once');
-    walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself`);
+    walk.refuse(line, `Enter may send this, and only a press on "${send.button}" is allowed: press that button itself. To go on in the form, press what you need or leave the field with k tab`);
     return null;
   }
   walk.held += 1;
@@ -257,21 +258,25 @@ function keep(walk: JobState, c: MoonLine, label: string): void {
 /** The user name of a login: everybody may read it. Every other value belongs into a password field. */
 const isUser = (ref: string): boolean => /\.user$/.test(ref);
 
+/** Words of the page or of the worker, in marks they cannot end themselves: nothing in them reads as a step that was done. */
+const quote = (words = ''): string => `"${words.replace(/["“”„]/g, '\'').replace(/\s+/g, ' ').trim()}"`;
+
 /** What was done, in words for the agent. */
 function didOf(c: MoonLine, label: string, onto: string): string {
-  const text = (c.text ?? '').slice(0, 60);
+  const text = quote((c.text ?? '').slice(0, 60));
+  const thing = label ? quote(label) : String(c.n ?? '');
   switch (c.do) {
-    case 'press': return `pressed ${label || c.n}`;
-    case 'type': return `wrote "${text}" into ${label}`;
-    case 'add': return `added "${text}" to ${label}`;
-    case 'change': return `changed "${c.old}" to "${c.text}" in ${label}`;
-    case 'secret': return `put ${c.ref} into ${label}`;
-    case 'drag': return `dragged ${label} ${c.side ?? 'onto'} ${onto}`;
-    case 'path': return `drew in ${label}`;
-    case 'upload': return `put ${c.text} into ${label}`;
-    case 'address': return `went to ${c.text}`;
+    case 'press': return `pressed ${thing}`;
+    case 'type': return `wrote ${text} into ${thing}`;
+    case 'add': return `added ${text} to ${thing}`;
+    case 'change': return `changed ${quote(c.old)} to ${quote(c.text)} in ${thing}`;
+    case 'secret': return `put ${c.ref} into ${thing}`;
+    case 'drag': return `dragged ${thing} ${c.side ?? 'onto'} ${quote(onto)}`;
+    case 'path': return `drew in ${thing}`;
+    case 'upload': return `put ${text} into ${thing}`;
+    case 'address': return `went to ${quote(c.text)}`;
     case 'back': return 'went back';
-    case 'key': return `pressed ${c.keys}`;
-    default: return `${c.do} ${label}`;
+    case 'key': return `pressed the key ${quote(c.keys)}`;
+    default: return `${c.do} ${thing}`;
   }
 }

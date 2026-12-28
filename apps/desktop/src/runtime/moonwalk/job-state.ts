@@ -152,9 +152,14 @@ export class JobState {
     if (this.over.signal.aborted) throw new Stopped('stopped');
   }
 
+  /** How many milliseconds the job still has. */
+  rest(): number {
+    return Math.max(0, this.limits.seconds * 1000 - (performance.now() - this.t0));
+  }
+
   /** Is the time of the job over? */
   late(): boolean {
-    return performance.now() - this.t0 > this.limits.seconds * 1000;
+    return this.rest() === 0;
   }
 
   /** The names of the logins for this site. They are looked up beside the first step already, so that they are there when a login page comes. */
@@ -170,7 +175,7 @@ export class JobState {
     void this.loginsHere();
     at.fill.clear();
     rememberLinks(at);
-    this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), lines: read.lines });
+    this.seen.push({ url: read.url, text: bare(`${read.head} ${read.lines.join(' ')}`), head: read.head, lines: read.lines });
     at.typed.clear();
     if (early) this.looks.search(at);
     return at.last;

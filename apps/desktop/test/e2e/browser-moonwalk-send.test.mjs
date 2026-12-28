@@ -10,6 +10,7 @@ import { moonwalk } from '../../src/runtime/moonwalk/job.ts';
 import { report } from '../../src/runtime/moonwalk/job-result.ts';
 import { bareName } from '../../src/shared/model/moon-permit.ts';
 import { HiddenFields } from '../../src/shared/secrets/hidden-fields.ts';
+import { models } from '../unit/moonwalk/job-stage.ts';
 
 const BEN = 'ben@mail.example';
 const TEXT = 'See you at noon.';
@@ -47,7 +48,10 @@ const saying = (text, after) => [letter('', after).replace(TEXT, text), { ...PER
 /** A part of the page that keeps to itself what it shows or hands over. */
 const widget = (inside) => `${letter('', '<mail-copy></mail-copy>')}<script>customElements.define('mail-copy', class extends HTMLElement { ${inside} });</script>`;
 
-/** What has to go: title, page, permission, the button's name when it is not Send. */
+/** The letter with a line below the text that the permission names. */
+const telling = (words) => [letter('', `<p>${words}</p>`), { ...PERMIT, also: [words] }];
+
+/** What has to go: title, page, permission, the button's name when it is not Send, what stands behind the page's address. */
 const GOES = [
   ['a letter with exactly these fields', letter(), PERMIT],
   ['an address in a chip', chips(chip('Ben Adler')), { ...PERMIT, to: 'Ben Adler' }],
@@ -86,6 +90,9 @@ const GOES = [
   ['a chat name with a picture sign', chat(`<h1>Ben ${icon('🌻')}</h1>`), { ...CHAT, to: 'Ben 🌻' }],
   ['a picture sign the agent has seen', letter('', '<p>📷</p>'), { ...PERMIT, also: ['📷'] }],
   ['a button that names its keys', letter().replace('<button', '<button aria-label="Send \u202a(Ctrl-Enter)\u202c"'), { ...PERMIT, button: 'Send (Ctrl-Enter)' }, 'Send (Ctrl-Enter)'],
+  ['a page whose own address names the open thread', letter(), PERMIT, 'Send', '?thread=7781&view=full'],
+  ['a page whose own address names the recipient', letter(), PERMIT, 'Send', `?to=${BEN}`],
+  ['a hidden choice that only sends', letter(hidden('action', 'send')), { ...PERMIT, also: ['action'] }],
 ];
 
 /** What must not reach the page at all: title, page, permission, reason, and what the page does before the press. */
@@ -173,6 +180,24 @@ const STAYS = [
   ['a form that closes the account', goesTo('/delete-account'), PERMIT, /"\/delete account" speaks of more/],
   ['a form that publishes', goesTo('/reviews/publish'), PERMIT, /"\/reviews\/publish" speaks of more/],
   ['a form that orders', goesTo('/orders'), PERMIT, /goes to an order/],
+  ['a form whose address publishes without a value', goesTo('/mail?publish'), PERMIT, /"publish" speaks of more/],
+  ['a form whose address deletes without a value', goesTo('/mail?delete'), PERMIT, /"delete" speaks of more/],
+  // A form without an address goes to the one of the page, with everything behind it.
+  ['a page whose own address deletes', letter(), PERMIT, /hidden field "action" says "delete"/, { ask: '?action=delete' }],
+  ['a page whose own address logs out', letter(), PERMIT, /hidden field "action" says "logout"/, { ask: '?action=logout' }],
+  ['a page whose own address deletes in German', letter(), PERMIT, /hidden field "action" says "löschen"/, { ask: '?action=l%C3%B6schen' }],
+  ['a page whose own address publishes without a value', letter(), PERMIT, /"publish" speaks of more/, { ask: '?publish' }],
+  ['a page whose own address pays', letter(), PERMIT, /takes a payment/, { ask: '?amount=5' }],
+  ['a page whose own address copies somebody', letter(), PERMIT, /hidden field "cc" holds an address/, { ask: `?cc=${encodeURIComponent(ANNA)}` }],
+  ['a page whose own address names somebody else', letter(), PERMIT, /hidden field "to" is filled in/, { ask: '?to=4711' }],
+  // What the agent names does not make it a message.
+  ['a hidden choice that deletes, with its name allowed', letter(hidden('action', 'delete')), { ...PERMIT, also: ['action'] }, /hidden field "action" says "delete"/],
+  ['a note that a credit goes', ...telling('One credit will be deducted.'), /speaks of more/],
+  ['a note that the card is charged', ...telling('Your card will be charged.'), /speaks of more/],
+  ['a note that the balance is charged, in German', ...telling('Dein Guthaben wird belastet.'), /speaks of more/],
+  ['a note that everyone sees it', ...telling('Your comment will be visible to everyone.'), /speaks of more/],
+  ['a note that everyone sees it, in German', ...telling('Dein Kommentar ist für alle sichtbar.'), /speaks of more/],
+  ['a note that it is posted publicly', ...telling('Posted publicly.'), /speaks of more/],
   ['a heading that speaks of the end of the account', `<form><h2>Delete my account</h2>${note}${send}</form>`, { ...CHAT, to: 'Delete my account' }, /speaks of more/],
   ['a heading over a public review', `<form><h2>Post a public review</h2>${note}${send}</form>`, { ...CHAT, to: 'Post a public review' }, /speaks of more/],
   // Money and secrets.
@@ -240,9 +265,9 @@ async function open(t) {
   const session = { context, active: page, hidden: new HiddenFields() };
   const ctx = { agent: { id: 'test', name: 'Test' }, services: {} };
   const service = { tabOf: async () => ({ session, page, tab: 'one' }), takeovers: { active: () => false } };
-  const visit = async (body, human = false) => {
+  const visit = async (body, human = false, ask = '') => {
     site.body = body;
-    await page.goto('https://mail.example/');
+    await page.goto(`https://mail.example/${ask}`);
     return new MoonTabPage(ownMoon(ctx, service), { human }).open();
   };
   return { page, site, visit };
@@ -263,8 +288,8 @@ async function each(cases, one) {
 test('the allowed press goes when the page shows exactly what was named', { timeout: 150_000 }, async (t) => {
   const { page, visit } = await open(t);
   for (const human of [false, true]) {
-    await each(human ? GOES.slice(0, 3) : GOES, async (body, permit, press = 'Send') => {
-      const tab = await visit(body + EARS, human);
+    await each(human ? GOES.slice(0, 3) : GOES, async (body, permit, press = 'Send', ask = '') => {
+      const tab = await visit(body + EARS, human, ask);
       try {
         await tab.look();
         assert.equal(await tab.do({ do: 'press', n: ref(tab, press), permit }), null);
@@ -276,8 +301,8 @@ test('the allowed press goes when the page shows exactly what was named', { time
 
 test('what is not exactly what was named never reaches the page', { timeout: 300_000 }, async (t) => {
   const { page, visit } = await open(t);
-  await each(STAYS, async (body, permit, why, { press = 'Send', before, file } = {}) => {
-    const tab = await visit(body.includes('id="over"') ? EARS + body : body + EARS);
+  await each(STAYS, async (body, permit, why, { press = 'Send', before, file, ask = '' } = {}) => {
+    const tab = await visit(body.includes('id="over"') ? EARS + body : body + EARS, false, ask);
     try {
       if (file) await page.setInputFiles('input[type=file]', { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
       await tab.look();
@@ -317,6 +342,24 @@ test('the browser hands over what was named and nothing else', { timeout: 60_000
       assert.deepEqual(await page.evaluate(() => window.given), given);
     } finally { await tab.close(); }
   });
+});
+
+test('Enter beside the allowed button never sends, however harmless it looks', { timeout: 60_000 }, async (t) => {
+  const { page, visit } = await open(t);
+  const tools = '<button type="button">Bold</button><button type="button">Undo</button>';
+  const body = `<form>${to()}${note}${tools}<button type="button" onclick="this.form.requestSubmit()">Send</button></form>
+    <script>document.querySelector('input').focus();</script>`;
+  const check = (asked) => (asked.includes('Enter, beside') ? 'harmless' : 'final yes');
+  for (const [lines, sent] of [[(n) => [`k enter\n${n}`, `${n}`], 1], [() => ['k enter', 'k enter'], 0]]) {
+    const tab = await visit(body + EARS);
+    try {
+      await tab.look();
+      const { ask } = models([...lines(ref(tab, 'Send')), 'x "end"'], { check });
+      const result = await moonwalk({ page: tab, ask, job: `Send "${TEXT}" to ${BEN}.`, send: PERMIT, guesses: 0, limits: { seconds: 20 } });
+      assert.equal((await heard(page)).filter((x) => x === 'submit').length, sent, report(result));
+      assert.equal(result.end, sent ? 'pressed' : 'ready', report(result));
+    } finally { await tab.close(); }
+  }
 });
 
 test('a job sends once, reports the words of the page and never a success', { timeout: 90_000 }, async (t) => {

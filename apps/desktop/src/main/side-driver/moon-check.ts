@@ -59,6 +59,7 @@ function stepOf(value: unknown): MoonStep {
     whole: text(value.whole, 'moon step whole', 8192),
     file: text(value.file, 'moon step file', 4096, { min: 1 }),
     permit: does === 'press' ? permitOf(value.permit) : undefined,
+    within: does === 'press' ? num(value.within, 'moon step within', 0, 86_400_000) : undefined,
   });
 }
 

@@ -16,6 +16,17 @@ test('a permission arrives whole with its press, and nothing else comes along', 
   assert.deepEqual(more.step.permit, { ...permit, also });
 });
 
+test('only a press carries the time that is left for it, and only a real one', () => {
+  const left = (more: Record<string, unknown>): number | undefined => {
+    const { call } = step({ permit, ...more });
+    assert.ok(call.op === 'do');
+    return call.step.within;
+  };
+  for (const within of [0, 1500.25, 86_400_000]) assert.equal(left({ within }), within);
+  for (const does of ['key', 'double', 'type']) assert.equal(left({ do: does, within: 1500 }), undefined, does);
+  for (const within of [-1, 86_400_001, NaN, Infinity, '5', null]) assert.throws(() => left({ within }), /moon step within/, String(within));
+});
+
 test('only a press carries a permission', () => {
   for (const does of ['key', 'double', 'type']) {
     const { call } = step({ do: does, permit });

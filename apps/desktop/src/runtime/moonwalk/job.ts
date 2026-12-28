@@ -10,7 +10,7 @@ import { isTrouble } from './guard.ts';
 import { nameOf } from './job-press.ts';
 import { MoonRefused } from './job-refused.ts';
 import type { MoonEnd, MoonResult } from './job-result.ts';
-import { notYet, place } from './job-shown.ts';
+import { linesOf, notYet, place } from './job-shown.ts';
 import { isHidden, pageText } from './job-text.ts';
 import { RULES } from './rules.ts';
 import type { MoonBill } from './types.ts';
@@ -119,16 +119,16 @@ class Walk extends JobState {
       const changed = await this.settle();
       const now = await this.look();
       const fresh = now.lines.filter((l) => !before.lines.includes(l));
-      const stands = !!c.shown && place(this.seen, c.shown) !== null;
+      const on = place(this.seen, c.shown);
       const no = how === 'done'
-        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands, woes: this.woes }) : null;
+        ? notYet({ page, before, now, fresh, changed, dirty: this.dirty, entered: !!this.lastOne?.enter, shown: c.shown, stands: on !== null, woes: this.woes }) : null;
       this.dirty = false;
       if (no) {
         this.failed.push(`= : ${no}`);
         return;
       }
       const said = fresh.filter((l) => !/^\[/.test(l) && !/^#/.test(l) && !/ \| /.test(l) && l.length < 200).slice(0, 2);
-      this.end = { end, ...says, said, shown: stands ? c.shown : null };
+      this.end = { end, ...says, said, shown: on && linesOf(on, c.shown ?? '') };
       return;
     }
     const want = bare(c.shown ?? '');
@@ -138,7 +138,6 @@ class Walk extends JobState {
       this.failed.push('these words do not stand on any page you saw; give words exactly as they stand there, or look again');
       return;
     }
-    const whole = on?.lines.find((l) => bare(l).includes(want));
     if (how === 'done' && want && !on) { // told once and still nowhere: it would only be the model's word
       this.end = { end: 'stopped', answer: 'The worker gave an answer, but no page I saw shows what it cites.', claim: c.text, shown: null };
       return;
@@ -146,7 +145,7 @@ class Walk extends JobState {
     this.end = {
       end,
       ...says,
-      shown: on ? (whole ? whole.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[') : c.shown) : null,
+      shown: on && linesOf(on, c.shown ?? ''),
       shownAt: on?.url ?? null,
     };
   }

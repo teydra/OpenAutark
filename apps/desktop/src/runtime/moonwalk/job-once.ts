@@ -10,7 +10,7 @@ import { Stopped } from './job-state.ts';
 import type { JobState } from './job-state.ts';
 import { readable } from './job-text.ts';
 import type { MoonLine } from './words.ts';
-import { bareName } from '../../shared/model/moon-permit.ts';
+import { bareName, TIME_OVER } from '../../shared/model/moon-permit.ts';
 
 const ends = (error: unknown): boolean => error instanceof MoonRefused || error instanceof Stopped;
 
@@ -31,9 +31,9 @@ export async function pressOnce(walk: JobState, c: MoonLine, press: Press): Prom
   const before = new Set(walk.at.last.lines);
   let lost = '';
   walk.alive();
-  if (walk.late()) return no('the time for this job was over'); // the answers it waited for may have used it up
+  if (walk.late()) return no(TIME_OVER); // the answers it waited for may have used it up
   try {
-    const why = await page.do({ do: 'press', n, permit });
+    const why = await page.do({ do: 'press', n, permit, within: walk.rest() });
     if (why) return no(why);
   } catch (error) {
     if (ends(error)) throw error;

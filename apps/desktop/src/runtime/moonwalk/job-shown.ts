@@ -9,7 +9,7 @@ import type { MoonPage } from './types.ts';
 import { bare, changes } from './words.ts';
 
 /** A page the job saw. `text`: its words only, to find a piece in it. */
-export interface Seen { url: string; text: string; lines: string[] }
+export interface Seen { url: string; text: string; head: string; lines: string[] }
 
 const pieces = (shown = ''): string[] => shown.split(/\]\s*\[|\n| [|/] /).map(bare).filter(Boolean);
 
@@ -19,6 +19,22 @@ export function place(seen: readonly Seen[], shown: string | undefined): Seen | 
   if (!shown || !want) return null;
   const all = pieces(shown);
   return seen.findLast((s) => s.text.includes(want)) ?? seen.findLast((s) => all.every((p) => s.text.includes(p))) ?? null;
+}
+
+/** The whole lines of that page the shown words stand in, its title included: a piece of a line may say the opposite of the line. */
+export function linesOf(on: Seen, shown: string): string {
+  const all = [on.head, ...on.lines];
+  const holds = (from: number, to: number, want: string): boolean => bare(all.slice(from, to).join(' ')).includes(want);
+  const around = (want: string): string[] => {
+    let from = 0;
+    let to = all.length;
+    if (!holds(from, to, want)) return [];
+    for (let s = to; s >= 1; s = Math.floor(s / 2)) while (to - s > from && holds(from, to - s, want)) to -= s;
+    for (let s = to - from; s >= 1; s = Math.floor(s / 2)) while (from + s < to && holds(from + s, to, want)) from += s;
+    return all.slice(from, to);
+  };
+  const whole = around(bare(shown));
+  return [...new Set(whole.length ? whole : pieces(shown).flatMap(around))].map((l) => l.replace(/\[(?:\w+ )?\d{3,4} ?/g, '[')).join(' | ');
 }
 
 export interface AfterPress {

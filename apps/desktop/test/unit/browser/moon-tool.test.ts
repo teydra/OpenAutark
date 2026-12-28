@@ -162,7 +162,7 @@ test('a gate refusal stops queued commands and later workers, keeping the previo
   assert.deepEqual(inputs, ['type']);
   assert.equal((out.structured as { end: string }).end, 'stopped');
   assert.match(textOf(out), /STOPPED: Declined: \[masked\]/);
-  assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
+  assert.match(textOf(out), /What was done: wrote "Hello" into "Draft"/);
   assert.doesNotMatch(JSON.stringify(out), /Sent\.|test-marker/);
 });
 
@@ -173,7 +173,7 @@ test('s submits even in a custom single-line field: Ask sees the split Enter, th
   assert.deepEqual(inputs, ['type']);
   assert.equal(workers.length, 1);
   assert.match(textOf(out), /STOPPED: Still waiting for approval/);
-  assert.match(textOf(out), /What was done: wrote "Hello" into Draft/);
+  assert.match(textOf(out), /What was done: wrote "Hello" into "Draft"/);
 });
 
 test('a press that can not be taken back never leaves the preview: the draft stands there and the agent makes it', async () => {
