@@ -24,9 +24,9 @@ const LARGEST = 1024;
 export function noteStart(db: Db, dir: string, now: number): void {
   const id = randomUUID();
   const file = path.join(dir, START_FILE);
-  writeWholeSync(file, `${JSON.stringify({ version: 1, id })}\n`, { mode: 0o600 });
+  writeWholeSync(file, `${JSON.stringify({ version: 1, id })}\n`, { mode: 0o600, flush: true });
   // Before "done" also after a power cut. Some drives cannot sync a folder: without the file the company gets its Manager alone.
-  try { persistChanges([file]); } catch { /* as above */ }
+  try { persistChanges([], [dir]); } catch { /* as above */ }
   keepStart(db, id, now);
 }
 

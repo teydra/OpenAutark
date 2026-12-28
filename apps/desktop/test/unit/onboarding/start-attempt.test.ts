@@ -95,6 +95,21 @@ test('the receipt cannot be deleted: the start of the app goes on', (t) => {
   assert.equal(startTakenBack(db, dir), undefined, 'alone it says nothing');
 });
 
+test('the disk does not take the file: the Start ends there, before "done"; a folder that cannot be synced holds nothing up', (t) => {
+  const { db, dir, receipt } = folder(t);
+  let free = change(t, 'fsyncSync', () => { throw refused('EIO'); });
+  assert.throws(() => db.tx(() => noteStart(db, dir, 1)), { code: 'EIO' });
+  free();
+  assert.deepEqual([readdirSync(dir), receipt()], [[], false]);
+  free = change(t, 'fsyncSync', (real, fd) => {
+    if (fs.fstatSync(fd as number).isDirectory()) throw refused('EINVAL');
+    return real(fd);
+  });
+  db.tx(() => noteStart(db, dir, 1));
+  free();
+  assert.deepEqual([readdirSync(dir), receipt()], [[START_FILE], true]);
+});
+
 test('no file, a cut one, another version, one that is too large: no Start was taken back', (t) => {
   const { db, dir, file } = folder(t);
   assert.equal(startTakenBack(db, dir), undefined);
